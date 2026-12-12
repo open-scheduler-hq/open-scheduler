@@ -1,4 +1,4 @@
-"""The quota's settings over time (M8 spec §4; plan decisions 8–13, 22): `carry_over` and `balances`, as stored and
+"""The quota's settings over time (M8 spec §4): `carry_over` and `balances`, as stored and
 refused. What they do is tested with carry-over (test_carry_over.py) and balances' privacy."""
 
 from decimal import Decimal

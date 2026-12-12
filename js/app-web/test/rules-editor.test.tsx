@@ -1,5 +1,5 @@
 /**
- * `RulesEditor` (part H2 plan, Task 4, decision 6, Review Focus 2): rows of the five kinds and their bodies, the
+ * `RulesEditor`: rows of the five kinds and their bodies, the
  * limit of 20, stored rules the editor can't show kept as read, an overlap rule's own type and gone types, the
  * refusals of the browser's own and the server's at their rows and bounds, and removing rows.
  */
@@ -33,7 +33,7 @@ function Harness(props: {
   refuse?: ApiProblem;
   disabled?: boolean;
   fields?: typeof FIELDS;
-  /** The fields arrive only after "Load fields" is clicked, as a read does (the final review's I1). */
+  /** The fields arrive only after "Load fields" is clicked, as a read does. */
   late?: boolean;
 }) {
   const [loaded, setLoaded] = useState(!props.late);
@@ -260,7 +260,7 @@ describe('RulesEditor', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     const max = screen.getByRole('group', { name: 'Rule 2: Length' }).querySelector('[data-field="rules.1.max"]');
     await waitFor(() => expect(max?.getAttribute('aria-invalid')).toBe('true'));
-    expect(document.activeElement).toBe(max);
+    await waitFor(() => expect(document.activeElement).toBe(max));
     expect(screen.getByText('The maximum must not be shorter than the minimum.')).toBeTruthy();
   });
 
@@ -365,7 +365,7 @@ describe('rules across resources (M8 spec §2.4, §2.5)', () => {
     ]);
   });
 
-  it('keeps stored fields when the resource types are read after the rows are shown (final review I1)', async () => {
+  it('keeps stored fields when the resource types are read after the rows are shown', async () => {
     show(
       [
         { kind: 'concurrent', max: 3, scope: { field: 'site' } },
@@ -419,7 +419,7 @@ describe('rules across resources (M8 spec §2.4, §2.5)', () => {
   });
 });
 
-describe('stored rules the editor can’t show (Review Focus 2)', () => {
+describe('stored rules the editor can’t show', () => {
   const STORED: RuleIn[] = [
     { kind: 'duration', min: 'P1DT2H', max: 'P1M', on_violation: 'reject' },
     { kind: 'notice', min: 'P1Y', max: null },
@@ -433,7 +433,7 @@ describe('stored rules the editor can’t show (Review Focus 2)', () => {
     const min = bound(1, 'Length', 'At least');
     expect((min.getByLabelText('Unit') as HTMLSelectElement).value).toBe('saved');
     expect(min.getByRole('option', { name: 'As saved: P1DT2H' })).toBeTruthy();
-    // No empty number beside "As saved" (part H2 review): the stored value is the whole bound until a unit is chosen.
+    // No empty number beside "As saved": the stored value is the whole bound until a unit is chosen.
     expect(min.queryByRole('spinbutton')).toBeNull();
     fireEvent.change(min.getByLabelText('Unit'), { target: { value: 'hours' } });
     expect(min.getByRole('spinbutton', { name: 'Number' })).toBeTruthy();

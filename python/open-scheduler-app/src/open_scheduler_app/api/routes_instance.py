@@ -1,4 +1,4 @@
-"""The instance admin's routes (M7 spec §6.5; part D plan, decisions 21 to 23): the installation's settings, its
+"""The instance admin's routes (M7 spec §6.5): the installation's settings, its
 organizations (their owners and auto-join domains) and its accounts. They need a session with the instance admin
 flag, and their writes a recent confirmation. They see every organization by design."""
 
@@ -500,7 +500,7 @@ def delete_account(user_id: uuid.UUID, state: State, caller: InstanceWrite) -> N
     delete_user(state, user_id)
 
 
-# --- identity providers (part E plan, decision 11) ----------------------------------------------------------------
+# --- identity providers -----------------------------------------------------------------------------------------------
 
 
 def redirect_uri(state: AppState, slug: str) -> str:

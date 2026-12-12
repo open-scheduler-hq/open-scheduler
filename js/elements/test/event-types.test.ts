@@ -1,5 +1,5 @@
 /**
- * The elements' events are typed on `addEventListener` (review M8 of M5 part C): a TypeScript page reads each event's
+ * The elements' events are typed on `addEventListener`: a TypeScript page reads each event's
  * detail without a cast. These checks run in `tsc` (`pnpm typecheck`); at run time they do nothing.
  */
 import type { UtilizationMode } from '@open-scheduler/core';

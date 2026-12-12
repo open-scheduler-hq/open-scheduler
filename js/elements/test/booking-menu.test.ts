@@ -37,7 +37,7 @@ describe('bookingMenuEntries', () => {
     expect(entries.every((entry) => entry.icon?.startsWith('b-icon '))).toBe(true);
   });
 
-  it('shows the stage a request waits at as a disabled first item (M8 part B, decision 29)', () => {
+  it('shows the stage a request waits at as a disabled first item', () => {
     const entries = bookingMenuEntries(record({ waiting: 'Waiting for: Team lead (1 of 2)' }), words, handlers()) ?? [];
     expect(entries[0]).toMatchObject({
       id: 'waitingFor',
@@ -62,7 +62,7 @@ describe('bookingMenuEntries', () => {
     expect(
       shown(bookingMenuEntries(record({ status: 'confirmed', allowed: ['return', 'update'] }), words, handlers())),
     ).toEqual(['editBooking', 'returnBooking']);
-    // More than a day before its start, Check out waits (final review I5: the read's `allowed` doesn't age).
+    // More than a day before its start, Check out waits (the read's `allowed` doesn't age).
     const later = { start: new Date('2027-01-20T08:00:00Z'), now: new Date('2027-01-18T08:00:00Z') };
     expect(
       shown(bookingMenuEntries(record({ status: 'confirmed', allowed: ['check_out'], ...later }), words, handlers())),

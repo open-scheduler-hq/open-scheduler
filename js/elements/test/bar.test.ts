@@ -64,7 +64,7 @@ describe('bars that aren’t the workspace’s bookings (M3 spec §4.7)', () => 
   });
 });
 
-describe('a tentative booking’s marker (M8 part F plan decision 10)', () => {
+describe('a tentative booking’s marker', () => {
   const words = (code: string): string => (code === 'ui.tentative' ? 'Tentative' : t(code));
 
   it('says "Tentative" after the status line and before the series', () => {

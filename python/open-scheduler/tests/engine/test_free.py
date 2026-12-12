@@ -1,4 +1,4 @@
-"""Free time in the engine (M9 spec §5.1; part D plan, decisions 2–4): examples."""
+"""Free time in the engine (M9 spec §5.1): examples."""
 
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -164,7 +164,7 @@ def test_a_day_type_offers_local_days_across_a_dst_change() -> None:
 
 
 def test_a_day_type_ignores_whole_slot_working_time_but_keeps_its_own_rule() -> None:
-    """The plan review's C1: a working week of 09:00–17:00 doesn't make every day of leave 'busy'."""
+    """A working week of 09:00–17:00 doesn't make every day of leave 'busy'."""
     person = ResourceFacts("anna", Decimal(1), OFFICE_CALENDAR)
     window = (local(2026, 12, 14), local(2026, 12, 21))  # Monday to the next Monday
     plain = TypeRules(Granularity.DAY, 1440)
@@ -253,7 +253,7 @@ def test_a_calendar_with_another_zone_counts_in_its_own_zone() -> None:
 
 
 def test_a_timed_type_with_its_own_working_time_rule_offers_what_the_rule_lets_a_booking_take() -> None:
-    """Review M9D I3: a day-long loan with an `endpoints` rule starts and ends in opening hours, across the night; the
+    """A day-long loan with an `endpoints` rule starts and ends in opening hours, across the night; the
     oracle (the booking check) agrees. Without a rule of its own, a timed type keeps whole-slot working time."""
     window = (local(2026, 12, 14), local(2026, 12, 17))
     ends = TypeRules(Granularity.MINUTE, 30, (WorkingTimeRule(Scope.ENDPOINTS),))
@@ -295,7 +295,7 @@ def test_a_some_rule_on_a_one_minute_grid_answers_quickly() -> None:
 
 
 def test_a_window_the_notice_rule_refuses_answers_quickly() -> None:
-    """Review M9D I5: 62 days on a one-minute grid, 20 resources, an `endpoints` rule, and a notice that refuses every
+    """62 days on a one-minute grid, 20 resources, an `endpoints` rule, and a notice that refuses every
     start: the notice bounds clip the starts before any rule is checked."""
     import time
 
@@ -310,7 +310,7 @@ def test_a_window_the_notice_rule_refuses_answers_quickly() -> None:
 
 
 def test_an_endpoints_rule_on_a_one_minute_grid_answers_quickly() -> None:
-    """Review M9D I5: with every start allowed by the notice, the endpoints are pre-checked against working time
+    """With every start allowed by the notice, the endpoints are pre-checked against working time
     computed once per resource, and only the slots that pass meet the booking check."""
     import time
 
@@ -325,7 +325,7 @@ def test_an_endpoints_rule_on_a_one_minute_grid_answers_quickly() -> None:
 
 
 def test_a_duration_rule_that_refuses_every_slot_answers_quickly() -> None:
-    """Review M9D I5: the cheap rules (duration, notice) are checked before working time, so a length the type never
+    """The cheap rules (duration, notice) are checked before working time, so a length the type never
     allows doesn't walk each resource's calendar for every start."""
     import time
 

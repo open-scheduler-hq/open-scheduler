@@ -1,5 +1,5 @@
 /**
- * A calendar's month preview (part H1 plan, Task 6, decision 8, Review Focus 4): `daysOf` places the answer's UTC
+ * A calendar's month preview: `daysOf` places the answer's UTC
  * instants in the answer's time zone, never the browser's; the table, the months, and a reread after a save.
  */
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';

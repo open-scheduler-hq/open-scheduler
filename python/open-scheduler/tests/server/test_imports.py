@@ -1,4 +1,4 @@
-"""The engine's app without uvicorn (part B plan, Task 4): a host runs it under its own ASGI server, so only `serve`
+"""The engine's app without uvicorn: a host runs it under its own ASGI server, so only `serve`
 needs the `server` extra; and the library never imports the engine at module level."""
 
 import ast

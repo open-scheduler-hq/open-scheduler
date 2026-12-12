@@ -1,4 +1,4 @@
-"""Migration 0017 (M8 spec §6.1; part E plan decision 4): the `os_file` table, which a downgrade drops. A workspace
+"""Migration 0017 (M8 spec §6.1): the `os_file` table, which a downgrade drops. A workspace
 made before it keeps its row through both."""
 
 import uuid

@@ -1,5 +1,5 @@
 /**
- * `<os-balances>` on the demo's balances page (M8 plan decisions 27, 33). The sample's "Annual leave" in Vacation:
+ * `<os-balances>` on the demo's balances page. The sample's "Annual leave" in Vacation:
  * Alice carried 3 days over from 2025, to take by 31 March 2026; Bob joined on 1 July 2026, so his 2026 allowance is
  * 13 of 25 days. The page pins the date to 1 February 2026, so nothing here depends on today; Ascension Day
  * (Thursday, 14 May 2026) makes Friday a bridge day in Bavaria.

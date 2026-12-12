@@ -1,4 +1,4 @@
-"""The AI workspace setups (M9 spec §3, §2.8; part B plan, Task 4).
+"""The AI workspace setups (M9 spec §3, §2.8).
 
 Revision ID: 0002
 Revises: 0001

@@ -36,7 +36,7 @@ export async function openRowActions(row: Locator): Promise<void> {
 }
 
 /**
- * The shown checkboxes and radios in `main` that don't sit beside their label (part H1 review I1): a box wider than
+ * The shown checkboxes and radios in `main` that don't sit beside their label: a box wider than
  * 32 px, or label text whose first line doesn't start just right of the box. Each as its label's text. The first
  * line is the first text after the box, measured on its own: an element around the text (a hint below it) is taller
  * than the line, and a label may wrap.
@@ -67,7 +67,7 @@ export function misplacedChoices(page: Page): Promise<string[]> {
   });
 }
 
-/** The buttons in `main` without the app's button style (part H1 review I1), as their text. */
+/** The buttons in `main` without the app's button style, as their text. */
 export function unstyledButtons(page: Page): Promise<string[]> {
   return page
     .locator('main button:not(.button, .menu-button, .disclosure-button)')

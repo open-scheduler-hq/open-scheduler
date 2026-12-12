@@ -402,7 +402,7 @@ def test_the_core_answers_before_a_plugin(db: Database, hooks: HeaderHooks) -> N
         assert call(alice, "GET", "/plugins/bad/workspaces", status=200) == {}
 
 
-# --- the caller's credential (M9 spec §5.2; part D plan, decision 5) --------------------------------------------------
+# --- the caller's credential (M9 spec §5.2) ---------------------------------------------------------------------------
 
 
 class CredentialHooks(HeaderHooks):

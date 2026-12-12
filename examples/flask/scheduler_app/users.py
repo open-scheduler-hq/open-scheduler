@@ -1,4 +1,4 @@
-"""The example's own users (part C plan, decision 5): a table of the host's, `users`, in the same database as Open
+"""The example's own users: a table of the host's, `users`, in the same database as Open
 Scheduler's tables, with passwords hashed by werkzeug. A real app has its own, and its own way to manage them."""
 
 import hashlib

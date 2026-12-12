@@ -1,4 +1,4 @@
-"""A stored key goes only to the endpoint it was saved for (the part A review, finding 1; Review Focus 1): a changed
+"""A stored key goes only to the endpoint it was saved for: a changed
 base URL or provider never takes it along, a base URL counts for an OpenAI-compatible endpoint alone, and the
 environment's key goes only to the environment's endpoint. And a save of the instance's screen, which leaves out what
 the environment sets, keeps what is stored for those fields (finding 2)."""

@@ -587,7 +587,7 @@ export class TimelineController {
 
   /**
    * Whether `booking` is a loan still out that ended before the loaded window, which started in the past: the load
-   * holds such a loan for its overdue tail (part D plan decision 17a), so a change to it keeps it too.
+   * holds such a loan for its overdue tail, so a change to it keeps it too.
    */
   #lateBefore(booking: Booking): boolean {
     const loaded = this.#loaded;
@@ -825,7 +825,7 @@ export class TimelineController {
     const shown = isShown(booking.status);
     if (action === 'check_out' || action === 'return') {
       // Who checked it out may take it back, as the same permission allows both; a return ends the handover. Without
-      // the live stream no reread brings this (final review I8).
+      // the live stream no reread brings this.
       const kept = this.#allowedFor(booking).filter((right) => right !== 'check_out' && right !== 'return');
       this.#allowed.set(booking.id, action === 'check_out' ? [...kept, 'return'] : kept);
     }
@@ -840,7 +840,7 @@ export class TimelineController {
 
   /**
    * Creates a series (M2 spec §7.3), or checks one (`dryRun`). The controller keeps none of its occurrences: a view
-   * reloads after a series write (M5 part B's ruling), which also brings what the write removed.
+   * reloads after a series write, which also brings what the write removed.
    */
   async createSeries(input: SeriesInput, options: WriteOptions = {}): Promise<SeriesResult> {
     const { dryRun = false, signal } = options;

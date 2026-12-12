@@ -1,5 +1,5 @@
 /**
- * The approvals' count (part F plan, decision 9): one page of 100 requested bookings and one of 100 series the
+ * The approvals' count: one page of 100 requested bookings and one of 100 series the
  * person may approve; past 99 it shows as `99+`.
  */
 import type { ApiClient } from '@open-scheduler/core';

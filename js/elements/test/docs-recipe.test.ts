@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /**
- * The guide's "Describe it" recipe (M9 part C, Task 7) runs as written: its markup and script, with a fake `fetch`
+ * The guide's "Describe it" recipe (M9 part C) runs as written: its markup and script, with a fake `fetch`
  * answering a proposal, put the answer's draft into the form.
  */
 import { readFileSync } from 'node:fs';

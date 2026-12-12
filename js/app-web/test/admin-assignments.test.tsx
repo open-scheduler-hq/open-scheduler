@@ -1,4 +1,4 @@
-/** The assignments (part G plan, Task 5, decision 7). */
+/** The assignments. */
 import type { Schemas } from '@open-scheduler/core';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -92,7 +92,7 @@ describe('the assignments', () => {
     ]);
   });
 
-  it('name the preset roles that keep their default names in the language shown (docs review, I-11)', async () => {
+  it('name the preset roles that keep their default names in the language shown', async () => {
     const german = sessionOut({ user: { ...sessionOut().user, locale: 'de' } });
     renderApp('/o/a/admin/assignments', api({}, { session: german }));
     const list = await screen.findByRole('table', { name: 'Zuweisungen' });
@@ -169,7 +169,7 @@ describe('the assignments', () => {
   });
 
   it('start without a role, and ask for one before adding', async () => {
-    // Review M5: the first role (often Admin, for the whole organization) was given when none was chosen.
+    // The first role (often Admin, for the whole organization) was given when none was chosen.
     const app = api();
     renderApp('/o/a/admin/assignments', app);
     await table();
@@ -209,7 +209,7 @@ describe('the assignments', () => {
     fireEvent.click(within(crew).getByRole('button', { name: 'Yes, remove it' }));
     await waitFor(() => expect(rows(screen.getByRole('table', { name: 'Assignments' }))).toHaveLength(4));
     expect(sent(app.requests, 'DELETE', '/api/v1/role-assignments/a-3')).toHaveLength(1);
-    // Review I3: the focus goes on to a row next to the one removed.
+    // The focus goes on to a row next to the one removed.
     await waitFor(() => expect(document.activeElement?.closest('tr[data-row]')).not.toBeNull());
     expect(screen.getByRole('table', { name: 'Assignments' }).contains(document.activeElement)).toBe(true);
   });

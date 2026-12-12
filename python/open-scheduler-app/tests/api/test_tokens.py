@@ -1,4 +1,4 @@
-"""API tokens through the app (M7 spec §1.4 done-when 10, §5.4; part D plan, decisions 11 and 12, Review Focus 2):
+"""API tokens through the app (M7 spec §1.4 done-when 10, §5.4):
 made, listed and revoked with a session; a token acts as its user in its organization on the library's API and on
 two of the app's reads; a read-only one writes nothing; an ended, revoked, disabled, removed or reset one is 401. A
 calendar feed's address, the other standing credential, ends with a reset and a disabling too."""
@@ -284,7 +284,7 @@ def make_feed(world: World, session: SessionStarted, organization: uuid.UUID, *,
 
 def test_a_reset_ends_the_calendar_feeds_addresses(world: World) -> None:
     """Whoever held the account may have made a feed and kept its address: a reset ends those as it ends tokens, in
-    every organization, and the feed's owner gets a new address by rotating it (the whole-project review, A1)."""
+    every organization, and the feed's owner gets a new address by rotating it."""
     alice, acme, session = alice_in_acme(world)
     globex = world.organization("Globex", alice)
     world.state.scheduler.bootstrap_owner(str(globex), str(alice.id))

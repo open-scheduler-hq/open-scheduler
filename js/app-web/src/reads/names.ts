@@ -1,5 +1,5 @@
 /**
- * The names a page of bookings shows (part F plan, Task 10): the workspaces, the booking types of the workspaces
+ * The names a page of bookings shows: the workspaces, the booking types of the workspaces
  * present, the tenant's resources (1,000 a page) and the people a page's `include=users` named. Read once per page.
  */
 import type { ApiClient, BookingType, User } from '@open-scheduler/core';

@@ -1,4 +1,4 @@
-"""Emails through the routes (part E plan, Task 6): sent by the worker through SMTP when it's set, `/status.smtp`, and
+"""Emails through the routes: sent by the worker through SMTP when it's set, `/status.smtp`, and
 the "password changed" email after a change and a reset."""
 
 import logging
@@ -120,7 +120,7 @@ def test_the_password_changed_email_reaches_the_server(mail_world: World, smtp: 
     assert message_from_bytes(received.data, policy=default)["Subject"] == "Your password was changed"
 
 
-# --- the language of account emails to someone who chose none (docs review, finding I-10) ---------------------------
+# --- the language of account emails to someone who chose none ---------------------------------------------------------
 
 GERMAN_BROWSER = {"Accept-Language": "de-DE,de;q=0.9,en;q=0.8"}
 

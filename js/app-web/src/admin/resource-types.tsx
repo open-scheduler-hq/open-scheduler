@@ -1,5 +1,5 @@
 /**
- * The resource types (`/o/<id>/admin/resource-types`; part H1 plan, Task 3): each with its capacity unit, default
+ * The resource types (`/o/<id>/admin/resource-types`): each with its capacity unit, default
  * capacity, calendar and how many custom fields it has, deleted from its row (a type resources still use is kept, and
  * its row says why); a new one (`…/new`) and one's own page (`…/<id>`) share a form: name, capacity unit (in English
  * and German, each with its singular), default capacity, calendar, description and the custom field definitions.

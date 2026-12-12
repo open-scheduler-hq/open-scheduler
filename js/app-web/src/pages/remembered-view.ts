@@ -1,5 +1,5 @@
 /**
- * Each person's last view per workspace (M8 spec §8.4; part G plan, decision 18), in the browser's storage under
+ * Each person's last view per workspace (M8 spec §8.4), in the browser's storage under
  * `os.view.<user>.<workspace>`: a view's name, not a secret. A view the workspace no longer offers is ignored, and so
  * is a storage that throws (private modes, a full quota).
  */

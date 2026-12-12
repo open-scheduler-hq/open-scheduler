@@ -1,5 +1,5 @@
 /**
- * The invitations (on the members page; part G plan, decision 10): pending and ended ones, each with "New link" (shown
+ * The invitations (on the members page): pending and ended ones, each with "New link" (shown
  * once; the old one stops, an ended one is renewed) and "Withdraw"; "Invite someone" makes one with groups set here
  * and roles, emailed when the instance has email, else with its link made at once and shown once.
  */
@@ -21,7 +21,7 @@ import { type AdminNames, memberName, roleName, scopeName } from './names';
 import { adminNotes, refusalText } from './refusal';
 import { grantsOf, type RoleRow, RoleRows } from './role-rows';
 
-/** Refusals about the address, shown at its field (the final review overturned Task 3's ruling). */
+/** Refusals about the address, shown at its field. */
 const ADDRESS_FIELDS = { 'invitation.pending': 'email', 'member.exists': 'email' };
 
 export function Invitations(props: { names: AdminNames }) {

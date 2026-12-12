@@ -1,6 +1,6 @@
-"""Approval in stages (M8 spec §3.1; part B plan, Task 2): a request moves through its type's stages, each step in the
+"""Approval in stages (M8 spec §3.1): a request moves through its type's stages, each step in the
 history and the event log; a changed request starts again; a type's changed stages move its requests; a type without
-stages is M2's approval. Who may act is Task 3's: here the hooks allow everything, or record what's asked."""
+stages is M2's approval. Who may act is tested elsewhere: here the hooks allow everything, or record what's asked."""
 
 from collections.abc import Iterator
 
@@ -132,7 +132,7 @@ def test_a_change_starts_a_request_again(s: SchedulerSession, team: Team) -> Non
 
 
 def test_removed_stage_moves_requests_to_first(s: SchedulerSession, team: Team, db: Database) -> None:
-    """Review Focus 3: requests at a stage that's gone move to the first stage, with a version and an event; those at
+    """Requests at a stage that's gone move to the first stage, with a version and an event; those at
     a stage that stays don't move."""
     at_lead = book(s, team.vacation, at(9, 1), at(17, 1), team.bob)
     at_hr = s.bookings.approve(book(s, team.vacation, at(9, 3), at(17, 3), team.bob).id)
@@ -183,7 +183,7 @@ def test_confirming_directly_asks_every_stage(s: SchedulerSession, team: Team, h
 def test_racing_approves_dont_skip_a_stage(
     s: SchedulerSession, team: Team, hooks: Recorder, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Review Focus 5: an approve authorized at `lead` that finds the request at `hr` once it holds the lock asks
+    """An approve authorized at `lead` that finds the request at `hr` once it holds the lock asks
     again about `hr`, and a refusal there is 409 `booking.stale_stage`, with nothing changed."""
     made = book(s, team.vacation, at(9, 1), at(17, 1), team.bob)
     original = bookings.Bookings.lock_and_reread  # pyright: ignore[reportPrivateUsage]
@@ -272,7 +272,7 @@ def test_stages_sent_back_as_stored_pass(s: SchedulerSession, team: Team, db: Da
 
 
 def test_series_with_an_occurrence_ahead(s: SchedulerSession, team: Team, db: Database) -> None:
-    """Review Focus 4: one occurrence approved alone is ahead; approving the series moves the others, not it."""
+    """One occurrence approved alone is ahead; approving the series moves the others, not it."""
     made = repeat(s, team.vacation, week(1), week(1, 17), team.bob, rule="FREQ=WEEKLY;COUNT=3")
     assert made.approval_stage == "lead"
     first, second, third = (b.id for b in made.bookings)

@@ -1,4 +1,4 @@
-"""Throttling (M7 spec §5.5; part C plan, decision 9): attempts are counted before the expensive check, in short
+"""Throttling (M7 spec §5.5): attempts are counted before the expensive check, in short
 writes of their own, so parallel guesses can't pass a limit, and the owner's own address keeps working while an
 attacker rotates theirs."""
 
@@ -223,7 +223,7 @@ def test_a_block_never_moves_earlier_and_never_lasts_more_than_an_hour(
 def test_a_right_guess_takes_back_the_block_it_set_and_no_other(
     kind: str, failures: int, expired: int | None, started: int, took: int, other: int | None
 ) -> None:
-    """Review I2: at or past the limit, each guess sets a block in advance; a right one now takes back its own (it
+    """At or past the limit, each guess sets a block in advance; a right one now takes back its own (it
     ends where the guess began), but not a block a wrong guess in between set."""
     rule = RULES[kind](ThrottleLimits())
     now = START + timedelta(hours=3)
@@ -247,7 +247,7 @@ def test_a_right_guess_takes_back_the_block_it_set_and_no_other(
 
 
 def test_a_right_sign_in_on_a_busy_address_doesnt_block_the_next_person(database: Database, clock: FakeClock) -> None:
-    """Review I2: after 100 wrong sign-ins from an office's address and the quarter hour they cost, Bob signs in, and
+    """After 100 wrong sign-ins from an office's address and the quarter hour they cost, Bob signs in, and
     Carol, right after him, isn't refused for the quarter hour Bob's guess had set in advance."""
     gate = throttle(database, clock)
     for n in range(100):
@@ -281,7 +281,7 @@ def test_second_factor_keys_are_the_users_not_the_emails() -> None:
 
 def test_oidc_starts_from_an_address_are_limited_in_a_fixed_window(database: Database, clock: FakeClock) -> None:
     """Starting a provider sign-in makes a row and a redirect, so one address may start at most `oidc_start` in its
-    window (part E plan, Task 3): 300 in 10 minutes by default, for an office behind one address."""
+    window: 300 in 10 minutes by default, for an office behind one address."""
     gate = throttle(database, clock, ThrottleLimits(oidc_start=Limit(3, timedelta(minutes=10))))
     for _ in range(3):
         gate.oidc_start("203.0.113.5")

@@ -1,4 +1,4 @@
-"""OIDC providers (M7 spec §7.1; part E plan, decision 11): the object the API saves and the environment gives
+"""OIDC providers (M7 spec §7.1): the object the API saves and the environment gives
 (`OPEN_SCHEDULER_OIDC_PROVIDERS`, a JSON array of them), and the provider the app signs in with."""
 
 import json

@@ -1,4 +1,4 @@
-/** Remembered views (M8 spec §8.4; part G plan, decision 18): each person's last view per workspace. */
+/** Remembered views (M8 spec §8.4): each person's last view per workspace. */
 import { describe, expect, it } from 'vitest';
 import { readRememberedView, rememberView } from '../src/pages/remembered-view';
 import { WORKSPACE_VIEWS, type WorkspaceView } from '../src/pages/workspace-url';

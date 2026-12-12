@@ -1,4 +1,4 @@
-"""OIDC providers: the object the API and the environment give (part E plan, decision 11), and the issuer's rule."""
+"""OIDC providers: the object the API and the environment give, and the issuer's rule."""
 
 import uuid
 

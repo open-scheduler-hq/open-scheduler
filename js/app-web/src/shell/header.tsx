@@ -1,5 +1,5 @@
 /**
- * The header (part F plan, Task 8): the instance's name, the organization, its workspaces, approvals, the person's
+ * The header: the instance's name, the organization, its workspaces, approvals, the person's
  * bookings, the bell and the person's menu. On an account page it names the session's current organization; without
  * one only the person's menu shows, and nothing is polled. Under 600 px all but the name and the bell fold behind
  * "Menu".
@@ -38,8 +38,8 @@ export function Header(props: { organization: string | null }) {
   const [nudge, setNudge] = useState(0);
   useNoticesRead(() => setNudge((value) => value + 1));
   useApprovalsChanged(() => setNudge((value) => value + 1));
-  // Its own read (part G plan, decision 2): when it fails, only the link to the administration is missing. A
-  // workspace's admins get the link too, from the first page of workspaces below (part H2 plan, decision 3).
+  // Its own read: when it fails, only the link to the administration is missing. A
+  // workspace's admins get the link too, from the first page of workspaces below.
   const admin = useTenantAdmin(organization).admin === true || workspaceAdmin;
 
   useOnNavigation(() => setOpen(false));

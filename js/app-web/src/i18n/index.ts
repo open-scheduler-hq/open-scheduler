@@ -1,5 +1,5 @@
 /**
- * The app's texts (spec §4.13; part F plan, decision 5): its problem codes as they are (`auth.invalid`) and its UI
+ * The app's texts (spec §4.13): its problem codes as they are (`auth.invalid`) and its UI
  * under `app.`, over core's catalog (the library's codes and the elements' texts), with the plugins' texts on top.
  */
 import {

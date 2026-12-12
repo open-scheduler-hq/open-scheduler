@@ -1,6 +1,6 @@
-"""Guessing and telling accounts apart, through the routes (M7 spec §5.5; part C plan, done-when 7, Review Focus 3 and
-6): an unknown email, a wrong password and a disabled account answer alike, each after one argon2 verification;
-guesses wait once they pass the limits; the owner keeps signing in from her own address during an attack."""
+"""Guessing and telling accounts apart, through the routes (M7 spec §5.5): an unknown email, a
+wrong password and a disabled account answer alike, each after one argon2 verification; guesses wait once they pass the
+limits; the owner keeps signing in from her own address during an attack."""
 
 import threading
 from datetime import timedelta
@@ -111,7 +111,7 @@ def test_codes_are_throttled_per_address(world: World) -> None:
 
 
 def test_forgot_password_answers_before_it_looks_the_email_up(world: World) -> None:
-    """Review I1: a known email made the answer wait for two writes, an unknown one for none, so the time told
+    """A known email made the answer wait for two writes, an unknown one for none, so the time told
     whether an account exists. The answer now comes first, the same for both; the work follows it."""
     world.user("alice@x.example")
     events: list[str] = []

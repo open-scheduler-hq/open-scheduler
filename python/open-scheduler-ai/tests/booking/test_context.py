@@ -1,4 +1,4 @@
-"""What the model is given for a booking (M9 spec §4.2, §2.8; part C plan, decisions 1–4, 10, 13): the bookable
+"""What the model is given for a booking (M9 spec §4.2, §2.8): the bookable
 types and resources as the person, their own resource, at most 200 resources, today in the workspace's zone, and a
 schema every provider holds."""
 

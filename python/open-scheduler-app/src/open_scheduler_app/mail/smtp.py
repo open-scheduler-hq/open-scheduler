@@ -1,4 +1,4 @@
-"""Sending one email through SMTP (part E plan, decision 5).
+"""Sending one email through SMTP.
 
 `smtplib`, with `local_hostname` given (no DNS lookup of this machine), a timeout per socket operation and a total
 deadline: a watchdog shuts the connection down when it passes, so a server answering a byte at a time can't hold a

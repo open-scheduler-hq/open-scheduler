@@ -1,5 +1,5 @@
 /**
- * Re-authentication (part F plan, decision 8): `useConfirm()(action)` runs the action; when the server answers 403
+ * Re-authentication: `useConfirm()(action)` runs the action; when the server answers 403
  * `reauth.required`, a dialog asks the person to confirm it's them (the password, with the second factor's code when
  * the account has one), then runs the action once more. An account without a password confirms at a linked
  * provider: the browser goes there and comes back to the page, where the person repeats the action. Cancelling

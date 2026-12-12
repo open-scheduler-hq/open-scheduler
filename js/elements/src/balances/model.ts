@@ -1,5 +1,5 @@
 /**
- * What `<os-balances>` shows (M8 spec §4.7; plan decisions 27–28): one row per quota of the workspace whose balance
+ * What `<os-balances>` shows (M8 spec §4.7): one row per quota of the workspace whose balance
  * the reader may see, for the right subject, and the person's bridge days that aren't booked already. Pure: it reads
  * through the client and returns data; the element draws it.
  */
@@ -90,8 +90,7 @@ async function balanceOf(
 
 /**
  * Days the person has an active booking on in `from`..`to` (a bridge's few days), in the workspace. The bookings
- * route can't filter by resource, so the window is kept to the bridge: a day more on each side covers every zone
- * (final review, finding 5).
+ * route can't filter by resource, so the window is kept to the bridge: a day more on each side covers every zone.
  */
 async function bookedDays(
   client: ApiClient,

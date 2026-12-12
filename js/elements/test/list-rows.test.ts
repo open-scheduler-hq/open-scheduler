@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /**
- * The list's rows as its store holds them (review I2): a tentative booking's row is hatched through the record's `cls`,
+ * The list's rows as its store holds them: a tentative booking's row is hatched through the record's `cls`,
  * and a row made firm clears it, since a record's `set` keeps what it isn't given.
  */
 import { Store } from '@bryntum/core-community';

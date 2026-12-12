@@ -1,4 +1,4 @@
-"""Proposals (M9 spec §5.4; part D plan, decisions 7, 8 and 13): what an assistant proposed for a person, kept for
+"""Proposals (M9 spec §5.4): what an assistant proposed for a person, kept for
 seven days, at most 50 open at a time. Only the person reads, opens or discards theirs; a read checks the draft as
 them now, and a proposal of a workspace they no longer see is gone."""
 
@@ -271,7 +271,7 @@ def _booking(
 
 def list_proposals(session: SchedulerSession, scheduler: Scheduler) -> ProposalsOut:
     """The person's open proposals, newest first, without checks. Those of a workspace the person no longer sees are
-    left out and deleted, as the single read does (the part D review, M6): their summaries name types and resources."""
+    left out and deleted, as the single read does: their summaries name types and resources."""
     now = scheduler.clock()
     with session.read() as s:
         rows = list(

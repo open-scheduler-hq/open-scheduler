@@ -1,4 +1,4 @@
-"""Checking out and returning (M8 spec §5.1; part D plan decisions 1–10, 20a, 32–34): the states and refusals, who may
+"""Checking out and returning (M8 spec §5.1): the states and refusals, who may
 hand over under `staff` and `self`, returning early with `release`, the history and the events. `decide()` answers
 the checks, as a host using the model does."""
 
@@ -200,7 +200,7 @@ def test_a_type_without_handover_refuses_a_check_out(users: Users, lab: Lab) -> 
 
 
 def test_a_loan_stays_returnable_after_its_type_drops_handover(users: Users, lab: Lab) -> None:
-    """Plan review I7: switching a type to `none` never strands a loan that is out."""
+    """Switching a type to `none` never strands a loan that is out."""
     from open_scheduler.schemas import BookingTypePatch
 
     made = loan(users("mia"), lab, NOW + hours(1), NOW + hours(8))
@@ -488,7 +488,7 @@ def test_a_loan_thats_out_keeps_its_resources_in_any_order(users: Users, lab: La
 
 
 def test_check_out_is_offered_ahead_of_the_day_the_route_allows_it(users: Users, lab: Lab) -> None:
-    """Final review I5: `allowed` doesn't age with the clock; a page open since yesterday still has "Check out". The
+    """`allowed` doesn't age with the clock; a page open since yesterday still has "Check out". The
     client offers it within a day of the start by its own clock, and the route still answers `handover.too_early`."""
     made = loan(users("mia"), lab, NOW + timedelta(days=3), NOW + timedelta(days=3, hours=8))
     timeline = users("hank").timeline(lab.ws.id, start=NOW, end=NOW + timedelta(days=5))
@@ -548,7 +548,7 @@ def test_the_events_carry_before_and_after(users: Users, lab: Lab, db: Database)
 
 
 def test_two_returns_from_the_same_read_record_one(users: Users, lab: Lab, db: Database) -> None:
-    """Two people return the same loan from the page they both have open (final review I9): the second is told the
+    """Two people return the same loan from the page they both have open: the second is told the
     booking changed, and the log holds one return."""
     from open_scheduler.errors import Stale
     from open_scheduler.storage.models import Event
@@ -564,7 +564,7 @@ def test_two_returns_from_the_same_read_record_one(users: Users, lab: Lab, db: D
     assert types == ["booking.returned"]
 
 
-# --- the live stream (Task 3: `self` in a live op; a pre-0016 event) --------------------------------------------------
+# --- the live stream (`self` in a live op; a pre-0016 event) ----------------------------------------------------------
 
 
 def test_a_self_borrower_keeps_return_in_a_live_update(users: Users, lab: Lab, db: Database) -> None:

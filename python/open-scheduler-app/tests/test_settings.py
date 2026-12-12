@@ -1,4 +1,4 @@
-"""The app's settings (M7 spec §4.2; part C plan, decision 3): the engine's, read by the library with the host's own
+"""The app's settings (M7 spec §4.2): the engine's, read by the library with the host's own
 hooks, and the app's own. Every problem names its variable, all of them at once, and reading creates nothing."""
 
 import json
@@ -198,7 +198,7 @@ def test_the_sign_up_limit_is_read(tmp_path: Path) -> None:
     assert settings.throttle.sign_ups == Limit(5, timedelta(minutes=10))
 
 
-# --- SMTP (part E plan, decision 9) -----------------------------------------------------------------------------------
+# --- SMTP -------------------------------------------------------------------------------------------------------------
 
 MAIL = {"SMTP_HOST": "mail.example.test", "SMTP_FROM": "Scheduler <scheduler@example.test>"}
 
@@ -277,7 +277,7 @@ def test_no_smtp_problem_shows_the_password(tmp_path: Path) -> None:
     assert found and not any("smtp-password-xyz" in problem for problem in found)
 
 
-# --- OIDC providers (part E plan, decision 11) ------------------------------------------------------------------------
+# --- OIDC providers ---------------------------------------------------------------------------------------------------
 
 CORP: dict[str, Any] = {
     "slug": "corp",

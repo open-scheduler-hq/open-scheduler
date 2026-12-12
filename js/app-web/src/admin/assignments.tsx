@@ -1,5 +1,5 @@
 /**
- * The assignments (`/o/<id>/admin/assignments`; part G plan, decision 7): every role given, to whom and where, read
+ * The assignments (`/o/<id>/admin/assignments`): every role given, to whom and where, read
  * whole (the filter by `workspace_id` would need `workspace.admin` there) and filtered on the page by scope; "Add an
  * assignment" gives a role; removing asks first, and a refusal shows in its row.
  */

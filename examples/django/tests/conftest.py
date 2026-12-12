@@ -1,5 +1,5 @@
 """pytest-django runs Django's tables in a test database of their own: an SQLite file, so that the API's threads see
-what a test writes (M6 part C plan, decision 7). Open Scheduler's tables are in a fresh file per test."""
+what a test writes. Open Scheduler's tables are in a fresh file per test."""
 
 from collections.abc import Iterator
 from pathlib import Path

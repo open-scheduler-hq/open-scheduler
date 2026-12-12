@@ -101,7 +101,7 @@ class Substitution:
     def item_kept(self, value: Mapping[str, object], path: Path) -> tuple[dict[str, object], dict[Path, list[int]]]:
         """`item`, and for each list of the copy that lost an element (a `$param` that wasn't given), at its place in
         the copy, the index in the template of each element it kept: an error about the copy names its element by
-        the index it moved to, and `kept_back` gives the template's (review I6)."""
+        the index it moved to, and `kept_back` gives the template's."""
         made: dict[str, object] = {}
         kept: dict[Path, list[int]] = {}
         shrunk: set[Path] = set()

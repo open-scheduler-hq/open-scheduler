@@ -38,7 +38,7 @@
 }
 
 /* A loan that's out (M8 spec §5.1): a solid edge; past its end, red stripes on the event itself (the calendar has no
-   clock to draw a tail with: M8 part D decision 27). */
+   clock to draw a tail with). */
 .b-cal-event-wrap.os-checked-out .b-cal-event {
   border-inline-start: 4px solid var(--os-checked-out-edge, light-dark(rgb(0 0 0 / 55%), rgb(255 255 255 / 70%)));
 }

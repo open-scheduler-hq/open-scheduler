@@ -1,4 +1,4 @@
-"""The engine's app (M6 spec §3.3; part B plan, Task 4 and decisions 1–3, 8, 10, 18): its probes and document, tokens
+"""The engine's app (M6 spec §3.3): its probes and document, tokens
 checked as configured, one database, the host's own hooks or keys, the role map and the users seen, and `check_server`.
 """
 
@@ -225,7 +225,7 @@ def test_the_hosts_hooks_replace_the_token_hooks_and_no_key_ring_is_built(
 def test_with_hooks_of_its_own_a_host_needs_no_identity_settings(tmp_path: Path) -> None:
     """`read_settings(environ, own_hooks=True)`: the host's hooks check the users, so no JWT variable is needed, and
     one given (or another of the token hooks', as ROLE_MAP) is refused rather than ignored; settings read so need the
-    hooks (the M6 part B review: the guide's own-hooks path asked for a JWT issuer and audience it never used)."""
+    hooks (the guide's own-hooks path asked for a JWT issuer and audience it never used)."""
     environ = {P + "DATABASE_URL": f"sqlite:///{tmp_path / 'host.db'}", P + "RUN_JOBS": "false"}
     read = read_settings(environ, own_hooks=True)
     assert read.settings.jwt is None
@@ -414,7 +414,7 @@ def test_tokens_from_the_test_key_pair_are_well_formed(keys: Keys) -> None:
     assert token(keys.rsa).count(".") == 2
 
 
-# --- files (M8 spec §6.1; part E plan decisions 8, 9) ---------------------------------------------------------------
+# --- files (M8 spec §6.1) ---------------------------------------------------------------------------------------------
 
 
 def test_the_engine_keeps_pictures_past_the_general_body_limit(

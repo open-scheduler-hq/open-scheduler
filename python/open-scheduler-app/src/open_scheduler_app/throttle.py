@@ -1,4 +1,4 @@
-"""Throttling (M7 spec §5.5; part C plan, decision 9).
+"""Throttling (M7 spec §5.5).
 
 Each guess is counted **before** the expensive check, in a short write of its own committed at once, so requests in
 flight together can't pass a limit: the sixth sees the count the first five wrote. A success refunds it. The rule
@@ -110,14 +110,14 @@ def email_keys(email_key: str) -> list[Key]:
 
 
 def second_factor_keys(user_id: uuid.UUID, address: str | None) -> list[Key]:
-    """The keys of a guess at a user's second factor (part D plan, decision 6): the user from this address, the user,
+    """The keys of a guess at a user's second factor: the user from this address, the user,
     the address. By the user's id, not the email: the guess comes after the password, and the email may change."""
     where = address_key(address)
     return [Key("aa", f"2fa|{user_id}|{where}"), Key("a", f"2fa|{user_id}"), Key("ip", where)]
 
 
 def sign_up_keys(address: str | None) -> list[Key]:
-    """The key of an account made without an invitation (part D plan, decision 23): its address."""
+    """The key of an account made without an invitation: its address."""
     return [Key("su", address_key(address))]
 
 
@@ -190,7 +190,7 @@ def on_success(state: State, rule: Rule, now: datetime, *, attempted_at: datetim
     """The guess counted at `attempted_at` was right: a pair (or a code's key) starts over and remembers the success;
     an account's or an address's count takes back the guess, and the block it set in advance, if no wrong guess has
     set a later one since: that block then ends where the guess began, which keeps the count from starting over
-    sooner than it would have (review I2)."""
+    sooner than it would have."""
     if rule.kind in ("aa", "code"):
         return State(window_start=now, failures=0, blocked_until=None, succeeded_at=now)
     failures = max(0, state.failures - 1)
@@ -315,8 +315,8 @@ class Throttle:
         return self._allow(sign_up_keys(address)[0])
 
     def sign_up(self, address: str | None) -> None:
-        """`allow_sign_up`, refusing with 429 `throttle.wait` and `Retry-After` (until the window ends) past the limit
-        (part D plan, decision 23); never refunded."""
+        """`allow_sign_up`, refusing with 429 `throttle.wait` and `Retry-After` (until the window ends) past the limit;
+        never refunded."""
         _refuse(self._spend(sign_up_keys(address)[0]))
 
     def oidc_start(self, address: str | None) -> None:
@@ -326,7 +326,7 @@ class Throttle:
 
     def member_lookup(self, user_id: uuid.UUID) -> None:
         """Count a colleague looked up by email by this user, refusing with 429 `throttle.wait` past the limit
-        (`member_lookups`, 30 an hour by default; M8 part B plan, decision 16); never refunded, found or not."""
+        (`member_lookups`, 30 an hour by default); never refunded, found or not."""
         _refuse(self._spend(Key("ml", str(user_id))))
 
     def _allow(self, key: Key) -> bool:

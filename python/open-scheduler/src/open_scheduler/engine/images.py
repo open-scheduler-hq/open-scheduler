@@ -1,4 +1,4 @@
-"""Telling a picture by its bytes (M8 spec §6.1; part E plan decisions 6 and 7).
+"""Telling a picture by its bytes (M8 spec §6.1).
 
 PNG, JPEG and WebP only, each by its signature, a header that parses and an end that is there; never by a name or a
 `Content-Type`. Nothing is decoded or re-encoded: this answers what the bytes are and how big the picture says it is.

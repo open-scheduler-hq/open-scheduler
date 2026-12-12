@@ -1,4 +1,4 @@
-"""The instance admin's SMTP settings (part E plan, decision 9; Task 7): read, saved with the password sealed and
+"""The instance admin's SMTP settings: read, saved with the password sealed and
 never shown, removed, overridden as a whole by the environment, and tested by an email to the calling admin."""
 
 import time
@@ -134,7 +134,7 @@ def test_a_password_left_out_stays_and_null_removes_it(admin: Admin, smtp: SmtpS
 def test_a_password_left_out_is_needed_again_for_another_host_port_or_username(
     admin: Admin, smtp: SmtpServer, change: dict[str, Any]
 ) -> None:
-    """Review of M7 part E, M7: the saved password would go to a new host (a typo, or a hostile one) or to another
+    """The saved password would go to a new host (a typo, or a hostile one) or to another
     server on the same host, or be tried for another account: it's kept only while all three stay the same, and the
     settings stay as they were."""
     admin.ok("PUT", "/instance/smtp", saved(smtp))
@@ -245,7 +245,7 @@ def test_a_refused_login_is_502(admin: Admin, smtp: SmtpServer) -> None:
 def test_a_stalling_server_answers_502_within_the_deadline(
     admin: Admin, smtp: SmtpServer, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A server answering a byte at a time keeps each read under the timeout; the deadline ends it (review RF)."""
+    """A server answering a byte at a time keeps each read under the timeout; the deadline ends it."""
     monkeypatch.setattr(smtp_module, "TIMEOUT", 1.0)
     monkeypatch.setattr(smtp_module, "DEADLINE", 1.5)
     admin.ok("PUT", "/instance/smtp", saved(smtp, username=None, password=None))
@@ -277,7 +277,7 @@ def test_the_environments_settings_win_as_a_whole(mail_world: World, smtp: SmtpS
 
 
 def test_a_saved_password_opens_after_a_key_rotation(admin: Admin, smtp: SmtpServer) -> None:
-    """`rotate-secrets` re-seals it (part E plan, decision 9); here: it opens as the field it was sealed as."""
+    """`rotate-secrets` re-seals it; here: it opens as the field it was sealed as."""
     smtp.behavior.login = ("mailer", SMTP_PASSWORD)
     admin.ok("PUT", "/instance/smtp", saved(smtp))
     with reading(admin.world.database) as s:

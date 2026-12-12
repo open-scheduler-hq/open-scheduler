@@ -1,5 +1,5 @@
 /**
- * Seeding and reading through the APIs (part F plan, decision 19): as a signed-in person (their page's cookies and
+ * Seeding and reading through the APIs: as a signed-in person (their page's cookies and
  * CSRF token), as a new person (a request context of their own, whose writes come from the app's origin), and the
  * support servers' control (received mail, the identity provider's person).
  */
@@ -200,7 +200,7 @@ export interface Seeded {
   readonly vacation: string;
 }
 
-/** The tests' own resource type for people (M8 part G decision 19): found by this, never by its name "Person". */
+/** The tests' own resource type for people: found by this, never by its name "Person". */
 export const E2E_PERSON = 'e2e.person';
 
 /** The tests' own Person type in `organization`, made the first time. */

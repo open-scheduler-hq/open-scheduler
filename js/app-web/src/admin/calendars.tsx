@@ -1,5 +1,5 @@
 /**
- * The calendars (`/o/<id>/admin/calendars`; part H1 plan, Tasks 5 and 6, decision 8): each with its parent and time
+ * The calendars (`/o/<id>/admin/calendars`): each with its parent and time
  * zone ("Inherited" without one), deleted from its row (one still in use is kept, and its row says what uses it); a
  * new one (`…/new`) and one's own page (`…/<id>`) share `CalendarForm`. A calendar that's gone says so.
  */

@@ -1,4 +1,4 @@
-"""A repeat as the form's Repeat section shows it (part C plan, decision 6; js/core/src/form/repeat.ts `repeatOf`):
+"""A repeat as the form's Repeat section shows it (js/core/src/form/repeat.ts `repeatOf`):
 daily with an interval, weekly on days, monthly on one day; the canonical rule text the form writes too."""
 
 from datetime import date

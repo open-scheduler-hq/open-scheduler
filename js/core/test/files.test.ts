@@ -123,7 +123,7 @@ describe('uploadImage', () => {
     expect(server.requests[0]?.headers.get('content-type')).toBe('application/octet-stream');
   });
 
-  it('sends an odd type the system gave a picture as octet-stream, which the server reads by its bytes (review 352)', async () => {
+  it('sends an odd type the system gave a picture as octet-stream, which the server reads by its bytes', async () => {
     const server = fakeFetch(() => jsonResponse({ id: 'f1' }, 201));
     const client = createApiClient({ baseUrl: 'https://example.test', fetch: server.fetch });
     await uploadImage(client, new Blob([PNG], { type: 'image/pjpeg' }));

@@ -40,7 +40,7 @@ class SetupIn(BaseModel):
     @field_validator("description")
     @classmethod
     def _no_nul(cls, value: str) -> str:
-        """As the core's bodies: PostgreSQL can't store a NUL in text (the part B review, M2)."""
+        """As the core's bodies: PostgreSQL can't store a NUL in text."""
         if "\x00" in value:
             raise PydanticCustomError("value.invalid", "text can't contain NUL characters", {"reason": "nul_character"})
         return value

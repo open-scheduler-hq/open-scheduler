@@ -1,7 +1,7 @@
 /**
- * The workspaces in the admin area (`/o/<id>/admin/workspaces`; part H1 plan, Task 7, decision 9): those the admin may
+ * The workspaces in the admin area (`/o/<id>/admin/workspaces`): those the admin may
  * view (the library's rule, so an empty list says whose show), each with its time zone and description, linked to its
- * own area (`workspace-layout.tsx`, part H2). "New workspace" is for the organization's admins (part H2, decision 3).
+ * own area (`workspace-layout.tsx`, part H2). "New workspace" is for the organization's admins.
  */
 import { useEffect, useRef } from 'react';
 import { Link, useLocation, useParams } from 'react-router';

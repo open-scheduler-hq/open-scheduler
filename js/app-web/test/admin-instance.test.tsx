@@ -1,4 +1,4 @@
-/** The instance's settings and email (part G plan, Task 7, decision 12). */
+/** The instance's settings and email. */
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { InstanceOut, SmtpOut } from '../src/api/types';
@@ -147,11 +147,11 @@ describe("the instance's email", () => {
     const app = api({ 'PUT /api/app/v1/instance/smtp': () => json(smtpOut()) });
     renderApp('/admin/email', app);
     const before = statusReads(app.requests);
-    // The host and username stay: the server keeps a password left out only then (review O1).
+    // The host and username stay: the server keeps a password left out only then.
     fireEvent.change(await screen.findByLabelText('From'), { target: { value: 'Planner <planner@x.example>' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Saved.')).toBeTruthy();
-    // Review I3: the saved form is drawn again, so the focus goes to what says it's saved.
+    // The saved form is drawn again, so the focus goes to what says it's saved.
     await waitFor(() => expect(document.activeElement?.textContent).toBe('Saved.'));
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'hunter2' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -233,7 +233,7 @@ describe("the instance's email", () => {
     await confirmPassword();
     await waitFor(() => expect(seen).toHaveLength(2));
     expect(await screen.findByText('The email settings were removed.')).toBeTruthy();
-    // Review M2: the form shows nothing of the removed settings, and I3: the focus is on what says so.
+    // The form shows nothing of the removed settings, and I3: the focus is on what says so.
     expect((screen.getByLabelText('Host') as HTMLInputElement).value).toBe('');
     expect((screen.getByLabelText('Username') as HTMLInputElement).value).toBe('');
     await waitFor(() => expect(document.activeElement?.textContent).toBe('The email settings were removed.'));

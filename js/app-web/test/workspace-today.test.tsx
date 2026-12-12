@@ -1,5 +1,5 @@
 /**
- * The Today view and remembered views (M8 spec §8.4; part G plan, decisions 16 and 18): with `views.host.today` the
+ * The Today view and remembered views (M8 spec §8.4): with `views.host.today` the
  * switch has "Today", a list of today's bookings in the workspace's zone sorted by type and resource; a phone starts
  * there; each person's last view per workspace opens next time.
  */

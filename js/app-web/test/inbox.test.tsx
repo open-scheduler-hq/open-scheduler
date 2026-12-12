@@ -96,7 +96,7 @@ describe('the inbox', () => {
     );
     fireEvent.click(await screen.findByRole('button', { name: /A booking changed/ }));
     await waitFor(() => expect((read as FakeRequest | null)?.body).toEqual({ ids: ['n-2'] }));
-    expect(app.location()).toBe('/o/a/inbox');
+    await waitFor(() => expect(app.location()).toBe('/o/a/inbox'));
     await waitFor(() => expect(within(items()[1] as HTMLElement).queryByText('Unread')).toBeNull());
   });
 

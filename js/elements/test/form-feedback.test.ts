@@ -143,7 +143,7 @@ describe('allOverridable', () => {
     expect(allOverridable({ ...problem([]), status: 409, code: 'booking.conflict', errors: undefined })).toBe(false);
   });
 
-  it('looks into each refused occurrence of a series (review I6)', () => {
+  it('looks into each refused occurrence of a series', () => {
     const occurrence = (errors: unknown[] | undefined, status = 422) => ({
       recurrence_id: '2027-01-25T08:00:00Z',
       start: '2027-01-25T08:00:00Z',
@@ -282,7 +282,7 @@ describe('seriesLines (M5 spec §7.2)', () => {
     expect(seriesLines({ ok: true, series: seriesWrite(weekly(1)) }, de)[0]?.text).toMatch(/^Ändert eine Buchung: /);
   });
 
-  it('lists whole days in the zone they’re picked in, not the display zone (review I4)', () => {
+  it('lists whole days in the zone they’re picked in, not the display zone', () => {
     const newYork = { ...context, translator: createTranslator('en', { timeZone: 'America/New_York' }) };
     const berlinMidnights = ['2027-03-01T23:00:00Z', '2027-03-08T23:00:00Z']; // Tuesdays in Berlin
     const dayTranslator = createTranslator('en', { timeZone: 'Europe/Berlin' });

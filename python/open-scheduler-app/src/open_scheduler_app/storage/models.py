@@ -1,4 +1,4 @@
-"""The app's tables (M7 spec §4.4; part C plan, decision 5): their own `osa_` prefix, metadata and migration history,
+"""The app's tables (M7 spec §4.4): their own `osa_` prefix, metadata and migration history,
 next to the library's in one database. The library's tenant filter doesn't cover them: queries name the organization
 themselves. Each part adds the columns it uses in a migration of its own."""
 
@@ -179,7 +179,7 @@ class SessionRow(Base):
     last_seen_at: Mapped[datetime] = mapped_column(UTCDateTime)
     ends_at: Mapped[datetime] = mapped_column(UTCDateTime)  # the absolute end; the idle end is last_seen_at's
     # When the user last proved it's them: the sign-in, a confirmation, or the provider's `auth_time` (None when a
-    # provider didn't say: review I2).
+    # provider didn't say).
     reauthenticated_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     # A sign-in through a provider that checks the second factor itself (part E): it passes `require_2fa` while the
     # provider still does (`oidc/exempt.py`).
@@ -262,7 +262,7 @@ class ApiTokenRow(Base):
 
 
 class OidcProviderRow(Base):
-    """An OIDC provider saved by the instance admin (part E plan, decision 10); the environment's are not rows. Its slug
+    """An OIDC provider saved by the instance admin; the environment's are not rows. Its slug
     and issuer are fixed once made: identities are bound to both. The client secret is sealed with the secret key."""
 
     __tablename__ = "osa_oidc_provider"
@@ -336,7 +336,7 @@ class NotificationPrefRow(Base):
 
 
 class EmailRow(Base):
-    """A queued email (part E plan, decision 3): the whole message sealed with the secret key, since its links hold
+    """A queued email: the whole message sealed with the secret key, since its links hold
     codes. The `email.send` job names it by id and deletes it once sent or given up."""
 
     __tablename__ = "osa_email"

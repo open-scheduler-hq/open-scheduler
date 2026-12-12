@@ -1,5 +1,5 @@
 /**
- * The Django and Flask examples' page at `/` (part C plan, decision 9), in each example (playwright.examples.config.ts
+ * The Django and Flask examples' page at `/`, in each example (playwright.examples.config.ts
  * starts both): it puts `<os-timeline>` and `<os-booking-form>` on the first workspace, says so when there is none,
  * goes to the login page, once, when the API answers 401, and gives a fresh form after Close.
  */

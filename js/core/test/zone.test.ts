@@ -118,7 +118,7 @@ describe('isZone and displayZone', () => {
   });
 });
 
-describe('naiveMs and instantOf from the package (M7 part H2 plan, decision 13)', () => {
+describe('naiveMs and instantOf from the package', () => {
   it('are exported, and turn a wall clock in a zone into its instant and back', async () => {
     const core = await import('../src');
     const naive = Date.UTC(2026, 2, 29, 2, 30); // 02:30 on 2026-03-29: Berlin skips it, New York doesn't

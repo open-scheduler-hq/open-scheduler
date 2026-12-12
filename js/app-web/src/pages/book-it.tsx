@@ -1,5 +1,5 @@
 /**
- * "Describe it" on a workspace's page (M9 spec §4; part C plan, decision 12): a sentence becomes a draft the booking
+ * "Describe it" on a workspace's page (M9 spec §4): a sentence becomes a draft the booking
  * form opens, or the AI's question with its choices. The form's own check, as it opens, shows what the rules say. A
  * status line, there from the start, says "Working…" while the AI works and then its question; a draft clears the
  * field only when it still holds what was sent (text typed meanwhile stays).
@@ -95,7 +95,7 @@ export function BookIt(props: { workspace: string; onDraft(answer: AiProposeOut)
   const [notice, setNotice] = useState<string | null>(null);
   // `original`: everything said so far; `typed`: the field's text it started from.
   const [asked, setAsked] = useState<{ original: string; typed: string; answer: AiProposeOut } | null>(null);
-  // The latest props for an answer that comes late, and whether this field is still shown (review M9C I3).
+  // The latest props for an answer that comes late, and whether this field is still shown.
   const latest = useRef(props);
   latest.current = props;
   const live = useRef(true);
@@ -122,14 +122,14 @@ export function BookIt(props: { workspace: string; onDraft(answer: AiProposeOut)
         setText((now) => (now.trim() === typed ? '' : now));
         latest.current.onDraft(answer);
       } else {
-        setAsked({ original: said, typed, answer }); // a further choice adds to everything said so far (review M9C I2)
+        setAsked({ original: said, typed, answer }); // a further choice adds to everything said so far
       }
     } catch (error) {
       if (!live.current) return;
       const found = problemOf(error);
       const sentence = found.problem.params?.text;
       if (found.problem.code === 'ai.not_configured') setHidden(true);
-      // The server's sentence for its reason, in the person's language (review M9C I5).
+      // The server's sentence for its reason, in the person's language.
       else if (found.problem.code === 'ai.booking_unclear' && typeof sentence === 'string') setNotice(sentence);
       else if (!found.handled) setNotice(translator.formatProblem(found.problem));
     } finally {

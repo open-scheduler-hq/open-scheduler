@@ -1,4 +1,4 @@
-"""`uv run manage.py seed` (part C plan, decision 8): two users to try the example with, Alice (a superuser, so the
+"""`uv run manage.py seed`: two users to try the example with, Alice (a superuser, so the
 tenant's owner) and Bob, and a workspace of three meeting rooms from `rooms.json`. Run again, it changes nothing."""
 
 import json

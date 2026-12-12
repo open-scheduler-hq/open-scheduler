@@ -132,7 +132,7 @@ test('“Export CSV” saves the visible range: a row per booking and resource, 
   await open(page, DECEMBER);
   await showWorkspace(page, 'Vacation', VACATION_ROWS);
   const file = await exportCsv(page);
-  // What the timeline shows from December 1, in Berlin, though the tests' browser is in UTC (review I1); the element's
+  // What the timeline shows from December 1, in Berlin, though the tests' browser is in UTC; the element's
   // width decides where in December it ends.
   const [from, to] = [file.query.get('from'), file.query.get('to') ?? ''];
   expect(from).toBe('2026-11-30T23:00:00.000Z');

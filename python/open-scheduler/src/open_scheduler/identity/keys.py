@@ -224,7 +224,7 @@ def default_fetch(
     limit: int = FETCH_LIMIT,
 ) -> bytes:
     """GET `url` (http or https only), or POST `form` there as `application/x-www-form-urlencoded`, and return the
-    body, all within `deadline_s` seconds and at most `limit` bytes (M6 spec §2.2; M7 part B, decision 9). `headers`
+    body, all within `deadline_s` seconds and at most `limit` bytes (M6 spec §2.2). `headers`
     add to the request's, such as `Authorization` for a token endpoint (`client_secret_basic`) or userinfo (`Bearer`);
     `Content-Type` isn't one of them (`ValueError`), nor a name or value with a line break (`ValueError`, without
     quoting it). Redirects aren't followed. Proxies come from the environment (`HTTPS_PROXY`, `NO_PROXY`, …), and TLS

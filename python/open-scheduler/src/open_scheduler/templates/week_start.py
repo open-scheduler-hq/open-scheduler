@@ -1,4 +1,4 @@
-"""A locale's first weekday (M8 spec §8.1, part G plan decision 3): the week anchor of a template's `$relative`
+"""A locale's first weekday (M8 spec §8.1): the week anchor of a template's `$relative`
 starts on it. CLDR's `firstDay` data, the same as core's `js/core/src/i18n/week-start.ts` (a test compares them), and
 CLDR's likely regions for bare languages (`en` is the US), generated from Node's ICU; a test in core compares them with
 `Intl.Locale.maximize()`. Monday everywhere else."""

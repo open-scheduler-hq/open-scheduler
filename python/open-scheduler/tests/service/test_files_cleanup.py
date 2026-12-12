@@ -1,4 +1,4 @@
-"""`files.cleanup` (M8 spec §6.1; part E plan decisions 13, 15; Review Focus 3): every hour, a tenant's files that no
+"""`files.cleanup` (M8 spec §6.1): every hour, a tenant's files that no
 `image` field names and that are more than a day old go, bytes first, then the row; a named one never goes."""
 
 import threading
@@ -93,7 +93,7 @@ def test_a_named_file_never_goes(scheduler: Scheduler, s: SchedulerSession, cloc
 def test_a_named_file_never_goes_however_its_id_is_spelled(
     scheduler: Scheduler, s: SchedulerSession, clock: Clock, store: LocalFiles
 ) -> None:
-    """Review I1: an id any UUID spelling names (upper case, bare hex, braces) is the same file: it's kept as the
+    """An id any UUID spelling names (upper case, bare hex, braces) is the same file: it's kept as the
     canonical spelling, and the cleanup sees it as named."""
     kind = resource_type(s, "Microscope", field_defs=[PHOTO])
     made = [s.files.create(png()) for _ in range(3)]
@@ -108,7 +108,7 @@ def test_a_named_file_never_goes_however_its_id_is_spelled(
 def test_a_name_stored_in_another_spelling_still_counts(
     db: Database, scheduler: Scheduler, s: SchedulerSession, clock: Clock, store: LocalFiles
 ) -> None:
-    """Review I1, for values stored before they were made canonical: the cleanup compares ids, not text."""
+    """For values stored before they were made canonical: the cleanup compares ids, not text."""
     made = s.files.create(png())
     scope = resource(
         s, "Scope 1", type_=resource_type(s, "Microscope", field_defs=[PHOTO]), fields={"photo": str(made.id)}
@@ -124,7 +124,7 @@ def test_a_name_stored_in_another_spelling_still_counts(
 def test_the_cleanup_reads_the_names_once_whatever_the_number_of_old_files(
     db: Database, scheduler: Scheduler, s: SchedulerSession, clock: Clock
 ) -> None:
-    """Review I2: the names are read once per run and once per file it removes, not once per old file."""
+    """The names are read once per run and once per file it removes, not once per old file."""
     kind = resource_type(s, "Microscope", field_defs=[PHOTO])
     for n in range(12):
         resource(s, f"Scope {n}", type_=kind, fields={"photo": str(s.files.create(png()).id)})
@@ -145,7 +145,7 @@ def test_the_cleanup_reads_the_names_once_whatever_the_number_of_old_files(
 
 class CheckingStore(LocalFiles):
     """Fails the first `fail` deletes; each delete records whether the file's row was already gone for another
-    connection, i.e. whether the write that removed it had committed (review I3)."""
+    connection, i.e. whether the write that removed it had committed."""
 
     def __init__(self, directory: Path, db: Database, fail: int = 0) -> None:
         super().__init__(directory)
@@ -163,7 +163,7 @@ class CheckingStore(LocalFiles):
 
 
 def test_the_store_is_asked_after_the_rows_write_commits(db: Database, tmp_path: Path, clock: Clock) -> None:
-    """Review I3: the store, which may be slow, is never asked while a write holds the database (on SQLite, the
+    """The store, which may be slow, is never asked while a write holds the database (on SQLite, the
     whole database)."""
     store = CheckingStore(tmp_path / "checked", db)
     scheduler = Scheduler(db, load_entry_points=False, files=store, clock=clock)
@@ -175,7 +175,7 @@ def test_the_store_is_asked_after_the_rows_write_commits(db: Database, tmp_path:
 
 
 def test_bytes_the_store_failed_to_delete_go_on_a_retry(db: Database, tmp_path: Path, clock: Clock) -> None:
-    """Review I3: the row goes with a `files.delete` job queued in its write, so bytes a failing store kept are
+    """The row goes with a `files.delete` job queued in its write, so bytes a failing store kept are
     deleted on a retry, though no row points at them any more."""
     store = CheckingStore(tmp_path / "flaky", db, fail=2)
     scheduler = Scheduler(db, load_entry_points=False, files=store, clock=clock)
@@ -235,7 +235,7 @@ def test_without_a_store_it_does_nothing(db: Database, scheduler: Scheduler, s: 
 def test_a_write_and_a_cleanup_never_leave_a_dangling_picture(
     db: Database, scheduler: Scheduler, s: SchedulerSession, clock: Clock, store: LocalFiles
 ) -> None:
-    """Review Focus 3, on two threads: either the write wins and the file stays, or the cleanup wins and the write is
+    """On two threads: either the write wins and the file stays, or the cleanup wins and the write is
     refused. On SQLite the writes are serialized anyway; PostgreSQL is the case that needs the row locks."""
     kind = resource_type(s, "Microscope", field_defs=[PHOTO])
     for round in range(8):

@@ -75,7 +75,7 @@ describe('a draft with a rule and tentative', () => {
   });
 });
 
-describe('the propose route’s own answer (M9 part C, Review Focus 5)', () => {
+describe('the propose route’s own answer (M9 part C)', () => {
   const fixture = JSON.parse(
     readFileSync(new URL('../../../python/open-scheduler-ai/tests/booking/answer.json', import.meta.url), 'utf8'),
   ) as { draft: Record<string, unknown> & { resources: { resource_id: string }[] } };

@@ -1,4 +1,4 @@
-"""First requests at once (plan Task 5 Step 4): the counters' upserts and an organization's first settings, from
+"""First requests at once: the counters' upserts and an organization's first settings, from
 several threads, on SQLite and PostgreSQL."""
 
 import threading

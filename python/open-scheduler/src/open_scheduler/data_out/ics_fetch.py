@@ -186,7 +186,7 @@ class _Workspace:
                 continue
             if kind.privacy == "private" and not self._private and self._feed.details:
                 # It stays home: its private block, with the stamp and version the owner may know of it. Busy only, it
-                # is written as any booking the owner may view, so that nothing in it tells its type (review I2).
+                # is written as any booking the owner may view, so that nothing in it tells its type.
                 block = self._block(private_block_id(booking.id), booking.start, booking.end, kind.private_label)
                 yield booking.start, replace(block, stamp=booking.updated_at, sequence=booking.version)
             else:

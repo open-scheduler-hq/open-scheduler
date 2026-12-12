@@ -1,4 +1,4 @@
-"""Parameter defaults in the template format (M8 part G plan, decision 1): a parameter may carry `default`, used when
+"""Parameter defaults in the template format: a parameter may carry `default`, used when
 the parameter isn't given; a given null leaves the `$param` out; a default its field refuses is the template's
 mistake."""
 

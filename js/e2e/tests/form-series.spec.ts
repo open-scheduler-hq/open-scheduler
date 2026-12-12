@@ -254,7 +254,7 @@ test('an occurrence opens on its own with a note; "Edit the series" changes ever
   }
 });
 
-test('a series that has begun says, under its times, that changed times need a start in the future (review I7)', async ({
+test('a series that has begun says, under its times, that changed times need a start in the future', async ({
   page,
 }) => {
   let made: string[] = [];
@@ -488,9 +488,7 @@ test('Dana, a viewer, sees an occurrence and its series read-only, without the s
 test.describe('in a browser east of UTC', () => {
   test.use({ timezoneId: 'Europe/Berlin' });
 
-  test('a whole day drawn on a Tuesday repeats on Tuesdays, and monthly on its own day (review C1)', async ({
-    page,
-  }) => {
+  test('a whole day drawn on a Tuesday repeats on Tuesdays, and monthly on its own day', async ({ page }) => {
     await openLab(page, week('2027-10-11'), 'Bob', 'Vacation');
     const tuesday = await dayStart(page, 'Tu 12');
     const y = (await center(await row(page, 'Bob'))).y;

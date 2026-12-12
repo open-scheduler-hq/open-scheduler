@@ -641,7 +641,7 @@ def test_meeting_rooms_comes_from_the_template_with_its_samples_next_week(
 
 @pytest.mark.parametrize("today", [date(2026, 12, 18), date(2026, 12, 19)])  # a Friday, a Saturday
 def test_meeting_rooms_makes_both_samples_whatever_the_weekday(scheduler: Scheduler, today: date) -> None:
-    """Review of M4 part E, M6: the samples lie in the next week, so seeding on a Friday or a Saturday still makes
+    """The samples lie in the next week, so seeding on a Friday or a Saturday still makes
     both, none left out for not being on a working day."""
     rooms = seed(scheduler, today=today).meeting_rooms
     assert rooms is not None
@@ -732,7 +732,7 @@ def test_main_keeps_the_pictures_next_to_the_database(tmp_path: Path) -> None:
 
 
 def test_projects_shows_a_tentative_allocation(scheduler: Scheduler, report: SeedReport) -> None:
-    """M8 part F plan decision 14: Projects' Allocation may be tentative and is filed under a category; the website
+    """Projects' Allocation may be tentative and is filed under a category; the website
     redesign is only pencilled in. Nothing else changes, so the counts and the utilization stay."""
     projects = report.workspaces["Projects"].id
     with open_session(scheduler) as s:

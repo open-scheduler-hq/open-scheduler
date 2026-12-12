@@ -1,7 +1,7 @@
 /**
- * The installation as the other projects find it (part F plan, decision 19): Alice sets it up through the setup
- * screen (the owner and an instance admin, of the organization "Acme") and starts with the three sample workspaces
- * (M8 part G decision 19); Bob joins Acme through an invitation, signing up in a request context of his own.
+ * The installation as the other projects find it: Alice sets it up through the setup
+ * screen (the owner and an instance admin, of the organization "Acme") and starts with the three sample workspaces; Bob
+ * joins Acme through an invitation, signing up in a request context of his own.
  */
 import { asPerson, invite, PEOPLE, SETUP_CODE, writeSeed } from './api';
 import { expect, test } from './fixtures';

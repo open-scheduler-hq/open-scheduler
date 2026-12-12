@@ -1,4 +1,4 @@
-"""Pro-rated allowances through the service (M8 spec §4.3; plan decisions 15–19): a person's allowance follows their
+"""Pro-rated allowances through the service (M8 spec §4.3): a person's allowance follows their
 employment dates and part-time week; their own row may say it's final; grants never are pro-rated."""
 
 from dataclasses import dataclass
@@ -102,7 +102,7 @@ def test_a_start_after_the_period_employs_no_day_of_it(s: SchedulerSession, staf
 
 
 def test_a_value_that_isnt_a_date_is_no_bound(s: SchedulerSession, staff: Staff) -> None:
-    """Review Focus 3: a type whose `joined` is a text field (types change after a quota is set up)."""
+    """A type whose `joined` is a text field (types change after a quota is set up)."""
     contractor = resource_type(
         s, "Contractor", field_defs=[FieldDef(key="joined", label="Joined", type=FieldType.TEXT)]
     )

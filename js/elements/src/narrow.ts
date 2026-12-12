@@ -11,7 +11,7 @@ export class Narrow {
 
   /**
    * Watches `target`'s width; `changed` runs when it crosses 600 px. `shown` is whether the element shows narrow now:
-   * the first width is compared with it, so an element put back in a wide place after it was narrow widens (review I5),
+   * the first width is compared with it, so an element put back in a wide place after it was narrow widens,
    * and one that starts wide gets no call.
    */
   constructor(target: Element, changed: (narrow: boolean) => void, shown = false) {

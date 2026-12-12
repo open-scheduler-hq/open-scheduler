@@ -1,6 +1,6 @@
-"""The instance admin's AI settings (M9 spec §2.4, §2.9, §2.10; part A plan, Task 6): read with the environment's
+"""The instance admin's AI settings (M9 spec §2.4, §2.9, §2.10): read with the environment's
 values marked, saved with the key sealed and never shown, removed, tested, the models listed, and the use counted per
-organization. The share follows who may create organizations, live (Review Focus 4)."""
+organization. The share follows who may create organizations, live."""
 
 import uuid
 from collections.abc import Iterator
@@ -186,7 +186,7 @@ def test_the_share_follows_who_may_create_organizations_live(inst: Inst) -> None
 
 def test_closing_organization_creation_keeps_the_key_unshared(inst: Inst) -> None:
     """Strangers may have opened organizations while anyone could: closing creation again must not hand those the
-    instance's key, so the default it had then is saved, until the instance admin chooses (the review's AI-1)."""
+    instance's key, so the default it had then is saved, until the instance admin chooses."""
     inst.ok("PUT", "/instance/ai", saved())
     inst.ok("PATCH", "/instance", {"organization_creation": "everyone"})
     mallory = inst.world.user("mallory@stranger.example", "Mallory")
@@ -313,7 +313,7 @@ def test_the_use_per_organization(inst: Inst) -> None:
 
 def test_a_provider_another_package_installs_is_offered_and_saved(inst: Inst, monkeypatch: pytest.MonkeyPatch) -> None:
     """The plugin's providers come from an entry point group (M9 spec §2.1): one more installed is offered, saved and
-    read back, not a 500 (the part A review, finding 6)."""
+    read back, not a 500."""
     import open_scheduler_ai.providers as registry
 
     real = registry._factories  # pyright: ignore[reportPrivateUsage]

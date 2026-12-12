@@ -1,4 +1,4 @@
-"""Migration 0015 (M8 spec §4; plan decisions 2, 9, 15, 21, 22): jobs gain `key`; quotas `carry_over`, `pro_rate`
+"""Migration 0015 (M8 spec §4): jobs gain `key`; quotas `carry_over`, `pro_rate`
 (both null), `weight` (`time`) and `balances` (`everyone`); allowances `pro_rate`, false for the rows that exist
 (they were entered as final amounts) and true by default for new ones; grants `carried_from` (null) with its unique
 constraint. Like the earlier upgrade tests, this runs SQLite with foreign keys on, since the upgrade rebuilds tables."""

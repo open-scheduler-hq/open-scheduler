@@ -134,8 +134,7 @@ def group_ids(s: Session, organization_id: uuid.UUID, user_id: uuid.UUID) -> tup
 
 
 def member_by_email(s: Session, organization_id: uuid.UUID, key: str) -> Person | None:
-    """The organization's enabled member whose email has this key (`accounts.email_key`), or None (M8 part B plan,
-    decision 16)."""
+    """The organization's enabled member whose email has this key (`accounts.email_key`), or None."""
     row = s.execute(
         select(UserRow.id, UserRow.display_name)
         .join(MembershipRow, MembershipRow.user_id == UserRow.id)
@@ -187,7 +186,7 @@ def _after(cursor: str | None) -> uuid.UUID | None:
         raise AppError(422, "cursor.invalid") from None
 
 
-# --- members, as an admin sees them (part D plan, decision 18) --------------------------------------------------------
+# --- members, as an admin sees them -----------------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -363,7 +362,7 @@ def at(code: str, field: str, position: int) -> list[dict[str, object]]:
     return [{"code": code, "path": ["body", field, position], "params": {}}]
 
 
-# --- the instance admin's: organizations, owners, auto-join (part D plan, decisions 21 and 22) ------------------------
+# --- the instance admin's: organizations, owners, auto-join -----------------------------------------------------------
 
 
 def organizations_page(
@@ -484,7 +483,7 @@ def _join_groups(s: Session, organization_id: uuid.UUID, user_id: uuid.UUID, gro
 def join_organization(
     s: Session, organization_id: uuid.UUID, user_id: uuid.UUID, groups: Sequence[uuid.UUID], *, clock: Clock
 ) -> bool:
-    """A new account joins the organization (a provider's, part E plan, decision 19), with `groups`, else the
+    """A new account joins the organization (a provider's), with `groups`, else the
     organization's default groups, those that are its manual groups. False, with nothing changed, when the
     organization is gone or the account is a member already."""
     organization = s.get(OrganizationRow, organization_id)
@@ -498,8 +497,8 @@ def join_organization(
 
 def auto_join(state: "AppState", user_id: uuid.UUID) -> list[uuid.UUID]:
     """The organizations an account joins once its sign-up address is verified the first time, by the account's
-    holder (decision 22; review I1): those `claiming` it, each with its default groups that are left, after what a
-    half-finished removal left of the account there is gone (`forget_leftovers`, review M3). The organizations it
+    holder (decision 22): those `claiming` it, each with its default groups that are left, after what a
+    half-finished removal left of the account there is gone (`forget_leftovers`). The organizations it
     joined. Call it after the verifying write committed."""
     with reading(state.database) as s:
         user = s.get(UserRow, user_id)

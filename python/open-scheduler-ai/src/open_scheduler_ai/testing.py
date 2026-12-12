@@ -1,4 +1,4 @@
-"""For hosts' and plugins' tests: a provider that answers from a script, with no network (M9 part A, Task 4)."""
+"""For hosts' and plugins' tests: a provider that answers from a script, with no network (M9 part A)."""
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field

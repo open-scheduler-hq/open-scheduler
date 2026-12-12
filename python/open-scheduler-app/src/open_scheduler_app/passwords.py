@@ -1,4 +1,4 @@
-"""Passwords (M7 spec §4.5; part C plan, decision 8): argon2id with argon2-cffi's defaults, rehashed on sign-in when
+"""Passwords (M7 spec §4.5): argon2id with argon2-cffi's defaults, rehashed on sign-in when
 they change. Every hash and verify waits for one of four slots, so the process never needs more than about 256 MiB
 for them; a dummy hash is verified when there's no user or the account is disabled, so all three answer alike."""
 

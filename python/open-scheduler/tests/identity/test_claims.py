@@ -1,4 +1,4 @@
-"""`claim_value`: how a claim is read by name or path (M6 spec §2.3), public for hosts (M7 part E, Task 1)."""
+"""`claim_value`: how a claim is read by name or path (M6 spec §2.3), public for hosts (M7 part E)."""
 
 from open_scheduler.identity import claim_value
 

@@ -1,4 +1,4 @@
-"""The response headers (M7 spec §5.6; part C plan, decision 7)."""
+"""The response headers (M7 spec §5.6)."""
 
 from pathlib import Path
 

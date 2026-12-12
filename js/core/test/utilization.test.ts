@@ -209,7 +209,7 @@ describe('utilizationCells', () => {
     expect([monday?.start.getHours(), monday?.end.getHours(), tuesday?.value.state]).toEqual([18, 18, 'away']);
   });
 
-  it('names each bucket by its own first day, as the workspace’s zone writes it (review I3)', () => {
+  it('names each bucket by its own first day, as the workspace’s zone writes it', () => {
     const toNewYork = (utc: Date) => wallClock(utc, 'America/New_York');
     // Shown from 6 PM the evening before in New York, the cells are still Monday's and Tuesday's.
     expect(utilizationCells(data, [OFF, OFF], toNewYork).map((one) => one.day)).toEqual(['2027-01-11', '2027-01-12']);
@@ -277,7 +277,7 @@ describe('UtilizationFeed (M5 spec §14: freshness)', () => {
     expect(paint.mock.calls).toEqual([[answer('week'), LATER]]);
   });
 
-  it('tries a failed read once more after 3 s, keeping the cells it shows meanwhile (review I4)', async () => {
+  it('tries a failed read once more after 3 s, keeping the cells it shows meanwhile', async () => {
     const read = vi.fn().mockRejectedValueOnce(new Error('timeout')).mockResolvedValueOnce(answer('day'));
     const paint = vi.fn();
     const failed = vi.fn();
@@ -316,7 +316,7 @@ describe('UtilizationFeed (M5 spec §14: freshness)', () => {
     expect(paint.mock.calls).toEqual([[answer('day'), LATER]]);
   });
 
-  it('aborts a read that a newer one or a stop made pointless (review I2)', async () => {
+  it('aborts a read that a newer one or a stop made pointless', async () => {
     const signals: AbortSignal[] = [];
     const read = vi.fn((_window: unknown, signal: AbortSignal) => {
       signals.push(signal);

@@ -1,5 +1,5 @@
 /**
- * The server's plugins in the admin area (`/o/<id>/admin/plugins`; part H1 plan, Task 10, decision 12): a card per
+ * The server's plugins in the admin area (`/o/<id>/admin/plugins`): a card per
  * plugin with its version, whether it's built in, and what it adds; the tenant settings panels of the UI plugins,
  * each under the server plugin it requires (the others under "Other panels"), each on its own page
  * (`plugins/panels/:panel`), mounted with core's `mountSettingsPanel` without a workspace, as part F's user panels.

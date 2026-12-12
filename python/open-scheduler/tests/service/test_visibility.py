@@ -1,5 +1,5 @@
 """The one module that decides what a user may see (M3 spec §4, §12): what it asks the host, how often, and what it
-hides. The services' reads and writes use it from Task 4 on."""
+hides. The services' reads and writes use it."""
 
 import uuid
 from collections.abc import Generator, Iterator

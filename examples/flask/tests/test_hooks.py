@@ -1,6 +1,5 @@
 """Flask's session signs people in to Open Scheduler's API too (M6 spec §6): the hooks open the session cookie with the
-app's own session interface and read the example's `users` table; admins are owners, everyone else a member (part C
-plan, decision 5)."""
+app's own session interface and read the example's `users` table; admins are owners, everyone else a member."""
 
 import time
 from datetime import timedelta

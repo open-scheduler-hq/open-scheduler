@@ -273,7 +273,7 @@ def test_any_authorization_header_gives_a_user_or_none(keys: Keys, value: str) -
     assert hooks.challenge(asked).startswith('Bearer realm="open-scheduler"')
 
 
-# --- review fixes -----------------------------------------------------------------------------------------------------
+# --- edge cases -------------------------------------------------------------------------------------------------------
 
 NEVER = 253402300799  # 9999-12-31T23:59:59Z: .NET's DateTime.MaxValue, for tokens that never expire
 
@@ -333,7 +333,7 @@ def test_a_hosts_own_key_ring_needs_no_key_setting(keys: Keys) -> None:
 
 
 def test_the_credential_is_a_bearer_token_only_when_one_was_checked(keys: Keys) -> None:
-    """M9 part D plan, decision 5: the MCP route takes bearer credentials only."""
+    """The MCP route takes bearer credentials only."""
     hooks = JwtHooks(settings(tenant="acme"), keys=Counting(keys))
     assert isinstance(hooks, CredentialHook)
     assert hooks.request_credential(request(f"Bearer {token(keys)}")) == Credential("bearer", read_only=False)

@@ -1,4 +1,4 @@
-"""The page at `/` (M6 spec §5; part C plan, decision 9): behind Django's `login_required`, it shows who is signed in
+"""The page at `/` (M6 spec §5): behind Django's `login_required`, it shows who is signed in
 and puts `<os-timeline>` and `<os-booking-form>` on the first workspace."""
 
 import json

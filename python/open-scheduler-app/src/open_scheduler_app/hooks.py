@@ -1,4 +1,4 @@
-"""`AppHooks` (M7 spec §4.7; part C plan, decision 16): the library's hooks for the app. A request's tenant and user
+"""`AppHooks` (M7 spec §4.7): the library's hooks for the app. A request's tenant and user
 are the caller `Identify` found, so they ask nothing of the database; the lookups the library makes without a
 request (notices, feeds, names) read the app's tables, one organization at a time."""
 
@@ -76,7 +76,7 @@ class AppHooks:
         return caller.token_ends_at if caller.token_id is not None else caller.session_ends_at
 
     def request_credential(self, request: Request) -> Credential:
-        """`bearer` for an API token, with its read-only flag; `cookie` for a session (M9 part D plan, decision 5)."""
+        """`bearer` for an API token, with its read-only flag; `cookie` for a session."""
         caller = caller_of(request)
         if caller.token_id is not None:
             return Credential("bearer", read_only=caller.read_only)
@@ -88,7 +88,7 @@ class AppHooks:
 
     def tenant_locale(self, tenant_id: str) -> str | None:
         """The organization's language, for the texts the library writes into its data, such as a carry-over grant's
-        note (M8 part C plan, decision 14); None (the engine's) when it chose none."""
+        note; None (the engine's) when it chose none."""
         organization = _organization(tenant_id)
         if organization is None:
             return None
@@ -167,15 +167,14 @@ class AppHooks:
         self, tenant_id: str, query: str, kinds: Collection[str], limit: int
     ) -> Sequence[FoundPrincipal]:
         """The organization's enabled members whose name holds `query` (any case) or whose email is exactly it, and its
-        groups whose name holds it; users first, by name. Never by part of an email, and an answer carries no email
-        (part A plan, decision 15)."""
+        groups whose name holds it; users first, by name. Never by part of an email, and an answer carries no email."""
         organization = _organization(tenant_id)
         text = query.strip()
         if organization is None or not text or limit < 1:
             return []
         found: list[FoundPrincipal] = []
         with reading(self._database) as s:
-            lower = lowercase(s)  # every letter's case on both databases (the final review's I3)
+            lower = lowercase(s)  # every letter's case on both databases
             if "user" in kinds:
                 people = s.execute(
                     select(UserRow.id, UserRow.display_name)
@@ -222,7 +221,7 @@ class AppHooks:
     # --- notification preferences -------------------------------------------------------------------------------------
 
     def notice_channels(self, tenant_id: str, user_id: str, kind: str) -> Collection[str] | None:
-        """The channels the member wants `kind` through, from their preferences (part E plan, decision 27); None (every
+        """The channels the member wants `kind` through, from their preferences; None (every
         channel) outside an organization or before the app is attached."""
         from .preferences import enabled  # preferences read the SMTP settings, which read the storage
 

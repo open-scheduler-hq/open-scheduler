@@ -432,7 +432,7 @@ def test_a_subject_whose_numbers_the_user_may_not_see_is_left_out(client: TestCl
 
 
 def test_an_own_quota_shows_bob_only_his_row(client: TestClient, hooks: HeaderHooks) -> None:
-    """M8 plan decision 23: the export asks `quota.view_balance` for a quota with `balances: "own"`."""
+    """The export asks `quota.view_balance` for a quota with `balances: "own"`."""
     t = team(client)
     call(client, "PATCH", f"/quotas/{t.annual}", {"balances": "own"}, status=200)
 

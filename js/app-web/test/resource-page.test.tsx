@@ -92,7 +92,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-describe("a resource's page (M8 part E plan, decision 23)", () => {
+describe("a resource's page", () => {
   it('shows its picture and its fields', async () => {
     renderApp('/o/a/r/r-1', api());
     expect(await screen.findByRole('heading', { level: 1, name: 'Microscope 1' })).toBeTruthy();
@@ -103,7 +103,7 @@ describe("a resource's page (M8 part E plan, decision 23)", () => {
     expect(screen.queryByText('Photo')).toBeNull(); // the picture is its own
   });
 
-  it('shows its picture under StrictMode, as main.tsx renders the app (review I4)', async () => {
+  it('shows its picture under StrictMode, as main.tsx renders the app', async () => {
     renderApp('/o/a/r/r-1', api(), { strict: true });
     const picture = (await screen.findByRole('img', { name: 'Microscope 1' })) as HTMLImageElement;
     expect(picture.src).toBe('blob:microscope');
@@ -154,7 +154,7 @@ describe("a resource's page (M8 part E plan, decision 23)", () => {
     expect(Math.round((to - from) / DAY)).toBe(14);
   });
 
-  it("says so when a workspace's bookings or the loans can't be read, never that it's free (review I5)", async () => {
+  it("says so when a workspace's bookings or the loans can't be read, never that it's free", async () => {
     renderApp(
       '/o/a/r/r-1',
       api({

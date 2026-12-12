@@ -1,4 +1,4 @@
-"""`open-scheduler serve` (M6 spec §3.1; part B plan, Task 5 and decisions 6, 7, 8, 16): the real command in a
+"""`open-scheduler serve` (M6 spec §3.1): the real command in a
 subprocess, on a free port, with the test key pair and SQLite in `tmp_path`."""
 
 import json

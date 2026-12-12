@@ -1,4 +1,4 @@
-"""First-run setup (M7 spec §4.6; part C plan, decision 13, done-when 5, Review Focus 4): a code logged at start (or
+"""First-run setup (M7 spec §4.6, done-when 5): a code logged at start (or
 given), and three steps, each in a write that locks the setup's record, so a retry resumes and two at once make one
 admin and one organization."""
 
@@ -112,7 +112,7 @@ def test_the_logged_line_names_the_setup_page(
 def test_the_code_is_logged_even_when_the_log_level_is_error(
     secrets: Secrets, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Review of M7 part C, M6: with `LOG_LEVEL=error` a fresh install would never show its code, and nothing would say
+    """With `LOG_LEVEL=error` a fresh install would never show its code, and nothing would say
     why, so the line goes out at the configured level when that is above WARNING."""
     secrets.allow_line("enter the setup code")
     caplog.set_level(logging.ERROR, logger="open_scheduler_app")

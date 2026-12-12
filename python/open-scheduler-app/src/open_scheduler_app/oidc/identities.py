@@ -1,4 +1,4 @@
-"""Accounts' identities at providers (M7 spec §7.3; part E plan, decisions 19 and 20): one person per (provider slug,
+"""Accounts' identities at providers (M7 spec §7.3): one person per (provider slug,
 issuer, `sub`), one identity per account at a provider and issuer.
 
 Resolving a sign-in, in this order, so the answers tell nobody which emails have accounts (decision 19): a known
@@ -211,7 +211,7 @@ def create_account(state: "AppState", provider: Provider, claims: Claims, plan: 
                 joined.append(grants)
             home = provider.organization_id
             # The provider's organization takes in whom the provider admits on its own (allow_sign_up), or whom that
-            # organization invited: never someone another organization invited (review I1).
+            # organization invited: never someone another organization invited.
             if home is not None and (provider.allow_sign_up or any(g.organization_id == home for g in joined)):
                 join_organization(s, home, user.id, provider.default_groups, clock=state.clock)
             identity_id = identity.id

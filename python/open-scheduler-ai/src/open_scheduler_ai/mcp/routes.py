@@ -1,4 +1,4 @@
-"""`POST /v1/plugins/ai/mcp` (M9 spec §5.2; part D plan, decision 9): MCP over Streamable HTTP, stateless, one JSON
+"""`POST /v1/plugins/ai/mcp` (M9 spec §5.2): MCP over Streamable HTTP, stateless, one JSON
 answer per request. Bearer tokens only (a browser's cookie never reaches the tools), and only while the organization
 has MCP on. Each tool call counts against the person's 60 a minute."""
 
@@ -98,7 +98,7 @@ async def mcp(request: Request, session: Session, scheduler: Public) -> Response
         return JSONResponse(error(None, INVALID_REQUEST, "Invalid request: the body is too large"), status_code=413)
     try:
         message: object = json.loads(body)
-    except (ValueError, UnicodeDecodeError, RecursionError):  # nested deeper than Python recurses (part D review, M2)
+    except (ValueError, UnicodeDecodeError, RecursionError):  # nested deeper than Python recurses
         return JSONResponse(error(None, PARSE_ERROR, "Parse error: the body isn't JSON"), status_code=400)
     caller = _throttled(session, scheduler, tool_caller(session, scheduler, read_only=credential.read_only))
     answer = await run_in_threadpool(handle, message, caller)

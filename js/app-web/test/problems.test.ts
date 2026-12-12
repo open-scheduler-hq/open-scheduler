@@ -55,7 +55,7 @@ describe('fieldErrors', () => {
     expect(result.summary).toBe('text of value.missing\ntext of value.invalid');
   });
 
-  it("takes a field's path with or without the body's prefix, as the server writes either (part G, decision 15)", () => {
+  it("takes a field's path with or without the body's prefix, as the server writes either", () => {
     const result = fieldErrors(
       validation([
         { code: 'value.invalid', path: ['invitation_days'] },

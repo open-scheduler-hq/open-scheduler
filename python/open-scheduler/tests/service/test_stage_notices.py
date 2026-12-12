@@ -1,4 +1,4 @@
-"""Notices per approval stage (M8 spec §3.3, §3.4; part B plan, Task 5, decision 14): a request goes to its current
+"""Notices per approval stage (M8 spec §3.3, §3.4): a request goes to its current
 stage's approvers (a field's users and groups' members, or a permission's holders), and to their current substitutes;
 a stage approval to the next stage's approvers and the booking's people; "for <user>" names whom a substitute acted
 for, by display name."""
@@ -140,7 +140,7 @@ def test_a_request_goes_to_its_first_stage_only(db: Database, scheduler: Schedul
 
 
 def test_a_stage_nobody_named_can_act_on_tells_who_can(db: Database, scheduler: Scheduler, team: Team) -> None:
-    """Review I4: on a private type the named manager can't see the request (decision 25), so it waits for someone who
+    """On a private type the named manager can't see the request (decision 25), so it waits for someone who
     can: the holders of `booking.approve` and `workspace.admin` hear of it, each still checked (Dana, without
     `booking.view_private` and without the lead stage, doesn't; Alice, the owner, does)."""
     with Scheduler(db, load_entry_points=False).session(nb.TENANT, User(id="setup")) as s:

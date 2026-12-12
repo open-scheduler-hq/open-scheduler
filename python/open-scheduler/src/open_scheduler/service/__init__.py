@@ -150,9 +150,9 @@ class SchedulerSession:
         return purge_user(self._ctx, user_id)
 
     def run_schedule(self, name: str) -> ScheduleRunOut:
-        """Queue the periodic schedule `name`'s job for this tenant now (`POST /v1/schedules/{name}/run`; M8 plan
-        decision 6), for a host that runs schedules itself: the worker runs it. `tenant.admin`. `NotFound`
-        (`schedule.not_found`) for a schedule that doesn't exist."""
+        """Queue the periodic schedule `name`'s job for this tenant now (`POST /v1/schedules/{name}/run`), for a host
+        that runs schedules itself: the worker runs it. `tenant.admin`. `NotFound` (`schedule.not_found`) for a schedule
+        that doesn't exist."""
         ctx = self._ctx
         with ctx.read():
             ctx.authorize("tenant.admin", None)
@@ -192,7 +192,7 @@ class SchedulerSession:
     ) -> TimelineOut:
         """Everything a timeline view of `[start, end)` needs, in one read (spec §5.3, M2 spec §10.1); holiday names
         in the language that matches `locale` (None: each country's own)."""
-        self._ctx.prepare_stages()  # whom a substitute stands in for, before the read (M8 part B plan, decision 20)
+        self._ctx.prepare_stages()  # whom a substitute stands in for, before the read
         return build_timeline(self._ctx, workspace_id, start, end, locale)
 
     def utilization(
@@ -337,7 +337,7 @@ class Scheduler:
         (§7.6; demos and tests). `webhook_timeout`: how long a delivery may take, the whole request (§7.5); positive
         and at most a minute, so it ends well inside its job's lease, else `ValueError`. `schedules`: queue the periodic
         schedules' jobs (M8 spec §4.1; False: a host runs them itself, through the route). `locale`: the language of the
-        texts jobs write when the hooks have no `TenantLocale` (M8 plan decision 14). `files`: where pictures are kept
+        texts jobs write when the hooks have no `TenantLocale`. `files`: where pictures are kept
         (M8 spec §6.1; None: nowhere, and the files routes answer 501)."""
         if event_retention < MIN_RETENTION:
             raise ValueError("event_retention must be at least one hour")
@@ -369,7 +369,7 @@ class Scheduler:
         self.max_file_bytes = DEFAULT_MAX_FILE_BYTES
         """The most `POST /v1/files` takes (`create_app(max_file_bytes=…)`)."""
         self.unnamed_file_limit = UNNAMED_LIMIT
-        """The most files of a day that no field names, per tenant (part E plan decision 7); tests lower it."""
+        """The most files of a day that no field names, per tenant; tests lower it."""
         self.secrets: SecretStore | None = None
         """What seals stored secrets (M9 spec §2.5): `create_app(secret_key=…)` sets it, or the host does; None: no
         secret can be stored."""
@@ -555,7 +555,7 @@ class Scheduler:
 
     def queue_schedules(self, now: datetime) -> list[str]:
         """Queue, for each schedule whose slot `now` falls in this process hasn't handled yet, its jobs, one per tenant,
-        each once whichever worker gets there first (plan decision 2). Returns the keys inserted. Nothing when this
+        each once whichever worker gets there first. Returns the keys inserted. Nothing when this
         scheduler's `schedules` is off. The worker calls it before each claim, `run_due_jobs` at its start. A schedule
         that can't be queued (its plugin's `tenants` raised) is logged once per slot and tried again at each call; the
         others still queue theirs."""

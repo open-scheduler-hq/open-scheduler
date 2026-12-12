@@ -1,4 +1,4 @@
-"""An organization's admins, by people (M7 spec §6.4; part D plan, decision 17). The library counts assignments (its
+"""An organization's admins, by people (M7 spec §6.4). The library counts assignments (its
 `LastAdmin`); the app counts the active members those assignments make admins, so a change that leaves an
 organization without one is refused, also when two admins act at once: the organization's row is locked inside the
 app's write, the change flushed, and the people counted again."""
@@ -61,7 +61,7 @@ def admin_people(s: Session, organization_id: uuid.UUID, principals: Principals)
 def lock_organization(s: Session, organization_id: uuid.UUID) -> OrganizationRow:
     """The organization's row, locked until the write ends (`FOR UPDATE` on PostgreSQL; SQLite has one writer):
     changes to who its admins are go one at a time. 404 `organization.not_found`."""
-    # FOR NO KEY UPDATE (review I3): it serializes the admins' writes, yet lets rows whose keys name the organization
+    # FOR NO KEY UPDATE: it serializes the admins' writes, yet lets rows whose keys name the organization
     # (a token, a membership) be added meanwhile, so neither waits on the other's row.
     row = s.scalar(select(OrganizationRow).where(OrganizationRow.id == organization_id).with_for_update(key_share=True))
     if row is None:

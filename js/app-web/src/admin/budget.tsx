@@ -1,5 +1,5 @@
 /**
- * A booking type's "Budget" (M8 spec §7.3; part F plan decision 16): hours a project may use, kept as a quota of the
+ * A booking type's "Budget" (M8 spec §7.3): hours a project may use, kept as a quota of the
  * workspace on this type alone, counted by share of working hours with no period and warning when it's exceeded. The
  * oldest such quota is the budget; its own page holds everything else about it. Save waits for the quotas' read (a
  * failed read would make a second budget), and a budget gone over says by how much. Deleting the type deletes its

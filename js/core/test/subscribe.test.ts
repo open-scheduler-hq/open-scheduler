@@ -155,7 +155,7 @@ describe('subscribe', () => {
 
   it('drops a connection that stays quiet longer than `idle`, and goes on with Last-Event-ID', async () => {
     // A proxy or a network that stalls without closing the connection: the server pings every 15 seconds, so a
-    // silence longer than `idle` means the connection is gone (review I3).
+    // silence longer than `idle` means the connection is gone.
     const { client, requests, wires } = server(['wire', 'wire']);
     const { seen, handlers } = recorder();
     const backoff = (attempt: number) => (attempt === 1 ? 0 : 60_000);

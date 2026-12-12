@@ -1,8 +1,8 @@
 /**
- * A booking's page (`/o/:org/bookings/:id`, part F plan, decision 11): the booking, its history, a link to its
- * workspace at its date, and approve, decline and cancel as `include=allowed` says on the list around it (review I5;
- * the server still decides, and a refusal shows). A private booking answers 403: the page says the person can't see it.
- * A loan shows its handover, and "Check out" / "Return" when allowed (M8 part D decision 30).
+ * A booking's page (`/o/:org/bookings/:id`): the booking, its history, a link to its
+ * workspace at its date, and approve, decline and cancel as `include=allowed` says on the list around it (* the server
+ * still decides, and a refusal shows). A private booking answers 403: the page says the person can't see it. A loan
+ * shows its handover, and "Check out" / "Return" when allowed.
  */
 import type { ApiClient, Booking, BookingAction, BookingType, User } from '@open-scheduler/core';
 import { useState } from 'react';
@@ -71,7 +71,7 @@ async function readBooking(library: ApiClient, id: string, signal: AbortSignal) 
   const booking = await unwrap(
     library.GET('/v1/bookings/{booking_id}', { params: { path: { booking_id: id } }, signal }),
   );
-  // The history names who acted and for whom a substitute did (M8 part B plan, decision 28).
+  // The history names who acted and for whom a substitute did.
   const actors: User[] = [];
   const [history, { users, allowed }] = await Promise.all([
     readAll(async (cursor) => {
@@ -161,7 +161,7 @@ export function BookingPage() {
             <HandoverActions
               library={library}
               booking={booking}
-              // The read's actions once the reread shows the answer's version or a newer one (final review I1).
+              // The read's actions once the reread shows the answer's version or a newer one.
               allowed={booking === read ? data.allowed : null}
               onDone={(result) => {
                 setNote(null);
@@ -198,7 +198,7 @@ interface HistoryEntry {
 
 /**
  * The booking's history, oldest first. An approval or decline at a stage of the type's says which ("Carol approved
- * Team lead"), and a substitute's says for whom ("for Dana"; M8 part B plan, decision 28).
+ * Team lead"), and a substitute's says for whom ("for Dana").
  */
 function History(props: { history: HistoryEntry[]; names: Names; type: BookingType | null }) {
   const { t, tag, zone } = useI18n();
@@ -210,7 +210,7 @@ function History(props: { history: HistoryEntry[]; names: Names; type: BookingTy
     if (id === session.user.id) return session.user.display_name || session.user.email;
     return props.names.user(id) ?? t('app.history.someone');
   };
-  // Only the type's own stages are named: a type without them has the implicit stage `approval` (review I2).
+  // Only the type's own stages are named: a type without them has the implicit stage `approval`.
   const stageLabel = (key: string) => props.type?.approval_stages?.find((stage) => stage.key === key)?.label ?? null;
   const said = (entry: HistoryEntry) => {
     const name = who(entry.user_id);

@@ -1,4 +1,4 @@
-"""The proposals an assistant makes over MCP (M9 spec §5.4; part D plan, decision 7).
+"""The proposals an assistant makes over MCP (M9 spec §5.4).
 
 Revision ID: 0003
 Revises: 0002

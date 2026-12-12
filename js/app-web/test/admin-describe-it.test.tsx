@@ -1,5 +1,5 @@
 /**
- * "Describe it" on "New workspace" (M9 spec §3.1; part B plan, Task 6, decisions 15 and 16): offered when the AI
+ * "Describe it" on "New workspace" (M9 spec §3.1): offered when the AI
  * plugin's status says setup is on; the description, the workspace's language and the samples box are posted, the
  * setup is polled every 2 s with its progress shown, and a done setup goes through the file flow (preview,
  * parameters, "Check", "Create"), the summary marked as the AI's. Cancel, a reload, an expired setup, a failed one and
@@ -146,7 +146,7 @@ describe('Describe it', () => {
     expect(await screen.findByRole('region', { name: 'What it makes' })).toBeTruthy();
     expect(screen.getByLabelText('Team name')).toBeTruthy();
     expect((screen.getByLabelText('Add the template’s sample bookings') as HTMLInputElement).checked).toBe(true);
-    // The workspace is made in the language chosen for it, as the setup's checks made it (review I3).
+    // The workspace is made in the language chosen for it, as the setup's checks made it.
     expect(sent(fake.requests, 'POST', '/api/v1/templates/describe').map((request) => request.body)).toEqual([
       { template: DOCUMENT, locale: 'de' },
     ]);
@@ -160,7 +160,7 @@ describe('Describe it', () => {
     expect(window.sessionStorage.getItem(STORED)).toBeNull();
   });
 
-  it('moves the focus with each phase and says when the setup is written (review M5)', async () => {
+  it('moves the focus with each phase and says when the setup is written', async () => {
     const fake = api({ 'GET /api/v1/plugins/ai/setup/{setup_id}': polled([setup('writing'), DONE]) });
     await describeIt(fake);
     const statusLine = () => document.querySelector('.describe-it-status');
@@ -193,7 +193,7 @@ describe('Describe it', () => {
       elsewhere.focus();
       await tick();
       expect(await screen.findByText(says)).toBeTruthy();
-      expect(document.activeElement).toBe(elsewhere);
+      await waitFor(() => expect(document.activeElement).toBe(elsewhere));
       app.unmount();
       window.sessionStorage.clear();
     }

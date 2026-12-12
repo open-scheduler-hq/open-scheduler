@@ -212,10 +212,10 @@ def _tried(ai: AiPlugin, session: Session, scheduler: Public, body: TestIn | Non
     if compatible and base_url is None:
         raise unprocessable("an OpenAI-compatible provider needs a base URL from the instance's list")
     key = trimmed_key(body.key.get_secret_value() if body.key is not None else None)
-    # The stored key fills in for its own endpoint only (the part A review, finding 1).
+    # The stored key fills in for its own endpoint only.
     if key is None and row is not None and endpoint(row.provider, row.base_url) == endpoint(body.provider, base_url):
         key = open_key(scheduler, row.key_sealed, where=SETTING_KEY, row_id=row.id)
-    if key is None and body.provider in ("anthropic", "openai"):  # else they'd get an empty key (part A review, #15)
+    if key is None and body.provider in ("anthropic", "openai"):  # else they'd get an empty key
         raise unprocessable("the test needs the key", code="ai.key_missing")
     return ProviderSettings(kind=body.provider, model=body.model, base_url=base_url, key=key)
 
@@ -235,7 +235,7 @@ def test_settings(session: Session, scheduler: Public, body: TestIn | None = Non
         user_id=session.user.id,
         settings=given,
         # On the instance's key the provider's message is about the instance's account, which this admin, maybe a
-        # stranger on an instance that shares, doesn't own (the part A review, finding 13).
+        # stranger on an instance that shares, doesn't own.
         show_message=given is not None or found.mode != "instance",
     )
     return TestOut(ok=tried.ok, model=tried.model, latency_ms=tried.latency_ms)

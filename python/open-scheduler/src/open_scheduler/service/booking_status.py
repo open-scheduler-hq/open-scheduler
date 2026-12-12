@@ -111,7 +111,7 @@ def series_stages(
     now: datetime,
     stages: Sequence[ApprovalStage] | None = None,
 ) -> dict[uuid.UUID, str | None]:
-    """Each series' approval stage (M8 part B plan, decision 5): that of its earliest requested occurrence that hasn't
+    """Each series' approval stage: that of its earliest requested occurrence that hasn't
     started, the set approving the series acts on; None when it has none. One query for all of them. `stages`: the
     stages to place the occurrences' keys among instead of their type's, such as the type's before a change."""
     found: dict[uuid.UUID, str | None] = dict.fromkeys(series_ids)
@@ -151,8 +151,7 @@ def is_out(booking: Booking) -> bool:
 
 def checked_out(booking: Booking, reason: str | None = None) -> InvalidState:
     """409 `booking.checked_out` (M8 spec §5.1): the booking is checked out; return it first. `reason`
-    `needs_approval`: the change would need approval again, which a loan that's out can't wait for (part D plan
-    decision 11)."""
+    `needs_approval`: the change would need approval again, which a loan that's out can't wait for."""
     params: dict[str, object] = {"reason": reason} if reason else {}
     return InvalidState(
         f"booking {booking.id} is checked out; return it first", code="booking.checked_out", params=params
@@ -160,7 +159,7 @@ def checked_out(booking: Booking, reason: str | None = None) -> InvalidState:
 
 
 def ensure_not_out(booking: Booking) -> None:
-    """Refuse a cancel, decline or delete of a booking that's out (part D plan decision 11)."""
+    """Refuse a cancel, decline or delete of a booking that's out."""
     if is_out(booking):
         raise checked_out(booking)
 
@@ -176,7 +175,7 @@ def invalid_transition(booking: Booking, action: StatusAction) -> InvalidState:
 
 
 def stale_stage(booking: Booking) -> InvalidState:
-    """409 `booking.stale_stage` (M8 part B plan, decision 18): the request moved on to a stage the user may not
+    """409 `booking.stale_stage`: the request moved on to a stage the user may not
     approve while their action waited for its lock; nothing changed."""
     return InvalidState(
         "the request moved on to another approval stage",

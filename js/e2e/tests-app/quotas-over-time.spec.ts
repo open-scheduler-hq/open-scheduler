@@ -1,5 +1,5 @@
 /**
- * Quotas over time in the browser (M8 spec §4; part C plan, Task 7, decisions 30–31), in English and in German. Alice,
+ * Quotas over time in the browser (M8 spec §4), in English and in German. Alice,
  * the organization's admin, gives a quota of 24 days a year per resource carry-over without expiry and pro-rating by a
  * row's first and last day employed. The person joined on 1 July last year and leaves on 30 June this year, so each
  * year gives them half: 12 of 24. Alice carries last year over now, including people added since (the row and the

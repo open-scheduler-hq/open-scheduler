@@ -1,5 +1,5 @@
 /**
- * The setup's last step, the sample workspaces (M8 spec §8.4; part G plan, decision 15): the installed templates,
+ * The setup's last step, the sample workspaces (M8 spec §8.4): the installed templates,
  * ticked unless one needs a value without a default; one apply each, in the setup's language, with the browser's
  * zone and country where a template takes them; one refused leaves the others; "Skip"; none installed; and `/setup`
  * once set up.
@@ -124,7 +124,7 @@ describe('the sample workspaces step', () => {
     await waitFor(() => expect(app.location()).toBe('/o/o-acme'));
   });
 
-  it('leaves a zone the server doesn’t know to the template’s default (review: Etc/Unknown, old tzdata)', async () => {
+  it('leaves a zone the server doesn’t know to the template’s default (Etc/Unknown, old tzdata)', async () => {
     vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({
       ...new Intl.DateTimeFormat('en').resolvedOptions(),
       timeZone: 'America/Ciudad_Juarez',
@@ -157,7 +157,7 @@ describe('the sample workspaces step', () => {
     expect(browserZone()).toBeNull();
   });
 
-  it('waits for the holiday library’s countries before it starts, so the country is never dropped (review)', async () => {
+  it('waits for the holiday library’s countries before it starts, so the country is never dropped', async () => {
     let answer: (response: Response) => void = () => undefined;
     const countries = new Promise<Response>((resolve) => {
       answer = resolve;

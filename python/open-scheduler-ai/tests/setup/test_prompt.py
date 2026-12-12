@@ -1,4 +1,4 @@
-"""The AI workspace setup's prompt (M9 spec §3.2; M9 part B plan, decisions 4–8 and 19): the format guide generated
+"""The AI workspace setup's prompt (M9 spec §3.2): the format guide generated
 from the library's input models, the example, the instructions, and the request a turn sends."""
 
 import json

@@ -1,4 +1,4 @@
-"""The engine with the AI plugin installed (M9 part A, Task 3): its settings are the plugin's to check."""
+"""The engine with the AI plugin installed (M9 part A): its settings are the plugin's to check."""
 
 import time
 from pathlib import Path
@@ -41,7 +41,7 @@ def test_a_misspelt_name_keeps_the_engine_from_starting(tmp_path: Path, monkeypa
 
 
 def test_a_service_tokens_person_reaches_the_mcp_route(db: Database) -> None:
-    """M9 part D plan, decision 5: `JwtHooks` says a checked token is a bearer credential, so MCP answers it."""
+    """`JwtHooks` says a checked token is a bearer credential, so MCP answers it."""
     secret = "s" * 32
     hooks = JwtHooks(
         JwtSettings(issuer="https://id.example", audience=("open-scheduler",), secret=secret, tenant="acme")

@@ -1,5 +1,5 @@
 /**
- * A sign-in provider's form (part G plan, decision 12): `ProviderIn`'s fields, slug and issuer fixed once made (the
+ * A sign-in provider's form: `ProviderIn`'s fields, slug and issuer fixed once made (the
  * server answers `value.fixed`), the client secret write-only (empty keeps it; "Remove the client secret" makes it a
  * public client), scopes as lines, the organization from the instance's. Syncing groups needs a groups claim and an
  * organization, checked here since the server says so without a field. `default_groups` is the API's: shown, never

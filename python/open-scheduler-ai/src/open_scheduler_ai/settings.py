@@ -106,7 +106,7 @@ class Effective:
 
 
 # Providers whose address is their own: a base URL beside them is never used, so a key saved for them can't be sent
-# elsewhere by adding one (the part A review, finding 1).
+# elsewhere by adding one.
 FIXED_ADDRESS: Final = frozenset({"anthropic", "openai"})
 
 
@@ -345,8 +345,8 @@ def unprocessable(detail: str, code: str = "ai.invalid", **params: object) -> Un
 
 
 def trimmed_key(key: str | None) -> str | None:
-    """A key as typed, without the spaces and line breaks a paste brings along, which the provider would refuse (the
-    part A review, #15); 422 `ai.key_missing` for one that is nothing else."""
+    """A key as typed, without the spaces and line breaks a paste brings along, which the provider would refuse; 422
+    `ai.key_missing` for one that is nothing else."""
     if key is None:
         return None
     if not key.strip():
@@ -458,7 +458,7 @@ class InstanceChange:
 
 def update_instance(scheduler: Scheduler, ai: AiPlugin, change: InstanceChange, *, by: str) -> None:
     """Stores the instance's settings. What the environment sets still wins when read (`instance_view`), and is kept
-    as stored here: a screen leaves those fields out, which must not clear them (the part A review, finding 2)."""
+    as stored here: a screen leaves those fields out, which must not clear them."""
     change = dataclasses.replace(change, key=trimmed_key(change.key))
     _check_kind(change.provider)
     base_url = check_url(change.base_url, None)
@@ -570,7 +570,7 @@ def clear_instance(scheduler: Scheduler, *, by: str) -> None:
 def keep_share(scheduler: Scheduler, ai: AiPlugin, share: Share, *, by: str) -> None:
     """Saves `share` as the instance's choice when nothing chose one yet (neither a save nor the environment), so a
     later change of the host's default leaves it. The app calls it with `none` when organization creation closes
-    again: organizations strangers opened meanwhile must not get the instance's key (the whole-project review, AI-1)."""
+    again: organizations strangers opened meanwhile must not get the instance's key."""
     if ai.environment.share is not None:
         return
     now = scheduler.clock().astimezone(UTC)

@@ -1,8 +1,7 @@
 /**
  * Pictures for a component's life (M8 spec §6.1): fetched once through the app's client and shown through `blob:`
  * URLs, revoked when the component goes. The cache is made on first use and made again after a dispose, so React's
- * StrictMode, which runs every cleanup once after mounting (`main.tsx`), doesn't leave a disposed one behind (review
- * I4).
+ * StrictMode, which runs every cleanup once after mounting (`main.tsx`), doesn't leave a disposed one behind.
  */
 import { type ApiClient, ImageCache } from '@open-scheduler/core';
 import { useCallback, useEffect, useRef } from 'react';

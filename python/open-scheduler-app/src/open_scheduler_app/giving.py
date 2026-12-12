@@ -1,4 +1,4 @@
-"""Giving only what one holds (M7 spec §6.4, spec decision 3; part D plan, decision 16). Putting someone in a group
+"""Giving only what one holds (M7 spec §6.4, spec decision 3). Putting someone in a group
 gives them every role assigned to the group; an invitation gives groups and roles. Each is checked as the library
 checks an assignment, `role.assign` (the role's every permission, in its scope), as the admin who gives it."""
 

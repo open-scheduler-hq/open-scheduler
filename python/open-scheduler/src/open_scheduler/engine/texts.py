@@ -8,7 +8,7 @@ __all__ = ["TEXT_LOCALE_PATTERN", "best_tag"]
 TEXT_LOCALE_PATTERN: Final = r"^[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{1,8})*$"
 """A locale a text takes as a key: a language of 2 or 3 letters (`de`, `fil`), then subtags. In a template, a longer
 first part would read an object of the document, such as `{"default": …, "range": …}`, as localized text; so an export
-takes only these (review of M4 part E, M5)."""
+takes only these."""
 
 
 def best_tag(tags: Iterable[str], locale: str) -> str | None:

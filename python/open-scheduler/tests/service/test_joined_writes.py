@@ -1,7 +1,7 @@
 """Service calls join a write of their session (M4 spec §13.3: "part E lets the services join a write that is
 already open"). A call inside `session.write()` runs in that transaction: no commit, event numbering or listeners of
 its own, so everything commits together or not at all. `session.savepoint()` runs a part that may fail alone. Another
-session's write in the same thread is still refused at once (review I3 of M4 part A)."""
+session's write in the same thread is still refused at once."""
 
 import time
 import uuid
@@ -153,7 +153,7 @@ def created_facts(s: SchedulerSession, seq: int) -> list[tuple[str, list[str], d
 
 
 def test_the_calls_after_a_change_in_a_write_see_it(scheduler: Scheduler) -> None:
-    """Review I2: what the operation keeps about records (event facts, the types' privacy, the resources' users) is
+    """What the operation keeps about records (event facts, the types' privacy, the resources' users) is
     dropped after each joined call that changed something, so a later booking's event isn't stored with its type's
     old privacy and its resource's old user, which a webhook without private data would then be sent."""
     with scheduler.session("acme", ALICE) as s:
@@ -172,7 +172,7 @@ def test_the_calls_after_a_change_in_a_write_see_it(scheduler: Scheduler) -> Non
 
 
 def test_a_call_that_fails_inside_a_write_and_is_caught_leaves_nothing(scheduler: Scheduler) -> None:
-    """Review I5: a joined call runs in a savepoint, so one that raises leaves none of its rows or events, and the
+    """A joined call runs in a savepoint, so one that raises leaves none of its rows or events, and the
     write carries on."""
     with scheduler.session("acme", ALICE) as s:
         lab = make_lab(s)

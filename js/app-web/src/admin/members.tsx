@@ -1,5 +1,5 @@
 /**
- * The members (`/o/<id>/admin/members`; part G plan, decision 9): searched and paged; each with their groups, second
+ * The members (`/o/<id>/admin/members`): searched and paged; each with their groups, second
  * factor, last sign-in and state; "Groups" changes a member's groups (a synced group stays as it is, as the server
  * takes the whole list), "Remove" takes them out of the organization after asking. The invitations follow.
  */

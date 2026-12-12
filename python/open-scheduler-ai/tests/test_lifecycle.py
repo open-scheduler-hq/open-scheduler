@@ -1,5 +1,5 @@
-"""A provider is closed after its call or its model list, so its connections don't wait for a garbage collection
-(the part A review, finding 10); a provider without `close` (another package's) is used as it is."""
+"""A provider is closed after its call or its model list, so its connections don't wait for a garbage collection; a
+provider without `close` (another package's) is used as it is."""
 
 from typing import Any
 

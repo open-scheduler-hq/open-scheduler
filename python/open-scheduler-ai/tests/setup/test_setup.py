@@ -1,4 +1,4 @@
-"""AI workspace setup (M9 spec §3.1–3.4; part B plan, decisions 7–12): a setup row per description, its turns as jobs,
+"""AI workspace setup (M9 spec §3.1–3.4): a setup row per description, its turns as jobs,
 each answer checked as applying would check it, repaired with the errors at most twice; nothing is made."""
 
 import copy
@@ -82,7 +82,7 @@ def test_a_valid_answer_is_done_with_its_preview_and_nothing_made(db: Database) 
 
 
 def test_a_nul_in_the_description_is_refused_and_one_in_the_summary_dropped(db: Database) -> None:
-    """Review of M9 part B, M2: PostgreSQL can't store a NUL in text, so the description's is a 422 (on every
+    """PostgreSQL can't store a NUL in text, so the description's is a 422 (on every
     database), and the model's summary is stored without one."""
     reply = {**answer(), "summary": "A\x00 lab."}
     with client_for(db, fake=FakeProvider(replies=[reply])) as env:
@@ -147,7 +147,7 @@ def test_an_answer_that_isnt_json_is_repaired(db: Database) -> None:
 
 
 def test_prose_through_a_real_compatible_adapter_is_repaired(db: Database) -> None:
-    """A local model that answers prose: the real adapter's `ai.bad_answer`, then a repair (Review Focus 1)."""
+    """A local model that answers prose: the real adapter's `ai.bad_answer`, then a repair."""
     prose = exchange("openai_completion")
     prose["choices"][0]["message"]["content"] = "Here is a template for your lab with three microscopes."
     valid = exchange("openai_completion")

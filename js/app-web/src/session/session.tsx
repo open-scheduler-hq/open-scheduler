@@ -1,5 +1,5 @@
 /**
- * The session (part F plan, Task 5): the instance's status, then who is signed in, read once at the start and again
+ * The session: the instance's status, then who is signed in, read once at the start and again
  * on `reload()`; the connection and both clients, made once per page. A reload never unmounts the pages under it.
  */
 import type { ApiClient, Problem } from '@open-scheduler/core';
@@ -22,7 +22,7 @@ export interface SessionState {
   /** End the session at the server, then open the sign-in page (`stay`: stay on this page, signed out). */
   /**
    * Ends the session at the server; true once it ended (or had already). False when the server or the network
-   * failed: the person is still signed in, and the caller says so (review I4).
+   * failed: the person is still signed in, and the caller says so.
    */
   signOut(options?: { stay?: boolean }): Promise<boolean>;
   /** Take a session the server answered with (`PUT /session/organization`). */
@@ -113,7 +113,7 @@ export function SessionProvider(props: { children: ReactNode; fetchImpl?: typeof
         setupSecondFactor() {
           go.current('/settings/second-factor', { replace: true, state: { notice: NOTICE_SECOND_FACTOR } });
         },
-        // Sent again only for the same person (review I3): after someone else signed in in another tab, this tab
+        // Sent again only for the same person: after someone else signed in in another tab, this tab
         // takes their session and shows the refusal, and never writes in their name what was meant for the first.
         async sessionStale(): Promise<boolean> {
           const before: string | null = connection.csrfToken;

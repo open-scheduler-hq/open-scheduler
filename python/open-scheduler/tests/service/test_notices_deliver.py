@@ -79,7 +79,7 @@ def test_each_recipient_gets_a_delivery_through_each_channel(db: Database, offic
 
 
 def test_a_delivery_names_the_notices_tenant(db: Database, office: Office) -> None:
-    """A channel links into the notice's organization and reads the host's data for it (M7 part E, Task 1)."""
+    """A channel links into the notice's organization and reads the host's data for it (M7 part E)."""
     pings = Pings(("people", "approvers"))
     host = scheduler(db, pings)
     with as_user(host, "dana") as dana:
@@ -278,7 +278,7 @@ class ActorUnknowable(Host):
 
 
 def test_an_actor_whose_name_cant_be_looked_up_is_named_by_id(db: Database, office: Office) -> None:
-    """The review of part A: the actor's name is cosmetic; a lookup that raises names them by id, it doesn't fail the
+    """The actor's name is cosmetic; a lookup that raises names them by id, it doesn't fail the
     delivery."""
     pings = Pings(("eve",))
     host = scheduler(db, pings, hooks=ActorUnknowable())
@@ -373,7 +373,7 @@ def test_no_delivery_shows_what_the_api_hides(
 
 
 def test_a_delivery_shows_a_day_booking_as_days_in_the_workspaces_zone(db: Database, office: Office) -> None:
-    """Correctness review, finding I5: an email to someone without a zone of their own said "22 Dec 23:00 – 2 Jan
+    """An email to someone without a zone of their own said "22 Dec 23:00 – 2 Jan
     23:00" (UTC) for a vacation of 23 Dec – 2 Jan in Berlin."""
     from .build import alloc
 

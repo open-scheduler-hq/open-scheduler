@@ -1,4 +1,4 @@
-/** The instance's organizations and users (part G plan, Task 9, decision 12). */
+/** The instance's organizations and users. */
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { InstanceOrganizationOut, InstanceUserOut } from '../src/api/types';
@@ -135,7 +135,7 @@ describe("the instance's organizations", () => {
     const form = await screen.findByRole('form', { name: 'New organization' });
     fireEvent.change(within(form).getByLabelText('Name'), { target: { value: 'Delta' } });
     fireEvent.change(within(form).getByRole('combobox', { name: 'User' }), { target: { value: 'bo' } });
-    // Review M4: each user is offered with their email, so two of the same name can be told apart.
+    // Each user is offered with their email, so two of the same name can be told apart.
     fireEvent.click(await within(form).findByRole('option', { name: 'Bob (bob@x.example)' }));
     fireEvent.click(within(form).getByRole('button', { name: 'Create organization' }));
     expect(await screen.findByText('Delta was created.')).toBeTruthy();
@@ -256,7 +256,7 @@ describe("the instance's organizations", () => {
       expect(within(screen.getByRole('table', { name: 'Organizations' })).getByText('Beta Labs')).toBeTruthy(),
     );
     expect(seen.map((request) => request.body)).toEqual([{ name: 'Beta Labs' }, { name: 'Beta Labs' }]);
-    // Review I3: clicks in the dialogs aren't elsewhere, so the row's menu stays open for the focus to come back to.
+    // Clicks in the dialogs aren't elsewhere, so the row's menu stays open for the focus to come back to.
     const row = rowOf(screen.getByRole('table', { name: 'Organizations' }), 'Beta Labs');
     expect(
       within(row)
@@ -424,7 +424,7 @@ describe("the instance's users", () => {
       ).toBeNull(),
     );
     expect(sent(app.requests, 'DELETE', '/api/app/v1/instance/users/u-bob')).toHaveLength(1);
-    // Review I3: the focus goes on to a row next to the one deleted.
+    // The focus goes on to a row next to the one deleted.
     await waitFor(() => expect(document.activeElement?.closest('tr[data-row]')).not.toBeNull());
     expect(screen.getByRole('table', { name: 'Users' }).contains(document.activeElement)).toBe(true);
   });

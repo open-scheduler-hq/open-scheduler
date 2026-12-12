@@ -116,13 +116,13 @@ def first_stage(booking_type: BookingType) -> str:
 def authorize_confirm(ctx: Context, draft: BookingDraft, booking_type: BookingType) -> None:
     """Confirming a booking of a type that needs approval at once asks `booking.approve` at every stage, each with
     the draft at that stage (M8 spec §3.1): it skips them all. Never as a substitute: confirming at once acts for no
-    one, so a substitute's booking waits for approval like anyone's (M8 part B, Task 4)."""
+    one, so a substitute's booking waits for approval like anyone's (M8 part B)."""
     for stage in type_stages(booking_type):
         ctx.authorize("booking.approve", draft.model_copy(update={"approval_stage": stage.key}), substitute=False)
 
 
 def written_stage(booking: Booking | None, plan: Plan, *, restart: bool) -> str | None:
-    """The approval stage a write leaves the booking at (M8 part B plan, decision 6): none unless it's requested; the
+    """The approval stage a write leaves the booking at: none unless it's requested; the
     first stage for a new request, one that was something else, and one whose times, resources, amounts, type or
     user change (`restart`); otherwise the stage it waits at, or the first when that key is gone."""
     if plan.status is not BookingStatus.REQUESTED:
@@ -245,7 +245,7 @@ def business_issues(
 
 
 def type_issues(plan: Plan, stored: tuple[uuid.UUID, bool] | None) -> list[Issue]:
-    """What the type allows (M8 spec §7.1, §7.3; part F plan decisions 2, 8a). `stored`: on an update, the booking's
+    """What the type allows (M8 spec §7.1, §7.3). `stored`: on an update, the booking's
     or template's type and `tentative` as saved; None for a new one. Only what differs from it is checked, so an
     archived type keeps its bookings editable and a type switched off keeps its tentative ones."""
     issues: list[Issue] = []
@@ -574,8 +574,7 @@ def insert(
 
 def apply(s: OSSession, booking: Booking, plan: Plan, user_id: str) -> None:
     """Write the plan; bump `version` only if something changed (spec §5.5). A new status gets a history entry. A
-    request whose times, resources, amounts, type or user change starts again at the first approval stage (M8 part B
-    plan, decision 6)."""
+    request whose times, resources, amounts, type or user change starts again at the first approval stage."""
     fields = visible_values(plan.defs, plan.fields) if plan.check_fields else booking.fields
     old_allocations = [(a.resource_id, a.amount) for a in booking.allocations]
     allocations_changed = old_allocations != plan.allocations
@@ -596,7 +595,7 @@ def apply(s: OSSession, booking: Booking, plan: Plan, user_id: str) -> None:
         "booked_for": plan.booked_for,
         "status": plan.status.value,
         "approval_stage": written_stage(booking, plan, restart=moved or allocations_changed),
-        "tentative": plan.tentative,  # not a move: it keeps the stage (part F plan decision 3)
+        "tentative": plan.tentative,  # not a move: it keeps the stage
     }
     changed = [name for name, value in new.items() if getattr(booking, name) != value]
     if not changed and not allocations_changed:

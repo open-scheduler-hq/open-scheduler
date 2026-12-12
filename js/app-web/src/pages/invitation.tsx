@@ -1,5 +1,5 @@
 /**
- * `/invitation#code=…` (part F plan, Task 7): who invites whom to what; the invited person accepts when signed in,
+ * `/invitation#code=…`: who invites whom to what; the invited person accepts when signed in,
  * signs up with it (which accepts it) or signs in (with the second factor in place, so the code stays here) and
  * accepts. Signed in as someone else, the page says so and offers to sign out, staying here.
  */

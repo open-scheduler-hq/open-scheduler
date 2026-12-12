@@ -40,7 +40,7 @@ MODELS_MAX: Final = 200
 
 @dataclass(frozen=True)
 class Tried:
-    """A test call's outcome (part A plan, decision 9)."""
+    """A test call's outcome."""
 
     ok: bool
     model: str

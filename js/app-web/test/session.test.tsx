@@ -180,7 +180,7 @@ describe('the session', () => {
     expect(out?.headers.get('x-csrf-token')).toBe('token-1');
   });
 
-  describe('a write refused for its CSRF token (review I3)', () => {
+  describe('a write refused for its CSRF token', () => {
     const bob = sessionOut({
       user: { ...sessionOut().user, id: 'u-bob', email: 'bob@x.example', display_name: 'Bob' },
       csrf_token: 'token-2',

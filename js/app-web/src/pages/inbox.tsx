@@ -1,5 +1,5 @@
 /**
- * The inbox (`/o/:org/inbox`, part F plan, decision 10): the person's notices in their language and zone, 50 at a
+ * The inbox (`/o/:org/inbox`): the person's notices in their language and zone, 50 at a
  * time. Opening one marks it read and goes to its booking or series; a private one, or one whose subject is gone, is
  * only marked read. "Mark all as read" too; the bell then reads its count again.
  */

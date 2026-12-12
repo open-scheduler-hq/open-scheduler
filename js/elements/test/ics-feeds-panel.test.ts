@@ -195,7 +195,7 @@ describe('the calendar feeds panel', () => {
     );
   });
 
-  it('separates what a feed shows in its text, so it reads apart without styles (review I6)', async () => {
+  it('separates what a feed shows in its text, so it reads apart without styles', async () => {
     const { element } = mounted(server());
     await vi.waitFor(() => expect(rows(element)).toHaveLength(2));
     const meta = rows(element)[0]?.querySelector('.os-ics-feed-meta');
@@ -217,7 +217,7 @@ describe('the calendar feeds panel', () => {
     );
   });
 
-  describe('keeps the keyboard in its place (review I6)', () => {
+  describe('keeps the keyboard in its place', () => {
     const rotating = () =>
       server((request) => {
         if (request.method === 'POST' && request.url === `${FEEDS}/f1/rotate`)

@@ -1,11 +1,11 @@
-"""Pictures (M8 spec §6.1; part E plan decisions 4–10): a row per file in `os_file`, its bytes in the host's
+"""Pictures (M8 spec §6.1): a row per file in `os_file`, its bytes in the host's
 `FileStore` under `file_key(tenant, id)`.
 
 The row is committed first and the bytes put after it, so the store is never asked inside a transaction; a put that
 fails deletes what may have landed, then the row. A row whose bytes never arrived (a crash between the two) reads as
 missing until `files.cleanup` removes it, since no field names it. The cleanup removes a row with a `files.delete` job
 queued in the same write, then deletes the bytes once that write has committed; the job deletes them again, with
-retries, so bytes a failing store kept don't stay for ever (review I3)."""
+retries, so bytes a failing store kept don't stay for ever."""
 
 import hashlib
 import logging
@@ -69,7 +69,7 @@ def file_out(row: File) -> FileOut:
 
 def named_file_ids(s: OSSession) -> set[uuid.UUID]:
     """The ids that resources' `image` fields name, in the session's tenant, compared as UUIDs: a value stored in
-    another spelling (upper case, bare hex) still names its file (review I1)."""
+    another spelling (upper case, bare hex) still names its file."""
     keys: dict[uuid.UUID, list[str]] = {}
     for type_id, defs in s.execute(select(ResourceType.id, ResourceType.field_defs)):
         images = [str(d["key"]) for d in defs if d.get("type") == IMAGE and "key" in d]
@@ -88,7 +88,7 @@ def named_file_ids(s: OSSession) -> set[uuid.UUID]:
 
 
 def canonical_pictures(defs: Sequence[FieldDef], values: Mapping[str, object]) -> dict[str, object]:
-    """`values` with each `image` value in a UUID's canonical spelling, as it's stored (review I1)."""
+    """`values` with each `image` value in a UUID's canonical spelling, as it's stored."""
     return {
         key: str(uuid.UUID(str(value)))
         if is_file_id(value) and any(d.key == key and d.type == FieldType.IMAGE for d in defs)
@@ -119,7 +119,7 @@ def picture_issues(
 ) -> list[Issue]:
     """`field.file_not_found` at `fields.<key>` for each `image` value that changed from `before` and names no file of
     the tenant. The rows it finds stay locked until the write ends, so the cleanup, which locks a row before it looks
-    whether a field names it, either sees this write's value or has removed the file first (Review Focus 3). Values
+    whether a field names it, either sees this write's value or has removed the file first. Values
     of the wrong type are `validate_values`' to refuse."""
     wanted: dict[str, uuid.UUID] = {}
     for definition in defs:
@@ -243,7 +243,7 @@ class Files:
         """Removes the tenant's files that no `image` field names and that were uploaded more than a day ago; returns
         how many went. Each file in a write of its own, its row locked before the names are read again, so a resource
         write that names it either went first (the file stays) or finds it gone. That write removes the row and queues
-        a `files.delete` job; the bytes are deleted after it commits, never while it holds the database (review I3),
+        a `files.delete` job; the bytes are deleted after it commits, never while it holds the database,
         and the job deletes them again, with retries, if the store failed. Without a store it does nothing."""
         ctx = self._ctx
         store = ctx.files
@@ -253,7 +253,7 @@ class Files:
             old = set(s.scalars(select(File.id).where(File.created_at <= ctx.now() - UNNAMED_WINDOW)))
             if not old:
                 return 0
-            named = named_file_ids(s)  # once, not once per old file (review I2)
+            named = named_file_ids(s)  # once, not once per old file
             candidates = sorted(old - named)
         removed = 0
         for file_id in candidates:
@@ -283,7 +283,7 @@ class Files:
 _RETRIES: Final = (timedelta(minutes=5), timedelta(minutes=15))
 """A failed cleanup runs again soon; the next hour's run would anyway."""
 DELETE: Final = "files.delete"
-"""The job kind that deletes a removed file's bytes, queued with the row's removal (review I3)."""
+"""The job kind that deletes a removed file's bytes, queued with the row's removal."""
 _DELETE_RETRIES: Final = (timedelta(minutes=5), timedelta(minutes=30), timedelta(hours=2), timedelta(hours=12))
 
 

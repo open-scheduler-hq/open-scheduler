@@ -1,4 +1,4 @@
-"""`POST /v1/templates/describe` (M7 part H1 plan, decision 11): a template document's name, description and
+"""`POST /v1/templates/describe`: a template document's name, description and
 parameters in a language, checked as applying checks it, for any signed-in user; nothing is read from or written to
 the tenant. A screen offering "a template file" asks for the parameters it must fill in."""
 
@@ -68,7 +68,7 @@ def test_describing_needs_a_signed_in_user(alice: TestClient) -> None:
 
 
 def test_a_pack_is_described_by_its_id_with_the_same_preview_as_its_document(alice: TestClient) -> None:
-    """A pack's template by id (M9 part B plan, decision 1): the same answer as its document, preview included."""
+    """A pack's template by id: the same answer as its document, preview included."""
     by_id = call(alice, "POST", "/templates/describe", {"template": "rooms.meeting", "locale": "de"}, status=200)
     by_document = call(alice, "POST", "/templates/describe", {"template": MEETING, "locale": "de"}, status=200)
     assert by_id == by_document

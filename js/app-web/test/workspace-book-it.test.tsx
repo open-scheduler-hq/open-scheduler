@@ -1,5 +1,5 @@
 /**
- * "Describe it" on a workspace's page (M9 part C, Task 6): the field shows when the organization's AI books; a draft
+ * "Describe it" on a workspace's page (M9 part C): the field shows when the organization's AI books; a draft
  * opens the booking form with it and a line written from it; a question shows its choices, each sent back with the
  * text. The views and the form are mocked: the form's own handling of a draft is the elements' tests' and e2e's.
  */
@@ -136,7 +136,7 @@ describe('Describe it', () => {
     await waitFor(() => expect(screen.queryByLabelText('Describe a booking')).toBeNull());
   });
 
-  it('says the server’s own question, its sentence for the reason (review M9C I5)', async () => {
+  it('says the server’s own question, its sentence for the reason', async () => {
     const params = { reason: 'time', text: 'The AI couldn’t tell when; give the dates.' };
     renderApp(
       '/o/a/w/w-1',
@@ -146,7 +146,7 @@ describe('Describe it', () => {
     expect((await screen.findByRole('alert')).textContent).toBe('The AI couldn’t tell when; give the dates.');
   });
 
-  it('carries each choice forward through a second question (review M9C I2)', async () => {
+  it('carries each choice forward through a second question', async () => {
     const sent: { text: string }[] = [];
     const ask = (question: string, label: string, text: string) => ({
       ...proposal(),
@@ -172,7 +172,7 @@ describe('Describe it', () => {
     expect((screen.getByLabelText('Describe a booking') as HTMLInputElement).value).toBe(''); // what was sent goes
   });
 
-  it('drops an answer that comes after the person opened the form themselves (review M9C I3)', async () => {
+  it('drops an answer that comes after the person opened the form themselves', async () => {
     let release: (response: Response) => void = () => {};
     renderApp(
       '/o/a/w/w-1',
@@ -206,7 +206,7 @@ describe('Describe it', () => {
     expect(field.value).toBe('the day after, actually');
   });
 
-  it('keys choices apart when two have the same label (review M9C)', async () => {
+  it('keys choices apart when two have the same label', async () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const question = {
       ...proposal(),

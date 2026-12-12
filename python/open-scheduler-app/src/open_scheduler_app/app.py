@@ -1,4 +1,4 @@
-"""The app (M7 spec §4; part C plan, Task 7): the library's API under `/api/v1` with `AppHooks`, the app's own under
+"""The app (M7 spec §4): the library's API under `/api/v1` with `AppHooks`, the app's own under
 `/api/app/v1`, `/healthz` and `/readyz`, and every other path the built web app (`web.static`), behind the response
 headers, the body limit, the readiness gate and `Identify`. Building it opens nothing: `open-scheduler app serve` runs
 the start sequence first (`start.start`), and under another ASGI server the lifespan finishes it once the database

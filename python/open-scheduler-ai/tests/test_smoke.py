@@ -1,4 +1,4 @@
-"""`just ai-smoke setup` (M9 spec §8; part B plan, decision 18): the two setup descriptions, run against the provider
+"""`just ai-smoke setup` (M9 spec §8): the two setup descriptions, run against the provider
 the environment names, each answer printed with its summary, preview facts and the checks' outcome beside what a
 good answer holds. For a person to read; never in CI, so here only with a fake provider."""
 

@@ -1,4 +1,4 @@
-"""The organization admin's routes (M7 spec §6.4; part D plan, decisions 13 to 19): the organization's settings, its
+"""The organization admin's routes (M7 spec §6.4): the organization's settings, its
 members, its groups and its invitations, for the people the library allows `tenant.admin` in it. A cookie write names
 the organization in its header (`Identify`). Every change that gives or takes a group's roles is checked as the admin
 gives them (`giving`); every change that could leave the organization without an admin runs in decision 17's order:
@@ -144,7 +144,7 @@ def patch_organization(body: OrganizationPatchIn, state: State, caller: OrgAdmin
         settings = organization_settings(row)
         defaults = settings.default_groups
         if body.default_groups is not None:
-            # Only the additions checked above (review I2): a group another admin took out meanwhile stays out.
+            # Only the additions checked above: a group another admin took out meanwhile stays out.
             kept = set(settings.default_groups) | added
             defaults = tuple(group for group in body.default_groups if group in kept)
         store_settings(
@@ -321,7 +321,7 @@ def create_group(body: GroupIn, state: State, caller: OrgAdmin) -> GroupOut:
 def patch_group(group_id: uuid.UUID, body: GroupPatchIn, state: State, caller: OrgAdmin) -> GroupOut:
     """Rename a group or change its description: that gives nothing, so `tenant.admin` is enough. A synced group's
     name is its provider's (409 `group.synced`): the sync matches by name, so a new name would hand the group, and
-    what it gives, to whoever the provider gives that name (review I3)."""
+    what it gives, to whoever the provider gives that name."""
     organization = _organization(caller)
     with writing(state.database) as s:
         lock_organization(s, organization)
@@ -413,7 +413,7 @@ def set_group_members(group_id: uuid.UUID, body: GroupMembersIn, state: State, c
             missing = sorted(wanted - still)[0]
             position = body.user_ids.index(missing)
             raise _user_error("member.not_found", position)
-        # Only the difference from the members read above, which is what was checked (review I2): a change another
+        # Only the difference from the members read above, which is what was checked: a change another
         # admin made meanwhile stays, and with nothing to change nothing was checked and nothing changes.
         now = set(group_member_ids(s, group_id))
         leaving = (current - wanted) & now

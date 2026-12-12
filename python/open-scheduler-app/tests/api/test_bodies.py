@@ -1,7 +1,6 @@
-"""Request bodies keep their passwords and codes out of `repr` (part C plan, decision 6), and so do answers that hold a
-secret (part D): an error report or a debug log that prints a route's locals on a 500 shows none of them (review I5).
-No text a body or a query carries may hold a NUL, which PostgreSQL refuses with a 500 (part C's M2; part D plan,
-decision 24)."""
+"""Request bodies keep their passwords and codes out of `repr`, and so do answers that hold a
+secret (part D): an error report or a debug log that prints a route's locals on a 500 shows none of them.
+No text a body or a query carries may hold a NUL, which PostgreSQL refuses with a 500 (part C's M2)."""
 
 from typing import Any
 

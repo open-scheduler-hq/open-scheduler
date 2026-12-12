@@ -1,4 +1,4 @@
-"""Notification preferences and the email channel (part E plan, decisions 10 and 27; Task 8): every channel listed
+"""Notification preferences and the email channel: every channel listed
 (`inbox`, `email.email` while SMTP is set, other plugins'), the defaults, a person's changes, the host hook the
 library asks, and whom the email channel writes to."""
 
@@ -262,7 +262,7 @@ def test_the_channel_emails_a_member_with_links_to_the_inbox_and_the_settings(
     assert message["List-Unsubscribe"] == f"<{settings}>"
     text = email_text(received.data)
     assert "Line one" in text
-    # Alice chose no zone: the times are in the workspace's, not UTC (correctness review, finding I5).
+    # Alice chose no zone: the times are in the workspace's, not UTC.
     assert seen == [("en", None)]
     assert f"{LOCAL}/o/{acme.id}/inbox" in text and settings in text
 

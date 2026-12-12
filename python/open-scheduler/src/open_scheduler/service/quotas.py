@@ -93,7 +93,7 @@ def _type_issues(s: OSSession, workspace_id: uuid.UUID, ids: Sequence[uuid.UUID]
 def _settings_issues(
     unit: str, per: str, period: str, carry_over: CarryOverIn | None, pro_rate: ProRateIn | None, weight: str
 ) -> list[Issue]:
-    """The quota's settings over time, checked together (M8 spec §4; plan decisions 9, 19, 21)."""
+    """The quota's settings over time, checked together (M8 spec §4)."""
     issues: list[Issue] = []
     if weight == "share" and unit not in _HOURS:
         issues.append(Issue("value.invalid", ("weight",), {"reason": "weight_unit"}))
@@ -306,7 +306,7 @@ class Quotas(_QuotaAccess):
                 .limit(1)
             ):
                 # Carried grants belong to the periods they were made for: other periods would mismatch them, and the
-                # hourly run would fail or carry twice (final review, finding 1). Remove them first.
+                # hourly run would fail or carry twice. Remove them first.
                 issues.extend(Issue("value.invalid", (name,), {"reason": "carried"}) for name in moved)
             if {"period", "carry_over", "pro_rate"} & changes.keys():
                 issues.extend(
@@ -394,7 +394,7 @@ class Quotas(_QuotaAccess):
             return QuotaRecomputeOut(bookings=counted)
 
     def carry_over(self, id: uuid.UUID, data: CarryOverRunIn) -> CarryOverOut:
-        """Carry one period of the quota over now (M8 plan decision 12): every subject's grant out of the period that
+        """Carry one period of the quota over now: every subject's grant out of the period that
         contains `data.period` (default: the one before the current period) is made, or set right whether or not it
         has expired. `workspace.admin`. 409 `quota.no_carry_over` for a quota that doesn't carry over; 422
         `period_not_ended` for a period that hasn't ended in the workspace's zone."""
@@ -577,8 +577,8 @@ class QuotaGrants(_QuotaAccess):
 
 
 def _refuse_carried(quota: Quota, grant: QuotaGrant) -> None:
-    """409 `grant.carried_over` for a carry-over grant while its quota carries over: the schedule keeps it right (M8
-    plan decision 13). Without `carry_over`, it's an ordinary grant."""
+    """409 `grant.carried_over` for a carry-over grant while its quota carries over: the schedule keeps it right.
+    Without `carry_over`, it's an ordinary grant."""
     if grant.carried_from is not None and quota.carry_over is not None:
         raise InvalidState(f"grant {grant.id} is a carry-over, kept by the quota", code="grant.carried_over")
 

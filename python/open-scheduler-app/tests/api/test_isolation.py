@@ -1,4 +1,4 @@
-"""Isolation, route by route (CLAUDE.md §4.12; part C plan, done-when 8): Alice, of Acme, probes Globex through every
+"""Isolation, route by route (CLAUDE.md §4.12): Alice, of Acme, probes Globex through every
 route of the app's API: with the header naming Globex, with the ids of Globex's members and sessions, with Globex's
 invitation code. Each route of the app's document has a probe in `CHECKS` (`test_every_route_has_a_probe` fails
 otherwise); a route that acts in no organization is also listed in `NOT_SCOPED` with the reason, and its probe shows
@@ -431,7 +431,7 @@ def _create_organization(two: Two) -> None:
 
 @probe("POST", "/v1/organization/member-lookup")
 def _member_lookup(two: Two) -> None:
-    """Naming a substitute by email (M8 part B plan, decision 16): another organization's members are nobody here."""
+    """Naming a substitute by email: another organization's members are nobody here."""
     not_member(two, "POST", "/v1/organization/member-lookup", {"email": two.bob.email})
     for email in (two.bob.email, "carol@x.example", "dave@x.example"):
         problem(two.call("POST", "/v1/organization/member-lookup", {"email": email}), 404, "member.not_found")

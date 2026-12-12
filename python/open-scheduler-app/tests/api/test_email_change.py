@@ -1,4 +1,4 @@
-"""Changing one's email (M7 spec §4.5, §6.2; part D plan, decisions 9 and 10): the answer comes first and is the same
+"""Changing one's email (M7 spec §4.5, §6.2): the answer comes first and is the same
 whether the address is free or taken; the email changes only with the code sent to the new address, while that
 address is still free; the old address hears of it; a password reset or change stops a change asked before it."""
 

@@ -1,4 +1,4 @@
-"""The app's assembly (M7 spec §4; part C plan, decisions 14, 16 and 18): the library's API under `/api/v1`, the app's
+"""The app's assembly (M7 spec §4): the library's API under `/api/v1`, the app's
 under `/api/app/v1`, health and readiness, and a start that opens nothing until it's served."""
 
 import threading
@@ -213,7 +213,7 @@ def test_without_run_jobs_no_worker_runs(
 
 
 def test_the_schedules_switch_and_the_locale_reach_the_library(database: Database, tmp_path: Path) -> None:
-    """M8 plan decision 5 (review I7): the app's own library call passes OPEN_SCHEDULER_SCHEDULES and _LOCALE."""
+    """The app's own library call passes OPEN_SCHEDULER_SCHEDULES and _LOCALE."""
     default = read_app_settings(app_environ(database, tmp_path / "data"))[0]
     scheduler = app_state(create_app(default)).scheduler
     assert (scheduler.schedules_on, scheduler.locale) == (True, "en")

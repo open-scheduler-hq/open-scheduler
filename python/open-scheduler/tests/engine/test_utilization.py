@@ -174,7 +174,7 @@ def test_overlapping_loads_add_up() -> None:
 
 
 def test_a_year_of_working_pieces_is_measured_in_one_pass() -> None:
-    """Review I1: each bucket finds its working pieces without scanning all of them, so a year of days over a
+    """Each bucket finds its working pieces without scanning all of them, so a year of days over a
     calendar of 10 pieces a day stays fast (it took about half a second when each bucket clipped every piece)."""
     first = day(0)
     working = [
@@ -236,7 +236,7 @@ class TestBuckets:
             utilization_buckets(day(0), day(7), UtilizationStep.WEEK, BERLIN, week_start=0)
 
 
-# --- peak: the most units in use at once (M8 spec §5.2, part D plan decision 25) -------------------------------------
+# --- peak: the most units in use at once (M8 spec §5.2) ---------------------------------------------------------------
 
 
 def test_peak_is_the_most_units_in_use_at_once() -> None:
@@ -280,7 +280,7 @@ def test_a_wholly_away_day_peaks_at_its_capacity() -> None:
 
 
 def test_a_tentative_load_counts_in_booked_and_in_its_own_share() -> None:
-    """M8 part F plan decision 9: `tentative` is the part of `booked` that tentative bookings use."""
+    """`tentative` is the part of `booked` that tentative bookings use."""
     maybe = Load(day(0), day(5), Decimal(40), tentative=True)
     [monday] = measure(loads(office(), booked=[load(day(0), day(5), "60"), maybe]), days(0, 0))
     assert (monday.booked, monday.tentative, monday.ratio) == (8, Fraction(16, 5), 1)

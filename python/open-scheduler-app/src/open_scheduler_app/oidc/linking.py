@@ -1,5 +1,4 @@
-"""Linking accounts to providers, unlinking, and re-authenticating through one (M7 spec §7.3; part E plan, decisions
-20 to 22).
+"""Linking accounts to providers, unlinking, and re-authenticating through one (M7 spec §7.3).
 
 - A sign-in whose verified email is an account with a password or a second factor links only once the account's
   owner proves it: a pending link (a one-time code of kind `oidc_link`, 10 minutes, in the link cookie) that
@@ -56,7 +55,7 @@ REAUTH_WITHIN: Final = timedelta(minutes=5)  # how recent a provider's `auth_tim
 
 def tell_linked(mail: Pending, state: "AppState", user: UserRow, provider: Provider, claims: Claims) -> None:
     """Tell the account by email that a provider's identity was linked to it, naming that identity (its email at the
-    provider, else its subject), so the owner can tell their own link from someone else's (review of M7 part E, M6)."""
+    provider, else its subject), so the owner can tell their own link from someone else's."""
     values = {
         "link": f"{state.settings.public_url}/settings/sign-in",
         "provider": provider.name,

@@ -1,4 +1,4 @@
-"""An instance admin's work on accounts (M7 spec §6.5; part D plan, decisions 21 and 22): flags, the last instance
+"""An instance admin's work on accounts (M7 spec §6.5): flags, the last instance
 admin, the second factor's removal; auto-join's domains."""
 
 import threading
@@ -58,7 +58,7 @@ def test_the_last_active_instance_admin_stays_one(database: Database, clock: Fak
 
 
 def test_two_instance_admins_demoting_each_other_at_once(database: Database, clock: FakeClock) -> None:
-    """Review Focus 4: one wins, the other is refused, an instance admin is left."""
+    """One wins, the other is refused, an instance admin is left."""
     ivan = make_user(database, clock, "ivan@x.example", instance_admin=True)
     jane = make_user(database, clock, "jane@x.example", instance_admin=True)
     outcomes: list[str] = []

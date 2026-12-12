@@ -1,4 +1,4 @@
-"""The support servers of the app's end-to-end tests (part F plan, decision 18), on the loopback only.
+"""The support servers of the app's end-to-end tests, on the loopback only.
 
 One HTTP server holds the test identity provider (part E's `IdentityProvider`, with the real clock) under `/idp`: its
 discovery document, JWKS, token and userinfo endpoints, and `/idp/authorize`, which approves at once as the person
@@ -8,7 +8,7 @@ so the cookies' SameSite rules take part. The test SMTP server (part E's, withou
 `GET /control/mail` lists it (to, subject, the text part), `DELETE /control/mail` empties it. `GET /control/ready`
 answers once both listen.
 
-The AI stub (M9 part A, Task 7) is an OpenAI-compatible endpoint under `/llm/v1`: `GET /llm/v1/models` lists
+The AI stub (M9 part A) is an OpenAI-compatible endpoint under `/llm/v1`: `GET /llm/v1/models` lists
 `stub-model`, and `POST /llm/v1/chat/completions` answers every request with the JSON object last set through
 `POST /control/llm` (`{"ok": true}` at first, the provider test's answer). `{"answers": [...]}` sets several, answered
 in turn with the last repeating (M9 part B: a setup's repairs). `GET /control/llm` says how many completions it

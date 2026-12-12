@@ -1,4 +1,4 @@
-"""The request a setup turn sends (M9 spec §3.2; M9 part B plan, decisions 6–8): the instructions, the format guide
+"""The request a setup turn sends (M9 spec §3.2): the instructions, the format guide
 and the example as the system text; the description, and for a repair only the last turn, as messages."""
 
 import json

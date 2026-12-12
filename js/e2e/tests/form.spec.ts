@@ -154,7 +154,7 @@ test('Bob books both microscopes at once: the form shows the conflict before he 
   const saved = await saveForm(form, 'POST');
 
   const both = [await rowId(page, 'Microscope 1'), await rowId(page, 'Microscope 2')];
-  // os-draft-change (M8 plan decision 30): Microscope 2 alone first, then both; once each, not on every keystroke.
+  // os-draft-change: Microscope 2 alone first, then both; once each, not on every keystroke.
   const drafts = (await page.evaluate(() => (window as unknown as { drafts: unknown[] }).drafts)) as {
     bookingType: string | null;
     resources: string[];

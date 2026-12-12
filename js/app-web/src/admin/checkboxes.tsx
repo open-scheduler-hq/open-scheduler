@@ -1,5 +1,5 @@
 /**
- * A group of checkboxes that is one field of a `Form` (part G plan, Task 1): its checked values are sent under
+ * A group of checkboxes that is one field of a `Form`: its checked values are sent under
  * `name`; a disabled option (a synced group) shows as it is and is neither changeable nor sent.
  */
 import { FieldGroup } from '../ui/field';

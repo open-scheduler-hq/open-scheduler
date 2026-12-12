@@ -1,5 +1,5 @@
 /**
- * The print page for QR codes (M8 spec §6.2; part E plan, decision 26): a node picker (the whole tree by default), A4
+ * The print page for QR codes (M8 spec §6.2): a node picker (the whole tree by default), A4
  * or Letter as a class on the sheet, a grid of codes with names drawn from the server's symbols (never its markup),
  * and a warning when the codes hold a loopback address.
  */

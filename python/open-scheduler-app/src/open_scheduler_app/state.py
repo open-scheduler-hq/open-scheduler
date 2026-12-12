@@ -1,4 +1,4 @@
-"""What the app is made of (part C plan, Task 7): its settings, its one database, the library's scheduler, the
+"""What the app is made of: its settings, its one database, the library's scheduler, the
 throttle, the outbox and the clock, what its start found (decision 18), and how it reaches SMTP servers and identity
 providers (part E). Routes, hooks, jobs and housekeeping read it."""
 

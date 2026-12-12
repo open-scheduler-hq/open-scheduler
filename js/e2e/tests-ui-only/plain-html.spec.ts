@@ -134,7 +134,7 @@ const PNG = Buffer.from(
   'base64',
 );
 
-test('a device’s picture shows in its tooltip, fetched with the page’s bearer token (part E, Review Focus 4)', async ({
+test('a device’s picture shows in its tooltip, fetched with the page’s bearer token (part E)', async ({
   page,
   request,
 }) => {

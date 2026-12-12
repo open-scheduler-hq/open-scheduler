@@ -23,8 +23,7 @@ const PASSED = new Set(['id', 'className', 'style', 'children']);
 
 /**
  * The prop that writes a custom element's `class`: React 19 maps `className` to it, while React 18 writes custom
- * elements' props as attributes under their own names, so `className` would land as an attribute `classname`
- * (review I3).
+ * elements' props as attributes under their own names, so `className` would land as an attribute `classname`.
  */
 const CLASS = Number.parseInt(version, 10) >= 19 ? 'className' : 'class';
 
@@ -75,7 +74,7 @@ export function component<P extends object>(
       listeners: new Map(),
     });
     // The element's `getHeaders`: one function for the component's life, calling the latest the props gave, so a new
-    // inline function on each render doesn't make the element read again (review I2).
+    // inline function on each render doesn't make the element read again.
     const getHeaders = useRef((...args: unknown[]) => synced.current.getHeaders?.(...args)).current;
     const all = props as Record<string, unknown>;
 
@@ -160,7 +159,7 @@ export function component<P extends object>(
 /**
  * Sets a property when its prop changed since it was last set, compared with that prop, not with the element's getter
  * (which may answer a copy or a default): a re-render with the same props sets nothing, so it neither reloads a view
- * nor undoes what the user picked or typed (review I2). An undefined or null prop leaves the element's own value
+ * nor undoes what the user picked or typed. An undefined or null prop leaves the element's own value
  * alone, unless the property was set before: then it's reset once.
  */
 function setProperty(element: Record<string, unknown>, set: Map<string, unknown>, key: string, value: unknown): void {

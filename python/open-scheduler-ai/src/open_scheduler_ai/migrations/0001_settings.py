@@ -1,4 +1,4 @@
-"""The AI plugin's first revision (M9 spec §2; part A plan decisions 6 and 7): the instance's and the organizations'
+"""The AI plugin's first revision (M9 spec §2): the instance's and the organizations'
 settings, and the throttle's and the use's counters.
 
 Revision ID: 0001

@@ -1,5 +1,5 @@
 /**
- * A calendar's form (part H1 plan, Tasks 5 and 6, decision 8): name, description, parent (none, or another calendar,
+ * A calendar's form: name, description, parent (none, or another calendar,
  * never itself), time zone (required without a parent, else it may inherit the parent's), and its working weeks in one
  * of three ways: its own patterns, the parent's (with a parent), or around the clock (without one); the last two send
  * `weeks: []`. A new calendar without a parent starts with its own weeks, Monday to Friday 9 to 5, in the browser's

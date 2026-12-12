@@ -1,5 +1,5 @@
 /**
- * A booking type's approval stages (M8 spec §3.1; part B plan, Task 7, decisions 9, 25 and 26): at most five, in
+ * A booking type's approval stages (M8 spec §3.1): at most five, in
  * order, each with a name and who approves it, a permission of the role model or a `principals` field of the
  * organization's resource types. A stored stage keeps its key (bookings and the history name it); a new one gets a key
  * made from its name. A stored permission or field the editor doesn't know shows "As saved" and is sent back as it was.

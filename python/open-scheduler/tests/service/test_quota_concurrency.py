@@ -83,7 +83,7 @@ def test_a_cancel_and_a_recompute_leave_no_usage_behind(scheduler: Scheduler, s:
 
 class Paused:
     """Holds one booking write open right after it flushed a new or deleted booking, until `resume()`, so a quota
-    write can run in the middle of it (correctness review, finding I1)."""
+    write can run in the middle of it."""
 
     def __init__(self) -> None:
         self.flushed = threading.Event()

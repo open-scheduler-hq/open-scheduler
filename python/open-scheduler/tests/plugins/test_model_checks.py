@@ -130,7 +130,7 @@ LINK = Table("osp_notes_link", MetaData(), Column("tenant_id", String(64)), Colu
 
 
 def test_every_table_on_the_base_has_a_model(models: Callable[..., None], monkeypatch: pytest.MonkeyPatch) -> None:
-    """Review I4: a plain `Table` on the base would escape the tenant filter (and this check)."""
+    """A plain `Table` on the base would escape the tenant filter (and this check)."""
     models(Good)
     monkeypatch.setattr(model_checks, "_tables", lambda: [Good.__table__, LINK], raising=False)
     with pytest.raises(PluginError, match=r"plugin 'notes': the table 'osp_notes_link'.*no model.*Record"):
@@ -140,7 +140,7 @@ def test_every_table_on_the_base_has_a_model(models: Callable[..., None], monkey
 
 
 def test_a_plain_table_on_the_librarys_base_stops_plugins_loading() -> None:
-    """The review's probe, on the library's own `Base`: a tenant read another's rows through such a table."""
+    """On the library's own `Base`: a tenant read another's rows through such a table."""
     link = Table("osp_notes_link", Base.metadata, Column("id", Uuid, primary_key=True), Column("tenant_id", String(64)))
     try:
         with pytest.raises(PluginError, match="'osp_notes_link'"):

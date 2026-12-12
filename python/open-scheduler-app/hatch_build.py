@@ -1,4 +1,4 @@
-"""The build hook that puts the web app into the package (M7 spec §4.1; part F plan, decision 15).
+"""The build hook that puts the web app into the package (M7 spec §4.1).
 
 An sdist or a wheel built from the repository runs the JS build first when `web_dist/index.html` is missing (pnpm in
 the repository's `js/` folder), and `artifacts` ships the git-ignored build. A wheel built from that sdist finds the

@@ -1,4 +1,4 @@
-"""Finding a colleague by exact email (M8 part B plan, decision 16): a member choosing a substitute gives the
+"""Finding a colleague by exact email: a member choosing a substitute gives the
 colleague's address in the body (never in a URL, so never in an access log), and learns their id and name only when
 they're an enabled member of the same organization; anything else is the same 404. Lookups are counted per user
 (`OPEN_SCHEDULER_THROTTLE_LOOKUPS`)."""

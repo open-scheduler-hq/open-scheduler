@@ -1,5 +1,5 @@
 /**
- * The substitutes (`/o/<id>/settings/substitutes`, M8 part B plan, decisions 15 and 16): the rows naming the person,
+ * The substitutes (`/o/<id>/settings/substitutes`): the rows naming the person,
  * with names; a member adds one by a colleague's exact email, in one workspace or all, from a day to a day, and
  * deletes one; an admin also chooses whose rows they see and add, and picks people by name. Refusals say why.
  */

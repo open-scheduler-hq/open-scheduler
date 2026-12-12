@@ -1,4 +1,4 @@
-"""The second factor (M7 spec §5.3; part D plan, decisions 3–6 and 10): enrolling, checking a proof with no
+"""The second factor (M7 spec §5.3): enrolling, checking a proof with no
 transaction open, claiming it once in a write, recovery codes, switching it off, and the pending sign-in."""
 
 import base64
@@ -373,7 +373,7 @@ def test_with_a_proof_the_session_starts_and_the_proof_is_used(
 def test_a_sign_in_racing_the_enrolment_keeps_no_session_without_a_proof(
     database: Database, clock: FakeClock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Review of M7 part D, M2: a password sign-in that read the user just before their enrolment finished must not
+    """A password sign-in that read the user just before their enrolment finished must not
     keep a session without a second factor. The sign-in locks the user's row, so the enrolment waits for it and then
     ends its session (on SQLite, the sign-in's write holds the database anyway)."""
     settings = settings_for(tmp_path)
@@ -454,7 +454,7 @@ def test_a_sign_in_that_read_the_user_earlier_in_its_write_still_sees_a_second_f
     database: Database, clock: FakeClock, tmp_path: Path
 ) -> None:
     """The OIDC, rehash and reset sign-ins read the user before `start_session` in the same write: the locked read
-    must load the row again, not hand back the one read before an enrolment committed (the fixes' review, IMP-2)."""
+    must load the row again, not hand back the one read before an enrolment committed."""
     settings = settings_for(tmp_path)
     alice = make_user(database, clock, "alice@x.example")
     bob = make_user(database, clock, "bob@x.example")

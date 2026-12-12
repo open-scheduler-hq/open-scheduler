@@ -1,4 +1,4 @@
-"""Tentative bookings (M8 spec §7.1; part F plan decisions 1–4, 6, 7): allowed by the type, counted like any active
+"""Tentative bookings (M8 spec §7.1): allowed by the type, counted like any active
 booking, changed without approval, copied through series."""
 
 from datetime import timedelta
@@ -190,7 +190,7 @@ def test_an_event_logged_before_0018_still_replays(s: SchedulerSession, p: Proje
 
 
 def test_busy_blocks_and_private_rows_say_nothing_of_it() -> None:
-    """Part F plan decision 6: busy/free stays busy/free."""
+    """Busy/free stays busy/free."""
     from open_scheduler.schemas import BusyBlock, PrivateBookingOut
 
     assert "tentative" not in BusyBlock.model_fields and "tentative" not in PrivateBookingOut.model_fields

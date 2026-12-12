@@ -1,4 +1,4 @@
-"""TOTP (RFC 6238, over RFC 4226's HOTP) and recovery codes (M7 spec §5.3; part D plan, decisions 3 and 4). Ours, a
+"""TOTP (RFC 6238, over RFC 4226's HOTP) and recovery codes (M7 spec §5.3). Ours, a
 few dozen lines over the standard library, so the second factor depends on no package of its own; segno draws the
 QR code."""
 

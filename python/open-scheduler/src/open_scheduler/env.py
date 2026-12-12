@@ -31,7 +31,7 @@ __all__ = [
 ]
 
 DATABASE_URL: Final = "OPEN_SCHEDULER_DATABASE_URL"
-DATABASE_URL_DEFAULT: Final = "OPEN_SCHEDULER_DATABASE_URL_DEFAULT"  # the image's own (M6 part B plan, decision 14)
+DATABASE_URL_DEFAULT: Final = "OPEN_SCHEDULER_DATABASE_URL_DEFAULT"  # the image's own
 _UNITS: Final = {"s": "seconds", "m": "minutes", "h": "hours", "d": "days"}
 _TRUE: Final = frozenset({"1", "true", "yes", "on"})
 _FALSE: Final = frozenset({"0", "false", "no", "off"})
@@ -77,8 +77,8 @@ _LOCALE_TAG: Final = re.compile(r"[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*")
 
 
 def locale(text: str) -> str:
-    """A language tag (`en`, `de`, `de-AT`): the language of the texts jobs write, such as a carry-over grant's note
-    (M8 plan decision 14). Languages without the server's texts fall back to English."""
+    """A language tag (`en`, `de`, `de-AT`): the language of the texts jobs write, such as a carry-over grant's note.
+    Languages without the server's texts fall back to English."""
     if _LOCALE_TAG.fullmatch(text) is None or len(text) > 35:
         raise ValueError(f"write a language tag such as en, de or de-AT, not {text!r}")
     return text

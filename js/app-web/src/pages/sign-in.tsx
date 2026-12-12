@@ -1,6 +1,6 @@
 /**
  * `/sign-in`: email and password, the identity providers, and why a provider's sign-in came back refused
- * (`?oidc_error=`, `provider_error`). `next` is read through `safeNext` only (Review Focus 1).
+ * (`?oidc_error=`, `provider_error`). `next` is read through `safeNext` only.
  */
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { appMessages } from '../i18n';

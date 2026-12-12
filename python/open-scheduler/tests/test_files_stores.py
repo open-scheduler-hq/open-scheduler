@@ -1,7 +1,7 @@
-"""The file stores' one contract (M8 spec §6.1; part E plan decisions 1–3): local disk, and S3 against moto's server.
+"""The file stores' one contract (M8 spec §6.1): local disk, and S3 against moto's server.
 
 moto runs in an environment of its own (`uvx`): it can't share the workspace's, whose python-dateutil it pins below
-what `holidays` needs (the part E ledger's S3 ruling).
+what `holidays` needs.
 """
 
 import os

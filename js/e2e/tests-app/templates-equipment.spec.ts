@@ -1,5 +1,5 @@
 /**
- * The equipment pack in the browser (M8 spec §8.5; part G plan, Task 6), in English and in German. Cyrus isn't on the
+ * The equipment pack in the browser (M8 spec §8.5), in English and in German. Cyrus isn't on the
  * microscope's qualified list, so his booking is refused; Flora's is asked for, and Gus, its responsible, approves it on
  * his approvals page. A booking for Flora that starts within the hour (Alice books it, past the notice rule, and Gus
  * approves it) is checked out by Flora on its page and returned early, giving back the rest of its time. The

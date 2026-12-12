@@ -302,7 +302,7 @@ def test_ids_that_cant_be_users_are_refused(db: Database, tenant: Tenant, user_i
 
 
 def test_a_user_with_more_notices_than_a_statement_takes_parameters_is_purged(db: Database, tenant: Tenant) -> None:
-    """The review's I3: 70,000 notices, past SQLite's 32,766 variables and PostgreSQL's 65,535 parameters, which a
+    """70,000 notices, past SQLite's 32,766 variables and PostgreSQL's 65,535 parameters, which a
     list of the user's notice ids in one statement would need."""
     many = 70_000
     notices = [
@@ -383,7 +383,7 @@ def test_purging_removes_the_user_from_principals_fields(db: Database, tenant: T
     assert report.resources == 2
     assert _resource_fields(db) == {
         "One": {"qualified": [CHRIS, STAFF]},
-        "Two": {"qualified": [PURGED_PRINCIPAL]},  # never left empty (the final review's I2)
+        "Two": {"qualified": [PURGED_PRINCIPAL]},  # never left empty
         "Three": {"qualified": [CHRIS]},
         "Odd": {"qualified": "bob"},
     }
@@ -396,7 +396,7 @@ def test_purging_removes_the_user_from_principals_fields(db: Database, tenant: T
 
 def test_a_resource_only_the_purged_user_could_book_stays_closed(db: Database, setup: SchedulerSession) -> None:
     """An empty field lets anyone book under `if_empty: "anyone"`, so a purge that would empty a list leaves an entry
-    that matches no one instead (the final review's I2): the resource stays closed until an admin edits the field."""
+    that matches no one instead: the resource stays closed until an admin edits the field."""
     kind = resource_type(setup, "Laser", field_defs=[QUALIFIED])
     resource(setup, "Laser", type_=kind, fields={"qualified": [BOB]})
     scheduler(db).purge_user(TENANT, "bob")
@@ -421,7 +421,7 @@ def test_removing_a_user_named_only_in_fields_isnt_a_404(db: Database, setup: Sc
     assert report.resources == 1 and report.role_assignments == 0
 
 
-# --- a group's removal from principals fields (the whole-project review, I3) -----------------------------------------
+# --- a group's removal from principals fields -------------------------------------------------------------------------
 
 
 def test_purging_a_group_removes_it_from_principals_fields(db: Database, setup: SchedulerSession) -> None:

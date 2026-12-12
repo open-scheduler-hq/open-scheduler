@@ -69,7 +69,7 @@ describe('Narrow (M5 spec §16.1)', () => {
     expect(narrow.narrow).toBe(true);
   });
 
-  it('compares its first width with what the element shows: one put back wide after it was narrow widens (review I5)', () => {
+  it('compares its first width with what the element shows: one put back wide after it was narrow widens', () => {
     const changed = vi.fn();
     const narrow = new Narrow(target, changed, true);
     expect(narrow.narrow).toBe(true); // not measured yet: what it shows

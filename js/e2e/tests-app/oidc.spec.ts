@@ -1,5 +1,5 @@
 /**
- * Signing in through an identity provider (M7 spec §5.5; part F plan, Task 16), with the test provider on another
+ * Signing in through an identity provider (M7 spec §5.5), with the test provider on another
  * site (`localhost` while the app is on `127.0.0.1`): Carol signs up with "Sign in with Test ID" and lands on the
  * welcome page; when the provider refuses, the sign-in page says so.
  */

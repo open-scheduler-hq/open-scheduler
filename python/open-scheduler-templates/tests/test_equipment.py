@@ -1,4 +1,4 @@
-"""`templates.equipment` (M8 spec §8.3; part G plan, Task 3): instruments booked by the qualified, approved by the
+"""`templates.equipment` (M8 spec §8.3): instruments booked by the qualified, approved by the
 responsible, inside opening hours; loans by amount; a weekly quota the samples leave room in."""
 
 from datetime import datetime, timedelta

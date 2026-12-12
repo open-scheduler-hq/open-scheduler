@@ -186,7 +186,7 @@ class BookingTypes:
             return out
 
     def _restage(self, s: OSSession, booking_type: BookingType, stages_before: Sequence[ApprovalStage]) -> None:
-        """Move the type's requests whose stage is gone to its first stage (M8 part B plan, decision 7): each locked
+        """Move the type's requests whose stage is gone to its first stage: each locked
         by id and read again, with a new version and a `booking.updated` event; those whose stage stays don't move.
         Each series with an occurrence moved gets a new version and a `series.updated` event too, its stage as it was
         under the type's stages before the change (`stages_before`), so that its approvers hear of it once, not once
@@ -414,7 +414,7 @@ def _stage_issues(
 ) -> list[Issue]:
     """Each key once; a permission stage names a permission of the role model (the core's or an active plugin's); a
     field stage, a `principals` field of some resource type (M8 spec §3.2). A stage sent back as stored passes as it
-    is, so a type whose plugin or field is gone can still be edited (part B plan, decision 26)."""
+    is, so a type whose plugin or field is gone can still be edited."""
     issues: list[Issue] = []
     seen: set[str] = set()
     known = frozenset(model.permissions)
@@ -434,8 +434,8 @@ def _stage_issues(
 
 
 def _principals_field_exists(s: OSSession, key: str) -> bool:
-    """Whether some resource type of the tenant has a `principals` field `key`: what an `allowed_users` rule may name
-    (M8 part A plan, decision 17)."""
+    """Whether some resource type of the tenant has a `principals` field `key`: what an `allowed_users` rule may
+    name."""
     for kind in s.scalars(select(ResourceType)):
         if any(d.key == key and d.type == FieldType.PRINCIPALS for d in field_defs(kind.field_defs)):
             return True

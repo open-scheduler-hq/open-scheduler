@@ -1,7 +1,6 @@
-"""Invitations that give groups and roles (M7 spec §6.4, §6.5; part D plan, decisions 16, 17, 19 and 20; Review
-Focus 3 and 5): made, listed, renewed and withdrawn by an organization's admins; checked as the admin gives them, and
-again as the inviter when they're accepted, by signing up or signed in. On SQLite every test also shows accepting
-nests no writer (`WriterWatch`)."""
+"""Invitations that give groups and roles (M7 spec §6.4, §6.5): made, listed, renewed and withdrawn by an organization's
+admins; checked as the admin gives them, and again as the inviter when they're accepted, by signing up or signed in. On
+SQLite every test also shows accepting nests no writer (`WriterWatch`)."""
 
 import uuid
 from datetime import datetime, timedelta
@@ -202,7 +201,7 @@ def test_an_invitation_is_checked_as_it_is_made(acme: Acme) -> None:
 
 
 def test_an_admin_cant_invite_with_more_than_they_hold(acme: Acme) -> None:
-    """Review Focus 3: Bob's role lacks `booking.view_private`."""
+    """Bob's role lacks `booking.view_private`."""
     private = acme.group("Private", role=acme.private_role)
     lab = workspace(acme)
     problem(invite(acme, acme.bob, roles=[role(acme.private_role)]), 403, "forbidden")
@@ -254,7 +253,7 @@ def test_a_link_renews_an_invitation_and_makes_its_asker_the_inviter(acme: Acme)
 
 
 def test_a_link_is_checked_as_the_admin_who_asks(acme: Acme) -> None:
-    """Review Focus 3: Bob can't renew Alice's invitation giving what he lacks, and nothing changes."""
+    """Bob can't renew Alice's invitation giving what he lacks, and nothing changes."""
     world = acme.world
     by_role = made(acme, acme.alice, roles=[role(acme.private_role)])
     code = emailed(world)
@@ -346,7 +345,7 @@ def test_an_assignment_held_already_is_fine(acme: Acme) -> None:
 
 @pytest.mark.parametrize("how", HOWS)
 def test_a_handed_code_joins_without_verifying_the_email(acme: Acme, how: str) -> None:
-    """Review Focus 5: its holder may not own the address."""
+    """Its holder may not own the address."""
     world = acme.world
     if how == "signed_in":
         world.user(DAVE, "Dave", verified=False)
@@ -386,7 +385,7 @@ def deleted(acme: Acme, team: uuid.UUID) -> None:
 @pytest.mark.parametrize("how", HOWS)
 @pytest.mark.parametrize("change", [lose_the_role, group_grew, disabled, removed, deleted])
 def test_an_invitation_its_inviter_cant_give_any_more_isnt_accepted(acme: Acme, how: str, change: Any) -> None:
-    """Review Focus 3: checked again as the inviter when it's accepted."""
+    """Checked again as the inviter when it's accepted."""
     world = acme.world
     if how == "signed_in":
         world.user(DAVE, "Dave")

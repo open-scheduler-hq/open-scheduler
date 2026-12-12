@@ -1,4 +1,4 @@
-"""MCP in the app (M9 spec §5.2; part D plan, decisions 5 and 6): API tokens reach the route, a read-only one too
+"""MCP in the app (M9 spec §5.2): API tokens reach the route, a read-only one too
 (MCP's reads are POSTs); a browser session never does, even with its CSRF token."""
 
 from typing import Any

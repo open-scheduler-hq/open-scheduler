@@ -1,5 +1,5 @@
 """The timeline and privacy (M3 spec §4.7): each active booking of the window shows once, as a booking, a private block,
-another workspace's booking, or the load of `busy` (the plan's Review Focus 5).
+another workspace's booking, or the load of `busy`.
 
 Bob's day in the team's workspace: his private sick leave (8–12). Chris's: a meeting with a private agenda (9–10) and
 his own sick leave (13–17). The lab's bookings on Bob: a training that blocks everywhere (13–14), a course that blocks

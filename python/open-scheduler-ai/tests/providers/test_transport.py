@@ -145,7 +145,7 @@ def test_the_check_uses_the_webhooks_rules() -> None:
 
 
 def test_answers_are_asked_for_uncompressed_and_a_compressed_one_is_refused() -> None:
-    """The cap counts what is read; a compressed answer would grow past it once decoded (the review, finding 8)."""
+    """The cap counts what is read; a compressed answer would grow past it once decoded."""
     import gzip
 
     bomb = gzip.compress(b"\0" * (8 * 1024 * 1024))
@@ -160,7 +160,7 @@ def test_answers_are_asked_for_uncompressed_and_a_compressed_one_is_refused() ->
 
 def test_a_private_host_never_goes_through_the_proxy() -> None:
     """`HTTPS_PROXY` is for public hosts (docs/ai.md): a proxy resolves the name again, so the checked address
-    wouldn't be the one dialled (the review, finding 9)."""
+    wouldn't be the one dialled."""
     environ = {"HTTPS_PROXY": "http://proxy.example:3128"}
     transport = PinnedTransport(allow_private=True, environ=environ, network=Network(resolve=host_resolver(TABLE)))
     chosen: list[bool] = []

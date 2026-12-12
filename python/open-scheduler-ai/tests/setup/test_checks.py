@@ -1,4 +1,4 @@
-"""The checks of a setup's answer (M9 spec §3.3; part B plan, decisions 7 and 12), in order: one JSON object with a
+"""The checks of a setup's answer (M9 spec §3.3), in order: one JSON object with a
 template and a summary; no `id` or `external_id`; `check_document`; `describe`; a dry run as the person. Each failure
 is `Failed` with the API's codes and paths, never an exception."""
 
@@ -85,7 +85,7 @@ def test_ids_anywhere_an_item_matches_a_record_are_refused(env: Env) -> None:
 
 
 def test_people_the_model_named_on_resources_are_refused(env: Env) -> None:
-    """Review of M9 part B, M8: a resource's `user_id` or a principals field (a qualified-users list) names people by
+    """A resource's `user_id` or a principals field (a qualified-users list) names people by
     ids the model made up, and the preview doesn't show them, so the admin would create them unseen."""
     document = lab()
     document["resources"][0]["user_id"] = "alice"

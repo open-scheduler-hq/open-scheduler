@@ -374,7 +374,7 @@ def test_a_ping_is_signed_logged_and_tried_once(
 def test_a_receiver_that_doesnt_answer_holds_up_only_its_own_webhook(
     scheduler: Scheduler, clock: Clock, receiver: Receiver
 ) -> None:
-    """A webhook's deliveries and pings go one at a time (M3 part D review, I1): one whose receiver doesn't answer
+    """A webhook's deliveries and pings go one at a time: one whose receiver doesn't answer
     holds one of the worker's threads, and other webhooks' deliveries, of any tenant, go out meanwhile."""
     answer = threading.Event()
 

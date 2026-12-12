@@ -504,7 +504,7 @@ def _(c: TestClient, a: Seed) -> Act:
 # --- templates (M4 spec §13.3): each record a template makes, through the same services, appends its event ------------
 
 
-@route("POST", "/templates/describe")  # reads a document; writes nothing (M7 part H1 plan, decision 11)
+@route("POST", "/templates/describe")  # reads a document; writes nothing
 def _(c: TestClient, a: Seed) -> Act:
     document = {"format": 1, "name": "Mine", "workspace": {"name": "Mine"}}
     return post(c, "/templates/describe", {"template": document, "locale": "en"}, status=200)
@@ -582,7 +582,7 @@ def _(c: TestClient, a: Seed) -> Act:
     return lambda: call(c, "DELETE", "/users", status=404, params={"id": "bob"})
 
 
-# --- periodic schedules: running one queues a job; the job's own writes record their events (M8 plan decision 6) -----
+# --- periodic schedules: running one queues a job; the job's own writes record their events ---------------------------
 
 
 @route("POST", "/schedules/{name}/run")  # no event

@@ -213,7 +213,7 @@ def test_the_op_says_whether_the_user_may_see_the_bookings_private_fields(
 def test_a_private_booking_is_a_block_that_changes_only_when_it_moves(
     setup: SchedulerSession, vera: SchedulerSession, rules: Rules, team: Team
 ) -> None:
-    """Vera learns that the block moved, not that the sick leave was approved or its note edited (Review Focus 2)."""
+    """Vera learns that the block moved, not that the sick leave was approved or its note edited."""
     rules.refuse["booking.view"] = private_unless_involved
     start = now(setup)
     sick = book(setup, team.sick, at(0), at(24), team.room)
@@ -326,7 +326,7 @@ def test_what_the_ops_dont_carry_reloads(setup: SchedulerSession, vera: Schedule
         QuotaIn(workspace_id=team.team.id, name="Days", booking_type_ids=[team.meeting.id], unit="days",
                 per="resource", period="year")
     )  # fmt: skip
-    # Balances follow (M8 plan decision 28); the reason names no quota or subject.
+    # Balances follow; the reason names no quota or subject.
     setup.quota_grants.create(days.id, QuotaGrantIn(subject=str(shed.id), amount=Decimal(1), valid_from=DAY))
     setup.quota_allowances.create(days.id, QuotaAllowanceIn(subject=str(shed.id), amount=Decimal(2), valid_from=DAY))
     setup.quotas.create(

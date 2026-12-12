@@ -1,4 +1,4 @@
-"""A small SMTP server for the tests (part E plan, Task 5): a thread on 127.0.0.1 that speaks enough ESMTP for
+"""A small SMTP server for the tests: a thread on 127.0.0.1 that speaks enough ESMTP for
 `smtplib` (EHLO, STARTTLS, AUTH PLAIN, MAIL, RCPT, DATA, RSET, NOOP, QUIT), over plain TCP or implicit TLS with a
 certificate from a CA of the test's own, and that refuses, stalls or drops as a test tells it."""
 

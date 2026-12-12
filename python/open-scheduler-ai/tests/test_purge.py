@@ -1,4 +1,4 @@
-"""Removing a person removes what the plugin keeps of them (M9 spec §2.8; the part A review, finding 12): their
+"""Removing a person removes what the plugin keeps of them (M9 spec §2.8): their
 throttle counts, their name on the organization's settings, and their setups (part B). Other people's, and other
 organizations', stay."""
 

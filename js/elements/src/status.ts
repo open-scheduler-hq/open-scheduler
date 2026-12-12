@@ -88,7 +88,7 @@ export const MENU_ITEMS: Readonly<Record<StatusAction, MenuItem>> = {
   cancel: { id: 'cancelBooking', text: 'ui.cancel_booking', icon: 'b-icon b-icon-remove-circle', weight: 220 },
 };
 
-/** Check out and Return, after the status items: the server lists them only where they apply (part D decision 28). */
+/** Check out and Return, after the status items: the server lists them only where they apply. */
 export const HANDOVER_ITEMS: Readonly<Record<HandoverAction, MenuItem>> = {
   check_out: { id: 'checkOutBooking', text: 'ui.check_out', icon: 'b-icon b-icon-circle-arrow-up', weight: 230 },
   return: { id: 'returnBooking', text: 'ui.return', icon: 'b-icon b-icon-undo', weight: 240 },

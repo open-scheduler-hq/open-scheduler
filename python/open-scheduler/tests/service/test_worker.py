@@ -137,7 +137,7 @@ class Stopped(BaseException):
 def test_a_job_raising_a_base_exception_fails_its_attempt_and_the_worker_goes_on(
     scheduler: Scheduler, monkeypatch: pytest.MonkeyPatch, error: BaseException
 ) -> None:
-    """M4 spec §4.3 (M3 minor M1, review I2): anything a job raises costs an attempt, never a pool thread. Not even
+    """M4 spec §4.3 (M3 minor M1): anything a job raises costs an attempt, never a pool thread. Not even
     KeyboardInterrupt, which in a pool thread can only come from the job itself (a signal goes to the main thread)."""
     attempts: list[int] = []
 

@@ -1,5 +1,5 @@
 /**
- * The template preview (M9 spec §3.5; part B plan, Task 6): the facts `describe` answers, worded in the UI's language
+ * The template preview (M9 spec §3.5): the facts `describe` answers, worded in the UI's language
  * with plurals; the core's rule kinds in sentences, a plugin's by its name with its settings; the tree to three levels,
  * then "and N more".
  */
@@ -181,7 +181,7 @@ describe('the template preview', () => {
     expect(within(region).queryByText(/sample booking/)).toBeNull();
   });
 
-  it('keys same-named types and quotas apart, and names a role that is no preset as it is (review M10)', () => {
+  it('keys same-named types and quotas apart, and names a role that is no preset as it is', () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const twice = {
       ...PREVIEW,

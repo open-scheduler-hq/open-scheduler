@@ -1,4 +1,4 @@
-"""The instance admin's API (M7 spec §6.5; part D plan, decisions 21 to 23; Review Focus 4 and 5): the installation's
+"""The instance admin's API (M7 spec §6.5): the installation's
 settings, its organizations (their owners and auto-join domains), its users (flags, reset links, second factors,
 deletion), auto-join on a sign-up's first verification, and the limit on open sign-ups."""
 
@@ -253,7 +253,7 @@ def test_an_organization_for_an_email(inst: Inst) -> None:
 
 
 def test_an_owner_invitation_signed_up_with_a_taken_address_leaves_no_owner(inst: Inst) -> None:
-    """Review M1: signing up with an owner invitation to an address that has an account is 409 `email.taken`, and
+    """Signing up with an owner invitation to an address that has an account is 409 `email.taken`, and
     leaves the library no owner for an id that is no account."""
     world = inst.world
     made = inst.ok("POST", "/instance/organizations", {"name": "Initech", "owner": {"email": "bob@x.example"}}, 201)
@@ -421,7 +421,7 @@ def test_disabling_a_user(inst: Inst) -> None:
     assert world.login("bob@x.example").status_code == 200
     world.client.cookies.clear()
     again = world.call("GET", f"{APP}/me", headers={"Authorization": f"Bearer {token}"})
-    problem(again, 401, "token.invalid")  # review M7: enabling again brings no token back
+    problem(again, 401, "token.invalid")  # enabling again brings no token back
 
 
 def test_email_verified_is_set_and_cleared(inst: Inst) -> None:
@@ -543,7 +543,7 @@ def test_deleting_an_organizations_last_admin_is_refused(inst: Inst) -> None:
     assert inst.assignments_of(inst.acme, inst.alice) == 0
 
 
-# --- auto-join (decision 22, Review Focus 5) --------------------------------------------------------------------------
+# --- auto-join (decision 22) ------------------------------------------------------------------------------------------
 
 
 def claimed(inst: Inst) -> uuid.UUID:
@@ -601,7 +601,7 @@ def test_a_resent_code_joins_too(inst: Inst) -> None:
 
 
 def test_only_the_accounts_holder_verifying_lets_it_join(inst: Inst) -> None:
-    """Review I1: Mallory signs up with an address at a claimed domain that isn't hers, and its owner opens the link.
+    """Mallory signs up with an address at a claimed domain that isn't hers, and its owner opens the link.
     That lets nobody in: at a claimed domain the verification needs the account's own session, and a refused code
     stays usable. The holder, signed in, finishes with it."""
     world = inst.world
@@ -638,7 +638,7 @@ def test_a_verification_without_the_holder_joins_nothing(inst: Inst, monkeypatch
 
 
 def test_auto_join_forgets_what_a_removal_left(inst: Inst) -> None:
-    """Review M3: a role a half-finished removal left goes before the account joins, as on every other way in."""
+    """A role a half-finished removal left goes before the account joins, as on every other way in."""
     world = inst.world
     claimed(inst)
     assert sign_up(world, "dave@acme.example").status_code == 202
@@ -709,7 +709,7 @@ def test_open_sign_ups_from_one_address_are_limited(inst: Inst) -> None:
 
 
 def test_accounts_and_organizations_are_found_in_any_case_beyond_ascii(inst: Inst) -> None:
-    """The whole-project review, I6: SQLite's own `lower()` folds A to Z only."""
+    """SQLite's own `lower()` folds A to Z only."""
     ozlem = inst.world.user("oezlem@x.example", "Özlem Ünal")
     inst.world.organization("Ärztehaus Österreich", ozlem)
     for query in ("özlem", "ÖZLEM", "ünal"):

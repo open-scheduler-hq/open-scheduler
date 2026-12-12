@@ -315,8 +315,8 @@ export class OsBookingForm extends HTMLElement {
       return;
     }
     if (model.emptyNote) {
-      // No type yet, or every type is archived (part F plan decision 11a): nothing a new booking could be.
-      // In a sheet it's the only way out on a phone (review I3): the note gets the failure's Close button.
+      // No type yet, or every type is archived: nothing a new booking could be.
+      // In a sheet it's the only way out on a phone: the note gets the failure's Close button.
       this.#frame.replaceChildren(this.#note(this.#t(model.emptyNote)), this.#closeButtons());
       return;
     }
@@ -474,7 +474,7 @@ function dateEditor(label: string, readOnly: boolean, document: Document, weekSt
 
 /** The form's controls, bound to its model. */
 class FormView {
-  /** The resource list's pictures (part E plan decision 19), fetched as rows show; revoked on destroy. */
+  /** The resource list's pictures, fetched as rows show; revoked on destroy. */
   #images: ImageCache | undefined;
   #thumbs: Thumbnails | undefined;
   readonly #model: FormModel;
@@ -534,7 +534,7 @@ class FormView {
   readonly #lines: HTMLDivElement;
   readonly #backToApproval: HTMLParagraphElement;
   readonly #overrideField: HTMLLabelElement;
-  /** "End the booking now", beside Return before the end (M8 part D decision 28). */
+  /** "End the booking now", beside Return before the end. */
   readonly #releaseField: HTMLLabelElement;
   readonly #release: HTMLInputElement;
   readonly #override: HTMLInputElement;
@@ -1224,7 +1224,7 @@ class FormView {
     else editor.removeAttribute('aria-invalid');
   }
 
-  /** A translator that names whole days in `zone`, the one they're picked in (review I4); kept per zone. */
+  /** A translator that names whole days in `zone`, the one they're picked in; kept per zone. */
   #dayTranslator(zone: string): Translator {
     if (this.#days?.zone !== zone)
       this.#days = { zone, translator: createTranslator(this.#view.locale, { timeZone: zone }) };

@@ -1,4 +1,4 @@
-"""Checks a release against the packages' versions (M6 spec §4.2; part B plan, decision 22).
+"""Checks a release against the packages' versions (M6 spec §4.2).
 
 Python's and TypeScript's packages move together (`CLAUDE.md` §4.10): a release's tag, `v<version>`, must be the
 version of every package that is published, and the Helm chart's `version` and `appVersion` (the image's tag), after

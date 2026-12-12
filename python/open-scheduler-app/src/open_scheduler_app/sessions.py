@@ -1,4 +1,4 @@
-"""Sessions (M7 spec §5.1; part C plan, decision 6). This module alone makes session rows and sets the cookie: every
+"""Sessions (M7 spec §5.1). This module alone makes session rows and sets the cookie: every
 route that signs someone in calls `start_session`, then `signed_in`.
 
 A session's id is 32 random bytes, base64url in the cookie, stored as its SHA-256 hash. Its CSRF token is stored as
@@ -63,8 +63,8 @@ __all__ = [
 SEEN_EVERY: Final = timedelta(minutes=1)
 PENDING_LIFETIME: Final = timedelta(minutes=5)  # a pending sign-in waits this long for the second factor
 PENDING_TRIES: Final = 5  # and takes at most this many guesses
-LOGIN_LIFETIME: Final = timedelta(minutes=10)  # a provider login's record and cookie (part E plan, decision 17)
-LINK_LIFETIME: Final = timedelta(minutes=10)  # a link waiting for the account's proof (part E plan, decision 20)
+LOGIN_LIFETIME: Final = timedelta(minutes=10)  # a provider login's record and cookie
+LINK_LIFETIME: Final = timedelta(minutes=10)  # a link waiting for the account's proof
 _ADDRESS: Final = 64
 _USER_AGENT: Final = 256
 
@@ -119,17 +119,17 @@ def start_session(
     proof claimed meanwhile is 403 `second_factor.invalid`; one for a user who has since lost their second factor or
     been disabled, 401 `second_factor.expired`. A proof for another user is a programming error (ValueError). Every
     session counts as a proof of who's there (`reauthenticated_at`), and notes the user's last sign-in.
-    `provider_checked` (part E plan, decision 23): an identity provider that enforces a second factor signed them
+    `provider_checked`: an identity provider that enforces a second factor signed them
     in, so no code is asked, and the session counts as having passed one (`second_factor_by_provider`).
     `proved_at`: when the user last proved who they are, for a recent confirmation (`reauthenticated_at`): now (a
-    password), or for a sign-in through a provider its `auth_time`, None when it didn't say (review I2); a pending
+    password), or for a sign-in through a provider its `auth_time`, None when it didn't say; a pending
     sign-in keeps it until its code passes."""
     from .second_factor import claim, has_second_factor  # it ends sessions itself: imported here, not at the top
 
     if proof is not None and proof.user_id != user_id:
         raise ValueError("a proof of another user's second factor")
     # Locked (FOR NO KEY UPDATE on PostgreSQL): an enrolment finishing meanwhile waits, then ends this session, so a
-    # sign-in that read the user just before can't keep a session without a second factor (review of M7 part D, M2).
+    # sign-in that read the user just before can't keep a session without a second factor.
     # Loaded again (`populate_existing`): the OIDC, rehash and reset sign-ins read the user earlier in this write.
     user = s.get(UserRow, user_id, with_for_update={"key_share": True}, populate_existing=True)
     if user is None:
@@ -230,9 +230,8 @@ def end_session(s: Session, row_id: uuid.UUID) -> None:
 
 def end_sessions(s: Session, user_id: uuid.UUID, *, except_id: uuid.UUID | None = None, clock: Clock) -> int:
     """End the user's sessions, but `except_id`; how many ended. Their pending sign-ins, email changes, links waiting
-    for the account's proof and provider logins started from a session stop too (part D plan, decision 10; part E
-    plan, decision 20): one asked by someone who knew the old password can't finish after the owner took the account
-    back."""
+    for the account's proof and provider logins started from a session stop too: one asked by someone who knew the old
+    password can't finish after the owner took the account back."""
     codes.invalidate(s, user_id, "second_factor", "change_email", "oidc_link", "oidc_login", clock=clock)
     statement = delete(SessionRow).where(SessionRow.user_id == user_id)
     if except_id is not None:
@@ -268,7 +267,7 @@ def clear_cookie(response: Response, settings: AppSettings) -> None:
 
 
 def pending_cookie_name(settings: AppSettings) -> str:
-    """The pending sign-in's cookie (part D plan, decision 6): `__Host-os_pending` over https, else `os_pending`."""
+    """The pending sign-in's cookie: `__Host-os_pending` over https, else `os_pending`."""
     return "__Host-os_pending" if settings.https else "os_pending"
 
 
@@ -299,7 +298,7 @@ def signed_in(
 
 
 def login_cookie_name(settings: AppSettings) -> str:
-    """A provider login's cookie (part E plan, decision 17): `__Host-os_oidc` over https, else `os_oidc`."""
+    """A provider login's cookie: `__Host-os_oidc` over https, else `os_oidc`."""
     return "__Host-os_oidc" if settings.https else "os_oidc"
 
 
@@ -321,7 +320,7 @@ def clear_login_cookie(response: Response, settings: AppSettings) -> None:
 
 
 def link_cookie_name(settings: AppSettings) -> str:
-    """A link waiting for the account's proof (part E plan, decision 20): `__Host-os_link` over https, else
+    """A link waiting for the account's proof: `__Host-os_link` over https, else
     `os_link`."""
     return "__Host-os_link" if settings.https else "os_link"
 

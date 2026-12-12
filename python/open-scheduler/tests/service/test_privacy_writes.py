@@ -90,7 +90,7 @@ def test_nobody_changes_a_booking_they_may_not_view(setup: SchedulerSession, cli
 def test_a_write_may_not_leave_a_booking_its_writer_could_not_view(
     setup: SchedulerSession, clinic: Clinic, as_: Users
 ) -> None:
-    """Review Focus 3: moving a booking to a private type, or off the rows that make the writer involved, is refused by
+    """Moving a booking to a private type, or off the rows that make the writer involved, is refused by
     the check on the result, in a dry run too, and nothing changes."""
     meeting = book(setup, clinic.meeting, at(9), at(10), clinic.chris)
     own = book(setup, clinic.sick, at(11), at(12), clinic.paula)  # on Paula's row, so for her: she's involved
@@ -113,7 +113,7 @@ def test_a_write_may_not_leave_a_booking_its_writer_could_not_view(
 def test_nobody_sees_private_fields_by_making_a_booking_theirs(
     setup: SchedulerSession, clinic: Clinic, as_: Users
 ) -> None:
-    """The review's finding: Paula plans and Frank administers, so each may book for anyone, but neither may see the
+    """Paula plans and Frank administers, so each may book for anyone, but neither may see the
     meeting's agenda. Booking it for themselves, or putting their own row on it, would show it to them: 403, in a dry
     run too, and nothing changes (spec §3.2: no preset short of `owner` sees private data; §4.2). Alice may see private
     data anyway, and a booking without private fields hides nothing."""
@@ -212,7 +212,7 @@ def test_a_status_change_asks_booking_view_on_the_result_before_saving(s: Schedu
 def test_private_fields_keep_their_stored_values_for_a_writer_who_may_not_see_them(
     setup: SchedulerSession, clinic: Clinic, as_: Users
 ) -> None:
-    """Review Focus 2: Paula may change Chris's meeting but not see its agenda. What she sends replaces the fields but
+    """Paula may change Chris's meeting but not see its agenda. What she sends replaces the fields but
     the agenda; sending the agenda is 422, even unchanged or empty, in a dry run too; answers leave it out."""
     meeting = book(setup, clinic.meeting, at(9), at(10), clinic.chris, fields={"agenda": "Raise", "room": "4"})
     paula = as_("paula")
@@ -330,7 +330,7 @@ def test_a_member_may_not_repoint_his_own_series_at_someone_else_with_no_occurre
 def test_a_series_keeps_private_values_for_a_writer_who_may_not_see_them(
     setup: SchedulerSession, clinic: Clinic, as_: Users
 ) -> None:
-    """Review Focus 2, on a series: the template and each occurrence keep their own stored agenda; sending one is
+    """On a series: the template and each occurrence keep their own stored agenda; sending one is
     422; answers leave it out."""
     weekly = repeat(
         setup, clinic.meeting, week(1), week(1, 10), clinic.chris, rule=WEEKLY_3, fields={"agenda": "Plan", "room": "4"}
@@ -370,7 +370,7 @@ def test_nobody_sees_a_series_private_fields_by_making_it_theirs(
 def test_a_new_schedule_keeps_private_values_for_a_writer_who_may_not_see_them(
     setup: SchedulerSession, clinic: Clinic, as_: Users
 ) -> None:
-    """The review's finding: a schedule change starts a new series from the template, and its fields follow the rule
+    """A schedule change starts a new series from the template, and its fields follow the rule
     of a template change (spec §4.3): the agenda Paula may not see stays; sending it is 422."""
     weekly = repeat(
         setup, clinic.meeting, week(1), week(1, 10), clinic.chris, rule=WEEKLY_3, fields={"agenda": "Plan", "room": "4"}

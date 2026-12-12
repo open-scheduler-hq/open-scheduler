@@ -56,7 +56,7 @@ describe('pickerItems', () => {
   });
 });
 
-describe('pickerItems with pictures (M8 part E plan decision 19)', () => {
+describe('pickerItems with pictures', () => {
   it('carries the file id of each resource’s first picture, from its type', () => {
     const photo = '0193a0a0-0000-7000-8000-0000000000f1';
     const withTypes = {

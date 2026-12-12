@@ -1,4 +1,4 @@
-"""Accounts (M7 spec §4.5; part C plan, decisions 5, 8 and 11; part D plan, decision 9): emails compared by their
+"""Accounts (M7 spec §4.5): emails compared by their
 key, display names checked, passwords set, changed and reset, email addresses verified and changed."""
 
 import re
@@ -86,7 +86,7 @@ def check_new_password(password: str, email: str) -> None:
 
 @dataclass(frozen=True, repr=False)
 class NewPassword:
-    """A new password, its rules checked and its hash made before any transaction opens (review I3): hashing takes
+    """A new password, its rules checked and its hash made before any transaction opens: hashing takes
     a tenth of a second and may wait for one of the slots, and SQLite has one writer. `email_key` is the email its
     rules were checked against; `replaces`, the hash the current password was verified against."""
 
@@ -178,7 +178,7 @@ def change_password(
 
 
 def password_changed(user: UserRow, public_url: str, language: str | None = None) -> OutgoingEmail:
-    """The email that tells an account its password changed (spec §4.5; part E plan, decision 30); in `language`,
+    """The email that tells an account its password changed (spec §4.5); in `language`,
     the request's, when the account chose none."""
     return OutgoingEmail(
         "password_changed",
@@ -228,7 +228,7 @@ def reset_password(s: Session, code: str, new: NewPassword, *, clock: Clock) -> 
 def verify_email(s: Session, code: str, *, clock: Clock) -> tuple[UserRow, bool]:
     """Verify the address a code was sent to, while it's still the user's; 400 `code.invalid` otherwise. The user,
     and whether this verified the account (it wasn't): a `verify_email` code only ever goes to the address the account
-    signed up with, so that's its sign-up's verification, which auto-join waits for (part D plan, decision 22)."""
+    signed up with, so that's its sign-up's verification, which auto-join waits for."""
     used = codes.consume(s, "verify_email", code, clock=clock)
     user = s.get(UserRow, used.user_id) if used is not None and used.user_id is not None else None
     if (
@@ -247,7 +247,7 @@ def verify_email(s: Session, code: str, *, clock: Clock) -> tuple[UserRow, bool]
 
 
 def request_email_change(state: "AppState", user_id: uuid.UUID, email: str, language: str | None = None) -> None:
-    """The work of `PATCH /me {email}`, done after the answer (part D plan, decision 9), so its time tells nothing:
+    """The work of `PATCH /me {email}`, done after the answer, so its time tells nothing:
     the new address gets a code (kind `change_email`, a day; in `language`, the request's, when the account chose
     none), or a note when another account has it. Nothing for the account's own address, nor past the emails'
     limit."""

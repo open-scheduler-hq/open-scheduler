@@ -25,7 +25,7 @@ def parsed(text: str) -> object:
     ],
 )
 def test_the_answers_object_is_found_in_a_fence_or_in_prose(text: str) -> None:
-    """Review of M9 part B, M13: chattier models (Ollama's) wrap the object; each miss cost a repair turn, and NL
+    """Chattier models (Ollama's) wrap the object; each miss cost a repair turn, and NL
     booking failed at once."""
     assert parsed(text) == {"a": 1}
 

@@ -63,7 +63,7 @@ def test_the_walk_resolves_relative_imports() -> None:
 
 def test_the_data_out_modules_import_only_what_a_plugin_may() -> None:
     folder = Path(open_scheduler.data_out.__file__).parent
-    modules = sorted(folder.rglob("*.py"))  # the migrations too (review I4)
+    modules = sorted(folder.rglob("*.py"))  # the migrations too
     assert {"csv_format.py", "csv_plugin.py", "0001_feeds.py"} <= {path.name for path in modules}
     for path in modules:
         package = ".".join([PACKAGE, *path.parent.relative_to(folder).parts])

@@ -1,4 +1,4 @@
-"""Carry-over (M8 spec §4.2; plan decisions 8–14, 32): what's left at a period's end becomes one grant in the next,
+"""Carry-over (M8 spec §4.2): what's left at a period's end becomes one grant in the next,
 made by the hourly `quotas.carry_over` schedule and kept right while it's valid; the route runs one period on demand."""
 
 import threading
@@ -178,7 +178,7 @@ def test_without_expiry_never_ends_and_isnt_carried_again(
 def test_a_grant_ending_with_the_next_period_is_carried_again(
     scheduler: Scheduler, s: SchedulerSession, team: Team, clock: Clock
 ) -> None:
-    """Review Focus 4: a carry-over valid for a year ends with 2028, so what's left of it counts in 2028's."""
+    """A carry-over valid for a year ends with 2028, so what's left of it counts in 2028's."""
     s.quotas.update(team.quota.id, QuotaPatch.model_validate({"carry_over": {"max": 40, "expires_after": "P1Y"}}))
     at(clock, NEW_YEAR)
     scheduler.run_due_jobs()
@@ -285,7 +285,7 @@ def test_a_resource_created_after_the_period_gets_nothing(
     assert [g.amount for g in grants_of(s, team.quota, newcomer)] == [5]
 
 
-# --- a quota's periods are fixed while carried grants exist (final review, finding 1) ---------------------------------
+# --- a quota's periods are fixed while carried grants exist -----------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -335,7 +335,7 @@ def test_a_quota_without_carry_over_is_refused(s: SchedulerSession, team: Team, 
     assert refused.value.code == "quota.no_carry_over"
 
 
-# --- zones (Review Focus 1) -------------------------------------------------------------------------------------------
+# --- zones ------------------------------------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(

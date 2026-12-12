@@ -68,7 +68,7 @@ describe('<os-timeline>’s filter and groupBy', () => {
     expect(element.groupBy).toBe('none');
   });
 
-  it('takes utilization as off, percent or left, and true or false as before (M8 part D decision 22)', async () => {
+  it('takes utilization as off, percent or left, and true or false as before', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const element = document.createElement(await define()) as Timeline;
     document.body.append(element);

@@ -1,4 +1,4 @@
-"""`safe_next` and `landing` (part E plan, Task 1): `next` is a path of the app (spec §6.1), and redirects carry
+"""`safe_next` and `landing`: `next` is a path of the app (spec §6.1), and redirects carry
 `PUBLIC_URL`."""
 
 import json
@@ -37,7 +37,7 @@ def test_safe_next(given: str | None, expected: str) -> None:
     assert safe_next(given) == expected
 
 
-# The cases the web app's `safeNext` is tested against too (part F plan, Review Focus 1): one table, so the two rules
+# The cases the web app's `safeNext` is tested against too: one table, so the two rules
 # can't drift apart.
 SHARED = Path(__file__).resolve().parents[3] / "js" / "app-web" / "test" / "next-cases.json"
 

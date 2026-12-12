@@ -82,7 +82,7 @@ def build_utilization(
         booked: dict[uuid.UUID, list[Load]] = defaultdict(list)
         for resource_id, amount, begin, finish, blocks, tentative, where, privacy in rows:
             # Tentative only for this workspace's bookings of a type that isn't private: elsewhere it's firm load, so
-            # the share tells nothing of other workspaces or private bookings (part F plan decision 9).
+            # the share tells nothing of other workspaces or private bookings.
             shown = tentative and where == workspace_id and privacy != "private"
             load = Load(begin, finish, resources[resource_id].capacity if amount is None else amount, shown)
             (away if blocks == Blocks.EVERYWHERE.value else booked)[resource_id].append(load)

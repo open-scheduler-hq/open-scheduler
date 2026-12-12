@@ -1,4 +1,4 @@
-"""The engine's file settings (M8 spec §6.1; part E plan decision 9 and the S3 ruling): off by default, a directory
+"""The engine's file settings (M8 spec §6.1): off by default, a directory
 for `local`, a bucket for `s3`, keys from files, the 20 MiB cap, the store each builds, and `--check`'s view."""
 
 from pathlib import Path

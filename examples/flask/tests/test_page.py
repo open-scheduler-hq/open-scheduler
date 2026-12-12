@@ -1,4 +1,4 @@
-"""The page at `/` (M6 spec §6; part C plan, decision 9): behind the example's login, it shows who is signed in and
+"""The page at `/` (M6 spec §6): behind the example's login, it shows who is signed in and
 puts `<os-timeline>` and `<os-booking-form>` on the first workspace."""
 
 import json

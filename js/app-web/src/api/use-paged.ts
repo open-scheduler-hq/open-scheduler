@@ -1,7 +1,7 @@
 /**
  * A paged read (the library's `{items, next_cursor}`): the first page, then "Show more" appends the next one. A
  * change of `deps` or `reload` starts again from the first page; `replace` and `remove` change one row, by `rowKey`,
- * and keep the pages already shown (part G plan, decision 3).
+ * and keep the pages already shown.
  */
 import type { Problem } from '@open-scheduler/core';
 import { useCallback, useEffect, useRef, useState } from 'react';

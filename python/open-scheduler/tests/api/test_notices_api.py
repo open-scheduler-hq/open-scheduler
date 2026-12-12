@@ -187,7 +187,7 @@ def nurse_gina(host: Scheduler, office: Office) -> uuid.UUID:
 
 
 def test_a_private_block_no_longer_on_the_timeline_isnt_shown(app: Any, host: Scheduler, office: Office) -> None:
-    """The review of part A: level `private` shows what the timeline's `private_bookings` would, an active booking's
+    """Level `private` shows what the timeline's `private_bookings` would, an active booking's
     block; a cancelled one shows nothing but ids."""
     nurse = nurse_gina(host, office)
     with as_user(host, "bob") as b:

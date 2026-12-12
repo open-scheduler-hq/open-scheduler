@@ -236,7 +236,7 @@ describe('the invitation page', () => {
     expect(screen.queryByRole('button', { name: 'Accept the invitation' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
     expect(await screen.findByRole('button', { name: 'Create the account and join' })).toBeTruthy();
-    expect(first.location()).toBe('/invitation');
+    await waitFor(() => expect(first.location()).toBe('/invitation'));
     first.unmount();
 
     opened('/invitation');
@@ -250,7 +250,7 @@ describe('the invitation page', () => {
     await waitFor(() => expect(second.location()).toBe('/o/b'));
   });
 
-  it('says when signing another person out failed, and keeps them signed in (review I4)', async () => {
+  it('says when signing another person out failed, and keeps them signed in', async () => {
     opened('/invitation');
     const api = apiFor(sessionOut(), undefined, {
       'POST /api/app/v1/invitations/inspect': () => json(invitation),

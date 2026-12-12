@@ -1,4 +1,4 @@
-"""The ASGI site (M6 spec §5, M6 part C plan decision 2): `/scheduler` and below go to Open Scheduler's API, mounted
+"""The ASGI site (M6 spec §5): `/scheduler` and below go to Open Scheduler's API, mounted
 the way Starlette mounts an app; `/elements/` to the elements' bundle; everything else to Django."""
 
 import threading

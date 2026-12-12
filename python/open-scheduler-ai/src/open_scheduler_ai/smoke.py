@@ -1,4 +1,4 @@
-"""`just ai-smoke` (M9 spec §8; part B plan, decision 18): a fixed list of cases run against the provider the
+"""`just ai-smoke` (M9 spec §8): a fixed list of cases run against the provider the
 environment names (`OPEN_SCHEDULER_AI_*`), each answer printed beside what a good answer holds, for a person to judge.
 It spends the key's tokens, so it's run by hand, never in CI.
 
@@ -6,7 +6,7 @@ It spends the key's tokens, so it's run by hand, never in CI.
 two repairs with the checks' errors), against a throwaway SQLite database; for each turn, the summary, the preview's
 facts and the checks' outcome.
 
-`python -m open_scheduler_ai.smoke booking` (part C plan, Task 5): ten texts against the vacation, equipment and
+`python -m open_scheduler_ai.smoke booking`: ten texts against the vacation, equipment and
 staffing packs (no samples, two rooms added, the person linked to Anna Schmidt); for each, the draft's facts or the
 question, and the check's codes. Both lists: `setup booking`."""
 

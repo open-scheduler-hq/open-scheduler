@@ -1,6 +1,6 @@
-"""Workers on one database never run a job at the same time, and every job runs once (M3 spec §7.1; plan Review
-Focus 1). Two `Database`s stand for two processes' engines, with several threads each. On PostgreSQL this tests the
-claim's FOR UPDATE SKIP LOCKED; on SQLite, its BEGIN IMMEDIATE."""
+"""Workers on one database never run a job at the same time, and every job runs once (M3 spec §7.1). Two `Database`s
+stand for two processes' engines, with several threads each. On PostgreSQL this tests the claim's FOR UPDATE SKIP
+LOCKED; on SQLite, its BEGIN IMMEDIATE."""
 
 import threading
 import time

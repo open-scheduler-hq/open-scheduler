@@ -1,4 +1,4 @@
-"""The engine's HTTP (M6 spec §3.4; part B plan, Task 4 and decisions 5, 6): CORS, the body limit as declared and as
+"""The engine's HTTP (M6 spec §3.4): CORS, the body limit as declared and as
 it streams, and the public URL that a feed's address is built from, behind a proxy that strips its path or keeps it."""
 
 from typing import Any

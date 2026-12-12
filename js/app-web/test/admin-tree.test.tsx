@@ -1,5 +1,5 @@
 /**
- * A workspace's tree (part H2 plan, Task 2, decision 4, Review Focus 1): its entries drawn as the server keeps them,
+ * A workspace's tree: its entries drawn as the server keeps them,
  * the moves by action and by drag (the same `PATCH` either way), adding resources and groups, removing, the server's
  * refusals, names past a `cut` read, and a person who may only look.
  */
@@ -341,7 +341,7 @@ describe('the tree page', () => {
     expect(patches(fake.requests)).toEqual([]);
   });
 
-  it('moves nothing on the page when a drag starts: each "Into" target lies on its entry, "At the end" below the tree (review I2)', async () => {
+  it('moves nothing on the page when a drag starts: each "Into" target lies on its entry, "At the end" below the tree', async () => {
     renderApp(PATH, api());
     await screen.findByText('Microscope 1', { selector: '.tree-name' });
     const items = () => [...document.querySelectorAll('ul.tree li')];

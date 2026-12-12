@@ -290,9 +290,7 @@ class Series:
             statuses = [status for status in BookingStatus if transition(action, status) is not None]
             targets = self._occurrences(s, series, now, statuses)
             stage = series_stages(s, [series.id], now)[series.id]
-            if (
-                action is not StatusAction.CANCEL
-            ):  # the series' stage, not a date approved ahead (decision 5, review I3)
+            if action is not StatusAction.CANCEL:  # the series' stage, not a date approved ahead (decision 5)
                 targets = [b for b in targets if (at := current_stage(b)) is not None and at.key == stage]
             visibility = Visibility(self._ctx, s)
             series_before = series_out(series, stage=stage)
@@ -328,7 +326,7 @@ class Series:
             stage_after = series_stages(s, [series.id], now)[series.id]
             if targets:  # with nothing to act on, nothing changed: no event (M3 spec §5.2)
                 known = of_series(s, series)
-                # Approved only when no date is left waiting, at any stage (review I3).
+                # Approved only when no date is left waiting, at any stage.
                 done = "stage_approved" if action is StatusAction.APPROVE and stage_after is not None else DONE[action]
                 after = series_out(series, defs, stage=stage_after)
                 workspace_id = series.workspace_id
@@ -393,7 +391,7 @@ class Series:
     ) -> list[Booking]:
         """The series' occurrences that haven't started (all of them, without `upcoming`), with one of `statuses`,
         locked in id order and read again; in `recurrence_id` order. One that was checked out counts as started (M8
-        spec §5.1, part D plan decision 13)."""
+        spec §5.1)."""
         statement = select(Booking.id).where(Booking.series_id == series.id)
         if upcoming:
             statement = statement.where(Booking.start_at > now, Booking.checked_out_at.is_(None))
@@ -610,7 +608,7 @@ class Series:
         self._ctx.db.lock_resources(s, [*resources, *(a.resource_id for b in affected for a in b.allocations)])
         raise_issues(
             [
-                *steps.type_issues(template, None),  # new occurrences, as on a create (part F plan decision 7)
+                *steps.type_issues(template, None),  # new occurrences, as on a create
                 *private_issues,
                 *steps.business_issues(s, series.workspace_id, template, resources),
             ]
@@ -806,13 +804,13 @@ def series_actions(ctx: Context, template: BookingDraft) -> list[SeriesAction]:
 
 
 def _shown(s: OSSession, series: BookingSeries, now: datetime, defs: Sequence[FieldDef] | None = None) -> SeriesOut:
-    """The series as the API shows it, with its approval stage (M8 part B plan, decision 5)."""
+    """The series as the API shows it, with its approval stage."""
     return series_out(series, defs, stage=series_stages(s, [series.id], now)[series.id])
 
 
 def template_draft(series: BookingSeries, types: Mapping[str, CustomFieldType], stage: str | None) -> BookingDraft:
     """The series' template as the booking the hook is asked about for the series' actions (`_find`), at the series'
-    approval `stage` when it has one (`series_stages`; M8 part B plan, decision 22)."""
+    approval `stage` when it has one (`series_stages`)."""
     draft = _template(series, types).draft()
     return draft if stage is None else draft.model_copy(update={"approval_stage": stage})
 
@@ -921,7 +919,7 @@ def _occurrence_plan(
         booked_for=booked_for,
         types=template.types,
         override_rules=template.override_rules,
-        # The template's, where the occurrence's own type allows it; its own otherwise (part F plan decision 7).
+        # The template's, where the occurrence's own type allows it; its own otherwise.
         tentative=(template.tentative and booking_type.tentative) if "tentative" in changes else booking.tentative,
     )
 
@@ -969,13 +967,13 @@ def _cut(s: OSSession, series: BookingSeries, now: datetime) -> datetime | None:
 
 
 def _started(booking: Booking, now: datetime) -> bool:
-    """Started, or handed over: a series write leaves it as it is (M8 spec §5.1, part D plan decision 13)."""
+    """Started, or handed over: a series write leaves it as it is (M8 spec §5.1)."""
     return booking.start_at <= now or booking.checked_out_at is not None
 
 
 def _handed_over_dates(s: OSSession, series: BookingSeries, now: datetime, tz: ZoneInfo) -> set[date]:
     """The local dates of the series' occurrences checked out before they start: they stay with the old series, so
-    the series that goes on after a schedule change leaves their dates out (part D plan decision 13)."""
+    the series that goes on after a schedule change leaves their dates out."""
     statement = select(Booking.recurrence_id).where(
         Booking.series_id == series.id, Booking.start_at > now, Booking.checked_out_at.is_not(None)
     )

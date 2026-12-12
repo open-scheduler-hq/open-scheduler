@@ -389,7 +389,7 @@ def test_worker_runs_a_worker_with_the_settings_of_the_environment(
 def test_the_worker_keeps_files_where_the_engine_does(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], worker_env: pytest.MonkeyPatch
 ) -> None:
-    """Part E plan decision 9: the same settings give the worker the same store, for `files.cleanup`."""
+    """The same settings give the worker the same store, for `files.cleanup`."""
     url = upgraded(tmp_path, capsys)
     started: list[Scheduler] = []
     worker_env.setattr(Scheduler, "run_worker", lambda self, **options: started.append(self))  # pyright: ignore[reportUnknownLambdaType]
@@ -730,7 +730,7 @@ def test_every_command_opens_the_database_with_sqlites_foreign_keys_on(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A Database made from the URL turns SQLite's foreign keys on, which back the tenant guard; an engine passed in is
-    left as it is (review of the M6 part B plan, I3)."""
+    left as it is."""
     url = upgraded(tmp_path, capsys)
     seen: list[int] = []
 
@@ -766,7 +766,7 @@ def test_the_database_url_may_come_from_a_file(
     assert f"{ENV_URL}: give {ENV_URL} or {ENV_URL}_FILE, not both" in capsys.readouterr().err
 
 
-# --- serve (M6 part B, Task 5; its runs are in tests/server/test_serve.py) ---------------------------------------
+# --- serve (M6 part B; its runs are in tests/server/test_serve.py) ---------------------------------------
 
 
 def test_the_help_lists_serve_and_its_options(capsys: pytest.CaptureFixture[str]) -> None:

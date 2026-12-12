@@ -1,4 +1,4 @@
-"""Pictures in the app (M8 part E, Task 5): the store is made at the start, in the data directory by default, so
+"""Pictures in the app (M8 part E): the store is made at the start, in the data directory by default, so
 `create_app` still makes nothing; an upload goes through `/api/v1/files` with the session's CSRF token and the
 organization, past the app's 1 MiB body limit up to the file limit; the files route keeps its own headers."""
 

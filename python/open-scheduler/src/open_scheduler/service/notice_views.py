@@ -52,7 +52,7 @@ __all__ = [
 ]
 
 _USER_VALUES = frozenset({"on_behalf_of"})
-"""The core's values that hold a user id (M8 part B plan, decision 14): read out by display name."""
+"""The core's values that hold a user id: read out by display name."""
 _UNKNOWN_KIND = "notice.unknown"  # the core's texts for a kind whose plugin is gone
 _WHOLE_DAYS = frozenset({"day", "half_day"})  # types whose notices show times in the workspace's zone, or whole days
 

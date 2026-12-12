@@ -1,4 +1,4 @@
-"""Signing up through a provider (M7 spec §7.3, done-when 11; part E plan, decision 19; Task 12): a verified email
+"""Signing up through a provider (M7 spec §7.3, done-when 11): a verified email
 with an invitation, a provider open to sign-ups or an auto-joining domain makes an account without a password, which
 joins where it was invited and signs in; anything else is refused, and an unverified email always the same way."""
 
@@ -131,7 +131,7 @@ def test_a_provider_open_to_sign_ups_makes_an_account_in_its_organization(up: Si
 
 
 def test_an_invitation_elsewhere_doesnt_join_the_providers_organization(up: SignUp) -> None:
-    """Review I1: a provider closed to sign-ups joins its organization only for that organization's own invitations;
+    """A provider closed to sign-ups joins its organization only for that organization's own invitations;
     another organization's invitation lets the account into that organization alone."""
     acme, world = up.acme, up.world
     team = acme.group("Everyone at Acme")

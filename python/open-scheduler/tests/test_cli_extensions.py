@@ -250,7 +250,7 @@ def test_help_still_works_with_a_broken_extension(
     assert "'broken' was skipped" in captured.err
 
 
-# --- the review's I4: one extension can't break the command line --------------------------------------------------
+# --- one extension can't break the command line --------------------------------------------------
 
 
 def _run(args: argparse.Namespace, context: CommandContext) -> int:

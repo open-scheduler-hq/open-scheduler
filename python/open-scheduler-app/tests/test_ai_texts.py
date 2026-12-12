@@ -1,4 +1,4 @@
-"""The web app's copies of the AI plugin's problem texts (part A plan, Task 6): the instance's AI screen has no
+"""The web app's copies of the AI plugin's problem texts: the instance's AI screen has no
 organization, so the plugin's texts, which come with an organization's plugins, aren't loaded there; the app's message
 files carry them, and must say what the plugin says."""
 

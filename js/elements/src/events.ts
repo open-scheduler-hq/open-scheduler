@@ -74,7 +74,7 @@ export interface OsBookingFormEventMap {
    */
   'os-close': Record<string, never>;
   /**
-   * The form's booking type or picked resources changed, at first too (M8 plan decision 30): a host shows what goes with
+   * The form's booking type or picked resources changed, at first too: a host shows what goes with
    * them, e.g. `<os-balances>` for the one person the form books.
    */
   'os-draft-change': { bookingType: string | null; resources: string[] };

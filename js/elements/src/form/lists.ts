@@ -69,8 +69,8 @@ export function multiSelectEditor(field: FieldDef, context: FieldEditorContext, 
   function render(): void {
     element.replaceChildren();
     if (options.length <= CHECKBOXES_UP_TO) {
-      // A chosen value no option offers any more gets a ticked box after them, so it can be seen and unticked
-      // (the final review's I4); once unticked it goes.
+      // A chosen value no option offers any more gets a ticked box after them, so it can be seen and unticked; once
+      // unticked it goes.
       const others = chosen.filter((v) => !options.some((o) => o.value === v));
       for (const option of [...options, ...others.map((value) => ({ value, label: value }))]) {
         const row = document.createElement('label');

@@ -139,7 +139,7 @@ export function openSheet(
 }
 
 /**
- * Keeps the sheet over `target` while it's open (review I4): a turned phone resizes the window, and the page's layout
+ * Keeps the sheet over `target` while it's open: a turned phone resizes the window, and the page's layout
  * may move or resize the view itself. Answers the function that stops following.
  */
 function followBox(dialog: HTMLDialogElement, target: Element): () => void {

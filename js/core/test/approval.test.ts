@@ -37,7 +37,7 @@ describe('waitingFor (M8 spec §3.5)', () => {
     expect(waitingFor({ status: 'requested', approval_stage: 'lead' }, { ...STAGES, approval: 'none' })).toBeNull();
   });
 
-  it('names the stage a series waits at: a series has no status, only its stage (review I5)', () => {
+  it('names the stage a series waits at: a series has no status, only its stage', () => {
     expect(waitingFor({ approval_stage: 'hr' }, STAGES)).toEqual({ label: 'HR', index: 2, count: 2 });
     expect(waitingFor({ approval_stage: null }, STAGES)).toBeNull(); // nothing of it waits
   });

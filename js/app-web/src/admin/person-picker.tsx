@@ -1,10 +1,10 @@
 /**
- * Finding a person by name (part G plan, decision 4): a combobox that searches the organization's active members
+ * Finding a person by name: a combobox that searches the organization's active members
  * (`GET /organization/people?q=`, one page of 20) once typing stops, so it works in an organization of any size.
  * Arrows move through the answers, Enter picks one without sending the form it's in, Escape and the focus leaving
  * close them; an answer that comes once the focus has left doesn't open them. When more people match than the page
  * lists, it asks for more of the name: above the answers, or instead of "No one found." when everyone on the page is
- * left out (`exclude`; review M4). `search` replaces where it looks (the instance's users).
+ * left out (`exclude`). `search` replaces where it looks (the instance's users).
  */
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
 import { problemOf, unwrap } from '../api/problems';

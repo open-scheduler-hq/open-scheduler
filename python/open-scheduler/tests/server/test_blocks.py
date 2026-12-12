@@ -1,4 +1,4 @@
-"""The engine's building blocks, public for an app that builds its own server (M7 spec §3.4; part B plan, decision 8):
+"""The engine's building blocks, public for an app that builds its own server (M7 spec §3.4):
 the body limit, the public URL, strict CORS, `/readyz`'s probe, GET-only routes, the worker's lifespan, and extra
 migration histories that start under the engine's lock and that `/readyz` checks. Built from the public names alone."""
 
@@ -93,7 +93,7 @@ def test_a_body_over_the_limit_is_413() -> None:
 
 
 def test_the_files_route_gets_its_own_limit_and_nothing_else_does() -> None:
-    """Part E plan decision 8: the override replaces the general limit on `POST …/v1/files` only, never on a plugin's
+    """The override replaces the general limit on `POST …/v1/files` only, never on a plugin's
     route that ends the same way, and answers with its own code."""
     paths = ("/v1/files", "/v1/plugins/x/v1/files", "/v1/resources")
     app = Starlette(routes=[Route(path, echo, methods=["POST", "GET"]) for path in paths])
@@ -291,7 +291,7 @@ def test_the_worker_lifespan_starts_and_stops_the_worker(tmp_path: Path) -> None
     database.engine.dispose()
 
 
-# --- what an app built on the library reads of the engine's settings (M7 part C plan, decision 2) -----------------
+# --- what an app built on the library reads of the engine's settings -----------------
 
 
 def test_the_settings_helpers_are_public() -> None:

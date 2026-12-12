@@ -1,4 +1,4 @@
-"""Archived booking types (M8 spec §7.3; part F plan decision 8a): no new bookings, series, reschedules or moves to
+"""Archived booking types (M8 spec §7.3): no new bookings, series, reschedules or moves to
 one; what's stored stays readable, editable and counted."""
 
 from datetime import timedelta

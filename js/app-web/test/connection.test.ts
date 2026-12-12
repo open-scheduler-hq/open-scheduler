@@ -67,7 +67,7 @@ describe('the headers', () => {
     expect(connection.headers('/api/app/v1/organization/members')).toEqual({ [CSRF]: 'token-1' });
   });
 
-  it("name the organization an account page shows, which the page's address doesn't (review I2)", () => {
+  it("name the organization an account page shows, which the page's address doesn't", () => {
     const { connection, go } = setup('/settings/profile');
     connection.csrfToken = 'token-1';
     connection.accountOrganization = 'b';

@@ -1,4 +1,4 @@
-"""The MCP tools (M9 spec §5.3; part D plan, decisions 10–12), through the route as tokens, on the three template packs
+"""The MCP tools (M9 spec §5.3), through the route as tokens, on the three template packs
 (part C's world): Anna reads her workspaces, finds free time and proposes; nothing is booked."""
 
 from collections.abc import Generator
@@ -121,7 +121,7 @@ def test_done_when_14_anna_finds_a_slot_and_proposes_it(db: Database) -> None:
                 "workspace_id": equipment,
                 "booking_type": kind,
                 "resources": [{"id": scope}],
-                "start": slot["start"],  # echoed with its offset (the plan review's I2)
+                "start": slot["start"],  # echoed with its offset
                 "end": slot["end"],
             },
         )
@@ -209,7 +209,7 @@ def test_arguments_and_windows(db: Database) -> None:
 
 
 def test_years_a_calendar_cant_hold_are_a_tool_error(db: Database) -> None:
-    """Review of M9 part D, M1: year 1 or 9999 overflowed into JSON-RPC's internal error, not one to correct."""
+    """Year 1 or 9999 overflowed into JSON-RPC's internal error, not one to correct."""
     with mcp_world(db) as w:
         vacation = w.workspaces["vacation"]["id"]
         for args in (
@@ -286,7 +286,7 @@ def _draft(w: World, proposal: str) -> tuple[datetime, datetime]:
 
 
 def test_a_free_day_or_half_echoed_back_is_proposed_as_that_slot(db: Database) -> None:
-    """Review M9D I1: a day type's slot ends at the next midnight (or noon for a half); echoed back with offsets it's
+    """A day type's slot ends at the next midnight (or noon for a half); echoed back with offsets it's
     the same span, not a day longer. Dates alone still name the last day."""
     with mcp_world(db) as w:
         vacation = w.workspaces["vacation"]["id"]
@@ -345,7 +345,7 @@ def test_a_free_day_or_half_echoed_back_is_proposed_as_that_slot(db: Database) -
 
 
 def test_local_times_may_have_zero_seconds_and_an_unclear_answer_speaks_to_the_assistant(db: Database) -> None:
-    """Review M9D I2 and M3: `10:00:00` is `10:00`; a resource that can't be booked here says so in the tool's terms,
+    """`10:00:00` is `10:00`; a resource that can't be booked here says so in the tool's terms,
     not as the AI's answer."""
     with mcp_world(db) as w:
         equipment = w.workspaces["equipment"]["id"]
@@ -365,7 +365,7 @@ def test_local_times_may_have_zero_seconds_and_an_unclear_answer_speaks_to_the_a
 
 
 def test_a_day_long_loan_is_offered_where_a_booking_can_take_it(db: Database) -> None:
-    """Review M9D I3: the equipment pack's Booking allows up to two days, its ends in opening hours."""
+    """The equipment pack's Booking allows up to two days, its ends in opening hours."""
     with mcp_world(db) as w:
         equipment = w.workspaces["equipment"]["id"]
         free = ok(

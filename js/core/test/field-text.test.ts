@@ -1,4 +1,4 @@
-/** A field's value as text (M5 spec §12's list cells; M8 part E plan decision 17: shared by the tooltip and the page). */
+/** A field's value as text (M5 spec §12's list cells: shared by the tooltip and the page). */
 import { describe, expect, it } from 'vitest';
 import type { FieldDef } from '../src/api/types';
 import { fieldValueText } from '../src/views/list';

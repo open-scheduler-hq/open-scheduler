@@ -1,5 +1,5 @@
 /**
- * A new workspace (`/o/<id>/admin/workspaces/new`; part H1 plan, Tasks 7 and 8, decision 9): it starts empty (name,
+ * A new workspace (`/o/<id>/admin/workspaces/new`): it starts empty (name,
  * time zone, description), from an installed template, or from a template file read in the browser and described by
  * the server in the UI's language. A template's parameters are custom fields under `parameters`; its sample bookings
  * come too unless unticked. "Check" applies it as a dry run and shows what would be made and each warning; "Create"
@@ -115,9 +115,9 @@ function Warnings(props: { warnings: readonly TemplateWarningOut[] }) {
 }
 
 /**
- * The values a template's parameters start with (M8 part G decisions 1 and 4): its defaults, then the browser's zone
+ * The values a template's parameters start with: its defaults, then the browser's zone
  * and the UI locale's country where it takes them. A template the AI wrote keeps its own defaults: it chose them from
- * the description, and its setup's dry run checked them (review I2).
+ * the description, and its setup's dry run checked them.
  */
 function prefilled(
   shown: TemplateSummaryOut | TemplateDescriptionOut | undefined | null,
@@ -138,7 +138,7 @@ function TemplateWorkspace(props: {
   onCreated?: () => void;
 }) {
   const { t, translator, tag } = useI18n();
-  // A written template is made in the language its setup was checked in (review I3); the others in the page's.
+  // A written template is made in the language its setup was checked in; the others in the page's.
   const locale = props.from === 'describe' && props.written ? props.written.locale : tag;
   const { library } = useClients();
   const { org = '' } = useParams();
@@ -165,7 +165,7 @@ function TemplateWorkspace(props: {
     [countries.data, tag],
   );
   const values = useMemo(() => prefilled(shown, place, props.from === 'describe'), [shown, place, props.from]);
-  // The values' content: a new object with the same values (a parent drawn again) reads nothing again (review M6).
+  // The values' content: a new object with the same values (a parent drawn again) reads nothing again.
   const valuesKey = JSON.stringify(values);
   const writtenTemplate = written?.template;
 
@@ -190,7 +190,7 @@ function TemplateWorkspace(props: {
     };
   }, [library, locale, props.from, writtenTemplate]);
 
-  // The preview is what "Create" would make with the values the form starts with (review I2): an installed
+  // The preview is what "Create" would make with the values the form starts with: an installed
   // template's follows the choice; a file's or a written one's is read again when those values aren't its defaults.
   // biome-ignore lint/correctness/useExhaustiveDependencies: `valuesKey` is `values`' content
   useEffect(() => {
@@ -258,7 +258,7 @@ function TemplateWorkspace(props: {
   };
 
   // "Check" is the form's other submit button: the button that sent it says which, so a click the form drops while
-  // busy leaves nothing behind (review I3).
+  // busy leaves nothing behind.
   const apply = async (data: FormData, submitter: HTMLElement | null) => {
     const dry = submitter?.dataset.check === 'true';
     setChecked(null);

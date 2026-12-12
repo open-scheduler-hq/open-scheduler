@@ -1,5 +1,5 @@
 /**
- * Handover in the demo (M8 part D, Task 6): the Loans workspace hands its loans over (`handover: "staff"`; Bob is
+ * Handover in the demo (M8 part D): the Loans workspace hands its loans over (`handover: "staff"`; Bob is
  * `approver` there) and its strip says the units left (`views.utilization: "left"`). Two loaner laptops overlap on the
  * sample's Tuesday afternoon. By the real clock, the seed lent a tablet that ended yesterday and was never returned
  * (overdue), and one from the seeding hour on for two days, not yet out.
@@ -88,8 +88,8 @@ test('the overdue tablet shows its tail up to now, and the list’s Overdue find
   await expect((await bar(page, talk, 'Tablets')).locator('.b-sch-event')).toHaveClass(/os-overdue/);
 
   const id = await workspaceId(page, 'Loans'); // signed in already: the list page opens as Alice
-  // Overdue reads every late loan, whatever window the address names, with no navigation, as the inbox does (final
-  // review I4): the loan ended yesterday, and the window is two months out.
+  // Overdue reads every late loan, whatever window the address names, with no navigation, as the inbox does: the loan
+  // ended yesterday, and the window is two months out.
   const [from, to] = [60, 67].map((days) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10));
   await page.goto(`/demo/list?workspace=${id}&locale=en&from=${from}&to=${to}&status=overdue`);
   const rows = page.locator('os-list .b-grid-row[data-id]');
@@ -124,7 +124,7 @@ test('the form counts laptops in the reader’s language: 1 unit, 2 units, 2 St�
   await expect(german.locator('.osf-unit')).toHaveText('Stück');
 });
 
-test('`utilization="left"` on people falls back to percent, without errors (Review Focus 5)', async ({ page }) => {
+test('`utilization="left"` on people falls back to percent, without errors', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => {

@@ -144,7 +144,7 @@ export function TextAreaField(
 /**
  * A group of controls that is one field of a `Form` (`name`: what a refusal names, `data-field`): a fieldset with its
  * legend, a hint, and the field's error tied to it; a refusal makes it focusable and invalid, so the form's focus
- * lands on it (part G plan, decision 15).
+ * lands on it.
  */
 export function FieldGroup(props: {
   name: string;

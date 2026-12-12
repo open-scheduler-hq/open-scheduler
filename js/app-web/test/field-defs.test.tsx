@@ -1,5 +1,5 @@
 /**
- * `FieldDefsEditor` (part H1 plan, Task 2, decision 6): rows of custom field definitions, their keys made from their
+ * `FieldDefsEditor`: rows of custom field definitions, their keys made from their
  * labels, the types (core and plugins'), options and settings, moving and removing rows, the server's errors at their
  * controls, and `fieldDefsOf`: an untouched row is sent as the object that was read.
  */
@@ -209,7 +209,7 @@ describe('FieldDefsEditor', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(settings.getAttribute('aria-invalid')).toBe('true'));
     expect(row(1).getByText('Enter the settings as a JSON object, or leave them empty.')).toBeTruthy();
-    expect(document.activeElement).toBe(settings);
+    await waitFor(() => expect(document.activeElement).toBe(settings));
   });
 
   it('moves and removes rows, keeping what each holds and naming its controls by place', async () => {
@@ -259,7 +259,7 @@ describe('FieldDefsEditor', () => {
     const key = row(1).getByLabelText('Key');
     await waitFor(() => expect(key.getAttribute('aria-invalid')).toBe('true'));
     expect(row(2).getByLabelText('Options').getAttribute('aria-invalid')).toBe('true');
-    expect(document.activeElement).toBe(key);
+    await waitFor(() => expect(document.activeElement).toBe(key));
   });
 
   it('keeps a field of a plugin that’s off as it was read while another row changes', async () => {
@@ -355,7 +355,7 @@ describe('lists of values (M8 spec §2.1, §2.2)', () => {
   });
 });
 
-describe('a disabled editor (part H2 plan, Task 3)', () => {
+describe('a disabled editor', () => {
   it('turns off every control and "Add a field"', async () => {
     show([SERIAL, ROOM], { disabled: true });
     await screen.findByRole('group', { name: 'Field 2' });

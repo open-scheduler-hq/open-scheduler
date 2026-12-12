@@ -1,4 +1,4 @@
-"""An organization's settings (M7 spec §6.4; part D plan, decision 13), kept as JSON in `osa_organization.settings`.
+"""An organization's settings (M7 spec §6.4), kept as JSON in `osa_organization.settings`.
 An odd stored value reads as its default, so a hand-edited row never breaks a request."""
 
 import uuid
@@ -39,7 +39,7 @@ class OrganizationSettings:
 
 def accepted_language(header: str | None) -> Language | None:
     """The first of `LANGUAGES` a request's `Accept-Language` asks for, by its weights (`q`), else None: the language
-    of the emails a request sends to whoever made it, when they chose none (docs review, finding I-10). The web app
+    of the emails a request sends to whoever made it, when they chose none. The web app
     shows them that same language, picked from the browser's."""
     ranked: list[tuple[float, int, str]] = []
     for position, item in enumerate((header or "").split(",")):

@@ -1,4 +1,4 @@
-"""A test OpenID provider (part E plan, decision 28), answered through the app's `Fetch`, without a server: a discovery
+"""A test OpenID provider, answered through the app's `Fetch`, without a server: a discovery
 document, a JWKS with keys made here (RSA 2048 and P-256), `approve` (the provider's sign-in page: an authorization URL
 becomes the callback's query), a token endpoint that checks the code, the redirect URI, the PKCE verifier (S256) and
 the client's authentication, signed ID tokens, and userinfo. Knobs change the document, the ID token's claims and

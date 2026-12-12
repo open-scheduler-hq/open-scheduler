@@ -1,5 +1,5 @@
 /**
- * A workspace's settings panels (part H2 plan, Task 8, decision 12): a plugin's workspace panel mounts with the
+ * A workspace's settings panels: a plugin's workspace panel mounts with the
  * workspace's id and unmounts on leaving; one nobody adds is the not-found page; a failed plugins read offers a retry.
  */
 import { createRegistry, type SettingsPanelContext, type SettingsPanelContribution } from '@open-scheduler/core';

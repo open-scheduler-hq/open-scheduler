@@ -1,4 +1,4 @@
-"""How a booking is shown to a person through MCP and in proposals (M9 spec §5.3, §2.8; part D plan, decision 8). A
+"""How a booking is shown to a person through MCP and in proposals (M9 spec §5.3, §2.8). A
 booking of a private type always comes in the private shape, `{id, start, end, resources, label, status, private}`,
 its label the type's private label or "Private", even to someone who may see its details: an assistant's answers
 leave the server."""

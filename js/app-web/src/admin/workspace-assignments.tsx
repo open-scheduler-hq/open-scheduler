@@ -1,5 +1,5 @@
 /**
- * A workspace's assignments (`…/workspaces/<id>/assignments`; part H2 plan, decision 10): the roles given in this
+ * A workspace's assignments (`…/workspaces/<id>/assignments`): the roles given in this
  * workspace (`GET /v1/role-assignments?workspace_id=`, every page), to whom; "Add an assignment" with the workspace
  * fixed; removing asks first, and a refusal shows in its row. The organization's admins may give a role to a group
  * and see groups by name; an admin of the workspace only can't read the organization's groups or members, so the

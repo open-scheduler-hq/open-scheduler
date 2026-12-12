@@ -230,7 +230,7 @@ describe('my bookings', () => {
   });
 });
 
-describe('approvals waiting at a stage (M8 part B plan, decision 28)', () => {
+describe('approvals waiting at a stage', () => {
   it('says which stage each request waits at', async () => {
     const staged = {
       ...VACATION,
@@ -251,7 +251,7 @@ describe('approvals waiting at a stage (M8 part B plan, decision 28)', () => {
     expect(await screen.findByText('Waiting for: HR (2 of 2)')).toBeTruthy();
   });
 
-  it('says which stage a series waits at (review I5)', async () => {
+  it('says which stage a series waits at', async () => {
     const staged = {
       ...VACATION,
       approval_stages: [

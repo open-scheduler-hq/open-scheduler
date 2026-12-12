@@ -1,4 +1,4 @@
-"""Serving the built web app (M7 spec §4.1; part F plan, decision 14): the client's routes answer `index.html`,
+"""Serving the built web app (M7 spec §4.1): the client's routes answer `index.html`,
 `/assets/…` are immutable, nothing leaves the folder, and the APIs stay the APIs."""
 
 from collections.abc import Iterator

@@ -1,4 +1,4 @@
-/** The names an admin page reads once (part G plan, Task 3, decision 4). */
+/** The names an admin page reads once. */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';

@@ -60,8 +60,7 @@ def _authenticated(request: Request) -> Caller:
 
 
 def recently_confirmed(caller: Caller, clock: Clock) -> None:
-    """403 `reauth.required` unless the session began, or was confirmed (`POST /auth/confirm`), within REAUTH_FOR
-    (part D plan, decision 8)."""
+    """403 `reauth.required` unless the session began, or was confirmed (`POST /auth/confirm`), within REAUTH_FOR."""
     at = caller.reauthenticated_at
     if at is None or clock.now() - at > REAUTH_FOR:
         raise AppError(403, "reauth.required")
@@ -82,8 +81,7 @@ Authenticated = Annotated[Caller, Depends(_authenticated)]
 
 def _org_member(request: Request) -> Caller:
     """The caller, signed in or with a token, acting in an organization: 403 `organization.none` without one, and
-    403 `second_factor.setup_required` while the organization asks them to set up a second factor first (part D
-    plan, decision 14)."""
+    403 `second_factor.setup_required` while the organization asks them to set up a second factor first."""
     caller = _authenticated(request)
     if caller.organization_id is None:
         raise AppError(403, "organization.none")
@@ -93,7 +91,7 @@ def _org_member(request: Request) -> Caller:
 
 
 def _org_admin(request: Request) -> Caller:
-    """An organization member the library allows `tenant.admin` there (part D plan, decision 15); its 403
+    """An organization member the library allows `tenant.admin` there; its 403
     otherwise."""
     caller = _org_member(request)
     with state_of(request).scheduler.session(str(caller.organization_id), library_user(caller)) as ss:
@@ -114,7 +112,7 @@ def _instance_admin(request: Request) -> Caller:
 
 
 def _instance_write(request: Request) -> Caller:
-    """An instance admin recently confirmed (part D plan, decision 21): a stolen session is otherwise every account."""
+    """An instance admin recently confirmed: a stolen session is otherwise every account."""
     caller = _instance_admin(request)
     recently_confirmed(caller, state_of(request).clock)
     return caller

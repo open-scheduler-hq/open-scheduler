@@ -1,4 +1,4 @@
-"""Privacy through MCP (M9 spec §2.8, §5.3; part D plan, Review Focus 2): the organization's admin, who may see every
+"""Privacy through MCP (M9 spec §2.8, §5.3): the organization's admin, who may see every
 private booking, still gets a private type's bookings in the private shape from every tool; another workspace sees
 them as load only; a quota counting the type is left out; nothing names the type, its description or its fields."""
 
@@ -122,7 +122,7 @@ def test_the_admin_gets_the_private_shape_from_every_tool(db: Database) -> None:
 
 
 def test_a_quota_that_counts_a_private_type_stays_out_of_a_proposals_check(db: Database) -> None:
-    """Review M9D I4: a quota of vacation and sick days counts health data; `propose_booking`'s check leaves its usage
+    """A quota of vacation and sick days counts health data; `propose_booking`'s check leaves its usage
     and its warnings out, as `my_balances` does."""
     with mcp_world(db) as w:
         vacation = w.workspaces["vacation"]["id"]

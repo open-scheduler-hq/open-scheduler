@@ -106,7 +106,7 @@ def _time(reader: _Reader, raw: object, zone: ZoneInfo, locale: str) -> object:
 
 def _approval_stages(reader: _Reader, kind: Mapping[str, Any]) -> int:
     """How many stages approve the type's bookings: none unless `approval` is `required`; then its stages, or the
-    one implicit stage when it lists none (review I1)."""
+    one implicit stage when it lists none."""
     if reader.value(kind.get("approval")) != "required":
         return 0
     return len(_list(reader.value(kind.get("approval_stages")))) or 1

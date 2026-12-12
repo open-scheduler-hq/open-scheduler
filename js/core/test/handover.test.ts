@@ -12,7 +12,7 @@ const BEFORE = new Date('2026-12-14T10:00:00Z');
 const AFTER = new Date('2026-12-15T10:00:00Z');
 const OUT = { checked_out_at: '2026-12-14T08:55:00Z', checked_out_by: 'bob' };
 
-describe('handoverOffered (final review I5)', () => {
+describe('handoverOffered', () => {
   const now = new Date('2027-01-18T08:00:00Z');
   it('offers Check out from a day before the start, by the client’s clock, and Return always', () => {
     expect(handoverOffered('check_out', '2027-01-19T08:00:00Z', now)).toBe(true);
@@ -22,7 +22,7 @@ describe('handoverOffered (final review I5)', () => {
   });
 });
 
-describe('peakLevel (final review I3)', () => {
+describe('peakLevel', () => {
   it('colours a cell by the most out at once against the capacity, never by the day’s average', () => {
     expect([peakLevel(5, 5), peakLevel(1, 5), peakLevel(4, 5), peakLevel(6, 5)]).toEqual([
       'full',
@@ -105,7 +105,7 @@ describe('TimelineController handover', () => {
     expect(controller.knownBookings()).toMatchObject([{ id: B1, checked_out_by: 'bob' }]);
   });
 
-  it('offers Return after a check-out and neither after a return, without a reread (final review I8)', async () => {
+  it('offers Return after a check-out and neither after a return, without a reread', async () => {
     let answer = booking({ ...OUT, version: 4 });
     const { controller } = await loaded(() => jsonResponse(answer));
     controller.rowsFor(booking()); // whatever the load said

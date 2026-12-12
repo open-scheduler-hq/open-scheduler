@@ -1,5 +1,5 @@
 /**
- * Pictures, a resource's page and QR codes in the app (M8 spec §6, done-when 7; part E plan, Task 5), in English and
+ * Pictures, a resource's page and QR codes in the app (M8 spec §6, done-when 7), in English and
  * in German. Alice, the organization's admin, gives a resource type a picture field in its editor and makes a
  * microscope with a picture: an SVG, an HTML file named `.png` and a 6 MiB file are refused with their messages, a
  * PNG is taken. The timeline's tooltip and the resource's page show it. The workspace's QR page has one code per
@@ -79,7 +79,7 @@ test('a picture is uploaded on the admin form, shows in the tooltip and on the p
   const refusals: [{ name: string; mimeType: string; buffer: Buffer }, string][] = [
     [
       { name: 'logo.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>') },
-      t('files.not_an_image'), // a type the server doesn't take goes as bytes, which it reads (review 352)
+      t('files.not_an_image'), // a type the server doesn't take goes as bytes, which it reads
     ],
     [
       { name: 'page.png', mimeType: 'image/png', buffer: Buffer.from('<!doctype html><title>x</title>') },

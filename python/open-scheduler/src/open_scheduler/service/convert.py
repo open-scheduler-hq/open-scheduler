@@ -216,7 +216,7 @@ def blocked_period_out(p: BlockedPeriod) -> BlockedPeriodOut:
 
 
 def booking_out(b: Booking, defs: Sequence[FieldDef] | None = None, *, now: datetime | None = None) -> BookingOut:
-    """`now`: the read's clock, which `overdue` needs (part D plan decision 0); without it `overdue` is false, as in
+    """`now`: the read's clock, which `overdue` needs; without it `overdue` is false, as in
     event data."""
     defs = field_defs(b.booking_type.field_defs) if defs is None else defs
     return BookingOut(

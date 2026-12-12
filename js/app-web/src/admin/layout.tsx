@@ -1,9 +1,9 @@
 /**
- * The admin areas (part G plan, decisions 1 and 2), each a side navigation beside the open section, as the settings
+ * The admin areas, each a side navigation beside the open section, as the settings
  * are: an organization's (`/o/<id>/admin/…`) for those the library allows what a section needs there, and the
  * instance's (`/admin/…`) for instance admins; anyone else gets a sentence saying who may open it, or the not-found
  * page, as the server's 403 would. Admins of only some workspaces open the organization's area too, and see only its
- * Workspaces (part H2 plan, decision 3).
+ * Workspaces.
  */
 import { createContext, type ReactNode, useContext } from 'react';
 import { Navigate, NavLink, Outlet, useParams } from 'react-router';
@@ -14,7 +14,7 @@ import { Loaded } from '../ui/loaded';
 import { Page } from '../ui/page';
 import { type AdminScope, useAdminScope } from './use-me';
 
-/** The navigation's groups, in order (part H1 plan, decision 3): twelve links in one list are hard to scan. */
+/** The navigation's groups, in order: twelve links in one list are hard to scan. */
 export type SectionGroup = 'people' | 'scheduling' | 'integrations';
 
 const GROUPS: readonly SectionGroup[] = ['people', 'scheduling', 'integrations'];
@@ -22,7 +22,7 @@ const GROUPS: readonly SectionGroup[] = ['people', 'scheduling', 'integrations']
 export interface AdminSection {
   path: string;
   label: string;
-  /** What the section needs: `tenant.admin`, or `workspace.admin` in any workspace (part H2 plan, decision 3). */
+  /** What the section needs: `tenant.admin`, or `workspace.admin` in any workspace. */
   needs: 'tenant.admin' | 'workspace.admin';
   group: SectionGroup;
 }

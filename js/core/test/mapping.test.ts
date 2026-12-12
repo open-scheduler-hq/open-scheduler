@@ -176,7 +176,7 @@ describe('toSchedulerData', () => {
     ]);
   });
 
-  it('marks another workspace’s tentative booking tentative, not only hatched (review 357)', () => {
+  it('marks another workspace’s tentative booking tentative, not only hatched', () => {
     const data = timeline();
     data.others = [
       booking({

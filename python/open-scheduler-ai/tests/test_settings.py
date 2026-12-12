@@ -1,5 +1,4 @@
-"""Where the settings come from, and which key each organization's requests use (M9 spec §2.4, §2.6; Review Focus 1,
-4 and 5)."""
+"""Where the settings come from, and which key each organization's requests use (M9 spec §2.4, §2.6)."""
 
 from typing import Literal
 
@@ -83,7 +82,7 @@ def test_a_key_is_sealed_and_never_read_back(db: Database) -> None:
 
 
 def test_a_pasted_key_loses_the_spaces_and_line_breaks_around_it(db: Database) -> None:
-    """Review of M9 part A, #15: a key pasted with a trailing newline was stored so, and the provider refused it."""
+    """A key pasted with a trailing newline was stored so, and the provider refused it."""
     with client_for(db) as env:
         got = call(env.client, "PUT", "/settings", own_key(key=f"  {ANTHROPIC_KEY}\n"), status=200)
         assert got["key_hint"] == ANTHROPIC_KEY[-4:]

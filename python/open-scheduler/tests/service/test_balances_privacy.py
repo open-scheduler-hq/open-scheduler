@@ -1,4 +1,4 @@
-"""Balances visible to their owner only (M8 spec §4.5; plan decisions 22–23): a quota with `balances: "own"` shows a
+"""Balances visible to their owner only (M8 spec §4.5): a quota with `balances: "own"` shows a
 subject's numbers to the subject, to workspace admins and to holders of `booking.view_private`, through the action
 `quota.view_balance`, wherever they're read: balances, grants, allowances and the event log. A quota that counts a
 private type keeps M3's `quota.view_private`, whatever `balances` says."""
@@ -130,7 +130,7 @@ def test_grants_allowances_and_their_events_follow(setup: SchedulerSession, clin
 
 def test_the_event_log_follows(setup: SchedulerSession, clinic: Clinic, db: Database) -> None:
     """Readers of the log (`tenant.admin`, given to everyone here) see a colleague's grant and allowance events only
-    with `quota.view_balance` (plan decision 23)."""
+    with `quota.view_balance`."""
 
     class LogReaders(DecideHooks):
         def authorize(self, check: AuthCheck) -> bool:

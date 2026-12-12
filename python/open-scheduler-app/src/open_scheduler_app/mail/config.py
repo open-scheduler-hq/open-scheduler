@@ -1,4 +1,4 @@
-"""SMTP settings (part E plan, decision 9): the environment's, which win as a whole, or those an instance admin saved
+"""SMTP settings: the environment's, which win as a whole, or those an instance admin saved
 (`osa_setting` key `smtp`, the password sealed as its field). Both are checked by `smtp_problems`, so the API refuses
 what the environment would."""
 

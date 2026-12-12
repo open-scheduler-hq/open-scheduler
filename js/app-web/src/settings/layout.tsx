@@ -1,5 +1,5 @@
 /**
- * The settings (part F plan, Tasks 12 and 14): the account's sections, then the organization's (the page's, else the
+ * The settings: the account's sections, then the organization's (the page's, else the
  * session's current one) with its plugins' user panels, beside the page. A provider's refusal that came back here
  * (`?oidc_error=`, `provider_error`) shows once and leaves the address.
  */

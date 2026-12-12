@@ -1,5 +1,5 @@
 /**
- * `next`, the page to come back to (Review Focus 1): a path of the app, by the backend's own rule (`paths.safe_next`),
+ * `next`, the page to come back to: a path of the app, by the backend's own rule (`paths.safe_next`),
  * tested against the same case table. A `next` only ever goes to the router's `navigate`.
  */
 export const MAX_NEXT = 2000;

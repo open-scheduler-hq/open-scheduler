@@ -1,4 +1,4 @@
-"""One-time codes (M7 spec §6.3; part C plan, decision 11): 16 random bytes, base64url, sent by email in a link's
+"""One-time codes (M7 spec §6.3): 16 random bytes, base64url, sent by email in a link's
 fragment and stored as their SHA-256 hash. A code works once, even when two requests race for it."""
 
 import hashlib
@@ -82,7 +82,7 @@ def record(
     user_id: uuid.UUID | None = None,
 ) -> str:
     """A new code of `kind` whose row is `record_id`, an id the caller made first, so `data` can hold values sealed for
-    that row (part E plan, decision 17); only the code's hash is stored. `claim_record` uses it."""
+    that row; only the code's hash is stored. `claim_record` uses it."""
     code = secrets.token_urlsafe(16)
     now = clock.now()
     s.add(
@@ -167,7 +167,7 @@ def consume(s: Session, kind: Kind, code: str, *, clock: Clock) -> OneTimeCodeRo
 
 
 def take_attempt(s: Session, kind: Kind, code: str, *, clock: Clock, tries: int = 5) -> OneTimeCodeRow | None:
-    """Take one of the code's `tries` slots before a guess made with it is checked (part D plan, decision 6): the
+    """Take one of the code's `tries` slots before a guess made with it is checked: the
     row, its `failures` counting the slots taken, or None when it's unknown, of another kind, used, ended or out of
     slots. One update decides, so ten requests at once take five slots, not more."""
     now = clock.now()

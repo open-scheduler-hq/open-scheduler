@@ -1,4 +1,4 @@
-"""Where the app sends a browser (part E plan, Task 1): `next`, which must be a path of the app (spec §6.1), and the
+"""Where the app sends a browser: `next`, which must be a path of the app (spec §6.1), and the
 landing pages a redirect names, always under `PUBLIC_URL`."""
 
 import re
@@ -35,7 +35,7 @@ def landing(public_url: str, path: str, **query: str) -> str:
 
 
 # The scope key under which the app notes the scheme and `Host` a request came with, before the public address
-# replaces them (`app._AskedAt`): a provider sign-in's start moves to `PUBLIC_URL` first (part E plan, decision 17).
+# replaces them (`app._AskedAt`): a provider sign-in's start moves to `PUBLIC_URL` first.
 ASKED_AT: Final = "open_scheduler_app.asked_at"
 _DEFAULT_PORTS: Final = {"http": ":80", "https": ":443"}
 

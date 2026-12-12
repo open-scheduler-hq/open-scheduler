@@ -1,5 +1,5 @@
 /**
- * The staffing pack in the browser (M8 spec §8.5; part G plan, Task 6), in English and in German. Hugo, the planner,
+ * The staffing pack in the browser (M8 spec §8.5), in English and in German. Hugo, the planner,
  * allocates a person half-time to the website relaunch as tentative: the person's utilization strip shows the lighter,
  * tentative share. A second allocation the same day takes them over their hours and warns. Hugo makes the first
  * definite, and the strip shows them over. Alice's budget panel on the relaunch's type shows the hours booked.

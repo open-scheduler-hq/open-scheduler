@@ -1,4 +1,4 @@
-"""The page at `/` (part C plan, decision 9): behind Django's login, with Open Scheduler's elements on it."""
+"""The page at `/`: behind Django's login, with Open Scheduler's elements on it."""
 
 from typing import TYPE_CHECKING, cast
 from urllib.parse import quote

@@ -1,4 +1,4 @@
-"""An organization's settings (M7 spec §6.4; part D plan, decision 13): kept as JSON in `osa_organization.settings`, an
+"""An organization's settings (M7 spec §6.4): kept as JSON in `osa_organization.settings`, an
 odd stored value reading as its default."""
 
 import uuid

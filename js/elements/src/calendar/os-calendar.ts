@@ -174,8 +174,8 @@ export class OsCalendar extends HTMLElement {
   #reportedView: string | undefined;
   #viewMoved = false;
   /**
-   * Whether the page (its `view`) or the user picked the view: the workspace's `views.range` then no longer moves it
-   * (M8 part D decision 21); and the range the element last followed.
+   * Whether the page (its `view`) or the user picked the view: the workspace's `views.range` then no longer moves it;
+   * and the range the element last followed.
    */
   #viewPicked = false;
   #rangeFollowed: string | null | undefined;
@@ -1202,7 +1202,7 @@ export class OsCalendar extends HTMLElement {
   }
 
   /** Approve, decline or cancel (M2 spec §5.2): a comment first, then the session sends it. */
-  /** A status action asks for a comment first; a handover from the menu sends at once (part D decision 28). */
+  /** A status action asks for a comment first; a handover from the menu sends at once. */
   async #changeStatus(action: StatusAction | HandoverAction, id: string): Promise<void> {
     await this.#session.changeStatus(action, id, () =>
       isHandover(action)

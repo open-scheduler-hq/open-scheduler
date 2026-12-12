@@ -1,11 +1,11 @@
-"""The plugin's tables (M9 spec §2.1; part A plan decisions 6 and 7).
+"""The plugin's tables (M9 spec §2.1).
 
 - `osp_ai_instance`: the instance's settings, one row (`INSTANCE_ID`), of no tenant: a `SystemTable`, read and written
   outside the tenant filter, by the instance's admin only.
 - `osp_ai_setting`: an organization's settings, one row per tenant, under the tenant filter.
 - `osp_ai_setup`: an AI workspace setup (M9 spec §3, §2.8): the person's description and the turns' answers, under the
-  tenant filter; pruned a day after it ends (part B plan, decision 13).
-- `osp_ai_proposal`: what an assistant proposed over MCP (M9 spec §5.4; part D plan, decision 7), the person's own,
+  tenant filter; pruned a day after it ends.
+- `osp_ai_proposal`: what an assistant proposed over MCP (M9 spec §5.4), the person's own,
   under the tenant filter; gone after seven days.
 - `osp_ai_throttle`, `osp_ai_usage`: counters, one row per tenant and key, written with an upsert in transactions of
   their own (so a failed call is still counted); every statement names the tenant.

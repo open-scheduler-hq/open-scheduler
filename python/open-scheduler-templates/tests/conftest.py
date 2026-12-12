@@ -1,4 +1,4 @@
-"""Shared fixtures of the packs' tests (M8 part G plan, decision 13): `db` runs each test on SQLite and, when
+"""Shared fixtures of the packs' tests: `db` runs each test on SQLite and, when
 OS_TEST_POSTGRES_URL is set, on PostgreSQL too, as the library's tests do."""
 
 import os

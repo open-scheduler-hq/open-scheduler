@@ -1,4 +1,4 @@
-"""The vacation and staffing templates share their people (M8 spec §8.3 "Shared people"; part G plan, decision 5):
+"""The vacation and staffing templates share their people (M8 spec §8.3 "Shared people"):
 one Person type, one working week and eight people per tenant, whichever is applied first and however often; another
 tenant gets its own; leave in the vacation workspace lowers capacity in staffing."""
 

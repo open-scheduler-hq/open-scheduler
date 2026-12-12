@@ -13,7 +13,7 @@ export function workspaceLink(organization: string, workspace: string, start: st
   return `/o/${encodeURIComponent(organization)}/w/${encodeURIComponent(workspace)}?${query}`;
 }
 
-/** A resource's page: its permalink, which its QR code holds (M8 part E plan, decision 23). */
+/** A resource's page: its permalink, which its QR code holds. */
 export function resourceLink(organization: string, resource: string): string {
   return `/o/${encodeURIComponent(organization)}/r/${encodeURIComponent(resource)}`;
 }

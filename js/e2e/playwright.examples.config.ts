@@ -1,5 +1,5 @@
 /**
- * End-to-end tests of the Django and Flask examples' pages (M6 spec §5 and §6; part C plan, decision 9): the page's own
+ * End-to-end tests of the Django and Flask examples' pages (M6 spec §5 and §6): the page's own
  * script, in a real browser, against each example served as its README says (`uv run serve`, with debug on, over
  * plain http).
  *

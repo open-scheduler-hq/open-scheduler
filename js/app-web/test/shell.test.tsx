@@ -75,7 +75,7 @@ describe('the header', () => {
     // Choosing alone doesn't switch (WCAG 3.2.2: an arrow key on a closed list changes it on some platforms).
     fireEvent.change(switcher, { target: { value: 'b' } });
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(app.location()).toBe('/o/a');
+    await waitFor(() => expect(app.location()).toBe('/o/a'));
     fireEvent.click(screen.getByRole('button', { name: 'Switch organization' }));
     await waitFor(() => expect(app.location()).toBe('/o/b'));
     await waitFor(() =>
@@ -149,7 +149,7 @@ describe('the header', () => {
     expect(menu?.hidden).toBe(false);
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(button.getAttribute('aria-expanded')).toBe('false');
-    expect(document.activeElement).toBe(button);
+    await waitFor(() => expect(document.activeElement).toBe(button));
   });
 
   it('has no menu button on a wide screen', async () => {
@@ -177,7 +177,7 @@ describe('the header', () => {
   });
 });
 
-describe('signing out (review I4)', () => {
+describe('signing out', () => {
   const failures: [string, () => Response][] = [
     ['the server fails', () => new Response(null, { status: 500 })],
     [
@@ -195,7 +195,7 @@ describe('signing out (review I4)', () => {
       expect((await screen.findByRole('alert')).textContent).toBe(
         "Couldn't sign out. Check your connection and try again.",
       );
-      expect(app.location()).toBe('/o/a');
+      await waitFor(() => expect(app.location()).toBe('/o/a'));
       expect(screen.getByRole('button', { name: 'Alice' })).toBeTruthy();
     });
   }

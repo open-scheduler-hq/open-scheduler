@@ -125,7 +125,7 @@ def test_another_tenants_assignments_count_not(db: Database, setup: SchedulerSes
     assert scheduler.holders("other", their_ws.id, APPROVE) == {"spy"}
 
 
-# --- principals (M7 part D plan, decision 2) ------------------------------------------------------------------------
+# --- principals -------------------------------------------------------------------------------------------------------
 
 
 def test_principals_without_a_workspace_are_the_tenant_wide_ones(db: Database, setup: SchedulerSession) -> None:

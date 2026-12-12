@@ -27,7 +27,7 @@ export interface TimelineOptions {
   /** Whether the toolbar shows our controls (navigation, grouping, filter): on unless `false` or `off`. */
   controls: boolean;
   /**
-   * What each row's utilization strip says (M5 spec §14, M8 part D decision 22): `off`, `percent` (the attribute
+   * What each row's utilization strip says (M5 spec §14): `off`, `percent` (the attribute
    * empty, `on` or `true`) or `left`; null without the attribute: the workspace's `views.utilization`, else off.
    */
   utilization: UtilizationMode | null;

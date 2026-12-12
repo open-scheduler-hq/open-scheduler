@@ -41,7 +41,7 @@ interface ConflictItem {
 
 /**
  * Whether "Save anyway" would lift a refusal (spec §3.4): a 422 every item of which is overridable; for a series'
- * `series.rejected`, every refused occurrence such a 422 (review I6).
+ * `series.rejected`, every refused occurrence such a 422.
  */
 export function allOverridable(problem: Problem | undefined): boolean {
   const lifted = (errors: readonly { overridable?: boolean }[] | null | undefined) =>
@@ -72,14 +72,14 @@ export function feedbackLines(result: EditResult | undefined, context: FeedbackC
 export interface SeriesFeedbackContext extends FeedbackContext {
   /**
    * For a type of whole or half days: a translator in the zone the days are picked in (the series'), which names each
-   * date without a time. A day at midnight in Berlin is the day before in New York (review I4).
+   * date without a time. A day at midnight in Berlin is the day before in New York.
    */
   readonly dayTranslator?: Translator;
   /** A stored series' check of a change to its template: the dates it lists are changed, not made (a PATCH). */
   readonly changes?: boolean;
 }
 
-/** How many dates a line names before it says how many more (M5 part B's ruling). */
+/** How many dates a line names before it says how many more. */
 const SHOWN_DATES = 12;
 
 /**

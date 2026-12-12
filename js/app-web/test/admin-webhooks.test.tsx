@@ -1,5 +1,5 @@
 /**
- * The webhooks in the admin area (part H1 plan, Task 9, decision 10): the list's summaries and Delete; a new one, its
+ * The webhooks in the admin area: the list's summaries and Delete; a new one, its
  * secret shown once and kept nowhere; a webhook's page (what changed, never the secret; ping, rotate, the attempts);
  * and where refusals land.
  */
@@ -229,7 +229,7 @@ describe('the webhooks in the admin area', () => {
     expect(sent(fake.requests, 'POST', '/api/v1/webhooks/h-1/rotate-secret')).toHaveLength(1);
   });
 
-  it('forgets a rotated secret when another webhook’s page opens in its place (review M7)', async () => {
+  it('forgets a rotated secret when another webhook’s page opens in its place', async () => {
     const fake = api({
       'GET /api/v1/webhooks/{webhook_id}': (request) => json(request.params.webhook_id === 'h-2' ? LIMITED : ALL),
       'POST /api/v1/webhooks/{webhook_id}/rotate-secret': () => json({ ...ALL, secret: SECRET }),

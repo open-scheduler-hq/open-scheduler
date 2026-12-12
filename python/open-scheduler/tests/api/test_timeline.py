@@ -118,7 +118,7 @@ def test_the_timeline_says_what_the_user_may_do_with_each_series(client: TestCli
 
 
 def test_a_series_read_says_what_the_user_may_do_with_it(client: TestClient, hooks: HeaderHooks) -> None:
-    """M5 part B review I1, I2: `GET /v1/series/{id}?include=allowed` answers `allowed`, asked on the template as
+    """`GET /v1/series/{id}?include=allowed` answers `allowed`, asked on the template as
     `series_allowed` is, with `view_private` when its type has private fields and the user may see them; a form opens
     a series the timeline read doesn't list with it."""
     agenda = {"key": "agenda", "label": "Agenda", "type": "text", "private": True}

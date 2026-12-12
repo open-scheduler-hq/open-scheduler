@@ -1,4 +1,4 @@
-"""The OIDC client (M7 spec §7.2; part E plan, decisions 14–16): the authorization URL with PKCE (S256), the code
+"""The OIDC client (M7 spec §7.2): the authorization URL with PKCE (S256), the code
 exchange, the ID token's checks, userinfo, and the claims the app takes from them.
 
 - **The exchange** authenticates with `client_secret_basic` (RFC 6749 §2.3.1: the id and secret form-encoded, then
@@ -362,7 +362,7 @@ def _group_name(entry: object) -> str | None:
 
 def _groups(value: object) -> tuple[tuple[str, ...] | None, bool]:
     """The claim's group names, and whether the list may lack some of the person's groups: it was cut at MAX_GROUPS,
-    or an entry couldn't be read (then the sync adds but removes nothing, review I4). A claim that isn't a string or
+    or an entry couldn't be read (then the sync adds but removes nothing). A claim that isn't a string or
     a list, or a list none of whose entries can be read (a mapper that changed shape), is absent."""
     if isinstance(value, str):
         value = [value]
@@ -413,7 +413,7 @@ def claims_of(
     merged = {**info, **token_claims}
     groups, cut = _groups(claim_value(merged, groups_claim)) if groups_claim is not None else (None, False)
     locale = merged.get("locale")
-    auth_time = token_claims.get("auth_time")  # signed: never userinfo's (review M5)
+    auth_time = token_claims.get("auth_time")  # signed: never userinfo's
     return Claims(
         subject=str(token_claims["sub"]),
         email=email,

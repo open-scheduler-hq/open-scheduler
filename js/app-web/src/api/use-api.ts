@@ -1,4 +1,4 @@
-/** A page's read (part F plan, decision 2): no router loaders, so every answer goes through the one connection. */
+/** A page's read: no router loaders, so every answer goes through the one connection. */
 import type { Problem } from '@open-scheduler/core';
 import { useCallback, useEffect, useState } from 'react';
 import { problemOf } from './problems';

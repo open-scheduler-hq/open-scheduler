@@ -1,5 +1,5 @@
 /**
- * A role (`/o/<id>/admin/roles/<role>`; part G plan, decision 5): its name, description and permissions, saved as
+ * A role (`/o/<id>/admin/roles/<role>`): its name, description and permissions, saved as
  * only what changed (a permission of a plugin removed since stays as it is); where it's assigned, to whom; deleting
  * it once it isn't assigned any more.
  */
@@ -80,7 +80,7 @@ export function RolePage() {
     setNote(null);
     await unwrap(library.PATCH('/v1/roles/{role_id}', { params: { path: { role_id: id } }, body: changes }));
     setNote(t('app.admin.saved'));
-    // The form is drawn again from the reread role: the focus goes to what says it's saved (review I3).
+    // The form is drawn again from the reread role: the focus goes to what says it's saved.
     later(() => statusLine.current?.focus());
     role.reload();
   };

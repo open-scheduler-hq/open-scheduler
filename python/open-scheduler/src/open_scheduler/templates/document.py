@@ -6,7 +6,7 @@ A template is a JSON object whose sections take the API's input shapes, with fou
 for the id of an item of the template, `{"$param": key}` for a parameter's value, localized text (`{"en": …, "de": …}`)
 for a name, label, description or private label, and `{"$relative": {"anchor": a, "years": y, "months": m, "days": n,
 "time": "HH:MM"}}` for a time in `blocked_periods` and `bookings` (M8 spec §8.1: `anchor` is `day`, `week`, `month` or
-`year`, the offsets default to 0). A parameter may carry a `default` (M8 part G plan, decision 1). Nothing inside
+`year`, the offsets default to 0). A parameter may carry a `default`. Nothing inside
 `metadata` is looked at, and localized text isn't looked for inside `fields`, `params` and `settings`, which hold
 values, not text.
 
@@ -294,7 +294,7 @@ def _relative_ok(value: object) -> bool:
     return (
         set(spec) <= {"anchor", *_OFFSET_BOUNDS, "time"}
         and any(key in spec for key in ("anchor", *_OFFSET_BOUNDS))
-        and isinstance(anchor := spec.get("anchor", "day"), str)  # a list can't be looked up in a set (review)
+        and isinstance(anchor := spec.get("anchor", "day"), str)  # a list can't be looked up in a set
         and anchor in ANCHORS
         and all(
             type(spec.get(key, 0)) is int and abs(cast(int, spec.get(key, 0))) <= bound
@@ -396,7 +396,7 @@ class _Checker:
     def _defaults(
         self, defs: Sequence[FieldDef], places: Sequence[int], parameters: Sequence[dict[str, object]], path: Path
     ) -> None:
-        """Each default, checked as its parameter's value (M8 part G plan, decision 1)."""
+        """Each default, checked as its parameter's value."""
         for definition, index in zip(defs, places, strict=True):
             default = parameters[index].get("default")
             if default is None:

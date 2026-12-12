@@ -1,5 +1,5 @@
 /**
- * The calendar-feeds panel of the user's settings (M7 part F plan, Task 13): the user's feeds with their workspaces,
+ * The calendar-feeds panel of the user's settings: the user's feeds with their workspaces,
  * what they show and when a calendar app last fetched them; "New address" (the old one stops working; the new one is
  * shown once, with "Copy") and "Delete", each after asking in the panel. Feeds are made with "Subscribe" in a
  * workspace's toolbar. Its cleanup removes its listeners and stops its requests.
@@ -149,7 +149,7 @@ class FeedsPanel {
         ? this.#t('ui.ics.feeds_fetched', { when: this.#when(feed.last_fetched_at) })
         : this.#t('ui.ics.feeds_never'),
     ];
-    // Apart in the text itself (review I6): a host that styles nothing still reads them as separate facts.
+    // Apart in the text itself: a host that styles nothing still reads them as separate facts.
     parts.forEach((part, index) => {
       if (index > 0) meta.append(' · ');
       meta.append(node('span', part));
@@ -163,7 +163,7 @@ class FeedsPanel {
     shown.className = 'os-ics-feed-address';
     row.append(title, meta, actions, alert, shown);
 
-    // The keyboard stays in its place (review I6): asking focuses the confirming button; Cancel or a refusal goes back
+    // The keyboard stays in its place: asking focuses the confirming button; Cancel or a refusal goes back
     // to the button that asked; a new address takes the focus, and a deleted row hands it on.
     type Which = 'rotate' | 'delete';
     const buttons = (focus?: Which) => {

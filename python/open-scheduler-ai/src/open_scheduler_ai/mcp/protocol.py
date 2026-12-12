@@ -1,4 +1,4 @@
-"""MCP's JSON-RPC, stateless, in the handshake era (M9 spec §5.2; part D plan, decision 9). Pure of HTTP: `handle`
+"""MCP's JSON-RPC, stateless, in the handshake era (M9 spec §5.2). Pure of HTTP: `handle`
 answers one parsed message, or None where HTTP answers 202 with no body.
 
 We speak protocol versions 2025-03-26, 2025-06-18 and 2025-11-25: `initialize` answers the client's version when it's

@@ -1,10 +1,10 @@
 /**
- * A quota's balances (part H2 plan, decision 7): one row per subject for the period that contains a date, today in the
+ * A quota's balances: one row per subject for the period that contains a date, today in the
  * workspace's zone unless the admin picks another, 200 a page with "Show more"; each row's allowance, granted,
  * deducted, used, requested and remaining in the UI's locale, and what expires when. Whose each row is comes from
  * `Subjects` (decision 8); one not found keeps its id in the row's title. A pro-rated allowance shows the full one beside
  * it ("13 of 30"), and a quota per resource can show one resource alone, to preview its pro-rated allowance once the
- * quota's settings are saved (M8 plan decision 31).
+ * quota's settings are saved.
  */
 import { useId, useState } from 'react';
 import { unwrap } from '../api/problems';

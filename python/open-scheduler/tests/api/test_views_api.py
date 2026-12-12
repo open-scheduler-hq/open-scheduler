@@ -1,5 +1,4 @@
-"""A workspace's `views` and a booking type's `handover` as settings (M8 spec §5.1, §5.2; part D plan decisions 20,
-24; Review Focus 5's API half)."""
+"""A workspace's `views` and a booking type's `handover` as settings (M8 spec §5.1, §5.2)."""
 
 import uuid
 from typing import Any
@@ -13,7 +12,7 @@ from open_scheduler.storage.models import Workspace
 from .build import call, create, error_items
 
 VIEWS = {"default": "timeline", "range": "month", "group_by": "tree", "utilization": "left", "host": {"today": True}}
-UNSET = dict.fromkeys(VIEWS)  # reads give every key, null when unset (part D plan decision 20, ruled in Task 2)
+UNSET = dict.fromkeys(VIEWS)  # reads give every key, null when unset
 
 
 def full(**views: Any) -> dict[str, Any]:

@@ -1,5 +1,5 @@
 /**
- * The roles (`/o/<id>/admin/roles`; part G plan, decision 5): each with its preset and how many permissions it gives;
+ * The roles (`/o/<id>/admin/roles`): each with its preset and how many permissions it gives;
  * "Add missing preset roles" creates and catches up the six presets and says what changed; "New role" makes one from
  * core's and plugins' permissions and opens it.
  */

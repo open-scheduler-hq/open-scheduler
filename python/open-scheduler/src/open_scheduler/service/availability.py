@@ -1,4 +1,4 @@
-"""Free time (M9 spec §5.1; part D plan, decisions 1–3): when the given resources of a workspace are free, read in one
+"""Free time (M9 spec §5.1): when the given resources of a workspace are free, read in one
 read as the person, worked out by `engine.free`. It says nothing about who holds a resource or why."""
 
 import uuid
@@ -94,7 +94,7 @@ class Availability:
         step: str | None = None,
     ) -> FreeTimeOut:
         """The slots of `[start, end)` (at most 62 days) of `length` in which every resource of `resource_ids` (1–20,
-        in the workspace's tree) is free (plan decision 2), on the `step` grid in the workspace's zone (decision 3).
+        in the workspace's tree) is free, on the `step` grid in the workspace's zone (decision 3).
         With `booking_type_id`, the type's rules, pools and default amount; and when its `allowed_users` rule refuses
         the caller a resource, that resource is `refused` and no slot is offered. Needs `workspace.view`."""
         ctx = self._ctx

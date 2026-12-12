@@ -1,5 +1,5 @@
 /**
- * Handover in the browser (M8 spec §5.1; part D plan, Task 7, decision 30), in English and in German. Alice, the
+ * Handover in the browser (M8 spec §5.1), in English and in German. Alice, the
  * organization's admin, sets a type's handover to "By staff" in its editor and the workspace's utilization strip to
  * "Units left" in its settings. The borrower books a laptop from the pool; on the booking's page they can't check it
  * out, and Alice can. A loan that ended an hour ago was checked out and never returned: the overdue schedule, run

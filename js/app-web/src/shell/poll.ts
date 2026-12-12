@@ -1,5 +1,5 @@
 /**
- * Polling (part F plan, decision 10): at once, then every `every` ms while the tab is visible, and again when it gets
+ * Polling: at once, then every `every` ms while the tab is visible, and again when it gets
  * the focus or shows; one read at a time. A read that resolves to `false` (the session ended) stops it.
  */
 import { useEffect, useRef } from 'react';

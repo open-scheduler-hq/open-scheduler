@@ -95,7 +95,7 @@ def test_quotas_blocked_periods_and_a_plugins_rule() -> None:
 
 
 def test_approval_is_required_with_its_stages_or_one_implicit_stage() -> None:
-    """Review I1: `approval: required` without stages is one implicit stage; `approval: none` has none, whatever
+    """`approval: required` without stages is one implicit stage; `approval: none` has none, whatever
     stages it lists (they're used only while approval is required)."""
     doc = copy.deepcopy(LAB)
     kind = doc["booking_types"][0]
@@ -112,7 +112,7 @@ def test_approval_is_required_with_its_stages_or_one_implicit_stage() -> None:
 
 
 def test_a_quotas_booking_types_from_an_absent_or_odd_parameter_are_no_names() -> None:
-    """Review I5: `booking_types` from a `$param` without a value, or a text, never fails the preview."""
+    """`booking_types` from a `$param` without a value, or a text, never fails the preview."""
     doc = copy.deepcopy(LAB)
     doc["parameters"] = [{"key": "k", "label": "K", "type": "text"}]
     doc["quotas"] = [{"name": "Hours", "booking_types": {"$param": "k"}, "unit": "hours", "allowance": 20}]
@@ -121,7 +121,7 @@ def test_a_quotas_booking_types_from_an_absent_or_odd_parameter_are_no_names() -
 
 
 def test_a_relative_blocked_period_is_the_time_it_would_be_made_at_in_the_workspaces_zone() -> None:
-    """Review I4: a `$relative` start or end reads as the instant applying the template now would make, in the
+    """A `$relative` start or end reads as the instant applying the template now would make, in the
     workspace's zone, so a screen can word it as a date."""
     from datetime import datetime
     from zoneinfo import ZoneInfo

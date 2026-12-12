@@ -1,5 +1,5 @@
 /**
- * The `image` field's editor (M8 spec §6.1; part E plan decision 20): the picture, a file input for PNG, JPEG or WebP
+ * The `image` field's editor (M8 spec §6.1): the picture, a file input for PNG, JPEG or WebP
  * that uploads as soon as a file is picked, and "Remove". The value is the file's id. A refusal shows its message
  * under the field and keeps the value it had. In a read-only form the picture shows and nothing changes it. Without
  * `files` (a page that can't fetch or upload pictures) there's no picture to show either: the field is disabled. While

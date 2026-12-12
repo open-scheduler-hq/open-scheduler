@@ -1,5 +1,5 @@
 /**
- * Signing in with a password, and its second factor (part F plan, Task 6): the sign-in page asks for the second
+ * Signing in with a password, and its second factor: the sign-in page asks for the second
  * factor on its own page; the invitation page asks for it in place, so its code stays where it is.
  */
 import type { components } from '../api/app-schema';

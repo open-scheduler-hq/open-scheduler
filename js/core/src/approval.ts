@@ -25,7 +25,7 @@ export interface StagedType {
 
 /**
  * The stage the booking or series waits at, or null unless it's requested and its type needs approval in explicit
- * stages. A series has no status: it waits while it has a stage (review I5). A key the type no longer has counts as its
+ * stages. A series has no status: it waits while it has a stage. A key the type no longer has counts as its
  * first stage, as the server reads it.
  */
 export function waitingFor(booking: StagedBooking, type: StagedType | undefined): WaitingFor | null {

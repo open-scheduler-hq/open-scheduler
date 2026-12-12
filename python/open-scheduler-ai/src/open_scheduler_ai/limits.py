@@ -61,9 +61,9 @@ def check_limits(
 def check_throttle(
     scheduler: Scheduler, tenant_id: str, user_id: str, feature: str, limit: int, size: timedelta
 ) -> None:
-    """Count this request against the person's `limit` for `feature` in the current window of `size` (part D plan,
-    decision 15), and raise 429 `ai.throttled`, with `Retry-After`, when it passes the limit; it's counted either
-    way, in a transaction of its own."""
+    """Count this request against the person's `limit` for `feature` in the current window of `size`, and raise 429
+    `ai.throttled`, with `Retry-After`, when it passes the limit; it's counted either way, in a transaction of its
+    own."""
     now = scheduler.clock()
     window = _window(now, size)
     db = scheduler.db

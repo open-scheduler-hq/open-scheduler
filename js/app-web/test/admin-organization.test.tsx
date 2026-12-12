@@ -1,4 +1,4 @@
-/** The organization's settings (part G plan, Task 2, decision 11). */
+/** The organization's settings. */
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { adminApi, organizationOut, sent } from './admin';

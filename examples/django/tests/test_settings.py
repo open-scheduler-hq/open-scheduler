@@ -1,4 +1,4 @@
-"""Django's settings come from environment variables (M6 part C plan, decision 3). Each test imports the settings in a
+"""Django's settings come from environment variables. Each test imports the settings in a
 fresh process with the environment it names, since Django reads them once."""
 
 import json

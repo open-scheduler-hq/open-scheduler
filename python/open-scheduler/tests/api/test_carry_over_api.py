@@ -1,4 +1,4 @@
-"""`POST /v1/quotas/{id}/carry-over` (M8 plan decision 12): a workspace admin carries one period over on demand."""
+"""`POST /v1/quotas/{id}/carry-over`: a workspace admin carries one period over on demand."""
 
 from collections.abc import Iterator
 from datetime import UTC, datetime

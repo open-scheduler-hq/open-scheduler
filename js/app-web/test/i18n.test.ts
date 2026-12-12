@@ -26,13 +26,13 @@ function problem(code: string, params: Record<string, unknown> = {}): Problem {
 }
 
 describe('the message files', () => {
-  it('name blocked periods and private details one way in German (part H2 review)', () => {
+  it('name blocked periods and private details one way in German', () => {
     const values = Object.values(de as Record<string, string>);
     expect(values.filter((text) => /Sperrzeit/.test(text))).toEqual([]);
     expect(values.filter((text) => /Einzelheiten/.test(text))).toEqual([]);
   });
 
-  it('say plainly in German what a button takes away and which days count (reviews M9, M5)', () => {
+  it('say plainly in German what a button takes away and which days count', () => {
     const german = de as Record<string, string>;
     // "entfernen" read like deleting the person; the button takes away their admin rights.
     expect(german['app.users.removeAdmin']).toBe('Instanz-Administratorrechte entziehen');

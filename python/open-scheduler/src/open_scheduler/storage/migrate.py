@@ -167,7 +167,7 @@ def migration_connection(engine: Engine) -> Generator[Connection]:
 @contextmanager
 def migration_lock(engine: Engine) -> Generator[None]:
     """Holds PostgreSQL's advisory lock `MIGRATION_LOCK` while the block runs, so processes that migrate at once do it
-    one after another and the later ones find nothing to do (the whole-project review, I7). It's tried every half
+    one after another and the later ones find nothing to do. It's tried every half
     second rather than waited for in the database, so a signal stops a process that waits; it's held on a connection
     of its own in autocommit, which an idle-in-transaction timeout can't end, so the engine must give two at once:
     `RuntimeError` when it doesn't within `SECOND_CONNECTION_S`. Nothing on SQLite, where one process per database file

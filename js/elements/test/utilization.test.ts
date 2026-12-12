@@ -82,7 +82,7 @@ describe('utilizationHtml (M5 spec §14: the strip)', () => {
     });
   });
 
-  it('marks a cell with its own day, not the display zone’s (review I3)', () => {
+  it('marks a cell with its own day, not the display zone’s', () => {
     // Berlin's Monday, shown from 6 PM on Sunday in New York.
     const monday = { start: new Date(2027, 0, 10, 18), end: new Date(2027, 0, 11, 18), day: '2027-01-11', value: AWAY };
     expect(drawn([monday]).cells.map((one) => one.start)).toEqual(['2027-01-11']);
@@ -125,8 +125,8 @@ describe('utilizationPeriod (M5 spec §14: the hover names the bucket’s own da
   });
 });
 
-describe('utilizationHtml text by bucket (M8 part D decision 26)', () => {
-  it('takes a bucket’s level from the strip when it gives one: the peak, in left mode (final review I3)', () => {
+describe('utilizationHtml text by bucket', () => {
+  it('takes a bucket’s level from the strip when it gives one: the peak, in left mode', () => {
     const layer = document.createElement('div');
     layer.innerHTML = utilizationHtml([cell(0, working(0.25)), cell(1, working(0.25))], AXIS, x, {
       group: false,
@@ -176,7 +176,7 @@ describe('utilizationHtml’s text alternative', () => {
   });
 });
 
-describe('utilizationHtml’s tentative band (M8 part F plan decision 9)', () => {
+describe('utilizationHtml’s tentative band', () => {
   it('draws the tentative part of a cell as a lighter band of its share of booked, only when there is one', () => {
     const layer = document.createElement('div');
     const maybe: UtilizationValue = { ...working(0.5), tentative: 1 };

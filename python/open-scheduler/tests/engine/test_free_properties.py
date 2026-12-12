@@ -1,4 +1,4 @@
-"""Free time's properties (M9 spec §5.1; part D plan, decision 4 and Review Focus 1).
+"""Free time's properties (M9 spec §5.1).
 
 Soundness and completeness at once: the slots `free_slots` answers are exactly the step grid's slots that draw nothing
 from the engine's own checks (`free_helpers.oracle`). A coverage test keeps both from passing on empty answers."""

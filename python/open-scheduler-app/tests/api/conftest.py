@@ -1,4 +1,4 @@
-"""The app's API through `TestClient` (part C plan, Task 8): an app on the test database with a recording outbox and
+"""The app's API through `TestClient`: an app on the test database with a recording outbox and
 the test clock, a client whose requests come from the app's own origin and from an address each test may change, and
 helpers that make users and sign them in through the routes."""
 
@@ -55,7 +55,7 @@ SECRET_FIELDS = ("password", "current", "new", "code", "invitation", "totp_code"
 def addressed(app: ASGIApp, secrets: Secrets | None = None) -> ASGIApp:
     """The app, with each request's client address taken from `X-Test-Address` (as a proxy's would be). With
     `secrets`, every password and code a request body carries, and every session cookie and CSRF token an answer
-    gives, is recorded, so that a log line holding one fails the test (Review Focus 5)."""
+    gives, is recorded, so that a log line holding one fails the test."""
 
     async def wrapper(scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "http":
@@ -115,7 +115,7 @@ def watched(app: ASGIApp, events: list[str]) -> ASGIApp:
 class CountingHasher:
     """The test's fast hasher, counting what it's asked, and noting each call made while its thread held one of the
     watched engine's connections: a password is hashed or verified with no transaction open, so SQLite's one write
-    lock isn't held through argon2's work and the wait for a slot (review I3)."""
+    lock isn't held through argon2's work and the wait for a slot."""
 
     def __init__(self, hasher: passwords.Hasher) -> None:
         self.hasher = hasher

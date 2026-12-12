@@ -267,7 +267,7 @@ def _stage(event: EventOut) -> str | None:
 def stage_approvers(
     scheduler: "Scheduler", tenant: str, target: BookingOut | SeriesOut, known: Mapping[str, Any]
 ) -> set[str]:
-    """Who may approve the target at its `approval_stage`, as candidates (M8 part B plan, decision 14), from its facts
+    """Who may approve the target at its `approval_stage`, as candidates, from its facts
     then (`known["stages"]`): a permission stage's holders; a field stage's users (less the people) and its groups'
     members through `UserDirectory`, or `booking.approve`'s holders when it names no one else; then the current
     substitutes of the users found. Asks the host: call it with no library transaction open."""
@@ -371,7 +371,7 @@ def _recipients(
             told_approver |= passed == _APPROVE
             add(user_id)
     if "approvers" in draft.audiences and not told_approver:
-        # Nobody the stage names may act on it (a private type's field, review I4): whoever may approve it hears of
+        # Nobody the stage names may act on it (a private type's field): whoever may approve it hears of
         # it instead, the holders of booking.approve and workspace.admin, each still checked.
         ws = staged.workspace_id
         wider = scheduler.holders(tenant, ws, "booking.approve") | scheduler.holders(tenant, ws, "workspace.admin")

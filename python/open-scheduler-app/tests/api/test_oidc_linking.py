@@ -1,5 +1,5 @@
 """Linking an account to a provider, unlinking, and re-authenticating through one (M7 spec §7.3, done-when 11's last
-sentence; part E plan, decisions 20 to 22; Task 13). An email links only after its account's owner proves it, and
+sentence). An email links only after its account's owner proves it, and
 never an account whose own email is unverified (the squatter test)."""
 
 import uuid
@@ -219,7 +219,7 @@ def test_linking_from_settings(linking: Linking) -> None:
     assert response.headers["location"] == f"{LOCAL}{SETTINGS}"
     assert linking.identities() == [(alice.id, "alice-elsewhere")]
     linked = world.outbox.last("identity_linked")
-    # The provider-side account, so the owner can tell their own link from someone else's (review of M7 part E, M6).
+    # The provider-side account, so the owner can tell their own link from someone else's.
     assert linked.to == "alice@x.example" and linked.values["identity"] == "someone@else.example"
     listed = world.call("GET", f"{APP}/me/identities", session=session)
     assert listed.status_code == 200, listed.text
@@ -338,7 +338,7 @@ def test_reauthenticating_needs_an_identity_there(linking: Linking) -> None:
 def test_a_sign_in_through_a_provider_confirms_only_a_fresh_sign_in_there(
     linking: Linking, signed_in: timedelta | None, confirmed: bool
 ) -> None:
-    """Review I2: a provider may sign someone in from a session of its own hours old, without asking anything. Such a
+    """A provider may sign someone in from a session of its own hours old, without asking anything. Such a
     sign-in begins a session here, but counts as a recent confirmation only when the ID token's `auth_time` says the
     person signed in there just now, as confirming at the provider requires."""
     world = linking.world
@@ -357,7 +357,7 @@ def test_a_sign_in_through_a_provider_confirms_only_a_fresh_sign_in_there(
 
 
 def test_a_second_factor_after_a_provider_keeps_its_sign_in_time(linking: Linking) -> None:
-    """Review I2: with the app's second factor, the session begins when the code passes, and still counts as
+    """With the app's second factor, the session begins when the code passes, and still counts as
     confirmed only as recently as the provider's sign-in."""
     world = linking.world
     dave = known(world)

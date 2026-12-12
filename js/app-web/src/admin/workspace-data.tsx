@@ -1,5 +1,5 @@
 /**
- * A workspace's data (`…/workspaces/<id>/data`; part H2 plan, decision 11): H1's three CSV exports for this workspace
+ * A workspace's data (`…/workspaces/<id>/data`): H1's three CSV exports for this workspace
  * only, with no choice of workspace: its bookings, its resources, and its quotas' balances on a day (today in its
  * zone by default). The exports read through the person's session, so an admin of the workspace only gets what their
  * reads give. When the server's `csv` plugin is off, the section says so.

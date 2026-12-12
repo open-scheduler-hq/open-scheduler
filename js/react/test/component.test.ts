@@ -47,19 +47,19 @@ describe('component() (M5 spec §17)', () => {
     expect(element.getAttribute('utilization')).toBe('true');
   });
 
-  it('passes utilization as percent or left, and the list’s overdue status (M8 part D decisions 22, 29)', () => {
+  it('passes utilization as percent or left, and the list’s overdue status', () => {
     const timeline = render(createElement(Timeline, { apiBase: '/s', workspace: 'w', utilization: 'left' }));
     expect(timeline.getAttribute('utilization')).toBe('left');
     const list = render(createElement(BookingList, { apiBase: '/s', workspace: 'w', status: 'overdue' }));
     expect(list.getAttribute('status')).toBe('overdue');
   });
 
-  it('passes the list’s sort as a comma list (M8 part G decision 17)', () => {
+  it('passes the list’s sort as a comma list', () => {
     const list = render(createElement(BookingList, { apiBase: '/s', workspace: 'w', sort: ['typeName', 'resources'] }));
     expect(list.getAttribute('sort')).toBe('typeName,resources');
   });
 
-  it('passes Balances its props: attributes in kebab case, getHeaders as a property (M8 plan decision 29)', () => {
+  it('passes Balances its props: attributes in kebab case, getHeaders as a property', () => {
     const headers = () => ({ Authorization: 'Bearer t' });
     const element = render(
       createElement(Balances, {

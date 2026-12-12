@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-/** A resource's tooltip on the timeline (M8 spec §6.1; part E plan decision 18). */
+/** A resource's tooltip on the timeline (M8 spec §6.1). */
 import type { Resource, ResourceType } from '@open-scheduler/core';
 import { describe, expect, it } from 'vitest';
 import { principalNames, resourcePicture, resourceTooltipHtml } from '../src/views/resource-tooltip';
@@ -59,7 +59,7 @@ describe('the resource tooltip', () => {
     ]);
   });
 
-  it('names a principals field’s users and groups from the timeline read, and labels a field by its key without a label (review 350)', () => {
+  it('names a principals field’s users and groups from the timeline read, and labels a field by its key without a label', () => {
     const names = principalNames({
       users: [{ id: 'u-1', display_name: 'Alice' }],
       groups: [{ id: 'g-1', name: 'Imaging' }],

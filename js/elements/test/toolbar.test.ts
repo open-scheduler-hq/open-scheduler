@@ -172,7 +172,7 @@ describe('Toolbar', () => {
       expect(bar().classList.contains('os-toolbar-open')).toBe(false);
     });
 
-    it('stays open for what the user does in a panel shown in it: Filter’s Clear, a box, a choice (review)', () => {
+    it('stays open for what the user does in a panel shown in it: Filter’s Clear, a box, a choice', () => {
       const { filter } = narrowToolbar();
       more().click();
       filter.click();

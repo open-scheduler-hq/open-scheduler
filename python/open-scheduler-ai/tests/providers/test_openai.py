@@ -91,7 +91,7 @@ def test_a_refused_key_never_shows_the_key() -> None:
 
 @pytest.mark.parametrize("wait", ["-1", "nan", "inf", "1e400", "soon"])
 def test_a_429_with_a_malformed_retry_after_is_rate_limited_without_a_wait(wait: str) -> None:
-    """Review of M9 part A, #5: a negative wait made the retry's sleep raise (a 500), and nan or inf passed through."""
+    """A negative wait made the retry's sleep raise (a 500), and nan or inf passed through."""
     wire = Wire(failed(429, "slow down", **{"retry-after": wait}))
     error = error_of(wire)
     assert (error.code, error.retry_after, len(wire.requests)) == ("ai.rate_limited", None, 1)

@@ -1,4 +1,4 @@
-"""A member's notification preferences in the request's organization (M7 spec §8.4; part E plan, decision 27)."""
+"""A member's notification preferences in the request's organization (M7 spec §8.4)."""
 
 import uuid
 

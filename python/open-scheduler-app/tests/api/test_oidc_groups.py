@@ -1,4 +1,4 @@
-"""Groups from the provider (M7 spec §7.4; part E plan, decision 24; Task 14): a sign-in of a member of the provider's
+"""Groups from the provider (M7 spec §7.4): a sign-in of a member of the provider's
 organization sets their membership of its groups whose source is `oidc:<slug>`, from the groups claim. An absent claim
 changes nothing; a cut one adds but removes nothing; manual groups, the hundredth group and the last admin are left
 alone; nothing happens before a pending link is proven."""
@@ -193,7 +193,7 @@ def test_a_synced_groups_members_are_its_providers_until_it_goes(groups: Groups)
 
 
 def test_a_synced_group_keeps_its_name(groups: Groups) -> None:
-    """Review I3: the sync matches by name, so a rename would hand the group (and its roles) to whoever the provider
+    """The sync matches by name, so a rename would hand the group (and its roles) to whoever the provider
     gives the new name: a synced group's name is its provider's; its description stays the admins'."""
     acme = groups.acme
     groups.claim("Lab")
@@ -210,7 +210,7 @@ def test_a_synced_group_keeps_its_name(groups: Groups) -> None:
 
 
 def test_a_claim_of_junk_counts_as_absent(groups: Groups) -> None:
-    """Review I4: a mapper that changes shape (objects for names) leaves every group as it is."""
+    """A mapper that changes shape (objects for names) leaves every group as it is."""
     dave = groups.dave.id
     groups.claim("Lab", "Admins")
     groups.sign_in()
@@ -220,7 +220,7 @@ def test_a_claim_of_junk_counts_as_absent(groups: Groups) -> None:
 
 
 def test_a_claim_with_some_junk_adds_but_removes_nothing(groups: Groups) -> None:
-    """Review I4: a list partly unreadable may lack a group the member is in, so it only adds."""
+    """A list partly unreadable may lack a group the member is in, so it only adds."""
     dave = groups.dave.id
     groups.claim("Lab")
     groups.sign_in()
@@ -230,7 +230,7 @@ def test_a_claim_with_some_junk_adds_but_removes_nothing(groups: Groups) -> None
 
 
 def test_the_groups_claim_may_be_a_path(groups: Groups) -> None:
-    """Review I5: `groups_claim` reads a path, as `realm_access.roles` (Keycloak's realm roles)."""
+    """`groups_claim` reads a path, as `realm_access.roles` (Keycloak's realm roles)."""
     with writing(groups.world.database) as s:
         s.scalars(select(OidcProviderRow)).one().groups_claim = "realm_access.roles"
     groups.oidc.idp.claims["realm_access"] = {"roles": ["Lab", "Admins"]}
@@ -241,7 +241,7 @@ def test_the_groups_claim_may_be_a_path(groups: Groups) -> None:
 def test_a_failing_sync_still_signs_in(
     groups: Groups, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Review M2: the groups are a side effect of the sign-in: when setting them fails, it's logged, and the person
+    """The groups are a side effect of the sign-in: when setting them fails, it's logged, and the person
     is signed in with the session the sign-in began."""
     world = groups.world
 

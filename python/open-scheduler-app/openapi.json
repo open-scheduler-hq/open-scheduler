@@ -106,7 +106,7 @@
     "/v1/auth/login/second-factor": {
       "post": {
         "summary": "Login Second Factor",
-        "description": "Finish a pending sign-in with the code the authenticator app shows, or a recovery code (part D plan, decision\n6). Each guess takes one of the pending sign-in's five slots first, then counts on the user's and the address's\nlimits; no pending sign-in, an ended or spent one, or a user disabled or without a second factor since, is 401\n`second_factor.expired`; a wrong code, 403 `second_factor.invalid`.",
+        "description": "Finish a pending sign-in with the code the authenticator app shows, or a recovery code. Each guess takes one of\nthe pending sign-in's five slots first, then counts on the user's and the address's limits; no pending sign-in, an\nended or spent one, or a user disabled or without a second factor since, is 401 `second_factor.expired`; a wrong\ncode, 403 `second_factor.invalid`.",
         "operationId": "login_second_factor",
         "requestBody": {
           "content": {
@@ -202,7 +202,7 @@
     "/v1/auth/verify-email": {
       "post": {
         "summary": "Verify",
-        "description": "Verify the email a code was sent to (400 `code.invalid` for one that isn't, used or ended). A code sent to a\nnew address (`PATCH /me {email}`) changes the account's email to it, while it's free (409 `email.taken`), and\ntells the old address. The sign-up's verification joins the organizations that claim the address's domain\n(auto-join, part D plan, decision 22); nothing else does. Only the account's holder may: a click on the link\nproves the mailbox, not the account, so at a claimed domain a request without the account's session is 403\n`verification.sign_in_required`, and the code stays usable for when they've signed in (review I1).",
+        "description": "Verify the email a code was sent to (400 `code.invalid` for one that isn't, used or ended). A code sent to a\nnew address (`PATCH /me {email}`) changes the account's email to it, while it's free (409 `email.taken`), and\ntells the old address. The sign-up's verification joins the organizations that claim the address's domain\n(auto-join); nothing else does. Only the account's holder may: a click on the link\nproves the mailbox, not the account, so at a claimed domain a request without the account's session is 403\n`verification.sign_in_required`, and the code stays usable for when they've signed in.",
         "operationId": "verify",
         "requestBody": {
           "content": {
@@ -280,7 +280,7 @@
     "/v1/auth/reset-password": {
       "post": {
         "summary": "Reset",
-        "description": "Set the password with a reset code: every session, API token and calendar feed address of the account ends, and\nthis session begins.\nAn account with a second factor gives its code or a recovery code in the same request (part D plan, decision 7):\nwithout, 403 `second_factor.required`, the reset code left alone; each guess takes one of the reset code's five\nslots and counts on the user's limits, and a wrong one is 403 `second_factor.invalid`.",
+        "description": "Set the password with a reset code: every session, API token and calendar feed address of the account ends, and\nthis session begins.\nAn account with a second factor gives its code or a recovery code in the same request:\nwithout, 403 `second_factor.required`, the reset code left alone; each guess takes one of the reset code's five\nslots and counts on the user's limits, and a wrong one is 403 `second_factor.invalid`.",
         "operationId": "reset",
         "requestBody": {
           "content": {
@@ -428,7 +428,7 @@
     "/v1/auth/confirm": {
       "post": {
         "summary": "Confirm",
-        "description": "Prove it's still you (part D plan, decision 8): the password, counted as a sign-in, and with a second factor\nits code or a recovery code, counted on the user's limits. The routes that change how one signs in then pass for\nten minutes. An account without a password confirms through its provider (409 `reauth.needs_provider`, naming\nthe providers it can use: `POST /auth/confirm/oidc/{slug}`).",
+        "description": "Prove it's still you: the password, counted as a sign-in, and with a second factor\nits code or a recovery code, counted on the user's limits. The routes that change how one signs in then pass for\nten minutes. An account without a password confirms through its provider (409 `reauth.needs_provider`, naming\nthe providers it can use: `POST /auth/confirm/oidc/{slug}`).",
         "operationId": "confirm",
         "requestBody": {
           "content": {
@@ -467,7 +467,7 @@
     "/v1/invitations/accept": {
       "post": {
         "summary": "Accept Invitation",
-        "description": "Join the organization an invitation is for, when this account's email is the invited one (which an emailed\ncode verifies), with its groups and roles; 403 `invitation.not_allowed` when its inviter can't give them any\nmore (part D plan, decision 19), nothing joined and the code unused.",
+        "description": "Join the organization an invitation is for, when this account's email is the invited one (which an emailed\ncode verifies), with its groups and roles; 403 `invitation.not_allowed` when its inviter can't give them any\nmore, nothing joined and the code unused.",
         "operationId": "accept_invitation",
         "requestBody": {
           "content": {
@@ -522,7 +522,7 @@
       },
       "patch": {
         "summary": "Patch Me",
-        "description": "Change the name, the locale or the time zone; a field left out stays, `null` clears the locale or the zone.\nA new `email` (re-authenticated) changes nothing yet: after the answer, the address gets a code that changes it\n(or a note, when another account has it), so the answer is the same either way (part D plan, decision 9).",
+        "description": "Change the name, the locale or the time zone; a field left out stays, `null` clears the locale or the zone.\nA new `email` (re-authenticated) changes nothing yet: after the answer, the address gets a code that changes it\n(or a note, when another account has it), so the answer is the same either way.",
         "operationId": "patch_me",
         "requestBody": {
           "content": {
@@ -891,7 +891,7 @@
     "/v1/organization/member-lookup": {
       "post": {
         "summary": "Member Lookup",
-        "description": "The enabled member of the organization the request acts in with this exact email (any case, no surrounding\nspaces): their id and name, for a member choosing a substitute (M8 part B plan, decision 16); 404 for anyone else\nalike. It tells only someone who already knows the address, as the people search does; lookups are counted per\nuser (`OPEN_SCHEDULER_THROTTLE_LOOKUPS`).",
+        "description": "The enabled member of the organization the request acts in with this exact email (any case, no surrounding\nspaces): their id and name, for a member choosing a substitute; 404 for anyone else\nalike. It tells only someone who already knows the address, as the people search does; lookups are counted per\nuser (`OPEN_SCHEDULER_THROTTLE_LOOKUPS`).",
         "operationId": "member_lookup",
         "requestBody": {
           "content": {
@@ -1303,7 +1303,7 @@
           "organization"
         ],
         "summary": "Patch Group",
-        "description": "Rename a group or change its description: that gives nothing, so `tenant.admin` is enough. A synced group's\nname is its provider's (409 `group.synced`): the sync matches by name, so a new name would hand the group, and\nwhat it gives, to whoever the provider gives that name (review I3).",
+        "description": "Rename a group or change its description: that gives nothing, so `tenant.admin` is enough. A synced group's\nname is its provider's (409 `group.synced`): the sync matches by name, so a new name would hand the group, and\nwhat it gives, to whoever the provider gives that name.",
         "operationId": "patch_group",
         "parameters": [
           {
@@ -4480,7 +4480,7 @@
         "additionalProperties": false,
         "type": "object",
         "title": "LinkIn",
-        "description": "`POST /v1/auth/oidc/link`: the account's password, when it has one, and its second factor's code or a\nrecovery code, when it has one (part E plan, decision 20)."
+        "description": "`POST /v1/auth/oidc/link`: the account's password, when it has one, and its second factor's code or a\nrecovery code, when it has one."
       },
       "LinkOut": {
         "properties": {
@@ -4668,7 +4668,7 @@
         "additionalProperties": false,
         "type": "object",
         "title": "MePatchIn",
-        "description": "What a user changes of their account; a field left out stays, `locale` and `time_zone` null clear. A new email\nneeds re-authentication, and changes only with the code sent to it (part D plan, decision 9)."
+        "description": "What a user changes of their account; a field left out stays, `locale` and `time_zone` null clear. A new email\nneeds re-authentication, and changes only with the code sent to it."
       },
       "MemberLookupIn": {
         "properties": {
@@ -4685,7 +4685,7 @@
           "email"
         ],
         "title": "MemberLookupIn",
-        "description": "A colleague's exact email (M8 part B plan, decision 16), in the body so it reaches no access log."
+        "description": "A colleague's exact email, in the body so it reaches no access log."
       },
       "MemberLookupOut": {
         "properties": {
@@ -5767,7 +5767,7 @@
           "password"
         ],
         "title": "ResetIn",
-        "description": "A reset code and the new password; for an account with a second factor, its code or a recovery code in the\nsame request (part D plan, decision 7)."
+        "description": "A reset code and the new password; for an account with a second factor, its code or a recovery code in the\nsame request."
       },
       "RoleGrantIn": {
         "properties": {
@@ -6159,7 +6159,7 @@
           "from"
         ],
         "title": "SmtpIn",
-        "description": "An instance admin's SMTP settings (part E plan, decision 9). `port` left out follows `security` (587, 465, 25);\n`password` is write-only: left out, the saved one stays (with a username); null, there's none."
+        "description": "An instance admin's SMTP settings. `port` left out follows `security` (587, 465, 25);\n`password` is write-only: left out, the saved one stays (with a username); null, there's none."
       },
       "SmtpOut": {
         "properties": {

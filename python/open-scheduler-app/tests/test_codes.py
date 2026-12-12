@@ -1,4 +1,4 @@
-"""One-time codes, invitations and the outbox (M7 spec §6.3; part C plan, decision 11)."""
+"""One-time codes, invitations and the outbox (M7 spec §6.3)."""
 
 import logging
 import threading
@@ -234,7 +234,7 @@ def test_the_logging_outbox_logs_no_code_and_no_full_address(
 
 
 def test_a_code_has_five_slots(database: Database, clock: FakeClock) -> None:
-    """Part D plan, decision 6: a guess takes a slot before it's checked, so at most five are ever checked."""
+    """A guess takes a slot before it's checked, so at most five are ever checked."""
     with writing(database) as s:
         code = issue(s, "second_factor", email=None, lifetime=timedelta(minutes=5), clock=clock)
     taken = []
@@ -294,7 +294,7 @@ def test_invalidating_several_kinds(database: Database, clock: FakeClock) -> Non
         assert find(s, "change_email", theirs, clock=clock) is not None
 
 
-# --- records: a code whose row id is known first (part E plan, decision 17) ------------------------------------------
+# --- records: a code whose row id is known first ----------------------------------------------------------------------
 
 TEN_MINUTES = timedelta(minutes=10)
 

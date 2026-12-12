@@ -1,4 +1,4 @@
-/** A list's search box (part G plan, decision 3): it searches 300 ms after typing stops, or at once on Enter. */
+/** A list's search box: it searches 300 ms after typing stops, or at once on Enter. */
 import { useEffect, useId, useRef, useState } from 'react';
 import { SEARCH_DELAY } from './person-picker';
 

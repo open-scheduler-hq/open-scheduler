@@ -1,4 +1,4 @@
-"""Spec §3.4 examples and the edge cases from the plan (Task 2)."""
+"""Spec §3.4 examples and the edge cases from the plan."""
 
 from decimal import Decimal
 

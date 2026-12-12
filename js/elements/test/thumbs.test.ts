@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-/** The booking form's thumbnails (part E plan decision 19): fetched when a row first shows, never a list at once. */
+/** The booking form's thumbnails: fetched when a row first shows, never a list at once. */
 import { describe, expect, it, vi } from 'vitest';
 import { type SeenObserver, Thumbnails } from '../src/form/thumbs';
 

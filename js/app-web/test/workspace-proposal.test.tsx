@@ -1,5 +1,5 @@
 /**
- * An assistant's proposal on a workspace's page (M9 part D, decision 14): `?proposal=<id>` opens the booking form with
+ * An assistant's proposal on a workspace's page: `?proposal=<id>` opens the booking form with
  * the draft, or a dialog to cancel a booking. Saving, the form's Close, "Cancel booking" and "Keep it" delete the
  * proposal; Escape only drops the parameter. The views and the form are mocked, as in `workspace-book-it`.
  */
@@ -170,7 +170,7 @@ describe('a booking proposal', () => {
 });
 
 describe('a proposal that can’t be read', () => {
-  it('says why on a 5xx, keeps the parameter, and reads it again on "Try again" (review M9)', async () => {
+  it('says why on a 5xx, keeps the parameter, and reads it again on "Try again"', async () => {
     let calls = 0;
     const app = renderApp(
       '/o/a/w/w-1?proposal=p-1',
@@ -181,7 +181,7 @@ describe('a proposal that can’t be read', () => {
     );
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toMatch(/proposal/i);
-    expect(app.location()).toBe('/o/a/w/w-1?proposal=p-1');
+    await waitFor(() => expect(app.location()).toBe('/o/a/w/w-1?proposal=p-1'));
     fireEvent.click(within(alert.parentElement as HTMLElement).getByRole('button', { name: 'Try again' }));
     await screen.findByTestId('form');
     expect(seen.props.form?.draft).toEqual(draft);

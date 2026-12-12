@@ -86,7 +86,7 @@ describe('bookingTooltip', () => {
   });
 });
 
-describe('a tentative booking’s tooltip (M8 part F plan decision 10)', () => {
+describe('a tentative booking’s tooltip', () => {
   it('says it isn’t firm yet', () => {
     const lines = bookingTooltip(tip({ tentative: true }), deps()).split('<br>');
     expect(lines[1]).toBe('<em>[ui.tentative]</em>');

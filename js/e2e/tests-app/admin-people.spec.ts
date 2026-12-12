@@ -1,5 +1,5 @@
 /**
- * The organization's admin screens in the browser (M7 spec §1.4 done-when 14; part G plan, Task 10): Alice invites
+ * The organization's admin screens in the browser (M7 spec §1.4 done-when 14): Alice invites
  * Hank from the Members page, adds the preset roles, puts Hank in a new group and gives the group a role in a
  * workspace, all through the screens; Hank then books in it. Ivy, who holds only `tenant.admin`, can't put herself in
  * a group whose role gives more.

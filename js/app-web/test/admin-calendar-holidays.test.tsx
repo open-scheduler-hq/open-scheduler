@@ -1,4 +1,4 @@
-/** A calendar's public holidays and exceptions (part H1 plan, Task 6, decision 8). */
+/** A calendar's public holidays and exceptions. */
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { adminApi, calendarOut, page, sent } from './admin';

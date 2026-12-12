@@ -1,5 +1,5 @@
 /**
- * A resource's tooltip on the timeline (M8 spec §6.1; part E plan decision 18): its name, its first picture and its
+ * A resource's tooltip on the timeline (M8 spec §6.1): its name, its first picture and its
  * other fields with values, in its type's order. The picture comes as a `blob:` URL the element made with its API
  * client (an `<img>` can't send a bearer token); until it's there, the tooltip has none.
  */

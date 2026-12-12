@@ -1,5 +1,5 @@
 /**
- * Giving a role (part G plan, decision 7): the role, who (a member found by name, a group, or everyone) and where (the
+ * Giving a role: the role, who (a member found by name, a group, or everyone) and where (the
  * whole organization or a workspace); either of the last two fixed by the page it's on. A refusal, `forbidden` with
  * the line on what an admin may give, shows in the form.
  */
@@ -38,7 +38,7 @@ export function AssignmentForm(props: {
 
   const assign = async (data: FormData) => {
     const role = String(data.get('role_id') ?? '');
-    // No role is given unchosen (review M5); a member to pick is asked for at the same time.
+    // No role is given unchosen; a member to pick is asked for at the same time.
     const missing = [
       ...(role ? [] : [{ path: ['role_id'], code: 'app.roles.chooseRole' }]),
       ...(!props.principal && kind === 'user' && !person

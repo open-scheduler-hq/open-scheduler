@@ -1,4 +1,4 @@
-"""The ASGI site (M6 spec §5; part C plan, decision 2): a small dispatcher in front of three apps.
+"""The ASGI site (M6 spec §5): a small dispatcher in front of three apps.
 
 - `/scheduler` and below: Open Scheduler's API. Its `root_path` grows by `/scheduler` and the path stays whole, as
   Starlette's `Mount` does, so the URLs the API makes (a calendar feed's, for one) hold the mount.

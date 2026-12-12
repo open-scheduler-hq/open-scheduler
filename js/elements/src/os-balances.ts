@@ -1,5 +1,5 @@
 /**
- * `<os-balances>` (M8 spec §4.7; plan decisions 27–28): a person's quota balances in one workspace (allowance, full
+ * `<os-balances>` (M8 spec §4.7): a person's quota balances in one workspace (allowance, full
  * allowance when pro-rated, used, requested, left, what expires when) and the bridge days they could take. Native
  * markup, no Bryntum widget: it reads through `loadBalances` and draws the result.
  */

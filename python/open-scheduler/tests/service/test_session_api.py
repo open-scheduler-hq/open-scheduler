@@ -74,9 +74,9 @@ def test_a_write_that_raises_rolls_back(scheduler: Scheduler) -> None:
 
 
 def test_a_service_call_inside_a_write_joins_it(scheduler: Scheduler) -> None:
-    """Review I3 of M4 part A refused a service call inside the plugin's write, which on a connection of its own waited
-    out SQLite's lock or committed apart from it on PostgreSQL. Since part E it joins the write (M4 spec §13.3): the
-    note and the booking's deletion commit together, and with a raise neither does."""
+    """A service call inside a plugin's write joins it (M4 spec §13.3), where one on a connection of its own would wait
+    out SQLite's lock or commit apart from it on PostgreSQL: the note and the booking's deletion commit together, and
+    with a raise neither does."""
     booking = a_booking(scheduler)
     with scheduler.session("acme", ALICE) as session:
         with pytest.raises(LookupError), session.write() as s:

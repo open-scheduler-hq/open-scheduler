@@ -177,7 +177,7 @@ def test_kept_values_treat_none_as_no_value() -> None:
 
 
 def test_settings_the_model_now_refuses_make_the_type_unavailable() -> None:
-    """A plugin's upgrade may refuse settings it took before: its fields are read-only, not broken (ruling 3)."""
+    """A plugin's upgrade may refuse settings it took before: its fields are read-only, not broken."""
     bad = TICKET.model_copy(update={"settings": {"pattern": "("}, "required": True})
     assert validate_values([bad], {}, TYPES) == []
     assert validate_values([bad], {"ticket": "anything"}, TYPES) == []
@@ -207,7 +207,7 @@ def test_model_issues_follow_the_request_body_codes() -> None:
 
 
 def test_a_plugin_types_value_is_json_of_at_most_16_kib_before_its_check_sees_it() -> None:
-    """Review I3: the core caps a plugin type's value as it caps every value a member writes (text 10,000 characters,
+    """The core caps a plugin type's value as it caps every value a member writes (text 10,000 characters,
     metadata 16 KiB); a larger value, or one that isn't JSON, never reaches the plugin's check."""
     seen: list[object] = []
 

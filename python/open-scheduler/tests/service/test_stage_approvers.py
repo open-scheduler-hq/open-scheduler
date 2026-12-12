@@ -1,4 +1,4 @@
-"""Who approves a stage (M8 spec §3.2; part B plan, Task 3, decisions 1–4, 10, 19, 22, 25): the users and groups a
+"""Who approves a stage (M8 spec §3.2): the users and groups a
 field names on the booking's resources, the holders of a stage's permission, and admins (escalation), all as
 `decide()` answers them behind a real scheduler. Each test that a plain `booking.approve` would pass has a positive
 control in it, which fails without the stage facts."""
@@ -186,7 +186,7 @@ def test_a_member_not_named_gets_403(team: Team, as_: Callable[[str], SchedulerS
 
 
 def test_field_naming_only_the_requester_falls_back(team: Team, as_: Callable[[str], SchedulerSession]) -> None:
-    """Review Focus 1: a lead requesting their own leave, on a row naming only themselves, waits for HR."""
+    """A lead requesting their own leave, on a row naming only themselves, waits for HR."""
     own = leave(as_("carol"), team, team.carol)
     with pytest.raises(Forbidden):
         as_("carol").bookings.approve(own)  # involved: only `booking.self_approve` would do
@@ -218,7 +218,7 @@ def test_a_host_may_allow_on_the_stage_fact_alone(
 
 
 def test_host_ignoring_facts_keeps_m3(team: Team, hooks: Hooks, as_: Callable[[str], SchedulerSession]) -> None:
-    """Review Focus 5: a host answering `booking.approve` by the permission alone approves as in M3."""
+    """A host answering `booking.approve` by the permission alone approves as in M3."""
     hooks.answer = lambda check: (
         "booking.approve" in check.permissions if check.action == "booking.approve" else decide(check)
     )
@@ -249,7 +249,7 @@ def test_a_series_is_approved_stage_by_stage(team: Team, as_: Callable[[str], Sc
 
 
 def test_the_lead_declines_a_series_with_a_date_ahead(team: Team, as_: Callable[[str], SchedulerSession]) -> None:
-    """Review I3: declining a series declines the dates at its stage, as approving does; the date ahead waits for HR,
+    """Declining a series declines the dates at its stage, as approving does; the date ahead waits for HR,
     who then declines the series at its new stage."""
     made = repeat(as_("bob"), team.vacation, week(1), week(1, 17), team.bob, rule="FREQ=WEEKLY;COUNT=3")
     carol = as_("carol")
@@ -263,7 +263,7 @@ def test_the_lead_declines_a_series_with_a_date_ahead(team: Team, as_: Callable[
 def test_a_series_is_approved_only_when_no_date_waits(
     db: Database, team: Team, as_: Callable[[str], SchedulerSession]
 ) -> None:
-    """Review I3: the earliest date approved alone puts the series at hr; HR's approval confirms that date, while two
+    """The earliest date approved alone puts the series at hr; HR's approval confirms that date, while two
     wait at lead, so the event is `series.stage_approved`, never `series.approved`."""
     made = repeat(as_("bob"), team.vacation, week(1), week(1, 17), team.bob, rule="FREQ=WEEKLY;COUNT=3")
     as_("carol").bookings.approve(made.bookings[0].id)

@@ -1,5 +1,5 @@
 /**
- * End-to-end tests of the Open Scheduler app (M7 part F plan, decisions 17–20): the built web app served by
+ * End-to-end tests of the Open Scheduler app: the built web app served by
  * `open-scheduler app serve` on a fresh data folder (SQLite), with the support servers (an identity provider and an SMTP
  * server, python/open-scheduler-app/tests/e2e_servers.py). `just e2e-app` builds the web app first.
  *

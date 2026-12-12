@@ -930,7 +930,7 @@ and leave lowers staffing capacity.
   - **Vacation:** half days; two approval stages, `manager` then `booking.approve`; `concurrent` with `max_away` per
     team, as a warning.
   - **Sick leave:** private, no approval, blocks everywhere.
-  - (**Amended in part G**, plan decision 6:) the four leave types and staffing's Leave block everywhere and warn on
+  - (**Amended in part G**:) the four leave types and staffing's Leave block everywhere and warn on
     conflicts, so leave over an allocation shows as over capacity instead of being refused; Vacation, Unpaid leave and
     Training refuse to overlap one another, and Sick leave overlaps only itself.
   - **Unpaid leave:** approval, not counted against the quota.
@@ -974,7 +974,7 @@ requests waiting, a tentative project and a person over capacity.
 - So each template's samples are placed where its rules let them be: after the equipment type's day of notice, inside
   opening hours, and under the limits a warning allows.
 - A template test checks that no sample is left out on a fixed clock.
-- (**Amended in part G**, plan decision 8:) samples are booked for the person who applies the template; one that the
+- (**Amended in part G**:) samples are booked for the person who applies the template; one that the
   host's permission refuses (a confirmed sample needs `booking.self_approve`) is left out with its code, like one a
   rule refuses, instead of failing the apply.
 - (**Amended after the whole-project review**, finding I2:) a sample on a resource that is another user than the
@@ -988,7 +988,7 @@ requests waiting, a tentative project and a person over capacity.
   - It applies them in the setup's language through the library's apply. Each is applied separately, so one failing
     leaves the others, and the step says so.
   - Skipping leaves an empty organization, as before.
-  - (**Amended in part G**, plan decisions 4 and 15:) the step is in the browser, after the account is made, and
+  - (**Amended in part G**:) the step is in the browser, after the account is made, and
     fills in each template's `time_zone` from the browser and its `country` from the language's region when the
     holiday library knows it; "New workspace" prefills the same and the template's `defaults`. A reload during the
     step lands on the organization, and the rest is applied from "New workspace".

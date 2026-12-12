@@ -55,7 +55,7 @@ export function weekStartDay(tag: string): number {
 }
 
 /**
- * The locale for the words inside our messages (review I1): plurals, unit names ("2 days"), durations and lists
+ * The locale for the words inside our messages: plurals, unit names ("2 days"), durations and lists
  * ("a, b and c") follow the messages' language, so an English text stays English for any tag. A tag of that language
  * keeps its own (`en-GB`, `de-AT`); for another one they take the messages' language with the tag's digits (`ar-EG`
  * writes "١ day").

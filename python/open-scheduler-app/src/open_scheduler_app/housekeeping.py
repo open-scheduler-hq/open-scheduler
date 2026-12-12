@@ -1,4 +1,4 @@
-"""Housekeeping (part C plan, decision 12): `housekeeping(state)`, run every ten minutes on a thread of its own by the
+"""Housekeeping: `housekeeping(state)`, run every ten minutes on a thread of its own by the
 serving process and by `app worker`. It finishes a start the database wasn't ready for, and once an hour removes
 ended sessions, codes used or ended more than a day ago, queued emails older than a week (part E: the worker sent or
 gave up on them long before), and throttle rows that count nothing any more."""

@@ -1,4 +1,4 @@
-"""The OIDC client (part E plan, decisions 14–16; Task 10): the authorization URL, the code exchange with PKCE and the
+"""The OIDC client: the authorization URL, the code exchange with PKCE and the
 client's authentication, the ID token's checks, userinfo, and the claims the app takes. Every refusal says why (the
 reason, which is logged) and never holds a token."""
 
@@ -532,7 +532,7 @@ def test_groups_are_cut_and_cleaned(setup: Setup) -> None:
     assert found.groups == tuple(many[:1000]) and found.groups_cut is True
     junk: list[object] = ["Staff", 7, "", "x" * 101, "bad\nname", None, " Lab ", "Staff", "lone \ud800"]
     found = claims_of(provider, token_claims(email="d@x.example", name="D", groups=junk), never)
-    # Review I4: unreadable entries make the list partial (the sync adds, removes nothing); duplicates don't.
+    # Unreadable entries make the list partial (the sync adds, removes nothing); duplicates don't.
     assert found.groups == ("Staff", "Lab") and found.groups_cut is True
     found = claims_of(provider, token_claims(email="d@x.example", name="D", groups=["Staff", " Staff "]), never)
     assert found.groups == ("Staff",) and found.groups_cut is False
@@ -570,7 +570,7 @@ def test_the_whole_flow_reads_userinfo_through_the_endpoint(setup: Setup) -> Non
 
 
 def test_auth_time_comes_from_the_id_token_only(setup: Setup) -> None:
-    """Review M5: `auth_time` decides a recent confirmation, so it's read from the signed ID token, never userinfo."""
+    """`auth_time` decides a recent confirmation, so it's read from the signed ID token, never userinfo."""
     provider = setup.provider()
     info = {"sub": "subject-1", "email": "d@x.example", "auth_time": 1_700_000_000}
     found = claims_of(provider, token_claims(), lambda: info)

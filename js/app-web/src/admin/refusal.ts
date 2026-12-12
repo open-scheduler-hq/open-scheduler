@@ -1,5 +1,5 @@
 /**
- * The admin screens' refusals (part G plan, Global Constraints): `forbidden` on giving or taking away is the server's
+ * The admin screens' refusals: `forbidden` on giving or taking away is the server's
  * rule that an admin gives only what they hold (spec §6.4), so its text says so.
  */
 import type { Problem, Translator } from '@open-scheduler/core';

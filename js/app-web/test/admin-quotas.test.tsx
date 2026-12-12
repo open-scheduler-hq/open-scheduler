@@ -1,5 +1,5 @@
 /**
- * A workspace's quotas (part H2 plan, Task 5, decisions 7 and 8, Review Focus 3 and 5): the list, a new quota, editing
+ * A workspace's quotas: the list, a new quota, editing
  * one (unit and per fixed; a gone booking type kept out of a rename), the refusals, the private-type note, and the
  * balances: their default date in the workspace's zone, their numbers in the UI's language, and whose they are.
  */
@@ -325,7 +325,7 @@ describe('a quota’s balances', () => {
   });
 });
 
-describe('whose balances they are (Review Focus 3)', () => {
+describe('whose balances they are', () => {
   const balances =
     (subjects: string[]): Handler =>
     () =>

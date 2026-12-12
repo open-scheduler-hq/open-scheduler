@@ -1,4 +1,4 @@
-"""Open Scheduler's ASGI API under WSGI (part C plan, decision 1): a2wsgi's `ASGIMiddleware`, and one thing it lacks.
+"""Open Scheduler's ASGI API under WSGI: a2wsgi's `ASGIMiddleware`, and one thing it lacks.
 
 When a browser goes away, the WSGI server closes the response (waitress does at its next write: a live stream's next
 ping, within 15 seconds). a2wsgi 1.10 then leaves the app's task waiting to send, so a live stream never ends: it

@@ -1,4 +1,4 @@
-"""Carry-over (M8 spec §4.2; plan decisions 8–14, 32): what's left of the buckets that end with a period becomes one
+"""Carry-over (M8 spec §4.2): what's left of the buckets that end with a period becomes one
 grant in the next, for each subject of a quota with `carry_over`.
 
 The hourly `quotas.carry_over` schedule queues, in each tenant with such a quota, one job that queues one
@@ -44,7 +44,7 @@ __all__ = [
 ]
 
 BATCH = 500
-"""Subjects per transaction (plan decision 32)."""
+"""Subjects per transaction."""
 
 CARRY_OVER: Final = "quotas.carry_over"
 CARRY_OVER_QUOTA: Final = "quotas.carry_over_quota"

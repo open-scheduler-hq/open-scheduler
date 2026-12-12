@@ -1,5 +1,5 @@
 /**
- * The approval stages in the booking type editor (M8 part B plan, Task 7, decisions 9, 25 and 26): stages added,
+ * The approval stages in the booking type editor: stages added,
  * reordered and removed, at most five; approved by a permission of the role model or a `principals` field of the
  * resource types; a stored field the editor doesn't know kept "As saved" with a value that stays put while the fields
  * load; `approval_stages` sent only when they changed; a warning about a field stage on a private type.

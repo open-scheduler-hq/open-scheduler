@@ -10,7 +10,7 @@ describe('the workspace page’s address', () => {
     expect(read('view=list', true)).toEqual({ view: 'list', scale: null, date: null });
   });
 
-  it('starts at the workspace’s default view when the address names none (part D decision 30)', () => {
+  it('starts at the workspace’s default view when the address names none', () => {
     const at = (query: string, start: 'timeline' | 'calendar' | 'list' | null, narrow = false) =>
       readWorkspaceUrl(new URLSearchParams(query), narrow, start).view;
     expect(at('', 'list')).toBe('list');
@@ -48,7 +48,7 @@ describe('the workspace page’s address', () => {
     expect(writeWorkspaceUrl({ view: 'list', scale: 'week', date: '2026-12-14' }).toString()).toBe('view=list');
   });
 
-  it('knows Today only where the workspace offers it, and a narrow screen starts there (M8 part G decision 16)', () => {
+  it('knows Today only where the workspace offers it, and a narrow screen starts there', () => {
     const today: readonly WorkspaceView[] = [...WORKSPACE_VIEWS, 'today'];
     const at = (query: string, narrow: boolean, offered: readonly WorkspaceView[]) =>
       readWorkspaceUrl(new URLSearchParams(query), narrow, null, offered).view;

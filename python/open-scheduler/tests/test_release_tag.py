@@ -1,4 +1,4 @@
-"""The release's version check (M6 spec §4.2; part B plan, decision 22): `scripts/check-release-tag.py` compares a tag
+"""The release's version check (M6 spec §4.2): `scripts/check-release-tag.py` compares a tag
 with every package's version, Python's and TypeScript's after normalizing (`1.2.0rc1` ↔ `1.2.0-rc.1`), since they
 move together (`CLAUDE.md` §4.10)."""
 
@@ -123,7 +123,7 @@ def test_private_packages_and_the_workspace_roots_dont_count(copy: Path) -> None
 
 @pytest.mark.parametrize("field", ["version", "app_version"])
 def test_the_chart_moves_with_the_packages(copy: Path, field: str) -> None:
-    """Part I plan, decision 6: the Helm chart's version (npm's spelling) and appVersion (the image's tag, Python's)
+    """The Helm chart's version (npm's spelling) and appVersion (the image's tag, Python's)
     are the packages' version, so a release can't publish a chart naming another image."""
     chart = (copy / CHART).read_text()
     assert f"\nversion: {current_npm()}\n" in chart and f'\nappVersion: "{current()}"\n' in chart
@@ -165,7 +165,7 @@ def set_version(path: Path, version: str) -> None:
 def test_a_run_by_hand_publishes_nothing_even_on_a_tag() -> None:
     """Spec §4.2: a run by hand is a dry run. Started on a tag (`gh workflow run release.yml --ref v0.1.0`, or a tag
     picked in GitHub's form), `github.ref_type` is `tag` too, so every step that treats the run as a release must ask
-    how it started (the M6 part B review)."""
+    how it started."""
     workflow = (REPO / ".github" / "workflows" / "release.yml").read_text()
     publish = workflow[workflow.index("\n  publish:\n") :]
     assert "\n    if: github.event_name == 'push' && github.ref_type == 'tag'\n" in publish

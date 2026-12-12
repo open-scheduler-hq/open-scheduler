@@ -1,5 +1,5 @@
 /**
- * The booking menu from the keyboard (review of the hold-menu fix, docs/bryntum.md): for Space or Shift+F10 on a
+ * The booking menu from the keyboard (docs/bryntum.md): for Space or Shift+F10 on a
  * focused booking, Bryntum dispatches a `contextmenu` of its own, as for a held finger, so it met the same bug: in a
  * shadow root, the menu closed as it opened. It stays open, at the booking.
  */

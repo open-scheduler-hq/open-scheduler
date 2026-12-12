@@ -602,7 +602,7 @@ describe('TimelineController: live changes (M3 spec §6.6)', () => {
     expect(controller.apply(14, [shown(inside)]).put.map(({ event }) => event.id)).toEqual([B2]);
   });
 
-  it('keeps a loan still out from before the window when it changes, as the load does (review 337)', async () => {
+  it('keeps a loan still out from before the window when it changes, as the load does', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-12-20T12:00:00Z')); // the window is in the past: late loans show their tails
     try {

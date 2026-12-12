@@ -1,4 +1,4 @@
-"""Groups from the provider (M7 spec §7.4; part E plan, decision 24).
+"""Groups from the provider (M7 spec §7.4).
 
 With `sync_groups`, a `groups_claim` and an `organization_id`, a sign-in of a member of that organization sets their
 membership of its groups whose source is `oidc:<slug>`, by the claim's names (compared without case, as group names
@@ -43,8 +43,7 @@ def _name(name: str) -> str | None:
 def sync_groups(state: "AppState", provider: Provider, user_id: uuid.UUID, claims: Claims) -> None:
     """Set the user's membership of the provider's groups in its organization from the claim (decision 24). Call it
     after the sign-in's write, with none open: it reads the organization's admins from the library first. The groups
-    are a side effect of the sign-in, which has begun its session: a failure here is logged, never raised (review
-    M2)."""
+    are a side effect of the sign-in, which has begun its session: a failure here is logged, never raised."""
     try:
         _sync(state, provider, user_id, claims)
     except Exception:

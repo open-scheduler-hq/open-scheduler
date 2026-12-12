@@ -1,5 +1,5 @@
-"""Every problem the app answers with has a text in the web app's English and German message files (spec §4.13;
-part F plan, Task 4): the web app translates by code and never shows one."""
+"""Every problem the app answers with has a text in the web app's English and German message files (spec §4.13): the web
+app translates by code and never shows one."""
 
 import json
 from pathlib import Path

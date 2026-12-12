@@ -1,5 +1,5 @@
 /**
- * The groups (`/o/<id>/admin/groups`; part G plan, decision 8): each with its description, how many members it has
+ * The groups (`/o/<id>/admin/groups`): each with its description, how many members it has
  * and where its members come from (set here, or a provider); "New group" makes an empty one and opens it.
  */
 import { useState } from 'react';

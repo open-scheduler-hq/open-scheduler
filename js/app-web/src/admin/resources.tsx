@@ -1,5 +1,5 @@
 /**
- * The resources (`/o/<id>/admin/resources`; part H1 plan, Task 4, decisions 4 and 7): read a page at a time, searched
+ * The resources (`/o/<id>/admin/resources`): read a page at a time, searched
  * (`q`) and filtered by type (`resource_type_id`) on the server; each with its type, capacity in the type's unit,
  * calendar and person, deleted from its row (one with bookings is kept, and its row says why). A new one (`…/new`)
  * and one's own page (`…/<id>`) share a form: type (changing it rebuilds the custom fields, keeping the values of the

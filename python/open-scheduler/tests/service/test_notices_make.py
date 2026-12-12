@@ -69,7 +69,7 @@ def test_a_scheduler_without_get_user_never_claims_a_notice_job(db: Database, of
 def test_a_worker_without_get_user_says_notice_jobs_wait_for_one_with_it(
     db: Database, office: Office, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """The review of part A: `open-scheduler worker` beside an API with `run_jobs=False` leaves notices undelivered;
+    """`open-scheduler worker` beside an API with `run_jobs=False` leaves notices undelivered;
     its log says so at start and daily, instead of failing them silently 30 days later."""
     caplog.set_level(logging.INFO, logger="open_scheduler")
     with as_user(scheduler(db, Host(), Pings()), "alice") as alice:
@@ -123,7 +123,7 @@ class Broken:
 
 
 def test_a_failing_kind_holds_up_no_other_and_runs_again(db: Database, office: Office) -> None:
-    """The review of part A: the other kinds' notices of the write are stored; the job runs again for the failing one
+    """The other kinds' notices of the write are stored; the job runs again for the failing one
     alone, as M4's handlers each have a job of their own."""
     broken = Broken()
     host = Scheduler(db, Host(), plugins=[broken], load_entry_points=False, clock=lambda: NOW)

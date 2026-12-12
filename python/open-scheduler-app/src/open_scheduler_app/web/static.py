@@ -1,4 +1,4 @@
-"""The built web app (M7 spec §4.1, §9; part F plan, decision 14): `/assets/…` as immutable files, the few files at
+"""The built web app (M7 spec §4.1, §9): `/assets/…` as immutable files, the few files at
 the build's top as themselves, and every other path the browser asks for as `index.html`, which the client's router
 reads. The app puts this last, after the APIs, health and readiness, behind `GetOnlyRoute` and GZip."""
 

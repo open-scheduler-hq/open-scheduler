@@ -1,4 +1,4 @@
-"""The week anchor's first day (M8 part G plan, decision 3): a locale's first weekday from CLDR's table, the same
+"""The week anchor's first day: a locale's first weekday from CLDR's table, the same
 data as core's `i18n/week-start.ts`."""
 
 import re

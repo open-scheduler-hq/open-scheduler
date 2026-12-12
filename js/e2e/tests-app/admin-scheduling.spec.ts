@@ -1,5 +1,5 @@
 /**
- * The organization's scheduling and integration screens in the browser (part H1 plan, Task 11, decision 14): Alice
+ * The organization's scheduling and integration screens in the browser: Alice
  * makes an empty workspace, exports it, and makes another from that file after a check, then deletes it by typing its
  * name; makes a resource type with a choice field, a calendar with Bavaria's holidays whose December names Christmas,
  * and three resources (one with the choice's value, one a member); makes a webhook whose secret shows once and is kept

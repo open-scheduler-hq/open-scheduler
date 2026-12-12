@@ -124,8 +124,7 @@ def test_resource_list_filters(s: SchedulerSession) -> None:
 
 
 def test_the_resource_search_finds_names_in_any_case_beyond_ascii(s: SchedulerSession) -> None:
-    """SQLite's own LIKE folds A to Z only: "übung" must find "Übungsraum" on both databases (the whole-project review,
-    I6)."""
+    """SQLite's own LIKE folds A to Z only: "übung" must find "Übungsraum" on both databases."""
     room = resource(s, "Übungsraum")
     doctors = resource(s, "Ärztezimmer", type_=resource_type(s, "Room"))
     for query in ("übung", "ÜBUNG", "Übung"):

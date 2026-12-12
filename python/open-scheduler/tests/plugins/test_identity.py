@@ -132,7 +132,7 @@ def test_a_plugin_needs_a_name() -> None:
     "name", ["Notes", "1notes", "n", "x" * 33, "no-tes", "notes.x", "notes_x", "csv_import", "", 5, None]
 )
 def test_a_name_has_a_form(name: object) -> None:
-    """No underscores (review I5): `osp_<name>_` then starts the tables of one plugin only, whatever else is
+    """No underscores: `osp_<name>_` then starts the tables of one plugin only, whatever else is
     installed, and so does `<name>_` its operation ids."""
     with pytest.raises(PluginError, match=r"OPEN_SCHEDULER_NAME.*letters or digits"):
         load(plugin(name))

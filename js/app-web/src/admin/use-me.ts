@@ -1,5 +1,5 @@
 /**
- * Whether the person may administer an organization (part G plan, decision 2): the library's `GET /v1/me` in it says
+ * Whether the person may administer an organization: the library's `GET /v1/me` in it says
  * `tenant_admin`. `admin` is null while it's read and when it can't be (then `problem` says why).
  */
 import type { Problem } from '@open-scheduler/core';
@@ -26,7 +26,7 @@ export function useTenantAdmin(organization: string | null): {
 }
 
 /**
- * Whom the person administers in an organization (part H2 plan, decision 3): the organization (`tenant`, from
+ * Whom the person administers in an organization: the organization (`tenant`, from
  * `GET /v1/me`), or else the workspaces whose actions include `admin` (every page of
  * `GET /v1/workspaces?include=actions`, read only when `tenant` is false, so the organization's admins wait on nothing
  * new). `scope` is null while it's read and when it can't be (then `problem` says why).

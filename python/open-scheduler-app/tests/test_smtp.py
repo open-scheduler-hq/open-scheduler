@@ -1,4 +1,4 @@
-"""Sending through SMTP (part E plan, decision 5): every security, a login, and which failures are permanent."""
+"""Sending through SMTP: every security, a login, and which failures are permanent."""
 
 import time
 from email.message import EmailMessage
@@ -123,7 +123,7 @@ def test_nothing_listening_is_temporary() -> None:
 
 
 def test_a_server_answering_a_byte_at_a_time_ends_at_the_deadline() -> None:
-    """Each byte comes within the socket's timeout, so only the deadline ends it (review RF)."""
+    """Each byte comes within the socket's timeout, so only the deadline ends it."""
     with smtp_server() as server:
         server.behavior.trickle = 0.2
         started = time.monotonic()

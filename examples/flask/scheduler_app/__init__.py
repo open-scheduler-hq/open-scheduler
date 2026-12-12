@@ -1,4 +1,4 @@
-"""Open Scheduler embedded in a Flask app (M6 spec §6; part C plan, decision 6): the app's own login and session sign
+"""Open Scheduler embedded in a Flask app (M6 spec §6): the app's own login and session sign
 people in, Open Scheduler's API answers under `/scheduler/` through werkzeug's `DispatcherMiddleware` and a2wsgi, and
 one SQLite file holds the app's `users` table and Open Scheduler's tables.
 

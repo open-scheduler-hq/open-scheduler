@@ -1,4 +1,4 @@
-"""`GET /v1/workspaces/{id}/bridge-days` (M8 spec §4.6; plan decision 25)."""
+"""`GET /v1/workspaces/{id}/bridge-days` (M8 spec §4.6)."""
 
 from collections.abc import Iterator
 from datetime import UTC, datetime

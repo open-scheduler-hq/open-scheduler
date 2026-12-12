@@ -1,4 +1,4 @@
-"""The test SMTP server answers `smtplib` as a real one would (part E plan, Task 5)."""
+"""The test SMTP server answers `smtplib` as a real one would."""
 
 import smtplib
 import socket

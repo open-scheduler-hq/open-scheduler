@@ -1,5 +1,5 @@
 /**
- * The package's entries (M5 part D, Global Constraints): `@open-scheduler/elements` never loads Bryntum Calendar, an
+ * The package's entries: `@open-scheduler/elements` never loads Bryntum Calendar, an
  * optional peer dependency; `@open-scheduler/elements/calendar` is its own entry, built and typed. Read from the
  * sources and the build's configuration, so it holds before a build.
  */

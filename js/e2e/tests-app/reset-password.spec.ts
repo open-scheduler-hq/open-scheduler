@@ -1,5 +1,5 @@
 /**
- * A forgotten password (M7 spec §5.1; part F plan, Task 16): Grace asks for a link, opens it from the email, sets a
+ * A forgotten password (M7 spec §5.1): Grace asks for a link, opens it from the email, sets a
  * new password and is signed in; she signs out and in with it; the link, used again or reloaded, says it has ended.
  */
 import { invite, linkIn, mails, PEOPLE, readSeed, signedIn } from './api';

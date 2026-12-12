@@ -1,4 +1,4 @@
-"""Limits, counts and the log line (M9 spec §2.6–2.8; plan Task 5)."""
+"""Limits, counts and the log line (M9 spec §2.6–2.8)."""
 
 import logging
 from datetime import date, timedelta
@@ -152,7 +152,7 @@ def test_the_log_line_holds_no_text_and_no_key(db: Database, caplog: pytest.LogC
 
 
 def test_a_one_minute_throttle_rolls_over_at_the_minute(db: Database) -> None:
-    """Part D plan, decision 15: MCP's throttle counts per minute, its window starting on the minute."""
+    """MCP's throttle counts per minute, its window starting on the minute."""
     with client_for(db) as env:
         env.clock.at = env.clock.at.replace(second=50)
         for _ in range(3):

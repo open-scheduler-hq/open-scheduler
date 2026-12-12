@@ -1,4 +1,4 @@
-"""`Database` itself: the engine it makes for a URL (M7 part C review I4)."""
+"""`Database` itself: the engine it makes for a URL."""
 
 import sqlite3
 from contextlib import closing

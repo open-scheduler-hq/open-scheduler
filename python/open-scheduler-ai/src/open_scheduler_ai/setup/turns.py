@@ -1,4 +1,4 @@
-"""A setup's turns (M9 spec §3.1, §3.3; part B plan, decisions 8–12): each turn is one job of `ai.setup_turn`, in the
+"""A setup's turns (M9 spec §3.1, §3.3): each turn is one job of `ai.setup_turn`, in the
 tenant's lane `ai:setup`, so an organization's setups run one at a time, and at most `MAX_RUNNING` turns run at once in
 the whole instance.
 

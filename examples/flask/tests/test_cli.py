@@ -1,4 +1,4 @@
-"""The example's commands (part C plan, decisions 7 and 8): `init-db`, `seed` and `set-password`, through Flask's CLI
+"""The example's commands: `init-db`, `seed` and `set-password`, through Flask's CLI
 runner as `uv run flask --app scheduler_app ...` runs them."""
 
 from pathlib import Path

@@ -1,5 +1,5 @@
 /**
- * The instance's email (`/admin/email`; part G plan, decision 12): where its SMTP settings come from (the
+ * The instance's email (`/admin/email`): where its SMTP settings come from (the
  * environment's, read-only and winning; saved here, with "Remove"; or none) and the form to save them, the password
  * write-only; "Send a test email" sends one to the admin, whatever the source. Every write goes through the
  * confirmation the server may ask for; a save or removal rereads the status (the invitations' text depends on it).
@@ -75,7 +75,7 @@ export function InstanceEmailPage() {
     setSaved(answer);
     setRound((before) => before + 1);
     setNote(t('app.admin.saved'));
-    // The form is drawn again: the focus goes to what says it's saved (review I3).
+    // The form is drawn again: the focus goes to what says it's saved.
     later(() => statusLine.current?.focus());
     await reload();
   };
@@ -85,7 +85,7 @@ export function InstanceEmailPage() {
     setRefusal(null);
     try {
       await confirm(() => unwrap(app.DELETE('/v1/instance/smtp', {})));
-      // Nothing is saved now: the form shows nothing of what was (review M2), before the reread confirms it.
+      // Nothing is saved now: the form shows nothing of what was, before the reread confirms it.
       setSaved(NO_SMTP);
       setRound((before) => before + 1);
       setNote(t('app.email.removed'));

@@ -1,4 +1,4 @@
-"""Overdue loans (M8 spec §5.1; part D plan decisions 14–16): the `bookings.overdue` schedule announces, once, each
+"""Overdue loans (M8 spec §5.1): the `bookings.overdue` schedule announces, once, each
 booking that is checked out, not returned and past its end.
 
 Every five minutes the schedule queues one job in each tenant with a loan out and not yet announced. The job takes the

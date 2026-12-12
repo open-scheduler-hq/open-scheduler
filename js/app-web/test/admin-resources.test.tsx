@@ -1,5 +1,5 @@
 /**
- * The resources (part H1 plan, Task 4, decisions 4 and 7, Review Focus 1): the paged list with its search and type
+ * The resources: the paged list with its search and type
  * filter, a new one, editing one (only what changed; `fields` whole when a value changed), its person, its custom
  * field values of every kind, and the refusals.
  */
@@ -246,43 +246,38 @@ describe('the resources', () => {
 
   it.each([
     ['', false],
-    [', under StrictMode as main.tsx renders it (review I4)', true],
-  ])(
-    'uploads a picture for an image field and saves its file id (M8 part E plan, decision 20)%s',
-    async (_, strict) => {
-      vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:picture');
-      vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
-      const withPhoto = TYPES.map((type) =>
-        type.id === 'rt-device'
-          ? { ...type, field_defs: [...DEVICE_DEFS, { key: 'photo', label: 'Photo', type: 'image' }] }
-          : type,
-      );
-      const fake = api({
-        'GET /api/v1/resource-types': () => page(withPhoto),
-        'POST /api/v1/files': () =>
-          json({ id: 'f-9', content_type: 'image/png', size: 4, created_at: '2026-12-10T09:00:00Z' }, 201),
-        'GET /api/v1/files/{file_id}': () =>
-          new Response(new Uint8Array([137, 80, 78, 71]), { headers: { 'content-type': 'image/png' } }),
-        'PATCH /api/v1/resources/{resource_id}': (request) => json({ ...RESOURCES[1], ...(request.body as object) }),
-      });
-      renderApp('/o/a/admin/resources/r-scope', fake, { plugins: plugins(), strict });
-      const input = (await screen.findByLabelText('Choose a picture')) as HTMLInputElement;
-      const file = new File([new Uint8Array([137, 80, 78, 71])], 'scope.png', { type: 'image/png' });
-      fireEvent.change(input, { target: { files: [file] } });
-      await waitFor(() => expect(sent(fake.requests, 'POST', '/api/v1/files')).toHaveLength(1));
-      expect(sent(fake.requests, 'POST', '/api/v1/files')[0]?.headers.get('content-type')).toBe('image/png');
-      await waitFor(() =>
-        expect(document.querySelector<HTMLImageElement>('.os-image-field img')?.getAttribute('src')).toBe(
-          'blob:picture',
-        ),
-      );
-      await save();
-      await screen.findByText('Saved.');
-      expect((patches(fake, 'r-scope')[0] as { fields: Record<string, unknown> }).fields.photo).toBe('f-9');
-    },
-  );
+    [', under StrictMode as main.tsx renders it', true],
+  ])('uploads a picture for an image field and saves its file id%s', async (_, strict) => {
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:picture');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+    const withPhoto = TYPES.map((type) =>
+      type.id === 'rt-device'
+        ? { ...type, field_defs: [...DEVICE_DEFS, { key: 'photo', label: 'Photo', type: 'image' }] }
+        : type,
+    );
+    const fake = api({
+      'GET /api/v1/resource-types': () => page(withPhoto),
+      'POST /api/v1/files': () =>
+        json({ id: 'f-9', content_type: 'image/png', size: 4, created_at: '2026-12-10T09:00:00Z' }, 201),
+      'GET /api/v1/files/{file_id}': () =>
+        new Response(new Uint8Array([137, 80, 78, 71]), { headers: { 'content-type': 'image/png' } }),
+      'PATCH /api/v1/resources/{resource_id}': (request) => json({ ...RESOURCES[1], ...(request.body as object) }),
+    });
+    renderApp('/o/a/admin/resources/r-scope', fake, { plugins: plugins(), strict });
+    const input = (await screen.findByLabelText('Choose a picture')) as HTMLInputElement;
+    const file = new File([new Uint8Array([137, 80, 78, 71])], 'scope.png', { type: 'image/png' });
+    fireEvent.change(input, { target: { files: [file] } });
+    await waitFor(() => expect(sent(fake.requests, 'POST', '/api/v1/files')).toHaveLength(1));
+    expect(sent(fake.requests, 'POST', '/api/v1/files')[0]?.headers.get('content-type')).toBe('image/png');
+    await waitFor(() =>
+      expect(document.querySelector<HTMLImageElement>('.os-image-field img')?.getAttribute('src')).toBe('blob:picture'),
+    );
+    await save();
+    await screen.findByText('Saved.');
+    expect((patches(fake, 'r-scope')[0] as { fields: Record<string, unknown> }).fields.photo).toBe('f-9');
+  });
 
-  it('sends every value of every kind when one changed, a disabled plugin’s unchanged (Review Focus 1)', async () => {
+  it('sends every value of every kind when one changed, a disabled plugin’s unchanged', async () => {
     const fake = api({
       'PATCH /api/v1/resources/{resource_id}': (request) => json({ ...RESOURCES[1], ...(request.body as object) }),
     });
@@ -298,7 +293,7 @@ describe('the resources', () => {
     expect(patches(fake, 'r-scope')).toEqual([{ fields: { ...SCOPE_FIELDS, serial: 'S-2' } }]);
   });
 
-  it('keeps a stored value that no longer fits its field, says so, and sends no fields for a rename (review I5)', async () => {
+  it('keeps a stored value that no longer fits its field, says so, and sends no fields for a rename', async () => {
     const stale = { ...RESOURCES[1], id: 'r-stale', fields: { ...SCOPE_FIELDS, room: 'gone' } };
     const fake = api({
       'GET /api/v1/resources/{resource_id}': () => json(stale),
@@ -315,7 +310,7 @@ describe('the resources', () => {
     expect(patches(fake, 'r-stale')).toEqual([{ name: 'Scope 2' }]);
   });
 
-  it('sends a stored value that no longer fits back as it was when another value changes (review I5)', async () => {
+  it('sends a stored value that no longer fits back as it was when another value changes', async () => {
     const stale = { ...RESOURCES[1], id: 'r-stale', fields: { ...SCOPE_FIELDS, room: 'gone' } };
     const fake = api({
       'GET /api/v1/resources/{resource_id}': () => json(stale),
@@ -328,7 +323,7 @@ describe('the resources', () => {
     expect(patches(fake, 'r-stale')).toEqual([{ fields: { ...SCOPE_FIELDS, room: 'gone', serial: 'S-2' } }]);
   });
 
-  it('shows a field’s refusal at the field and focuses it (Review Focus 1)', async () => {
+  it('shows a field’s refusal at the field and focuses it', async () => {
     const fake = api({
       'PATCH /api/v1/resources/{resource_id}': () =>
         json(
@@ -344,7 +339,7 @@ describe('the resources', () => {
     await save();
     const size = screen.getByLabelText('Size');
     await waitFor(() => expect(size.getAttribute('aria-invalid')).toBe('true'));
-    expect(document.activeElement).toBe(size);
+    await waitFor(() => expect(document.activeElement).toBe(size));
     expect((screen.getByLabelText('Serial') as HTMLInputElement).value).toBe('S-2');
   });
 
@@ -360,7 +355,7 @@ describe('the resources', () => {
     expect(patches(fake, 'r-ana')).toEqual([{ user_id: null }]);
   });
 
-  it("says a capacity is in the type's unit, promising the type's default only for a new one (review M6)", async () => {
+  it("says a capacity is in the type's unit, promising the type's default only for a new one", async () => {
     renderApp('/o/a/admin/resources/r-ana', api());
     const capacity = (await screen.findByLabelText('Capacity')) as HTMLInputElement;
     await waitFor(() => expect(capacity.value).toBe('8'));

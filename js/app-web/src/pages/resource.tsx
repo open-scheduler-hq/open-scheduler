@@ -1,5 +1,5 @@
 /**
- * A resource's page (`/o/:org/r/:resource`, M8 spec §6.2; part E plan, decision 23), the permalink its QR code holds:
+ * A resource's page (`/o/:org/r/:resource`, M8 spec §6.2), the permalink its QR code holds:
  * its picture and fields, its handover state ("Out with Bob since …, due …", or "Overdue since …"), and for each
  * workspace that has it and the person may view, its next 14 days as a short agenda, busy blocks for what the person
  * may not see, and "Book", which opens that workspace's new-booking dialog with the resource picked (`?book=`).
@@ -48,7 +48,7 @@ interface Agenda {
   name: string;
   canBook: boolean;
   entries: Entry[];
-  /** Its bookings couldn't be read: the page says so, never that it's free (review I5). */
+  /** Its bookings couldn't be read: the page says so, never that it's free. */
   failed?: boolean;
 }
 

@@ -1,5 +1,5 @@
 /**
- * A calendar's public holidays (part H1 plan, Task 6, decision 8): rows of country (named in the UI's language,
+ * A calendar's public holidays: rows of country (named in the UI's language,
  * sorted by name), region ("Whole country" or one of the country's), categories (the country's, "public" checked on a
  * new row; none checked leaves the key out, the library's default) and whether a holiday on a weekend moves to a
  * weekday (`observed`, on by default). A country's regions and categories are read once, whichever rows use it. A
@@ -62,7 +62,7 @@ let next = 0;
 
 export function HolidaysEditor(props: { defaultValue: readonly HolidayRegionIn[] }) {
   const { t, tag } = useI18n();
-  // The holiday library's categories by name where the app has one, else as their code (review M4, re-graded).
+  // The holiday library's categories by name where the app has one, else as their code (re-graded).
   const categoryName = (category: string) => {
     const code = `app.calendars.category.${category}`;
     return code in appMessages.en ? t(code) : category;

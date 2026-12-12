@@ -151,7 +151,7 @@ def create_host(
 
     @host.get("/demo/balances", include_in_schema=False)
     def balances_page() -> FileResponse:
-        """<os-balances>: a person's quota balances and bridge days (static/balances.html, M8 plan decision 33)."""
+        """<os-balances>: a person's quota balances and bridge days (static/balances.html)."""
         return FileResponse(STATIC_DIR / "balances.html", headers={"Cache-Control": "no-store"})
 
     @host.get("/demo/settings", include_in_schema=False)

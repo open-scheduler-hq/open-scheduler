@@ -1,5 +1,5 @@
 /**
- * Thumbnails in the booking form's resource list (M8 spec §6.1; part E plan decision 19): a row's picture is fetched
+ * Thumbnails in the booking form's resource list (M8 spec §6.1): a row's picture is fetched
  * when the row first shows, through the form's `ImageCache`, so a long catalogue never loads at once. Without an
  * `IntersectionObserver`, or from a server without files, nothing is fetched.
  */

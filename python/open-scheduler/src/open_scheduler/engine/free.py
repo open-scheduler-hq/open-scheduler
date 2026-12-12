@@ -1,10 +1,10 @@
-"""Free time (M9 spec §5.1; part D plan, decisions 2–4): the slots of a window in which a booking would draw nothing
+"""Free time (M9 spec §5.1): the slots of a window in which a booking would draw nothing
 from the engine's own checks. Plain values in, plain values out; no database.
 
 A slot is free when, for every resource:
 - for a timed query (no type, or an `any`/`minute` type without a working-time rule of its own), it lies inside the
   resource's working time, when it has a calendar; a type's own working-time rule decides as it would for a booking
-  (a day-long loan starts and ends in opening hours, review M9D I3), and day and half-day types keep only their own
+  (a day-long loan starts and ends in opening hours), and day and half-day types keep only their own
   rule (a day of leave is never inside 09:00–17:00);
 - no blocked period applies to it, whether it rejects or warns;
 - the amount fits under the capacity at every moment, in each pool the booking would count in;
@@ -214,7 +214,7 @@ def free_slots(
 
 
 def _within_notice(query: FreeQuery) -> FreeQuery:
-    """The query with its starts clipped to what the type's notice rules allow (review M9D I5): a start before
+    """The query with its starts clipped to what the type's notice rules allow: a start before
     `now + min` or after `now + max` is refused whether the rule rejects or warns, so it isn't walked at all."""
     if query.rules is None:
         return query
@@ -234,7 +234,7 @@ def _within_notice(query: FreeQuery) -> FreeQuery:
 def _working_filter(
     query: FreeQuery, resources: Sequence[ResourceFacts], low: datetime, high: datetime, holidays: HolidayLookup
 ) -> Callable[[datetime, datetime], bool] | None:
-    """A quick test the type's working-time rules need to pass (review M9D I5), from each resource's working time
+    """A quick test the type's working-time rules need to pass, from each resource's working time
     computed once: `entire`, the slot inside it; `endpoints`, the start inside it and the end inside or at its edge;
     `some`, some of it in the slot. The booking check still decides; this only keeps it from slots that can't pass."""
     if query.rules is None:
@@ -288,8 +288,8 @@ class _Room:
 
 def _checked_rules(rules: TypeRules | None) -> tuple[TypeRules, ...] | None:
     """The type's grid with the rules checked slot by slot, in two parts: the cheap ones (the grid, duration, notice)
-    first, then working time, which reads each resource's calendar, only for a slot the first part lets through
-    (review M9D I5). Overlap rules are cut out of the intervals instead."""
+    first, then working time, which reads each resource's calendar, only for a slot the first part lets through. Overlap
+    rules are cut out of the intervals instead."""
     if rules is None:
         return None
     cheap = tuple(r for r in rules.rules if isinstance(r, DurationRule | NoticeRule))

@@ -1,5 +1,5 @@
 /**
- * A saved calendar's month (part H1 plan, Task 6, decision 8): `GET /v1/calendars/{id}/working-time` for the month
+ * A saved calendar's month: `GET /v1/calendars/{id}/working-time` for the month
  * padded by a day on each side, every interval placed in the answer's time zone (the calendar's own or the one it
  * inherits; never the browser's) and split at its local midnights; a table of the month's days with their working
  * hours and reasons (a weekly day off, a holiday's or an exception's name, the latter also on a day with some hours).

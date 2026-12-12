@@ -126,7 +126,7 @@ describe('listRows', () => {
     expect([days.typeName, days.color]).toEqual(['Vacation', '#00ff00']);
   });
 
-  it('writes its dates in the Gregorian calendar for a tag whose own calendar is another (review)', () => {
+  it('writes its dates in the Gregorian calendar for a tag whose own calendar is another', () => {
     const thai = bookingRow(read(), booking(), { ...OPTIONS, locale: 'th-TH' });
     expect(thai.startText).toMatch(/2026/);
     expect(thai.startText).not.toMatch(/2569/); // the Buddhist year
@@ -433,7 +433,7 @@ describe('a request waiting at a stage (M8 spec §3.5)', () => {
   });
 });
 
-describe('a row’s handover (M8 part D decision 29)', () => {
+describe('a row’s handover', () => {
   it('says the loan’s state by the clock it is given, and none for a private block', () => {
     const out = { checked_out_at: '2026-12-14T08:55:00Z', end: '2026-12-14T11:00:00Z' };
     const options = { ...OPTIONS, now: new Date('2026-12-14T10:00:00Z') };

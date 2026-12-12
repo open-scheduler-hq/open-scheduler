@@ -1,15 +1,15 @@
 /**
- * "Describe it" on "New workspace" (M9 spec §3.1; part B plan, Task 6, decisions 15 and 16): a description, the
+ * "Describe it" on "New workspace" (M9 spec §3.1): a description, the
  * workspace's language and "Include a few sample bookings" start an AI setup (`POST /v1/plugins/ai/setup`), which the
  * page polls every 2 s, showing where it is. A done setup's document goes through the same steps as a template file
  * (the preview, the parameters, "Check" and "Create"), its summary above, marked as the AI's; "Download" saves the
  * document and "Try again" goes back to the description. A failed one shows its errors at their places and offers
  * what the AI wrote. The setup's id is kept in the tab's `sessionStorage` per organization and person, so a reload
- * resumes it and another person signed in on the tab never sees it (review M4); "Cancel" deletes it, and a setup the
+ * resumes it and another person signed in on the tab never sees it; "Cancel" deletes it, and a setup the
  * server no longer has (pruned), or refuses to show, says so. Leaving the page stops the polling. One status line, there
  * from the start, says where the setup is, and each change of phase moves the focus to what replaced the old one: the
  * status line while it runs, the summary's heading when it's done, the failure when it failed, the description when
- * it goes back to the form (review M5). Someone who has gone elsewhere on the page meanwhile keeps the focus there; the
+ * it goes back to the form. Someone who has gone elsewhere on the page meanwhile keeps the focus there; the
  * status line or the failure, live regions, tell them.
  */
 import { saveDownload } from '@open-scheduler/elements/plugins';
@@ -42,7 +42,7 @@ interface Stored extends Draft {
 /** What a done setup hands to the template flow. */
 export interface Written {
   template: Record<string, unknown>;
-  /** The workspace's language, as the setup's checks used it: "Create" applies the template in it (review I3). */
+  /** The workspace's language, as the setup's checks used it: "Create" applies the template in it. */
   locale: string;
   samples: boolean;
   warnings: readonly TemplateWarningOut[];
@@ -152,7 +152,7 @@ export function DescribeIt(props: { org: string; template(written: Written, onCr
         const status = found.problem.status ?? 0;
         const notice = found.handled ? null : translator.formatProblem(found.problem);
         if (status >= 400 && status < 500) {
-          // Gone (pruned), or refused (no longer an admin): it ends here, saying why (review M7).
+          // Gone (pruned), or refused (no longer an admin): it ends here, saying why.
           forget(org, person);
           setPhase({ kind: 'form', notice });
           return;

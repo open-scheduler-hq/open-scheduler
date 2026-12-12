@@ -1,5 +1,5 @@
 """The floors `pyproject.toml` declares hold the APIs the library uses: a host may install the oldest version a floor
-allows (review of M4 part A, I1: plugin routes needed a newer FastAPI than the floor, so `open_scheduler.api` didn't
+allows (plugin routes needed a newer FastAPI than the floor, so `open_scheduler.api` didn't
 import on the versions in between)."""
 
 import tomllib
@@ -27,7 +27,7 @@ def test_fastapi_floor_has_what_plugin_routes_use() -> None:
 
 def test_pyjwt_floor_checks_the_issuer_exactly() -> None:
     """PyJWT 2.10.0 compares `iss` with the expected issuer as a substring (`"acm"` passes for `"acme"`); 2.10.1 fixed
-    it (review of the M6 part A plan, C1). The library also compares the issuer itself."""
+    it. The library also compares the issuer itself."""
     assert floor("pyjwt", extra="jwt") >= Version("2.10.1")
 
 

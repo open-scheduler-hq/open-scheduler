@@ -104,7 +104,7 @@ test.describe('a phone-sized page', () => {
     expect(shown.width).toBeGreaterThan(PHONE.width * 0.9);
   });
 
-  test('the sheet follows the element when the phone turns while it is open (review I4)', async ({ page }) => {
+  test('the sheet follows the element when the phone turns while it is open', async ({ page }) => {
     await open(page, THIS_WEEK);
     await openForm(page, await firstBar(page));
     const turned = { width: PHONE.height, height: PHONE.width };
@@ -216,7 +216,7 @@ async function reattach(page: Page, element: string, width: string): Promise<voi
   }, width);
 }
 
-test('a narrow timeline put back in a wide place widens (review I5)', async ({ page }) => {
+test('a narrow timeline put back in a wide place widens', async ({ page }) => {
   await open(page, THIS_WEEK);
   await reattach(page, 'os-timeline', '500px');
   await expect(more(page)).toBeVisible();
@@ -226,7 +226,7 @@ test('a narrow timeline put back in a wide place widens (review I5)', async ({ p
   await expect(page.locator('os-timeline .os-narrow')).toHaveCount(0);
 });
 
-test('a narrow list put back in a wide place shows its columns again (review I5)', async ({ page }) => {
+test('a narrow list put back in a wide place shows its columns again', async ({ page }) => {
   await openPage(page, '/demo/list', 'locale=en', 'Bob', 'os-list');
   await reattach(page, 'os-list', '500px');
   await expect(page.locator('os-list .os-narrow')).toHaveCount(1);
@@ -236,7 +236,7 @@ test('a narrow list put back in a wide place shows its columns again (review I5)
   await expect(page.locator('os-list .b-grid-header-text-content:visible', { hasText: 'End' })).toBeVisible();
 });
 
-test('a narrow form put back in a wide place lays out wide again (review I5)', async ({ page }) => {
+test('a narrow form put back in a wide place lays out wide again', async ({ page }) => {
   await open(page, THIS_WEEK);
   await page.goto('/demo/form?locale=en');
   await page.locator('#new').click();
@@ -248,7 +248,7 @@ test('a narrow form put back in a wide place lays out wide again (review I5)', a
   await expect(form.locator('form.osf')).not.toHaveClass(/os-narrow/);
 });
 
-test('the filter panel closes when the timeline crosses 600 px, and its Clear keeps the ⋯ menu open (review)', async ({
+test('the filter panel closes when the timeline crosses 600 px, and its Clear keeps the ⋯ menu open', async ({
   page,
 }) => {
   await open(page, THIS_WEEK);

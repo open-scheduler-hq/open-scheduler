@@ -1,4 +1,4 @@
-/** The instance's AI (M9 part A plan, Task 6): the settings, the key write-only, the environment's values read-only. */
+/** The instance's AI: the settings, the key write-only, the environment's values read-only. */
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { InstanceAiOut } from '../src/api/types';

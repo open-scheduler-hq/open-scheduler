@@ -1,5 +1,5 @@
 /**
- * The organization's data in the admin area (part H1 plan, Task 10, decision 13): the bookings, resources and
+ * The organization's data in the admin area: the bookings, resources and
  * balances CSV exports, each query in the UI's language (German with semicolons), bookings' days as the workspace's
  * midnights, each file saved under the server's name, refusals at their form; nothing when the server's `csv` is off.
  */
@@ -170,7 +170,7 @@ describe('the resources and balances exports', () => {
   });
 });
 
-describe('the balances’ quotas belong to the chosen workspace (review I2)', () => {
+describe('the balances’ quotas belong to the chosen workspace', () => {
   it('shows the read’s refusal with a retry and offers no other workspace’s quota', async () => {
     const fake = api({
       'GET /api/v1/quotas': (request) =>

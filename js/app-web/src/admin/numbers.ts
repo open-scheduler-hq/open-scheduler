@@ -1,5 +1,5 @@
 /**
- * A quota's numbers and days as the admin screens show them (part H2 plan, Global Constraints): amounts in the UI's
+ * A quota's numbers and days as the admin screens show them: amounts in the UI's
  * locale with up to four decimals, and a `YYYY-MM-DD` day as a date, the same in every zone.
  */
 export function formatAmount(value: number, tag: string): string {

@@ -1,5 +1,5 @@
 """Django's login signs people in to Open Scheduler's API too (M6 spec §5): the hooks read Django's session cookie and
-Django's users; Django superusers are owners, everyone else a member (M6 part C plan, decision 4)."""
+Django's users; Django superusers are owners, everyone else a member."""
 
 import pytest
 from django.contrib.auth.models import Group

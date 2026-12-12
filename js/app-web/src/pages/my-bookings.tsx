@@ -134,7 +134,7 @@ function BookingRow(props: { row: Row; organization: string }) {
 }
 
 /**
- * An assistant's open proposals (M9 part D, decision 14), when there are any: each one's summary, "Open" (its
+ * An assistant's open proposals, when there are any: each one's summary, "Open" (its
  * workspace's page, which shows it) and "Discard". Nothing without the AI plugin.
  */
 function Proposals(props: { organization: string }) {

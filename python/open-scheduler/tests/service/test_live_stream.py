@@ -234,9 +234,9 @@ async def test_an_event_the_stream_cannot_look_at_ends_it_with_restart(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A hook that raises on an event, or an event an older release wrote that the models can't read any more (review
-    I1), would break the stream at that event each time the client came back. The stream sends what came before it,
-    logs why, and ends with `restart`: the client loads the timeline again and goes on after it."""
+    """A hook that raises on an event, or an event an older release wrote that the models can't read any more, would
+    break the stream at that event each time the client came back. The stream sends what came before it, logs why, and
+    ends with `restart`: the client loads the timeline again and goes on after it."""
     start = now(setup)
     first = book(setup, world.meeting, at(9), at(10), world.room)
     broken = book(setup, world.meeting, at(11), at(12), world.room)
@@ -553,7 +553,7 @@ async def test_a_stream_reads_the_users_role_assignments_once(
     scheduler: Scheduler, setup: SchedulerSession, world: World, watch: Opener
 ) -> None:
     """A stream keeps the user's role assignments from when it opened, and reads them again only after an event that
-    changes roles or assignments, which it sees in order (review I5): no read per stream for every booking."""
+    changes roles or assignments, which it sees in order: no read per stream for every booking."""
     streams = [watch(), watch(), watch()]
     for stream in streams:
         stream.ahead()

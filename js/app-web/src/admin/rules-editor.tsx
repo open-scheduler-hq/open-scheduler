@@ -1,5 +1,5 @@
 /**
- * A booking type's rules (part H2 plan, decision 6): rows of five kinds, added from "Add a rule" (up to the library's
+ * A booking type's rules: rows of five kinds, added from "Add a rule" (up to the library's
  * 20) and removed with a button, each refused or allowed with a warning when broken. Length and notice bounds are a
  * whole number and a unit; a stored bound in no single unit is kept "As saved". Working time applies to the whole
  * booking or its start and end. "No overlap" names the types it can't overlap: "This type" alone is the library's
@@ -281,7 +281,7 @@ export function RulesEditor(props: {
         const saved =
           typeof scope === 'object' && !scopeFields.some((field) => field.key === scope.field) ? scope.field : null;
         // A field scope's value is the same before and after the resource types are read, so the browser keeps it
-        // when the options change around it (the final review's I1); only its label says "As saved" until then.
+        // when the options change around it; only its label says "As saved" until then.
         const value = typeof scope === 'object' ? `field:${scope.field}` : scope;
         return (
           <>

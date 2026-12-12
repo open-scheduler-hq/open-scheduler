@@ -35,7 +35,7 @@ _LOG_LEVELS: Final = ("debug", "info", "warning", "error")
 _MIN_BODY: Final = 1024
 _KEY_VARIABLES: Final = ("JWT_JWKS_URL", "JWT_PUBLIC_KEYS", "JWT_SECRET")
 
-# The engine's settings, without the prefix (spec §3.2, amended with the part B plan). Secrets may also come from
+# The engine's settings, without the prefix (spec §3.2). Secrets may also come from
 # `<name>_FILE`.
 _SECRETS: Final = ("DATABASE_URL", "JWT_PUBLIC_KEYS", "JWT_SECRET", "SECRET_KEY", "SECRET_KEY_OLD", *FILE_SECRETS)
 _NAMES: Final = (

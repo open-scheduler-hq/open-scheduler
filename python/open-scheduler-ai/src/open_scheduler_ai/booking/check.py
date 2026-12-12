@@ -1,4 +1,4 @@
-"""The check of a draft (part C plan, decision 9): the booking's, or the series', dry run as the person, without an
+"""The check of a draft: the booking's, or the series', dry run as the person, without an
 amount where none was answered so the type's default applies. Nothing is saved."""
 
 import uuid

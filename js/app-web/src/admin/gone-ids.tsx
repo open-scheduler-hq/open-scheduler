@@ -1,5 +1,5 @@
 /**
- * Lists of ids that may name something gone (part H2 plan, Global Constraints): an overlap rule's, a quota's or a
+ * Lists of ids that may name something gone: an overlap rule's, a quota's or a
  * blocked period's booking types, a blocked period's tree entries. The library checks every id on each write, so such
  * a list is sent only when it changes, and then without the gone ids; the form says so beside the list beforehand.
  * Dropping never turns a list into `[]`, which means "every type", "the whole tree" or "this type".

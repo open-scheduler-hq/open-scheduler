@@ -18,7 +18,7 @@ describe('the routes', () => {
     await waitFor(() => expect(app.location()).toBe('/sign-in?next=%2Fo%2Fx%2Fapprovals%3Fy%3D1'));
   });
 
-  it("send a scanned resource's permalink, signed out, to sign in and back (M8 part E plan, decision 27)", async () => {
+  it("send a scanned resource's permalink, signed out, to sign in and back", async () => {
     const app = renderApp('/o/x/r/r-1', apiFor(null));
     await waitFor(() => expect(app.location()).toBe('/sign-in?next=%2Fo%2Fx%2Fr%2Fr-1'));
   });
@@ -39,7 +39,7 @@ describe('the routes', () => {
   it("show the not-found page for an organization the session doesn't list, and for an unknown path", async () => {
     const other = renderApp('/o/zzz', apiFor(sessionOut()));
     expect(await screen.findByRole('heading', { level: 1, name: 'Page not found' })).toBeTruthy();
-    expect(other.location()).toBe('/o/zzz');
+    await waitFor(() => expect(other.location()).toBe('/o/zzz'));
     other.unmount();
     renderApp('/nope', apiFor(sessionOut()));
     expect(await screen.findByRole('heading', { level: 1, name: 'Page not found' })).toBeTruthy();

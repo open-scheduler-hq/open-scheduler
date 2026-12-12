@@ -1,5 +1,5 @@
 /**
- * A quota's settings over time (M8 plan decision 31): carry-over, pro-rating by the resource types' date fields,
+ * A quota's settings over time: carry-over, pro-rating by the resource types' date fields,
  * counting by share (on create, for hours), whose balances show; allowances that aren't pro-rated; carried-over grants
  * marked and kept as made; the full allowance beside a pro-rated one, one person's preview; and "Carry over now".
  */
@@ -232,7 +232,7 @@ describe('a quota’s page', () => {
     expect((within(extra).getByRole('button', { name: 'Edit' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it('unlocks a carried grant once the quota no longer carries over (final review, finding 2)', async () => {
+  it('unlocks a carried grant once the quota no longer carries over', async () => {
     renderApp(`${BASE}/q-plain`, api());
     const carried = (await screen.findByText('Carried over from 2025')).closest('tr') as HTMLElement;
     expect(within(carried).getByText('Carried over')).toBeTruthy();

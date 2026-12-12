@@ -1,4 +1,4 @@
-"""The template format, written for a model (M9 part B plan, decisions 4, 5 and 19): Markdown generated from the
+"""The template format, written for a model: Markdown generated from the
 library's input models (`section_models()`) with the loader's translations applied, so the guide names a template's
 keys, never the API's. `setup/guide.md` is the guide with no plugins; at run time the installed plugins' rule kinds
 and field types are appended. `python -m open_scheduler_ai.setup --write` (run by `just gen-client`) writes

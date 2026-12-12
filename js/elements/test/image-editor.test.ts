@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-/** The `image` field's editor (part E plan decision 20): pick a file, it uploads, shows, and "Remove" clears it. */
+/** The `image` field's editor: pick a file, it uploads, shows, and "Remove" clears it. */
 import { createRegistry, createTranslator, ProblemError } from '@open-scheduler/core';
 import { describe, expect, it, vi } from 'vitest';
 import { buildField } from '../src/form/fields';
@@ -61,7 +61,7 @@ describe('imageEditor', () => {
     expect(remove?.hidden).toBe(true);
   });
 
-  it('can’t be cleared while a picture uploads, which would put the picture back (review 351)', async () => {
+  it('can’t be cleared while a picture uploads, which would put the picture back', async () => {
     let finish: (made: { id: string }) => void = () => {};
     const uploading = new Promise<{ id: string }>((resolve) => {
       finish = resolve;

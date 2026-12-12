@@ -1,5 +1,5 @@
 /**
- * A calendar's working weeks (part H1 plan, Task 5, decision 8): week patterns, the first "Always" (the library needs
+ * A calendar's working weeks: week patterns, the first "Always" (the library needs
  * exactly one without a date), each later one from a required date; seven days of intervals, added and removed, and
  * "Copy Monday to Tuesday–Friday". An end of 00:00 means midnight: it's sent as `24:00`, and a stored `24:00` shows as
  * 00:00 (a time field can't show 24:00). Controls are named by the body's paths (`weeks.1.from`,
@@ -39,7 +39,7 @@ export function dayName(tag: string, index: number): string {
 
 /**
  * The base pattern (no date) first, the others in their order: the library takes a pattern by its date, not its place,
- * and keeps them as sent, so one made through the API may hold the base anywhere (review I6).
+ * and keeps them as sent, so one made through the API may hold the base anywhere.
  */
 export function baseFirst<T extends { from?: string | null }>(weeks: readonly T[]): T[] {
   return [...weeks.filter((week) => !week.from), ...weeks.filter((week) => week.from)];

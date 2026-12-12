@@ -1,4 +1,4 @@
-/** A group's source in words (part G plan, decision 8): "Set here", or the provider that sets it. */
+/** A group's source in words: "Set here", or the provider that sets it. */
 import type { GroupOut, StatusOut } from '../api/types';
 
 export const MANUAL = 'manual';

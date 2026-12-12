@@ -1,4 +1,4 @@
-"""Periodic schedules (M8 spec §4.1; plan decision 6): running one now, for a host with its own cron."""
+"""Periodic schedules (M8 spec §4.1): running one now, for a host with its own cron."""
 
 from typing import Annotated
 

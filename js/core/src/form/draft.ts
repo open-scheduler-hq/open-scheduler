@@ -66,7 +66,7 @@ export function openTypes<T extends Pick<BookingType, 'archived'>>(types: readon
 }
 
 /**
- * A new booking's draft: the type asked for (else the first), never an archived one (part F plan decision 11a), the
+ * A new booking's draft: the type asked for (else the first), never an archived one, the
  * type's default amount on each resource. Without a type open to new bookings, `bookingTypeId` is ''.
  */
 export function newDraft(types: readonly BookingType[], init: DraftInit): Draft {

@@ -1,5 +1,5 @@
 /**
- * The admin screens on a phone and a tablet, in German (part G plan, Task 10; part H1 plan, Task 11): every
+ * The admin screens on a phone and a tablet, in German: every
  * organization and instance section, a group's, a role's, a workspace's, a resource type's, a resource's, a calendar's
  * and a webhook's page, and the open forms fit the screen's width, with their headings in German, and without a CSP
  * violation or a page error (the fixture).
@@ -109,7 +109,7 @@ for (const viewport of [
       await fits(page, group.name, width);
       await openSection(page, ORGANIZATION, 'app.admin.roles', t);
       await fits(page, t('app.admin.roles'), width);
-      // A preset role with its default name shows in the page's language (review I-11).
+      // A preset role with its default name shows in the page's language.
       const memberShown = t('app.roles.preset.member');
       await page.getByRole('link', { name: memberShown, exact: true }).click();
       await fits(page, memberShown, width);
@@ -137,7 +137,7 @@ for (const viewport of [
       await openSection(page, INSTANCE, 'app.instance.users', t);
       await fits(page, t('app.instance.users'), width);
 
-      // A link shown once comes into view with the focus, wherever its row is (review I2).
+      // A link shown once comes into view with the focus, wherever its row is.
       const bobRow = page
         .getByRole('table', { name: t('app.instance.users') })
         .getByRole('row')

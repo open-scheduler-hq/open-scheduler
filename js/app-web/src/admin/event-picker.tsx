@@ -1,5 +1,5 @@
 /**
- * The events a webhook sends (part H1 plan, Task 9, decision 10): "Every event" (`*`), or per kind (folded in a
+ * The events a webhook sends: "Every event" (`*`), or per kind (folded in a
  * `<details>`) "All events" (`<kind>.*`) or some of its actions (`<kind>.<action>`, off while "All events" is checked),
  * from `GET /v1/event-types`. Saved patterns read back to the same checkboxes, a kind or action the app has no name for
  * as it is; checkboxes named `events`. Nothing chosen is refused at the picker before anything is sent.

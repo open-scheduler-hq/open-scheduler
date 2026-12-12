@@ -1,5 +1,5 @@
 /**
- * The API clients (part F plan, decision 4): the app's (`openapi-fetch` over its generated `paths`, at
+ * The API clients: the app's (`openapi-fetch` over its generated `paths`, at
  * `/api/app`) and the library's (core's `createApiClient`, at `/api`). Both send through one `fetch` that adds the
  * connection's headers, tells the connection about every refused answer, and sends a request again when it says so.
  */
@@ -10,7 +10,7 @@ import type { paths } from './app-schema';
 import { type Connection, CSRF_HEADER } from './connection';
 
 export type AppClient = Client<paths>;
-/** The AI plugin's routes (`/api/v1/plugins/ai/…`), typed from its own OpenAPI document (part A plan, decision 15). */
+/** The AI plugin's routes (`/api/v1/plugins/ai/…`), typed from its own OpenAPI document. */
 export type AiClient = Client<AiPaths>;
 
 export interface Clients {

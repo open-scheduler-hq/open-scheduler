@@ -1,5 +1,5 @@
 /**
- * The organization's settings (`/o/<id>/admin/organization`; part G plan, decision 11): its name, its emails'
+ * The organization's settings (`/o/<id>/admin/organization`): its name, its emails'
  * language, who must have a second factor, the groups people who join by their email's domain get, how long an
  * invitation lasts and how long an API token may. Only what changed is sent.
  */

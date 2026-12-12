@@ -143,7 +143,7 @@ def test_settings_are_frozen_and_keep_copies() -> None:
         made.required_claims["azp"] = "x"  # type: ignore[index]
 
 
-# --- review fixes -----------------------------------------------------------------------------------------------------
+# --- edge cases -------------------------------------------------------------------------------------------------------
 
 
 def test_a_string_where_a_tuple_goes_is_one_item_not_its_letters() -> None:

@@ -1,5 +1,5 @@
 /**
- * Finding one of the organization's resources by name (part H2 plan, decision 4): a combobox like the person picker
+ * Finding one of the organization's resources by name: a combobox like the person picker
  * (`GET /v1/resources?q=`, one page of 20, once typing stops). Those in `exclude` are shown as "In the tree" and can't
  * be picked; Enter picks the one the arrows chose and never sends a form it's in.
  */

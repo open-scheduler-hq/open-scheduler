@@ -1,4 +1,4 @@
-"""Migration 0019 (M9 spec §2.5; part A plan decision 4): `os_secret_key`, its one row seeded without a fingerprint,
+"""Migration 0019 (M9 spec §2.5): `os_secret_key`, its one row seeded without a fingerprint,
 so the first start fills it; a downgrade drops the table."""
 
 import pytest

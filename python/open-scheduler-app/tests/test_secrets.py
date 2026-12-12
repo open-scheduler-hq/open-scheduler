@@ -1,4 +1,4 @@
-"""The secret key and what it encrypts (M7 spec §5.7; part C plan, decision 10)."""
+"""The secret key and what it encrypts (M7 spec §5.7)."""
 
 import os
 import stat
@@ -252,7 +252,7 @@ def test_totp_secrets_are_sealed_columns() -> None:
     assert EncryptedColumn("osa_user", "totp_secret") in ENCRYPTED
 
 
-# --- part E's secrets (part E plan, Task 2) ---------------------------------------------------------------------------
+# --- part E's secrets -------------------------------------------------------------------------------------------------
 
 
 def test_part_es_sealed_columns_and_settings() -> None:
@@ -345,7 +345,7 @@ def test_a_setting_without_its_sealed_field_is_left_alone(database: Database) ->
 
 
 def test_a_key_that_cant_be_written_is_a_secret_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The M7 part I review: a folder the process can't write ended in a PermissionError's traceback."""
+    """A folder the process can't write ended in a PermissionError's traceback."""
     settings = settings_in(tmp_path)
 
     def refuse(*args: object, **kwargs: object) -> int:

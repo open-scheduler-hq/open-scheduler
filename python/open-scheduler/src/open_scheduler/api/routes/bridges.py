@@ -1,4 +1,4 @@
-"""Bridge days (M8 spec §4.6; plan decision 25): the working days worth taking off between holidays."""
+"""Bridge days (M8 spec §4.6): the working days worth taking off between holidays."""
 
 import uuid
 from datetime import date

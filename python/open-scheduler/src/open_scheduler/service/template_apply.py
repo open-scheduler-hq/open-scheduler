@@ -114,8 +114,8 @@ def _param_places(document: Mapping[str, Any]) -> dict[Path_, str]:
 
 
 def _at_parameter(issue: Issue, places: Mapping[Path_, str]) -> Issue:
-    """An error about a value a parameter gave, at `parameters.<key>`, where the form that took it shows it (review of
-    M8 part G): an emptied or lower-case country is the Country field's error, not the calendar's."""
+    """An error about a value a parameter gave, at `parameters.<key>`, where the form that took it shows it: an emptied
+    or lower-case country is the Country field's error, not the calendar's."""
     for end in range(len(issue.path), 1, -1):
         key = places.get(issue.path[:end])
         if key is not None:
@@ -217,7 +217,7 @@ class Loader:
         self._refs: dict[str, uuid.UUID] = {}
         self._warnings: list[TemplateWarningOut] = []
         self._workspace_id: uuid.UUID | None = None
-        # Each parameter not given takes its default; a given null leaves its `$param` out (M8 part G plan, decision 1).
+        # Each parameter not given takes its default; a given null leaves its `$param` out.
         self._parameters: dict[str, Any] = {**parameter_defaults(document), **data.parameters}
         self._sub = Substitution(
             locale=data.locale,
@@ -370,7 +370,7 @@ class Loader:
 
     def _without_missing_pictures(self, resource: ResourceIn, path: Path_) -> ResourceIn:
         """A template from another server names files this tenant hasn't: the resource is made without those
-        pictures, each with a `template.image_dropped` warning at its value (part E plan decision 14)."""
+        pictures, each with a `template.image_dropped` warning at its value."""
         try:
             kind = self._session.resource_types.get(resource.resource_type_id)
         except NotFound:
@@ -460,7 +460,7 @@ class Loader:
 
     def _assignments(self) -> None:
         """Preset roles in the new workspace; the missing presets are made first (spec §13.1), and the others left as
-        they are (review I3)."""
+        they are."""
         items = list(self._items("assignments"))
         if not items:
             return
@@ -478,8 +478,8 @@ class Loader:
         (a field value its type refuses, an unknown resource) fails the apply as any other item's would.
 
         A sample on a resource that is another user is left out too: packs share their sample people, and once one is
-        linked to a member's account, the sample would be that member's booking, use their quota and tell them so
-        (correctness review, finding I2). The samples are the applier's (docs/templates.md)."""
+        linked to a member's account, the sample would be that member's booking, use their quota and tell them so. The
+        samples are the applier's (docs/templates.md)."""
         for path, raw in self._items("bookings"):
             if self._skipped(raw):
                 self._left_out(path, [Issue(TIME_SKIPPED, ())])
@@ -498,7 +498,7 @@ class Loader:
                 except RuleRejected as error:  # a rule, a blocked period or a quota
                     self._left_out(path, error.issues)
                     continue
-                except Forbidden as error:  # a status the applier may not choose (M8 part G plan, decision 8)
+                except Forbidden as error:  # a status the applier may not choose
                     self._left_out(path, [Issue(error.code, (), error.params)])
                     continue
             self._warnings += [
@@ -516,7 +516,7 @@ class Loader:
     def _skipped(self, raw: Mapping[str, object]) -> bool:
         """Whether an item's start and end are both `$relative` and in order as the template gives them, yet leave no
         time between them in the workspace's zone: both lie in, or at the edge of, an hour the clocks skip, so both
-        are the moment they jump (review I4). Such an item is left out with a warning; ends out of order are the
+        are the moment they jump. Such an item is left out with a warning; ends out of order are the
         template's own mistake, which the service refuses."""
         specs = [_relative_spec(raw.get(end)) for end in ("start", "end")]
         if specs[0] is None or specs[1] is None:
@@ -591,7 +591,7 @@ class Loader:
                 where = (reverse[where[0]], *where[1:])
             if section == "bookings":
                 return kept_back(_allocations_back(where, bare), shrunk)
-            where = kept_back(where, shrunk)  # an index into the copy, to the template's, before `kept` (review I6)
+            where = kept_back(where, shrunk)  # an index into the copy, to the template's, before `kept`
             return _rules_back(where, kept) if section == "booking_types" else where
 
         try:

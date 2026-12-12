@@ -1,5 +1,5 @@
 /**
- * Today's date in a workspace's zone (M8 part G decision 16), as `YYYY-MM-DD`, moving on at that zone's midnight so
+ * Today's date in a workspace's zone, as `YYYY-MM-DD`, moving on at that zone's midnight so
  * an open Today view turns over by itself. Null until the workspace (and so its zone) is known.
  */
 import { useEffect, useState } from 'react';

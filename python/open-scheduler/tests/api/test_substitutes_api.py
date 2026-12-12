@@ -1,4 +1,4 @@
-"""`/v1/approval-substitutes` over HTTP (M8 spec §3.3; part B plan, decision 15): create, list with the people's names,
+"""`/v1/approval-substitutes` over HTTP (M8 spec §3.3): create, list with the people's names,
 delete, and the refusals as problems."""
 
 from fastapi.testclient import TestClient

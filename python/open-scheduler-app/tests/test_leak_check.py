@@ -1,5 +1,5 @@
-"""The log-leak check itself (Review Focus 5): it reads a record's exception and stack too, where a failed
-statement's values would be (review I4)."""
+"""The log-leak check itself: it reads a record's exception and stack too, where a failed
+statement's values would be."""
 
 import logging
 import sys

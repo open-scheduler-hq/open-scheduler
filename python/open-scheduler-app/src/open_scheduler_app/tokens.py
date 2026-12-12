@@ -1,4 +1,4 @@
-"""API tokens (M7 spec §5.4; part D plan, decisions 11 and 12): `osat_` and 43 base64url characters (256 bits), for
+"""API tokens (M7 spec §5.4): `osat_` and 43 base64url characters (256 bits), for
 integrations and M9's MCP server. A token is its user in one organization, read-only or not, until its end; it's
 stored as its SHA-256 hash with a hint (the 8 characters after `osat_`), shown once when made. `Identify` judges it
 (`web.identify`); the routes making, listing and revoking them need a session."""
@@ -43,7 +43,7 @@ TOKEN_ROUTES: Final = frozenset({("GET", "/api/app/v1/me"), ("GET", "/api/app/v1
 """The app's routes a token reaches (decision 12): the account it is, and the organization's directory of people."""
 
 MCP_READ_ONLY_POSTS: Final = frozenset({("POST", "/api/v1/plugins/ai/mcp")})
-"""The one unsafe request a read-only token may make (M9 spec §5.2; part D plan, decision 6): MCP's reads are POSTs.
+"""The one unsafe request a read-only token may make (M9 spec §5.2): MCP's reads are POSTs.
 The route itself offers such a token only the tools that read, and refuses the others."""
 
 _SHAPE: Final = re.compile(r"osat_[A-Za-z0-9_-]{43}")

@@ -142,7 +142,7 @@ def test_alice_on_two_projects_is_at_120_percent_and_bob_away_two_days(client: T
 
 
 def test_working_time_is_worked_out_once_per_calendar(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Review I1: Alice and Bob share their type's calendar, so its working time over the window is resolved once."""
+    """Alice and Bob share their type's calendar, so its working time over the window is resolved once."""
     from open_scheduler.engine.calendars import working_time
 
     t = team(client)
@@ -277,7 +277,7 @@ def test_peak_is_the_most_units_out_at_once(client: TestClient) -> None:
 
 
 def test_tentative_load_is_its_own_share_only_in_the_workspace_read(client: TestClient) -> None:
-    """M8 part F plan decision 9: Alice's tentative allocation here is a lighter share of `booked`; her tentative
+    """Alice's tentative allocation here is a lighter share of `booked`; her tentative
     one in Support, and a tentative one of a private type, count as firm load, so the share tells nothing of them."""
     t = team(client)
     maybe = create(

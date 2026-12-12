@@ -51,7 +51,7 @@ describe("a booking's page", () => {
     expect(screen.getByRole('button', { name: 'Approve' })).toBeTruthy();
   });
 
-  it('marks a tentative booking beside its status (M8 part F plan, decision 17)', async () => {
+  it('marks a tentative booking beside its status', async () => {
     renderApp(
       '/o/a/bookings/b-1',
       api({ 'GET /api/v1/bookings/{booking_id}': () => json({ ...booking(), tentative: true }) }),
@@ -65,7 +65,7 @@ describe("a booking's page", () => {
     expect(screen.queryByText('Tentative', { selector: '.tag' })).toBeNull();
   });
 
-  it('links each resource to its page (M8 part E plan, decision 23)', async () => {
+  it('links each resource to its page', async () => {
     renderApp('/o/a/bookings/b-1', api());
     const link = await screen.findByRole('link', { name: 'Alice' });
     expect(link.getAttribute('href')).toBe('/o/a/r/r-1');
@@ -87,7 +87,7 @@ describe("a booking's page", () => {
     expect(await screen.findByText('Confirmed', { selector: '.booking-status' })).toBeTruthy();
   });
 
-  it('offers only what the person may do: the requester cancels, and neither approves nor declines (review I5)', async () => {
+  it('offers only what the person may do: the requester cancels, and neither approves nor declines', async () => {
     const requester = api({
       'GET /api/v1/bookings': () => json(page([booking()], null, { allowed: { 'b-1': ['cancel'] }, users: [] })),
     });
@@ -116,7 +116,7 @@ describe("a booking's page", () => {
   });
 });
 
-describe('approval in stages (M8 part B plan, decision 28)', () => {
+describe('approval in stages', () => {
   const STAGED = {
     ...VACATION,
     approval_stages: [
@@ -165,7 +165,7 @@ describe('approval in stages (M8 part B plan, decision 28)', () => {
   });
 });
 
-describe('the history of a type without stages (review I2)', () => {
+describe('the history of a type without stages', () => {
   it('says the plain status, never the implicit stage “approval”', async () => {
     renderApp(
       '/o/a/bookings/b-1',
@@ -222,7 +222,7 @@ describe("a series' page", () => {
   });
 });
 
-describe('handover on a booking’s page (M8 part D decision 30)', () => {
+describe('handover on a booking’s page', () => {
   const LOAN = { ...VACATION, handover: 'staff' };
   const people = { users: [{ id: 'u-carol', display_name: 'Carol' }] };
   const out = booking({
@@ -299,7 +299,7 @@ describe('handover on a booking’s page (M8 part D decision 30)', () => {
     expect(screen.queryByLabelText(/End the booking now/)).toBeNull();
   });
 
-  it('offers Return after checking out, without leaving the page (final review I1)', async () => {
+  it('offers Return after checking out, without leaving the page', async () => {
     const soon = new Date(Date.now() + 3_600_000).toISOString();
     let shown: Record<string, unknown> = booking({ status: 'confirmed', start: soon, end: '2999-12-21T16:00:00Z' });
     let allowed = ['check_out'];
@@ -321,7 +321,7 @@ describe('handover on a booking’s page (M8 part D decision 30)', () => {
     expect(screen.queryByRole('button', { name: 'Check out' })).toBeNull();
   });
 
-  it('offers Check out only from a day before the start (final review I5)', async () => {
+  it('offers Check out only from a day before the start', async () => {
     const later = booking({ status: 'confirmed', start: '2999-12-21T08:00:00Z', end: '2999-12-21T16:00:00Z' });
     renderApp('/o/a/bookings/b-1', loanApi(later, ['check_out', 'cancel']));
     expect(await screen.findByRole('button', { name: 'Cancel booking' })).toBeTruthy();

@@ -1,4 +1,4 @@
-"""`POST /v1/schedules/{name}/run` (M8 plan decision 6): a tenant admin queues a periodic schedule's job for their own
+"""`POST /v1/schedules/{name}/run`: a tenant admin queues a periodic schedule's job for their own
 tenant now, for a host that runs schedules from its own cron; the worker runs it."""
 
 from collections.abc import Iterator

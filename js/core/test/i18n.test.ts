@@ -97,7 +97,7 @@ const CODES = [
   'rule.read_limit',
   'booking.inactive',
   'booking.invalid_transition',
-  'booking.stale_stage', // another approver moved the request on first (M8 part B, decision 18)
+  'booking.stale_stage', // another approver moved the request on first
   'booking.checked_out', // M8 part D: handover (M8 spec §5.1)
   'handover.off',
   'handover.state',
@@ -471,7 +471,7 @@ describe('messages', () => {
   });
 
   it('words a substitute who can’t see the workspace for whoever creates the row, and German says Buchungsart', () => {
-    // An admin may create the row for someone else: "for you" would be wrong (review 315).
+    // An admin may create the row for someone else: "for you" would be wrong.
     expect(messages.en['substitute.no_view']).not.toMatch(/\byou\b/i);
     expect(messages.de['substitute.no_view']).not.toMatch(/\bSie\b/);
     for (const text of Object.values(messages.de)) {
@@ -479,7 +479,7 @@ describe('messages', () => {
     }
   });
 
-  it.each(LOCALES)('%s gives a picture’s size limit in megabytes, not bytes (review 352)', (locale) => {
+  it.each(LOCALES)('%s gives a picture’s size limit in megabytes, not bytes', (locale) => {
     const text = createTranslator(locale).t('files.too_large', { limit: 5_242_880 });
     expect(text).toContain('5 MB');
     expect(text).not.toMatch(/5[.,]?242/);
@@ -864,7 +864,7 @@ describe('locale tags (M5 spec §15.1)', () => {
     );
   });
 
-  it('count with the plurals of the messages’ language, not the tag’s (review I1)', () => {
+  it('count with the plurals of the messages’ language, not the tag’s', () => {
     // French and Portuguese count 0 as "one", Russian 21, and Japanese has no "one": English text needs English rules.
     expect(createTranslator('fr').t('ui.bookings_count', { count: 0 })).toBe('0 bookings');
     expect(createTranslator('pt-BR').t('series.rejected', { count: 0 })).toBe(
@@ -876,7 +876,7 @@ describe('locale tags (M5 spec §15.1)', () => {
     expect(createTranslator('de-AT').t('ui.bookings_count', { count: 1 })).toBe('1 Buchung');
   });
 
-  it('name units, durations and lists in the messages’ language, with the tag’s digits (review I1)', () => {
+  it('name units, durations and lists in the messages’ language, with the tag’s digits', () => {
     const uses = { name: 'Vacation', amount: 1, remaining: 2, unit: 'days' };
     expect(createTranslator('th-TH').t('ui.form.uses', uses)).toBe(
       'Uses 1 day of Vacation: 2 days left after this booking',
@@ -895,7 +895,7 @@ describe('locale tags (M5 spec §15.1)', () => {
     );
   });
 
-  it('write dates in the Gregorian calendar, whatever the tag’s own (review)', () => {
+  it('write dates in the Gregorian calendar, whatever the tag’s own', () => {
     const params = { name: 'Vacation', period_start: '2027-03-05', period_end: '2027-03-31' };
     const thai = createTranslator('th-TH').t('ui.form.uses', { ...params, amount: 1, remaining: 2, unit: 'days' });
     expect(thai).toMatch(/2027/);
@@ -942,7 +942,7 @@ describe('the pseudo-locale en-XA (M5 spec §15.3)', () => {
   });
 });
 
-describe('value.invalid by its reason (M7 part H1 plan, decision 11)', () => {
+describe('value.invalid by its reason', () => {
   const item = (reason?: string, path: (string | number)[] = ['field_defs', 1, 'options']) =>
     problem(422, 'validation_failed', {
       errors: [{ code: 'value.invalid', path, params: reason === undefined ? {} : { reason } }],
@@ -964,7 +964,7 @@ describe('value.invalid by its reason (M7 part H1 plan, decision 11)', () => {
     'date',
     'out_of_range',
     'not_finite',
-    // M7 part H2 plan, decision 13: a workspace's booking types, quotas and their grants
+    // A workspace's booking types, quotas and their grants
     'min_or_max_required',
     'not_a_divisor',
     'shorter_than_min',

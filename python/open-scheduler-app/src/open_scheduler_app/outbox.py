@@ -1,4 +1,4 @@
-"""Emails (part C plan, decision 11; part E plan, decisions 3 and 4). A request queues them and they go after its
+"""Emails. A request queues them and they go after its
 transaction commits, so an email never tells of something that was rolled back, and sending never holds the
 database's write lock. With SMTP set, `JobOutbox` seals each one into `osa_email` and queues the `email` plugin's job,
 which sends it; without, it logs that an email wasn't sent, naming its kind and a masked address, never what it
@@ -35,7 +35,7 @@ __all__ = [
     "unsealed",
 ]
 
-# Every kind of email the app sends; `mail/messages` has each one's texts in every language (part E plan, decision 7).
+# Every kind of email the app sends; `mail/messages` has each one's texts in every language.
 Kind = Literal[
     "verify_email",
     "reset_password",

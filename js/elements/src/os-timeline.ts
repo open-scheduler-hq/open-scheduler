@@ -173,7 +173,7 @@ const DAY_MS = 86_400_000;
 const PLAIN_MARGIN = { start: 10, end: 10 };
 const STRIP_MARGIN = { start: 10, end: 18 };
 /**
- * The strip reads the window the bars were loaded for (review I2), for at most 399 days: the API takes 400, and a clock
+ * The strip reads the window the bars were loaded for, for at most 399 days: the API takes 400, and a clock
  * change can make 400 days of the display zone an hour more.
  */
 const UTILIZATION_DAYS = 399;
@@ -254,7 +254,7 @@ export class OsTimeline extends HTMLElement {
   #getHeaders: HeaderSource | undefined;
   #controller: TimelineController | undefined;
   #scheduler: Scheduler | undefined;
-  /** The tree column's tooltip of a resource (part E plan decision 18); destroyed with the scheduler. */
+  /** The tree column's tooltip of a resource; destroyed with the scheduler. */
   #resourceTip: Tooltip | undefined;
   /** The pictures the tooltip shows, as `blob:` URLs fetched with the element's client; revoked on teardown. */
   #images: ImageCache | undefined;
@@ -291,9 +291,9 @@ export class OsTimeline extends HTMLElement {
   #groupBy: GroupBy = 'tree';
   /** The rows collapsed in each grouping, for the element's life; the grouping whose rows the stores hold. */
   readonly #collapsed = new Map<GroupBy, Set<string>>();
-  /** The grouping and row filter whose matches the timeline last opened the collapsed groups for (review M6), as JSON. */
+  /** The grouping and row filter whose matches the timeline last opened the collapsed groups for, as JSON. */
   #openedFor = '';
-  /** The day the year view was last opened around, by the user, the page or Today (review M7; `afterYear`). */
+  /** The day the year view was last opened around, by the user, the page or Today (`afterYear`). */
   #yearAround: Date | undefined;
   #storeGrouping: GroupBy | undefined;
   #expandable = false;
@@ -315,7 +315,7 @@ export class OsTimeline extends HTMLElement {
   /** What the toggle turns on: the workspace's or the page's last mode that wasn't off. */
   #utilizationOn: 'percent' | 'left' = 'percent';
   /**
-   * The settings the page or the user picked (M8 part D decision 21): the workspace's `views` no longer moves them;
+   * The settings the page or the user picked: the workspace's `views` no longer moves them;
    * and the `views` the element last followed, so a read that brings the same ones changes nothing.
    */
   readonly #picked = { view: false, groupBy: false, utilization: false };
@@ -510,7 +510,7 @@ export class OsTimeline extends HTMLElement {
   }
 
   /**
-   * What each row's utilization strip says (M5 spec §14, M8 part D decision 22): `off`, `percent` or `left`. The
+   * What each row's utilization strip says (M5 spec §14): `off`, `percent` or `left`. The
    * `utilization` attribute sets it, else the workspace's `views.utilization`; the toolbar's toggle and this property
    * (also `true` and `false`) change it until the attribute changes again.
    */
@@ -763,7 +763,7 @@ export class OsTimeline extends HTMLElement {
   }
 
   /**
-   * A resource row's tooltip on the tree column (part E plan decision 18): its name, first picture and fields, after
+   * A resource row's tooltip on the tree column: its name, first picture and fields, after
    * a 500 ms hover; none for a group row. Its picture comes through the element's client, never an `<img>` URL.
    */
   #createResourceTip(scheduler: Scheduler): Tooltip {
@@ -1454,8 +1454,8 @@ export class OsTimeline extends HTMLElement {
   }
 
   /**
-   * A new search, another row filter or another grouping opens the collapsed groups that hold its matches, so they show
-   * (review M6); the same filter applied again (after a load, a live change) leaves alone what the user collapsed since.
+   * A new search, another row filter or another grouping opens the collapsed groups that hold its matches, so they
+   * show; the same filter applied again (after a load, a live change) leaves alone what the user collapsed since.
    */
   #openMatches(scheduler: Scheduler): void {
     const { text = '', fields = {} } = this.#filter;
@@ -1695,7 +1695,7 @@ export class OsTimeline extends HTMLElement {
   /**
    * Approve, decline or cancel (M2 spec §5.2): asks for an optional comment, then the session sends it (M5 spec §2.2).
    */
-  /** A status action asks for a comment first; a handover from the menu sends at once (part D decision 28). */
+  /** A status action asks for a comment first; a handover from the menu sends at once. */
   async #changeStatus(action: StatusAction | HandoverAction, record: EventModel): Promise<void> {
     if (isInertRecord(record) || record.isCreating) return;
     await this.#session.changeStatus(action, String(record.id), () =>
@@ -1843,7 +1843,7 @@ export class OsTimeline extends HTMLElement {
     return lines.map((line) => StringHelper.encodeHtml(line)).join('<br>');
   }
 
-  // --- The workspace's view settings (M8 part D decisions 21, 22) ----------------------------------------------
+  // --- The workspace's view settings ----------------------------------------------
 
   /** The workspace's `views` as the last read brought them; none before the first read. */
   #workspaceViews(): NonNullable<Workspace['views']> {
@@ -1876,7 +1876,7 @@ export class OsTimeline extends HTMLElement {
     return followed.groupBy ? this.#regroup(followed.groupBy) : undefined;
   }
 
-  // --- Overdue tails (M8 part D decision 27) ---------------------------------------------------------------------
+  // --- Overdue tails ---------------------------------------------------------------------
 
   /**
    * The overdue loans' tails, by resource, as of now. `repaint`: draw the rows again when they changed (a booking was
@@ -1949,7 +1949,7 @@ export class OsTimeline extends HTMLElement {
   }
 
   /**
-   * The strip reads the window the bars were loaded for (review I2): after each load again (`reload`), else when that
+   * The strip reads the window the bars were loaded for: after each load again (`reload`), else when that
    * window, the kind or the controller changed. Another kind or controller clears the strip first, so no cells of the
    * old kind stay.
    */
@@ -2137,8 +2137,8 @@ export class OsTimeline extends HTMLElement {
   }
 
   /**
-   * "3 of 5" per bucket (M8 part D decision 26), for a resource counted in whole units, or a group whose members all
-   * are, with the level of the most out at once (final review I3); undefined for the others (hours, shares, a mix),
+   * "3 of 5" per bucket, for a resource counted in whole units, or a group whose members all
+   * are, with the level of the most out at once; undefined for the others (hours, shares, a mix),
    * which say their percentage.
    */
   #leftTexts(found: {
@@ -2174,7 +2174,7 @@ export class OsTimeline extends HTMLElement {
     if (this.#utilization === 'off' || !answer || !controller) return '';
     const found = this.#rowUtilization(scheduler, rowId);
     if (!found) return '';
-    // The cell at the pointer's instant, named by its own day (review I3): the workspace's, wherever it's shown.
+    // The cell at the pointer's instant, named by its own day: the workspace's, wherever it's shown.
     const cell = utilizationCells(answer, found.values, (utc) => utc)[this.#bucketAt(at)];
     if (!cell) return '';
     const translator = this.#plugins.translator;

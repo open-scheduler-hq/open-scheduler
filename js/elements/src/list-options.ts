@@ -3,7 +3,7 @@ import { parseLocale } from './options';
 import { parseTheme, type Theme } from './theme';
 
 /** The statuses `status` narrows the list to; `requested` makes it the approvals inbox (spec §12.1). */
-/** `overdue`: the loans out past their end (M8 part D decision 29), whatever their status. */
+/** `overdue`: the loans out past their end, whatever their status. */
 export type ListStatus = 'requested' | 'confirmed' | 'overdue';
 
 export interface ListOptions {
@@ -28,7 +28,7 @@ export interface ListOptions {
   status: ListStatus | null;
   /** Only the bookings the user is involved in (spec §8.1): a boolean attribute, on unless `false` or `off`. */
   mine: boolean;
-  /** The columns the rows sort by, in order, each ascending (M8 part G decision 17); null: by start. */
+  /** The columns the rows sort by, in order, each ascending; null: by start. */
   sort: string[] | null;
 }
 

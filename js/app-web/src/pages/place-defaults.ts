@@ -1,5 +1,5 @@
 /**
- * Where a template's workspace is, from the browser (M8 part G plan, decision 4): a template that declares
+ * Where a template's workspace is, from the browser: a template that declares
  * `time_zone` gets the browser's zone, and one that declares `country` the region of the UI's locale when the
  * holiday library knows it. Without either, the template's own defaults stand (Berlin, Germany). A zone the browser
  * can't name (`Etc/Unknown`) is none, and one the server doesn't know (`time.unknown_zone`, older tzdata) is dropped

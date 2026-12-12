@@ -1,5 +1,5 @@
 /**
- * The workspaces in the admin area (part H1 plan, Task 7, decision 9): the list with what the admin may do in each,
+ * The workspaces in the admin area: the list with what the admin may do in each,
  * an empty one, a workspace's page (its settings, the template export, deleting it), and what a page says when the
  * admin may not change or view one.
  */
@@ -121,7 +121,7 @@ describe('the workspaces in the admin area', () => {
     ]);
   });
 
-  it('saves the views as one object: the host’s part kept as it is, a cleared choice left out (part D decision 30)', async () => {
+  it('saves the views as one object: the host’s part kept as it is, a cleared choice left out', async () => {
     const host = { app: { colors: ['red', ['blue']] }, other: null };
     let stored = { ...TEAM, views: { range: 'month', group_by: 'department', utilization: 'percent', host } };
     const fake = api({

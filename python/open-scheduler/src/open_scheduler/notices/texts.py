@@ -6,7 +6,7 @@ picked key by key for the locale with English as the fallback. Their `{name}` pl
 the common ones (`COMMON_VALUES`) and the kind's own. `{start}` and `{end}` are the subject's times, written out in the
 recipient's zone (the workspace's for a recipient without one) with the server's date names (`date.*` in `i18n`). A
 booking of a whole-day type (`day`, `half_day`) is written in the workspace's zone, as every view shows it; one from
-midnight to midnight as its days, the last one included (correctness review, finding I5). A line whose values are
+midnight to midnight as its days, the last one included. A line whose values are
 missing or empty is left out; a title's missing values are left empty. Startup refuses a kind without an English title,
 or with a placeholder its values don't offer (`check_texts`).
 """

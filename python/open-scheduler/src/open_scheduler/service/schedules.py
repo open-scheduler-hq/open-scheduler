@@ -1,4 +1,4 @@
-"""Periodic schedules (M8 spec §4.1; plan decisions 1–7): every slot, one job of the schedule's kind per tenant, queued
+"""Periodic schedules (M8 spec §4.1): every slot, one job of the schedule's kind per tenant, queued
 once by whichever worker gets there first, under a unique key.
 
 Fanned out when queued, rather than by a job of no tenant: a kind always runs in a tenant, with a context, as every
@@ -40,7 +40,7 @@ _EPOCH: Final = datetime(1970, 1, 1, tzinfo=UTC)
 _DAY: Final = timedelta(days=1)
 
 CORE_SCHEDULES: dict[str, Schedule] = {}
-"""The library's own schedules (plan decision 3), registered by the modules whose kinds they run, as `jobs.KINDS`."""
+"""The library's own schedules, registered by the modules whose kinds they run, as `jobs.KINDS`."""
 
 
 def check_every(text: str) -> timedelta:
@@ -142,8 +142,8 @@ def queue_slot(
 
 
 def queue_now(db: Database, schedule: Schedule, kind: jobs.Kind, tenant: str, now: datetime) -> uuid.UUID:
-    """Queue `schedule`'s job for one tenant now, outside its slots (`POST /v1/schedules/{name}/run`; plan decision
-    6), under a key of its own, and return its id."""
+    """Queue `schedule`'s job for one tenant now, outside its slots (`POST /v1/schedules/{name}/run`), under a key of
+    its own, and return its id."""
     payload: dict[str, Any] = {"schedule": schedule.name, "slot": now.astimezone(UTC).isoformat()}
     lane = kind.lane(payload) if kind.lane is not None else None
     key = f"schedule:{schedule.name}:manual:{tenant}:{uuid7().hex}"

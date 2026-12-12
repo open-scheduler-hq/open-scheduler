@@ -1,4 +1,4 @@
-"""Rounding a return up to the booking type's grid (M8 spec §5.1 "Returning early"; part D plan decisions 8, 35)."""
+"""Rounding a return up to the booking type's grid (M8 spec §5.1 "Returning early")."""
 
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -40,7 +40,7 @@ def utc(*args: int) -> datetime:
         (utc(2027, 10, 31, 1, 30), Granularity.DAY, 15, BERLIN, utc(2027, 10, 31, 23, 0)),
         # Berlin's March night (clocks jump at 02:00 CET on 2027-03-28): the next midnight is 22:00 UTC (CEST).
         (utc(2027, 3, 28, 0, 30), Granularity.DAY, 15, BERLIN, utc(2027, 3, 28, 22, 0)),
-        # Minute grids on DST nights (final review I6). October: 01:10 UTC is 02:10 CET, the repeated hour's second
+        # Minute grids on DST nights. October: 01:10 UTC is 02:10 CET, the repeated hour's second
         # pass; 02:15 CET is 01:15 UTC. 00:50 UTC is 02:50 CEST; the next wall-clock line is 02:00 CET, 01:00 UTC.
         (utc(2027, 10, 31, 1, 10), Granularity.MINUTE, 15, BERLIN, utc(2027, 10, 31, 1, 15)),
         (utc(2027, 10, 31, 0, 50), Granularity.MINUTE, 15, BERLIN, utc(2027, 10, 31, 1, 0)),
@@ -112,8 +112,8 @@ def test_the_result_is_the_first_grid_line_at_or_after(
     ],
 )
 def test_dst_nights_on_minute_grids_minute_by_minute(tz: ZoneInfo, night: datetime, step: int) -> None:
-    """Every minute of a transition night rounds to the first moment at or after it that is on the grid (final
-    review I6: the repeated hour's second pass and a gap's jump are lines too)."""
+    """Every minute of a transition night rounds to the first moment at or after it that is on the grid (the repeated
+    hour's second pass and a gap's jump are lines too)."""
     t = night
     while t < night + timedelta(hours=6):
         rounded = round_up_to_grid(t, Granularity.MINUTE, step, tz)

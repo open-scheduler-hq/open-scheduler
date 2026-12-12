@@ -120,7 +120,7 @@ def purge_user(ctx: Context, user_id: str) -> PurgeReport:
 
 def purge_group(ctx: Context, group_id: str) -> int:
     """Take the group `group_id`, which the host deleted, out of every resource's `principals` fields of `ctx`'s
-    tenant, as `purge_user` does a user (the whole-project review, I3): a field stage then falls back to the holders of
+    tenant, as `purge_user` does a user: a field stage then falls back to the holders of
     `booking.approve` (M8 spec §3.2) instead of waiting for a group nobody is in. How many resources changed."""
     with ctx.write() as s:
         changed = _remove_from_principal_fields(s, {"kind": "group", "id": group_id})

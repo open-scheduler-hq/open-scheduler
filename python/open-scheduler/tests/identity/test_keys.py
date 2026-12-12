@@ -500,7 +500,7 @@ def test_a_shorter_deadline_can_be_given(server: Server, clock: Clock) -> None:
     assert time.monotonic() - began < 1.5
 
 
-# --- review fixes -----------------------------------------------------------------------------------------------------
+# --- edge cases -------------------------------------------------------------------------------------------------------
 
 
 def test_an_entry_whose_kty_isnt_text_is_skipped_and_the_rest_used(keys: Keys, clock: Clock) -> None:
@@ -550,7 +550,7 @@ def test_a_secret_never_shows_in_a_candidates_repr() -> None:
     assert "hunter2" not in shown
 
 
-# --- for the app's login (M7 part B, decisions 9 and 10) -------------------------------------------------------------
+# --- for the app's login -------------------------------------------------------------
 
 
 def test_metadata_is_the_whole_discovery_document(keys: Keys, server: Server, clock: Clock) -> None:

@@ -63,7 +63,7 @@ class IcsPlugin:
         database; the feeds stay, and their owner gets new addresses by rotating them. In every tenant, or in
         `tenant_id` alone: a host whose user ids are unique only within a tenant names it, or it would end another
         person's. A host calls it where it ends a person's other standing credentials, such as their API tokens on a
-        password reset or when their account is disabled (the whole-project review, A1). The number of addresses
+        password reset or when their account is disabled. The number of addresses
         ended."""
         owned = [IcsSecret.owner == user_id]
         if tenant_id is not None:

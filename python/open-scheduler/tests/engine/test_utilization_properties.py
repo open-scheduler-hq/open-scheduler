@@ -111,7 +111,7 @@ def test_a_day_around_the_clock_counts_its_real_length(zone_name: str, data: st.
 def test_peak_is_the_brute_force_max_and_bounds_the_average(
     case: tuple[ResourceLoads, datetime, datetime, ZoneInfo],
 ) -> None:
-    """`peak` (M8 part D plan decision 25) is the max of away + booked over every moment of working time, sampled at
+    """`peak` is the max of away + booked over every moment of working time, sampled at
     each change and each working piece's start; the average booked share never exceeds it."""
     loads, start, end, _ = case
     [found] = measure(loads, [(start, end)])
@@ -142,7 +142,7 @@ def test_peak_is_the_brute_force_max_and_bounds_the_average(
 def test_the_tentative_share_is_part_of_booked(
     case: tuple[ResourceLoads, datetime, datetime, ZoneInfo], data: st.DataObject
 ) -> None:
-    """M8 part F plan decision 9: `0 ≤ tentative ≤ booked` in every bucket, with away loads around; marking every
+    """`0 ≤ tentative ≤ booked` in every bucket, with away loads around; marking every
     booked load tentative makes it all of `booked`, and none makes it 0."""
     loads, start, end, _ = case
     flags = [data.draw(st.booleans()) for _ in loads.booked]

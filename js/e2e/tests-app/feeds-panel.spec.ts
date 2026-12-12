@@ -1,5 +1,5 @@
 /**
- * The calendar-feeds settings panel on a phone, in German (review I6): its facts read apart, its buttons are the app's
+ * The calendar-feeds settings panel on a phone, in German: its facts read apart, its buttons are the app's
  * touch size, nothing runs wider than the screen, and the keyboard keeps its place through "New address".
  */
 import { PEOPLE, readSeed, signedIn } from './api';

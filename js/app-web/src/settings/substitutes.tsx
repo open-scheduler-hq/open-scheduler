@@ -1,11 +1,11 @@
 /**
- * The substitutes of an organization (`/o/<id>/settings/substitutes`, M8 spec §3.3; part B plan, decisions 15 and
- * 16): who approves for whom while they're away, in one workspace or all, from a day to a day (both included, in each
- * workspace's zone). A member sees the rows naming them, either side, and adds their own by a colleague's exact email
- * (the app's member lookup: the address goes in a request's body, never a URL). An admin also chooses whose rows they
- * see and add, and picks people by name. Rows have no edit: delete one (after a question) and add another. Rows that
- * ended before today (in the person's zone) hide behind "Show ended". The note says who reads it: both people and the
- * administrators who may manage the row.
+ * The substitutes of an organization (`/o/<id>/settings/substitutes`, M8 spec §3.3): who approves for whom while
+ * they're away, in one workspace or all, from a day to a day (both included, in each workspace's zone). A member sees
+ * the rows naming them, either side, and adds their own by a colleague's exact email (the app's member lookup: the
+ * address goes in a request's body, never a URL). An admin also chooses whose rows they see and add, and picks people
+ * by name. Rows have no edit: delete one (after a question) and add another. Rows that ended before today (in the
+ * person's zone) hide behind "Show ended". The note says who reads it: both people and the administrators who may
+ * manage the row.
  */
 import type { ApiClient } from '@open-scheduler/core';
 import { useState } from 'react';

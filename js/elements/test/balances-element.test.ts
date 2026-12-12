@@ -173,7 +173,7 @@ describe('<os-balances>', () => {
     expect(server.reads).toBe(2);
   });
 
-  it('follows the stream again when put back in the page (final review, finding 3)', async () => {
+  it('follows the stream again when put back in the page', async () => {
     const balances = make({});
     await settle();
     balances.remove();
@@ -183,7 +183,7 @@ describe('<os-balances>', () => {
     expect(server.streams[1]?.signal.aborted).toBe(false);
   });
 
-  it('lets the stream go while the tab is hidden, and catches up when it shows (final review, finding 4)', async () => {
+  it('lets the stream go while the tab is hidden, and catches up when it shows', async () => {
     let state: DocumentVisibilityState = 'visible';
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
     try {

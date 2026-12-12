@@ -1,4 +1,4 @@
-/** `TimeZoneField` (part H1 plan, Task 1): the zones `Intl` knows, the browser's by default, and a saved one kept. */
+/** `TimeZoneField`: the zones `Intl` knows, the browser's by default, and a saved one kept. */
 import { render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TimeZoneField } from '../src/admin/time-zone';

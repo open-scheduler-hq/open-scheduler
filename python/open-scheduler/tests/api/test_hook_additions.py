@@ -1,5 +1,5 @@
 """The optional host methods of M6 (spec §2.7): a 401's challenge, binding to the scheduler, a batch of users; problems
-with headers; and names looked up only after a read has closed its connection (review of the M6 part A plan, I11)."""
+with headers; and names looked up only after a read has closed its connection."""
 
 import logging
 from collections.abc import Collection, Mapping

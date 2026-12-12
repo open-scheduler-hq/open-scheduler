@@ -1,4 +1,4 @@
-"""The stream agrees with the timeline (M3 spec §6.1–6.3; Review Focus 3). For random bookings, changes and viewers:
+"""The stream agrees with the timeline (M3 spec §6.1–6.3). For random bookings, changes and viewers:
 the ops sent after a timeline's `last_seq`, applied as the client applies them, give the timeline read afterwards,
 unless one of them was `reload`. Without a reload, everything the ops don't carry (`busy`, the tree, the types, …)
 must not have changed.
@@ -6,7 +6,7 @@ must not have changed.
 Each example works in a tenant of its own on the test's database. The viewers get what the ready-made model, `decide()`,
 answers from their roles: Vera views the team; Bob, whose row is on both trees, is a member of the team and views the
 lab; Otto owns the tenant. Carol and Hank are members of the team: Bob's row names Carol as its manager, and Carol's the
-group `leads`, which Hank is in, so they approve the first stage of Leave requests (M8 part B plan, decision 21).
+group `leads`, which Hank is in, so they approve the first stage of Leave requests.
 """
 
 import itertools

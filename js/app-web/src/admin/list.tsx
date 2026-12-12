@@ -1,5 +1,5 @@
 /**
- * An admin list (part G plan, decision 3): a table that turns into cards when the list itself is narrow (a container
+ * An admin list: a table that turns into cards when the list itself is narrow (a container
  * query, as the admin layout's navigation takes room beside it); each cell carries its column's label for the cards.
  */
 import { Children, isValidElement, type ReactNode, useCallback, useEffect, useState } from 'react';
@@ -64,7 +64,7 @@ export function AdminList<T>(props: {
 
 /**
  * A row's actions: two side by side, more folded behind "Actions" (`name`: the row's, for the button's label). `open`:
- * folded ones start open (part H2 plan, decision 4: an entry moved elsewhere in a tree reopens its actions).
+ * folded ones start open (an entry moved elsewhere in a tree reopens its actions).
  */
 export function RowActions(props: { name?: string; open?: boolean; children: ReactNode }) {
   const { t } = useI18n();
@@ -103,7 +103,7 @@ export function rowIn(scope: ParentNode | null | undefined, key: string): Elemen
 }
 
 /**
- * Moves the focus once the page has drawn what an action changed (decision 13; review I3): `later(focus)` after the
+ * Moves the focus once the page has drawn what an action changed (decision 13): `later(focus)` after the
  * action, with `focus` from `focusAfterRow` or a status line's.
  */
 export function useFocusLater(): (focus: () => void) => void {

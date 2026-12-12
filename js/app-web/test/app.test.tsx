@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { apiFor, renderApp, sessionOut } from './render';
 
@@ -7,7 +7,7 @@ describe('the app', () => {
     renderApp('/nope', apiFor(sessionOut()));
     const heading = await screen.findByRole('heading', { level: 1 });
     expect(heading.textContent).toMatch(/not found/i);
-    expect(document.activeElement).toBe(heading);
+    await waitFor(() => expect(document.activeElement).toBe(heading));
     expect(document.title).toBe('Page not found · Open Scheduler');
   });
 

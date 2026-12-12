@@ -1,5 +1,5 @@
 /**
- * Deleting a workspace (part H1 plan, Task 7, decision 9): a dialog saying what goes with it, its "Delete" enabled only
+ * Deleting a workspace: a dialog saying what goes with it, its "Delete" enabled only
  * once the workspace's name is typed exactly; afterwards the list says it's deleted (in the location's state: a
  * sentence, no secret).
  */
@@ -47,7 +47,7 @@ export function DeleteWorkspace(props: { workspace: WorkspaceOut; disabled?: boo
       }
     }
     const state: DeletedState = { deleted: workspace.name };
-    // Whom the person administers may have changed with it (part H2 plan, decision 3).
+    // Whom the person administers may have changed with it.
     access.reread();
     navigate(`/o/${org}/admin/workspaces`, { state });
   };

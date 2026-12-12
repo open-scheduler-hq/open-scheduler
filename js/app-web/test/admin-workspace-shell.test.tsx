@@ -1,5 +1,5 @@
 /**
- * A workspace's admin area and who may open the admin area (part H2 plan, Task 1, decisions 1–3): the workspace's own
+ * A workspace's admin area and who may open the admin area: the workspace's own
  * navigation beside its settings, and admins of only some workspaces, who see "Workspaces" alone.
  */
 import { createRegistry, type SettingsPanelContribution } from '@open-scheduler/core';

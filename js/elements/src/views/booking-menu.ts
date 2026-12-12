@@ -27,7 +27,7 @@ export interface MenuRecord {
   creating: boolean;
   /** "Waiting for: Team lead (1 of 2)" for a request at one of its type's stages (M8 spec §3.5); else none. */
   waiting?: string;
-  /** Its start, and the time to judge it by: Check out waits until a day before the start (final review I5). */
+  /** Its start, and the time to judge it by: Check out waits until a day before the start. */
   start?: Date | string;
   now?: Date;
 }
@@ -100,7 +100,7 @@ export function bookingMenuEntries(
     entries.push({ ...item, text: words(item.text), hidden: record.creating, onItem: () => handlers.status(action) });
   }
   if (record.waiting) {
-    // The stage a request waits at, first and disabled (M8 part B plan, decision 29); a string text Bryntum encodes.
+    // The stage a request waits at, first and disabled; a string text Bryntum encodes.
     const waiting = { id: WAITING_ITEM, text: record.waiting, weight: 50, hidden: false, disabled: true };
     entries.unshift({ ...waiting, onItem: () => {} });
   }
@@ -132,7 +132,7 @@ export function putMenuEntries(items: Record<string, MenuItemEntry>, entries: re
 
 /**
  * Makes a booking menu that Bryntum opens from a `contextmenu` of its own stay open, at its point, in the shadow root
- * `root` (review of the CI run after M5 part F; docs/bryntum.md).
+ * `root` (docs/bryntum.md).
  *
  * Bryntum dispatches such an event from script for a finger held 700 ms on a touch screen, and for Space or Shift+F10
  * on a focused booking. Its menu feature awaits the view's `processItems`, then aligns the menu to the event's

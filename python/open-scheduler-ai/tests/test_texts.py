@@ -1,5 +1,5 @@
-"""Every code the plugin answers has its text in English and German (CLAUDE.md §4.13; the part A review, finding
-11): read from the source, so a new code without a text fails here."""
+"""Every code the plugin answers has its text in English and German (CLAUDE.md §4.13): read from the source, so a new
+code without a text fails here."""
 
 import re
 from pathlib import Path

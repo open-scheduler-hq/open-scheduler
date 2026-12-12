@@ -1,4 +1,4 @@
-"""The app's settings (M7 spec §4.2; part C plan, decision 3), read in two halves: the engine's, by the library with
+"""The app's settings (M7 spec §4.2), read in two halves: the engine's, by the library with
 hooks of the host's own, from a copy of the environment without the app's names; and the app's own. Every problem
 names its variable, all of them at once, and reading creates nothing on disk."""
 
@@ -104,7 +104,7 @@ class AppSettings:
     data_dir: Path  # absolute
     public_url: str  # without a trailing slash
     origins: tuple[str, ...]  # the origins a browser may send from: the public URL's, and on localhost its aliases
-    secret_key: str | None = None  # None: kept in the data directory (Task 3)
+    secret_key: str | None = None  # None: kept in the data directory
     secret_key_old: str | None = None
     setup_code: str | None = None  # normalized; None: generated and logged at the first start
     session_idle: timedelta = timedelta(days=14)

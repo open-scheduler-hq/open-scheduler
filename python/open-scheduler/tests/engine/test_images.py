@@ -1,4 +1,4 @@
-"""Telling a picture by its bytes (M8 spec §6.1; part E plan decisions 6, 7): PNG, JPEG and WebP, nothing else."""
+"""Telling a picture by its bytes (M8 spec §6.1): PNG, JPEG and WebP, nothing else."""
 
 import struct
 
@@ -99,5 +99,5 @@ def test_random_bytes_are_never_an_image(data: bytes) -> None:
 @settings(max_examples=100)
 @given(st.binary(max_size=200))
 def test_a_png_with_anything_after_its_end_stays_a_png(tail: bytes) -> None:
-    """A file that is two things at once is told as the picture it is (Review Focus 1); it's served as one."""
+    """A file that is two things at once is told as the picture it is; it's served as one."""
     assert sniff_image(png() + tail) == ImageInfo("image/png", 3, 2)

@@ -421,7 +421,7 @@ a {
   min-height: 24rem;
 }
 
-/* Balances (M8 plan decision 30): the person's own above the view; in the dialog beside the form, below it when narrow. */
+/* Balances: the person's own above the view; in the dialog beside the form, below it when narrow. */
 .workspace-balances {
   display: block;
   margin-block-end: 0.75rem;
@@ -930,7 +930,7 @@ a {
 }
 
 /* Plugins' settings panels render plain controls into the page: here they take the app's look and touch size, so a
-   plugin needn't know the app's classes (review I6). */
+   plugin needn't know the app's classes. */
 .settings-panel button {
   font: inherit;
   min-height: var(--os-app-touch);
@@ -1033,7 +1033,7 @@ a {
   }
 }
 
-/* The admin areas (part G plan, decision 3). The body never grows past its column: a wide list scrolls or folds. */
+/* The admin areas. The body never grows past its column: a wide list scrolls or folds. */
 .settings.admin {
   grid-template-columns: 14rem minmax(0, 1fr);
 }
@@ -1068,7 +1068,7 @@ a {
 }
 
 /* A header breaks between words or, hyphenated in the page's language, between syllables: never mid-word anywhere
-   (German "Organ/isatio/nen" at about 900 px; review M8). A cell's long value may still break anywhere. */
+   (German "Organ/isatio/nen" at about 900 px). A cell's long value may still break anywhere. */
 .admin-list th {
   color: var(--os-app-muted);
   font-size: 0.875rem;
@@ -1082,7 +1082,7 @@ a {
 }
 
 /* A wide table of numbers (a quota's balances): its headers stay on one line and the table scrolls sideways, rather
-   than the table squeezing every header down to a letter a line (part H2 review); its numbers line up on the right. */
+   than the table squeezing every header down to a letter a line; its numbers line up on the right. */
 .admin-list.wide {
   overflow-x: auto;
 }
@@ -1162,7 +1162,7 @@ a {
   font-weight: 600;
 }
 
-/* A booking type's rules (part H2 review): each rule framed on its own; a bound's number and unit side by side; the
+/* A booking type's rules: each rule framed on its own; a bound's number and unit side by side; the
    new rule's kind beside its button; a nested list of choices indented under its choice. */
 .rules > .rule {
   margin-bottom: 0.75rem;
@@ -1394,7 +1394,7 @@ a {
   align-items: flex-start;
 }
 
-/* A checkbox or radio keeps its own size, beside its label (part H1 review I1): `.field input` fills the width. */
+/* A checkbox or radio keeps its own size, beside its label: `.field input` fills the width. */
 .field input:is([type="checkbox"], [type="radio"]) {
   flex: none;
   width: auto;
@@ -1423,7 +1423,7 @@ a {
   display: grid;
 }
 
-/* A day's hours on one line: start, end and their remove button (part H1 review I1). */
+/* A day's hours on one line: start, end and their remove button. */
 .week-hours {
   display: flex;
   flex-wrap: wrap;
@@ -1529,7 +1529,7 @@ a {
   margin: 0;
 }
 
-/* A workspace's own admin area (part H2 plan, decision 2): its sections' links wrap under its name. */
+/* A workspace's own admin area: its sections' links wrap under its name. */
 .workspace-admin .back-link {
   margin: 1rem 0 0;
 }
@@ -1635,7 +1635,7 @@ a {
   font-size: 0.875rem;
 }
 
-/* A booking type's color beside its name (part H2 plan, decision 5). */
+/* A booking type's color beside its name. */
 .type-name {
   display: inline-flex;
   align-items: center;
@@ -1655,7 +1655,7 @@ a {
   display: block;
 }
 
-/* A resource's page (M8 part E plan, decision 23): its picture beside its fields, its loan, each workspace's agenda. */
+/* A resource's page: its picture beside its fields, its loan, each workspace's agenda. */
 .resource-summary {
   display: flex;
   flex-wrap: wrap;
@@ -1788,7 +1788,7 @@ a {
   margin: 0;
 }
 
-/* The AI's summary of a setup keeps its lines (review M10). */
+/* The AI's summary of a setup keeps its lines. */
 .describe-it-text {
   white-space: pre-line;
 }

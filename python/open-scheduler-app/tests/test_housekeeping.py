@@ -1,4 +1,4 @@
-"""Housekeeping (part C plan, decision 12): every ten minutes it finishes a start the database wasn't ready for,
+"""Housekeeping: every ten minutes it finishes a start the database wasn't ready for,
 and once an hour it removes ended sessions, codes used or ended more than a day ago, and throttle rows that count
 nothing."""
 
@@ -74,7 +74,7 @@ def test_it_removes_what_counts_nothing_any_more_once_an_hour(
 
 
 def test_it_deletes_queued_emails_after_seven_days(database: Database, clock: FakeClock, tmp_path: Path) -> None:
-    """A message the worker never sent or gave up on doesn't stay sealed in the database (part E plan, decision 3)."""
+    """A message the worker never sent or gave up on doesn't stay sealed in the database."""
     settings = read_app_settings(app_environ(database, tmp_path / "data"))[0]
     state = app_state(create_app(settings, clock=clock))
     with writing(database) as s:

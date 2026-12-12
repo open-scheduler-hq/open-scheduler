@@ -1,4 +1,4 @@
-"""The SDKs never read the environment (part A plan, Global Constraints): each of their variables set, and nothing of
+"""The SDKs never read the environment: each of their variables set, and nothing of
 it on the wire."""
 
 import logging

@@ -1951,8 +1951,8 @@ export interface components {
         };
         /**
          * AllowedResourcesOut
-         * @description The tree's resources the type's `allowed_users` rules would refuse the user, from the same check bookings get
-         *     (M8 part A plan, decision 1); a form marks them and never hides them.
+         * @description The tree's resources the type's `allowed_users` rules would refuse the user, from the same check bookings get; a
+         *     form marks them and never hides them.
          */
         AllowedResourcesOut: {
             /** Refused */
@@ -2992,7 +2992,7 @@ export interface components {
         };
         /**
          * CarryOverRunIn
-         * @description Carry one period over now (`POST /v1/quotas/{id}/carry-over`; M8 plan decision 12): `period`, any day of the
+         * @description Carry one period over now (`POST /v1/quotas/{id}/carry-over`): `period`, any day of the
          *     period to carry *from* (null: the one before the current period, in the workspace's zone). `force` includes a
          *     period that ended before the quota was set up and resources added after it ended, which the schedule skips.
          */
@@ -3465,7 +3465,7 @@ export interface components {
         /**
          * HistoryPage
          * @description A page of a booking's history; with `include=users`, the names of the people who acted and of those a substitute
-         *     acted for (M8 part B plan, decision 28).
+         *     acted for.
          */
         HistoryPage: {
             /** Items */
@@ -5185,7 +5185,7 @@ export interface components {
         };
         /**
          * ScheduleRunOut
-         * @description A periodic schedule's job, queued for the caller's tenant (M8 plan decision 6): the worker runs it.
+         * @description A periodic schedule's job, queued for the caller's tenant: the worker runs it.
          */
         ScheduleRunOut: {
             /** Name */
@@ -5577,7 +5577,7 @@ export interface components {
         };
         /**
          * TemplateDescriptionIn
-         * @description A template to describe (M7 part H1 plan, decision 11): a pack's by id or a whole document; the locale its texts
+         * @description A template to describe: a pack's by id or a whole document; the locale its texts
          *     are picked in; and the values of its parameters the preview shows it with (M9 spec §3.5), checked as values (an
          *     unknown key or an invalid value is refused; a required one may be missing).
          */

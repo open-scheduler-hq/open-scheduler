@@ -100,8 +100,7 @@ __all__ = [
 
 
 def no_nul(value: str) -> str:
-    """No text a request carries holds a NUL: PostgreSQL refuses one in a string, which would be a 500 (part C's M2,
-    part D plan, decision 24)."""
+    """No text a request carries holds a NUL: PostgreSQL refuses one in a string, which would be a 500 (part C's M2)."""
     if "\x00" in value:
         raise ValueError("a NUL character")
     return value
@@ -228,7 +227,7 @@ class EmailIn(_In):
 
 
 class MemberLookupIn(_In):
-    """A colleague's exact email (M8 part B plan, decision 16), in the body so it reaches no access log."""
+    """A colleague's exact email, in the body so it reaches no access log."""
 
     email: Email
 
@@ -242,7 +241,7 @@ class MemberLookupOut(_Out):
 
 class ResetIn(_In):
     """A reset code and the new password; for an account with a second factor, its code or a recovery code in the
-    same request (part D plan, decision 7)."""
+    same request."""
 
     code: Code
     password: Password
@@ -317,7 +316,7 @@ class MeOut(UserOut):
 
 class MePatchIn(_In):
     """What a user changes of their account; a field left out stays, `locale` and `time_zone` null clear. A new email
-    needs re-authentication, and changes only with the code sent to it (part D plan, decision 9)."""
+    needs re-authentication, and changes only with the code sent to it."""
 
     display_name: DisplayName | None = None
     locale: Locale | None = None
@@ -343,7 +342,7 @@ NextPath = Annotated[str, StringConstraints(max_length=2000), NoNul]  # checked 
 
 class LinkIn(_In):
     """`POST /v1/auth/oidc/link`: the account's password, when it has one, and its second factor's code or a
-    recovery code, when it has one (part E plan, decision 20)."""
+    recovery code, when it has one."""
 
     password: Annotated[_PasswordText | None, Field(repr=False)] = None
     code: OptionalCode = None
@@ -434,7 +433,7 @@ class PeopleOut(_Out):
     next_cursor: str | None
 
 
-# --- API tokens (part D plan, decision 11) ---------------------------------------------------------------------------
+# --- API tokens -------------------------------------------------------------------------------------------------------
 
 
 class TokenIn(_In):
@@ -469,7 +468,7 @@ class TokensOut(_Out):
     items: list[TokenOut]
 
 
-# --- the organization's admin (part D plan, decisions 13 to 18) -------------------------------------------------------
+# --- the organization's admin -----------------------------------------------------------------------------------------
 
 
 class OrganizationAdminOut(_Out):
@@ -592,7 +591,7 @@ class LinkOut(_Out):
     link: str = Field(repr=False)
 
 
-# --- the instance admin's (part D plan, decision 21) ------------------------------------------------------------------
+# --- the instance admin's ---------------------------------------------------------------------------------------------
 
 SignUpMode = Literal["closed", "open"]
 CreationMode = Literal["instance_admins", "everyone"]
@@ -612,7 +611,7 @@ class InstancePatchIn(_In):
 
 
 class SmtpIn(_In):
-    """An instance admin's SMTP settings (part E plan, decision 9). `port` left out follows `security` (587, 465, 25);
+    """An instance admin's SMTP settings. `port` left out follows `security` (587, 465, 25);
     `password` is write-only: left out, the saved one stays (with a username); null, there's none."""
 
     model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
@@ -641,7 +640,7 @@ class SmtpTestOut(_Out):
     to: str  # the calling admin's address, which the test email went to
 
 
-# --- the instance's AI (M9 spec §2.4, §2.9; part A plan, Task 6) ------------------------------------------------------
+# --- the instance's AI (M9 spec §2.4, §2.9) ---------------------------------------------------------------------------
 
 # Any installed provider (M9 spec §2.1: the AI plugin's built-in three, or one another package adds); the plugin's
 # settings check it against those installed.

@@ -1,5 +1,5 @@
 /**
- * Days and times in a workspace's zone (part H2 plan, Task 7, Review Focus 5): New York's day starts across both of
+ * Days and times in a workspace's zone: New York's day starts across both of
  * its clock changes and the 25-hour day, a wall time Berlin skips still New York's, Santiago's skipped midnight, and
  * the round trips, all with the process in Berlin so a Date's local fields would give it away.
  */

@@ -1,4 +1,4 @@
-"""Overdue loans (M8 spec §5.1; part D plan decisions 14–16, 31; Review Focus 3): reads say `overdue` from the clock;
+"""Overdue loans (M8 spec §5.1): reads say `overdue` from the clock;
 the `bookings.overdue` schedule announces each loan once, with a `booking.overdue` event and a notice to its people
 and its handlers; extending a loan lets it be announced again."""
 
@@ -170,7 +170,7 @@ def test_the_notice_goes_to_the_people_and_the_handlers(
         assert page.items[0].title.startswith(title)
 
 
-# --- Review Focus 3: exactly once -------------------------------------------------------------------------------------
+# --- exactly once -----------------------------------------------------------------------------------------------------
 
 
 def system_run(db: Database, scheduler: Scheduler) -> object:

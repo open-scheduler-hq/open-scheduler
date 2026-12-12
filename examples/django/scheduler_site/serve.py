@@ -1,4 +1,4 @@
-"""`uv run serve`: the site under uvicorn, on http://127.0.0.1:8000 by default (part C plan, decisions 2 and 3).
+"""`uv run serve`: the site under uvicorn, on http://127.0.0.1:8000 by default.
 
 Over plain http, set `DJANGO_DEBUG=1`: Django's cookies are otherwise `Secure`, and a browser that keeps those only
 over https fails the login. Behind a proxy, name the proxy's addresses with `--forwarded-allow-ips`: uvicorn then

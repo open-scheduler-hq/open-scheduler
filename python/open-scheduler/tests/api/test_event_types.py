@@ -1,4 +1,4 @@
-"""`GET /v1/event-types` (M7 part H1 plan, decision 11): the event log's kinds, each with the actions its writes
+"""`GET /v1/event-types`: the event log's kinds, each with the actions its writes
 append, for any signed-in user: what webhooks' and plugins' patterns can name (`<kind>.*`, `<kind>.<action>`). The
 library's vocabulary, no tenant data: every tenant gets the same answer."""
 

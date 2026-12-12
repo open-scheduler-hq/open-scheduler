@@ -1,4 +1,4 @@
-"""Approval substitutes (M8 spec §3.3; part B plan, decisions 11, 15, 24): rows naming who approves for whom, in which
+"""Approval substitutes (M8 spec §3.3): rows naming who approves for whom, in which
 workspace (or all of them), on which days. Who manages a row is asked through `substitute.manage`, with the row as its
 target; the row's substitute may also delete it, to decline the duty. Creating and deleting are events, without the
 row's note (it may hold a health reason)."""
@@ -60,8 +60,8 @@ def _shared(out: ApprovalSubstituteOut) -> ApprovalSubstituteShared:
 
 
 def remove_user_substitutes(s: OSSession, user_id: str) -> int:
-    """Delete the rows naming `user_id` on either side, each with its `approval_substitute.deleted` event (`purge_user`,
-    M8 part B plan, decision 15); how many went."""
+    """Delete the rows naming `user_id` on either side, each with its `approval_substitute.deleted` event
+    (`purge_user`); how many went."""
     rows = list(
         s.scalars(
             select(ApprovalSubstitute)

@@ -1,4 +1,4 @@
-"""`docs/ai.md` against the code (part A plan, Task 7): its sections, every variable the plugin reads, and the limits'
+"""`docs/ai.md` against the code: its sections, every variable the plugin reads, and the limits'
 codes."""
 
 from pathlib import Path
@@ -43,7 +43,7 @@ def test_the_page_says_what_never_leaves_and_what_is_never_kept() -> None:
 
 
 def test_the_page_says_how_setup_works_and_what_it_needs() -> None:
-    """M9 part B, Task 7: the flow, a local model's context window, minutes a turn, what's kept and for how long, the
+    """The flow, a local model's context window, minutes a turn, what's kept and for how long, the
     output tokens a model must allow, where a failed turn's provider message goes, and `just ai-smoke`."""
     from open_scheduler_ai.setup.prompt import MAX_OUTPUT_TOKENS
 
@@ -66,7 +66,7 @@ def test_the_page_says_how_setup_works_and_what_it_needs() -> None:
 
 
 def test_the_page_says_how_booking_from_a_sentence_works() -> None:
-    """M9 part C, Task 7: the field, the route, what is sent (and what isn't), the person's own resource, amounts,
+    """The field, the route, what is sent (and what isn't), the person's own resource, amounts,
     the question, the check, the limits and `just ai-smoke booking`."""
     from open_scheduler_ai.booking.context import MAX_RESOURCES
     from open_scheduler_ai.booking.prompt import MAX_OUTPUT_TOKENS
@@ -90,7 +90,7 @@ def test_the_page_says_how_booking_from_a_sentence_works() -> None:
 
 
 def test_the_page_says_how_to_connect_an_assistant() -> None:
-    """M9 spec §5.5; part D plan, Task 8: the switch, the token kinds, the bearer header, a `curl` test, that OAuth
+    """M9 spec §5.5; The switch, the token kinds, the bearer header, a `curl` test, that OAuth
     clients can't connect yet, what the assistant sees and who receives it, the tools and the proposals."""
     from open_scheduler_ai.mcp.routes import PER_MINUTE
     from open_scheduler_ai.mcp.tools import TOOLS

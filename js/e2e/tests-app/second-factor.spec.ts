@@ -1,5 +1,5 @@
 /**
- * The second factor in the browser (M7 spec §5.3; part F plan, Task 16): Frank turns it on in his settings with a code
+ * The second factor in the browser (M7 spec §5.3): Frank turns it on in his settings with a code
  * from his authenticator app, saves his recovery codes, signs out, and signs in again with his password and a code; a
  * wrong code says so.
  */

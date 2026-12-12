@@ -1,4 +1,4 @@
-"""Open Scheduler's host hooks for Flask (M6 spec §6; part C plan, decision 5): the app's own session signs people in
+"""Open Scheduler's host hooks for Flask (M6 spec §6): the app's own session signs people in
 to the API too, the example's `users` table is the people Open Scheduler names, and its admins are the tenant's owners.
 """
 

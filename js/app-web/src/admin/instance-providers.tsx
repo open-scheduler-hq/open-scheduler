@@ -1,5 +1,5 @@
 /**
- * The instance's sign-in providers (`/admin/sign-in`; part G plan, decision 12): each with its redirect URI to give
+ * The instance's sign-in providers (`/admin/sign-in`): each with its redirect URI to give
  * the provider, where it comes from and whether it's on; the environment's are read-only, and a saved one the
  * environment replaces says so. "Add a provider", "Edit" and "Delete" (after asking) go through the confirmation the
  * server may ask for; each change rereads the status, whose providers the sign-in page and the groups show. While a
@@ -86,7 +86,7 @@ export function InstanceProvidersPage() {
               {editing === 'new' ? t('app.providers.newForm') : t('app.providers.editForm', { name: editing.name })}
             </h2>
             <ProviderForm
-              // One form per provider: its fields' values are the provider's, never another's (review C1).
+              // One form per provider: its fields' values are the provider's, never another's.
               key={editing === 'new' ? 'new' : editing.id}
               provider={editing === 'new' ? undefined : editing}
               organizations={known}

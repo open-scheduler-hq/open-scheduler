@@ -1,4 +1,4 @@
-"""The environment the commands share (M6 part B plan, Task 1; decisions 12–15): parsers, values, secrets from
+"""The environment the commands share: parsers, values, secrets from
 `X_FILE`, and the database URL with the image's default."""
 
 import os

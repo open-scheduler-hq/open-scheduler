@@ -1,4 +1,4 @@
-"""Organizations and their people (M7 spec §6.2, §6.5; part C plan, decision 15)."""
+"""Organizations and their people (M7 spec §6.2, §6.5)."""
 
 import pytest
 from sqlalchemy import func, select
@@ -43,7 +43,7 @@ def test_everyone_creates_organizations_when_the_instance_says_so(world: World) 
 
 
 def test_the_session_says_whether_its_user_may_create_an_organization(world: World) -> None:
-    """The welcome page offers the form only to those who may (part F plan, decision 6)."""
+    """The welcome page offers the form only to those who may."""
     plain = world.sign_in(world.user("plain@x.example"))
     admin = world.sign_in(world.user("admin@x.example", instance_admin=True))
 

@@ -1,5 +1,5 @@
 /**
- * Booking from a sentence in the browser (M9 spec §4, done when 10 and 11; part C plan, Task 7). The organization
+ * Booking from a sentence in the browser (M9 spec §4, done when 10 and 11). The organization
  * uses the instance's provider, the support servers' OpenAI-compatible stub, which answers from a queue: answers built
  * from the live ids, every key of the answer's schema present. Alice types a sentence on her team's page; the booking
  * form opens filled in, with a line saying what it is; Save books it. A weekly answer saves a series; a question

@@ -1,5 +1,5 @@
-"""`Identify` (part C plan, decisions 4 and 7): who calls, in which organization, and the CSRF and Origin rules, on
-a small app whose routes echo the caller (Review Focus 1 and 2)."""
+"""`Identify`: who calls, in which organization, and the CSRF and Origin rules, on
+a small app whose routes echo the caller."""
 
 import uuid
 from collections.abc import Iterator
@@ -156,7 +156,7 @@ def problem(response: Any) -> tuple[int, str]:
     return response.status_code, response.json()["code"]
 
 
-# --- who calls, in which organization (Review Focus 1) ---------------------------------------------------------------
+# --- who calls, in which organization ---------------------------------------------------------------------------------
 
 
 def test_no_cookie_is_no_one(world: World) -> None:
@@ -236,7 +236,7 @@ def test_last_seen_is_written_once_a_minute_through_requests(world: World) -> No
     assert seen_at() == world.clock.now()
 
 
-# --- CSRF (Review Focus 2) -------------------------------------------------------------------------------------------
+# --- CSRF -------------------------------------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("path", ["/api/app/v1/echo", "/elsewhere"])
@@ -328,7 +328,7 @@ def test_a_callers_repr_holds_no_secret(world: World) -> None:
     assert world.alice_session.session_id not in repr(world.alice_session)
 
 
-# --- API tokens (part D plan, decisions 11 and 12; Review Focus 2) ----------------------------------------------------
+# --- API tokens -------------------------------------------------------------------------------------------------------
 
 
 def token_of(
@@ -386,7 +386,7 @@ def test_a_read_only_token_reads_only(world: World, path: str) -> None:
 
 
 def test_a_read_only_token_may_post_to_the_mcp_route_alone(world: World) -> None:
-    """M9 spec §5.2; part D plan, decision 6: MCP's reads are POSTs; the route itself refuses the tools that write."""
+    """M9 spec §5.2; MCP's reads are POSTs; the route itself refuses the tools that write."""
     assert frozenset({("POST", "/api/v1/plugins/ai/mcp")}) == MCP_READ_ONLY_POSTS
     header = token_of(world, read_only=True)
     passed = world.call("POST", "/api/v1/plugins/ai/mcp", headers=header)

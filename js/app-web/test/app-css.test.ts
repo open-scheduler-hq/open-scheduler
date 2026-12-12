@@ -1,7 +1,7 @@
 /**
- * Rules of the app's style sheet that reviews asked for: the admin tables' headers (review M8) break between
+ * Rules the app's style sheet keeps: the admin tables' headers break between
  * syllables, never mid-word anywhere (German "Organ/isatio/nen" at about 900 px), while a cell's long value (an email
- * address, a URL) may still break anywhere; the AI setup's summary keeps its lines (M9 part B review M10).
+ * address, a URL) may still break anywhere; the AI setup's summary keeps its lines.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';

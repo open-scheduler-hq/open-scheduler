@@ -1,4 +1,4 @@
-"""Giving only what one holds (M7 spec §6.4; part D plan, decision 16): a group's grant is every role assignment
+"""Giving only what one holds (M7 spec §6.4): a group's grant is every role assignment
 naming it, each asked `role.assign`; an invitation's roles are checked by dry runs, which leave nothing."""
 
 import uuid

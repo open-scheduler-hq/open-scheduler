@@ -1,4 +1,4 @@
-"""The engine's settings (M6 spec §3.2; part B plan, Task 2 and decisions 1, 6, 11–17): every setting from the
+"""The engine's settings (M6 spec §3.2): every setting from the
 environment, every problem at once naming its variable, names that are almost right, Kubernetes' service links,
 values from files, and `--check`'s view without a secret."""
 
@@ -283,7 +283,7 @@ def test_own_keys_need_algorithms_and_no_key_variable(minimal: dict[str, str]) -
     ]
 
 
-# --- part A's review --------------------------------------------------------------------------------------------------
+# --- edge cases -------------------------------------------------------------------------------------------------------
 
 
 def test_a_secrets_algorithms_follow_its_length(minimal: dict[str, str]) -> None:
@@ -366,7 +366,7 @@ def test_a_cors_origin_with_a_path_or_without_a_scheme_is_a_problem(minimal: dic
 
 
 # A base64 password (`openssl rand -base64`) may hold `/`, `+` and `=`; SQLAlchemy reads `/`, `?` and `#` in it as
-# the password's too (the M6 part B review).
+# the password's too.
 @pytest.mark.parametrize("password", ["hunter2", "p%40ss:w0rd", "p%40ss", "Zm9v/YmFy+x==", "a?b#c/d"])
 def test_describe_masks_every_secret_and_repr_holds_none(minimal: dict[str, str], keys: Keys, password: str) -> None:
     url = f"postgresql+psycopg://scheduler:{password}@db.example.com/scheduler?sslpassword=hunter3&password=hunter4"

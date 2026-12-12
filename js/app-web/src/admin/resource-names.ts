@@ -1,5 +1,5 @@
 /**
- * The names of a workspace's resources (part H2 plan, decision 4): every page of the organization's resources, and
+ * The names of a workspace's resources: every page of the organization's resources, and
  * when that read is cut short, the wanted ones it missed one by one, so no tree entry reads as unnamed. A resource
  * that can't be read (gone) is left out; the page says so in its place.
  */

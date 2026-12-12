@@ -1,5 +1,5 @@
 /**
- * The organization's data in the admin area (`/o/<id>/admin/data`; part H1 plan, Task 10, decision 13): three CSV
+ * The organization's data in the admin area (`/o/<id>/admin/data`): three CSV
  * exports through the `library` client, each saved under the server's file name, each asked in the UI's language
  * (`csvQuery`: German with semicolons). Bookings: a workspace, its days as that workspace's midnights, the statuses
  * checked (none: every status). Resources: every workspace's or one's. Balances: a workspace's quota on a day. A refusal
@@ -181,7 +181,7 @@ export function BalancesExport(props: ExportProps) {
   const [chosen, setChosen] = useState(props.workspaces[0]?.id ?? '');
   const workspaceId = props.workspace?.id ?? chosen;
   const zone = (props.workspace ?? props.workspaces.find((item) => item.id === workspaceId))?.time_zone;
-  // The quotas with the workspace they were read for: a list read for another one is never offered (review I2).
+  // The quotas with the workspace they were read for: a list read for another one is never offered.
   const quotas = useApi(
     async (signal) => ({
       workspaceId,

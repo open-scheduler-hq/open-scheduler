@@ -1,9 +1,9 @@
 /**
- * A group (`/o/<id>/admin/groups/<group>`; part G plan, decision 8): its name and description, its members (added
+ * A group (`/o/<id>/admin/groups/<group>`): its name and description, its members (added
  * through the picker and removed, each change saved at once as the whole list of active members: a disabled member
  * leaves the group then, which the page says), the roles given to it, and deleting it. A group a provider syncs keeps
  * its name and members as the provider sets them; its description and roles change here. A group that's gone says so.
- * After a change the focus goes on: to the next member, the picker, or the line saying it's saved (review I3).
+ * After a change the focus goes on: to the next member, the picker, or the line saying it's saved.
  */
 import { useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
@@ -82,7 +82,7 @@ function GroupBody(props: { group: GroupOut; names: AdminNames; onSaved(group: G
   const [note, setNote] = useState<string | null>(null);
   const [membersRefusal, setMembersRefusal] = useState<string | null>(null);
   const [deleteRefusal, setDeleteRefusal] = useState<string | null>(null);
-  // Those added here whom the page's names don't know yet (they joined after it read them; review M6).
+  // Those added here whom the page's names don't know yet (they joined after it read them).
   const [picked, setPicked] = useState<ReadonlyMap<string, string>>(new Map());
   const statusLine = useRef<HTMLParagraphElement>(null);
   const membersSection = useRef<HTMLElement>(null);

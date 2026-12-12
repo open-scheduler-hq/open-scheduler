@@ -1,4 +1,4 @@
-"""The start sequence (part C plan, decision 18). `serve` and `migrate` run it before anything is served: the
+"""The start sequence. `serve` and `migrate` run it before anything is served: the
 database migrated (or checked), the secret key loaded (made if missing) and checked against the database's
 fingerprint. Under another ASGI server, the lifespan finishes it if the database is ready, else the app answers 503
 on `/readyz` and `/api/` until `open-scheduler app migrate` ran (each request checks, as does the housekeeping)."""
@@ -114,7 +114,7 @@ def _data_dir(settings: AppSettings) -> None:
     """`app serve` and `app migrate` make the data directory (mode 0700): the SQLite file and the key go there. The
     SQLite file, with emails, password hashes and bookings, is made 0600 before SQLite opens it (SQLite gives its
     `-wal` and `-shm` files the same mode), or set to 0600 if it exists, with the `-wal` and `-shm` files a stopped app
-    may have left: a directory the operator made may let others in (review of M7 part C, M7)."""
+    may have left: a directory the operator made may let others in."""
     settings.data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = _sqlite_file(settings)
     if path is None or os.name != "posix":

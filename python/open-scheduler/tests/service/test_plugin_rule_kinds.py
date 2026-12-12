@@ -217,7 +217,7 @@ class ShapesPlugin:
 
 
 def test_a_kind_whose_model_doesnt_take_its_own_dump_still_runs(db: Database) -> None:
-    """Review I2: params are stored as the kind's model gives them only if the model takes that form back, else as
+    """Params are stored as the kind's model gives them only if the model takes that form back, else as
     sent; either way the kind's check runs, rather than `rule.unavailable` on every booking."""
     rules = [
         PluginRuleIn(kind="plugin", name="shapes.aliased", params={"minDays": 2}),

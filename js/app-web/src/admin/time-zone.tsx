@@ -1,5 +1,5 @@
 /**
- * A time zone select (part H1 plan, Task 1): the zones `Intl` knows, with `UTC`; the browser's zone by default; an
+ * A time zone select: the zones `Intl` knows, with `UTC`; the browser's zone by default; an
  * empty first choice when the zone can be inherited; a saved zone `Intl` doesn't list kept as it is, never replaced.
  */
 import { browserZone } from '@open-scheduler/core';

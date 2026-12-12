@@ -1,4 +1,4 @@
-"""Bridge days for a person (M8 spec §4.6; plan decisions 24–26): `GET /v1/workspaces/{id}/bridge-days`.
+"""Bridge days for a person (M8 spec §4.6): `GET /v1/workspaces/{id}/bridge-days`.
 
 A fact about the person's calendar, as `engine.bridges` finds it: no bookings are read. The element leaves out the
 suggestions where the person already has something booked.

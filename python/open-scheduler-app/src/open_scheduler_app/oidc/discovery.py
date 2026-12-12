@@ -1,4 +1,4 @@
-"""A provider's discovery document (part E plan, decision 12): read when an admin saves a provider, to say at once
+"""A provider's discovery document: read when an admin saves a provider, to say at once
 why it can't be used (`check_discovery`), and at sign-in through the library's `DiscoveredKeys`, kept per (slug,
 issuer) with the app's fetch, clock and monotonic clock, which also holds its keys (`keys_for`, `endpoints`).
 

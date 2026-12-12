@@ -1,5 +1,5 @@
 /**
- * Custom field definitions (part H1 plan, Task 2, decision 6), for resource types here and booking types in part H2:
+ * Custom field definitions, for resource types here and booking types in part H2:
  * rows of label, key, type, required, private and description, a choice list's options as lines and a plugin type's
  * settings as JSON. A new row's key is made from its label until the key is edited; a saved row keeps its key, with a
  * hint about the values saved under it. Rows move up and down and are removed with buttons; their controls are named
@@ -164,7 +164,7 @@ export function FieldDefsEditor(props: {
   legend: string;
   defaultValue: readonly FieldDef[];
   types: readonly FieldTypeOption[];
-  /** Every control off (someone who may only look; part H2 plan, Task 3). */
+  /** Every control off (someone who may only look). */
   disabled?: boolean;
 }) {
   const off = props.disabled ?? false;

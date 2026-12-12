@@ -1,4 +1,4 @@
-"""Invitations (M7 spec §6.3 to §6.5; part C plan, decision 11; part D plan, decisions 16, 17, 19 and 20). The code's
+"""Invitations (M7 spec §6.3 to §6.5). The code's
 data holds the invitation's id, and whether it was handed to an admin (`/link`) rather than emailed; the invitation
 holds its current code's hash. An invitation gives groups of the organization and roles of the library, checked as
 the admin who gives them when it's made or renewed, and again as its inviter when it's accepted; an owner invitation
@@ -306,7 +306,7 @@ def check_grants(state: "AppState", grants: Grants) -> None:
 
 
 def forget_owner(state: "AppState", organization_id: uuid.UUID, user_id: uuid.UUID) -> None:
-    """Take back the owner role the library gave an account the app then didn't make (review M1). The library keeps
+    """Take back the owner role the library gave an account the app then didn't make. The library keeps
     the last admin's: an organization whose only owner is nobody gets one through the instance admin's `/owner`."""
     try:
         state.scheduler.purge_user(str(organization_id), str(user_id))
@@ -348,7 +348,7 @@ def _join(s: Session, invitation: InvitationRow, user: UserRow, *, verifies: boo
     return membership
 
 
-# --- accepted through a provider's verified email (part E plan, decision 19) ------------------------------------------
+# --- accepted through a provider's verified email ---------------------------------------------------------------------
 
 
 def _code_row(s: Session, invitation: InvitationRow, clock: Clock) -> OneTimeCodeRow | None:

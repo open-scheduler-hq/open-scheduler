@@ -55,7 +55,7 @@ def _lower(value: str | bytes | int | float | None) -> str | bytes | int | float
 def lowercase(s: Session) -> Callable[[Any], Any]:
     """SQL's `lower()` for comparing text in any case alike on both databases, with the query's own text in Python's
     `str.lower`: PostgreSQL's folds every letter, SQLite's A to Z only, so on SQLite the session's connection gets
-    Python's `str.lower` as `os_lower` (the whole-project review, I6). Call it in the read or write that runs the
+    Python's `str.lower` as `os_lower`. Call it in the read or write that runs the
     query: the session keeps that connection until its transaction ends."""
     if s.get_bind().dialect.name != "sqlite":
         return func.lower
@@ -299,7 +299,7 @@ class Database:
         makes a quota count a type (creating one, changing its `booking_type_ids`) takes it exclusive before any other
         lock. So the quota's recount sees every booking written meanwhile, and a booking write that waited sees the
         quota. Without it, a booking saved during the quota write went uncounted, and a booking deleted during its
-        recount failed the recount's insert (correctness review, finding I1). A PostgreSQL transaction lock of its own;
+        recount failed the recount's insert. A PostgreSQL transaction lock of its own;
         on SQLite, BEGIN IMMEDIATE already serializes writers.
         """
         if self.dialect_name != "postgresql":

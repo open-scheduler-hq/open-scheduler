@@ -1,4 +1,4 @@
-/** Places in a template document, for texts about it (part H1 plan, Task 8; M9 part B). */
+/** Places in a template document, for texts about it (M9 part B). */
 
 type Path = readonly (string | number)[];
 

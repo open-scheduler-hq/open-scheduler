@@ -178,7 +178,7 @@ def test_a_sample_in_the_spring_gap_starts_when_the_clocks_jump(at: Callable[[da
 def test_a_sample_or_period_wholly_in_the_spring_gap_is_left_out_with_a_warning(
     at: Callable[[datetime], SchedulerSession], db: Database
 ) -> None:
-    """Review I4: between 02:00 and 03:00 on the spring day in Berlin there's no time, so both ends land on 03:00. A
+    """Between 02:00 and 03:00 on the spring day in Berlin there's no time, so both ends land on 03:00. A
     sample or blocked period given there is left out with a warning, never failing the apply (spec §19: a template
     applies on any day); one whose own ends are out of order is still the template's mistake."""
     saturday = datetime(2027, 3, 27, 11, 0, tzinfo=UTC)
@@ -214,7 +214,7 @@ def test_a_sample_or_period_wholly_in_the_spring_gap_is_left_out_with_a_warning(
 def test_a_tentative_sample_applies_and_one_of_an_archived_type_fails_the_apply(
     at: Callable[[datetime], SchedulerSession], db: Database
 ) -> None:
-    """M8 part F plan decision 8a: a sample of an archived type, or a tentative one of a type without `tentative`, is
+    """A sample of an archived type, or a tentative one of a type without `tentative`, is
     invalid like any other invalid sample: the apply fails at it."""
     document = rooms(sample("maybe", "soft", 3, "09:00", "10:00", tentative=True))
     document["booking_types"][2]["tentative"] = True
@@ -242,7 +242,7 @@ def test_a_sample_on_a_resource_linked_to_another_user_is_left_out(
     at: Callable[[datetime], SchedulerSession], db: Database
 ) -> None:
     """Packs share their sample people by `external_id`. Once one is linked to a member's account, another pack's
-    samples on it would be booked for that member, use their quota and send them notices (correctness review, I2)."""
+    samples on it would be booked for that member, use their quota and send them notices."""
     s = at(FRIDAY_NOON)
     first = rooms()
     first["resource_types"][0]["external_id"] = "room"

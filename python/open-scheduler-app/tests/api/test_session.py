@@ -1,4 +1,4 @@
-"""Signing in and the session (M7 spec §5.1, §5.2, §6.2; part C plan, done-when 6, Review Focus 1 and 2)."""
+"""Signing in and the session (M7 spec §5.1, §5.2, §6.2)."""
 
 import re
 

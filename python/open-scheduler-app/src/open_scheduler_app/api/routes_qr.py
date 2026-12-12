@@ -1,4 +1,4 @@
-"""QR codes of resources (M8 spec §6.2; part E plan decision 25): a code opens the resource's page,
+"""QR codes of resources (M8 spec §6.2): a code opens the resource's page,
 `<public URL>/o/<organization id>/r/<resource id>`, which asks a signed-out phone to sign in first.
 
 - `GET /qr.svg?resource=<id>`: one code, for a member of the organization (resources are readable by every member).

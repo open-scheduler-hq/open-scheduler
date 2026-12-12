@@ -1,4 +1,4 @@
-"""`docs/self-hosting.md` against the code (part C plan, Task 11): every `OPEN_SCHEDULER_*` name the page gives is one
+"""`docs/self-hosting.md` against the code: every `OPEN_SCHEDULER_*` name the page gives is one
 the app reads, every setting the app reads is on the page, and every `open-scheduler app|admin …` command it gives is
 registered. The app's own test, so the library's never imports the app."""
 
@@ -48,7 +48,7 @@ def test_every_command_on_the_page_is_registered() -> None:
 
 
 def test_the_proxy_must_set_the_forwarded_header_itself() -> None:
-    """Review M12: a proxy that passes on a client's own `X-Forwarded-For` lets the client choose its address, and
+    """A proxy that passes on a client's own `X-Forwarded-For` lets the client choose its address, and
     with it the throttling keys its guesses count against. The page says to set the header in the proxy."""
     page = PAGE.read_text(encoding="utf-8")
     section = page.split("## Throttling", 1)[1].split("\n## ", 1)[0]
@@ -99,7 +99,7 @@ PART_D = {
 
 
 def test_the_page_explains_the_second_factor_tokens_and_administration() -> None:
-    """Part D plan, Task 11: each of part D's sections is on the page, with what a self-hoster needs from it."""
+    """Each of part D's sections is on the page, with what a self-hoster needs from it."""
     page = PAGE.read_text(encoding="utf-8")
     for heading, phrases in PART_D.items():
         assert f"\n{heading}\n" in page, heading
@@ -145,7 +145,7 @@ PART_E = {
 
 
 def test_the_page_explains_email_and_signing_in_with_oidc() -> None:
-    """Part E plan, Task 15: each of part E's sections is on the page, with what a self-hoster needs from it."""
+    """Each of part E's sections is on the page, with what a self-hoster needs from it."""
     page = PAGE.read_text(encoding="utf-8")
     for heading, phrases in PART_E.items():
         assert f"\n{heading}\n" in page, heading
@@ -168,7 +168,7 @@ PART_F = {
 
 
 def test_the_page_explains_the_web_app() -> None:
-    """Part F plan, Task 16: the web app's section says how it's served, built and tried out."""
+    """The web app's section says how it's served, built and tried out."""
     page = PAGE.read_text(encoding="utf-8")
     for heading, phrases in PART_F.items():
         assert f"\n{heading}\n" in page, heading
@@ -201,7 +201,7 @@ PART_G = {
 
 
 def test_the_page_explains_the_admin_screens() -> None:
-    """Part G plan, Task 10: the two admin sections say where their screens are, who sees them and what they do."""
+    """The two admin sections say where their screens are, who sees them and what they do."""
     page = PAGE.read_text(encoding="utf-8")
     for heading, phrases in PART_G.items():
         assert f"\n{heading}\n" in page, heading
@@ -234,7 +234,7 @@ PART_H1 = (
 
 
 def test_the_page_explains_the_scheduling_and_integration_screens() -> None:
-    """Part H1 plan, Task 11: an organization's screens name the Scheduling and Integrations groups and what each of
+    """An organization's screens name the Scheduling and Integrations groups and what each of
     their sections does, with the labels the screens show."""
     page = PAGE.read_text(encoding="utf-8")
     section = page.split("\n## Administering an organization\n", 1)[1].split("\n## ", 1)[0]
@@ -260,13 +260,13 @@ PART_H2 = (
     "A group",
     "**Data**",
     "a workspace's settings panels",
-    # `GET /api/v1/me` says only `tenant_admin`; a workspace's admins come from the workspaces' actions (review M9).
+    # `GET /api/v1/me` says only `tenant_admin`; a workspace's admins come from the workspaces' actions.
     "the workspaces' `actions` say where",
 )
 
 
 def test_the_page_explains_a_workspace_s_screens() -> None:
-    """Part H2 plan, Task 9: a workspace's own sections, what each does with the labels the screens show, and what an
+    """A workspace's own sections, what each does with the labels the screens show, and what an
     admin of a workspace only sees."""
     page = PAGE.read_text(encoding="utf-8")
     section = page.split("\n## Administering an organization\n", 1)[1].split("\n## ", 1)[0]
@@ -340,7 +340,7 @@ def section_of(page: str, heading: str) -> str:
 
 
 def test_the_page_explains_docker_compose_and_kubernetes() -> None:
-    """Part I plan, decision 11: the image, Compose and the Helm chart, each in its own section."""
+    """The image, Compose and the Helm chart, each in its own section."""
     page = PAGE.read_text(encoding="utf-8")
     for heading, phrases in PART_I.items():
         section = section_of(page, heading)
@@ -400,7 +400,7 @@ RUN_IMAGE = re.compile(r"^docker run (?:[^\n]*\\\n)*[^\n]*", re.MULTILINE)  # th
 
 @pytest.mark.parametrize("page", [PAGE, REPO / "deploy" / "app" / "README.md"], ids=lambda page: page.parent.name)
 def test_the_image_the_docs_build_is_the_one_they_run(page: Path) -> None:
-    """`docker build -t open-scheduler-app`, then `docker run … open-scheduler-app:dev`: no such image (the review)."""
+    """`docker build -t open-scheduler-app`, then `docker run … open-scheduler-app:dev`: no such image."""
     text = page.read_text(encoding="utf-8")
     run = " ".join(RUN_IMAGE.findall(text))
     tags = BUILD_TAG.findall(text)
@@ -410,7 +410,7 @@ def test_the_image_the_docs_build_is_the_one_they_run(page: Path) -> None:
 
 
 def test_the_chart_s_quick_start_says_the_image_isn_t_published_yet() -> None:
-    """The chart's quick start pulled an image no release has published yet (the M7 part I review)."""
+    """The chart's quick start pulled an image no release has published yet."""
     readme = (CHART / "README.md").read_text(encoding="utf-8")
     quick_start = readme.split("\n## ", 1)[0]
     assert "image.repository" in quick_start and "just app-image" in quick_start
@@ -418,13 +418,13 @@ def test_the_chart_s_quick_start_says_the_image_isn_t_published_yet() -> None:
 
 @pytest.mark.parametrize("page", [PAGE, CHART / "README.md"], ids=lambda page: page.parent.name)
 def test_moving_to_an_existing_secret_keeps_the_key(page: Path) -> None:
-    """A new key for an installation that runs makes the app refuse its database (the M7 part I review)."""
+    """A new key for an installation that runs makes the app refuse its database."""
     text = page.read_text(encoding="utf-8")
     assert "jsonpath='{.data.secretKey}'" in text, page
 
 
 def test_the_page_explains_the_sample_workspaces() -> None:
-    """M8 spec §12 and part G plan, Task 7: the setup's sample workspaces, starting empty, and the engine image
+    """M8 spec §12: the setup's sample workspaces, starting empty, and the engine image
     with the packs added in a `FROM` of one's own."""
     page = PAGE.read_text(encoding="utf-8")
     section = page.split("\n## Sample workspaces\n", 1)[1].split("\n## ", 1)[0]
@@ -442,7 +442,7 @@ def test_the_page_explains_the_sample_workspaces() -> None:
 
 
 def test_the_page_points_to_the_ai_guide_with_its_settings() -> None:
-    """M9 part A, Task 7: the AI plugin's variables (its own, so `describe` doesn't list them), the proxy, rotation."""
+    """The AI plugin's variables (its own, so `describe` doesn't list them), the proxy, rotation."""
     from open_scheduler_ai.environment import _NAMES, PREFIX  # pyright: ignore[reportPrivateUsage]
 
     page = PAGE.read_text(encoding="utf-8")

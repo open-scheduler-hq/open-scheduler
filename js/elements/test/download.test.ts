@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /**
- * The download helpers on `@open-scheduler/elements/plugins` (M7 part H1 plan, decision 11): a host saving a file the
+ * The download helpers on `@open-scheduler/elements/plugins`: a host saving a file the
  * API sends (a CSV export, a workspace's template) names it as the server does and gets German CSVs with semicolons,
  * as the timeline's "Export CSV" does.
  */

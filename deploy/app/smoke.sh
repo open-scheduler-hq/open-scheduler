@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Smoke test of the app's image (M7 spec §11.1; part I plan, decision 4): start it as a deployment would, set it up
+# Smoke test of the app's image (M7 spec §11.1): start it as a deployment would, set it up
 # through its API, start it again on the same volume, and check that every refusal at start is one sentence.
 # Usage: deploy/app/smoke.sh IMAGE [POSTGRES_IMAGE] (e.g. open-scheduler-app:dev from `just app-image`, and an image
 # built with `just app-image postgres`). Needs Docker and curl. Prints the containers' logs when a check fails, and
@@ -198,7 +198,7 @@ out=$(refused "a misspelt setting" -e OPEN_SCHEDULER_PUBLIC_URL=http://localhost
 grep -q 'OPEN_SCHEDULER_SMTP_HSOT' <<<"$out" || fail "a misspelt setting: not named: $out"
 pass "a misspelt setting: refused, named"
 
-# --- (d2) a misspelt AI setting (M9 part A, plan decision 18) ---
+# --- (d2) a misspelt AI setting (M9 part A) ---------------------------------------------------------------------------
 out=$(refused "a misspelt AI setting" -e OPEN_SCHEDULER_PUBLIC_URL=http://localhost:8080 -e OPEN_SCHEDULER_AI_FEATRUES=setup)
 grep -q 'OPEN_SCHEDULER_AI_FEATRUES' <<<"$out" || fail "a misspelt AI setting: not named: $out"
 pass "a misspelt AI setting: refused, named"
@@ -209,7 +209,7 @@ out=$(refused "a root-owned /data" -e OPEN_SCHEDULER_PUBLIC_URL=http://localhost
 grep -q "/data isn't writable by this process" <<<"$out" || fail "a root-owned /data: not the sentence: $out"
 pass "a root-owned /data: refused in one sentence"
 
-# --- (e2) the same /data with the database elsewhere: the key would be made there, after migrating (the review) ---
+# --- (e2) the same /data with the database elsewhere: the key would be made there, after migrating --------------------
 out=$(refused "a root-owned /data, the database elsewhere" -e OPEN_SCHEDULER_PUBLIC_URL=http://localhost:8080 \
     -e OPEN_SCHEDULER_DATABASE_URL=sqlite:////tmp/elsewhere.db --tmpfs /data:uid=0,gid=0,mode=0755)
 grep -q "/data isn't writable by this process, and the app keeps its secret key there" <<<"$out" ||

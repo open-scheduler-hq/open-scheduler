@@ -1,4 +1,4 @@
-/** The roles (part G plan, Task 4, decisions 5 and 6). */
+/** The roles. */
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { adminApi, memberOut, namesRoutes, ROLES, roleOut, sent } from './admin';
@@ -153,7 +153,7 @@ describe('the roles', () => {
     fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'The front desk' } });
     const core = await screen.findByRole('group', { name: 'Scheduling' });
     fireEvent.click(within(core).getByRole('checkbox', { name: /^See workspaces/ }));
-    // M8 part D decision 30: the handover permission has its own name and sentence.
+    // The handover permission has its own name and sentence.
     expect(
       within(core)
         .getByRole('checkbox', { name: /^Hand loans over/ })
@@ -219,7 +219,7 @@ describe("a role's page", () => {
     expect(sent(app.requests, 'PATCH', '/api/v1/roles/r-lab').map((request) => request.body)).toEqual([
       { permissions: ['workspace.view', 'booking.book_any', 'booking.approve'] },
     ]);
-    // Review I3: the saved form is drawn again, so the focus goes to what says it's saved.
+    // The saved form is drawn again, so the focus goes to what says it's saved.
     await waitFor(() => expect(document.activeElement?.textContent).toBe('Saved.'));
   });
 

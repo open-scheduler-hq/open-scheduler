@@ -1,5 +1,5 @@
 /**
- * Saving a file the API sends (M4 spec §11; M7 part H1 plan, decision 11): its name from `Content-Disposition`, the
+ * Saving a file the API sends (M4 spec §11): its name from `Content-Disposition`, the
  * browser's download through a link, and the query that gives a language's CSV its usual format. The timeline's
  * "Export CSV" and a host's own export screens use the same ones.
  */

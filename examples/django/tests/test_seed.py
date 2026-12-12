@@ -1,4 +1,4 @@
-"""`uv run manage.py seed` (part C plan, decision 8): Alice (a superuser) and Bob, and a workspace of meeting rooms."""
+"""`uv run manage.py seed`: Alice (a superuser) and Bob, and a workspace of meeting rooms."""
 
 from io import StringIO
 from pathlib import Path

@@ -1,4 +1,4 @@
-"""Schedules (M8 spec §4.1; plan decisions 1–7): a schedule's job is queued once per slot, one per tenant, by
+"""Schedules (M8 spec §4.1): a schedule's job is queued once per slot, one per tenant, by
 whichever worker gets there first; a missed slot isn't queued; switched off, none is."""
 
 import threading
@@ -193,7 +193,7 @@ def second(db: Database) -> Iterator[Database]:
 def test_workers_racing_for_a_slot_queue_it_once(
     db: Database, second: Database, clock: Clock, ticker: Ticker, scheduler: Scheduler
 ) -> None:
-    """Plan Review Focus 2: threads of two engines at once; on PostgreSQL, ON CONFLICT DO NOTHING."""
+    """Threads of two engines at once; on PostgreSQL, ON CONFLICT DO NOTHING."""
     racers = [make(database, clock, ticker) for database in (db, second, db, second)]
     barrier = threading.Barrier(len(racers))
     queued: list[int] = []

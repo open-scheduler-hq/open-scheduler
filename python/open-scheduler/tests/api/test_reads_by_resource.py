@@ -1,4 +1,4 @@
-"""What a resource's page reads (M8 spec §10, amended by part E plan decision 24): `GET /v1/workspaces?resource_id=`
+"""What a resource's page reads (M8 spec §10): `GET /v1/workspaces?resource_id=`
 gives the workspaces whose tree has the resource, and `GET /v1/bookings?resource_id=` its bookings across them."""
 
 import uuid

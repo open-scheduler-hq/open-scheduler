@@ -1,5 +1,5 @@
 /**
- * The page's connection to both APIs (part F plan, decision 3): the CSRF token, in memory only; which organization a
+ * The page's connection to both APIs: the CSRF token, in memory only; which organization a
  * request acts in, read from the page's address at the moment of the request; and what the app does about an answer
  * that isn't a page's to show (the session ended, the person left the organization, …).
  */
@@ -53,7 +53,7 @@ export class Connection {
   /**
    * The organization an account page (`/settings/*`, `/welcome`) shows: this tab's copy of the session's current one,
    * kept by the session. Named on requests when the address names none, so another tab moving the server's current
-   * organization can't change what this tab reads or writes (review I2).
+   * organization can't change what this tab reads or writes.
    */
   accountOrganization: string | null = null;
 

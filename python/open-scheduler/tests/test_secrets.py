@@ -1,4 +1,4 @@
-"""Sealed secrets in the library (M9 spec §2.5; part A plan, Task 1): moved from the app, same format."""
+"""Sealed secrets in the library (M9 spec §2.5): moved from the app, same format."""
 
 import subprocess
 import sys

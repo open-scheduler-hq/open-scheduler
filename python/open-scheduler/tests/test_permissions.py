@@ -289,7 +289,7 @@ def test_a_quota_subjects_numbers_show_to_the_subject_and_to_view_private() -> N
 
 
 def test_an_own_balance_shows_to_the_subject_admins_and_view_private() -> None:
-    """M8 plan decision 22: `quota.view_balance` for a quota with `balances: "own"`."""
+    """`quota.view_balance` for a quota with `balances: "own"`."""
     assert decide(check("quota.view_balance", "workspace.view", target=quota_subject("alice")))
     assert not decide(check("quota.view_balance", target=quota_subject("alice")))  # not even her own, unseen
     assert decide(check("quota.view_balance", "workspace.view", "workspace.admin", target=quota_subject("bob")))
@@ -322,7 +322,7 @@ def substitute_row(user_id: str, workspace_id: uuid.UUID | None = WS) -> Approva
 
 
 def test_substitute_manage_gives_only_what_one_holds() -> None:
-    """M8 spec §3.3, part B plan decision 24: one's own row; another's with what approving there takes, or tenant-wide
+    """M8 spec §3.3: one's own row; another's with what approving there takes, or tenant-wide
     with `tenant.admin`."""
     approver = ("workspace.view", "workspace.admin", "booking.approve")
     assert decide(check("substitute.manage", target=substitute_row("alice")))  # one's own, holding nothing

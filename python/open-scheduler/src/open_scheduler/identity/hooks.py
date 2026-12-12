@@ -136,7 +136,7 @@ class JwtHooks:
         return REALM
 
     def request_credential(self, request: Request) -> Credential:
-        """`bearer` for a token that passed, `other` otherwise (M9 part D plan, decision 5). The engine has no
+        """`bearer` for a token that passed, `other` otherwise. The engine has no
         read-only tokens: a token's scopes are the host's to map, through its roles."""
         return Credential("bearer") if isinstance(self._checked(request), Checked) else Credential("other")
 

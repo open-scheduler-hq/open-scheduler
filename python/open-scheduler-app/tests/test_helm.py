@@ -1,4 +1,4 @@
-"""The Helm chart's rendered manifests (part I plan, decisions 6 and 7): `deploy/helm/check.sh` renders the chart for
+"""The Helm chart's rendered manifests: `deploy/helm/check.sh` renders the chart for
 each values file in `deploy/helm/ci/` into `$OS_HELM_RENDERED/<name>.yaml`, and this test reads them. Skipped without
 the variable (`just helm-check` sets it); a missing rendered file fails. No cluster: the environment each container
 would get is checked by the app's own `read_app_settings`, with each `…_FILE` pointing at its value."""
@@ -182,7 +182,7 @@ def test_the_web_pods_are_probed_and_the_worker_isnt() -> None:
     assert web["startupProbe"]["failureThreshold"] == 60  # startupSeconds 300
     assert web["readinessProbe"]["httpGet"]["path"] == "/readyz"
     assert web["livenessProbe"]["httpGet"]["path"] == "/healthz"
-    # /readyz asks the database: the default second is too short on a loaded node (the M7 part I review).
+    # /readyz asks the database: the default second is too short on a loaded node.
     for probe in ("startupProbe", "readinessProbe", "livenessProbe"):
         assert web[probe]["timeoutSeconds"] == 5, probe
     worker = container(one(documents, "Deployment", "worker"))
@@ -278,7 +278,7 @@ def mounted_files(documents: list[dict[str, Any]], workload: dict[str, Any]) -> 
 
 @pytest.mark.parametrize("name", ALL)
 def test_each_pod_s_environment_is_one_the_app_accepts(name: str, tmp_path: Path) -> None:
-    """Each `…_FILE` must name a file the projected volume holds (the M7 part I review: dropping an item, renaming a
+    """Each `…_FILE` must name a file the projected volume holds (dropping an item, renaming a
     path or an unreadable mode passed before), and the app's own reader must accept the environment with them."""
     documents = rendered(name)
     for workload in workloads(documents):
@@ -325,6 +325,6 @@ def test_pictures_in_s3_take_their_keys_as_files() -> None:
 
 
 def test_pictures_off_unquoted_is_off() -> None:
-    """Review I6: `kind: off` in a values file is YAML's false; the chart reads it as `off`, as `--set` gives it."""
+    """`kind: off` in a values file is YAML's false; the chart reads it as `off`, as `--set` gives it."""
     for workload in workloads(rendered("files-off")):
         assert env(workload)["OPEN_SCHEDULER_FILES"] == "off"

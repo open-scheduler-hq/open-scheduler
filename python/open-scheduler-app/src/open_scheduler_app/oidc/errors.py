@@ -1,4 +1,4 @@
-"""Why a sign-in with a provider stopped (part E plan, decision 18): the public `code` the sign-in screen shows, the
+"""Why a sign-in with a provider stopped: the public `code` the sign-in screen shows, the
 precise `reason`, which is logged and never shown, and the provider's own error code when it sent one. Neither holds
 a token, a code or a secret."""
 

@@ -1,5 +1,5 @@
 /**
- * A workspace's blocked periods (part H2 plan, Task 7, decision 9, Review Focus 2 and 5): the list sorted with the
+ * A workspace's blocked periods: the list sorted with the
  * past folded away, times in the workspace's zone (New York, with the browser in Berlin), types and tree entries by
  * name; a new period of whole days or of wall times; chosen types and entries; gone ones noted, kept through a rename
  * and dropped by a change; a stored period of whole days opening as such; seconds kept through a rename; only changes
@@ -273,7 +273,7 @@ describe('a blocked period’s page', () => {
     await waitFor(() => expect(patches(fake)).toEqual([{ name: 'Audit (moved)' }]));
   });
 
-  it('fills the days from the stored times when "All day" is ticked, and the times from the days when it isn’t (review I1)', async () => {
+  it('fills the days from the stored times when "All day" is ticked, and the times from the days when it isn’t', async () => {
     const fake = api();
     renderApp(`${BASE}/p-gone`, fake);
     fireEvent.click(await screen.findByLabelText('All day'));
@@ -284,7 +284,7 @@ describe('a blocked period’s page', () => {
     expect((screen.getByLabelText('End') as HTMLInputElement).value).toBe('2026-08-10T15:00');
   });
 
-  it('gives a timed period that ends at midnight the day before as its last day (review I1)', async () => {
+  it('gives a timed period that ends at midnight the day before as its last day', async () => {
     const late = period({ id: 'p-late', name: 'Late', start: '2026-03-10T13:00:00Z', end: '2026-03-12T04:00:00Z' });
     const fake = api({ 'GET /api/v1/blocked-periods/{blocked_period_id}': () => json(late) });
     renderApp(`${BASE}/p-late`, fake);
@@ -294,7 +294,7 @@ describe('a blocked period’s page', () => {
     expect((screen.getByLabelText('Last day') as HTMLInputElement).value).toBe('2026-03-11');
   });
 
-  it('opens a whole-day period’s times at its first and after its last day when "All day" is unticked (review I1)', async () => {
+  it('opens a whole-day period’s times at its first and after its last day when "All day" is unticked', async () => {
     const fake = api();
     renderApp(`${BASE}/p-summer`, fake);
     fireEvent.click(await screen.findByLabelText('All day'));

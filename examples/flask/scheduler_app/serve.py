@@ -1,4 +1,4 @@
-"""`uv run serve` (part C plan, decisions 1 and 6): the example under waitress.
+"""`uv run serve`: the example under waitress.
 
 Each open timeline holds one of waitress's threads for its live stream (WSGI has no other way), so `--threads` is the
 number of timelines open at once plus a few for the other requests (default 32). A stop (Ctrl+C or SIGTERM) first

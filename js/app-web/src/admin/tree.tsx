@@ -1,5 +1,5 @@
 /**
- * A workspace's tree (`…/workspaces/<id>/tree`; part H2 plan, decision 4): its entries, resources and groups, drawn
+ * A workspace's tree (`…/workspaces/<id>/tree`): its entries, resources and groups, drawn
  * as the server keeps them (any entry can hold others: site → lab → instrument). Each entry's actions rename a group,
  * move it up, down, into the entry above or out of its parent, or remove it; dragging an entry onto another puts it
  * before that one, onto "Into …" last inside one, onto "At the end" last at the top. Every move is one `PATCH` with
@@ -194,7 +194,7 @@ export function TreePage() {
   const placeId = rowOf.has(place) ? place : '';
 
   // After a move or a rename, once the tree is read again: the entry's same action, else its first one still on,
-  // else its actions' button (part H2 plan, decision 4: a keyboard user can press it again).
+  // else its actions' button (a keyboard user can press it again).
   useEffect(() => {
     if (!focusAfter || read.data === focusAfter.before) return;
     setFocusAfter(null);
@@ -380,7 +380,7 @@ export function TreePage() {
               onConfirm={() => void remove(row)}
             />
           </RowActions>
-          {/* Laid over the entry's end, so that starting a drag moves nothing on the page (part H2 review); none on
+          {/* Laid over the entry's end, so that starting a drag moves nothing on the page; none on
               the entry being dragged, where a drop would do nothing. */}
           {dragging !== null && dragging !== node.id && (
             // biome-ignore lint/a11y/noStaticElementInteractions: dropping is the mouse's way; each entry's actions are the keyboard's.

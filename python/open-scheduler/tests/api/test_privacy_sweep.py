@@ -1,4 +1,4 @@
-"""The privacy sweep (M3 spec §4; the plan's Review Focus 1): private values hold a marker, and no answer of any route
+"""The privacy sweep (M3 spec §4): private values hold a marker, and no answer of any route
 to a user who may not see them carries it: reads, write answers, 409 and 422 bodies, dry runs, a series' rejected
 and skipped occurrences, balances and the timeline.
 
@@ -497,7 +497,7 @@ def _(frank: TestClient, s: Seed) -> None:
     for entry in found["resources"]:
         assert entry.keys() == {"resource_id", "capacity", "capacity_unit", "capacity_unit_texts", "values"}
         for value in entry["values"]:
-            # `tentative` counts only this workspace's non-private bookings (M8 part F plan decision 9).
+            # `tentative` counts only this workspace's non-private bookings.
             assert value.keys() == {"state", "present", "available", "booked", "ratio", "peak", "tentative"}
     assert any(value["state"] != "off" for entry in found["resources"] for value in entry["values"])
 
@@ -578,7 +578,7 @@ def _(frank: TestClient, s: Seed) -> None:
 
 @probe("GET", "/event-types")
 def _(frank: TestClient, s: Seed) -> None:
-    """The library's vocabulary, the same for every tenant (M7 part H1 plan, decision 11)."""
+    """The library's vocabulary, the same for every tenant."""
     kinds = ask(frank, "GET", "/event-types", status=200)
     assert all(set(kind) == {"kind", "actions"} for kind in kinds)
 
@@ -704,7 +704,7 @@ def _(frank: TestClient, s: Seed) -> None:
     # Across workspaces (M7 spec §3.5): each booking as Frank, or Ann, may see it.
     mine = ask(frank, "GET", "/bookings", status=200, params={"mine": "true", **WINDOW, "include": "allowed,users"})
     assert {s.bobs_sick, s.zeds_sick}.isdisjoint(ids(mine))
-    # Frank's `workspace.admin` approves any stage (M8 part B plan, decision 3), but never what he can't see.
+    # Frank's `workspace.admin` approves any stage, but never what he can't see.
     for reader in (frank, approver(frank)):
         approvable = ask(
             reader, "GET", "/bookings", status=200, params={"approvable": "true", "include": "allowed,users"}
@@ -764,7 +764,7 @@ def _(frank: TestClient, s: Seed) -> None:
 @probe("POST", "/bookings/{booking_id}/approve")
 def _(frank: TestClient, s: Seed) -> None:
     ask(frank, "POST", f"/bookings/{s.bobs_sick}/approve", status=403)
-    # Frank's `workspace.admin` approves any stage (M8 part B plan, decision 3): Alice's meeting is confirmed already.
+    # Frank's `workspace.admin` approves any stage: Alice's meeting is confirmed already.
     ask(frank, "POST", f"/bookings/{s.meeting_booking}/approve", status=409)
     ann = approver(frank)
     ask(ann, "POST", f"/bookings/{s.bobs_sick}/approve", status=403)
@@ -1139,7 +1139,7 @@ def _(frank: TestClient, s: Seed) -> None:
 
 @probe("POST", "/templates/describe")
 def _(frank: TestClient, s: Seed) -> None:
-    """The document's own texts, and nothing of any tenant (M7 part H1 plan, decision 11)."""
+    """The document's own texts, and nothing of any tenant."""
     document = {"format": 1, "name": "Mine", "workspace": {"name": "Mine"}}
     answer = ask(frank, "POST", "/templates/describe", {"template": document, "locale": "en"}, status=200)
     assert answer == {

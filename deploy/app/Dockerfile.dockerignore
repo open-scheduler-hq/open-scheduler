@@ -1,4 +1,4 @@
-# An allowlist (part I plan, decision 3): the app's build sees the Python packages it installs and the JS packages
+# An allowlist: the app's build sees the Python packages it installs and the JS packages
 # the web app is built from, and nothing else, so private files, local data, the engine's development key pair
 # (deploy/engine/dev/), built files and node_modules never reach the builder. deploy/app/check-context.sh lists it.
 *

@@ -1,4 +1,4 @@
-"""Open Scheduler's host hooks for Django (M6 spec §5; part C plan, decision 4): Django's login signs people in to the
+"""Open Scheduler's host hooks for Django (M6 spec §5): Django's login signs people in to the
 API too, Django's users are the people Open Scheduler names, and Django superusers are the tenant's owners.
 
 The API calls these hooks in threads of its own, outside Django's request handling, so each one that reads the

@@ -1,5 +1,5 @@
 /**
- * Fields and rules across resources in the browser (M8 spec §2.1, §2.5; part A plan, Task 8), in English and in
+ * Fields and rules across resources in the browser (M8 spec §2.1, §2.5), in English and in
  * German: Alice, the organization's admin, adds a "Qualified" people-and-groups field to a resource type and picks
  * herself on a microscope with the people picker; adds "Listed people only" on that field to the workspace's
  * "Instrument time"; books the microscope. Bob, who isn't listed, sees the microscope marked in the booking form and

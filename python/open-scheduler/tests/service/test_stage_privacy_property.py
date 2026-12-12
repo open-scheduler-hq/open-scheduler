@@ -1,9 +1,9 @@
-"""Approval stages show no private data (M8 spec §3.2; part B plan, Task 3). Over any type with a private field, public
+"""Approval stages show no private data (M8 spec §3.2). Over any type with a private field, public
 or private, any stages, any naming of the user in the resources' field, and any role without `booking.view_private`:
 every read the user can take shows no private field value, before and after they try to approve. Being a stage's
-approver lets a user act on a request, never see more of it; nor does standing in for someone who may see it (Task 4,
-review G1): the user is sometimes the current substitute of Dana (named in some fields) or of the owner, Alice, in the
-workspace or tenant-wide, and the host answers `get_user`.
+approver lets a user act on a request, never see more of it; nor does standing in for someone who may see it: the user
+is sometimes the current substitute of Dana (named in some fields) or of the owner, Alice, in the workspace or
+tenant-wide, and the host answers `get_user`.
 
 Each example works in a tenant of its own on the test's database; `decide()` answers the user's checks."""
 

@@ -136,7 +136,7 @@ def _reads_of_resource_users(db: Database) -> list[str]:
 @pytest.mark.parametrize("hooked", [True, False], ids=["hooks", "no hooks"])
 def test_the_timeline_reads_the_users_of_its_rows_once_and_only_for_hooks(db: Database, hooked: bool) -> None:
     """However many bookings it lists, the timeline reads which users their rows are in one query, and not at all
-    without hooks, which need no facts (final review, finding 2)."""
+    without hooks, which need no facts."""
     with Scheduler(db, Recorder() if hooked else None, load_entry_points=False).session("acme", ALICE) as s:
         ws = workspace(s)
         leave = booking_type(s, ws, "Leave")

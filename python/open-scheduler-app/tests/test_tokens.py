@@ -1,4 +1,4 @@
-"""API tokens (M7 spec §5.4; part D plan, decision 11): made with a name, in one of the user's organizations, read-only
+"""API tokens (M7 spec §5.4): made with a name, in one of the user's organizations, read-only
 or not, ending when asked or when the organization's `token_max_days` says; stored as a hash and a hint; found by
 the hash; used at most once a minute; revoked one by one or all at once."""
 

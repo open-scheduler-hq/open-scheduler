@@ -1,4 +1,4 @@
-"""The build hook that puts the web app into the wheel (M7 spec §4.1; part F plan, decision 15)."""
+"""The build hook that puts the web app into the wheel (M7 spec §4.1)."""
 
 import importlib.util
 import tomllib

@@ -1,4 +1,4 @@
-"""Who counts as an organization's admin (part D plan, decision 17): the active members the library's admin
+"""Who counts as an organization's admin: the active members the library's admin
 principals name, counted again inside the app's write, which locks the organization."""
 
 import uuid

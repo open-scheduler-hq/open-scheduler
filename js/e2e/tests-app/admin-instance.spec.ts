@@ -1,5 +1,5 @@
 /**
- * The instance's admin screens in the browser (part G plan, Task 10): Alice gives Judy a reset link from the Users
+ * The instance's admin screens in the browser: Alice gives Judy a reset link from the Users
  * page, which Judy uses in her own browser; Alice disables Ken, whose sign-in is then refused, and deletes him from
  * the row's folded menu; she makes an organization for an email owner, whose link shows once; and the Email section
  * shows the environment's server, read-only, whose test email arrives.
@@ -82,7 +82,7 @@ test('Alice disables Ken, whose sign-in is then refused, then deletes him', asyn
   expect(refused.ok()).toBe(false);
   await request.dispose();
 
-  // Deleting him through the folded menu: its question stays in the open menu (review I1).
+  // Deleting him through the folded menu: its question stays in the open menu.
   // The row redraws after Disable and folds its menu again, so open it until Delete shows (it raced under load).
   const remove = row.getByRole('button', { name: t('app.users.delete'), exact: true });
   await expect(async () => {

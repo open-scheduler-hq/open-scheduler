@@ -64,7 +64,7 @@ describe('readOptions', () => {
     });
   });
 
-  it('reads utilization as off, percent or left; absent leaves it to the workspace (M8 part D decision 22)', () => {
+  it('reads utilization as off, percent or left; absent leaves it to the workspace', () => {
     const base = { 'api-base': '/scheduler', workspace: 'w1' };
     const utilization = (value?: string) => {
       const read = readOptions(reader(value === undefined ? base : { ...base, utilization: value }), TODAY);

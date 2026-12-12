@@ -20,7 +20,7 @@ describe('index.html', () => {
   });
 });
 
-// Every unknown top-level path answers the index, so without a file of its own `/robots.txt` would too (review M6):
+// Every unknown top-level path answers the index, so without a file of its own `/robots.txt` would too:
 // the build ships one that keeps search engines out of an instance's sign-in and public pages.
 describe('robots.txt', () => {
   it('ships in public/, asking every crawler to stay out', () => {

@@ -1,4 +1,4 @@
-"""The template format's items as the API's input models (M4 spec §13.1; M9 part B plan, decision 3): each section's
+"""The template format's items as the API's input models (M4 spec §13.1): each section's
 model, and the keys a template names otherwise than its model (`RENAMES`). Applying a template validates each item
 against these, and anything describing the format (such as the AI plugin's guide) reads them, so both agree."""
 

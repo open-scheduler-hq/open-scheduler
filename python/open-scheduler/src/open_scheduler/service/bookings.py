@@ -410,7 +410,7 @@ class Bookings:
             visibility = Visibility(self._ctx, s)
             visibility.require(shown)
             show = visibility.comments(shown)
-            # A handover's notes show to handlers too, so one reads what another wrote (part D plan decision 20a).
+            # A handover's notes show to handlers too, so one reads what another wrote.
             handler = show or visibility.may("booking.handover", shown)
             base = select(BookingStatusChange).where(BookingStatusChange.booking_id == id)
             page = paginate(
@@ -536,7 +536,7 @@ class Bookings:
             if approvable:
                 base = base.where(Booking.status == BookingStatus.REQUESTED.value)
             now = self._ctx.now()
-            if overdue:  # out, not returned, past its end (M8 spec §5.1, part D plan decision 17a)
+            if overdue:  # out, not returned, past its end (M8 spec §5.1)
                 base = base.where(
                     Booking.checked_out_at.is_not(None), Booking.returned_at.is_(None), Booking.end_at <= now
                 )
@@ -577,7 +577,7 @@ class Bookings:
 
                 allowed = {b.id: booking_actions(self._ctx, b, view_private=sees_private(b)) for b in page.items}
             result = BookingPage(items=items, next_cursor=page.next_cursor, allowed=allowed)
-        if "users" in include:  # after the read has given its connection back (review of the M6 part A plan, I11)
+        if "users" in include:  # after the read has given its connection back
             people = (id for b in result.items for id in (b.created_by, b.booked_for, b.checked_out_by, b.returned_by))
             result = result.model_copy(update={"users": name_users(self._ctx.hooks, self._ctx.tenant_id, people)})
         return result
@@ -585,7 +585,7 @@ class Bookings:
 
 def _stays_confirmed_while_out(ctx: Context, booking: Booking, plan: steps.Plan, default: BookingStatus) -> bool:
     """Whether a change to a checked-out, confirmed booking that would make it a request again keeps it confirmed:
-    when its writer may confirm it at once, as an approver may (part D plan decision 11; final review I7). Otherwise
+    when its writer may confirm it at once, as an approver may. Otherwise
     `_refuse_while_out` refuses it with reason `needs_approval`."""
     if not is_out(booking) or booking.status != BookingStatus.CONFIRMED.value:
         return False
@@ -611,7 +611,7 @@ def _refuse_while_out(
     type_changed: bool,
     now: datetime,
 ) -> None:
-    """A checked-out booking (M8 spec §5.1, part D plan decision 11) keeps its start, resources and amounts (in any
+    """A checked-out booking (M8 spec §5.1) keeps its start, resources and amounts (in any
     order), type, person and status, and its end moves only later: 409 `booking.checked_out`. A change that would
     make it a request again is refused too (reason `needs_approval`): a loan that's out can't wait for a decision."""
     if not is_out(booking):
@@ -628,7 +628,7 @@ def _refuse_while_out(
     if plan.status.value != booking.status:
         raise checked_out(booking, "needs_approval")
     if end > booking.end_at and end > now:
-        # Extended into the future: announced again if it runs late again (part D plan decision 15); to a time already
+        # Extended into the future: announced again if it runs late again; to a time already
         # past, it's still the overdue loan its people were told of.
         booking.overdue_at = None
 

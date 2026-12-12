@@ -1,5 +1,5 @@
 /**
- * Pictures in the demo (M8 part E, Task 4): the seed gives Microscope 1 a picture (its device type's `photo` field).
+ * Pictures in the demo (M8 part E): the seed gives Microscope 1 a picture (its device type's `photo` field).
  * Hovering its row in the timeline shows its tooltip with the picture, fetched through the element's client as a
  * `blob:` URL; a group row has no tooltip. The booking form's resource list shows the picture as a thumbnail.
  */

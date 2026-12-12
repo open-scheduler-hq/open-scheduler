@@ -68,7 +68,7 @@ describe('readListOptions', () => {
     });
   });
 
-  it('reads `sort` as a comma list of column ids; empty is none (M8 part G decision 17)', () => {
+  it('reads `sort` as a comma list of column ids; empty is none', () => {
     const sort = (value: string | undefined) => {
       const result = readListOptions(reader(value === undefined ? REQUIRED : { ...REQUIRED, sort: value }));
       return 'options' in result ? result.options.sort : undefined;
@@ -96,7 +96,7 @@ describe('readListOptions', () => {
     expect(listSorters(['nope'], columns)).toEqual([{ field: 'start', ascending: true }]);
   });
 
-  it('takes `status` as requested, confirmed or overdue (M8 part D decision 29)', () => {
+  it('takes `status` as requested, confirmed or overdue', () => {
     const status = (value: string) => {
       const result = readListOptions(reader({ ...REQUIRED, status: value }));
       return 'options' in result ? result.options.status : undefined;

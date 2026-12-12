@@ -1,4 +1,4 @@
-/** The resource types (part H1 plan, Task 3): the list, a new one, editing one, deleting, and the refusals. */
+/** The resource types: the list, a new one, editing one, deleting, and the refusals. */
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { adminApi, calendarOut, page, resourceTypeOut, sent } from './admin';

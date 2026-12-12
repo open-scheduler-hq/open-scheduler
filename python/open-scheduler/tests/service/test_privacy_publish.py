@@ -54,7 +54,7 @@ def test_making_a_private_field_public_or_removing_it_needs_view_private(
     setup: SchedulerSession, clinic: Clinic, as_: Users
 ) -> None:
     """Removing the meeting's private agenda and then adding a public one would show the stored agendas, so the removal
-    asks too (the plan's Review Focus 4)."""
+    asks too."""
     frank, alice = as_("frank"), as_("alice")
     for defs in ([PUBLIC_AGENDA, ROOM], [ROOM]):
         with pytest.raises(Forbidden, match=PUBLISH_REFUSED):
@@ -107,7 +107,7 @@ def test_a_resource_types_fields_still_need_only_tenant_admin(
 
 
 def test_linking_a_row_to_a_user_needs_view_private(setup: SchedulerSession, clinic: Clinic, as_: Users) -> None:
-    """The review's finding: a row's user is involved in the bookings on it (§2.3), so linking Bob's row to Ivan would
+    """A row's user is involved in the bookings on it (§2.3), so linking Bob's row to Ivan would
     show Ivan Bob's sick leave and its note. Ivan administers the tenant but may not see private data, and managing
     roles can't raise their rights (§3.3): linking a row to a user, or to another one, asks `workspace.view_private`
     too, tenant-wide. Unlinking shows nothing, and a new row has no bookings."""

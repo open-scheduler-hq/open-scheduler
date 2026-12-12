@@ -1,7 +1,7 @@
-"""Signing in through a provider (M7 spec §7.2; part E plan, decisions 17, 18 and 23).
+"""Signing in through a provider (M7 spec §7.2).
 
 The start makes a login record (a one-time code of kind `oidc_login` whose code is the `state`, 10 minutes): the
-provider's slug and issuer, `next`, the purpose (`sign_in`; `link` and `confirm` with Task 13), and the PKCE verifier
+provider's slug and issuer, `next`, the purpose (`sign_in`; `link` and `confirm` included), and the PKCE verifier
 and the nonce, sealed under the record's id. Its cookie (`__Host-os_oidc` over https, `os_oidc` over http; `HttpOnly`,
 `SameSite=Lax`, since the provider's redirect is a cross-site navigation) holds the record's id.
 
@@ -330,7 +330,7 @@ def _start(
 
 def _proved_at(claims: Claims, now: datetime) -> datetime | None:
     """When the person signed in at the provider, as its ID token says (`auth_time`): the session counts as a recent
-    confirmation only that recently, never on a provider's say-so of an older sign-in, or of none (review I2)."""
+    confirmation only that recently, never on a provider's say-so of an older sign-in, or of none."""
     signed_in = claims.auth_time
     if signed_in is None or signed_in > now + LEEWAY:
         return None

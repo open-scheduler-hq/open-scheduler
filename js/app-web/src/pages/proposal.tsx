@@ -1,5 +1,5 @@
 /**
- * An assistant's proposals (M9 part D, decision 14): an MCP client proposes, the person opens the link, the workspace's
+ * An assistant's proposals: an MCP client proposes, the person opens the link, the workspace's
  * page shows it, and only the person saves. A booking proposal opens the booking form with its draft (the workspace's
  * page does that); a cancel proposal opens `CancelProposal`. None of it needs the AI to book: MCP needs no key.
  */

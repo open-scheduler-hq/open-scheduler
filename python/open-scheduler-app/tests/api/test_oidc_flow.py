@@ -1,4 +1,4 @@
-"""Signing in through a provider (M7 spec §7.2; part E plan, decisions 17, 18, 23 and 25; Task 11): the start's login
+"""Signing in through a provider (M7 spec §7.2): the start's login
 record and cookie, the callback's checks, and signing in a known identity, with its second factor or the provider's.
 Every refusal lands on `/sign-in?oidc_error=<code>` with no session, the login cookie cleared."""
 

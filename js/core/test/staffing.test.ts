@@ -1,5 +1,5 @@
 /**
- * Staffing in the core (M8 spec §7; part F plan decisions 9–12): a tentative booking's class and row, the filter's
+ * Staffing in the core (M8 spec §7): a tentative booking's class and row, the filter's
  * "Hide tentative", a draft's flag, archived types left out of a new booking, and utilization's tentative share.
  */
 import { describe, expect, it } from 'vitest';
@@ -41,7 +41,7 @@ describe('a tentative booking on the timeline, the calendar and the list', () =>
   });
 });
 
-describe('"Hide tentative" (part F plan decision 12)', () => {
+describe('"Hide tentative"', () => {
   const firm: FilterBooking = { kind: 'booking', bookingTypeId: TYPE, resourceUserIds: [null], tentative: false };
   const maybe: FilterBooking = { ...firm, tentative: true };
 
@@ -75,7 +75,7 @@ describe('"Hide tentative" (part F plan decision 12)', () => {
   });
 });
 
-describe('a draft’s tentative flag (part F plan decisions 11, 11a)', () => {
+describe('a draft’s tentative flag', () => {
   const open = type({ id: 'open', tentative: true });
   const firmOnly = type({ id: 'firm' });
   const closed = type({ id: 'closed', archived: true, tentative: true });
@@ -114,7 +114,7 @@ describe('a draft’s tentative flag (part F plan decisions 11, 11a)', () => {
   });
 });
 
-describe('utilization’s tentative share (part F plan decision 9)', () => {
+describe('utilization’s tentative share', () => {
   const value = (booked: number, tentative: number): UtilizationValue => ({
     state: 'working',
     present: 8,
@@ -131,7 +131,7 @@ describe('utilization’s tentative share (part F plan decision 9)', () => {
     expect(none).not.toHaveProperty('tentative');
   });
 
-  it('says how much of what is booked is tentative in the hover, as the band shows it (review 362)', () => {
+  it('says how much of what is booked is tentative in the hover, as the band shows it', () => {
     const alice = { name: 'Alice', capacity: 100, unit: '%' };
     expect(utilizationText(createTranslator('en'), alice, 'Mon', value(6.4, 1.6))).toBe(
       'Alice, Mon: 80 of 100 % booked (80%), of which 25% tentative',

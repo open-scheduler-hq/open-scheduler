@@ -1,17 +1,16 @@
 /**
- * A workspace (`/o/:org/w/:id`, part F plan, Task 9): its name, a switch between the timeline, the calendar and the
+ * A workspace (`/o/:org/w/:id`): its name, a switch between the timeline, the calendar and the
  * list, "New booking", and the view. The view's scale and date live in the address (replaced, not pushed); the
  * filter is kept across the views. The elements' refused requests go through the app's connection, which ends the
  * session or moves the page where it should; what it leaves shows in a line under the view. When the workspace has
  * quotas, the person's own balances show above the view, and the new-booking dialog shows the balances of the one
- * resource the form books beside it (M8 plan decision 30). `?book=<resource>` (a resource's page's "Book") opens the
- * new-booking dialog with that resource picked, and closing it drops `book` from the address (M8 part E plan,
- * decision 23). Without a view in the address the page starts at the person's last view of this workspace, else at
- * the workspace's `views.default`; without a scale the elements start at its `views.range` themselves (part D decision
- * 30; M8 part G decision 18). With `views.host.today` the switch has "Today": the list of today's bookings in the
- * workspace's zone, by type and then resource, where a phone starts (part G decision 16). An assistant's proposal
- * (`?proposal=`) that is gone says so and leaves the address; one that can't be read for another reason (a 5xx, the
- * network) says why and offers "Try again", keeping the address.
+ * resource the form books beside it. `?book=<resource>` (a resource's page's "Book") opens the
+ * new-booking dialog with that resource picked, and closing it drops `book` from the address. Without a view in the
+ * address the page starts at the person's last view of this workspace, else at the workspace's `views.default`; without
+ * a scale the elements start at its `views.range` themselves. With `views.host.today` the switch
+ * has "Today": the list of today's bookings in the workspace's zone, by type and then resource, where a phone starts.
+ * An assistant's proposal (`?proposal=`) that is gone says so and leaves the address; one that can't be read for
+ * another reason (a 5xx, the network) says why and offers "Try again", keeping the address.
  */
 import type { Filter, Problem } from '@open-scheduler/core';
 import { Balances, BookingForm, BookingList, Timeline } from '@open-scheduler/react';
@@ -55,13 +54,13 @@ export function WorkspacePage() {
   const [creating, setCreating] = useState(bookFor !== null);
   const [picked, setPicked] = useState<readonly string[]>([]);
   const [proposal, setProposal] = useState<Pick<AiProposeOut, 'draft' | 'labels'> | null>(null);
-  // An assistant's proposal the address names (M9 part D, decision 14), and the one the open form came from.
+  // An assistant's proposal the address names, and the one the open form came from.
   const proposalId = search.get('proposal');
   const asked = useProposal(proposalId);
   const [fromAssistant, setFromAssistant] = useState<string | null>(null);
   const opened = useRef<string | null>(null); // shown once: the address drops `proposal` a render after it closes
   const discard = useDiscard();
-  // "Describe it" shows when the organization's AI books (M9 part C, decision 12); absent without the plugin.
+  // "Describe it" shows when the organization's AI books; absent without the plugin.
   const aiStatus = useApi((signal) => unwrap(ai.GET('/v1/plugins/ai/status', { signal })), [ai]);
   const bookingAi = aiStatus.data?.booking === true;
   const balances = useWorkspaceBalances(id);
@@ -191,7 +190,7 @@ export function WorkspacePage() {
             key={id}
             workspace={id}
             onDraft={(answer) => {
-              if (creating) return; // the person opened the form meanwhile: their form stays as it is (review M9C I3)
+              if (creating) return; // the person opened the form meanwhile: their form stays as it is
               setProposal(answer);
               setFromAssistant(null);
               setCreating(true);

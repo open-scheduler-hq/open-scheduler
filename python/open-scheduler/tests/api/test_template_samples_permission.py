@@ -1,4 +1,4 @@
-"""A sample booking refused by permission is left out (M8 part G plan, decision 8): samples are best effort (M4 spec
+"""A sample booking refused by permission is left out: samples are best effort (M4 spec
 §13.3), so a `status: confirmed` sample that the applier may not confirm for themselves leaves the rest applied."""
 
 from collections.abc import Iterator

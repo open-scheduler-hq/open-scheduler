@@ -1,4 +1,4 @@
-"""`AppHooks.tenant_locale` (M8 part C plan, decision 14): the library writes a tenant's texts, such as a carry-over
+"""`AppHooks.tenant_locale`: the library writes a tenant's texts, such as a carry-over
 grant's note, in its organization's language; none chosen, the instance tenant and unknown ids leave it to the
 engine's `OPEN_SCHEDULER_LOCALE`."""
 

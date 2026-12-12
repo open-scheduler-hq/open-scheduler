@@ -411,8 +411,7 @@ def test_bootstrap_gives_the_owner_role_back_tenant_admin_and_nothing_else(db: D
 
 def test_bootstrap_can_give_the_owner_role_back_every_permission(db: Database) -> None:
     """An owner who takes a permission off the owner role can't put it back: `role.write` needs every permission of
-    the role as it would be saved. Bootstrap says what the role lacks, and with `reset_role` gives it all back (final
-    review, finding 1)."""
+    the role as it would be saved. Bootstrap says what the role lacks, and with `reset_role` gives it all back."""
     scheduler = Scheduler(db, DecideHooks(), load_entry_points=False)
     scheduler.bootstrap_owner("acme", "alice")
     with scheduler.session("acme", ALICE) as s:

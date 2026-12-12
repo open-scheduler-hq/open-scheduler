@@ -47,7 +47,7 @@ test('the tentative allocation is hatched, marked in the strip, and "Hide tentat
   await expect(hatched.locator('.b-sch-event')).toHaveClass(/os-tentative/);
   await expect(await stripCell(page, 'Chris', '2026-12-14')).toHaveAttribute('data-tentative', /.+/);
   await expect((await stripCell(page, 'Chris', '2026-12-14')).locator('.os-u-tentative')).toHaveCount(1);
-  // The cell's percentage paints above the band (review M2): the band sits under the text in the cell's own stack.
+  // The cell's percentage paints above the band: the band sits under the text in the cell's own stack.
   // (Measured on screen: the text's darkest pixel went from rgb(154 154 154) to rgb(31 31 31).)
   const stack = await (await stripCell(page, 'Chris', '2026-12-14')).evaluate((cell) => {
     const band = cell.querySelector('.os-u-tentative');
@@ -116,7 +116,7 @@ test('the calendar hatches the tentative allocation, and the list marks its row'
   await expect(listed.locator('.os-tentative-mark')).toHaveText('Tentative');
 });
 
-test('the list clears the hatch when the booking is made firm (review I2)', async ({ page }) => {
+test('the list clears the hatch when the booking is made firm', async ({ page }) => {
   await openPage(page, '/demo/list', 'locale=en', 'Alice', 'os-list');
   const projects = await workspaceId(page, 'Projects');
   const allocation = (await items<{ id: string; name: string }>(page, `booking-types?workspace_id=${projects}`)).find(
@@ -147,9 +147,7 @@ test('the list clears the hatch when the booking is made firm (review I2)', asyn
   await expect(listed).not.toHaveClass(/os-tentative/);
 });
 
-test('with every type archived, drawing on the timeline says so in a sheet that closes (review I3)', async ({
-  page,
-}) => {
+test('with every type archived, drawing on the timeline says so in a sheet that closes', async ({ page }) => {
   await open(page, QUIET_WEEK);
   const api = page.request;
   const made = await api.post('/scheduler/v1/workspaces', { data: { name: 'Z archived', time_zone: 'UTC' } });

@@ -256,7 +256,7 @@ test('the year’s read answers within 2 s with the demo’s data', async ({ pag
   expect(response.request().timing().responseEnd).toBeLessThan(2000);
 });
 
-test('a view change reads the strip once, for the window the bars were loaded for (review I2)', async ({ page }) => {
+test('a view change reads the strip once, for the window the bars were loaded for', async ({ page }) => {
   const reads = requestsTo(page.context(), '/utilization');
   const loads = requestsTo(page.context(), '/timeline');
   await showProjects(page, THIS_WEEK);
@@ -273,7 +273,7 @@ test('a view change reads the strip once, for the window the bars were loaded fo
   ]);
 });
 
-test('west of the workspace’s zone, each cell keeps its own day, in its hover and in the year’s weeks (review I3)', async ({
+test('west of the workspace’s zone, each cell keeps its own day, in its hover and in the year’s weeks', async ({
   page,
 }) => {
   await showProjects(page, `${THIS_WEEK}&zone=America/New_York`);
@@ -300,7 +300,7 @@ test('west of the workspace’s zone, each cell keeps its own day, in its hover 
   await expect(hoverText(page)).toContainText('Bob, week 51: 50 of 100 % booked (50%)');
 });
 
-test('a failed read is tried again after 3 s; when that fails too, the strip goes and the page hears os-error (review I4)', async ({
+test('a failed read is tried again after 3 s; when that fails too, the strip goes and the page hears os-error', async ({
   page,
 }) => {
   await showProjects(page, THIS_WEEK);

@@ -69,7 +69,7 @@ def passes(
     periods: Sequence[BlockedPeriodSpec],
     holidays: HolidayLookup = NO_HOLIDAYS,
 ) -> bool:
-    """The oracle: whether a booking there draws nothing from the engine's own checks (plan decision 2)."""
+    """The oracle: whether a booking there draws nothing from the engine's own checks."""
     spec = candidate(q, start, end, resources)
     capacities = {r.id: r.capacity for r in resources}
     if check_capacity(spec, existing, capacities):

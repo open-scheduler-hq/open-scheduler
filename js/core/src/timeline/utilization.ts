@@ -102,7 +102,7 @@ function ratioLevel(ratio: number): Exclude<UtilizationLevel, 'away' | 'off'> {
 }
 
 /**
- * A "units left" cell's level (M8 part D decision 26; final review I3): the most units out at once (`peak`) against
+ * A "units left" cell's level: the most units out at once (`peak`) against
  * the capacity, so all 5 laptops out for two hours of a day is full, whatever the day's average.
  */
 export function peakLevel(peak: number, capacity: number): Exclude<UtilizationLevel, 'away' | 'off'> {
@@ -200,7 +200,7 @@ export type UtilizationMode = 'off' | 'percent' | 'left';
 const TIME_OR_SHARE = /%|percent|prozent|\bh\b|^h\/|hour|stunde|\bstd\b|\bmin/i;
 
 /**
- * Whether a row can say how many units are left (part D plan decision 26): a whole-number capacity counted in a unit
+ * Whether a row can say how many units are left: a whole-number capacity counted in a unit
  * that isn't time or a share. Other rows fall back to percent.
  */
 export function leftApplies(capacity: number, unit: string | null | undefined): boolean {

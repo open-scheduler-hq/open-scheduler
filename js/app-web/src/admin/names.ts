@@ -1,5 +1,5 @@
 /**
- * The names an admin page shows (part G plan, decision 4), read once: every member (pages of 200, at most 50; past
+ * The names an admin page shows, read once: every member (pages of 200, at most 50; past
  * that `cut`), the groups, the roles and the workspaces the admin can see; and naming an assignment's principal and
  * scope with them, including those that are gone or hidden.
  */
@@ -167,9 +167,8 @@ export const PRESET_DEFAULTS: Readonly<Record<string, string>> = {
 
 /**
  * A role's name in the language shown: a preset role that keeps the English name the library gave it reads as its
- * preset's name (`app.roles.preset.*`); a renamed one, or a role of the organization's own, as it's named (docs
- * review, finding I-11). When another of `roles`, those it's shown among, reads the same, the translated one says it's
- * the preset.
+ * preset's name (`app.roles.preset.*`); a renamed one, or a role of the organization's own, as it's named. When another
+ * of `roles`, those it's shown among, reads the same, the translated one says it's the preset.
  */
 export function roleName(t: Translate, role: NamedRole, roles: readonly NamedRole[]): string {
   const name = readAs(t, role);

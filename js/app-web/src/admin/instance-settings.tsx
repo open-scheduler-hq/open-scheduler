@@ -1,5 +1,5 @@
 /**
- * The instance's settings (`/admin/settings`; part G plan, decision 12): its name, whether anyone may sign up, and who
+ * The instance's settings (`/admin/settings`): its name, whether anyone may sign up, and who
  * creates organizations; only what changed is sent, through the confirmation the server may ask for. A new name
  * rereads the status, so the header shows it.
  */

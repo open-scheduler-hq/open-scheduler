@@ -1,4 +1,4 @@
-"""Bookings in use (M8 spec §5.1; part D plan decisions 11–13, Review Focus 1 and 4): what a checked-out booking
+"""Bookings in use (M8 spec §5.1): what a checked-out booking
 refuses, what a returned one allows, series writes around checked-out occurrences, and handovers racing each other."""
 
 import threading
@@ -117,7 +117,7 @@ def test_a_returned_booking_is_ordinary(users: Users, out: BookingOut) -> None:
     assert users("alice").bookings.cancel(out.id).status == "cancelled"
 
 
-# --- series (decision 13, Review Focus 4) ----------------------------------------------------------------------------
+# --- series (decision 13) ---------------------------------------------------------------------------------------------
 
 
 def daily(users: Users, lab: Lab, count: int = 4):
@@ -177,7 +177,7 @@ def test_a_cut_series_doesnt_book_the_checked_out_date_twice(users: Users, lab: 
     assert len(starts) == len(set(s.date() for s in starts))  # one a day
 
 
-# --- races (Review Focus 1) ------------------------------------------------------------------------------------------
+# --- races ------------------------------------------------------------------------------------------------------------
 
 
 def race(*calls: object) -> list[object]:
@@ -258,7 +258,7 @@ def test_a_check_out_racing_a_series_write(db: Database, hooks: Hooks, clock: Cl
 
 
 def test_someone_who_may_approve_extends_an_out_loan_and_it_stays_confirmed(users: Users, lab: Lab) -> None:
-    """Final review I7: an extension that would need approval again stays confirmed when its writer may approve it
+    """An extension that would need approval again stays confirmed when its writer may approve it
     (decision 11's "an approver ... can extend it"), so the form's check and a drag go through without a status."""
     users("alice").booking_types.update(lab.staffed.id, BookingTypePatch(approval="required"))
     made = loan(users("mia"), lab, NOW - hours(1), NOW + hours(8))

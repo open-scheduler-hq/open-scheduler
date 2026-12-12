@@ -1,4 +1,4 @@
-/** The admin areas' shell (part G plan, Task 1, decisions 1 and 2): who sees the links and the sections. */
+/** The admin areas' shell: who sees the links and the sections. */
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { json } from './fake-api';
@@ -99,7 +99,7 @@ describe("the organization's administration", () => {
 
   it('says who may open it to anyone else, and shows no section', async () => {
     renderApp('/o/a/admin/members', adminApi({ tenantAdmin: false }));
-    // Part H2 plan, decision 3: a workspace's administrators may open it too.
+    // A workspace's administrators may open it too.
     expect(
       await screen.findByText("Only the organization's administrators and a workspace's administrators can open this."),
     ).toBeTruthy();

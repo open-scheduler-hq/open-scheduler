@@ -1,5 +1,5 @@
 /**
- * The server plugins' UI (part F plan, decision 12): their UI modules load into the registry once per organization
+ * The server plugins' UI: their UI modules load into the registry once per organization
  * and language (`loadPluginUi`), and their texts (`loadServerPlugins`, `pluginMessages`) become the translator's
  * layers. Their user settings panels are listed beside the organization's settings. The elements' built-in UI plugins
  * (`csv`, `ics`) are on the registry from the start, from `@open-scheduler/elements/plugins`, which needs no Bryntum.

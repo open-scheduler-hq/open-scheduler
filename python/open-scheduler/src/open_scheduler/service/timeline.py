@@ -133,8 +133,7 @@ def booking_actions(
     derived. `view_private` is listed when the caller says the booking's type has private fields and the user may see
     them, which the caller has already asked to hide them (M5 spec §3.3). Facts given never substitute (they are about
     then); with `substitute`, a refused `approve` on a request is asked again as a read asks it, when the user stands
-    in for someone in its workspace today, so a live update offers a substitute what a reload would (the whole-project
-    review, I4)."""
+    in for someone in its workspace today, so a live update offers a substitute what a reload would."""
     out = booking.checked_out_at is not None and booking.returned_at is None  # cancel and delete wait for its return
     names: list[BookingAction] = [
         name
@@ -152,10 +151,10 @@ def booking_actions(
 
 
 def _handover_action(booking: BookingOut) -> BookingAction | None:
-    """The handover a booking's state allows (M8 spec §5.1, part D plan decision 7): `check_out` for a confirmed
+    """The handover a booking's state allows (M8 spec §5.1): `check_out` for a confirmed
     booking of a type with handover, not out or back; `return` for one that's out. Not the clock: a check-out more than
     a day before the start is the route's refusal (`handover.too_early`), and clients offer it within a day by their
-    own clock, so an open page's `allowed` doesn't age (final review I5)."""
+    own clock, so an open page's `allowed` doesn't age."""
     if booking.checked_out_at is not None:
         return "return" if booking.returned_at is None else None
     if booking.handover == "none" or booking.status != "confirmed" or booking.returned_at is not None:
@@ -220,7 +219,7 @@ def build_timeline(
         booking_defs = {t.id: field_defs(t.field_defs) for t in booking_types}
         active = [status.value for status in ACTIVE_STATUSES]
         now = ctx.now()
-        # A loan still out past its end shows its overdue tail in a later window too (part D plan decision 17a).
+        # A loan still out past its end shows its overdue tail in a later window too.
         late = (
             and_(Booking.checked_out_at.is_not(None), Booking.returned_at.is_(None), Booking.end_at <= start)
             if start < now
@@ -354,7 +353,7 @@ def build_timeline(
         )
     # Only `bookings`' people: private blocks and other workspaces' bookings name nobody (M5 spec §12.5). Named after
     # the read has given its connection back, so a host whose lookup reads its own tables on the same engine doesn't
-    # wait for this one's (review of the M6 part A plan, I11).
+    # wait for this one's.
     # And the principals the shown resources' fields hold: private ones the reader can't see are already gone (M8 §2.1).
     people = {
         id

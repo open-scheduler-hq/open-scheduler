@@ -1,4 +1,4 @@
-"""The support servers of the app's end-to-end tests (part F plan, decision 18), on free ports in this process."""
+"""The support servers of the app's end-to-end tests, on free ports in this process."""
 
 import base64
 import hashlib
@@ -150,7 +150,7 @@ def test_the_apps_discovery_reads_it(servers: Servers, monkeypatch: pytest.Monke
 
 
 def test_its_ai_stub_answers_the_ai_plugins_own_provider(servers: Servers) -> None:
-    """M9 part A, Task 7: an OpenAI-compatible endpoint under `/llm/v1` that lists `stub-model` and answers every
+    """An OpenAI-compatible endpoint under `/llm/v1` that lists `stub-model` and answers every
     completion with the JSON its schema asks for, here the test call's `{"ok": true}`."""
     from open_scheduler_ai.calls import TEST_REQUEST
     from open_scheduler_ai.providers import ProviderSettings, build_provider, list_models
@@ -166,7 +166,7 @@ def test_its_ai_stub_answers_the_ai_plugins_own_provider(servers: Servers) -> No
 
 
 def test_its_ai_stub_answers_a_queue_whose_last_answer_repeats(servers: Servers) -> None:
-    """M9 part B, Task 7: `POST /control/llm` with `{"answers": [...]}` sets the answers in turn, the last one repeating
+    """`POST /control/llm` with `{"answers": [...]}` sets the answers in turn, the last one repeating
     (a setup's repairs); any other object is the one answer, as before."""
     from open_scheduler_ai.providers import Completion, Message, ProviderSettings, build_provider
 

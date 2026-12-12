@@ -1,4 +1,4 @@
-"""The log's order under concurrent writers (M3 spec §5.1, plan Review Focus 1): writers in one tenant get seqs 1 to N
+"""The log's order under concurrent writers (M3 spec §5.1): writers in one tenant get seqs 1 to N
 with no gaps, and a reader polling `seq > last` never sees a gap, so it never misses an event or sees a seq below one
 it has already seen. Each write sleeps between taking the counter and committing, so they queue on it."""
 

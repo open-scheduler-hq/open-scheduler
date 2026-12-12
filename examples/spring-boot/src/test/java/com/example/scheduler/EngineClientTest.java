@@ -22,7 +22,7 @@ import org.junit.jupiter.api.Timeout;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 
-/** The engine client's own HTTP settings: timeouts, and plain HTTP/1.1 (review of M6 part D). */
+/** The engine client's own HTTP settings: timeouts, and plain HTTP/1.1. */
 class EngineClientTest {
 
     /** An engine that takes the connection, reads the request and never answers: the client gives up on its own. */

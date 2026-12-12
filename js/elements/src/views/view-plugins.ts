@@ -161,7 +161,7 @@ export class ViewPlugins {
       workspaceId: controller.workspaceId,
       workspace: structuredClone(controller.workspace),
       actions: [...this.workspaceActions],
-      // Bryntum's dates show the display zone's wall clock; a contribution gets the instants they mean (review I1).
+      // Bryntum's dates show the display zone's wall clock; a contribution gets the instants they mean.
       range: visible && { start: controller.fromDisplay(visible.start), end: controller.fromDisplay(visible.end) },
       client: controller.client,
       translator: this.#translator,

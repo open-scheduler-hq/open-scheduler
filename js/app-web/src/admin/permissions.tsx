@@ -1,5 +1,5 @@
 /**
- * The permissions a role gives (part G plan, decision 5): core's with a name and a sentence each, then each plugin's
+ * The permissions a role gives: core's with a name and a sentence each, then each plugin's
  * under its plugin, named by its text `<plugin>.permission.<rest>` when the plugin has one, else by the permission's
  * name. One field of the form (`permissions`), so a refusal of any of them shows at the group.
  */

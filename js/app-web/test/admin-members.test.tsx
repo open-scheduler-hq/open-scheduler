@@ -1,4 +1,4 @@
-/** The members and invitations (part G plan, Task 3, decisions 9 and 10). */
+/** The members and invitations. */
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MemberOut } from '../src/api/types';
@@ -234,7 +234,7 @@ describe('the invitations', () => {
   });
 
   it('start a new role row without a role, and refuse it at the row until one is chosen', async () => {
-    // Review M5: the first role (often Admin, for the whole organization) was given when none was chosen.
+    // The first role (often Admin, for the whole organization) was given when none was chosen.
     const app = api();
     renderApp('/o/a/admin/members', app);
     fireEvent.change(await openInvite(), { target: { value: 'judy@x.example' } });
@@ -294,7 +294,7 @@ describe('the invitations', () => {
     const link = (await screen.findByLabelText('Invitation link for judy@x.example')) as HTMLInputElement;
     expect(link.value).toBe('https://x.example/invitation#code=abc');
     expect(sent(app.requests, 'POST', '/api/app/v1/organization/invitations/i-new/link')).toHaveLength(1);
-    expect(rendered.location()).toBe('/o/a/admin/members');
+    await waitFor(() => expect(rendered.location()).toBe('/o/a/admin/members'));
     expect(JSON.stringify(window.history.state ?? null)).not.toContain('code=abc');
     expect(JSON.stringify({ ...sessionStorage }) + JSON.stringify({ ...localStorage })).not.toContain('code=abc');
     fireEvent.click(screen.getByRole('link', { name: 'Groups' }));
@@ -308,7 +308,7 @@ describe('the invitations', () => {
     ['invitation.pending', /has an invitation already/],
     ['member.exists', /a member of the organization already/],
   ])('show a refused address (%s) at the email field', async (code, text) => {
-    // The final review overturned Task 3's ruling: a refusal about the address belongs at its field.
+    // A refusal about the address belongs at its field.
     renderApp('/o/a/admin/members', api({ 'POST /api/app/v1/organization/invitations': () => refused(409, code) }));
     const email = await openInvite();
     fireEvent.change(email, { target: { value: 'bob@x.example' } });
@@ -392,7 +392,7 @@ describe('the invitations', () => {
     fireEvent.click(within(row).getByRole('button', { name: 'Yes, withdraw it' }));
     await waitFor(() => expect(screen.queryByText('hank@x.example')).toBeNull());
     expect(seen.map((request) => request.params.invitation_id)).toEqual(['i-hank']);
-    // Review I3: the focus goes on to a row next to the one withdrawn.
+    // The focus goes on to a row next to the one withdrawn.
     await waitFor(() => expect(document.activeElement?.closest('tr[data-row]')).not.toBeNull());
     expect((await invitationsTable()).contains(document.activeElement)).toBe(true);
   });

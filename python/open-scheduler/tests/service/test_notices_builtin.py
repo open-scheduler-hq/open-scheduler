@@ -198,7 +198,7 @@ def test_a_schedule_change_to_a_series_makes_one_notice(db: Database, office: Of
 def test_a_series_change_that_makes_it_a_request_again_tells_the_approvers(
     db: Database, office: Office, change: str
 ) -> None:
-    """The review of part A: as a single booking that becomes a request again does (§2.2's `series.requested`)."""
+    """As a single booking that becomes a request again does (§2.2's `series.requested`)."""
     host = scheduler(db)
     made = _series(host, office, "bob", office.leave)
     with as_user(host, "chris") as chris:

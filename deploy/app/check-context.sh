@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The app's build context holds only what the image is built from (part I plan, decision 3): builds the Dockerfile's
+# The app's build context holds only what the image is built from: builds the Dockerfile's
 # `source` stage, a copy of the context and nothing else, as a tar archive, and lists it. Fails on any private,
 # local or generated path; prints how many files the build sees. Run from anywhere; needs Docker with BuildKit.
 set -euo pipefail

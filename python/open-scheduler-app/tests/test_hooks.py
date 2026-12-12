@@ -1,4 +1,4 @@
-"""`AppHooks` (M7 spec §4.7; part C plan, decision 16): the library's hooks, answered from the caller `Identify` found
+"""`AppHooks` (M7 spec §4.7): the library's hooks, answered from the caller `Identify` found
 and from the app's tables, one organization at a time."""
 
 import uuid
@@ -135,7 +135,7 @@ def test_the_challenge_follows_the_credentials_given(database: Database) -> None
 
 
 def test_the_credential_is_the_callers(database: Database) -> None:
-    """M9 part D plan, decision 5: a token's request is `bearer` with its read-only flag; a session's is `cookie`."""
+    """A token's request is `bearer` with its read-only flag; a session's is `cookie`."""
     hooks = AppHooks(database)
     user = uuid.uuid4()
     token = Caller(user_id=user, token_id=uuid.uuid4(), read_only=True, bearer=True)

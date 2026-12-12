@@ -1,4 +1,4 @@
-"""OIDC providers (part E plan, decisions 11 and 12; Task 9): the instance admin's saved ones and the environment's,
+"""OIDC providers: the instance admin's saved ones and the environment's,
 one list; a saved one's discovery read before it's kept; slugs unique across both, a saved one's slug and issuer
 fixed; a saved slug the environment gains shadowed; deleting one removes its identities and frees its synced groups;
 /status lists the usable ones; and, at sign-in, the endpoints the document names."""

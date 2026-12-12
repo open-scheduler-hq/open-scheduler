@@ -141,7 +141,7 @@ def usage_of(
 
 
 def employments(s: OSSession, quota: QuotaSpec, subjects: Sequence[str]) -> dict[str, Employment]:
-    """The employments of the subjects of a quota that pro-rates (M8 spec §4.3; plan decision 16): each resource's
+    """The employments of the subjects of a quota that pro-rates (M8 spec §4.3): each resource's
     start and end fields (a value that isn't a date is no bound) and its calendar's week patterns. A resource whose
     type has neither field is left out: it counts as employed the whole period, full time. None for other quotas."""
     rule = quota.pro_rate

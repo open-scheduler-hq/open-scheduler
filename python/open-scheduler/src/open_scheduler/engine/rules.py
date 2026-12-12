@@ -153,7 +153,7 @@ def allowed_users_refusal(
 ) -> bool | None:
     """Whether the rule refuses `user_id` (in `groups`) a resource with these field definitions and values: None when
     the resource's type has no `principals` field `rule.field`, so the rule doesn't apply. A value of the wrong shape
-    counts as empty. What both the rule and the allowed-resources read call (M8 part A plan, decision 1)."""
+    counts as empty. What both the rule and the allowed-resources read call."""
     if not any(d.key == rule.field and d.type == FieldType.PRINCIPALS for d in defs):
         return None
     value = fields.get(rule.field)
@@ -237,7 +237,7 @@ def round_up_to_grid(t: datetime, granularity: Granularity, minute_step: int, tz
 
     Each wall-clock grid line is tried at both its occurrences (the repeated hour's two passes) and, inside a DST gap,
     where the gap ends, as `on_grid` accepts; the lines start a few hours before `t`'s own, since its local time may be
-    a fold's second pass (final review I6). The earliest moment at or after `t` wins."""
+    a fold's second pass. The earliest moment at or after `t` wins."""
     step = _step(granularity, minute_step)
     if step is None or on_grid(t, granularity, minute_step, tz):
         return t
@@ -262,7 +262,7 @@ def round_up_to_grid(t: datetime, granularity: Granularity, minute_step: int, tz
 
 
 def grid_step_after(t: datetime, granularity: Granularity, minute_step: int, tz: ZoneInfo) -> datetime:
-    """The first grid line strictly after `t` (a released booking's shortest end, part D plan decision 8); for a type
+    """The first grid line strictly after `t` (a released booking's shortest end); for a type
     without a grid, one minute after `t`."""
     if _step(granularity, minute_step) is None:
         return t + timedelta(minutes=1)

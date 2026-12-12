@@ -10,7 +10,7 @@ export type StoreRow = Omit<ListRow, 'fields'> & Record<string, unknown>;
 /**
  * A row as the store holds it: every custom column's field set, so a value that went doesn't stay. A tentative
  * booking's row is hatched (M8 spec §7.1) through the record's `cls`, which a firm one clears: a record's `set` keeps
- * what it isn't given (review I2).
+ * what it isn't given.
  */
 export function storeRow(row: ListRow, fieldKeys: readonly string[]): StoreRow {
   const { fields, ...rest } = row;

@@ -1,4 +1,4 @@
-"""Notification preferences (M7 spec §8.4, §2.7; part E plan, decision 27): which channels a member wants each kind
+"""Notification preferences (M7 spec §8.4, §2.7): which channels a member wants each kind
 of notice through, in one organization.
 
 Every channel is listed: `inbox`, `email.email` while SMTP is set, and the active plugins' own, so the app never

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The chart's checks, without a cluster (part I plan, decision 7). For each values file in ci/: `helm lint --strict`,
+# The chart's checks, without a cluster. For each values file in ci/: `helm lint --strict`,
 # `helm template`, and kubeconform on what it renders (kubeconform downloads Kubernetes' JSON schemas from its
 # author's repository as it runs). Then each file in ci/fail/ must fail with the message on its `# expect:` line.
 # Last, python/open-scheduler-app/tests/test_helm.py reads the rendered manifests and runs the app's own settings

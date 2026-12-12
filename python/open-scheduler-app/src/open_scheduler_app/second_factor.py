@@ -1,4 +1,4 @@
-"""The second factor (M7 spec §5.3; part D plan, decisions 3–6 and 10): TOTP and recovery codes.
+"""The second factor (M7 spec §5.3): TOTP and recovery codes.
 
 Setting one up takes two steps: `begin` seals a new secret in `osa_user.totp_secret` (pending while `totp_enabled_at`
 is null), and `finish` enables it with a code from the app, answering the recovery codes once. Signing in, resetting

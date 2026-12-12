@@ -1,4 +1,4 @@
-"""Pictures (M8 spec §6.1; part E plan decisions 6–10): `POST /v1/files` takes one as the raw body, told by its bytes;
+"""Pictures (M8 spec §6.1): `POST /v1/files` takes one as the raw body, told by its bytes;
 `GET /v1/files/{id}` serves it as a picture and nothing else."""
 
 import uuid

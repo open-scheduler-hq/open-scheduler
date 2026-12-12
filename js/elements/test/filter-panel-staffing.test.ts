@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /**
- * The filter panel with staffing's types (M8 spec §7.2, §7.3; part F plan decision 12): category headings, archived
+ * The filter panel with staffing's types (M8 spec §7.2, §7.3): category headings, archived
  * types left out unless asked for, types not offered counting as ticked, and "Hide tentative".
  */
 import { type BookingType, createTranslator, type Filter } from '@open-scheduler/core';
@@ -108,7 +108,7 @@ describe('FilterPanel and staffing', () => {
     type('old2', 'Old 2', { archived: true }),
   ];
 
-  it('keeps archived types hidden when the panel opens again on its own filter (review I1, P1)', () => {
+  it('keeps archived types hidden when the panel opens again on its own filter', () => {
     open(STAFF);
     tick(boxes('filter-type')[0], false);
     const filter = changes.at(-1) ?? {};
@@ -121,13 +121,13 @@ describe('FilterPanel and staffing', () => {
     ]);
   });
 
-  it('never brings back archived types a filter leaves out on an unrelated tick (review I1, P2)', () => {
+  it('never brings back archived types a filter leaves out on an unrelated tick', () => {
     open(STAFF, { bookingTypes: ['a'] });
     tick(boxes('filter-mine')[0], true);
     expect(changes.at(-1)).toEqual({ bookingTypes: ['a'], mine: true });
   });
 
-  it('keeps an archived type unticked after "Show archived types" goes off again (review I1, P3)', () => {
+  it('keeps an archived type unticked after "Show archived types" goes off again', () => {
     open(STAFF);
     tick(boxes('filter-archived')[0], true);
     tick(

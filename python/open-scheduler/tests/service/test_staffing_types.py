@@ -1,4 +1,4 @@
-"""A booking type's `tentative`, `category` and `archived` (M8 spec §7; part F plan decisions 1, 8, 8a)."""
+"""A booking type's `tentative`, `category` and `archived` (M8 spec §7)."""
 
 import pytest
 from pydantic import ValidationError as PydanticError

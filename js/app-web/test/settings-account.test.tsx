@@ -75,7 +75,7 @@ describe('the profile', () => {
     expect(await screen.findByText('Saved.')).toBeTruthy();
   });
 
-  it("keeps a stored language and time zone it doesn't list, and offers them (review M3)", async () => {
+  it("keeps a stored language and time zone it doesn't list, and offers them", async () => {
     vi.spyOn(Intl, 'supportedValuesOf').mockReturnValue(['Europe/Berlin']);
     const seen: FakeRequest[] = [];
     renderApp(
@@ -198,7 +198,7 @@ describe('the second factor', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
     expect(await screen.findByText(/Couldn't copy/)).toBeTruthy();
     const list = screen.getByRole('list', { name: 'Recovery codes' });
-    expect(document.activeElement).toBe(list);
+    await waitFor(() => expect(document.activeElement).toBe(list));
     const selected = window.getSelection()?.toString() ?? '';
     expect(selected).toContain('aaaa-bbbb');
     expect(selected).toContain('cccc-dddd');

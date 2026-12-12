@@ -85,7 +85,7 @@ describe('loadBalances', () => {
     expect(asked.map((url) => url.pathname)).toEqual(['/v1/quotas']);
   });
 
-  it('still shows the balances when the bridge days fail, with none suggested (review 328)', async () => {
+  it('still shows the balances when the bridge days fail, with none suggested', async () => {
     const { client } = server({
       '/v1/quotas': () => json({ items: [quota('q-res', 'resource')] }),
       '/v1/quotas/q-res/balances': () => json({ items: [balance(ALICE)] }),
@@ -206,7 +206,7 @@ describe('loadBalances', () => {
     expect(asked.some((url) => url.pathname === '/v1/workspaces/ws-1')).toBe(true);
   });
 
-  it('reads bookings only around each bridge, so a busy workspace still has the person’s (final review, finding 5)', async () => {
+  it('reads bookings only around each bridge, so a busy workspace still has the person’s', async () => {
     // 3,000 bookings of others over the year, a day each from January on, and Alice's on the bridge's Friday last.
     const others = Array.from({ length: 3000 }, (_, index) => {
       const day = new Date(Date.UTC(2028, 0, 1) + (index % 360) * 86_400_000).toISOString().slice(0, 10);

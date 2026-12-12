@@ -1,4 +1,4 @@
-"""`POST /v1/plugins/ai/bookings/propose` (M9 spec §4; part C plan, decisions 7, 11, 14): the person's text, read by
+"""`POST /v1/plugins/ai/bookings/propose` (M9 spec §4): the person's text, read by
 the model with what they may book, becomes a draft the booking form opens, checked as them. Nothing is saved; no
 read or write is open across the provider's call."""
 

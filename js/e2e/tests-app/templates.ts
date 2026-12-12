@@ -1,5 +1,5 @@
 /**
- * The template packs' workspaces for the e2e specs (M8 spec §8.5; part G plan, decision 19). The setup project applied
+ * The template packs' workspaces for the e2e specs (M8 spec §8.5). The setup project applied
  * the three templates in English through the setup screen; this applies each again in German through the API (the
  * people and things are shared, so they are reused), makes the packs' people's accounts, links them to sample rows,
  * fills the fields the packs leave empty (`manager`, `qualified`, `responsible`), gives the microscope a picture and

@@ -1,4 +1,4 @@
-"""An instance admin's work on accounts (M7 spec §6.5; part D plan, decision 21): listing them, their flags, the second
+"""An instance admin's work on accounts (M7 spec §6.5): listing them, their flags, the second
 factor's removal, deletion. The installation keeps an active instance admin: changes that could leave none lock the
 instance admins' rows (`FOR UPDATE` on PostgreSQL, in id order; SQLite has one writer) and count them again."""
 
@@ -89,7 +89,7 @@ def set_flags(
     if disabled is True and user.disabled_at is None:
         user.disabled_at = now
         end_sessions(s, user.id, clock=clock)
-        revoke_all(s, user.id)  # enabling it again brings none back (review M7)
+        revoke_all(s, user.id)  # enabling it again brings none back
     elif disabled is False:
         user.disabled_at = None
     if instance_admin is not None:
@@ -104,7 +104,7 @@ def set_flags(
 
 def end_feed_addresses(plugins: Plugins, s: Session, user_id: uuid.UUID) -> None:
     """The person's calendar feed addresses end in the write `s`, as their API tokens do on a reset or a disabling: a
-    feed's address is a standing credential too (the whole-project review, A1). The feeds stay, so their owner gets new
+    feed's address is a standing credential too. The feeds stay, so their owner gets new
     addresses by rotating them. Nothing without the `ics` plugin."""
     for active in plugins.active:
         if isinstance(active.plugin, IcsPlugin):
@@ -126,7 +126,7 @@ def users_page(s: Session, *, q: str | None, cursor: str | None, limit: int) -> 
     statement = select(UserRow)
     if q:
         pattern = "%" + q.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-        lower = lowercase(s)  # any case on both databases (the whole-project review, I6)
+        lower = lowercase(s)  # any case on both databases
         statement = statement.where(
             or_(
                 lower(UserRow.display_name).like(pattern, escape="\\"),

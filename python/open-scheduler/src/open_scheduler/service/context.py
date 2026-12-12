@@ -89,7 +89,7 @@ _OTHER_SESSION: Final = (
 
 
 def _refuse_nesting(ctx: "Context", write: bool) -> None:
-    """One transaction at a time in a thread (review of M4 part A, I3): a second one, on another connection, waits out
+    """One transaction at a time in a thread: a second one, on another connection, waits out
     SQLite's lock on the first, or on PostgreSQL commits apart from it and can wait forever on a row it locked. A call
     of the session whose operation is running joins it before this is asked (M4 spec §13.3); what's left is refused:
     a write inside a read, and anything inside another session's write. A read inside another session's read is
@@ -143,11 +143,11 @@ class Context:
     """The most rows a rule's read of the workspace gives (M8 spec §2.3)."""
     locale: str = "en"
     """The engine's language (`OPEN_SCHEDULER_LOCALE`) for texts it writes, unless the hooks' `TenantLocale` says
-    otherwise (M8 plan decision 14)."""
+    otherwise."""
     files: FileStore | None = None
     """Where pictures are kept (M8 spec §6.1); None: the host keeps none, and the files routes answer 501."""
     unnamed_file_limit: int = 200
-    """The most files of a day that no field names, per tenant (part E plan decision 7); tests lower it."""
+    """The most files of a day that no field names, per tenant; tests lower it."""
     claims: Claims = field(default_factory=Claims, repr=False)
     """What the caller's credentials say of them (`AuthCheck.claims`); empty without a request."""
     _prepared: dict[str, User | None] = field(default_factory=dict[str, User | None], init=False, compare=False)
@@ -206,7 +206,7 @@ class Context:
         events, so a caller that catches the error carries on as if it hadn't run; a joined `dry_run`'s savepoint is
         always rolled back. What the operation keeps about records (the user's role assignments, the users of
         resources, the types' privacy, event facts, authorization answers) is dropped after a joined block that
-        changed something or was rolled back, so the calls after it see what it did (review I2 of M4 part E).
+        changed something or was rolled back, so the calls after it see what it did.
         `RuntimeError` inside a read, or inside another session's operation (`_refuse_nesting`).
         """
         joined = self._own(write=True)
@@ -315,7 +315,7 @@ class Context:
 
         A refused `booking.approve` on a requested booking, series or series template, asked with facts read from the
         rows, is asked again with `stage_approver` true when the caller acts as a current substitute
-        (`stages.acting_for`, M8 spec §3.3), so the host keeps the last word on a substitute too (review C1); not when
+        (`stages.acting_for`, M8 spec §3.3), so the host keeps the last word on a substitute too; not when
         `substitute` is False (confirming at once: `booking_steps.authorize_confirm`). Facts given (an event's) never
         substitute: those answers are about then."""
         if self.hooks is None:
@@ -336,7 +336,7 @@ class Context:
         if workspace_id is None:
             workspace_id = _workspace_of(target)
         if booking is None and action == "workspace.approve" and workspace_id is not None:
-            approver = workspace_id in stages.workspace_approvers(self, s)  # M8 part B plan, decision 4
+            approver = workspace_id in stages.workspace_approvers(self, s)
             booking = BookingFacts(own=False, involved=False, stage_approver=approver)
         check = AuthCheck(
             self.tenant_id,
@@ -366,7 +366,7 @@ class Context:
     def allowed_as(
         self, s: OSSession, user: User, action: str, target: object | None, *, booking: BookingFacts | None = None
     ) -> bool:
-        """Ask the host's `authorize` hook as `user`, in this operation (M8 part B plan, decision 11): a substitute's
+        """Ask the host's `authorize` hook as `user`, in this operation: a substitute's
         check of what the user they stand in for may do, and whether a substitute may view a workspace. `user`'s
         role assignments are read once per operation; `booking`, their facts, is given whole (never derived, never
         substituted). The check has no claims: the caller's say nothing of `user`."""
@@ -389,10 +389,9 @@ class Context:
         return bool(self.hooks.authorize(check))
 
     def prepare_stages(self) -> None:
-        """Look up, through `get_user`, the users the caller stands in for, before an operation opens (M8 part B
-        plan, decision 20): the methods that may ask `booking.approve` call it first, and the checks as those users
-        read what it found. A short read of the caller's rows; nothing outside an operation's start (a call joining
-        one), nor without `UserLookup`."""
+        """Look up, through `get_user`, the users the caller stands in for, before an operation opens: the methods that
+        may ask `booking.approve` call it first, and the checks as those users read what it found. A short read of the
+        caller's rows; nothing outside an operation's start (a call joining one), nor without `UserLookup`."""
         if not isinstance(self.hooks, UserLookup) or _operation.get() is not None:
             return
         with self.read() as s:

@@ -1,6 +1,6 @@
 /**
  * The person's menu: account settings, notification settings (in an organization), the organization's administration
- * (for its admins and for a workspace's admins: part G plan, decision 2; part H2 plan, decision 3) and the instance's
+ * (for its admins and for a workspace's admins) and the instance's
  * (for instance admins), and signing out.
  */
 import { useState } from 'react';

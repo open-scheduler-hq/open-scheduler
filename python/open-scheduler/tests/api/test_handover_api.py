@@ -1,4 +1,4 @@
-"""The handover routes (M8 spec §5.1; part D plan decisions 3, 4, 17a, 32): `POST /v1/bookings/{id}/check-out` and
+"""The handover routes (M8 spec §5.1): `POST /v1/bookings/{id}/check-out` and
 `/return` over HTTP: bodies optional, `ETag` and `If-Match`, the problem codes, `?overdue=true` and the handlers'
 names."""
 

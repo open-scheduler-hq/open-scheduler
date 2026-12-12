@@ -1,5 +1,5 @@
 /**
- * Following a workspace's `views` (M8 spec §5.2; part D plan decision 21): an element's own attribute wins, then the
+ * Following a workspace's `views` (M8 spec §5.2): an element's own attribute wins, then the
  * workspace's `views`, then the element's defaults; a later read with other `views` changes only what the user hasn't
  * picked in the toolbar. Pure, so it's tested without Bryntum; `<os-timeline>` applies what it answers.
  */
@@ -15,7 +15,7 @@ export interface ViewsState {
   groupBy: string;
   /** The key of the `views` followed last; undefined before the first read. */
   followed: string | undefined;
-  /** The page's day: its `date` attribute, or today. The first read's range opens there (final review I2). */
+  /** The page's day: its `date` attribute, or today. The first read's range opens there. */
   date: Date;
   /** A moment of the period shown now, for a later change of range. */
   anchor: Date | undefined;

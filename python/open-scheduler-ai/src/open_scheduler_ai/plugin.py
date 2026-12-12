@@ -34,14 +34,14 @@ NAME = "ai"
 
 
 class AiHost(Protocol):
-    """What the host answers the plugin (part A plan decision 12)."""
+    """What the host answers the plugin."""
 
     def share_default(self) -> Literal["all", "none"]:
         """Whether organizations may use the instance's key when nothing says otherwise: `none` where anyone may
         create an organization, so a stranger can't spend the instance admin's key. Asked at every use."""
         ...
 
-    # Optional (M9 part D plan, decision 13): `proposal_link(tenant_id, workspace_id, proposal_id) -> str | None`,
+    # Optional: `proposal_link(tenant_id, workspace_id, proposal_id) -> str | None`,
     # where the person opens a proposal in the host's app. Without it, `OPEN_SCHEDULER_AI_PROPOSAL_URL` is filled in.
 
 

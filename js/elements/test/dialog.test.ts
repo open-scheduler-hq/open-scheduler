@@ -203,7 +203,7 @@ describe('openSheet', () => {
     }
   });
 
-  it('follows the view while open: a rotated phone or a resized view moves the sheet (review I4)', async () => {
+  it('follows the view while open: a rotated phone or a resized view moves the sheet', async () => {
     const view = document.createElement('div');
     document.body.append(view);
     let box = { left: 0, top: 0, right: 390, bottom: 844, width: 390, height: 844 };

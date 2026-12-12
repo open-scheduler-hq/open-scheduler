@@ -1,5 +1,5 @@
 /**
- * `CustomFields` (part H1 plan, Task 1, decision 7): a resource's or a template's custom field values with the booking
+ * `CustomFields`: a resource's or a template's custom field values with the booking
  * form's editors (`@open-scheduler/elements/fields`): core types, plugins' editors, the JSON fallback, read-only fields
  * of a plugin that's off, labelled, with their errors, and rebuilt when the definitions change.
  */
@@ -98,7 +98,7 @@ describe('CustomFields', () => {
     expect(handle?.read()).toEqual(values);
   });
 
-  it('takes a multiple value stored in another order as the same, unchanged and not unfit (review M9)', async () => {
+  it('takes a multiple value stored in another order as the same, unchanged and not unfit', async () => {
     const tags: FieldDef = {
       key: 'tags',
       label: 'Tags',
@@ -227,7 +227,7 @@ describe('CustomFields', () => {
     await waitFor(() => expect(size.getAttribute('aria-invalid')).toBe('true'));
     const described = size.getAttribute('aria-describedby') ?? '';
     expect(described.split(' ').some((id) => (document.getElementById(id)?.textContent ?? '') !== '')).toBe(true);
-    expect(document.activeElement).toBe(size);
+    await waitFor(() => expect(document.activeElement).toBe(size));
   });
 
   it('destroys its editors when it goes away', async () => {

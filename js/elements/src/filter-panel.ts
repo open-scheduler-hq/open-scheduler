@@ -21,11 +21,11 @@ export class FilterPanel {
   #panel: HTMLElement | undefined;
   #anchor: HTMLElement | undefined;
   #choices: FilterChoices = { fields: [], types: [] };
-  /** "Show archived types" (part F plan decision 12): a setting of the panel, not part of the filter. */
+  /** "Show archived types": a setting of the panel, not part of the filter. */
   #showArchived = false;
   /**
    * The archived types the filter leaves out: offered, unticked, whatever the setting, so they can be ticked again.
-   * Every other archived type counts as ticked (review I1).
+   * Every other archived type counts as ticked.
    */
   #left: ReadonlySet<string> = new Set();
   /** The filter the panel last showed: its `fields` keys the panel has no list for are kept as they are. */
@@ -261,7 +261,7 @@ export class FilterPanel {
     }
     const types = this.#inputs('filter-type');
     const kept = types.filter((input) => input.checked).map((input) => input.value);
-    // Types the panel doesn't offer count as ticked (part F plan decision 12): unticking one never hides them.
+    // Types the panel doesn't offer count as ticked: unticking one never hides them.
     const offered = new Set(types.map((input) => input.value));
     const unoffered = this.#choices.types.filter((type) => !offered.has(type.id)).map((type) => type.id);
     const mine = panel.querySelector<HTMLInputElement>('[name="filter-mine"]')?.checked === true;

@@ -1,4 +1,4 @@
-"""The package and its place in the workspace (M7 part C plan, Task 1)."""
+"""The package and its place in the workspace."""
 
 from importlib.metadata import version
 

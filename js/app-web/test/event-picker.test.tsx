@@ -1,7 +1,7 @@
 /**
- * The webhook form's events and workspaces (part H1 plan, Task 9, decision 10): patterns read back to the same
+ * The webhook form's events and workspaces: patterns read back to the same
  * checkboxes and come back out the same; a kind's "All events" stands for its actions; names the app doesn't know show
- * as they are; nothing chosen is refused at the picker; saved workspaces the admin can't see stay (Review Focus 2).
+ * as they are; nothing chosen is refused at the picker; saved workspaces the admin can't see stay.
  */
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { Route, Routes } from 'react-router';

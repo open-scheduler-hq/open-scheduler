@@ -223,7 +223,7 @@ def test_a_failing_listener_neither_undoes_the_write_nor_silences_the_others(db:
 
 
 def test_numbering_needs_no_returning_on_sqlite(db: Database) -> None:
-    """SQLite gained RETURNING in 3.35, and system Pythons on some long-term distributions ship 3.34 (review I6): on
+    """SQLite gained RETURNING in 3.35, and system Pythons on some long-term distributions ship 3.34: on
     SQLite the counter is raised, then read in the same transaction, which BEGIN IMMEDIATE keeps to itself."""
     if db.dialect_name != "sqlite":
         pytest.skip("SQLite only")

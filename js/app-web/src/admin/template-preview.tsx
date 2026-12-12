@@ -1,5 +1,5 @@
 /**
- * What a template makes (M9 spec §3.5; part B plan, Task 6), from the facts `POST /v1/templates/describe` answers in
+ * What a template makes (M9 spec §3.5), from the facts `POST /v1/templates/describe` answers in
  * `preview`: the workspace, the resource types with their fields and counts, the tree to three levels, the booking
  * types with their approval, quotas and rules, the quotas, blocked periods, roles and sample bookings. The library
  * answers facts, never sentences: the words are the app's, plurals included. The core's rule kinds read as
@@ -69,7 +69,7 @@ function ruleText(t: T, rule: PreviewRuleOut, fieldName: (key: string) => string
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
- * A blocked period's start or end as the page's language words a date (review I4): a date alone as itself; a time as
+ * A blocked period's start or end as the page's language words a date: a date alone as itself; a time as
  * its date in the workspace's zone, with the time of day unless it's midnight there. Null for anything else (a time
  * the preview couldn't read), which the page leaves out.
  */

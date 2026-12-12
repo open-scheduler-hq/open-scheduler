@@ -1,4 +1,4 @@
-"""Substitutes (M8 spec §3.3; part B plan, Task 4, decisions 11, 15, 20, 24): a substitute approves the stages the user
+"""Substitutes (M8 spec §3.3): a substitute approves the stages the user
 they stand in for approves, through a field or (with `get_user`) the stage's permission, while the row is current in
 the workspace's zone, never their own booking, never more than they could see, never as an admin, never transitively.
 And who manages the rows."""
@@ -200,7 +200,7 @@ class M3Hooks(Hooks):
 
 
 def test_the_host_keeps_the_last_word_on_a_substitute(db: Database, team: Team, clock: Clock) -> None:
-    """Review C1: substitution is the fact `stage_approver`, which the host's `authorize` gets; an M3 host that
+    """Substitution is the fact `stage_approver`, which the host's `authorize` gets; an M3 host that
     answers by the permission alone refuses the substitute as it refuses the lead."""
     hooks = M3Hooks()
     scheduler = Scheduler(db, hooks, load_entry_points=False, clock=clock)
@@ -305,7 +305,7 @@ def test_no_view_private_through_substitution(
 def test_the_user_stood_in_for_must_see_the_booking(
     setup: SchedulerSession, team: Team, as_: Callable[[str], SchedulerSession]
 ) -> None:
-    """Decision 11 (review P1): Carol can't see a private type's bookings; neither may her substitute approve them."""
+    """Decision 11: Carol can't see a private type's bookings; neither may her substitute approve them."""
     private = booking_type(setup, team.ws, "Sick", approval="required", approval_stages=[LEAD], privacy="private")
     hidden = book(as_("bob"), private, at(9, 3), at(17, 3), team.bob).id
     shown = leave(as_("bob"), team)
@@ -318,7 +318,7 @@ def test_the_user_stood_in_for_must_see_the_booking(
 
 
 def test_substitute_never_approves_own_booking(team: Team, as_: Callable[[str], SchedulerSession]) -> None:
-    """Review Focus 2: Ed's row names Carol too; standing in for her doesn't let him approve his own leave."""
+    """Ed's row names Carol too; standing in for her doesn't let him approve his own leave."""
     own = leave(as_("ed"), team, team.ed)
     bobs = leave(as_("bob"), team)
     away(as_("carol"), "carol", "ed", team.ws)
@@ -526,7 +526,7 @@ def _live_allowed(s: SchedulerSession, state: ViewerState, seq: int, booking: uu
 
 def test_a_substitutes_live_updates_offer_approve(team: Team, as_: Callable[[str], SchedulerSession]) -> None:
     """The stream asks with the event's facts, which never substitute; a substitute is asked again as a read asks, so
-    Ed's open timeline offers what a reload would (the whole-project review, I4): the lead's field stage, then HR's
+    Ed's open timeline offers what a reload would: the lead's field stage, then HR's
     permission stage, for which `get_user` is asked outside the stream's reads."""
     away(as_("carol"), "carol", "ed", team.ws)
     ed = as_("ed")

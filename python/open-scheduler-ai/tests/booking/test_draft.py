@@ -1,4 +1,4 @@
-"""The draft from the model's answer (part C plan, decisions 5–7, 10, 11): local dates and times in the workspace's
+"""The draft from the model's answer: local dates and times in the workspace's
 zone as the form places them, the person's own resource by default, amounts only where one can be chosen, and the
 server's question for anything it can't turn into a draft."""
 
@@ -92,7 +92,7 @@ def test_what_the_server_cant_read_is_its_question() -> None:
 
 
 def test_years_a_calendar_cant_hold_are_unclear_not_a_failure() -> None:
-    """Review of M9 part C: 9999-12-31 overflowed placing the day (a 500); year 1 too."""
+    """9999-12-31 overflowed placing the day (a 500); year 1 too."""
     for start in ("9999-12-31", "0001-01-01", "9999-12-31T23:30", "1899-12-31"):
         assert unclear(answer(booking_type=DAY, start=start)) == "time", start
         assert unclear(answer(booking_type=TIMED, start=start)) == "time", start
@@ -102,7 +102,7 @@ def test_years_a_calendar_cant_hold_are_unclear_not_a_failure() -> None:
 
 
 def test_seconds_of_zero_and_whole_numbers_written_as_decimals_are_read() -> None:
-    """Review of M9 part C: models often write `T09:00:00` and `1.0`, which were unclear."""
+    """Models often write `T09:00:00` and `1.0`, which were unclear."""
     seconds = drafted(booking_type=TIMED, start="2027-01-12T09:00:00", end="2027-01-12T10:00:00")
     assert (seconds.start, seconds.end) == (z("2027-01-12T08:00Z"), z("2027-01-12T09:00Z"))
     decimals = drafted(booking_type=TIMED, start="2027-01-12T09:00", repeat=repeat(interval=1.0, count=4.0))
@@ -249,14 +249,14 @@ def test_times_are_on_the_types_step_and_end_after_they_start(
 
 
 def _with_shared_person() -> BookingContext:
-    """A person of capacity 1 whose amount shows only because "Project" defaults to 4 (review M9C I4)."""
+    """A person of capacity 1 whose amount shows only because "Project" defaults to 4."""
     base = context()
     person = BookableResource("r-one", "Ben", "Person", 1.0, None, False, ())
     return replace(base, resources=(*base.resources, person))
 
 
 def test_an_amount_stays_only_where_the_chosen_type_shows_one() -> None:
-    """Review M9C I4: a capacity-1 resource shows an amount for "Project" (default 4) but not for "Vacation"."""
+    """A capacity-1 resource shows an amount for "Project" (default 4) but not for "Vacation"."""
     shared = _with_shared_person()
     vacation = make_draft(
         answer(booking_type=HALF, start="2026-12-23", resources=[{"id": "r-one", "amount": 0.5}]), shared
@@ -269,7 +269,7 @@ def test_an_amount_stays_only_where_the_chosen_type_shows_one() -> None:
 
 
 def test_an_amount_is_rounded_as_the_api_takes_it_and_a_huge_one_is_unclear() -> None:
-    """Review M9C I1: the API takes 4 decimals and 12 digits; the model's 2.666666 or 1e30 never reaches it raw."""
+    """The API takes 4 decimals and 12 digits; the model's 2.666666 or 1e30 never reaches it raw."""
     hours = drafted(booking_type=DAY, start="2027-03-01", resources=[{"id": OWN, "amount": 2.6666666}])
     assert hours.resources == [{"resource_id": OWN, "amount": 2.6667}]
     huge = answer(booking_type=DAY, start="2027-03-01", resources=[{"id": OWN, "amount": 1e30}])

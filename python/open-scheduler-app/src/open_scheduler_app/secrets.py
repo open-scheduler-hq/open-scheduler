@@ -1,4 +1,4 @@
-"""The secret key and what it encrypts (M7 spec §5.7; part C plan, decision 10).
+"""The secret key and what it encrypts (M7 spec §5.7).
 
 The key is the setting's, or a file in the data directory that `app serve` and `app migrate` make at the first start:
 written to a temporary file, then published with `os.link`, which fails if the name exists, so two first starts end

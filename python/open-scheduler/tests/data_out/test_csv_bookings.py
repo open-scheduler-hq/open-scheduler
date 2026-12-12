@@ -139,7 +139,7 @@ def test_one_row_per_booking_and_resource_titled_in_english(client: TestClient) 
                 "Series": "",
                 "Created": minute(w.allocation["created_at"]),
                 "Updated": minute(w.allocation["updated_at"]),
-                "Tentative": "true",  # M8 part F plan decision 5
+                "Tentative": "true",
                 "Project": "P-1",
                 "Planned hours": "7.5",
                 "Phase": "Analysis",  # the option's label

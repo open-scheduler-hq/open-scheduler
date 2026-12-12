@@ -1,5 +1,5 @@
 /**
- * The organization's scheduling data a part H1 screen names (part H1 plan, Task 1): resource types, calendars and
+ * The organization's scheduling data a part H1 screen names: resource types, calendars and
  * workspaces, each read in full (`everyPage`: 200 a page, at most 50 pages; `cut` past that), the workspaces with
  * what the person may do in each (`include=actions`, every page's).
  */

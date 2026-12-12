@@ -1,5 +1,5 @@
 /**
- * The workspaces a webhook reaches (part H1 plan, Task 9, decision 10): "Every workspace" (`[]`) or "Chosen
+ * The workspaces a webhook reaches: "Every workspace" (`[]`) or "Chosen
  * workspaces", checkboxes of those the admin sees plus each saved id they don't ("A workspace you can't see or that's
  * gone"), checked and kept unless unchecked: what the form doesn't show survives a save. "Chosen" with none checked is
  * refused in the form, never sent as every workspace.

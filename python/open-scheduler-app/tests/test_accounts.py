@@ -1,4 +1,4 @@
-"""Accounts, passwords, organizations and their people (M7 spec §4.3, §4.5; part C plan, decisions 5, 8, 11)."""
+"""Accounts, passwords, organizations and their people (M7 spec §4.3, §4.5)."""
 
 import threading
 import time
@@ -240,7 +240,7 @@ def test_a_new_password_is_checked_before_it_is_hashed(database: Database, clock
 
 
 def test_a_password_changed_meanwhile_isnt_overwritten(database: Database, clock: FakeClock) -> None:
-    """The current password is verified before the write (review I3): a change that lands in between wins."""
+    """The current password is verified before the write: a change that lands in between wins."""
     alice = make_user(database, clock, "alice@x.example")
     first = prepare_change(database, alice.id, PASSWORD, "the first new one")
     second = prepare_change(database, alice.id, PASSWORD, "the second new one")

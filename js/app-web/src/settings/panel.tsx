@@ -1,5 +1,5 @@
 /**
- * A plugin's settings panel (`/o/<id>/settings/panels/<panel>`, part F plan, decision 12): the user panel of a plugin
+ * A plugin's settings panel (`/o/<id>/settings/panels/<panel>`): the user panel of a plugin
  * active in the organization, mounted with `mountSettingsPanel` once the plugins' texts are the translator's, and
  * unmounted on leaving. A panel the organization's plugins don't have is not found.
  */

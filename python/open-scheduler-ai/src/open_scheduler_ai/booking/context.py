@@ -1,4 +1,4 @@
-"""What the model is given for a booking (M9 spec §4.2, §2.8; part C plan, decisions 1–3, 10, 13): the workspace, the
+"""What the model is given for a booking (M9 spec §4.2, §2.8): the workspace, the
 types and resources the person may book, their own resource, and the time in the workspace's zone. Read as the person,
 in one read, and never with a transaction open across the provider call."""
 

@@ -1,4 +1,4 @@
-"""The plugin's part of the API as an OpenAPI document (part A plan decision 15): its paths and the schemas they reach,
+"""The plugin's part of the API as an OpenAPI document: its paths and the schemas they reach,
 for `python/open-scheduler-ai/openapi.json`, from which the web app generates its types."""
 
 import json

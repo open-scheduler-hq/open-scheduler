@@ -129,7 +129,7 @@ def test_busy_only_a_feed_tells_when_and_nothing_more(client: TestClient) -> Non
     assert (early.uid, allocation.uid) == (f"{w.early['id']}@open-scheduler", f"{w.allocation['id']}@open-scheduler")
     assert (utc(14, 9), utc(14, 11, 30)) == (early.DTSTART, early.DTEND)
     assert (early.status, early.sequence) == ("CONFIRMED", w.early["version"])
-    assert (w.allocation["status"], allocation.status) == ("confirmed", "TENTATIVE")  # part F plan decision 5
+    assert (w.allocation["status"], allocation.status) == ("confirmed", "TENTATIVE")
     assert early.DTSTAMP == early.LAST_MODIFIED == second(w.early["updated_at"])
     assert {name for name in early} == {
         "UID",
@@ -145,8 +145,8 @@ def test_busy_only_a_feed_tells_when_and_nothing_more(client: TestClient) -> Non
 
 
 def test_busy_only_a_private_types_booking_looks_like_any_other(client: TestClient) -> None:
-    """Without details, nothing in an event tells a private type's booking the owner may view from another (review
-    I2): its own UID, status, stamp and sequence, as every such booking has; the type stays home all the same."""
+    """Without details, nothing in an event tells a private type's booking the owner may view from another: its own UID,
+    status, stamp and sequence, as every such booking has; the type stays home all the same."""
     w = week(client)
     _, leave = sick_leave(client, w)
     response = fetch(client, subscribe(client, mine=False))
@@ -233,7 +233,7 @@ def test_without_include_private_private_data_stays_home(client: TestClient) -> 
         None,
         "",
     )
-    # Its own stamp and version, which the owner may know: a calendar app sees the block change (review M3).
+    # Its own stamp and version, which the owner may know: a calendar app sees the block change.
     assert (sick.DTSTAMP, sick.LAST_MODIFIED, sick.sequence) == (second(leave["updated_at"]),) * 2 + (leave["version"],)
     assert "Note" not in str(allocation.description) and "secret" not in response.text and "flu" not in response.text
     assert early.summary == "Booking: Microscope"

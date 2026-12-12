@@ -1,4 +1,4 @@
-"""The draft from the model's answer (M9 spec §4.1; part C plan, decisions 5–7, 10, 11). The answer has already been
+"""The draft from the model's answer (M9 spec §4.1). The answer has already been
 checked against `ANSWER_SCHEMA`; this checks what the schema can't (ids, dates, repeats) and places the times as the
 booking form does, so the form, the check and the line agree."""
 
@@ -21,7 +21,7 @@ Reason = Literal["unknown_id", "refused", "time", "repeat"]
 
 _DATE: Final = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
 _DATE_TIME: Final = re.compile(r"(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::00)?")  # zero seconds, as models write
-_YEARS: Final = range(1900, 3000)  # placing a day near year 1 or 9999 overflows (review of M9 part C)
+_YEARS: Final = range(1900, 3000)  # placing a day near year 1 or 9999 overflows
 _WEEKDAYS: Final = ("MO", "TU", "WE", "TH", "FR", "SA", "SU")
 _NOON: Final = 720
 _FIRST_COUNT: Final = 10  # the form's own first count (repeat.ts)
@@ -191,13 +191,13 @@ def form_rule(repeat: Mapping[str, Any], start_day: date) -> str | Unclear:
         return unclear
 
 
-# The API's amounts: 4 decimals, 12 digits (review M9C I1).
+# The API's amounts: 4 decimals, 12 digits.
 _AMOUNT_PLACES: Final = 4
 _AMOUNT_LIMIT: Final = 1e8
 
 
 def _amount(resource: BookableResource, kind: BookableType, amount: object) -> float | Unclear | None:
-    """The amount kept: only where the form shows one for this type (its `amountShown`, review M9C I4), rounded."""
+    """The amount kept: only where the form shows one for this type (its `amountShown`), rounded."""
     if resource.capacity is None or not isinstance(amount, int | float) or isinstance(amount, bool) or amount <= 0:
         return None
     if resource.capacity == 1 and kind.default_amount in (None, 1):

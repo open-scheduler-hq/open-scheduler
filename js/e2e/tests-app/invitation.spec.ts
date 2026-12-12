@@ -1,5 +1,5 @@
 /**
- * An emailed invitation (M7 spec §5.2; part F plan, Task 16, Review Focus 5): Alice invites Dave; the email's link
+ * An emailed invitation (M7 spec §5.2): Alice invites Dave; the email's link
  * opens the invitation page, which takes the code out of the address bar at once; Dave signs up there and lands in
  * Alice's organization; no request the page made carried the code.
  */

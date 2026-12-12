@@ -1,5 +1,5 @@
 /**
- * Staffing's fields in the type editor (M8 spec §7; part F plan decision 15): "May be tentative", "Category" with the
+ * Staffing's fields in the type editor (M8 spec §7): "May be tentative", "Category" with the
  * workspace's categories offered, and "Archived"; each sent only when set or changed. The list shows the category and
  * an "Archived" badge, archived types last.
  */

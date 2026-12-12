@@ -1,4 +1,4 @@
-"""The app and the AI plugin (M9 spec §2.4, §2.6; part A plan, decisions 11 and 12): the host the plugin asks whether
+"""The app and the AI plugin (M9 spec §2.4, §2.6): the host the plugin asks whether
 the instance's key is shared by default, and the plugin itself when it's on."""
 
 from typing import Literal
@@ -30,7 +30,7 @@ class AppAiHost:
             return "none" if found.organization_creation == "everyone" or found.was_open else "all"
 
     def proposal_link(self, tenant_id: str, workspace_id: str, proposal_id: str) -> str | None:
-        """Where an assistant's proposal opens (part D plan, decision 13): its workspace's page, which reads
+        """Where an assistant's proposal opens: its workspace's page, which reads
         `?proposal=`; None outside an organization."""
         if tenant_id == INSTANCE_TENANT:
             return None
@@ -49,9 +49,9 @@ def attach_ai(state: AppState) -> None:
 
 def keep_unshared(state: AppState, *, by: str) -> None:
     """Before organization creation closes to instance admins again: the instance's key stays unshared until an
-    instance admin chooses, since strangers may have opened organizations while anyone could (the whole-project
-    review, AI-1). A choice already saved, or the environment's, stays. With the plugin switched off there's nothing to
-    save it in: `Instance.was_open` then keeps the default at `none`."""
+    instance admin chooses, since strangers may have opened organizations while anyone could. A choice already saved, or
+    the environment's, stays. With the plugin switched off there's nothing to save it in: `Instance.was_open` then keeps
+    the default at `none`."""
     try:
         found = ai_plugin(state.scheduler.plugins)
     except LookupError:

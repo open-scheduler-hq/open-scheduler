@@ -1,4 +1,4 @@
-/** The admin area's navigation in three groups and part H1's sections (part H1 plan, Task 1, decisions 2 and 3). */
+/** The admin area's navigation in three groups and part H1's sections. */
 import { screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { adminApi } from './admin';
@@ -49,7 +49,7 @@ describe('the organization’s administration', () => {
   });
 
   it('shows the new sections only to the organization’s administrators', async () => {
-    // Part H2 plan, decision 3: who administers a workspace is read from its actions; here, nobody.
+    // Who administers a workspace is read from its actions; here, nobody.
     renderApp(
       '/o/a/admin/resources',
       apiFor(sessionOut(), undefined, {

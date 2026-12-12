@@ -1,4 +1,4 @@
-"""MCP's JSON-RPC over HTTP (M9 spec §5.2; part D plan, decision 9): stateless, the handshake era, bearer tokens only,
+"""MCP's JSON-RPC over HTTP (M9 spec §5.2): stateless, the handshake era, bearer tokens only,
 only while the organization has it on, and 60 tool calls a minute. The tools here are a stub (`echo`)."""
 
 from collections.abc import Generator
@@ -101,7 +101,7 @@ def test_the_rest_of_json_rpc(db: Database) -> None:
 
 
 def test_a_body_nested_deeper_than_python_recurses_is_a_parse_error(db: Database) -> None:
-    """Review of M9 part D, M2: about 200,000 `[` (under the 1 MiB cap) raised `RecursionError`, a 500."""
+    """About 200,000 `[` (under the 1 MiB cap) raised `RecursionError`, a 500."""
     with on(db) as env:
         deep = env.client.post(PATH, content=b"[" * 200_000, headers={"Content-Type": "application/json"})
         assert deep.status_code == 400 and deep.json()["error"]["code"] == -32700

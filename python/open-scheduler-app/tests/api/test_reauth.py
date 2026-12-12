@@ -1,4 +1,4 @@
-"""Re-authentication and the second factor's own routes (M7 spec §5.3, §6.2; part D plan, decisions 5 and 8): a
+"""Re-authentication and the second factor's own routes (M7 spec §5.3, §6.2): a
 session is a proof for ten minutes after it began or was confirmed; the routes that change how one signs in ask for a
 fresh one."""
 

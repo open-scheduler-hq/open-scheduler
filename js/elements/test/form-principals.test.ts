@@ -79,7 +79,7 @@ describe('the principals editor', () => {
     expect(slot.read()).toEqual(initial);
   });
 
-  it('keeps an unknown id, shown as its id (Review Focus 4)', async () => {
+  it('keeps an unknown id, shown as its id', async () => {
     const slot = buildField(PRINCIPALS, options({ initial: [{ kind: 'user', id: 'ghost' }], principals: source() }));
     await flush();
     expect(chips(slot.editor.element)).toEqual(['ghost']);
@@ -140,7 +140,7 @@ describe('the principals editor', () => {
     expect(slot.read()).toEqual(initial);
   });
 
-  it('names its search and results, and says when a search fails rather than finding no one (review 299)', async () => {
+  it('names its search and results, and says when a search fails rather than finding no one', async () => {
     const forbidden = new ProblemError(localProblem('forbidden', 403));
     const principals = source({ search: () => Promise.reject(forbidden) });
     const slot = buildField(PRINCIPALS, options({ initial: null, principals }));
@@ -264,7 +264,7 @@ describe('the multiple select editor', () => {
     expect(slot.read()).toBeNull();
   });
 
-  it('shows a value no option offers any more as a ticked box that can be unticked (final review I4)', () => {
+  it('shows a value no option offers any more as a ticked box that can be unticked', () => {
     const slot = buildField(choice(3), options({ initial: ['o1', 'gone'] }));
     const boxes = [...slot.editor.element.querySelectorAll<HTMLInputElement>('input[type=checkbox]')];
     expect(boxes.map((b) => [b.value, b.checked, b.parentElement?.textContent?.trim()])).toEqual([

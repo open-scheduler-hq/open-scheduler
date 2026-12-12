@@ -1,6 +1,6 @@
-"""Signing in with a second factor through the API (M7 spec §5.3, done-when 9; part D plan, decisions 5–7; Review
-Focus 1): the pending sign-in reads and writes nothing, is bound to its user, dies after 5 minutes or 5 guesses, and
-is used once; a reset asks for the second factor in the same request."""
+"""Signing in with a second factor through the API (M7 spec §5.3, done-when 9): the pending sign-in reads and writes
+nothing, is bound to its user, dies after 5 minutes or 5 guesses, and is used once; a reset asks for the second factor
+in the same request."""
 
 import threading
 import uuid
@@ -23,7 +23,7 @@ def sessions_of(world: World, user: UserRow) -> int:
 
 
 def add_token(world: World, user: UserRow, organization: uuid.UUID) -> None:
-    """An API token row, made directly (part D plan, Task 5: the tokens' service comes in Task 6)."""
+    """An API token row, made directly."""
     with writing(world.database) as s:
         s.add(
             ApiTokenRow(

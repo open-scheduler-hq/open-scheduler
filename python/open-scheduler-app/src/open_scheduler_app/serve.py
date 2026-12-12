@@ -1,4 +1,4 @@
-"""`open-scheduler app serve` and `open-scheduler app worker` (M7 spec §4.8; part C plan, decisions 12, 17, 18).
+"""`open-scheduler app serve` and `open-scheduler app worker` (M7 spec §4.8).
 
 `serve` runs the start sequence (the database migrated or checked, the secret key loaded or made, the setup code
 logged while setup isn't done), then the app under uvicorn until SIGTERM or Ctrl+C, as the engine's `serve`: proxy

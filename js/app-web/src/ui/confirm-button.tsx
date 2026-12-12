@@ -1,6 +1,6 @@
 /**
  * A button that asks once more in place before it acts ("Cancel booking" → "Yes, cancel it" / "Keep it"). When the
- * question goes, either way, the focus comes back to the button (part G plan, decision 13); a list whose row the
+ * question goes, either way, the focus comes back to the button; a list whose row the
  * action removes moves it on itself.
  */
 import { useEffect, useRef, useState } from 'react';

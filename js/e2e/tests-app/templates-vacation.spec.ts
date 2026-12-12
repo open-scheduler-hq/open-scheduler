@@ -1,5 +1,5 @@
 /**
- * The vacation pack in the browser (M8 spec §8.5; part G plan, Task 6), in English, in German and on a phone. Yara
+ * The vacation pack in the browser (M8 spec §8.5), in English, in German and on a phone. Yara
  * asks for three days, the last a half day, on "New booking": the form says what it leaves of her vacation days. Zeno,
  * her manager, approves on his approvals page, then Bea (HR); her balance is 2.5 days lower than before. Cyrus asks for
  * a day on which Yara and Chiara are away, and is warned about the limit. Yara's sick leave shows to Cyrus as "Away",

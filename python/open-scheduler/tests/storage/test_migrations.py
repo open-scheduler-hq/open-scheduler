@@ -37,7 +37,7 @@ def test_migrate_is_idempotent(empty_engine: Engine) -> None:
 def test_a_migration_stopped_halfway_leaves_the_database_as_it_was(empty_engine: Engine, stop: BaseException) -> None:
     """A revision that fails, or a stop (`serve` turns SIGTERM into KeyboardInterrupt), part way through the core's
     history rolls all of it back, on SQLite too, whose driver would otherwise commit each CREATE TABLE at once: the
-    next start migrates from scratch instead of failing on a table that exists (the M6 part B review)."""
+    next start migrates from scratch instead of failing on a table that exists."""
     created = 0
 
     def fail_at_the_fifth_table(*args: object) -> None:

@@ -1,5 +1,5 @@
 /**
- * A workspace's blocked periods (`…/workspaces/<id>/blocked-periods`; part H2 plan, decision 9): current and coming
+ * A workspace's blocked periods (`…/workspaces/<id>/blocked-periods`): current and coming
  * periods by start, the past ones folded under "Past periods", newest first; each with its time in the workspace's
  * zone, its booking types and tree entries by name, and whether it refuses or warns, deleted from its row after a
  * question. A new one (`…/new`) and one's own page share a form: name; whole days (the workspace's day starts) or
@@ -225,7 +225,7 @@ function PeriodFields(props: { period: BlockedPeriodOut | null; choices: Choices
         onChange={setAllDay}
       />
       {/* Keyed: without keys React keeps the same inputs and only changes their type, and a browser then drops the
-          value a date can't hold, so ticking "All day" would blank the days (review I1). */}
+          value a date can't hold, so ticking "All day" would blank the days. */}
       {allDay ? (
         <>
           <Field

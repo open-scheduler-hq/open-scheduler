@@ -1,4 +1,4 @@
-"""The app's own API (M7 spec §6; part C plan, decision 14), mounted at `/api/app`: a FastAPI app whose document is
+"""The app's own API (M7 spec §6), mounted at `/api/app`: a FastAPI app whose document is
 `/api/app/v1/openapi.json`. Its problems have the library's shape, with codes from `errors.CODES`."""
 
 import json

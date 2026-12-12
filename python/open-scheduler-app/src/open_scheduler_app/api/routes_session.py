@@ -1,4 +1,4 @@
-"""The app's routes for a signed-in user (M7 spec §6.2; part C plan, decision 15). `Identify` checked the session,
+"""The app's routes for a signed-in user (M7 spec §6.2). `Identify` checked the session,
 the CSRF token of a write and the organization a request names; these answer 401 `auth.required` without a
 session."""
 
@@ -165,7 +165,7 @@ def logout(response: Response, state: State, caller: SignedIn) -> None:
 
 @signed_in_routes.post("/auth/confirm")
 def confirm(body: ConfirmIn, state: State, caller: SignedIn) -> ConfirmedOut:
-    """Prove it's still you (part D plan, decision 8): the password, counted as a sign-in, and with a second factor
+    """Prove it's still you: the password, counted as a sign-in, and with a second factor
     its code or a recovery code, counted on the user's limits. The routes that change how one signs in then pass for
     ten minutes. An account without a password confirms through its provider (409 `reauth.needs_provider`, naming
     the providers it can use: `POST /auth/confirm/oidc/{slug}`)."""
@@ -202,7 +202,7 @@ def confirm(body: ConfirmIn, state: State, caller: SignedIn) -> ConfirmedOut:
 def accept_invitation(body: CodeIn, state: State, caller: SignedIn) -> AcceptedOut:
     """Join the organization an invitation is for, when this account's email is the invited one (which an emailed
     code verifies), with its groups and roles; 403 `invitation.not_allowed` when its inviter can't give them any
-    more (part D plan, decision 19), nothing joined and the code unused."""
+    more, nothing joined and the code unused."""
     keys = code_keys("invitation", caller.address)
     attempted_at = throttled(state, keys)
     with reading(state.database) as s:
@@ -233,7 +233,7 @@ def get_me(state: State, caller: Authenticated) -> MeOut:
 def patch_me(body: MePatchIn, request: Request, state: State, caller: SignedIn, background: BackgroundTasks) -> MeOut:
     """Change the name, the locale or the time zone; a field left out stays, `null` clears the locale or the zone.
     A new `email` (re-authenticated) changes nothing yet: after the answer, the address gets a code that changes it
-    (or a note, when another account has it), so the answer is the same either way (part D plan, decision 9)."""
+    (or a note, when another account has it), so the answer is the same either way."""
     given = body.model_fields_set
     new_email = None
     if "email" in given and body.email is not None:
@@ -304,7 +304,7 @@ def send_verification(request: Request, state: State, caller: SignedIn) -> Check
     return CheckEmailOut()
 
 
-# --- the second factor (part D plan, decision 5) ---------------------------------------------------------------------
+# --- the second factor ------------------------------------------------------------------------------------------------
 
 
 @signed_in_routes.post("/me/totp")
@@ -348,7 +348,7 @@ def new_recovery_codes(state: State, caller: Reauthenticated) -> RecoveryCodesOu
         return RecoveryCodesOut(recovery_codes=regenerate(s, user_id(caller)))
 
 
-# --- API tokens (part D plan, decision 11) ---------------------------------------------------------------------------
+# --- API tokens -------------------------------------------------------------------------------------------------------
 
 
 def _token_out(row: ApiTokenRow, organization_name: str) -> TokenOut:
@@ -484,7 +484,7 @@ def create_my_organization(body: CreateOrganizationIn, state: State, caller: Sig
 @signed_in_routes.post("/organization/member-lookup")
 def member_lookup(body: MemberLookupIn, state: State, caller: OrgMember) -> MemberLookupOut:
     """The enabled member of the organization the request acts in with this exact email (any case, no surrounding
-    spaces): their id and name, for a member choosing a substitute (M8 part B plan, decision 16); 404 for anyone else
+    spaces): their id and name, for a member choosing a substitute; 404 for anyone else
     alike. It tells only someone who already knows the address, as the people search does; lookups are counted per
     user (`OPEN_SCHEDULER_THROTTLE_LOOKUPS`)."""
     if caller.organization_id is None:

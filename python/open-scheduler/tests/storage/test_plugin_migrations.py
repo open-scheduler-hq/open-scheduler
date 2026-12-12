@@ -99,7 +99,7 @@ def test_a_switched_off_plugin_is_not_migrated(empty_engine: Engine) -> None:
 
 
 def test_a_plugin_whose_name_has_an_underscore_stops_migrating(empty_engine: Engine) -> None:
-    """Its tables `osp_notes_x_…` would start like `notes`' (review I5): nothing is migrated."""
+    """Its tables `osp_notes_x_…` would start like `notes`': nothing is migrated."""
 
     class NotesX:
         OPEN_SCHEDULER_NAME = "notes_x"

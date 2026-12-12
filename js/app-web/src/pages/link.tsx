@@ -1,5 +1,5 @@
 /**
- * `/sign-in/link?next=`: a provider's account matches an account here by its email (part E, decision 20); the
+ * `/sign-in/link?next=`: a provider's account matches an account here by its email; the
  * person proves the account is theirs (its password, then its second factor when it has one) to link and sign in.
  */
 import { useState } from 'react';

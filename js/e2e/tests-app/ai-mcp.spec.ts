@@ -1,5 +1,5 @@
 /**
- * An assistant through MCP (M9 spec §5, done when 14 and 15; part D plan, Task 8). Alice turns MCP on for her
+ * An assistant through MCP (M9 spec §5, done when 14 and 15). Alice turns MCP on for her
  * organization and makes an API token; with it, as an MCP client would, she initializes, lists her workspaces, finds a
  * free day on her row and proposes it. Nothing is booked until she opens the proposal's link and saves it; then the
  * proposal is gone. A read-only token can't propose; with MCP off, the route refuses. No AI key is needed for any of it.

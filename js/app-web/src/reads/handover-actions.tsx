@@ -1,5 +1,5 @@
 /**
- * A booking's handover on its page (M8 part D decision 30): its state ("Checked out … by Carol", "Returned …",
+ * A booking's handover on its page: its state ("Checked out … by Carol", "Returned …",
  * overdue), and "Check out" / "Return" as `include=allowed` says, with an optional comment and, before the booking's
  * end, "release" (end it at the return). The server still decides: a refusal shows, a 412 goes to `onStale`.
  */
@@ -69,7 +69,7 @@ export function HandoverActions(props: {
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const { booking } = props;
-  // Check out from a day before the start, by this page's clock (final review I5); the server still decides.
+  // Check out from a day before the start, by this page's clock; the server still decides.
   const can = (action: HandoverAction) =>
     props.allowed?.includes(action) === true && handoverOffered(action, booking.start, new Date());
   const action: HandoverAction | null = can('check_out') ? 'check_out' : can('return') ? 'return' : null;

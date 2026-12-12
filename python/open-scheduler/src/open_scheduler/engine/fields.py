@@ -49,7 +49,7 @@ MAX_VALUE_BYTES: Final = 16 * 1024  # a plugin type's value, as JSON (metadata's
 MAX_PRINCIPALS: Final = 100  # users and groups in one `principals` value (M8 spec §2.1)
 _PRINCIPAL_KINDS: Final = frozenset({"user", "group"})
 PURGED_PRINCIPAL: Final[Mapping[str, str]] = {"kind": "user", "id": "open-scheduler:purged"}
-"""What `purge_user` leaves in a `principals` value it would otherwise empty (the final review's I2): an entry that
+"""What `purge_user` leaves in a `principals` value it would otherwise empty: an entry that
 matches no one, so a resource only the purged user could book stays closed (an empty field lets anyone book under
 `if_empty: "anyone"`) until an admin edits the field."""
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -229,7 +229,7 @@ def validate_field_defs(
             multiple = ("field_defs", index, "multiple")
             issues.append(Issue("value.invalid", multiple, {"reason": "multiple_only_for_select"}))
         if definition.type == FieldType.IMAGE and definition.required:
-            # a resource can't be made before its picture is uploaded, and a picture may go (part E decision 12)
+            # a resource can't be made before its picture is uploaded, and a picture may go
             issues.append(Issue("field.image_required", ("field_defs", index, "required"), {"key": definition.key}))
         if definition not in stored:
             issues.extend(_type_issues(definition, active, index))

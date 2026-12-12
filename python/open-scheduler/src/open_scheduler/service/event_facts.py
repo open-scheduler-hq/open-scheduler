@@ -26,7 +26,7 @@ def facts(s: OSSession, booking_type: BookingType, resource_ids: Iterable[uuid.U
     """A booking's or a series' facts: its resources; its type's `blocks`, `privacy`, private label, private fields'
     keys, name and color; the users its resources are; its workspace's name (the last three name it in another
     workspace's timeline); its type's approval stages, each with its permission, or the users and groups its field
-    names on these resources (M8 part B plan, decision 21). Computed once per type and resources in a write, which
+    names on these resources. Computed once per type and resources in a write, which
     never changes them; the same object may be returned again, so it's never changed."""
     ids = list(dict.fromkeys(resource_ids))
     cache: dict[tuple[uuid.UUID, tuple[uuid.UUID, ...]], Facts] = s.info.setdefault(_CACHE, {})
@@ -75,8 +75,8 @@ def asked(
     user_id: str, target: BookingOut | SeriesOut, known: Mapping[str, Any], groups: Iterable[str] = ()
 ) -> BookingFacts:
     """What the user was to the booking or series when the event happened, from its facts (`known`), as the hook is
-    asked about it (M3 spec §5.3, §6.3), with the stage facts `stages.stage_facts` would give from the rows (M8 part B
-    plan, decision 21). `groups`: the user's. Substitution isn't part of it: it's about now, not then."""
+    asked about it (M3 spec §5.3, §6.3), with the stage facts `stages.stage_facts` would give from the rows. `groups`:
+    the user's. Substitution isn't part of it: it's about now, not then."""
     users: Mapping[str, str] = known["users"]
     listed = list(dict.fromkeys(users[id] for id in known["resources"] if id in users))
     private = known["privacy"] == "private"
@@ -107,7 +107,7 @@ def asked(
 
 def pair(before: Facts | None, after: Facts | None, *, on_behalf_of: str | None = None) -> dict[str, Any]:
     """An event's facts: the subject's before the change (None: it's new) and after it (None: it's gone), and, for
-    an approval or decline by a substitute, whom they acted for (M8 part B plan, decision 14)."""
+    an approval or decline by a substitute, whom they acted for."""
     found: dict[str, Any] = {"before": before, "after": after}
     if on_behalf_of is not None:
         found["on_behalf_of"] = on_behalf_of

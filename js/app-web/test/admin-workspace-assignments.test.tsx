@@ -1,5 +1,5 @@
 /**
- * A workspace's assignments (part H2 plan, Task 8, decision 10, Review Focus 4): the roles given in this workspace,
+ * A workspace's assignments: the roles given in this workspace,
  * read with its `workspace_id`; adding one with the workspace fixed; removing after a question, a refusal in its row.
  * The organization's admins pick and see groups; an admin of the workspace only gets no group choice, starts at "A
  * member", reads names from the people list (never the members or groups) and sees a group's assignment as "A group".
@@ -134,7 +134,7 @@ describe('a workspace’s assignments for the organization’s admins', () => {
   });
 });
 
-describe('a workspace’s assignments for an admin of the workspace only (Review Focus 4)', () => {
+describe('a workspace’s assignments for an admin of the workspace only', () => {
   it("says that the organization's roles reach this workspace too, without a link it can't open", async () => {
     renderApp(BASE, api({ tenantAdmin: false }));
     await rows();

@@ -208,7 +208,7 @@ def test_a_workspace_exports_as_a_template_that_applies_again(alice: TestClient)
 
 
 def test_views_and_handover_travel_with_the_template(alice: TestClient) -> None:
-    """M8 part D plan decision 24: a workspace's `views` and a booking type's `handover` export and apply again."""
+    """A workspace's `views` and a booking type's `handover` export and apply again."""
     made = call(
         alice, "POST", "/templates/apply", {"template": "rooms.meeting", "parameters": {"seats": 4}}, status=201
     )
@@ -226,7 +226,7 @@ def test_views_and_handover_travel_with_the_template(alice: TestClient) -> None:
 
 
 def test_staffing_settings_travel_with_the_template(alice: TestClient) -> None:
-    """M8 part F plan decision 1: a booking type's `tentative`, `category` and `archived` export and apply again;
+    """A booking type's `tentative`, `category` and `archived` export and apply again;
     defaults stay out of the export."""
     made = call(
         alice, "POST", "/templates/apply", {"template": "rooms.meeting", "parameters": {"seats": 4}}, status=201
@@ -256,7 +256,7 @@ def test_an_export_in_a_locale_and_a_malformed_locale(alice: TestClient) -> None
 
 
 def test_an_export_takes_only_a_locale_its_document_can_hold(alice: TestClient) -> None:
-    """Review of M4 part E, M5: localized text takes a language of 2 or 3 letters (`fil`, `de-AT`), so an export in
+    """Localized text takes a language of 2 or 3 letters (`fil`, `de-AT`), so an export in
     `engl` would make a document that doesn't apply: it's refused, and one in `fil` applies again."""
     made = call(
         alice, "POST", "/templates/apply", {"template": "rooms.meeting", "parameters": {"seats": 4}}, status=201
@@ -280,7 +280,7 @@ def test_an_export_needs_workspace_admin_and_a_known_workspace(alice: TestClient
 def test_a_user_without_tenant_admin_is_refused_before_the_document_is_read(
     alice: TestClient, hooks: HeaderHooks
 ) -> None:
-    """Review I1: checking a document costs time and memory, so a user who may not apply one is told 403 first."""
+    """Checking a document costs time and memory, so a user who may not apply one is told 403 first."""
     hooks.deny.add("tenant.admin")
     big = {"format": 1, "name": "Big", "workspace": {"name": "W", "metadata": {"x": "y" * 1_100_000}}}
     for template in (big, {"format": 2}, "acme.unknown"):

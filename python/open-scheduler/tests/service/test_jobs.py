@@ -442,7 +442,7 @@ def test_prune_deletes_done_jobs_after_7_days_and_failed_ones_after_30(
 
 
 def test_claiming_and_settling_on_sqlite_need_no_returning(scheduler: Scheduler, recorder: Recorder) -> None:
-    """SQLite has RETURNING only since 3.35 (part C review, I6): a claim selects the due jobs, updates them and reads
+    """SQLite has RETURNING only since 3.35: a claim selects the due jobs, updates them and reads
     them back, in one BEGIN IMMEDIATE transaction."""
     db = scheduler.db
     if db.dialect_name != "sqlite":

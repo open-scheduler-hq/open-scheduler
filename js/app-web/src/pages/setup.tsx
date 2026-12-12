@@ -18,7 +18,7 @@ export function Setup() {
   const { app } = useClients();
   const [step, setStep] = useState<'account' | 'samples'>('account');
 
-  // The step's own state: the status says "set up" by then (part G plan, decision 15).
+  // The step's own state: the status says "set up" by then.
   if (step === 'samples' && session) return <SetupSamples />;
 
   if (!status.setup_required) {

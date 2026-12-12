@@ -181,7 +181,7 @@ describe('the calendar’s agenda (Decision 3)', () => {
   });
 });
 
-describe('titles in the Gregorian calendar (review)', () => {
+describe('titles in the Gregorian calendar', () => {
   it('names the Gregorian year and month for a tag whose own calendar is another', () => {
     const thai = createTranslator('th-TH');
     expect(periodTitle('year', visibleRange('year', day(2026, 12, 5), 1), thai)).toMatch(/2026/);

@@ -120,7 +120,7 @@ def test_the_view_pages_show_their_element(client: TestClient, path: str, elemen
 
 
 def test_the_balances_page_shows_os_balances_on_vacation(client: TestClient) -> None:
-    """M8 plan decision 33: the page takes `?date=`, so the end-to-end test needn't depend on today."""
+    """The page takes `?date=`, so the end-to-end test needn't depend on today."""
     response = client.get("/demo/balances")
     assert (response.status_code, response.headers["cache-control"]) == (200, "no-store")
     page = response.text
@@ -302,7 +302,7 @@ def test_main_stops_in_seconds_with_streams_open(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, elements_dir: Path
 ) -> None:
     """An open timeline's stream lasts up to 15 minutes; uvicorn waits for open connections when it stops, so without
-    a limit Ctrl+C would wait that long (review I2). The demo gives them a few seconds."""
+    a limit Ctrl+C would wait that long. The demo gives them a few seconds."""
     calls: list[dict[str, Any]] = []
     monkeypatch.setattr(demo_app, "ELEMENTS_DIR", elements_dir)
 

@@ -1,4 +1,4 @@
-"""The MCP tools (M9 spec §5.3; part D plan, decisions 10–12): what an assistant may read and propose, as the person
+"""The MCP tools (M9 spec §5.3): what an assistant may read and propose, as the person
 whose token it holds, through the library's service like any request of theirs. Nothing is saved but proposals,
 which the person opens, saves or discards in the app.
 
@@ -111,7 +111,7 @@ def _zone(workspace: WorkspaceOut) -> ZoneInfo:
 
 def _aware(text: str, zone: ZoneInfo, path: str) -> datetime:
     """A local date or time in `zone` (`2026-12-23`, `2026-12-23T09:00`), or a time with an offset or `Z`, in the
-    years 1900–2999: near year 1 or 9999, converting or adding a window overflows (the part D review, M1)."""
+    years 1900–2999: near year 1 or 9999, converting or adding a window overflows."""
     try:
         if _OFFSET.search(text):
             found = datetime.fromisoformat(text.replace("Z", "+00:00"))
@@ -128,7 +128,7 @@ def _aware(text: str, zone: ZoneInfo, path: str) -> datetime:
 
 def _wall(text: str, zone: ZoneInfo, path: str) -> datetime | None:
     """A time as the workspace's wall clock, naive; None for a date alone. A time with an offset is converted, so a
-    slot's `start` echoed back works; seconds must be zero (review M9D I2)."""
+    slot's `start` echoed back works; seconds must be zero."""
     if not _OFFSET.search(text) and "T" not in text:
         _aware(text, zone, path)  # a date it can read
         return None
@@ -140,7 +140,7 @@ def _wall(text: str, zone: ZoneInfo, path: str) -> datetime | None:
 
 def _draft_times(args: "ProposeBookingArgs", granularity: str, zone: ZoneInfo) -> dict[str, str | None]:
     """The draft's `start`, `end` and halves from the tool's arguments. A timed type takes `YYYY-MM-DDTHH:MM`. A day
-    type's dates name its first and last day; a time there is a slot's instant (review M9D I1): a start at midnight
+    type's dates name its first and last day; a time there is a slot's instant: a start at midnight
     (or noon, a half-day type's afternoon), an end at midnight (the day before is the last) or noon (a morning)."""
     start = _wall(args.start, zone, "start")
     end = None if args.end is None else _wall(args.end, zone, "end")
@@ -451,7 +451,7 @@ def get_schedule(session: SchedulerSession, scheduler: Scheduler, args: Schedule
         if wanted(ids):
             shown.append(_private_shape(str(block.id), block.start, block.end, named(ids), block.label, zone))
     load: list[dict[str, Any]] = []
-    for other in read.others:  # every other workspace's booking is load only (the plan review's C2)
+    for other in read.others:  # every other workspace's booking is load only
         for allocation in other.resources:
             if wanted([allocation.resource_id]) and allocation.resource_id in names:
                 load.append(_load(allocation.resource_id, names, other.start, other.end, zone))
@@ -651,7 +651,7 @@ def propose_booking(session: SchedulerSession, scheduler: Scheduler, args: Propo
         "choices": [],
     }
     made = make_draft(answer, context)
-    if isinstance(made, Unclear):  # in the tool's terms, not part C's sentence about the AI (review M9D M3)
+    if isinstance(made, Unclear):  # in the tool's terms, not part C's sentence about the AI
         raise ToolError("ai.proposal_unclear", {"reason": made.reason})
     assert not isinstance(made, ModelQuestion)  # no question was asked
     check = _without_private(session, check_draft(session, made), args.workspace_id)
@@ -684,7 +684,7 @@ def _summary(draft: Draft, context: Any, zone: ZoneInfo) -> str:
 def _without_private(session: SchedulerSession, check: CheckOut, workspace_id: uuid.UUID) -> CheckOut:
     """The check without private details (decision 11): an item naming a booking of a private type keeps only its
     code; so does a finding about a quota that counts a private type, whose usage row is left out (its numbers are
-    health data too, review M9D I4)."""
+    health data too)."""
     seen: dict[str, bool] = {}
 
     def private(booking_id: str) -> bool:

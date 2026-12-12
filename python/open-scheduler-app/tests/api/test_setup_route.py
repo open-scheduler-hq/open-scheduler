@@ -1,4 +1,4 @@
-"""`POST /api/app/v1/setup` (M7 spec §4.6; part C plan, done-when 5): the code the app logged at its start makes the
+"""`POST /api/app/v1/setup` (M7 spec §4.6): the code the app logged at its start makes the
 instance admin and the first organization, and signs them in; then setup is done for good."""
 
 import pytest

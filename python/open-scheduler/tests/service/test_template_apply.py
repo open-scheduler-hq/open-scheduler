@@ -356,7 +356,7 @@ class Notes:
 
 
 def test_applying_makes_the_missing_presets_and_leaves_the_others_as_they_are(db: Database) -> None:
-    """Review I3: an assignment needs its preset, so applying makes the presets the tenant lacks (spec §13.1); the
+    """An assignment needs its preset, so applying makes the presets the tenant lacks (spec §13.1); the
     presets it has keep their permissions, which only an admin's `POST /v1/roles/presets` catches up (§5.2)."""
     with Scheduler(db, load_entry_points=False).session("acme", ALICE) as before:
         before.roles.presets()
@@ -400,7 +400,7 @@ def _field_defs_after_a_left_out_one(document: dict[str, Any]) -> None:
 def test_an_error_after_an_element_a_parameter_left_out_is_at_its_own_place(
     clock_s: SchedulerSession, change: Callable[[dict[str, Any]], None], where: str
 ) -> None:
-    """Review I6: an optional `$param` that isn't given leaves its list element out, and the elements after it move
+    """An optional `$param` that isn't given leaves its list element out, and the elements after it move
     up; an error about one of them is still at its own index in the template."""
     document = template()
     change(document)

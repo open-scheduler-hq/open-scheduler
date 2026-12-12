@@ -1,4 +1,4 @@
-/** A rule's durations as a number and a unit (part H2 plan, Task 4, decision 6). */
+/** A rule's durations as a number and a unit. */
 import { describe, expect, it } from 'vitest';
 import { joinDuration, splitDuration } from '../src/admin/duration';
 

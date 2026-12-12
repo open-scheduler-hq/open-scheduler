@@ -1,5 +1,5 @@
 /**
- * The instance's users (`/admin/users`; part G plan, decision 12): searched and paged, each with their organizations
+ * The instance's users (`/admin/users`): searched and paged, each with their organizations
  * and flags; disable or enable, make or remove instance admin, mark the email verified, a reset link (shown once; not
  * for a disabled user), remove the second factor and delete (both after asking). The admin's own row can't be
  * disabled, demoted or deleted. Every write goes through the confirmation; a refusal shows in its row, and an

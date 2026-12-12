@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /**
- * Properties across renders (review I2): a component sets an element's property when its prop changes, not on every
+ * Properties across renders: a component sets an element's property when its prop changes, not on every
  * render, so a parent's re-render neither reloads the timeline nor wipes what the user typed in the form.
  */
 import { act, createElement, type ReactElement } from 'react';

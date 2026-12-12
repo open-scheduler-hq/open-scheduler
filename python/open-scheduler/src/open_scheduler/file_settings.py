@@ -1,4 +1,4 @@
-"""Where pictures are kept, from the environment (M8 spec §6.1; part E plan decision 9 and the S3 ruling): read by the
+"""Where pictures are kept, from the environment (M8 spec §6.1): read by the
 engine's settings, the standalone worker and the app, so all three build the same store.
 
 `OPEN_SCHEDULER_FILES` is `off` (the engine's default: it has no data directory), `local` with

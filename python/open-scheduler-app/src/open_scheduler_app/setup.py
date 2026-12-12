@@ -1,4 +1,4 @@
-"""First-run setup (M7 spec §4.6; part C plan, decision 13). Until it's done, the serving process logs a setup code
+"""First-run setup (M7 spec §4.6). Until it's done, the serving process logs a setup code
 (or takes `SETUP_CODE`); `POST /setup` with it makes the instance admin and the first organization in three steps,
 each recorded in `osa_setting['setup']` by a write that locks that row first, so a retry resumes where the last try
 stopped, with the user and organization it recorded, and two tries at once make one of each."""
@@ -113,7 +113,7 @@ def _record(s: Session, record: dict[str, Any]) -> None:
 
 def close_setup(s: Session) -> None:
     """Setup is done, and its code gone, in the write `s`: its step 3, and what `open-scheduler admin create` does
-    with the instance admin it makes (review of M7 part C, M5), so /setup no longer takes a code that might have been
+    with the instance admin it makes, so /setup no longer takes a code that might have been
     logged, and no process logs one again."""
     record = _locked(s)
     if record.get("step") != "done":

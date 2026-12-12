@@ -1,5 +1,5 @@
 /**
- * Pictures (M8 spec §6.1; part E plan decision 16). `GET /v1/files/{id}` needs the client's credentials, which an
+ * Pictures (M8 spec §6.1). `GET /v1/files/{id}` needs the client's credentials, which an
  * `<img src>` can't carry for a bearer token or the app's organization header, so a picture is fetched through the
  * client and shown from a `blob:` URL. `ImageCache` fetches each id once and revokes its URLs when disposed;
  * `uploadImage` posts a picture as the raw body.

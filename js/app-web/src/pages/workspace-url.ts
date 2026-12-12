@@ -1,6 +1,6 @@
 /**
- * A workspace page's address (part F plan, Task 9): `?view=timeline|calendar|list`, or `today` where the workspace
- * offers it (M8 part G decision 16), and for the timeline and the calendar the scale (`scale=week`) and the date
+ * A workspace page's address: `?view=timeline|calendar|list`, or `today` where the workspace
+ * offers it, and for the timeline and the calendar the scale (`scale=week`) and the date
  * (`date=2026-12-14`) the view shows, so a link or a reload opens the same place. What it can't read it drops. The
  * scales are the elements' (a test pins them).
  */
@@ -41,9 +41,9 @@ function scalesOf(view: WorkspaceView): readonly string[] {
 }
 
 /**
- * The page's state from its query, among the views `offered`. Without a view it opens the person's `remembered` one
- * (M8 part G decision 18), else on a narrow screen Today where offered, else the workspace's `views.default`
- * (`start`; M8 part D decision 30), else the timeline; a narrow screen opens the calendar instead of a timeline.
+ * The page's state from its query, among the views `offered`. Without a view it opens the person's `remembered` one,
+ * else on a narrow screen Today where offered, else the workspace's `views.default` (`start`), else the timeline; a
+ * narrow screen opens the calendar instead of a timeline.
  */
 export function readWorkspaceUrl(
   search: URLSearchParams,

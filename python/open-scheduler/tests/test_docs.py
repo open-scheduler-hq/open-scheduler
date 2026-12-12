@@ -54,7 +54,7 @@ def test_the_guide_tells_plugin_authors_what_the_m4_spec_asks_it_to() -> None:
     assert "## 13. Plugins" in guide
     assert "run the same plugins in every process" in guide  # M4 spec §2.3
     assert "inside your `session.write()` join it" in guide  # M4 spec §13.3: the services join an open write
-    assert "`session.savepoint()`" in guide and "Another session's calls inside yours raise" in guide  # review I3
+    assert "`session.savepoint()`" in guide and "Another session's calls inside yours raise" in guide
     assert "queues no jobs for its handlers" in guide  # M4 spec §19: what a process without the plugin does
     assert "--plugin MODULE:ATTRIBUTE" in guide and "OPEN_SCHEDULER_PLUGINS" in guide  # M4 spec §2.3: the commands
     assert "disabled_plugins=" in guide and "unavailable(hooks)" in guide  # M4 spec §2.3
@@ -71,19 +71,19 @@ def test_the_guide_tells_plugin_authors_about_field_types_rule_kinds_and_texts()
     guide = " ".join(GUIDE.read_text(encoding="utf-8").split())  # a paragraph's line breaks are spaces
     assert "**Field types.**" in guide and "**Rule kinds.**" in guide and "**Messages.**" in guide  # M4 spec part B
     assert guide.count("at most 4 KiB") >= 2  # M4 spec §7 and §8: settings and params
-    assert "a value of a plugin's type is JSON of at most 16 KiB" in guide  # as metadata is (review I3)
+    assert "a value of a plugin's type is JSON of at most 16 KiB" in guide  # as metadata is
     assert "field.type_unavailable" in guide and "rule.unavailable" in guide  # M4 spec §7, §8: a plugin that's gone
     assert "field.unknown_type" in guide and "rule.unknown_kind" in guide  # and editing its types
-    assert "use `stored` to look only at what the change moves" in guide  # the plan's ruling 7
-    # When rules run: as the code decides (service/bookings.py), not on every update (review M5).
+    assert "use `stored` to look only at what the change moves" in guide
+    # When rules run: as the code decides (service/bookings.py), not on every update.
     assert "updates that change the times, resources or amounts, the type, or whom it's for" in guide
     assert "approving, declining and cancelling" in guide and "A rule sees no description or field values" in guide
     assert "on every check of a booking of the type" not in guide and "whom it's for or its status" not in guide
-    # The params the core reads, and what reaches the person booking (review I4).
+    # The params the core reads, and what reaches the person booking.
     assert "name other bookings only under `booking_ids`" in guide
     assert "`resource_name`" in guide and "a `quota_id` with a `subject`" in guide
     assert "falling back key by key" in guide  # M4 spec §9.2
-    assert "a pattern of its own that one pass matches" in guide  # settings are an admin's input (review I1)
+    assert "a pattern of its own that one pass matches" in guide  # settings are an admin's input
     assert "`demo.ticket`" in guide and "`demo.weekdays`" in guide  # the demo plugin's, linked
 
 
@@ -248,7 +248,7 @@ def test_the_guide_tells_hosts_about_language_themes_phones_and_react() -> None:
     for words in ("`en-GB`", "`de-AT`", "`fr`", "Sunday", "Monday", "`en-XA`", "⟦", "one language per page"):
         assert words in language  # §15
     for words in ("Gregorian", "follow the text's language", "0 bookings"):
-        assert words in language  # the M5 part F review: calendars, and the words inside an English text
+        assert words in language  # calendars, and the words inside an English text
     themes = section[section.index("### Themes") : section.index("### Phones and touch")]
     for words in ("`light`", "`dark`", "`auto`", "prefers-color-scheme", "`--os-surface`", "`--os-text`"):
         assert words in themes  # §16.3
@@ -268,7 +268,7 @@ def test_the_guide_tells_hosts_about_language_themes_phones_and_react() -> None:
         "<os-timeline></os-timeline>",
         "examples/react",
         "just react-demo",
-        "`Object.is`",  # the M5 part F review: a property is set when its prop changes
+        "`Object.is`",  # a property is set when its prop changes
     ):
         assert words in react  # §17
 
@@ -286,11 +286,11 @@ def test_the_guide_tells_service_hosts_what_the_m6_spec_asks_it_to() -> None:
     assert "may take up to 5 minutes to record them again" in guide  # M6 spec §2.5: another engine's memory
     assert "a path can't reach a key that holds a dot" in guide  # M6 spec §2.3
     assert "ten a\nminute one by one" in guide  # M6 spec §2.6: refusals are logged at a limited rate
-    assert "48 for HS384 and 64 for HS512" in guide and "custom_keys=True" in guide  # the part A review
+    assert "48 for HS384 and 64 for HS512" in guide and "custom_keys=True" in guide
     assert "`DELETE /v1/users?id=`, section 18" in guide  # the REST overview lists it
     assert "`Retry-After: 30`" in guide  # M6 spec §2.2: no keys, no new sign-in
     assert 'error="invalid_token"' in guide and "a client refreshes its token" in guide  # M6 spec §2.6
-    assert 'groups_claim="realm_access.roles"' in guide and "past 200 groups" in guide  # plan Task 9: providers
+    assert 'groups_claim="realm_access.roles"' in guide and "past 200 groups" in guide  # providers
     assert "`bind_scheduler(scheduler) -> None`" in guide and "`forget_user(tenant_id, user_id) -> bool`" in guide
 
 
@@ -324,7 +324,7 @@ def test_the_guide_tells_engine_operators_what_the_m6_spec_asks_it_to() -> None:
         "since only `serve` ends them at once",  # decision 7
         "`read_settings(environ, own_keys=True)`",  # a host's own key ring
         "a function given the engine's\n`Database`",  # the hooks' factory
-        "`read_settings(environ, own_hooks=True)`",  # the M6 part B review: own hooks need no JWT variables
+        "`read_settings(environ, own_hooks=True)`",  # own hooks need no JWT variables
     ):
         assert words in engine, words
 
@@ -350,7 +350,7 @@ def test_the_guide_tells_hosts_about_notifications_what_the_m7_spec_asks() -> No
         "`GET /v1/notices/count`",  # §2.6: the inbox
         "`OPEN_SCHEDULER_NOTICE_RETENTION`",
         "`KNOWN_USERS`",  # service mode
-        "`notice jobs wait`",  # the review of part A: a worker without get_user leaves them
+        "`notice jobs wait`",  # a worker without get_user leaves them
         "`RUN_JOBS=true` on at least one engine process",
     ):
         assert words in section, words
@@ -362,43 +362,43 @@ def test_the_guide_tells_hosts_and_plugin_authors_what_the_m7_spec_asks_of_part_
     for words in (
         "`ui_module()` hook",  # §3.1
         "**without asking any hook**",  # §3.1: world-readable
-        "holds no data and no secrets",  # plan Task 9
+        "holds no data and no secrets",
         "one self-contained file",
         "`loadPluginUi({ client, registry, locale })`",  # §3.1
         "`register(registry, context)`",
-        "lets `/v1/plugins/*/ui.js` through",  # plan Task 9: hosts with their own sign-in
-        "`script-src`",  # plan Task 9: embedded hosts on another origin
+        "lets `/v1/plugins/*/ui.js` through",  # hosts with their own sign-in
+        "`script-src`",  # embedded hosts on another origin
         "`settingsPanels`",  # §3.2
         "`mountSettingsPanel(registry, panel, element, context)`",
         "## 21. Building an app on the library",
         "`open_scheduler.cli`",  # §3.3
-        "so import lightly",  # plan Task 9
+        "so import lightly",
         "`open_scheduler.server`",  # §3.4
         "`MigrationHistory(name, version_table, config)`",
-        "`read_settings(environ, *, own_keys=False, own_hooks=False)`",  # M7 part C plan, decision 2
+        "`read_settings(environ, *, own_keys=False, own_hooks=False)`",
         "`origin_of(url)`",
         "`database_problems(url)`",
         "`masked_url(url)`",
         "`problem_response(status, code, detail, params=None, *, errors=None, headers=None)`",
         "`validation_problem(items, detail)`",
         "`install_problem_handlers(app)`",
-        "`Database(url, hide_parameters=True)`",  # M7 part C review I4
+        "`Database(url, hide_parameters=True)`",
         "`Scheduler.purge_user(tenant_id, user_id)`",  # §3.6
         "`Scheduler.principals(tenant_id, permission, workspace_id=None)`",  # M7 part D
         "`purge_user(context, user_id)`",
-        "deleted, not paused",  # plan Task 9: the engine's offboarding
+        "deleted, not paused",  # the engine's offboarding
         "`mine=true` or `approvable=true`",  # §3.5
         "`GET /v1/holidays/countries/{code}`",  # §3.5 as decision 14 has it
         "`new Intl.DisplayNames(locale, { type: 'region' }).of(code)`",  # decision 14
-        "(`/v1/plugins/notes/ui.js?v=…`)",  # the review: what `ui` holds
-        '"British Columbia"',  # the review: region names are the holiday library's, not always local
+        "(`/v1/plugins/notes/ui.js?v=…`)",  # what `ui` holds
+        '"British Columbia"',  # region names are the holiday library's, not always local
     ):
         assert words in guide, words
     assert "named in the country's own language" not in guide
 
 
 def test_the_guide_tells_hosts_what_the_m7_spec_asks_of_part_h1() -> None:
-    """M7 part H1 plan, decision 11: the library's additions for the admin screens, which serve every host."""
+    """The library's additions for the admin screens, which serve every host."""
     guide = " ".join(GUIDE.read_text(encoding="utf-8").split())
     for words in (
         "`GET /v1/event-types`",
@@ -417,14 +417,14 @@ def test_the_guide_tells_hosts_what_the_m7_spec_asks_of_part_h1() -> None:
 
 
 def test_the_guide_tells_hosts_what_the_m7_spec_asks_of_part_h2() -> None:
-    """M7 part H2 plan, decision 13: core's zone arithmetic for a screen of the host's own."""
+    """Core's zone arithmetic for a screen of the host's own."""
     guide = " ".join(GUIDE.read_text(encoding="utf-8").split())
     for words in ("`naiveMs(utc, zone)`", "`instantOf(naive, zone)`", "never a `Date`'s local fields"):
         assert words in guide, words
 
 
 def test_the_guide_tells_hosts_what_the_m8_spec_asks_of_part_b() -> None:
-    """M8 part B plan: the stage facts, the private-type warning (decision 25), the history's names (decision 28) and
+    """The stage facts, the private-type warning (decision 25), the history's names (decision 28) and
     substitutes in service mode (decision 31)."""
     guide = " ".join(GUIDE.read_text(encoding="utf-8").split())
     for words in (
@@ -445,7 +445,7 @@ def test_the_guide_tells_hosts_what_the_m8_spec_asks_of_part_b() -> None:
 
 def test_the_guide_tells_hosts_what_the_m8_spec_asks_of_part_c() -> None:
     """M8 spec §4 (part C): schedules and hosts' own cron, carry-over, pro-rating with BUrlG's rule, weight, balances'
-    privacy, bridge days, `<os-balances>` and the form's `os-draft-change` (part C plan, decisions 28–30)."""
+    privacy, bridge days, `<os-balances>` and the form's `os-draft-change`."""
     guide = " ".join(GUIDE.read_text(encoding="utf-8").split())
     for words in (
         "`schedules()`",
@@ -476,7 +476,7 @@ def test_the_guide_tells_hosts_what_the_m8_spec_asks_of_part_c() -> None:
 
 def test_the_guide_tells_hosts_what_the_m8_spec_asks_of_part_d() -> None:
     """M8 spec §5 (part D): handover's routes, states, refusals, release, overdue and its schedule; the workspace's
-    views and what wins; the strip's units left; handover in the elements (part D plan, decisions 0–30)."""
+    views and what wins; the strip's units left; handover in the elements."""
     guide = " ".join(GUIDE.read_text(encoding="utf-8").split())
     for words in (
         '`"staff"`',
@@ -517,7 +517,7 @@ def test_the_guide_tells_hosts_what_the_m8_spec_asks_of_part_d() -> None:
 
 def test_the_guide_tells_hosts_what_the_m8_spec_asks_of_part_f() -> None:
     """M8 spec §7 (part F): tentative bookings, categories, archived types, the strip's tentative share, the feed's
-    status, the filter and the budget as a quota (part F plan, decisions 1–17)."""
+    status, the filter and the budget as a quota."""
     guide = " ".join(GUIDE.read_text(encoding="utf-8").split())
     for words in (
         "### Tentative bookings, categories and archived types",
@@ -541,7 +541,7 @@ TEMPLATES = GUIDE.parent / "templates.md"
 
 
 def test_the_templates_page_tells_admins_what_the_m8_spec_asks_of_part_g() -> None:
-    """M8 spec §12 and part G plan, Task 7: the three templates, each parameter with its default, where a template
+    """M8 spec §12: the three templates, each parameter with its default, where a template
     applied with no parameters is (Berlin, Germany) first thing, what to fill in after, removing the samples, the turn
     of the year being a one-off, and writing a pack of one's own."""
     page = TEMPLATES.read_text(encoding="utf-8")
@@ -567,12 +567,12 @@ def test_the_templates_page_tells_admins_what_the_m8_spec_asks_of_part_g() -> No
         "only for the coming turn of the year",
         "## Write your own pack",
         "a file store",
-        # Removing the samples (review): the list needs a window, and only deleted bookings free a sample person.
+        # Removing the samples: the list needs a window, and only deleted bookings free a sample person.
         "&from=",
         "delete them",
     ):
         assert phrase in words, phrase
-    # Vacation's samples are month-anchored and may fall on a weekend (review).
+    # Vacation's samples are month-anchored and may fall on a weekend.
     assert "never land on a weekend" not in words
 
 
@@ -588,7 +588,7 @@ def test_the_guide_tells_hosts_about_anchored_dates_and_the_today_list() -> None
         'sort="typeName,resources"',
     ):
         assert words in guide, words
-    # `GET /v1/templates/{id}` answers the document itself, with no `defaults` map (review).
+    # `GET /v1/templates/{id}` answers the document itself, with no `defaults` map.
     assert "`GET /v1/templates/{id}` and `POST /v1/templates/describe` give the template's `defaults`" not in guide
 
 
@@ -620,7 +620,7 @@ def test_the_guide_tells_hosts_in_other_languages_about_the_spring_boot_example(
         "which it keeps in memory only",  # §7, §12.17: rotated at each start
         "compared in constant time",  # spec decision 12
         "`WEBHOOKS_ALLOW_PRIVATE_NETWORKS=true`",  # §7
-        "derives them all from `APP_PORT` and `ENGINE_PORT`",  # part D plan, decision 3
+        "derives them all from `APP_PORT` and `ENGINE_PORT`",
         "`just e2e-service`",  # §9
     ):
         assert words in section, words
@@ -638,7 +638,7 @@ def test_the_guide_tells_django_and_flask_hosts_what_the_m6_spec_asks_it_to() ->
         "`django.contrib.auth.get_user`",  # §5: a changed password signs the session out
         "`django:superusers`",  # §5: superusers are owners; a real group of that name gives nothing
         "`DispatcherMiddleware`",  # §6
-        "`mount_asgi`",  # part C plan, decision 1: a2wsgi never ends a stream whose browser went away
+        "`mount_asgi`",  # a2wsgi never ends a stream whose browser went away
         "its task would wait, for good",  # what a2wsgi alone leaks: the stream and its task, not the thread
         "plain `uvicorn scheduler_site.asgi:application` would wait for them",  # serve ends the streams first
         "an HMAC of the user's password hash",  # decision 5
@@ -656,7 +656,7 @@ def test_the_guide_tells_django_and_flask_hosts_what_the_m6_spec_asks_it_to() ->
 
 def test_the_guide_s_django_and_flask_excerpts_are_the_examples_own_code() -> None:
     """Section 19's ```py blocks are excerpts, not run here: each must stand, line for line, in the examples' tested
-    code (part C plan, decision 12)."""
+    code."""
     blocks = EXCERPT_BLOCK.findall(_django_and_flask(GUIDE.read_text(encoding="utf-8")))
     assert len(blocks) >= 4
     code = "\n".join(
@@ -683,7 +683,7 @@ def test_the_guide_tells_hosts_about_sealed_secrets_and_ai_what_the_m9_spec_asks
 
 
 def test_the_guide_tells_hosts_about_describes_preview() -> None:
-    """M9 part B, Task 1 and Task 7: `describe` takes a pack's name and `parameters`, and answers `preview`."""
+    """`describe` takes a pack's name and `parameters`, and answers `preview`."""
     guide = " ".join(GUIDE.read_text(encoding="utf-8").split())
     for words in (
         "`POST /v1/templates/describe` takes a whole document or an installed template's name as `template`",
@@ -696,7 +696,7 @@ def test_the_guide_tells_hosts_about_describes_preview() -> None:
 
 
 def test_the_guide_has_the_describe_it_recipe_and_the_drafts_repeat() -> None:
-    """M9 part C, Task 7: the form's `draft` takes `rule` and `tentative`; a recipe puts a proposal into the form."""
+    """The form's `draft` takes `rule` and `tentative`; a recipe puts a proposal into the form."""
     text = GUIDE.read_text(encoding="utf-8")
     [row] = [line for line in text.splitlines() if line.startswith("| `draft` |")]
     assert "`rule`" in row and "`tentative`" in row
@@ -705,7 +705,7 @@ def test_the_guide_has_the_describe_it_recipe_and_the_drafts_repeat() -> None:
 
 
 def test_the_guide_tells_hosts_about_free_time_and_the_credential_hook() -> None:
-    """M9 part D, Tasks 2 and 3: `GET /v1/availability/free` and `Availability.free`; the `request_credential` hook
+    """`GET /v1/availability/free` and `Availability.free`; the `request_credential` hook
     a plugin reads through `credential_of`."""
     guide = " ".join(GUIDE.read_text(encoding="utf-8").split())
     for words in (

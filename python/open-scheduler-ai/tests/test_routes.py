@@ -58,7 +58,7 @@ def test_the_test_call_with_given_settings_and_the_stored_key(db: Database) -> N
 
 @pytest.mark.parametrize("provider", ["anthropic", "openai"])
 def test_a_test_of_a_keyed_provider_without_a_key_is_refused(db: Database, provider: str) -> None:
-    """Review of M9 part A, #15: without a key typed or stored for it, the test sent an empty key to the provider."""
+    """Without a key typed or stored for it, the test sent an empty key to the provider."""
     with client_for(db) as env:
         got = call(env.client, "POST", "/settings/test", {"provider": provider, "model": "m"}, status=422)
         assert got["code"] == "ai.key_missing" and env.made.settings == []
@@ -147,7 +147,7 @@ def test_one_organization_sees_and_spends_nothing_of_another(db: Database) -> No
 
 def test_an_organization_testing_the_instances_key_doesnt_see_the_providers_message(db: Database) -> None:
     """The message is about the instance's account; on an instance that shares, the organization's admin may be a
-    stranger (the part A review, finding 13). With the organization's own key, its admin sees it."""
+    stranger. With the organization's own key, its admin sees it."""
     fake = FakeProvider(replies=[ProviderError("ai.key_refused", "Incorrect API key (organization org-INSTANCEOWNER)")])
     environ = {
         "OPEN_SCHEDULER_AI_PROVIDER": "openai",

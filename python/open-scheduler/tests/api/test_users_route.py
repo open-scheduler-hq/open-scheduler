@@ -152,7 +152,7 @@ def test_a_library_id_is_refused(client: TestClient, records: Records) -> None:
 
 
 def test_an_admin_removing_themselves_is_asked_once(client: TestClient, records: Records) -> None:
-    """The review's I2: purging Alice takes her owner role, so a second `tenant.admin` check after the purge would be
+    """Purging Alice takes her owner role, so a second `tenant.admin` check after the purge would be
     refused, with the purge already done and the host never asked. The route asks once, before anything goes."""
     give(client, "owner", "alice")
     give(client, "owner", "dana")

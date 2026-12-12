@@ -1,4 +1,4 @@
-"""Who approves an approval stage (M8 spec §3.2; part B plan, decisions 1, 4, 10, 19): the facts `booking.approve` and
+"""Who approves an approval stage (M8 spec §3.2): the facts `booking.approve` and
 `workspace.approve` are asked with. The types' stages and the resources' fields are read once per operation, cached in
 the session's `info` (dropped with what `Context` keeps when a part of the operation changes records)."""
 
@@ -184,7 +184,7 @@ def _substituted_workspaces(ctx: "Context", s: OSSession, staged: Iterable[uuid.
     return found
 
 
-# --- substitutes (M8 spec §3.3; part B plan, decisions 11, 20) --------------------------------------------------------
+# --- substitutes (M8 spec §3.3) ---------------------------------------------------------------------------------------
 
 
 def current_substitutions(

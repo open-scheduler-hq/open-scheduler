@@ -1,5 +1,5 @@
 /**
- * AI workspace setup in the browser (M9 spec §1.4, done when 7 to 9; part B plan, Task 7). The organization uses the
+ * AI workspace setup in the browser (M9 spec §1.4, done when 7 to 9). The organization uses the
  * instance's provider, the support servers' OpenAI-compatible stub (python/open-scheduler-app/tests/e2e_servers.py),
  * which answers the setup's turns from a queue. Alice describes the lab, reads the preview of what the AI wrote, and
  * creates it; a second setup whose three answers fail its checks shows the failure and downloads the draft; a
@@ -50,7 +50,7 @@ test('Alice describes a lab, reads what the AI wrote, and creates it', async ({ 
     { template: LAB, summary: 'A lab with three microscopes, booked by trained people.' },
   ]);
 
-  // Counted before the setup starts, so the setup's own checks (a dry run) count too (review M9).
+  // Counted before the setup starts, so the setup's own checks (a dry run) count too.
   const labs = async () =>
     (await every<{ name: string }>(await asPerson(page), '/workspaces', organization)).filter((w) => w.name === 'Lab');
   const before = (await labs()).length;

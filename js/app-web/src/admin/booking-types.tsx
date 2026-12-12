@@ -1,5 +1,5 @@
 /**
- * A workspace's booking types (`…/workspaces/<id>/booking-types`; part H2 plan, decision 5): the list with each
+ * A workspace's booking types (`…/workspaces/<id>/booking-types`): the list with each
  * type's color, whether it needs approval, what it blocks and whether it's private, deleted from its row (a type
  * bookings still use is kept, and its row says why); a new one (`…/new`) and one's own page (`…/<type>`) share a
  * form: name, color, description, approval, capacity use, what it blocks (with what each choice means), conflicts,
@@ -447,7 +447,7 @@ export function BookingTypesPage() {
             empty={t('app.bookingTypes.none')}
             rows={(read.data?.items ?? [])
               .filter((type) => !removed.has(type.id))
-              // Archived types last (part F plan decision 15), each group in the read's order.
+              // Archived types last, each group in the read's order.
               .sort((a, b) => Number(a.archived === true) - Number(b.archived === true))}
             rowKey={(type) => type.id}
             columns={[

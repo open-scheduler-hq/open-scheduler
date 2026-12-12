@@ -191,7 +191,7 @@ class _Looking:
             return self._reload(kind, tree=True) if ours else None
         if kind == "blocked_period":
             return self._reload(kind) if ours else None
-        if kind in _QUOTAS:  # what balances read (M8 plan decision 28); the reason names no quota or subject
+        if kind in _QUOTAS:  # what balances read; the reason names no quota or subject
             return self._reload("quota") if ours else None
         if kind in _RELOAD_ANYWHERE:
             return self._reload(kind)

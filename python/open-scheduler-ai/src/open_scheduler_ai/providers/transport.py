@@ -1,4 +1,4 @@
-"""Every request to a provider goes through here (M9 spec §2.3; part A plan, Architecture "One transport").
+"""Every request to a provider goes through here (M9 spec §2.3).
 
 - A host's addresses are checked as webhooks' are (`delivery.check`: public addresses only, IPv4 inside IPv6 too),
   resolved once, and the connection is made to a checked address: a name that resolves public, then private, can't
@@ -7,7 +7,7 @@
 - No redirect is followed: a 3xx answer is refused.
 - An answer is read up to 4 MiB.
 - A proxy from `HTTPS_PROXY` (and `NO_PROXY`) is used for public hosts; the host is still checked first.
-- Inside `deadline_scope`, the whole call ends by its deadline (M9 part B plan, decision 17): no request is sent
+- Inside `deadline_scope`, the whole call ends by its deadline: no request is sent
   after it, each phase's timeout is cut to the time left, and once the headers are in, a watchdog shuts the
   connection's socket at the deadline, so a read blocked in it ends then.
 

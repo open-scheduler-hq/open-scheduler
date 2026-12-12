@@ -1,4 +1,4 @@
-"""The organization admin API (M7 spec §6.4; part D plan, decisions 13 to 18; Review Focus 3 and 4): settings,
+"""The organization admin API (M7 spec §6.4): settings,
 members, groups, `require_2fa`. Acme's library roles are made through the library in the setup: Alice is its owner
 (the `owner` role), Bob an admin whose role lacks `booking.view_private`, Carol a member without a role."""
 
@@ -267,7 +267,7 @@ def test_reading_and_changing_the_settings(acme: Acme) -> None:
 
 
 def test_the_organizations_language(acme: Acme) -> None:
-    """The language of its emails to people who chose none (part E plan, decision 7)."""
+    """The language of its emails to people who chose none."""
     changed = acme.call(acme.bob, "PATCH", "/organization", {"language": "de"})
     assert changed.status_code == 200, changed.text
     assert changed.json()["language"] == "de"
@@ -326,7 +326,7 @@ def test_default_groups_are_this_organizations_manual_groups_the_admin_can_give(
 def test_default_groups_set_while_another_admin_changes_them_add_only_what_was_checked(
     acme: Acme, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Review I2: Bob, who can't give Private, sends the default groups as he read them, so nothing needs a check;
+    """Bob, who can't give Private, sends the default groups as he read them, so nothing needs a check;
     Alice takes Private out meanwhile. Bob's write keeps her change: it adds only groups it checked."""
     world = acme.world
     private = acme.group("Private", role=acme.private_role)
@@ -386,7 +386,7 @@ def test_the_members_list(acme: Acme) -> None:
 
 def test_names_are_found_and_compared_in_any_case_beyond_ascii(acme: Acme) -> None:
     """SQLite's own `lower()` folds A to Z only; both databases must find "Özlem" by "özlem" and refuse "ärzte" beside
-    "Ärzte" (the whole-project review, I6)."""
+    "Ärzte"."""
     world = acme.world
     for email, name in (("oezlem@y.example", "Özlem Ünal"), ("oemer@y.example", "Ömer Müller")):
         user = world.user(email, name)
@@ -543,7 +543,7 @@ def test_groups_are_made_listed_renamed_and_deleted(acme: Acme) -> None:
 
 def test_a_deleted_group_leaves_the_resources_principals_fields(acme: Acme) -> None:
     """Fields naming a deleted group would keep waiting for it: nobody could book, and a field stage would never fall
-    back to the holders of `booking.approve` (the whole-project review, I3). Others in the field stay."""
+    back to the holders of `booking.approve`. Others in the field stay."""
     lab = acme.group("Lab users", acme.carol)
     named = [{"kind": "group", "id": str(lab)}, {"kind": "user", "id": str(acme.bob.id)}]
     qualified = FieldDef(key="qualified", label="Qualified", type=FieldType.PRINCIPALS)
@@ -558,7 +558,7 @@ def test_a_deleted_group_leaves_the_resources_principals_fields(acme: Acme) -> N
 
 
 def test_a_group_says_whether_a_provider_sets_its_members(acme: Acme) -> None:
-    """`synced` (part G plan, decision 8): a group of a provider that exists, enabled or not; not a manual one, nor one
+    """`synced`: a group of a provider that exists, enabled or not; not a manual one, nor one
     whose provider is gone, which the server treats as manual. Every answer that carries a group says it."""
     acme.provider("corp")
     synced = acme.group("Synced", source="oidc:corp")
@@ -594,7 +594,7 @@ def test_a_groups_members_are_active_members(acme: Acme) -> None:
 def test_a_groups_members_set_while_another_admin_changes_them_change_only_what_was_checked(
     acme: Acme, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Review I2: Bob, who can't give Private, sends its members as he read them, so nothing needs a check; Alice
+    """Bob, who can't give Private, sends its members as he read them, so nothing needs a check; Alice
     takes Carol out meanwhile. Bob's write keeps her change: it changes only what it checked."""
     world = acme.world
     private = acme.group("Private", acme.carol, role=acme.private_role)
@@ -612,7 +612,7 @@ def test_a_groups_members_set_while_another_admin_changes_them_change_only_what_
 
 
 def test_giving_only_what_one_holds(acme: Acme) -> None:
-    """Review Focus 3: Bob lacks `booking.view_private`, which the Private group's role holds."""
+    """Bob lacks `booking.view_private`, which the Private group's role holds."""
     private = acme.group("Private", role=acme.private_role)
     before = snapshot(acme)
     refused = [
@@ -656,7 +656,7 @@ def test_the_101st_assignment_is_checked_too(acme: Acme) -> None:
     nothing_changed(acme, before)
 
 
-# --- the last admin (Review Focus 4) ---------------------------------------------------------------------------------
+# --- the last admin ---------------------------------------------------------------------------------------------------
 
 
 def only_admin_through_a_group(acme: Acme) -> uuid.UUID:
@@ -742,7 +742,7 @@ def test_two_admins_removing_each_other_at_once(acme: Acme) -> None:
 
 
 def test_a_token_made_while_an_admin_adds_its_user_to_a_group(acme: Acme, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Review I3: making a token locks the user's row, then inserts a row whose key names the organization; adding
+    """Making a token locks the user's row, then inserts a row whose key names the organization; adding
     someone to a group locks the organization's row, then inserts a row whose key names the user. The locks must let
     a key's check through (PostgreSQL's `FOR NO KEY UPDATE`), or the two wait on each other: both succeed."""
     world = acme.world

@@ -41,7 +41,7 @@ export function Disclosure(props: {
       button.current?.focus();
     };
     // Read in the capture phase, before the click changes anything: a button the click replaces (a question asked in
-    // place) has left the page by the time the click bubbles to the document, but was in the panel (review I1). A
+    // place) has left the page by the time the click bubbles to the document, but was in the panel. A
     // click in an open modal dialog (one opened from the panel) isn't elsewhere either: the panel stays, so the
     // dialog gives the focus back into it.
     const click = (event: MouseEvent) => {

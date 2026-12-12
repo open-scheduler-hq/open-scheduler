@@ -146,7 +146,7 @@ describe('the API tokens', () => {
     fireEvent.click(screen.getByRole('link', { name: 'API tokens' }));
     expect(await screen.findByText('Sync')).toBeTruthy();
     expect(screen.queryByLabelText('Your new token')).toBeNull();
-    expect(app.location()).toBe('/settings/tokens');
+    await waitFor(() => expect(app.location()).toBe('/settings/tokens'));
   });
 
   it('sends the organization it was made in, read-only, and the end of the chosen day', async () => {

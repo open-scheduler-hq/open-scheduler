@@ -593,7 +593,7 @@ export class FormModel {
 
   /**
    * Whether "Tentative" shows: for a type that takes tentative bookings, or while the draft is tentative, so a booking
-   * whose type was switched off can still be made firm (part F plan decision 11).
+   * whose type was switched off can still be made firm.
    */
   get showTentative(): boolean {
     return this.type?.tentative === true || this.draft.tentative;
@@ -652,7 +652,7 @@ export class FormModel {
    * that waits (spec §4.3 item 5).
    */
   get showConfirm(): boolean {
-    if (this.storedSeries) return false; // a series' patch has no status: Approve confirms it (part B's ruling)
+    if (this.storedSeries) return false; // a series' patch has no status: Approve confirms it
     if (this.readOnly || this.type?.approval !== 'required' || !this.actions.includes('approve')) return false;
     return !this.stored || this.stored.status === 'requested' || this.backToApproval || this.draft.confirm;
   }
@@ -722,7 +722,7 @@ export class FormModel {
     return actions;
   }
 
-  /** Whether a return can end the booking early (M8 part D decision 28): Return is offered and the end is ahead. */
+  /** Whether a return can end the booking early: Return is offered and the end is ahead. */
   get releasable(): boolean {
     const stored = this.stored;
     return (
@@ -763,7 +763,7 @@ export class FormModel {
   /** Whether saving changes the series' schedule, which ends it and starts a new one (spec §7.3). */
   /**
    * Whether the series the form shows has begun, for a user who may change it: its times show its first date, so a
-   * change of them needs a start in the future (`series.start_in_past`; review I7).
+   * change of them needs a start in the future (`series.start_in_past`).
    */
   get seriesBegun(): boolean {
     const series = this.storedSeries;

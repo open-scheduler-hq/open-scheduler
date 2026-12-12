@@ -1,5 +1,5 @@
 /**
- * "Proposals (n)" on My bookings (M9 part D, decision 14): an assistant's open proposals with their summaries, "Open"
+ * "Proposals (n)" on My bookings: an assistant's open proposals with their summaries, "Open"
  * to the workspace's page with `?proposal=`, and "Discard"; nothing without proposals or without the plugin.
  */
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';

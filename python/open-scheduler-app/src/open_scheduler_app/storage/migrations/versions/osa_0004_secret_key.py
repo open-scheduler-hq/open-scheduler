@@ -1,4 +1,4 @@
-"""The secret key's fingerprint moves to the library's `os_secret_key` (M9 spec §2.5; part A plan decision 4): the
+"""The secret key's fingerprint moves to the library's `os_secret_key` (M9 spec §2.5): the
 library seals and checks secrets now. The `secret_key` setting's value is copied there and the setting deleted; a
 downgrade puts it back.
 

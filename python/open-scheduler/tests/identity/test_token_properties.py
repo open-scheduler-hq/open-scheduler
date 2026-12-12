@@ -1,4 +1,4 @@
-"""Any header and any claims (M6 plan, review focus 3): tokens built from raw JSON of any shape, signed with the test
+"""Any header and any claims: tokens built from raw JSON of any shape, signed with the test
 key, reach the checker, which answers None, a `Checked` or a `Refusal`, and never raises."""
 
 import base64

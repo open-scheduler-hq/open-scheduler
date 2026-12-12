@@ -1,9 +1,9 @@
 /**
- * Something shown only once (a token, an invitation or reset link; part G plan, Task 1): read-only, selected on
+ * Something shown only once (a token, an invitation or reset link): read-only, selected on
  * focus, with "Copy"; when the clipboard refuses, the text is selected for the keyboard. It takes the focus when it
- * appears and with each new value, so it scrolls into view and its label is read out wherever the page shows it
- * (review I2); a new value starts without "Copied." (M1). It lives only in the component's state: never in storage,
- * the history's state or the address.
+ * appears and with each new value, so it scrolls into view and its label is read out wherever the page shows it; a new
+ * value starts without "Copied." (M1). It lives only in the component's state: never in storage, the history's state or
+ * the address.
  */
 import { useEffect, useId, useRef, useState } from 'react';
 import { useI18n } from '../i18n/provider';

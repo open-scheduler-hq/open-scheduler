@@ -80,10 +80,10 @@ export interface paths {
         put?: never;
         /**
          * Login Second Factor
-         * @description Finish a pending sign-in with the code the authenticator app shows, or a recovery code (part D plan, decision
-         *     6). Each guess takes one of the pending sign-in's five slots first, then counts on the user's and the address's
-         *     limits; no pending sign-in, an ended or spent one, or a user disabled or without a second factor since, is 401
-         *     `second_factor.expired`; a wrong code, 403 `second_factor.invalid`.
+         * @description Finish a pending sign-in with the code the authenticator app shows, or a recovery code. Each guess takes one of
+         *     the pending sign-in's five slots first, then counts on the user's and the address's limits; no pending sign-in, an
+         *     ended or spent one, or a user disabled or without a second factor since, is 401 `second_factor.expired`; a wrong
+         *     code, 403 `second_factor.invalid`.
          */
         post: operations["login_second_factor"];
         delete?: never;
@@ -128,9 +128,9 @@ export interface paths {
          * @description Verify the email a code was sent to (400 `code.invalid` for one that isn't, used or ended). A code sent to a
          *     new address (`PATCH /me {email}`) changes the account's email to it, while it's free (409 `email.taken`), and
          *     tells the old address. The sign-up's verification joins the organizations that claim the address's domain
-         *     (auto-join, part D plan, decision 22); nothing else does. Only the account's holder may: a click on the link
+         *     (auto-join); nothing else does. Only the account's holder may: a click on the link
          *     proves the mailbox, not the account, so at a claimed domain a request without the account's session is 403
-         *     `verification.sign_in_required`, and the code stays usable for when they've signed in (review I1).
+         *     `verification.sign_in_required`, and the code stays usable for when they've signed in.
          */
         post: operations["verify"];
         delete?: never;
@@ -173,7 +173,7 @@ export interface paths {
          * Reset
          * @description Set the password with a reset code: every session, API token and calendar feed address of the account ends, and
          *     this session begins.
-         *     An account with a second factor gives its code or a recovery code in the same request (part D plan, decision 7):
+         *     An account with a second factor gives its code or a recovery code in the same request:
          *     without, 403 `second_factor.required`, the reset code left alone; each guess takes one of the reset code's five
          *     slots and counts on the user's limits, and a wrong one is 403 `second_factor.invalid`.
          */
@@ -277,7 +277,7 @@ export interface paths {
         put?: never;
         /**
          * Confirm
-         * @description Prove it's still you (part D plan, decision 8): the password, counted as a sign-in, and with a second factor
+         * @description Prove it's still you: the password, counted as a sign-in, and with a second factor
          *     its code or a recovery code, counted on the user's limits. The routes that change how one signs in then pass for
          *     ten minutes. An account without a password confirms through its provider (409 `reauth.needs_provider`, naming
          *     the providers it can use: `POST /auth/confirm/oidc/{slug}`).
@@ -302,7 +302,7 @@ export interface paths {
          * Accept Invitation
          * @description Join the organization an invitation is for, when this account's email is the invited one (which an emailed
          *     code verifies), with its groups and roles; 403 `invitation.not_allowed` when its inviter can't give them any
-         *     more (part D plan, decision 19), nothing joined and the code unused.
+         *     more, nothing joined and the code unused.
          */
         post: operations["accept_invitation"];
         delete?: never;
@@ -329,7 +329,7 @@ export interface paths {
          * Patch Me
          * @description Change the name, the locale or the time zone; a field left out stays, `null` clears the locale or the zone.
          *     A new `email` (re-authenticated) changes nothing yet: after the answer, the address gets a code that changes it
-         *     (or a note, when another account has it), so the answer is the same either way (part D plan, decision 9).
+         *     (or a note, when another account has it), so the answer is the same either way.
          */
         patch: operations["patch_me"];
         trace?: never;
@@ -564,7 +564,7 @@ export interface paths {
         /**
          * Member Lookup
          * @description The enabled member of the organization the request acts in with this exact email (any case, no surrounding
-         *     spaces): their id and name, for a member choosing a substitute (M8 part B plan, decision 16); 404 for anyone else
+         *     spaces): their id and name, for a member choosing a substitute; 404 for anyone else
          *     alike. It tells only someone who already knows the address, as the people search does; lookups are counted per
          *     user (`OPEN_SCHEDULER_THROTTLE_LOOKUPS`).
          */
@@ -719,7 +719,7 @@ export interface paths {
          * Patch Group
          * @description Rename a group or change its description: that gives nothing, so `tenant.admin` is enough. A synced group's
          *     name is its provider's (409 `group.synced`): the sync matches by name, so a new name would hand the group, and
-         *     what it gives, to whoever the provider gives that name (review I3).
+         *     what it gives, to whoever the provider gives that name.
          */
         patch: operations["patch_group"];
         trace?: never;
@@ -1919,7 +1919,7 @@ export interface components {
         /**
          * LinkIn
          * @description `POST /v1/auth/oidc/link`: the account's password, when it has one, and its second factor's code or a
-         *     recovery code, when it has one (part E plan, decision 20).
+         *     recovery code, when it has one.
          */
         LinkIn: {
             /** Password */
@@ -1982,7 +1982,7 @@ export interface components {
         /**
          * MePatchIn
          * @description What a user changes of their account; a field left out stays, `locale` and `time_zone` null clear. A new email
-         *     needs re-authentication, and changes only with the code sent to it (part D plan, decision 9).
+         *     needs re-authentication, and changes only with the code sent to it.
          */
         MePatchIn: {
             /** Display Name */
@@ -1996,7 +1996,7 @@ export interface components {
         };
         /**
          * MemberLookupIn
-         * @description A colleague's exact email (M8 part B plan, decision 16), in the body so it reaches no access log.
+         * @description A colleague's exact email, in the body so it reaches no access log.
          */
         MemberLookupIn: {
             /** Email */
@@ -2347,7 +2347,7 @@ export interface components {
         /**
          * ResetIn
          * @description A reset code and the new password; for an account with a second factor, its code or a recovery code in the
-         *     same request (part D plan, decision 7).
+         *     same request.
          */
         ResetIn: {
             /** Code */
@@ -2489,7 +2489,7 @@ export interface components {
         };
         /**
          * SmtpIn
-         * @description An instance admin's SMTP settings (part E plan, decision 9). `port` left out follows `security` (587, 465, 25);
+         * @description An instance admin's SMTP settings. `port` left out follows `security` (587, 465, 25);
          *     `password` is write-only: left out, the saved one stays (with a username); null, there's none.
          */
         SmtpIn: {

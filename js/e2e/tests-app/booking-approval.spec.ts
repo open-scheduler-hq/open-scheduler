@@ -1,5 +1,5 @@
 /**
- * The main flow (M7 spec §1.4, done-when 13; part F plan, Task 15), in English on a desktop, in German, and on a
+ * The main flow (M7 spec §1.4, done-when 13), in English on a desktop, in German, and on a
  * phone: Alice asks for vacation on her row, Bob approves it from his approvals, and Alice sees it confirmed: on her
  * open timeline without a reload, in her bell and inbox, and on the booking's page.
  */

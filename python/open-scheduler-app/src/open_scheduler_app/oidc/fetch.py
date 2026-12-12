@@ -1,4 +1,4 @@
-"""How the app reaches an identity provider (part E plan, decision 13): a function with the library's
+"""How the app reaches an identity provider: a function with the library's
 `default_fetch`'s signature, which `create_app(fetch=)` takes, so tests answer as a provider would without a server."""
 
 from collections.abc import Mapping

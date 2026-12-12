@@ -1,4 +1,4 @@
-"""`templates.staffing` (M8 spec §8.3; part G plan, Task 4): projects as tentative-capable types with clients as
+"""`templates.staffing` (M8 spec §8.3): projects as tentative-capable types with clients as
 categories and budgets as part F makes them, open roles, and a person over capacity."""
 
 from datetime import datetime

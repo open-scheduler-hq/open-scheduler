@@ -1,4 +1,4 @@
-/** The app's routes (M7 spec §9.2 as amended by the part F plan, decision 1, and the part G plan, decision 1). */
+/** The app's routes (M7 spec §9.2). */
 import { Fragment, type ReactNode } from 'react';
 import { Navigate, Route, Routes, useParams } from 'react-router';
 import { AssignmentsPage } from '../admin/assignments';
@@ -65,13 +65,13 @@ import { SubstitutesPage } from '../settings/substitutes';
 import { TokensPage } from '../settings/tokens';
 import { AccountLayout, Home, OrganizationLayout, RequireSession, RequireStatus, SignedOutOnly } from './guards';
 
-/** An organization section, for the organization's admins only (part H2 plan, decision 3). */
+/** An organization section, for the organization's admins only. */
 function tenant(page: ReactNode) {
   return <TenantOnly>{page}</TenantOnly>;
 }
 
 /**
- * An item's page drawn afresh for each item (part H1 review M7): React Router keeps a route's element when only its
+ * An item's page drawn afresh for each item: React Router keeps a route's element when only its
  * parameter changes, which would carry one item's state, such as a secret shown once, onto the next item's page.
  */
 function PerItem(props: { param: string; page: ReactNode }) {

@@ -1,4 +1,4 @@
-/** Following a workspace's `views` (M8 part D decision 21; final review I2 and I9): what wins, and from which day. */
+/** Following a workspace's `views`: what wins, and from which day. */
 import { describe, expect, it } from 'vitest';
 import { followViews, type ViewsState } from '../src/views-follow';
 

@@ -1,4 +1,4 @@
-"""Setups are kept for a while, then pruned (part B plan, decision 13): every quarter hour, rows that ended more than an
+"""Setups are kept for a while, then pruned: every quarter hour, rows that ended more than an
 hour ago and rows created more than a day ago go, for every tenant that has any, workspaces or not."""
 
 import uuid

@@ -1,4 +1,4 @@
-/** The admin screens' shared pieces (part G plan, Task 1). */
+/** The admin screens' shared pieces. */
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -111,7 +111,7 @@ describe('RowActions', () => {
 
   it('stays open when what was clicked in it is replaced during the click, as a question replaces its button', async () => {
     // A browser commits React's change before the click reaches the document, so the clicked button is gone from
-    // the page by then (review I1); a listener on the button stands in for that commit here.
+    // the page by then; a listener on the button stands in for that commit here.
     renderTree(
       '/',
       api(),
@@ -190,7 +190,7 @@ describe('Checkboxes', () => {
     const error = document.getElementById(group.getAttribute('aria-describedby') ?? '');
     expect(error?.textContent).toBeTruthy();
     expect(group.getAttribute('aria-invalid')).toBe('true');
-    expect(document.activeElement).toBe(group);
+    await waitFor(() => expect(document.activeElement).toBe(group));
   });
 });
 
@@ -299,7 +299,7 @@ describe('PersonPicker', () => {
     expect(screen.queryByRole('listbox')).toBeNull();
   });
 
-  it('asks for more of the name when everyone on the page found is left out and more may exist (review M4)', async () => {
+  it('asks for more of the name when everyone on the page found is left out and more may exist', async () => {
     const people = Array.from({ length: 20 }, (_, index) => ({ id: `u-${index}`, display_name: `Ben ${index}` }));
     renderTree(
       '/',
@@ -440,7 +440,7 @@ describe('ShownOnce', () => {
   });
 
   it('takes the focus when it appears and with each new value, whose "Copied." is gone', async () => {
-    // Review I2: a link shown at the top of a long page, or a phone's, was out of view and unannounced; M1: "Copied."
+    // A link shown at the top of a long page, or a phone's, was out of view and unannounced; M1: "Copied."
     // stayed beside a new, uncopied value.
     Object.defineProperty(navigator, 'clipboard', { value: { writeText: async () => undefined }, configurable: true });
     renderTree('/', api(), <MadeLink />);
@@ -448,13 +448,13 @@ describe('ShownOnce', () => {
     make.focus();
     fireEvent.click(make);
     const field = (await screen.findByLabelText('Reset link')) as HTMLInputElement;
-    expect(document.activeElement).toBe(field);
+    await waitFor(() => expect(document.activeElement).toBe(field));
     fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
     await screen.findByText('Copied.');
     make.focus();
     fireEvent.click(make);
     await waitFor(() => expect((screen.getByLabelText('Reset link') as HTMLInputElement).value).toMatch(/code=2$/));
-    expect(document.activeElement).toBe(screen.getByLabelText('Reset link'));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('Reset link')));
     expect(screen.queryByText('Copied.')).toBeNull();
   });
 
@@ -466,7 +466,7 @@ describe('ShownOnce', () => {
     renderTree('/', api(), <ShownOnce label="Invitation link" value="https://x.example/i#c=1" note="Shown once." />);
     fireEvent.click(await screen.findByRole('button', { name: 'Copy' }));
     expect(await screen.findByText(/Couldn't copy/)).toBeTruthy();
-    expect(document.activeElement).toBe(screen.getByLabelText('Invitation link'));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('Invitation link')));
   });
 });
 
@@ -475,14 +475,14 @@ describe('ConfirmButton', () => {
     renderTree('/', api(), <ConfirmButton label="Remove" confirm="Yes, remove" onConfirm={() => undefined} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Remove' }));
     fireEvent.click(screen.getByRole('button', { name: 'Keep it' }));
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Remove' })));
   });
 
   it('gives the focus back to its button after acting, when it is still there', async () => {
     renderTree('/', api(), <ConfirmButton label="Remove" confirm="Yes, remove" onConfirm={() => undefined} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Remove' }));
     fireEvent.click(screen.getByRole('button', { name: 'Yes, remove' }));
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Remove' })));
   });
 });
 

@@ -1,4 +1,4 @@
-"""The routes without a session (M7 spec §6.1; part C plan, decision 15): sign-up, email verification, the password
+"""The routes without a session (M7 spec §6.1): sign-up, email verification, the password
 reset, invitations, and the Origin every write without a session must come from."""
 
 import threading
@@ -263,7 +263,7 @@ def test_sign_up_with_an_invitation_is_not_counted_against_a_closed_sign_up(worl
 
 
 def test_sign_ups_racing_for_one_new_email_all_answer_alike(world: World) -> None:
-    """Review I4: on PostgreSQL the losers of the race hit the unique email and answered 500, with the new
+    """On PostgreSQL the losers of the race hit the unique email and answered 500, with the new
     password's hash in the error's text."""
     world.settings("instance", {"sign_up": True})
     for round_ in range(3):
@@ -296,7 +296,7 @@ def test_sign_ups_racing_for_one_new_email_all_answer_alike(world: World) -> Non
 
 
 def test_a_failed_statement_shows_none_of_its_values(world: World) -> None:
-    """Review I4: the app's database leaves the values out of an error's text, so a password's hash in an insert
+    """The app's database leaves the values out of an error's text, so a password's hash in an insert
     that fails can't reach a log through the error."""
     alice = world.user("alice@x.example")
     marker = "$argon2id$v=19$m=65536,t=3,p=4$MARKERMARKER"

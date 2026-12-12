@@ -1,7 +1,7 @@
 /**
  * The approvals inbox's read (M5 spec §12.1): the workspace's requests, which no time window bounds, page by page up
  * to a limit, with what the user may do with each and the names of the people on them; or, with `overdue`, its loans
- * still out past their end, as the list's "Overdue" shows them (M8 part D decision 17a).
+ * still out past their end, as the list's "Overdue" shows them.
  */
 import type { ApiClient } from '../api/client';
 import { networkProblem, ProblemError, problemFromResponse } from '../api/problem';
@@ -24,7 +24,7 @@ export interface Inbox {
 export interface InboxOptions {
   limit?: number;
   page?: number;
-  /** The loans still out past their end instead of the requests (M8 part D decision 17a): the list's "Overdue". */
+  /** The loans still out past their end instead of the requests: the list's "Overdue". */
   overdue?: boolean;
 }
 

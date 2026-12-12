@@ -1,4 +1,4 @@
-"""The mount (M6 spec §6; part C plan, decisions 1 and 6): werkzeug's `DispatcherMiddleware` sends `/scheduler` to Open
+"""The mount (M6 spec §6): werkzeug's `DispatcherMiddleware` sends `/scheduler` to Open
 Scheduler's API through a2wsgi; `mount_asgi` also ends the stream of a client that went away."""
 
 import gc

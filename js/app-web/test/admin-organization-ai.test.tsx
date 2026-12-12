@@ -1,4 +1,4 @@
-/** The organization's AI (M9 part A plan, Task 6): the instance's key, our own, or off; the features and switches. */
+/** The organization's AI: the instance's key, our own, or off; the features and switches. */
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AiSettingsOut } from '../src/api/types';

@@ -189,7 +189,7 @@ def test_recomputing_a_subject_the_user_may_not_see_is_403(setup: SchedulerSessi
 def test_only_who_may_see_private_data_makes_a_quota_count_no_private_type(
     setup: SchedulerSession, clinic: Clinic, as_: Users
 ) -> None:
-    """The review's finding: a quota that counts a private type hides its subjects' numbers (§4.5). Taking the last
+    """A quota that counts a private type hides its subjects' numbers (§4.5). Taking the last
     such type out of it, or deleting that type, would show them, as making the type public would: both ask
     `workspace.view_private` too (§4.8). Frank administers the workspace but may not see private data; Alice may."""
 

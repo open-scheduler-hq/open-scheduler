@@ -1,5 +1,5 @@
 /**
- * What the workspace's page needs for balances (M8 plan decision 30): whether the workspace has quotas and, if so, the
+ * What the workspace's page needs for balances: whether the workspace has quotas and, if so, the
  * person's own resource in its tree (the first of theirs it holds). Nothing shows when any read fails: balances are an
  * extra, never a reason for the page to fail.
  */

@@ -3,7 +3,7 @@
  * their fields (`aria-invalid`, `aria-describedby`) and the rest to a summary; the focus moves to the first invalid
  * field, else to the summary. A field is a control of that name, or an element marked `data-field` with it (a group
  * of controls); a text about `roles.0.role_id` goes to the longest leading part of its path the form shows (`roles`),
- * and one about nothing it shows to the summary, never lost (part G plan, decision 15).
+ * and one about nothing it shows to the summary, never lost.
  */
 import type { Problem } from '@open-scheduler/core';
 import { createContext, type FormEvent, type ReactNode, useContext, useEffect, useRef, useState } from 'react';

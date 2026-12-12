@@ -1,4 +1,4 @@
-"""Where pictures' bytes live (M8 spec §6.1; part E plan decisions 1–3): a host picks a `FileStore`.
+"""Where pictures' bytes live (M8 spec §6.1): a host picks a `FileStore`.
 
 Two ship with the library: `LocalFiles` on a directory, and `S3Files` on any S3-compatible store. `S3Files` speaks
 S3's REST API itself (Signature Version 4 over the standard library's HTTP client, as webhooks do), so it needs no

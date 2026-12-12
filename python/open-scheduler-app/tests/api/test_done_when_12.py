@@ -1,4 +1,4 @@
-"""Done-when 12 (M7 spec §1.4; part E plan, Task 8): emails, end to end, through the test SMTP server. An emailed
+"""Done-when 12 (M7 spec §1.4): emails, end to end, through the test SMTP server. An emailed
 invitation is accepted through its link's code; Bob's booking request emails Alice, an approver who reads German, in
 German with the booking's link and `List-Unsubscribe`; once Alice switches that email off, the next request reaches
 her inbox only."""

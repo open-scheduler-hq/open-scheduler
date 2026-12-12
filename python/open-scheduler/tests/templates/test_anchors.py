@@ -1,4 +1,4 @@
-"""Anchored dates in the template format (M8 spec §8.1, part G plan decision 2): `$relative` with `anchor`, `years`,
+"""Anchored dates in the template format (M8 spec §8.1): `$relative` with `anchor`, `years`,
 `months` and `days`, from the start of the day, week, month or year it's applied in."""
 
 import calendar
@@ -76,7 +76,7 @@ def _document(spec: object) -> dict[str, Any]:
         {"anchor": "year", "weeks": 1},
         {"time": "10:00"},
         {"anchor": 1},
-        {"anchor": ["week"], "days": 1},  # unhashable: a 422, not a 500 (review)
+        {"anchor": ["week"], "days": 1},  # unhashable: a 422, not a 500
         {"anchor": {"week": 1}},
     ],
 )

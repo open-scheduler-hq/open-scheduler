@@ -1,5 +1,5 @@
 /**
- * Handover (M8 spec §5.1; part D plan decisions 0, 27): what state a booking's loan is in, and the overdue tails a
+ * Handover (M8 spec §5.1): what state a booking's loan is in, and the overdue tails a
  * timeline draws from a loan's end to now.
  *
  * `overdue` in a booking's data is the server's at its read; event data carries none (decision 0), so a view derives
@@ -24,7 +24,7 @@ export function handoverState(booking: HandoverTimes, now: Date): HandoverState 
 export const CHECK_OUT_AHEAD_MS = 24 * 3_600_000;
 
 /**
- * Whether to offer `action` that the read allows (final review I5): the read lists `check_out` whatever the clock, so
+ * Whether to offer `action` that the read allows: the read lists `check_out` whatever the clock, so
  * a page left open doesn't lose it; a view offers it from a day before the start by its own clock. Return always.
  */
 export function handoverOffered(action: HandoverAction, start: Date | string, now: Date): boolean {

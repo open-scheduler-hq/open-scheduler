@@ -8,7 +8,7 @@
  *
  * `status="requested"` makes it the approvals inbox: the workspace's requests at any date, up to 1,000 (it says so when
  * there are more), with no navigation. `status="overdue"` reads the same way: the loans still out past their end, at
- * any date (M8 part D decision 17a). `status="confirmed"` narrows the window's rows; `mine` narrows them to the
+ * any date. `status="confirmed"` narrows the window's rows; `mine` narrows them to the
  * user's.
  *
  * Every change goes through the API, as on the timeline (spec §2.2): a row's menu edits (in the booking form),
@@ -330,7 +330,7 @@ export class OsList extends HTMLElement {
   }
 
   /**
-   * The columns the rows sort by (M8 part G decision 17): the `sort` attribute as a list of column ids, each
+   * The columns the rows sort by: the `sort` attribute as a list of column ids, each
    * ascending. Setting an array or a comma list writes the attribute; null or an empty list removes it.
    */
   get sort(): string[] | null {
@@ -483,7 +483,7 @@ export class OsList extends HTMLElement {
     await this.#session.requestLoad(this.#loaded === undefined ? 'reload' : 'range');
   }
 
-  /** The approvals inbox, or the overdue loans: read at any date, with no window to move (final review I4). */
+  /** The approvals inbox, or the overdue loans: read at any date, with no window to move. */
   #isInbox(): boolean {
     return this.#allDates() !== undefined;
   }
@@ -647,7 +647,7 @@ export class OsList extends HTMLElement {
           filterable: textFilter(shown('description')),
         },
         {
-          // Shown once a type hands over (M8 part D decision 29): Checked out, Returned, Overdue, or nothing.
+          // Shown once a type hands over: Checked out, Returned, Overdue, or nothing.
           id: 'handover',
           field: 'handover',
           text: t('handover'),
@@ -685,7 +685,7 @@ export class OsList extends HTMLElement {
     return this.#grid?.store as Store | undefined;
   }
 
-  /** The rows sorted by `sort`'s columns, each ascending; without it, by start (M8 part G decision 17). */
+  /** The rows sorted by `sort`'s columns, each ascending; without it, by start. */
   #applySort(sort: readonly string[] | null): void {
     const columns = this.#grid?.columns as ColumnStore | undefined;
     const store = this.#store();
@@ -1045,7 +1045,7 @@ export class OsList extends HTMLElement {
   };
 
   /** Approve, decline or cancel (M2 spec §5.2): a comment first, then the session sends it. */
-  /** A status action asks for a comment first; a handover from the menu sends at once (part D decision 28). */
+  /** A status action asks for a comment first; a handover from the menu sends at once. */
   async #changeStatus(action: StatusAction | HandoverAction, id: string): Promise<void> {
     await this.#session.changeStatus(action, id, () =>
       isHandover(action)

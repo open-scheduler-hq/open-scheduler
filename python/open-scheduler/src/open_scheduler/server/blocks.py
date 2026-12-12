@@ -45,7 +45,7 @@ CORS_HEADERS: Final = ("Authorization", "Content-Type", "If-Match", "Last-Event-
 CORS_EXPOSED: Final = ("ETag", "Content-Disposition", "WWW-Authenticate", "Retry-After", "Location")
 
 
-# --- routes that answer GET and HEAD, and /readyz (M6 part B, decisions 2, 10) ------------------------------------
+# --- routes that answer GET and HEAD, and /readyz ------------------------------------
 
 
 class GetOnlyRoute:
@@ -138,7 +138,7 @@ def _declared_length(scope: Scope) -> int | None:
 
 
 class BodyOverride(NamedTuple):
-    """Another limit for the requests `applies` picks, answered with its own problem `code` (part E plan decision 8)."""
+    """Another limit for the requests `applies` picks, answered with its own problem `code`."""
 
     applies: Callable[[Scope], bool]
     limit: int
@@ -156,7 +156,7 @@ def files_limit(limit: int) -> BodyOverride:
 
 
 class BodyLimit:
-    """At most `limit` bytes of body (M6 part B, decision 5): a `Content-Length` over it answers 413 before the app
+    """At most `limit` bytes of body: a `Content-Length` over it answers 413 before the app
     runs; a body that streams past it makes `receive` raise `RequestTooLarge`, and whatever answer the app then
     starts (FastAPI's 400 for a body it couldn't read, a problem, an exception) is replaced by the 413. Nothing is
     buffered. The first of `overrides` that applies to a request replaces the limit for it (`files_limit`)."""
@@ -213,7 +213,7 @@ class BodyLimit:
 
 
 class PublicUrl:
-    """Every request as if it came to `url` (M6 part B, decision 6): its scheme, server, `Host` and `root_path`, from
+    """Every request as if it came to `url`: its scheme, server, `Host` and `root_path`, from
     which Starlette builds absolute URLs (a feed's `url`). Put it first, so that everything after sees it. A proxy may
     keep the URL's path in the request or strip it: a stripped one is put back, so that the path holds the root path,
     as ASGI has it."""

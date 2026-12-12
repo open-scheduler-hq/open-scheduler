@@ -1,5 +1,5 @@
 /**
- * Organizations in the browser (part F plan, Review Focus 1, 2 and 4): two tabs on two organizations each act in their
+ * Organizations in the browser: two tabs on two organizations each act in their
  * own; a member removed while her page is open lands on the welcome page at her next step; and a sign-in's `next`
  * that points at another site lands on the app's start page instead.
  */
@@ -49,7 +49,7 @@ test('two tabs on two organizations each book in their own', async ({ page }) =>
     beta,
   );
 
-  // The first tab's account page, reached inside it, still reads the first tab's organization (review I2): the server's
+  // The first tab's account page, reached inside it, still reads the first tab's organization: the server's
   // current one is the second tab's now.
   const sent: { path: string; organization: string | undefined }[] = [];
   page.on('request', (request) => {

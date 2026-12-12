@@ -1,4 +1,4 @@
-"""Bridge days for a person (M8 spec §4.6; plan decisions 24–26): their own calendar's holidays and days off by
+"""Bridge days for a person (M8 spec §4.6): their own calendar's holidays and days off by
 exception, a window that defaults to the workspace's year, names in the asked language."""
 
 from collections.abc import Iterator

@@ -1,4 +1,4 @@
-"""The `email` plugin (part E plan, decisions 3, 6 and 10), the app's own, built in: the job kind `email.send`, which
+"""The `email` plugin, the app's own, built in: the job kind `email.send`, which
 sends one queued email, and the notification channel `email.email`. Switched off with `DISABLED_PLUGINS=email`, the
 app sends no email.
 
@@ -67,7 +67,7 @@ def _forget(state: "AppState", email_id: uuid.UUID) -> None:
 
 def _language(state: "AppState", message: OutgoingEmail) -> str | None:
     """For a recipient who chose no language: the language of the organization the email is about; for an email
-    about none (an account's), the one their organizations agree on, if they set one (docs review, finding I-10)."""
+    about none (an account's), the one their organizations agree on, if they set one."""
     if message.locale is not None:
         return None
     with reading(state.database) as s:
@@ -171,7 +171,7 @@ class EmailPlugin:
             language = organization_settings(organization).language
             to, to_name, locale, zone = user.email, user.display_name, user.locale or language or "en", user.time_zone
             organization_name = organization.name
-        texts = delivery.texts(locale, zone)  # None: the workspace's zone (correctness review, finding I5)
+        texts = delivery.texts(locale, zone)  # None: the workspace's zone
         here = f"{state.settings.public_url}/o/{organization_id}"
         settings_link = f"{here}/settings/notifications"
         message = OutgoingEmail(

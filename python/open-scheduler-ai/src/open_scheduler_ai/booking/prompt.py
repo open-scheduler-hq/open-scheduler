@@ -1,4 +1,4 @@
-"""The booking request (M9 spec §4.2; part C plan, decisions 4 and 13): fixed instructions, then one user message with
+"""The booking request (M9 spec §4.2): fixed instructions, then one user message with
 the facts as JSON and the person's text as data, and a small, flat answer schema every provider holds."""
 
 import json

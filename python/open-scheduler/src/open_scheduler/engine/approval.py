@@ -25,7 +25,7 @@ IMPLICIT_STAGE: Final = ApprovalStage("approval", None, "booking.approve", None)
 
 def stages_of(raw: Sequence[Mapping[str, Any]], approval: str) -> tuple[ApprovalStage, ...]:
     """A type's stages, as stored, in order: the implicit one when it has none. Stages are kept whatever the type's
-    `approval` is, and count only while it's `required` (M8 part B plan, decision 8)."""
+    `approval` is, and count only while it's `required`."""
     if approval != "required" or not raw:
         return (IMPLICIT_STAGE,)
     stages: list[ApprovalStage] = []

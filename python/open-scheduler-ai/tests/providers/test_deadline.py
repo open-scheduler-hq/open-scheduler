@@ -1,4 +1,4 @@
-"""The deadline bounds the whole call (M9 part B plan, decision 17; part A's deferred minor #3): a provider that answers
+"""The deadline bounds the whole call (part A's deferred minor #3): a provider that answers
 a byte at a time, or a chunk and then nothing, is cut at the deadline, not after a read timeout per read."""
 
 import socket
@@ -137,7 +137,7 @@ def test_deadline_outside_a_scope_changes_nothing(stall: Slow) -> None:
 @pytest.mark.parametrize("stream", [False, True])
 @pytest.mark.parametrize("kind", ["anthropic", "openai_compatible"])
 def test_deadline_bounds_an_adapters_call(drip: Slow, stall: Slow, kind: str, stream: bool) -> None:
-    """The review's case: a 2 s deadline took 9.3 s. Through each adapter, streamed or not."""
+    """A 2 s deadline took 9.3 s. Through each adapter, streamed or not."""
     for server in (drip, stall):
         settings = ProviderSettings(kind=kind, model="m", key=KEY, base_url=f"http://slow.test:{server.port}")
         provider_type = AnthropicProvider if kind == "anthropic" else OpenAIProvider

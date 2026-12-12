@@ -1,4 +1,4 @@
-"""What the app takes from a provider's discovery document (part E plan, decision 12; Task 9): its endpoints, each under
+"""What the app takes from a provider's discovery document: its endpoints, each under
 the issuer's URL rule (https for an https issuer; a query kept, as RFC 6749 §3.1 allows, for Azure AD B2C's `?p=`),
 the signing algorithms, the client authentication methods, and PKCE, which must offer S256 when it lists methods."""
 

@@ -1,7 +1,7 @@
-"""Shared fixtures of the app's tests (M7 part C plan, decision 1): databases on SQLite and, when
+"""Shared fixtures of the app's tests: databases on SQLite and, when
 OS_TEST_POSTGRES_URL is set, on PostgreSQL too, migrated with the library's tables and the app's (`database`) or
 empty (`empty_database`); a clock tests move by hand; and a recorder of the secrets a test makes, none of which may
-reach a log line (Review Focus 5)."""
+reach a log line."""
 
 import logging
 import os
@@ -79,10 +79,10 @@ def postgres_url() -> Iterator[str]:
 
 class WriterWatch:
     """Notes, per thread, the connections of a SQLite engine the thread holds and which of them write, and records a
-    violation when a thread opens a write while it holds another connection, or a connection while it holds a write
-    (part D plan, Task 4): SQLite has one writer, so the inner one would wait on the outer, its own thread, until the
-    busy timeout. Reads outside a transaction (Python's sqlite3 opens none for a SELECT) are no writes; a connection
-    writes once it's in a transaction (`BEGIN IMMEDIATE`) or runs an INSERT, UPDATE or DELETE."""
+    violation when a thread opens a write while it holds another connection, or a connection while it holds a write:
+    SQLite has one writer, so the inner one would wait on the outer, its own thread, until the busy timeout. Reads
+    outside a transaction (Python's sqlite3 opens none for a SELECT) are no writes; a connection writes once it's in a
+    transaction (`BEGIN IMMEDIATE`) or runs an INSERT, UPDATE or DELETE."""
 
     def __init__(self) -> None:
         self.violations: list[str] = []
@@ -229,7 +229,7 @@ class Secrets:
 
     def leaks_in(self, records: list[logging.LogRecord]) -> list[str]:
         """The log records that hold a recorded secret, in their message, exception or stack (a failed statement's
-        values would be in its exception's text: review I4)."""
+        values would be in its exception's text)."""
         formatter = logging.Formatter()
         texts = []
         for record in records:

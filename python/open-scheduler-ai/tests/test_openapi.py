@@ -1,4 +1,4 @@
-"""The committed `openapi.json` is the code's (part A plan decision 15): `just gen-client` writes it."""
+"""The committed `openapi.json` is the code's: `just gen-client` writes it."""
 
 from pathlib import Path
 

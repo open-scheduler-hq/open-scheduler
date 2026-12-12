@@ -1,5 +1,5 @@
 /**
- * A calendar's exceptions (part H1 plan, Task 6, decision 8): rows of first and last day, name, closed or open these
+ * A calendar's exceptions: rows of first and last day, name, closed or open these
  * hours (intervals, an end of 00:00 sent as `24:00`), and what the day counts as (`day_value`, 0 to 1, any decimal: a
  * stored 0.25 stays 0.25). Each row is a field (`exceptions.<i>`), its hours another, so the server's errors land.
  */

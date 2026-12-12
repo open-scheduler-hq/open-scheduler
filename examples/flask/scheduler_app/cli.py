@@ -1,4 +1,4 @@
-"""The example's commands (part C plan, decisions 7 and 8), as `uv run flask --app scheduler_app <command>`:
+"""The example's commands, as `uv run flask --app scheduler_app <command>`:
 `init-db` makes the tables, `seed` two users and a workspace, `set-password` a user's new password."""
 
 import json

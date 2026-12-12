@@ -1,4 +1,4 @@
-"""Provider errors as problems (plan Task 5): every text's parameters are filled, for admins and for everyone."""
+"""Provider errors as problems: every text's parameters are filled, for admins and for everyone."""
 
 import re
 

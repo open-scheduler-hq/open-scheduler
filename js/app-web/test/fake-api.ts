@@ -1,5 +1,5 @@
 /**
- * A fake of both APIs that fakes only what exists (part F plan, Global Constraints): a handler, a request and a query
+ * A fake of both APIs that fakes only what exists: a handler, a request and a query
  * name must be an operation of the app's or the library's OpenAPI document, and a problem's code one the app
  * (`errors.CODES`) or the library (core's catalog) answers with. Anything else throws, so a test can't pass against an
  * API that isn't there.

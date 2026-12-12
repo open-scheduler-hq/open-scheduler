@@ -1,5 +1,5 @@
 /**
- * Staffing in the browser (M8 spec §7, done-when 8; part F plan, Task 6), in English and in German. Alice, the
+ * Staffing in the browser (M8 spec §7, done-when 8), in English and in German. Alice, the
  * organization's admin, makes a project type with a category, "May be tentative" and a 100-hour budget. Wendy (Xavier
  * in German) books it as tentative on the workspace's timeline: the bar is hatched, so is the calendar's entry, the
  * utilization strip shows its share, and a calendar feed says `STATUS:TENTATIVE`. Alice archives the type: the filter

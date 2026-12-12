@@ -1,5 +1,5 @@
 /**
- * The form with staffing's types (M8 spec §7.1, §7.3; part F plan decisions 11, 11a): the "Tentative" switch, the type
+ * The form with staffing's types (M8 spec §7.1, §7.3): the "Tentative" switch, the type
  * picker without archived types, and a new booking that never starts on one.
  */
 import type { BookingType } from '@open-scheduler/core';

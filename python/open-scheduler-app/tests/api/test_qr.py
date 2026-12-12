@@ -1,4 +1,4 @@
-"""QR codes (M8 spec §6.2; part E plan decision 25, Review Focus 5): `qr.svg` holds one resource's permalink,
+"""QR codes (M8 spec §6.2): `qr.svg` holds one resource's permalink,
 `qr-sheet.svg` one symbol per resource of a workspace's tree (or a node's part of it), each titled with the
 resource's name; both read as the caller, and anything they may not see is the same 404."""
 
@@ -93,7 +93,7 @@ def test_the_sheet_has_a_titled_symbol_per_resource_in_tree_order(acme: Acme) ->
 
 
 def test_a_control_character_in_a_name_leaves_the_sheet_well_formed(acme: Acme) -> None:
-    """Review of M8 part E, M3: a vertical tab pasted from a spreadsheet isn't allowed in XML, even escaped, so the
+    """A vertical tab pasted from a spreadsheet isn't allowed in XML, even escaped, so the
     sheet would be ill-formed and the print page would find no codes in it. The title leaves it out."""
     made = lab(acme, ["A\x0bB", "C\x01D\x1fE"])
     answer = get(acme, f"{SHEET}?workspace={made['workspace']}")

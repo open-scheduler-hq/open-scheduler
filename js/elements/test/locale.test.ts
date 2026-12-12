@@ -13,7 +13,7 @@ describe('bryntumLocale (M5 spec §15.1)', () => {
     ['en', 'En'],
     ['en-US', 'En'],
     ['en-XA', 'En'],
-    // Other languages read English texts; their dates keep the region's order (review): day first in French,
+    // Other languages read English texts; their dates keep the region's order: day first in French,
     // Brazilian Portuguese or Egyptian Arabic, month first in Japanese and Chinese.
     ['fr', 'EnGb'],
     ['pt-BR', 'EnGb'],

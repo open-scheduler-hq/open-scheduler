@@ -1,5 +1,5 @@
 /**
- * A rule's durations (part H2 plan, decision 6) as a whole number and one unit. The library's form is ISO 8601
+ * A rule's durations as a whole number and one unit. The library's form is ISO 8601
  * (`P[n]Y[n]M[n]W[n]D[T[n]H[n]M[n]S]`, whole numbers); the editor offers minutes, hours, days, weeks and months, reads
  * a year as twelve months and a zero as 0 minutes, and leaves any other mix (`P1DT2H`) to be kept as saved.
  */

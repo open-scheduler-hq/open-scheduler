@@ -1,7 +1,7 @@
 /**
- * A workspace's settings, the first of its sections (part H1 plan, decision 9; moved into the workspace's own area by
- * part H2, decision 2): its name, time zone and description; its export as a template (with the tree's resources when
- * asked); where its pages start (its `views`: M8 part D decision 30); and deleting it. Without `admin` in its actions
+ * A workspace's settings, the first of its sections (moved into the workspace's own area by
+ * part H2): its name, time zone and description; its export as a template (with the tree's resources when
+ * asked); where its pages start (its `views`); and deleting it. Without `admin` in its actions
  * everything here is off.
  */
 import { saveDownload } from '@open-scheduler/elements/plugins';
@@ -76,7 +76,7 @@ function TemplateExport(props: { workspace: WorkspaceOut; disabled: boolean }) {
 type Views = NonNullable<WorkspaceOut['views']>;
 
 /**
- * Where the workspace's pages start (M8 part D decision 30): the view, its range, the timeline's grouping and its
+ * Where the workspace's pages start: the view, its range, the timeline's grouping and its
  * utilization strip. Saved as one object, which replaces the stored one: the host's own part goes back as it was, and
  * a choice set to "Default" is left out.
  */

@@ -59,7 +59,7 @@ class Templates:
     def describe(self, data: TemplateDescriptionIn) -> TemplateDescriptionOut:
         """A template's name, description and parameters in `data.locale`, after the checks `apply` makes, and its
         preview with `data.parameters` (M9 spec §3.5); a pack's by id or a whole document. Asks no permission and
-        touches no tenant data. The parameters are checked as values (M9 part B plan, decision 21): an unknown key or
+        touches no tenant data. The parameters are checked as values: an unknown key or
         an invalid value is refused at `parameters.<key>`; a required one may be missing, and shows as absent."""
         if isinstance(data.template, str):
             found = self._ctx.plugins.templates.get(data.template)

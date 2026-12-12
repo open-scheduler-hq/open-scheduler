@@ -1,5 +1,5 @@
 /**
- * A workspace's admin sections in the browser (M7 spec §1.4 done-when 15; part H2 plan, Task 9, decision 14): Alice
+ * A workspace's admin sections in the browser (M7 spec §1.4 done-when 15): Alice
  * makes a workspace, a resource type with a custom field, a calendar with Germany's holidays and three resources on
  * it (one is Mia's), arranges them in the workspace's tree (a group with two, one at the top, one moved there by
  * dragging), makes a booking type that needs approval, a quota of 25 days a year per resource, a blocked period, and
@@ -160,7 +160,7 @@ test('Alice sets a workspace up on its sections, Mia books in it, and the quota 
   await addResource(deskB);
   const entry = (name: string) =>
     page.locator('.tree-entry', { has: page.locator('.tree-name', { hasText: new RegExp(`^${name}$`) }) });
-  // In steps, as a hand does: starting the drag shows the drop targets and moves no entry (review I2), so the
+  // In steps, as a hand does: starting the drag shows the drop targets and moves no entry, so the
   // place a hand aimed at before it pressed is still the place it drops on.
   const tops = () =>
     page.locator('.tree-entry').evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().top));
@@ -226,7 +226,7 @@ test('Alice sets a workspace up on its sections, Mia books in it, and the quota 
   await page.getByRole('button', { name: t('app.blocked.create'), exact: true }).click();
   await expect(heading(page)).toHaveText(closing);
   // On its page, the times follow the days when "All day" is unticked, and the days come back when it's ticked
-  // (nothing saved): a browser blanks a reused input whose type changes (review I1).
+  // (nothing saved): a browser blanks a reused input whose type changes.
   await page.getByLabel(t('app.blocked.allDay'), { exact: true }).uncheck();
   await expect(page.getByLabel(t('app.blocked.start'), { exact: true })).toHaveValue(`${year}-11-06T00:00`);
   await expect(page.getByLabel(t('app.blocked.end'), { exact: true })).toHaveValue(`${year}-11-11T00:00`);
@@ -273,7 +273,7 @@ test('Alice sets a workspace up on its sections, Mia books in it, and the quota 
   await page.goto(`/o/${organization}/admin/workspaces/${workspaceId}/quotas/${quotaId}`);
   await expect(heading(page)).toHaveText(quotaName);
   await expect(page.getByLabel(t('app.quotas.on'), { exact: true })).toHaveValue(today);
-  // Every header of the balances on one line, never broken inside a word, and the numbers right-aligned (review).
+  // Every header of the balances on one line, never broken inside a word, and the numbers right-aligned.
   const balancesTable = page.getByRole('table', { name: t('app.quotas.balances') });
   expect(await wrappedHeaders(balancesTable)).toEqual([]);
   await expect(balancesTable.locator('td.number').first()).toHaveCSS('text-align', 'right');

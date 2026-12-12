@@ -57,7 +57,7 @@ export function rangesHtml(
   return parts.join('');
 }
 
-/** An overdue loan's stretch on a row (M8 part D decision 27): from its end to now, in the display zone. */
+/** An overdue loan's stretch on a row: from its end to now, in the display zone. */
 export interface TailSpan {
   start: Date;
   end: Date;

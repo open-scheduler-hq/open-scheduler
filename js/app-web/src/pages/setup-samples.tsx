@@ -1,5 +1,5 @@
 /**
- * The setup's last step, "Start with the sample workspaces" (M8 spec §8.4; part G plan, decision 15): the installed
+ * The setup's last step, "Start with the sample workspaces" (M8 spec §8.4): the installed
  * templates, each ticked unless it needs a value it has no default for, and the sample bookings on. "Start" applies
  * the ticked ones one after another in the setup's language and says how each went: one refused leaves the others.
  * "Skip" leaves the organization empty. Mounted once the new session is there, so each request names the
@@ -63,7 +63,7 @@ export function SetupSamples() {
         try {
           await apply(parameters);
         } catch (error) {
-          // A browser zone the server doesn't know: once more with the template's own (review).
+          // A browser zone the server doesn't know: once more with the template's own.
           const fewer = withoutUnknownZone(parameters, problemOf(error).problem);
           if (!fewer) throw error;
           await apply(fewer);
@@ -142,7 +142,7 @@ export function SetupSamples() {
             <button
               type="button"
               className="button primary"
-              // Not before the countries are read: a click then would drop the country (review).
+              // Not before the countries are read: a click then would drop the country.
               disabled={started || countries.loading || !listed.some(ticked)}
               onClick={() => void start()}
             >

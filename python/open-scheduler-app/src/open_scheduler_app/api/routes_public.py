@@ -1,4 +1,4 @@
-"""The app's routes that need no session (M7 spec §6.1; part C plan, decision 15). Each guess (a password, a code) is
+"""The app's routes that need no session (M7 spec §6.1). Each guess (a password, a code) is
 counted by the throttle before it's checked, in a write of its own (decision 9); a password is verified outside any
 transaction; emails go out only once the request's write committed."""
 
@@ -165,10 +165,10 @@ def login(body: LoginIn, request: Request, response: Response, state: State, cal
 def login_second_factor(
     body: SecondFactorIn, request: Request, response: Response, state: State, caller: CallerDep
 ) -> SignedInOut:
-    """Finish a pending sign-in with the code the authenticator app shows, or a recovery code (part D plan, decision
-    6). Each guess takes one of the pending sign-in's five slots first, then counts on the user's and the address's
-    limits; no pending sign-in, an ended or spent one, or a user disabled or without a second factor since, is 401
-    `second_factor.expired`; a wrong code, 403 `second_factor.invalid`."""
+    """Finish a pending sign-in with the code the authenticator app shows, or a recovery code. Each guess takes one of
+    the pending sign-in's five slots first, then counts on the user's and the address's limits; no pending sign-in, an
+    ended or spent one, or a user disabled or without a second factor since, is 401 `second_factor.expired`; a wrong
+    code, 403 `second_factor.invalid`."""
     pending = request.cookies.get(pending_cookie_name(state.settings))
     if not pending:
         raise AppError(401, "second_factor.expired")
@@ -283,7 +283,7 @@ def _sign_up_invited(
     address = check_email(body.email)
     with reading(state.database) as s:
         found = invitations.grants(s, code, address, clock=state.clock)
-        if user_by_email(s, address) is not None:  # before the library makes anyone an owner (review M1)
+        if user_by_email(s, address) is not None:  # before the library makes anyone an owner
             raise AppError(409, "email.taken")
     check_name(body.name)
     password = new_password(body.password, address)
@@ -332,9 +332,9 @@ def verify(body: CodeIn, request: Request, state: State, caller: CallerDep) -> V
     """Verify the email a code was sent to (400 `code.invalid` for one that isn't, used or ended). A code sent to a
     new address (`PATCH /me {email}`) changes the account's email to it, while it's free (409 `email.taken`), and
     tells the old address. The sign-up's verification joins the organizations that claim the address's domain
-    (auto-join, part D plan, decision 22); nothing else does. Only the account's holder may: a click on the link
+    (auto-join); nothing else does. Only the account's holder may: a click on the link
     proves the mailbox, not the account, so at a claimed domain a request without the account's session is 403
-    `verification.sign_in_required`, and the code stays usable for when they've signed in (review I1)."""
+    `verification.sign_in_required`, and the code stays usable for when they've signed in."""
     keys = code_keys("verify_email", caller.address)
     attempted_at = throttled(state, keys)
     first = False
@@ -384,7 +384,7 @@ def _send_reset_link(state: AppState, email: str, language: str | None) -> None:
 def reset(body: ResetIn, request: Request, response: Response, state: State, caller: CallerDep) -> SignedInOut:
     """Set the password with a reset code: every session, API token and calendar feed address of the account ends, and
     this session begins.
-    An account with a second factor gives its code or a recovery code in the same request (part D plan, decision 7):
+    An account with a second factor gives its code or a recovery code in the same request:
     without, 403 `second_factor.required`, the reset code left alone; each guess takes one of the reset code's five
     slots and counts on the user's limits, and a wrong one is 403 `second_factor.invalid`."""
     keys = code_keys("reset_password", caller.address)

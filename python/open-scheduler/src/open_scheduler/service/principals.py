@@ -111,7 +111,7 @@ class PrincipalDirectory:
         self, workspace_id: uuid.UUID, booking_type_id: uuid.UUID, user_id: str | None = None
     ) -> AllowedResourcesOut:
         """The tree's resources that the type's `allowed_users` rules would refuse `user_id` (default: the caller), from
-        the check bookings get, so the two agree (M8 part A plan, decision 1). Needs `workspace.view`, and
+        the check bookings get, so the two agree. Needs `workspace.view`, and
         `workspace.book_others` for another user; a type of another workspace is `reference.not_found`."""
         caller = self._ctx.user.id
         user = caller if user_id is None else user_id

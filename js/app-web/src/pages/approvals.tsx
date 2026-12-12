@@ -1,5 +1,5 @@
 /**
- * Approvals (`/o/:org/approvals`, part F plan, decision 9): the requested series and bookings the person may approve,
+ * Approvals (`/o/:org/approvals`): the requested series and bookings the person may approve,
  * across the organization's workspaces, series first, then bookings by start. A series' own requested dates show
  * under it, not as rows of their own. Each row approves or declines with an optional comment; a 412 rereads the list.
  * After a decision the header reads its count again, and the focus moves to the next row's first button (else the

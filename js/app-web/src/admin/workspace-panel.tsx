@@ -1,5 +1,5 @@
 /**
- * A workspace's settings panel (`…/workspaces/<id>/panels/<panel>`; part H2 plan, decision 12): a `workspace`
+ * A workspace's settings panel (`…/workspaces/<id>/panels/<panel>`): a `workspace`
  * contribution of an active plugin, mounted with core's `mountSettingsPanel` and the workspace's id, unmounted on
  * leaving; one nobody adds is the not-found page; while the plugins are read, the loading line, and when they fail,
  * a retry.

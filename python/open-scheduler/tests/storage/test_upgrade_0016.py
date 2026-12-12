@@ -1,4 +1,4 @@
-"""Migration 0016 (M8 spec §5; part D plan decisions 1, 2, 14, 20): booking types gain `handover` (`none`); bookings
+"""Migration 0016 (M8 spec §5): booking types gain `handover` (`none`); bookings
 the handover columns (null) and the partial index on loans that are out; history entries `handover` (null);
 workspaces `views` (`{}`). Like the earlier upgrade tests, this runs SQLite with foreign keys on, since the upgrade
 rebuilds tables."""

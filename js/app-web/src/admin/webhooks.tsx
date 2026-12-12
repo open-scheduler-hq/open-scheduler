@@ -1,5 +1,5 @@
 /**
- * The webhooks in the admin area (`/o/<id>/admin/webhooks`; part H1 plan, Task 9, decision 10): the list with a summary
+ * The webhooks in the admin area (`/o/<id>/admin/webhooks`): the list with a summary
  * of each (its events, workspaces, private details, whether it's on) and Delete; a new one, whose signing secret shows
  * once and is held only by the page; a webhook's page that sends only what changed (never a secret), sends a ping,
  * rotates the secret once asked, and lists the recent attempts.

@@ -61,7 +61,7 @@ __all__ = [
 
 def open_database(url: str) -> Database:
     """The app's handle on its database: a failed statement's error leaves out the values it was given (a password's
-    hash, an email), so it can't carry them into a log (review I4)."""
+    hash, an email), so it can't carry them into a log."""
     return Database(url, hide_parameters=True)
 
 

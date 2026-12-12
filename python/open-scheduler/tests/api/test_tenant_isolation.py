@@ -485,7 +485,7 @@ def _(b: TestClient, a: Seed) -> None:
 def another_bobs(b: TestClient) -> tuple[str, str]:
     """A requested booking and a requested series in a third tenant, initech, for its own `bob`, the same id as
     globex's caller, so globex's `mine` and `approvable` would list them without the tenant filter. Initech's Bob does
-    see them, so the checks can fail (the review's I5); acme is left as it is, as the suite checks."""
+    see them, so the checks can fail; acme is left as it is, as the suite checks."""
     with TestClient(b.app, headers={"X-User": "bob", "X-Tenant": "initech"}) as initech:
         ws = create(initech, "/workspaces", {"name": "Initech"})["id"]
         people = create(initech, "/resource-types", {"name": "Person"})["id"]

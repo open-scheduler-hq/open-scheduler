@@ -1,4 +1,4 @@
-"""The user's own account and sessions (M7 spec §5.1, §6.2; part C plan, decision 15)."""
+"""The user's own account and sessions (M7 spec §5.1, §6.2)."""
 
 import uuid
 

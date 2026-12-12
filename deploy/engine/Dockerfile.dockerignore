@@ -1,4 +1,4 @@
-# An allowlist (plan decision 24): the engine's build sees the Python workspace and nothing else, so private files,
+# An allowlist: the engine's build sees the Python workspace and nothing else, so private files,
 # the development key pair (deploy/engine/dev/) and local databases never reach the builder.
 *
 !python/pyproject.toml

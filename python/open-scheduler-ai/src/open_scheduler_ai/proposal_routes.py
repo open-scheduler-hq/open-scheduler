@@ -1,4 +1,4 @@
-"""The person's proposals under `/v1/plugins/ai/` (M9 spec §5.4; part D plan, decision 8): `GET proposals`, and
+"""The person's proposals under `/v1/plugins/ai/` (M9 spec §5.4): `GET proposals`, and
 `GET`/`DELETE proposals/{id}` for the proposal's own person only (anyone else, an admin included, gets 404)."""
 
 import uuid

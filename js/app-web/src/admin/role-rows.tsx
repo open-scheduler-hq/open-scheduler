@@ -1,7 +1,7 @@
 /**
- * An invitation's roles (part G plan, decision 10): rows of a role and where it applies (the whole organization or a
+ * An invitation's roles: rows of a role and where it applies (the whole organization or a
  * workspace), added and removed; one field of the form (`roles`), each select its own (`roles.<n>.role_id`), so a
- * refusal of one shows at it. A new row has no role until one is chosen (review M5): `unchosenRoles` refuses it.
+ * refusal of one shows at it. A new row has no role until one is chosen: `unchosenRoles` refuses it.
  */
 import { useI18n } from '../i18n/provider';
 import { FieldGroup, SelectField } from '../ui/field';

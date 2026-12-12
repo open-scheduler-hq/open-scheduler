@@ -1,4 +1,4 @@
-"""`templates.vacation` (M8 spec §8.3; part G plan, Task 2): applies with no parameters on any clock and in any
+"""`templates.vacation` (M8 spec §8.3): applies with no parameters on any clock and in any
 locale, with every sample; its approval, rules, privacy and quota work as the spec says."""
 
 import json
@@ -61,7 +61,7 @@ def test_parameters_set_the_place(db: Database) -> None:
 
 @pytest.mark.parametrize("country", ["de", "", None])
 def test_a_wrong_or_emptied_country_is_refused_at_the_parameter(db: Database, country: str | None) -> None:
-    """Review of M8 part G: the Country parameter fills the holiday calendar's country; an error about that value is
+    """The Country parameter fills the holiday calendar's country; an error about that value is
     the parameter's, at `parameters.country`, where the setup wizard shows it, not at the calendar in the document."""
     with client_at(db) as client:
         body = {"template": "templates.vacation", "parameters": {"country": country}}

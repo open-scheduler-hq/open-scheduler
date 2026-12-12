@@ -58,7 +58,7 @@ function fire(name: string, handler: string, detail: unknown) {
 
 beforeEach(() => {
   seen.props = {};
-  window.localStorage.clear(); // a remembered view (M8 part G decision 18) outranks the workspace's default
+  window.localStorage.clear(); // a remembered view outranks the workspace's default
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -115,7 +115,7 @@ describe('a workspace', () => {
     expect(props('timeline')).toMatchObject({ view: 'week', date: '2026-12-14' });
   });
 
-  it('starts at the workspace’s own view, and the address wins (part D decision 30)', async () => {
+  it('starts at the workspace’s own view, and the address wins', async () => {
     const views = { default: 'list', range: 'month' };
     const fake = apiFor(sessionOut(), undefined, {
       'GET /api/v1/workspaces': () => json({ items: [workspace], next_cursor: null, actions: { 'w-1': ['book'] } }),
@@ -196,7 +196,7 @@ describe('a workspace', () => {
   });
 });
 
-describe('?book= (M8 part E plan, decision 23)', () => {
+describe('?book=', () => {
   it('opens the new-booking dialog with the resource picked, and closing it drops ?book= from the address', async () => {
     const app = renderApp('/o/a/w/w-1?book=r-1', api());
     const dialog = (await screen.findByRole('dialog', { name: 'New booking' })) as HTMLDialogElement;
@@ -212,7 +212,7 @@ describe('?book= (M8 part E plan, decision 23)', () => {
   });
 });
 
-describe('balances (M8 plan decision 30)', () => {
+describe('balances', () => {
   const QUOTA = { id: 'q-1', workspace_id: 'w-1', name: 'Annual leave', booking_type_ids: ['bt'] };
 
   function withQuotas(quotas: unknown[]) {

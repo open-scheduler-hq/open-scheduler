@@ -1,5 +1,5 @@
 /**
- * An organization's owner, as the instance admin gives one (part G plan, decision 12): an existing user, found among
+ * An organization's owner, as the instance admin gives one: an existing user, found among
  * the instance's users, or an email address (an owner invitation, whose link comes back). `ownerOf` reads the choice,
  * and refuses at the picker when no user is picked.
  */
@@ -45,7 +45,7 @@ export function OwnerFields(props: { choice: OwnerChoice }) {
     const page = await unwrap(
       app.GET('/v1/instance/users', { params: { query: { q: query, limit: PICKER_PAGE } }, signal }),
     );
-    // Each with their email: two users may share a name, and the owner gets the organization (review M4).
+    // Each with their email: two users may share a name, and the owner gets the organization.
     const people = page.items
       .filter((user) => !user.disabled)
       .map((user) => ({

@@ -1,5 +1,5 @@
 /**
- * A workspace's booking types (part H2 plan, Task 3, decision 5): the list with its swatches and refusals, a new
+ * A workspace's booking types: the list with its swatches and refusals, a new
  * type with the schema's defaults, editing one (only what changed, re-based on each answer; a color compared without
  * its case), the meaning of what it blocks, the refusals, someone who may only look, and a type that's gone.
  */
@@ -186,7 +186,7 @@ describe('a booking type’s page', () => {
     expect(await saveWith(fake, 2)).toEqual({ name: 'Vacation' });
   });
 
-  it('sends its handover only when it changed, and a new type’s only when not None (part D decision 30)', async () => {
+  it('sends its handover only when it changed, and a new type’s only when not None', async () => {
     const fake = api();
     renderApp(`${BASE}/bt-vac`, fake);
     const handover = (await screen.findByLabelText('Handover')) as HTMLSelectElement;
@@ -202,7 +202,7 @@ describe('a booking type’s page', () => {
     expect(await saveWith(fake, 2)).toEqual({ handover: 'staff' });
   });
 
-  it('sends the rules only when one of them changed (part H2 plan, Task 4)', async () => {
+  it('sends the rules only when one of them changed', async () => {
     const fake = api();
     renderApp(`${BASE}/bt-vac`, fake);
     const rule = within(await screen.findByRole('group', { name: 'Rule 1: Length' }));

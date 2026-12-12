@@ -190,7 +190,7 @@ function prepare(code: string, params: Params, path: Path, context: Context): Re
 const warned = new Set<string>();
 
 /**
- * How a translator's messages format (review I1): numbers with the tag, dates with the tag in the Gregorian calendar,
+ * How a translator's messages format: numbers with the tag, dates with the tag in the Gregorian calendar,
  * and plurals with the words' locale, so "{count, plural, one {# booking} …}" counts in English for any English text.
  * Our messages are text: `<b>` in one is two characters and a letter, not rich-text markup.
  */

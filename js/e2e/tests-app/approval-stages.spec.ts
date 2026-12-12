@@ -1,5 +1,5 @@
 /**
- * Approval in stages in the browser (M8 spec §3.1–§3.3; part B plan, Task 7, decision 17), in English and in German.
+ * Approval in stages in the browser (M8 spec §3.1–§3.3), in English and in German.
  * Alice, the organization's admin, gives a type two stages in its editor: "Team lead", approved by the people a
  * resource's "Manager" field names, then "HR", by those who may approve bookings. The requester's row names the lead
  * as its manager. The lead sees "Waiting for: Team lead (1 of 2)" and approves; Alice sees "(2 of 2)" and approves.

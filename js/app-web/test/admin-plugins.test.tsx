@@ -1,5 +1,5 @@
 /**
- * The server's plugins in the admin area (part H1 plan, Task 10, decision 12): a card per plugin with what it adds; the
+ * The server's plugins in the admin area: a card per plugin with what it adds; the
  * tenant settings panels under the plugin each requires (or "Other panels"), each mounted on its own page without a
  * workspace and unmounted on leaving.
  */

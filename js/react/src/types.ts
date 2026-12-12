@@ -68,7 +68,7 @@ export type TimelineProps = CommonProps &
   EventProps<OsTimelineEventMap> & {
     view?: View;
     date?: string;
-    /** `percent` or `left` (M8 part D decision 22); a flag still means percent or off. */
+    /** `percent` or `left`; a flag still means percent or off. */
     utilization?: Flag | 'percent' | 'left';
     groupBy?: GroupBy;
   };
@@ -81,7 +81,7 @@ export type BookingListProps = CommonProps &
     to?: string;
     status?: ListStatus;
     mine?: Flag;
-    /** Column ids the rows sort by, each ascending (M8 part G decision 17): an array, or comma-separated. */
+    /** Column ids the rows sort by, each ascending: an array, or comma-separated. */
     sort?: string | readonly string[];
   };
 
@@ -107,7 +107,7 @@ export type BookingFormProps = CommonProps &
     readOnly?: boolean;
   };
 
-/** `<os-balances>` (M8 plan decision 29): a person's quota balances and bridge days in one workspace. */
+/** `<os-balances>`: a person's quota balances and bridge days in one workspace. */
 export type BalancesProps = CommonProps &
   EventProps<OsBalancesEventMap> & {
     apiBase?: string;

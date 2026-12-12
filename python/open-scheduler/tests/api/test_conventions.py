@@ -165,7 +165,7 @@ def test_every_schema_has_one_name(client: TestClient) -> None:
 
 def test_the_utilization_step_has_a_name_of_its_own(client: TestClient) -> None:
     """Service-mode hosts generate classes from the schema names: a bare `Step` would collide with their own, and
-    renaming it after a release breaks their code (review 160)."""
+    renaming it after a release breaks their code."""
     app = client.app
     assert isinstance(app, FastAPI)
     schemas = app.openapi()["components"]["schemas"]

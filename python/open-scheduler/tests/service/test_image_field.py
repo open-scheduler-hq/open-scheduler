@@ -1,4 +1,4 @@
-"""The `image` field (M8 spec §6.1; part E plan decisions 11–14): resource types only, never required, a shape of its
+"""The `image` field (M8 spec §6.1): resource types only, never required, a shape of its
 own; its value names a file of the tenant, checked when it changes; templates drop a picture they can't find."""
 
 import uuid

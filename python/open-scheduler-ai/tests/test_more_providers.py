@@ -1,5 +1,5 @@
 """A provider another package installs through the entry point group `open_scheduler_ai.providers` (M9 spec §2.1)
-can be chosen in the environment, the instance's settings and an organization's own (the part A review, finding 6)."""
+can be chosen in the environment, the instance's settings and an organization's own."""
 
 from typing import Any
 

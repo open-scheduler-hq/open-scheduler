@@ -1,4 +1,4 @@
-"""Files over HTTP (M8 spec §6.1; part E plan decisions 5–10, Review Focus 1 and 2): `POST /v1/files` takes a picture as
+"""Files over HTTP (M8 spec §6.1): `POST /v1/files` takes a picture as
 the raw body, told by its bytes; `GET /v1/files/{id}` serves it as a picture and nothing else."""
 
 import asyncio
@@ -203,7 +203,7 @@ def test_a_refused_upload_reads_none_of_the_body(db: Database, hooks: HeaderHook
 
 
 def test_a_body_longer_than_it_says_stops_at_the_limit(db: Database, hooks: HeaderHooks, store: LocalFiles) -> None:
-    """Review Focus 2: `Content-Length` says 10 bytes; the chunks go on past 5 MiB and the route stops reading."""
+    """`Content-Length` says 10 bytes; the chunks go on past 5 MiB and the route stops reading."""
     chunks = [png()] + [b"\x00" * MiB] * 8
     status, answer, asked = _asgi_post(
         _app(db, hooks, store), chunks, {"X-User": "alice", "Content-Length": "10", **OCTETS}

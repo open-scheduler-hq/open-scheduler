@@ -107,7 +107,7 @@ describe('resolutionFor', () => {
   });
 });
 
-describe('tailsHtml (M8 part D decision 27)', () => {
+describe('tailsHtml', () => {
   function tails(spans: { start: Date; end: Date; title: string }[]) {
     const layer = document.createElement('div');
     layer.innerHTML = tailsHtml(spans, AXIS, x);

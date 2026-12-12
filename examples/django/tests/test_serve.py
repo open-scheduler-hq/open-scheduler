@@ -1,4 +1,4 @@
-"""`uv run serve` (part C plan, decisions 2 and 3): uvicorn, whose stop ends open streams at once, and which trusts a
+"""`uv run serve`: uvicorn, whose stop ends open streams at once, and which trusts a
 proxy's `X-Forwarded-Proto` from the addresses it is told."""
 
 import http.client

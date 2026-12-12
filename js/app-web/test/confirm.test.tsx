@@ -109,7 +109,7 @@ describe('useConfirm', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
     const field = within(dialog).getByLabelText('Password');
     await waitFor(() => expect(field.getAttribute('aria-invalid')).toBe('true'));
-    expect(tree.location()).toBe('/settings/x');
+    await waitFor(() => expect(tree.location()).toBe('/settings/x'));
     expect(screen.getByRole('dialog')).toBeTruthy();
   });
 

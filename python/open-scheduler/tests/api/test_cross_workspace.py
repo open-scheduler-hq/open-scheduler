@@ -178,7 +178,7 @@ def test_include_works_across_workspaces(app: Any, world: World) -> None:
 
 def test_another_tenants_user_of_the_same_id_sees_nothing(app: Any, world: World) -> None:
     """Globex's Bob owns globex, so `decide()` would let him see and approve anything: only the tenant filter keeps
-    acme's Bob's bookings from him (the review's I5)."""
+    acme's Bob's bookings from him."""
     s, o = as_alice(world), world.office
     mine = book(s, o.meeting, o.bob, day=1, booked_for="bob")
     requested = book(s, o.leave, o.rooms[0], day=2, booked_for="bob")
@@ -215,7 +215,7 @@ def test_approvable_lists_exactly_what_the_approve_endpoint_allows(app: Any, wor
 def test_approvable_leaves_out_a_workspace_the_caller_may_approve_in_but_not_view(
     app: Any, world: World, host: ApiHost
 ) -> None:
-    """The review's I1: a host that refuses `workspace.view` in Lab while Chris may approve there. The single read
+    """A host that refuses `workspace.view` in Lab while Chris may approve there. The single read
     refuses Lab's bookings, so the list leaves them out too, bookings and series."""
     s, o = as_alice(world), world.office
     team = book(s, o.leave, o.rooms[0], day=1, booked_for="bob")
@@ -257,7 +257,7 @@ def test_someone_who_approves_nothing_reads_no_booking(app: Any, world: World, h
 
 
 def test_an_empty_scope_answers_a_page_of_the_usual_shape_and_checks_the_cursor(app: Any, world: World) -> None:
-    """The review's minor, promoted: someone who approves nothing gets `users: []` as anyone else, and a bad cursor is
+    """Someone who approves nothing gets `users: []` as anyone else, and a bad cursor is
     422 for them too."""
     page = listed(app, "eve", approvable="true", include="allowed,users")
     assert (page["items"], page["allowed"], page["users"]) == ([], {}, [])

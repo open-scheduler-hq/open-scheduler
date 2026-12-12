@@ -1,5 +1,5 @@
 /**
- * A booking type's "Budget" (M8 spec §7.3; part F plan decision 16): an hour budget kept as a quota of the workspace on
+ * A booking type's "Budget" (M8 spec §7.3): an hour budget kept as a quota of the workspace on
  * this type alone, counted by share of working hours with no period; the oldest such quota is the budget.
  */
 import type { Schemas } from '@open-scheduler/core';
@@ -126,7 +126,7 @@ describe('a booking type’s budget', () => {
     expect(await area.findByRole('alert')).toBeTruthy();
   });
 
-  it('keeps Save off while the quotas are unread, so it never makes a second budget (review M7)', async () => {
+  it('keeps Save off while the quotas are unread, so it never makes a second budget', async () => {
     const fake = api([budget('q-old', 100, '2026-01-01T00:00:00Z')], balanceOut('w-lab'), {
       'GET /api/v1/quotas': () => json({ detail: 'down' }, 503),
     });

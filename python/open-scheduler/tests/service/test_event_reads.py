@@ -171,9 +171,9 @@ def test_an_event_the_log_cannot_show_is_left_out_and_logged(
     team: Team,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A hook that raises on an event, or an event an older release wrote that the models can't read any more (review
-    I1), would fail every page that holds it for as long as the log keeps it. The reader leaves it out, as it does an
-    event the user may not see, logs why, and goes on."""
+    """A hook that raises on an event, or an event an older release wrote that the models can't read any more, would
+    fail every page that holds it for as long as the log keeps it. The reader leaves it out, as it does an event the
+    user may not see, logs why, and goes on."""
     start = now(reader)
     broken = book(setup, team.meeting, at(9), at(10), team.room)
     old = book(setup, team.meeting, at(11), at(12), team.room)

@@ -38,7 +38,7 @@ function languageName(tag: string): string {
 }
 
 /**
- * `options` with the stored value among them (review M3): a language or zone the list lacks (one a provider's
+ * `options` with the stored value among them: a language or zone the list lacks (one a provider's
  * sign-up stored, or `UTC`, which browsers don't list) stays selected, and saving something else leaves it as it is.
  */
 export function withStored(

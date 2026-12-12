@@ -1,5 +1,5 @@
 /**
- * A quota's settings over time (M8 plan decision 31): carry-over (at most how much, expiring after how long), pro-rating
+ * A quota's settings over time: carry-over (at most how much, expiring after how long), pro-rating
  * by the first and last day employed (date fields of the organization's resource types, for a quota per resource),
  * counting hours by share (set on create only) and whose balances show. A stored value the lists don't offer (an
  * expiry such as `P1Y2M`, a field no resource type has any more) stays as saved until the admin picks another.

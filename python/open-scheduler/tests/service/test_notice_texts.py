@@ -121,7 +121,7 @@ def test_the_built_in_plugin_passes_the_check() -> None:
     assert NoticesPlugin().messages()["en"]
 
 
-# --- the zone and day bookings (correctness review, finding I5) -----------------------------------------------------
+# --- the zone and day bookings ----------------------------------------------------------------------------------------
 
 BERLIN_DAYS = (datetime(2026, 12, 22, 23, tzinfo=UTC), datetime(2027, 1, 2, 23, tzinfo=UTC))  # Dec 23 – Jan 2, Berlin
 

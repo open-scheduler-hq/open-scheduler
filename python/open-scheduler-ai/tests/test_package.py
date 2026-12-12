@@ -1,4 +1,4 @@
-"""The package and its plugin (M9 spec §2.1; part A plan, Task 3)."""
+"""The package and its plugin (M9 spec §2.1)."""
 
 from importlib.metadata import entry_points
 

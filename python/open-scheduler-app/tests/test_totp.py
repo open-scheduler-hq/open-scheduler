@@ -1,4 +1,4 @@
-"""TOTP and recovery codes (M7 spec §5.3; part D plan, decisions 3 and 4): ours, against RFC 4226's and RFC 6238's
+"""TOTP and recovery codes (M7 spec §5.3): ours, against RFC 4226's and RFC 6238's
 test vectors, with Hypothesis for the window and replay."""
 
 import re

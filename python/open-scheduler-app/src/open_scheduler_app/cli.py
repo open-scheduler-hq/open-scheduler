@@ -1,4 +1,4 @@
-"""The app's commands on the `open-scheduler` command line (M7 spec §4.8; part C plan, decision 17), added through the
+"""The app's commands on the `open-scheduler` command line (M7 spec §4.8), added through the
 library's extension point: the entry point `app = "open_scheduler_app.cli:extend"` of the group `open_scheduler.cli`.
 
     open-scheduler app serve [--check]        # serve the app (migrating first, unless OPEN_SCHEDULER_MIGRATE=false)
@@ -153,7 +153,7 @@ def _installed(settings: "AppSettings", *, fingerprint: bool = True) -> "Databas
 
 
 def _usable(settings: "AppSettings", *, make: bool) -> bool:
-    """Whether the database can be opened, else each reason printed as one line (part I plan, decision 2): a data
+    """Whether the database can be opened, else each reason printed as one line: a data
     directory owned by another user, or PostgreSQL without its driver, would otherwise end in SQLAlchemy's traceback.
     `make`: `serve` and `migrate` make the data directory first, as they would anyway, so a new one isn't a problem."""
     from open_scheduler.server import database_problems
@@ -168,7 +168,7 @@ def _usable(settings: "AppSettings", *, make: bool) -> bool:
             return False
     folder = settings.data_dir
     if make and settings.secret_key is None and not (folder / KEY_FILE).exists() and not os.access(folder, os.W_OK):
-        # Checked before migrating: the key is made after the migration, in this folder (the M7 part I review).
+        # Checked before migrating: the key is made after the migration, in this folder.
         _error(
             f"OPEN_SCHEDULER_DATA_DIR: {folder} isn't writable by this process, and the app keeps its secret key "
             "there. The images run as uid 10001: give that user the volume (chown 10001), or give the key as "
@@ -276,7 +276,7 @@ def _rotate(args: argparse.Namespace, context: "CommandContext") -> int:
         _error(str(error))
         return 1
     # A switched-off plugin's secrets too: after the rotation the old key is gone, and switching the plugin back on
-    # would find them sealed with it (the M9 part A review, #12). Only the tables it made, while it was on.
+    # would find them sealed with it. Only the tables it made, while it was on.
     try:
         plugins = Plugins(load_plugins(settings))
     except Exception as error:  # a PluginError, or a switched-off plugin's import failing: the rest still rotates
@@ -371,7 +371,7 @@ def _reset(args: argparse.Namespace, context: "CommandContext") -> int:
 
 def _disable_2fa(args: argparse.Namespace, context: "CommandContext") -> int:
     """What an instance admin's `DELETE /instance/users/{id}/second-factor` does, for an operator whose admins are
-    locked out (part D plan, decision 25), without the email: the operator tells the account's owner."""
+    locked out, without the email: the operator tells the account's owner."""
     from .accounts import user_by_email
     from .clock import SYSTEM_CLOCK
     from .storage import writing

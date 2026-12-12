@@ -99,7 +99,7 @@ def _refused(error: BaseException) -> bool:
 
 def retry_after(error: BaseException) -> float | None:
     """A 429's `retry-after` in seconds; None when it's absent, or not a number of seconds a wait can use: negative,
-    not finite (`nan`, `inf`, `1e400`) or a date (review of M9 part A, #5: a negative one made the wait raise)."""
+    not finite (`nan`, `inf`, `1e400`) or a date (a negative one made the wait raise)."""
     response = getattr(error, "response", None)
     text = response.headers.get("retry-after") if response is not None else None
     try:
@@ -123,7 +123,7 @@ _FENCE: Final = re.compile(r"```(?:json)?[ \t]*\r?\n?(.*?)```", re.IGNORECASE | 
 
 def _json_texts(text: str) -> Iterator[str]:
     """Where the answer's JSON may be, in order: all of it; the first fenced block, which some models add anyway
-    (```json or ```JSON); the span from the first `{` to the last `}`, for prose around it (the part B review, M13)."""
+    (```json or ```JSON); the span from the first `{` to the last `}`, for prose around it."""
     stripped = text.strip()
     yield stripped
     fenced = _FENCE.search(stripped)

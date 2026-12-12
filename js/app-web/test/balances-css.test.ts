@@ -1,5 +1,5 @@
 /**
- * The app's balances (M8 plan decision 30; final review, finding 11): its layout must not show an `<os-balances>` that
+ * The app's balances: its layout must not show an `<os-balances>` that
  * hid itself (nothing the reader may see), and the dialog keeps its single column then.
  */
 import { readFileSync } from 'node:fs';

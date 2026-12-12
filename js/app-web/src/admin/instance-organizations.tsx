@@ -1,5 +1,5 @@
 /**
- * The instance's organizations (`/admin/organizations`; part G plan, decision 12): searched and paged, each with its
+ * The instance's organizations (`/admin/organizations`): searched and paged, each with its
  * members, auto-join domains and when it was made; "New organization" makes one with its first owner (a user, or an
  * email whose invitation link shows once); each can be renamed, get auto-join domains (one per line) and get an owner
  * (how an organization whose admins are gone gets one back). Every write goes through the confirmation; one the admin

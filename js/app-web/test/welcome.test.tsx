@@ -52,6 +52,6 @@ describe('the welcome page', () => {
     await waitFor(() => expect(name.getAttribute('aria-invalid')).toBe('true'));
     const error = document.getElementById(name.getAttribute('aria-describedby') ?? '');
     expect(error?.textContent).toBe('A name has 1 to 100 characters.');
-    expect(document.activeElement).toBe(name);
+    await waitFor(() => expect(document.activeElement).toBe(name));
   });
 });

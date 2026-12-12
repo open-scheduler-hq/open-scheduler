@@ -1,5 +1,5 @@
 /**
- * A quota's grants, allowances and recompute (part H2 plan, decision 8). Grants and allowances are lists of entries,
+ * A quota's grants, allowances and recompute. Grants and allowances are lists of entries,
  * each for one subject (a person, a resource or the whole workspace; `Subjects` names them), sorted by whose they are
  * and then by date, each edited in its row's place (only what changed is sent) and deleted after a question, and added
  * below. A grant's amount may be negative (a deduction, tagged so); an allowance's is 0 or more, and a second one for
@@ -138,7 +138,7 @@ function Entries<T extends Entry>(props: {
   useEffect(() => {
     if (read.data) setRows(read.data);
   }, [read.data]);
-  // After an edit is saved or cancelled: back to the row's Edit, where it began (part H2 review).
+  // After an edit is saved or cancelled: back to the row's Edit, where it began.
   const toEdit = (id: string) => () =>
     rowIn(area.current, id)?.querySelector<HTMLElement>('[data-action="edit"]')?.focus();
   const notes = props.privateType ? { forbidden: t('app.grants.forbiddenPrivate') } : undefined;
@@ -333,7 +333,7 @@ function useKinds(quota: QuotaOut) {
   const { t, tag } = useI18n();
   const { library } = useClients();
   const quotaId = quota.id;
-  // Only a quota that pro-rates offers allowances that aren't (M8 plan decision 31).
+  // Only a quota that pro-rates offers allowances that aren't.
   const proRates = Boolean(quota.pro_rate);
   // Carried grants are the quota's to keep right only while it carries over; then they're ordinary (spec §4.2).
   const carries = Boolean(quota.carry_over);
@@ -662,7 +662,7 @@ export function Recompute(props: { quota: QuotaOut; subjects: Subjects; disabled
 }
 
 /**
- * "Carry over now" (M8 plan decision 31): carries the period that contains a day (empty: the one before the current
+ * "Carry over now": carries the period that contains a day (empty: the one before the current
  * one) over at once, people added since too with "Include people added later" (`force`), and says what it made.
  */
 export function CarryOverNow(props: { quota: QuotaOut; disabled: boolean; onChanged?(): void }) {

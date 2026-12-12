@@ -1,5 +1,5 @@
 /**
- * AI's settings in the browser (M9 part A plan, Task 7): Alice sets the instance's provider to the support servers'
+ * AI's settings in the browser: Alice sets the instance's provider to the support servers'
  * OpenAI-compatible stub (python/open-scheduler-app/tests/e2e_servers.py, under `/llm/v1`) on Instance → AI, and its
  * "Test" answers; as the organization's admin she then chooses "Use the instance's" on Organization → AI, whose "Test"
  * answers too, and the organization's AI status turns on. The app runs with `OPEN_SCHEDULER_AI_PRIVATE_NETWORKS=true`,

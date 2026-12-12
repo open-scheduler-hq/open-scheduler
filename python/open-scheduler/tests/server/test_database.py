@@ -1,4 +1,4 @@
-"""The database at the engine's start (M6 spec §3.5; part B plan, Task 3 and decisions 4, 9, 10): migrated under a
+"""The database at the engine's start (M6 spec §3.5): migrated under a
 PostgreSQL advisory lock, or checked; a database newer than the engine refused; `/readyz`'s answer."""
 
 import logging
@@ -89,7 +89,7 @@ def test_migrate_brings_every_history_to_its_head(empty: Database) -> None:
 def test_a_stop_halfway_through_the_migration_leaves_a_database_the_next_start_migrates(empty: Database) -> None:
     """`serve` turns SIGTERM and Ctrl+C into KeyboardInterrupt while it migrates. Halfway through the core's history
     (the engine's database has SQLite's foreign keys on), the interrupt comes through as itself, nothing of the history
-    stays, and the next start migrates (the M6 part B review: SQLite committed each CREATE TABLE at once)."""
+    stays, and the next start migrates (SQLite committed each CREATE TABLE at once)."""
     created = 0
 
     def interrupt_at_the_fifth_table(*args: object) -> None:
@@ -237,7 +237,7 @@ def test_a_history_that_shares_a_name_or_version_table_is_refused(extra: list[Mi
         Histories(Plugins(load_entry_points=False), extra)
 
 
-# --- the lock outside the engine's start (the whole-project review, I7) ----------------------------------------------
+# --- the lock outside the engine's start ------------------------------------------------------------------------------
 
 
 @pytest.mark.postgres

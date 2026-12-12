@@ -1,4 +1,4 @@
-"""The outbox that queues emails and the `email.send` job that sends them (part E plan, decisions 3, 4 and 6)."""
+"""The outbox that queues emails and the `email.send` job that sends them."""
 
 import dataclasses
 import logging
@@ -153,7 +153,7 @@ def test_a_permanent_refusal_gives_up_and_deletes_the_row(mailer: AppState, smtp
 def test_smtp_switched_off_before_sending_runs_again_until_the_last_attempt(
     mailer: AppState, smtp: SmtpServer, clock: FakeClock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An admin may be changing the settings: the email waits for the retries, then is given up (review RF)."""
+    """An admin may be changing the settings: the email waits for the retries, then is given up."""
     mailer.outbox.send(email())
     monkeypatch.setattr(mail_plugin, "smtp_config", lambda state: None)  # pyright: ignore[reportUnknownLambdaType]
     for wait in (1, 10, 60):
@@ -165,7 +165,7 @@ def test_smtp_switched_off_before_sending_runs_again_until_the_last_attempt(
 
 
 def test_an_email_sent_is_never_sent_again(mailer: AppState, smtp: SmtpServer) -> None:
-    """A job claimed again after it sent (its lease ran out before it finished) finds its row gone (review RF)."""
+    """A job claimed again after it sent (its lease ran out before it finished) finds its row gone."""
     mailer.outbox.send(email())
     [row] = rows(mailer)
     assert run(mailer).done == 1

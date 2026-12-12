@@ -1,4 +1,4 @@
-"""A key pair and tokens for running the engine in development and CI (M6 part B plan, decision 21). Never for
+"""A key pair and tokens for running the engine in development and CI. Never for
 production: a deployment's tokens come from its identity provider or its own backend.
 
 Run it from `python/`, whose environment has PyJWT:

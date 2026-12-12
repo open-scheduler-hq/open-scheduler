@@ -37,7 +37,7 @@ describe('formatLocale', () => {
   });
 });
 
-/** The week starts the spec's examples and the Review Focus name (0 Sunday … 6 Saturday). */
+/** The week starts the spec's examples name (0 Sunday … 6 Saturday). */
 const STARTS: Record<string, number> = {
   en: 0,
   'en-US': 0,
@@ -102,7 +102,7 @@ describe('the first-day table', () => {
   });
 });
 
-describe("the library's likely regions (M8 part G plan, decision 3)", () => {
+describe("the library's likely regions", () => {
   it('match what Intl maximizes each language to', async () => {
     const { readFileSync } = await import('node:fs');
     const source = readFileSync(

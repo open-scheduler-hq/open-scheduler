@@ -1,4 +1,4 @@
-"""`GET /v1/availability/free` (M9 spec §5.1; part D plan, decisions 1–3): when resources are free.
+"""`GET /v1/availability/free` (M9 spec §5.1): when resources are free.
 
 The app runs with a fixed clock: Friday, December 11, 2026, 13:00 in Berlin. The lab's microscope works 08:00–18:00 on
 weekdays (its type's calendar, German holidays). December 14, 2026 is a Monday; Berlin is UTC+1 then."""
@@ -111,7 +111,7 @@ def test_bookings_of_other_workspaces_take_the_slot_and_say_nothing_of_themselve
 
 
 def test_a_day_type_offers_days_on_a_resource_with_a_working_week(client: TestClient) -> None:
-    """The plan review's C1: a day of leave is never inside 08:00–18:00, and is still free."""
+    """A day of leave is never inside 08:00–18:00, and is still free."""
     lab = make_lab(client)
     leave = booking_type(client, lab, "Leave", granularity="day")
     answer = free(client, lab, booking_type_id=leave, length="P3D")

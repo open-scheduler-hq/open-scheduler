@@ -1,15 +1,15 @@
-"""`Identify` (M7 spec §4.3, §5.1, §5.2; part C plan, decisions 4 and 7): the ASGI middleware that tells who calls,
+"""`Identify` (M7 spec §4.3, §5.1, §5.2): the ASGI middleware that tells who calls,
 in which organization, before any route runs, and enforces what no route may forget:
 
 - a write authenticated by the session cookie carries the session's `X-CSRF-Token`, on every path;
-- a bearer token is judged alone, before any cookie (part D plan, decisions 11 and 12): an invalid one is 401
+- a bearer token is judged alone, before any cookie: an invalid one is 401
   `token.invalid`; a valid one is its user in its organization, needs no CSRF token or origin, is refused every
   unsafe method when read-only (403 `token.read_only`) but `MCP_READ_ONLY_POSTS` (M9 spec §5.2), every route of the
   app's API but `TOKEN_ROUTES` (403 `token.session_required`), and any other organization (403
   `token.other_organization`);
 - a write to the app's API without a session (sign-in, setup, …) comes from the app's own origin;
 - a caller names an organization they're a member of in `X-Open-Scheduler-Organization`, and a cookie write to the
-  library's API, or to the app's `/organization` routes (part D plan, decision 15), names one; a reader without it
+  library's API, or to the app's `/organization` routes, names one; a reader without it
   uses the session's current organization;
 - a caller whose organization asks them to set up a second factor first (`require_2fa`, decision 14) is refused the
   library's API (403 `second_factor.setup_required`); the app's organization routes refuse them in their
@@ -73,7 +73,7 @@ class Caller:
     reauthenticated_at: datetime | None = None  # when the session's user last proved it's them (part D)
     how: str = ""  # how the session began: password, reset, setup, invitation, …
     totp: bool = False  # the user has a second factor
-    second_factor_required: bool = False  # their organization asks them to set one up first (part D, Task 7)
+    second_factor_required: bool = False  # their organization asks them to set one up first (part D)
     organization_id: uuid.UUID | None = None
     organization_ids: tuple[uuid.UUID, ...] = ()
     groups: tuple[str, ...] = ()  # the user's group ids in `organization_id`

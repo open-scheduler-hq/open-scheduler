@@ -170,7 +170,7 @@ describe('the repeat choices as a rule (M5 spec §7.2)', () => {
   });
 });
 
-// Run under four process zones (test:zones): the days are the series' zone's, whatever the browser's (review C1).
+// Run under four process zones (test:zones): the days are the series' zone's, whatever the browser's.
 describe('the start’s day, in the series’ zone whatever the browser’s', () => {
   const tuesdayMidnight = new Date('2027-10-11T22:00:00Z'); // Tuesday 12 October, 00:00 in Berlin
   const fridayMidnight = new Date('2027-10-14T22:00:00Z'); // Friday 15 October, 00:00 in Berlin

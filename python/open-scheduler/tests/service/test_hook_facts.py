@@ -219,7 +219,7 @@ def test_workspace_id_comes_from_the_target(s: SchedulerSession, hooks: Recorder
 
 
 def assign(db: Database, role: str, permissions: list[str], kind: str, principal: str, ws: uuid.UUID | None) -> None:
-    """A role with these permissions, given to one principal; added with the ORM, as Task 5's API isn't needed."""
+    """A role with these permissions, given to one principal; added with the ORM."""
     with db.session("acme") as orm:
         found = Role(name=role, permissions=permissions)
         orm.add(found)

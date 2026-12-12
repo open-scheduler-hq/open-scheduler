@@ -1,4 +1,4 @@
-/** The instance's sign-in providers (part G plan, Task 8, decision 12). */
+/** The instance's sign-in providers. */
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { OidcProviderOut } from '../src/api/types';
@@ -292,7 +292,7 @@ describe("the instance's sign-in providers", () => {
     fireEvent.click(within(test).getByRole('button', { name: 'Yes, delete Test ID' }));
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'Test ID', level: 2 })).toBeNull());
     expect(sent(app.requests, 'DELETE', '/api/app/v1/instance/oidc-providers/p-test')).toHaveLength(1);
-    // Review I3: the focus goes to what says it's deleted.
+    // The focus goes to what says it's deleted.
     await waitFor(() => expect(document.activeElement?.textContent).toBe('Test ID was deleted.'));
   });
 });

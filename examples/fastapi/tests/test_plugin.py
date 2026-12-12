@@ -69,7 +69,7 @@ def host(app: FastAPI) -> Iterator[TestClient]:
 @pytest.fixture
 def report(scheduler: Scheduler) -> SeedReport:
     made = seed(scheduler, today=TODAY)
-    # The core's hourly schedule carries "Annual leave" over (M8 plan decision 5): its jobs run first, so each test
+    # The core's hourly schedule carries "Annual leave" over: its jobs run first, so each test
     # counts its own.
     scheduler.run_due_jobs()
     return made

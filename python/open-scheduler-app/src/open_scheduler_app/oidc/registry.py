@@ -1,4 +1,4 @@
-"""The providers the app signs in with (part E plan, decision 11): the environment's, read-only, then the instance
+"""The providers the app signs in with: the environment's, read-only, then the instance
 admin's saved ones (`osa_oidc_provider`), one list. A slug is unique across both; a saved one whose slug the
 environment gains is `shadowed`: listed, never used, and logged at the start. A saved provider's slug and issuer are
 fixed once made, since identities and synced groups name them. Deleting one deletes its identities and turns the

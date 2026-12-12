@@ -1,5 +1,5 @@
 /**
- * The calendars (part H1 plan, Task 5, decision 8): the list, a new calendar's defaults, its parent and time zone, the
+ * The calendars: the list, a new calendar's defaults, its parent and time zone, the
  * three ways of working weeks, the week patterns and their hours, the refusals at their fields, and editing one.
  */
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
@@ -190,7 +190,7 @@ describe('the calendars', () => {
     });
   });
 
-  it('shows a stored base week first wherever it is stored, and a rename sends no weeks (review I6)', async () => {
+  it('shows a stored base week first wherever it is stored, and a rename sends no weeks', async () => {
     const summer = { from: '2026-06-01', days: { mon: [{ start: '08:00', end: '14:00' }] } };
     const base = { from: null, days: { mon: NINE_TO_FIVE } };
     const swapped = { ...OFFICE, id: 'c-swapped', weeks: [summer, base] };

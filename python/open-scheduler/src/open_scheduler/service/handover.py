@@ -1,4 +1,4 @@
-"""Checking out and returning (M8 spec §5.1; part D plan decisions 1–10): a state beside the approval status, on
+"""Checking out and returning (M8 spec §5.1): a state beside the approval status, on
 bookings whose type says `handover` `staff` or `self`.
 
 Both writes go through `authorize` with `booking.handover`, lock the booking's row as status actions do, bump its

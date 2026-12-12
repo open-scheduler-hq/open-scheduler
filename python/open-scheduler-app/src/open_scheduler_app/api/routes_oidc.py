@@ -1,4 +1,4 @@
-"""Signing in through an identity provider (M7 spec §7.2, §7.3; part E plan, decisions 17 to 23 and 25): the start
+"""Signing in through an identity provider (M7 spec §7.2, §7.3): the start
 and the callback, two browser navigations that answer with a redirect, every refusal landing on the sign-in screen
 (or, for linking and confirming, the page the login began at) with `oidc_error=<code>`, logged with its reason; the
 link waiting for the account's proof; the account's identities; re-authenticating through a provider."""

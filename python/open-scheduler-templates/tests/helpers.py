@@ -1,4 +1,4 @@
-"""Helpers of the packs' tests (M8 part G plan, Task 2): an API client on a fixed clock, applying a pack, and the
+"""Helpers of the packs' tests: an API client on a fixed clock, applying a pack, and the
 clocks and locales every pack is applied on (decision 8)."""
 
 import re

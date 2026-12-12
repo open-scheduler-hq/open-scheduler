@@ -1,5 +1,5 @@
 /**
- * Custom field values (part H1 plan, Task 1, decision 7): one editor per definition, built with the booking form's
+ * Custom field values: one editor per definition, built with the booking form's
  * `buildField` (`@open-scheduler/elements/fields`): a plugin's editor from the registry, else the core type's, else
  * the JSON fallback. Each is labelled as `<os-booking-form>` labels them, with its description and note
  * (`ui.form.editor_missing`, `ui.form.field_unavailable`) and its error from the surrounding `Form`
@@ -39,7 +39,7 @@ function shown(value: unknown): string {
   return typeof value === 'string' ? value : stable(value);
 }
 
-/** A multiple select's values in order, so the same choices in another order compare equal (review M9). */
+/** A multiple select's values in order, so the same choices in another order compare equal. */
 function inOrder(def: FieldDef, value: unknown): unknown {
   if (def.type !== 'select' || def.multiple !== true || !Array.isArray(value)) return value;
   return [...value].sort((a, b) => stable(a).localeCompare(stable(b)));
@@ -81,7 +81,7 @@ export function CustomFields(props: {
   const stored = useRef(props.values);
   stored.current = props.values;
   // What each key's editor first read: an edit is a change from it, not from the stored value, which an editor may
-  // not be able to show, such as an option since removed (review I5). Kept across rebuilds, as typed values are.
+  // not be able to show, such as an option since removed. Kept across rebuilds, as typed values are.
   const firstReads = useRef<Map<string, unknown>>(new Map());
   const [built, setBuilt] = useState<readonly FieldSlot[]>([]);
   // The stored values their editors couldn't show, by key: kept as they are until edited, and noted at the field.

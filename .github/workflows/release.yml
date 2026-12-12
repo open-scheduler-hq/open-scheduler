@@ -1,4 +1,4 @@
-# A release (M6 spec §4.2; part B plan, decisions 22–23). On a tag v<version>: checks that every Python and TypeScript
+# A release (M6 spec §4.2). On a tag v<version>: checks that every Python and TypeScript
 # package and the Helm chart have that version and that CI passed for the tagged commit, builds the engine's image and
 # the app's (M7 part I) for linux/amd64 and linux/arm64, pushes both to GHCR as <version> (and as latest unless it's a
 # pre-release), attests their build provenance, and makes the GitHub release with openapi.json attached. The chart

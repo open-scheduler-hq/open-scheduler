@@ -686,7 +686,7 @@ describe('status actions (spec §4.6)', () => {
     expect([model.stored?.status, model.readOnly, model.statusActions]).toEqual(['declined', true, []]);
   });
 
-  it('checks out, then offers Return with release before the end, then nothing (M8 part D decision 28)', async () => {
+  it('checks out, then offers Return with release before the end, then nothing', async () => {
     const booking = storedBooking({ status: 'confirmed' });
     const out = { ...booking, checked_out_at: '2027-01-18T07:10:00Z', checked_out_by: ANA, version: 4 };
     const read = formRead({ bookings: [booking], allowed: { [B1]: ['check_out'] } });
@@ -708,7 +708,7 @@ describe('status actions (spec §4.6)', () => {
     expect([model.statusActions, model.releasable]).toEqual([[], false]);
   });
 
-  it('offers Check out only from a day before the start (final review I5)', async () => {
+  it('offers Check out only from a day before the start', async () => {
     const booking = storedBooking({ status: 'confirmed', start: '2027-01-20T08:00:00Z', end: '2027-01-20T10:00:00Z' });
     const read = formRead({ bookings: [booking], allowed: { [B1]: ['check_out'] } });
     const served = serving(read, () => undefined);

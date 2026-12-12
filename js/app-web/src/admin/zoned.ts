@@ -1,5 +1,5 @@
 /**
- * Days and times in a workspace's zone (part H2 plan, Global Constraints): never the browser's zone or a `Date`'s
+ * Days and times in a workspace's zone: never the browser's zone or a `Date`'s
  * local fields. Core's `naiveMs` gives an instant's wall clock in a zone as naive milliseconds (read with the UTC
  * getters), `instantOf` the instant of such a wall clock (a skipped one moves forward by the gap).
  */

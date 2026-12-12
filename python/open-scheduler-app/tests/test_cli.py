@@ -1,4 +1,4 @@
-"""`open-scheduler app …` and `open-scheduler admin …` (M7 spec §4.8; part C plan, decision 17), through the library's
+"""`open-scheduler app …` and `open-scheduler admin …` (M7 spec §4.8), through the library's
 command line with the app's entry point installed: every command reads the environment `serve` reads; only `app
 serve` and `app migrate` create anything."""
 
@@ -126,7 +126,7 @@ def test_check_prints_the_settings_and_creates_nothing(
 def test_a_misspelt_ai_setting_stops_the_check_with_one_sentence(
     tmp_path: Path, environ: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The AI plugin checks its own names (M9 part A, Task 3): a typo would leave a feature on."""
+    """The AI plugin checks its own names (M9 part A): a typo would leave a feature on."""
     environ(fresh(tmp_path, SECRET_KEY=SECRET_KEY, AI_FEATUERS="setup"))
     assert run("app", "serve", "--check") == 1
     err = capsys.readouterr().err
@@ -156,7 +156,7 @@ def test_migrate_makes_the_database_and_the_key(
 def test_migrate_keeps_the_sqlite_file_to_its_owner_in_a_data_directory_that_existed(
     tmp_path: Path, environ: Any
 ) -> None:
-    """Review of M7 part C, M7: a data directory the operator made (0755) doesn't protect the database, which holds
+    """A data directory the operator made (0755) doesn't protect the database, which holds
     emails, password hashes and bookings: the file is 0600, made so, or made so again by the next migrate."""
     data = tmp_path / "data"
     data.mkdir(mode=0o755)
@@ -205,7 +205,7 @@ def test_migrate_on_an_empty_database(
 def test_serve_without_migrate_behind_on_the_apps_own_tables_names_app_migrate(
     empty_database: Database, tmp_path: Path, environ: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Review of M7 part B: `open-scheduler db upgrade` migrates the library's and the plugins' tables, not the app's,
+    """`open-scheduler db upgrade` migrates the library's and the plugins' tables, not the app's,
     so with `MIGRATE` off the refusal names the command that migrates them all."""
     environ(app_environ(empty_database, tmp_path / "data", MIGRATE="false"))
     settings = read_app_settings(dict(os.environ))[0]
@@ -294,7 +294,7 @@ def test_admin_create_list_and_reset(
 def test_admin_create_closes_the_first_run_setup(
     database: Database, tmp_path: Path, environ: Any, capsys: pytest.CaptureFixture[str], clock: FakeClock
 ) -> None:
-    """Review of M7 part C, M5: `admin list` offers `admin create` instead of the setup screen, so the instance admin
+    """`admin list` offers `admin create` instead of the setup screen, so the instance admin
     it makes ends the setup: /setup refuses, and no setup code is kept or logged any more."""
     environ(app_environ(database, tmp_path / "data", SETUP_CODE="ABCD-EFGH-JKMN-PQRS"))
     assert run("app", "migrate") == 0
@@ -334,7 +334,7 @@ def test_rotate_secrets_moves_the_database_to_the_new_key(
 def test_rotate_secrets_reseals_a_disabled_plugins_secrets_too(
     database: Database, tmp_path: Path, environ: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Review of M9 part A, #3: with the AI plugin switched off, its stored keys are still in the database; a rotation
+    """With the AI plugin switched off, its stored keys are still in the database; a rotation
     that left them under the old key would lose them once that key is gone, so it re-seals them too."""
     from open_scheduler_ai.models import INSTANCE_ID, INSTANCE_KEY, AiInstance
 
@@ -363,7 +363,7 @@ def test_rotate_secrets_goes_on_when_a_switched_off_plugin_wont_import(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A switched-off plugin that no longer imports (a broken install, a missing dependency) must not stop the rotation
-    of everything else: it warns that that plugin's secrets stay under the old key (the fixes' review, IMP-3)."""
+    of everything else: it warns that that plugin's secrets stay under the old key."""
     import open_scheduler.plugins
 
     environ(app_environ(database, tmp_path / "data"))
@@ -550,7 +550,7 @@ def test_serve_starts_logs_the_setup_code_and_stops_on_sigterm(tmp_path: Path) -
 def test_a_data_directory_the_process_cant_write_is_one_sentence(
     tmp_path: Path, environ: Any, capsys: pytest.CaptureFixture[str], command: str
 ) -> None:
-    """Part I plan, decision 2: an image's `/data` owned by another user reads as what to do, not as a traceback."""
+    """An image's `/data` owned by another user reads as what to do, not as a traceback."""
     data = tmp_path / "data"
     data.mkdir()
     data.chmod(0o500)
@@ -569,7 +569,7 @@ def test_a_data_directory_the_process_cant_write_is_one_sentence(
 def test_postgresql_without_its_driver_is_one_sentence(
     tmp_path: Path, environ: Any, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, command: str
 ) -> None:
-    """Part I plan, decision 2: the published image has no psycopg (LGPL-3.0); a PostgreSQL URL says how to get it."""
+    """The published image has no psycopg (LGPL-3.0); a PostgreSQL URL says how to get it."""
     monkeypatch.setitem(sys.modules, "psycopg", None)  # the import fails, as in the published image
     environ(fresh(tmp_path, SECRET_KEY=SECRET_KEY, DATABASE_URL="postgresql+psycopg://scheduler:hunter2@db.invalid/x"))
     assert run("app", command) == 1
@@ -583,7 +583,7 @@ def test_postgresql_without_its_driver_is_one_sentence(
 def test_a_data_directory_that_cant_hold_the_key_is_one_sentence(
     tmp_path: Path, environ: Any, capsys: pytest.CaptureFixture[str], command: str
 ) -> None:
-    """The M7 part I review: with the database elsewhere (PostgreSQL in the reviewer's run) and no key given, the key
+    """With the database elsewhere (PostgreSQL, say) and no key given, the key
     is made in the data folder after the whole migration, and that ended in a PermissionError. Now it's refused first,
     in one line."""
     data = tmp_path / "data"

@@ -38,7 +38,7 @@ describe('the fake API', () => {
     expect(() => problem(403, 'auth.nope')).toThrow(/auth\.nope/);
   });
 
-  it('makes a 422 of known item codes only (part G, Task 1)', () => {
+  it('makes a 422 of known item codes only (part G)', () => {
     const item = (code: string) => ({ code, path: ['body', 'name'], params: {} });
     expect(problem(422, 'validation_failed', { errors: [item('domain.invalid')] }).errors).toHaveLength(1);
     expect(() => problem(422, 'validation_failed', { errors: [item('name.nope')] })).toThrow(/name\.nope/);

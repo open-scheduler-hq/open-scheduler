@@ -1,4 +1,4 @@
-/** The groups (part G plan, Task 6, decision 8). */
+/** The groups. */
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GroupOut } from '../src/api/types';
@@ -133,9 +133,9 @@ describe("a group's page", () => {
     expect(sent(app.requests, 'PUT', '/api/app/v1/organization/groups/g-crew/members').map((r) => r.body)).toEqual([
       { user_ids: [] },
     ]);
-    // Review I3: the page says so, and the focus goes on to the next member, else to the picker.
+    // The page says so, and the focus goes on to the next member, else to the picker.
     expect(screen.getByText('Bob was removed from the group.')).toBeTruthy();
-    expect(document.activeElement).toBe(screen.getByRole('combobox', { name: 'Add a member' }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('combobox', { name: 'Add a member' })));
   });
 
   it('moves the focus to the next member after removing one', async () => {
@@ -153,11 +153,11 @@ describe("a group's page", () => {
     const list = await membersList();
     fireEvent.click(within(list).getByRole('button', { name: 'Remove Bob' }));
     await waitFor(() => expect(names(screen.getByRole('list', { name: 'Members of the group' }))).toEqual(['Dave']));
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Remove Dave' }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Remove Dave' })));
   });
 
   it('names a member added who joined after the page was read', async () => {
-    // Review M6: someone the names didn't know yet read "Former member" right after being added.
+    // Someone the names didn't know yet read "Former member" right after being added.
     const erin = { id: 'u-erin', display_name: 'Erin' };
     renderApp(
       '/o/a/admin/groups/g-crew',
@@ -202,12 +202,12 @@ describe("a group's page", () => {
     expect(sent(app.requests, 'PATCH', '/api/app/v1/organization/groups/g-crew').map((r) => r.body)).toEqual([
       { name: 'Ground crew' },
     ]);
-    // Review I3: the saved form is drawn again, so the focus goes to what says it's saved.
+    // The saved form is drawn again, so the focus goes to what says it's saved.
     await waitFor(() => expect(document.activeElement?.textContent).toBe('Saved.'));
   });
 
   it('shows a synced group without renaming, adding or removing, but its description can change', async () => {
-    // Decision 8 (review M6): only a synced group's name and members are its provider's.
+    // Decision 8: only a synced group's name and members are its provider's.
     const app = api({
       'PATCH /api/app/v1/organization/groups/{group_id}': (request) =>
         json({ ...(GROUPS[1] as GroupOut), ...(request.body as object) }),

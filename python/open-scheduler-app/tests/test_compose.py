@@ -1,4 +1,4 @@
-"""`deploy/compose/` against what a deployment relies on (part I plan, decision 8): the app published on 127.0.0.1
+"""`deploy/compose/` against what a deployment relies on: the app published on 127.0.0.1
 only and run hardened, the PostgreSQL override with its own image and a URL that can't be forgotten, no secret in any
 file, and `.env.example` naming every setting the guide's table names, but the four the image sets."""
 
@@ -158,7 +158,7 @@ def test_every_name_in_the_example_is_read() -> None:
 
 
 def test_the_example_suggests_naming_the_postgresql_override_once() -> None:
-    """Review of M7 part I: on PostgreSQL, a `docker compose up` that forgets `-f compose.postgres.yaml` starts an empty
+    """On PostgreSQL, a `docker compose up` that forgets `-f compose.postgres.yaml` starts an empty
     SQLite app beside the data. COMPOSE_FILE in `.env` names both files for every command; the files exist."""
     found = re.search(r"^# COMPOSE_FILE=(\S+)$", example(), re.MULTILINE)
     assert found is not None
@@ -172,12 +172,12 @@ def test_the_example_assigns_nothing_live() -> None:
 
 
 def test_the_example_warns_that_compose_reads_a_dollar_sign() -> None:
-    """Compose interpolates `.env`: `pa$word` arrives as `pa`, with only a warning (the M7 part I review)."""
+    """Compose interpolates `.env`: `pa$word` arrives as `pa`, with only a warning."""
     assert "$$" in example() and "single quotes" in example()
 
 
 def test_a_published_image_replaces_the_build_and_the_image_name() -> None:
-    """Replacing `build:` with `image:` left two `image:` keys, which Compose refuses (the M7 part I review)."""
+    """Replacing `build:` with `image:` left two `image:` keys, which Compose refuses."""
     for text in ((COMPOSE / "compose.yaml").read_text(encoding="utf-8"), GUIDE.read_text(encoding="utf-8")):
         flat = " ".join(text.replace("#", " ").split())
         assert "replace `build:`" not in flat

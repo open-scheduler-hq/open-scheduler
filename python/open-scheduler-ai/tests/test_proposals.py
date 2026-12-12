@@ -1,4 +1,4 @@
-"""Proposals (M9 spec §5.4; part D plan, decisions 7, 8 and 13): what an assistant proposes is kept for the person for
+"""Proposals (M9 spec §5.4): what an assistant proposes is kept for the person for
 seven days, read back checked as them now, listed newest first, at most 50, and gone when they discard it, lose the
 workspace, or are purged."""
 
@@ -140,7 +140,7 @@ def test_losing_the_workspace_loses_the_proposal(db: Database) -> None:
 
 
 def test_losing_the_workspace_takes_the_proposal_off_the_list_too(db: Database) -> None:
-    """Review of M9 part D, M6: the list didn't ask again, so its summaries (type and resource names) stayed for up to
+    """The list didn't ask again, so its summaries (type and resource names) stayed for up to
     seven days after the person lost the workspace."""
     with world(db) as w:
         store(w)

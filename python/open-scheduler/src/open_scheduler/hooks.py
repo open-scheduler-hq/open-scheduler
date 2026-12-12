@@ -278,7 +278,7 @@ class UserRecords(Protocol):
 
 @runtime_checkable
 class TenantLocale(Protocol):
-    """An optional host method (M8 plan decision 14): the language of the texts the library writes into a tenant's
+    """An optional host method: the language of the texts the library writes into a tenant's
     data, such as a carry-over grant's note ("Carried over from 2027"), as a language tag; None, or without it: the
     engine's `OPEN_SCHEDULER_LOCALE`. Jobs ask the scheduler's hooks, so it mustn't need a request."""
 

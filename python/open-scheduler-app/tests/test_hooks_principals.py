@@ -1,4 +1,4 @@
-"""`AppHooks` finds and names people and groups for `principals` fields (M8 spec §2.1; part A plan, decision 15):
+"""`AppHooks` finds and names people and groups for `principals` fields (M8 spec §2.1):
 members by part of their name or by their exact email, never by part of an email; groups by name; the organization's
 only; disabled members not found; the answers carry names, never an email."""
 
@@ -81,7 +81,7 @@ def test_get_groups_names_the_organizations_only(database: Database, clock: Fake
 
 
 def test_names_are_found_whatever_their_letters_case(database: Database, clock: FakeClock) -> None:
-    """Non-ASCII capitals too, on SQLite as on PostgreSQL (the final review's I3): SQLite's own lower() folds ASCII
+    """Non-ASCII capitals too, on SQLite as on PostgreSQL: SQLite's own lower() folds ASCII
     only."""
     w = world(database, clock)
     ozlem = make_user(database, clock, "ozlem@acme.example", "Özlem Ünal")

@@ -1,4 +1,4 @@
-"""`uv run serve` (part C plan, decisions 1 and 6): waitress, with as many threads as open timelines need, and a
+"""`uv run serve`: waitress, with as many threads as open timelines need, and a
 trusted proxy's `X-Forwarded-*` headers. Some tests run a real waitress server on a free port."""
 
 import http.client

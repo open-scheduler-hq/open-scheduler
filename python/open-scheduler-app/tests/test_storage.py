@@ -1,4 +1,4 @@
-"""The app's tables (M7 spec §4.4; part C plan, decision 5): its own `osa_` prefix and Alembic history, next to the
+"""The app's tables (M7 spec §4.4): its own `osa_` prefix and Alembic history, next to the
 library's in one database, migrated with them."""
 
 import uuid
@@ -86,7 +86,7 @@ def test_a_failed_write_leaves_nothing(database: Database, clock: FakeClock) -> 
         assert s.scalars(select(UserRow)).all() == []
 
 
-# --- part D's migration (part D plan, Task 2) -------------------------------------------------------------------------
+# --- part D's migration -----------------------------------------------------------------------------------------------
 
 
 def _upgrade_app_to(database: Database, revision: str) -> None:
@@ -198,7 +198,7 @@ def test_a_membership_takes_its_tokens_with_it(database: Database, clock: FakeCl
         assert s.scalars(select(ApiTokenRow)).all() == []
 
 
-# --- part E's migration and tables (part E plan, Task 2) --------------------------------------------------------------
+# --- part E's migration and tables ------------------------------------------------------------------------------------
 
 
 def _insert(database: Database, rows: dict[str, dict[str, object]]) -> None:

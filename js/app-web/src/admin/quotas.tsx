@@ -1,5 +1,5 @@
 /**
- * A workspace's quotas (`…/workspaces/<id>/quotas`; part H2 plan, decisions 7 and 8): the list with each quota's
+ * A workspace's quotas (`…/workspaces/<id>/quotas`): the list with each quota's
  * booking types, unit, whose it is, period and allowance, deleted from its row after a question; a new one (`…/new`)
  * and one's own page (`…/<quota>`) share a form: name, booking types (at least one), unit and whose (fixed once it
  * exists), period, the year's first month (for a year or a quarter), allowance, what happens when exceeded and a

@@ -62,7 +62,7 @@ describe('the sign-in page', () => {
     expect(alert.textContent).toBe('The email address or password is wrong.');
     expect(screen.getAllByRole('alert')).toHaveLength(1);
     expect((screen.getByLabelText('Email address') as HTMLInputElement).value).toBe('alice@x.example');
-    expect(app.location()).toBe('/sign-in');
+    await waitFor(() => expect(app.location()).toBe('/sign-in'));
   });
 
   it('says how long to wait after too many tries', async () => {
@@ -151,7 +151,7 @@ describe('the second-factor page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect((await screen.findByRole('alert')).textContent).toBe('This sign-in waited too long. Please sign in again.');
     expect(screen.getByRole('link', { name: 'Sign in again' }).getAttribute('href')).toBe('/sign-in?next=%2Fo%2Fb');
-    expect(app.location()).toBe('/sign-in/second-factor?next=%2Fo%2Fb');
+    await waitFor(() => expect(app.location()).toBe('/sign-in/second-factor?next=%2Fo%2Fb'));
   });
 });
 

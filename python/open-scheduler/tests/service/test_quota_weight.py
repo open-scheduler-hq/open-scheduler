@@ -1,4 +1,4 @@
-"""A quota counted by share (M8 spec §4.4; plan decision 21): an hours quota with `weight: "share"` counts each
+"""A quota counted by share (M8 spec §4.4): an hours quota with `weight: "share"` counts each
 resource's working time times the share of its capacity the booking takes."""
 
 from dataclasses import dataclass

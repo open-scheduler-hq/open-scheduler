@@ -1,4 +1,4 @@
-/* <os-balances>' own styles, after the shared sheet (M8 plan decisions 27–28). Hosts size and place the element. */
+/* <os-balances>' own styles, after the shared sheet. Hosts size and place the element. */
 :host {
   display: block;
   height: auto;

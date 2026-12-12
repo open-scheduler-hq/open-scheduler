@@ -1,4 +1,4 @@
-"""The checks of a setup turn's answer (M9 spec §3.3; part B plan, decisions 7 and 12), in order, stopping at the
+"""The checks of a setup turn's answer (M9 spec §3.3), in order, stopping at the
 first that fails:
 
 1. one JSON object with `template`, an object, and `summary`, a non-empty string (cut to `MAX_SUMMARY`); other keys
@@ -67,7 +67,7 @@ def _shape(data: object) -> tuple[dict[str, Any], str] | Failed:
         errors.append(error("value.invalid", ("template",), reason="dict_type"))
     summary = answer.get("summary")
     if isinstance(summary, str):
-        summary = summary.replace("\x00", "")  # PostgreSQL can't store a NUL in text (the part B review, M2)
+        summary = summary.replace("\x00", "")  # PostgreSQL can't store a NUL in text
     if summary is not None and not isinstance(summary, str):
         errors.append(error("value.invalid", ("summary",), reason="string_type"))
     elif summary is None or not summary.strip():
@@ -147,7 +147,7 @@ def _names_someone(value: object, defaults: Mapping[str, object]) -> bool:
 def _people(
     resource: Mapping[str, object], at: tuple[str | int, ...], defaults: Mapping[str, object]
 ) -> list[dict[str, Any]]:
-    """A resource's `user_id` and the principals fields that name someone (the part B review, M8), also through a
+    """A resource's `user_id` and the principals fields that name someone, also through a
     parameter's default: ids the model made up, which the preview doesn't show, so the admin would create them unseen.
     A parameter without a default is the admin's to fill in."""
     found: list[dict[str, Any]] = []

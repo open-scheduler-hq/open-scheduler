@@ -1,4 +1,4 @@
-"""Migration 0018 (M8 spec §7; part F plan decision 1): a booking type's `tentative`, `category` and `archived`, a
+"""Migration 0018 (M8 spec §7): a booking type's `tentative`, `category` and `archived`, a
 booking's and a series' `tentative`. Rows made before it keep their values and get the defaults; a downgrade drops
 the columns."""
 

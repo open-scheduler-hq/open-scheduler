@@ -1,4 +1,4 @@
-"""The instance admin's AI settings (M9 spec §2.4, §2.9, §2.10; part A plan, Task 6), like `/instance/smtp`: read by an
+"""The instance admin's AI settings (M9 spec §2.4, §2.9, §2.10), like `/instance/smtp`: read by an
 instance admin, written and tested by one recently confirmed. The app holds no AI table (decision 11): these call the
 plugin's instance functions."""
 

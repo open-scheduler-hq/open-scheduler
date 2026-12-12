@@ -16,7 +16,7 @@ class ComposeTest {
     /**
      * On its first start, PostgreSQL's image runs a server on its socket only for the init, then restarts it: a
      * readiness check over the socket could pass then, and the engine fail to connect while it restarts. Over TCP it
-     * passes only once the real server listens (review of M7 part I), as in deploy/compose.
+     * passes only once the real server listens, as in deploy/compose.
      */
     @Test
     @SuppressWarnings("unchecked")

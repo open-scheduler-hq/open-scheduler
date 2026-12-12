@@ -1,5 +1,5 @@
 /**
- * A workspace from a template (part H1 plan, Task 8, decision 9): an installed template or a template file, its
+ * A workspace from a template: an installed template or a template file, its
  * parameters, the sample bookings, "Check" (what would be made, and each warning) and "Create", in the UI's language,
  * and where each refusal shows.
  */
@@ -80,7 +80,7 @@ const DEFAULTED = {
   defaults: { time_zone: 'Europe/Berlin', opening: '08:00', closing: '18:00' },
 };
 
-describe('a template’s defaults (M8 part G decisions 1 and 4)', () => {
+describe('a template’s defaults', () => {
   afterEach(() => vi.restoreAllMocks());
 
   it('prefill its parameters, the browser’s zone over the template’s; a cleared one is sent as null', async () => {
@@ -141,7 +141,7 @@ describe('a workspace from an installed template', () => {
     expect(within(warning).getByText('Left out')).toBeTruthy();
   });
 
-  it('creates it after a Check clicked twice: a click dropped while busy leaves no dry run behind (review I3)', async () => {
+  it('creates it after a Check clicked twice: a click dropped while busy leaves no dry run behind', async () => {
     const fake = api();
     const app = await installed(fake);
     fireEvent.change(await screen.findByLabelText('Team name'), { target: { value: 'Ops' } });
@@ -175,7 +175,7 @@ describe('a workspace from an installed template', () => {
     fireEvent.change(await screen.findByLabelText('Team name'), { target: { value: 'Ops' } });
     fireEvent.click(screen.getByRole('button', { name: 'Prüfen' }));
     await screen.findByText('Damit entsteht der Arbeitsbereich Ops leave.');
-    // The whole tag (M8 part G decision 3): a template's week anchor starts the week where the timeline does.
+    // The whole tag: a template's week anchor starts the week where the timeline does.
     expect(sent(fake.requests, 'GET', '/api/v1/templates')[0]?.query.get('locale')).toBe('de-DE');
     expect((applies(fake)[0] as { locale: string }).locale).toBe('de-DE');
   });
@@ -327,7 +327,7 @@ describe('the preview of what a template makes (M9 spec §3.5)', () => {
     });
   });
 
-  it('is made with the values the form starts with, the browser’s zone over the template’s (review I2)', async () => {
+  it('is made with the values the form starts with, the browser’s zone over the template’s', async () => {
     vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({
       ...new Intl.DateTimeFormat('en').resolvedOptions(),
       timeZone: 'America/New_York',

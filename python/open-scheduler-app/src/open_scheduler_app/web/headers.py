@@ -1,4 +1,4 @@
-"""The response headers (M7 spec §5.6; part C plan, decision 7), on every answer, refusals included."""
+"""The response headers (M7 spec §5.6), on every answer, refusals included."""
 
 from typing import Final
 

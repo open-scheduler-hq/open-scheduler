@@ -1,4 +1,4 @@
-"""Sessions (M7 spec §5.1; part C plan, decision 6)."""
+"""Sessions (M7 spec §5.1)."""
 
 import hashlib
 import re
@@ -175,7 +175,7 @@ def test_the_cookie_over_http_and_https(database: Database, clock: FakeClock, tm
 
 
 def test_a_pending_sign_in_sets_only_its_own_cookie(tmp_path: Path, clock: FakeClock) -> None:
-    """Part D plan, decision 6: `__Host-os_pending` / `os_pending`, HttpOnly, SameSite=Strict, five minutes."""
+    """`__Host-os_pending` / `os_pending`, HttpOnly, SameSite=Strict, five minutes."""
     local = settings_for(tmp_path)
     remote = settings_for(tmp_path, "https://scheduler.example.test")
     assert (pending_cookie_name(local), pending_cookie_name(remote)) == ("os_pending", "__Host-os_pending")
@@ -222,7 +222,7 @@ def test_only_the_sessions_module_makes_session_rows_and_sets_the_cookie() -> No
 
 def test_ending_every_session_ends_pending_links_and_provider_logins(database: Database, clock: FakeClock) -> None:
     """A link to a provider pending on the account's password, or a provider login started from a session, can't finish
-    after the owner took the account back (part E plan, decision 20)."""
+    after the owner took the account back."""
     alice = make_user(database, clock, "alice@x.example")
     login_id = uuid.uuid4()
     lifetime = timedelta(minutes=10)

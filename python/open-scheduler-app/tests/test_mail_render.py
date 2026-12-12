@@ -1,4 +1,4 @@
-"""Rendering every email in both languages, and its headers (part E plan, decisions 7 and 8)."""
+"""Rendering every email in both languages, and its headers."""
 
 import json
 import re

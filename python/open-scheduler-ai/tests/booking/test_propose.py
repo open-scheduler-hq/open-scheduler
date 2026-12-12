@@ -1,4 +1,4 @@
-"""`POST /v1/plugins/ai/bookings/propose` (M9 spec §4; part C plan, Task 4): a person's text becomes a draft checked as
+"""`POST /v1/plugins/ai/bookings/propose` (M9 spec §4): a person's text becomes a draft checked as
 them, against the three template packs; nothing is saved."""
 
 import json

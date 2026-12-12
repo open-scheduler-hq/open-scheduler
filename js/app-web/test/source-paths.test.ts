@@ -1,5 +1,5 @@
 /**
- * The typecheck resolves the packages as the tests do, to their sources (review I1): CI types the app before it builds
+ * The typecheck resolves the packages as the tests do, to their sources: CI types the app before it builds
  * anything, so an entry only the tests map would fail there while passing on a machine with old builds.
  */
 import { readFileSync } from 'node:fs';

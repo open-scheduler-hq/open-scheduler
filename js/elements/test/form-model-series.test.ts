@@ -399,7 +399,7 @@ describe('an occurrence (spec §7.3)', () => {
   });
 });
 
-describe('the rights the series read answers (review I1, I2)', () => {
+describe('the rights the series read answers', () => {
   const EVERY = ['update', 'delete', 'cancel', 'approve'] as const;
 
   it('asks the series read for them, and uses them when the view’s read doesn’t list the series', async () => {
@@ -458,7 +458,7 @@ describe('the rights the series read answers (review I1, I2)', () => {
   });
 });
 
-describe('"Edit the series" that fails (review I3)', () => {
+describe('"Edit the series" that fails', () => {
   it('keeps the occurrence, editable, and says why', async () => {
     const occurrence = storedBooking({ id: 'b-occ', series_id: S1, recurrence_id: '2027-01-25T08:00:00Z' });
     const read = formRead({ bookings: [occurrence], allowed: { 'b-occ': ['update'] } });
@@ -483,7 +483,7 @@ describe('"Edit the series" that fails (review I3)', () => {
   });
 });
 
-describe('whom a stored series is for (review I5)', () => {
+describe('whom a stored series is for', () => {
   it('shows the series’ own booked_for, not the default for its resources', async () => {
     const { model } = seriesForm((request) =>
       request.method === 'GET' && request.url.includes('/v1/series/')
@@ -497,7 +497,7 @@ describe('whom a stored series is for (review I5)', () => {
   });
 });
 
-describe('"Save anyway" for a series (review I6)', () => {
+describe('"Save anyway" for a series', () => {
   it('offers it when every refused occurrence can be overridden, and checks again with override_rules', async () => {
     const short = { code: 'booking.too_short', path: ['end'], params: {}, overridable: true };
     const refused = {
@@ -539,7 +539,7 @@ describe('"Save anyway" for a series (review I6)', () => {
   });
 });
 
-describe('a series that has begun (review I7)', () => {
+describe('a series that has begun', () => {
   const opened = async (start: string, allowed: readonly string[] = ['update']) => {
     const { model } = seriesForm((request) =>
       request.method === 'GET' && request.url.includes('/v1/series/')

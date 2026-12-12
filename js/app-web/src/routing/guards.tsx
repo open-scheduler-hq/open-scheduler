@@ -1,5 +1,5 @@
 /**
- * Who may see which pages (part F plan, decisions 1 and 13): the setup screen until the installation is set up, the
+ * Who may see which pages: the setup screen until the installation is set up, the
  * sign-in pages for the signed out, everything else for the signed in; an organization's pages for its members.
  */
 import { Fragment, useEffect, useRef } from 'react';

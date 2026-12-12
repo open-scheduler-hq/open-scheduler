@@ -1,4 +1,4 @@
-"""Rendering an email and building its message (part E plan, decisions 7 and 8).
+"""Rendering an email and building its message.
 
 Each kind's texts are `<kind>.subject`, `.intro`, `.action` (a button's label, when it has a link) and `.outro` in
 `messages/<locale>.json`, with `{name}` filled from the message's values and `{instance}` the installation's name; a
@@ -170,7 +170,7 @@ def build(
     sender_name, sender_address = parseaddr(sender)
     message["From"] = _address(sender_name or None, sender_address)
     recipient = _address(to_name, to)
-    # Without a display name the address goes in angle brackets: `To: <user@example.com>` (part E plan, review RF).
+    # Without a display name the address goes in angle brackets: `To: <user@example.com>`.
     message["To"] = recipient if recipient.display_name else f"<{recipient.addr_spec}>"
     message["Subject"] = clean_header_text(rendered.subject)
     message["Date"] = format_datetime(datetime.now(UTC))

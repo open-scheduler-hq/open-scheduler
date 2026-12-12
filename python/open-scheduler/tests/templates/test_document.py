@@ -109,7 +109,7 @@ def test_the_limits() -> None:
 
 def test_a_document_past_the_limit_is_refused_as_it_is_counted() -> None:
     """Far past 1 MiB, a document is refused while its values and texts are counted, before it's written out as JSON
-    and without a path per value (review I1): checking it takes little memory however big it is."""
+    and without a path per value: checking it takes little memory however big it is."""
     many_values = example(workspace={"name": "Rooms", "metadata": {"x": [0] * 1_200_000}})
     long_texts = example(workspace={"name": "Rooms", "metadata": {"x": ["y" * 1_000] * 2_000}})
     for document in (many_values, long_texts):
@@ -241,7 +241,7 @@ def test_localized_text() -> None:
 
 
 def test_a_capacity_unit_is_localized_text() -> None:
-    """It lands in sentences ("3 of 10 units free"), so a German workspace needs it in German (docs review, I-13)."""
+    """It lands in sentences ("3 of 10 units free"), so a German workspace needs it in German."""
     unit = {"en": "seats", "de": "Plätze"}
     assert found(example(resource_types=[{"ref": "room", "name": "Room", "capacity_unit": unit}])) == []
     wrong = example(resource_types=[{"ref": "room", "name": "Room", "capacity_unit": {"en": "seats", "xx-y-": "?"}}])
