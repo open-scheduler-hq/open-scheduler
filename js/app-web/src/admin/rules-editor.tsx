@@ -55,6 +55,7 @@ const KINDS: readonly Kind[] = [
   'plugin',
 ];
 const SCOPE_TYPES = new Set(['select', 'text']);
+const WORKING_TIME_SCOPES = ['entire', 'endpoints', 'some'] as const;
 const SELF = 'self';
 
 /** The active plugins' rule kinds, each under its plugin's name. */
@@ -245,7 +246,7 @@ export function RulesEditor(props: {
             <SelectField
               name={`${at}.scope`}
               label={t('app.rules.scope')}
-              options={(['entire', 'endpoints'] as const).map((value) => ({
+              options={WORKING_TIME_SCOPES.map((value) => ({
                 value,
                 label: t(`app.rules.scope.${value}`),
               }))}
@@ -503,7 +504,7 @@ export function rulesOf(
         }
         rules.push({ kind, min, max, on_violation: onViolation });
       } else if (kind === 'working_time') {
-        const scope = text(`${at}.scope`) === 'endpoints' ? 'endpoints' : 'entire';
+        const scope = WORKING_TIME_SCOPES.find((known) => known === text(`${at}.scope`)) ?? 'entire';
         rules.push({ kind, scope, on_violation: onViolation });
       } else if (kind === 'overlap') {
         const ids = typeIds(data, at, self, known);

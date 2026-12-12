@@ -78,7 +78,7 @@
   "booking.too_long": "This booking is too long: it may last at most {max}.",
   "booking.too_soon": "This booking starts too soon: book at least {min} ahead.",
   "booking.too_far_ahead": "This booking starts too far ahead: book at most {max} ahead.",
-  "booking.outside_working_time": "{scope, select, endpoints {Bookings of {resource_name} must start and end within its working hours.} other {{resource_name} isn’t available from {start, date, medium} {start, time, short} to {end, date, medium} {end, time, short}.}}",
+  "booking.outside_working_time": "{scope, select, endpoints {Bookings of {resource_name} must start and end within its working hours.} some {{resource_name} has no working time during this booking, for example because of a weekend or a holiday.} other {{resource_name} isn’t available from {start, date, medium} {start, time, short} to {end, date, medium} {end, time, short}.}}",
   "booking.overlap": "{resource_name} already has a booking of this kind from {start, date, medium} {start, time, short} to {end, date, medium} {end, time, short}.",
   "booking.concurrent_limit": "At most {max, number} at once{hasScope, select, yes { in {scope}} other {}}: that’s exceeded from {at, date, medium} {at, time, short}.",
   "booking.not_allowed_user": "{hasResource, select, yes {Only the people {resource_name} names may book it.} other {Only the people a resource names may book it.}}",

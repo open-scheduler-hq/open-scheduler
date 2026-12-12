@@ -263,6 +263,13 @@ def _type_name(kind: BookingTypeOut) -> str:
     return (kind.private_label or PRIVATE) if kind.privacy == "private" else kind.name
 
 
+_WORKING_TIME: Final = {
+    "entire": "inside working time",
+    "endpoints": "starts and ends in working time",
+    "some": "has at least some working time in it",
+}
+
+
 def _fact(
     rule: RuleIn, kind: BookingTypeOut, types: Mapping[uuid.UUID, BookingTypeOut], labels: Mapping[str, str]
 ) -> str:
@@ -274,7 +281,7 @@ def _fact(
             parts = [f"at least {rule.min} ahead" if rule.min else "", f"at most {rule.max} ahead" if rule.max else ""]
             text = ", ".join(p for p in parts if p)
         case "working_time":
-            text = "inside working time" if rule.scope == "entire" else "starts and ends in working time"
+            text = _WORKING_TIME[rule.scope]
         case "overlap":
             named = [_type_name(types[t]) if t in types else "another type" for t in rule.booking_type_ids]
             text = "not at the same time as " + (", ".join(named) if named else "another " + kind.name)

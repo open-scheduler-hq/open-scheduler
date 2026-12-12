@@ -6,7 +6,7 @@ from datetime import UTC, date, datetime, timedelta
 import pytest
 
 from open_scheduler.engine import BookingStatus
-from open_scheduler.engine.calendars import resolve
+from open_scheduler.engine.calendars import CalendarException, resolve
 from open_scheduler.engine.localtime import at, to_utc, zone
 from open_scheduler.engine.rules import (
     BlockedPeriodSpec,
@@ -22,7 +22,7 @@ from open_scheduler.engine.rules import (
     on_grid,
 )
 
-from .calendar_helpers import level, week
+from .calendar_helpers import OFFICE, level, week
 from .rule_helpers import BERLIN, LAB, SICK, VACATION, check, codes, d, local, rules, spec
 
 REJECT, WARN = OnViolation.REJECT, OnViolation.WARN
@@ -247,6 +247,70 @@ def test_an_update_checks_the_endpoints_it_changes_and_new_resources() -> None:
     assert [v.path for v in check(with_r1, stored, endpoints)] == [("resources", 1)]
     on_r1 = spec("b", local(*MONDAY, 8), local(*MONDAY, 12), "r1")
     assert check(replace(on_r1, end=local(*MONDAY, 13)), on_r1, endpoints) == []
+
+
+def test_some_working_time_in_the_booking() -> None:
+    """`some`: a booking with no working time at all in it is refused; a weekend inside one, or at its edge, isn't."""
+    some = rules(WorkingTimeRule(Scope.SOME, REJECT))
+    friday, saturday, sunday = local(2027, 1, 1), local(2027, 1, 2), local(2027, 1, 3)
+    monday, tuesday = local(*MONDAY), local(2027, 1, 5)
+    found = check(spec("b", saturday, monday, "r1"), type_rules=some)
+    assert [(v.code, v.path, v.reject) for v in found] == [("booking.outside_working_time", ("resources", 0), True)]
+    assert found[0].params == {"resource_id": "r1", "scope": "some", "start": saturday, "end": monday}
+    assert codes(check(spec("b", saturday, sunday, "r1"), type_rules=some)) == ["booking.outside_working_time"]
+    for start, end in ((friday, tuesday), (friday, sunday), (sunday, tuesday), (local(2026, 12, 23), sunday)):
+        assert check(spec("b", start, end, "r1"), type_rules=some) == []
+    a_minute = spec("b", saturday, local(*MONDAY, 9, 1), "r1")
+    assert check(a_minute, type_rules=some) == []
+    assert codes(check(spec("b", saturday, local(*MONDAY, 9), "r1"), type_rules=some)) == [
+        "booking.outside_working_time"
+    ]
+
+
+def test_some_working_time_on_a_holiday_and_in_the_booked_half() -> None:
+    some = rules(WorkingTimeRule(Scope.SOME, REJECT), granularity=Granularity.HALF_DAY)
+    epiphany = local(2027, 1, 6), local(2027, 1, 7)  # a Wednesday
+    closed = resolve(
+        [level("office", weeks=[OFFICE], exceptions=[CalendarException(date(2027, 1, 6), date(2027, 1, 6), ())])]
+    )
+    assert check(spec("b", *epiphany, "r1"), type_rules=some) == []
+    assert codes(check(spec("b", *epiphany, "r1"), type_rules=some, calendars={"r1": closed})) == [
+        "booking.outside_working_time"
+    ]
+    assert check(spec("b", epiphany[0], local(2027, 1, 8), "r1"), type_rules=some, calendars={"r1": closed}) == []
+    mornings = {"r1": resolve([level("mornings", weeks=[week(mon="08:00-12:00")])])}
+    morning, afternoon = (local(*MONDAY), local(*MONDAY, 12)), (local(*MONDAY, 12), local(2027, 1, 5))
+    assert check(spec("b", *morning, "r1"), type_rules=some, calendars=mornings) == []
+    assert codes(check(spec("b", *afternoon, "r1"), type_rules=some, calendars=mornings)) == [
+        "booking.outside_working_time"
+    ]
+
+
+def test_some_working_time_is_asked_of_each_resource_with_a_calendar() -> None:
+    some = rules(WorkingTimeRule(Scope.SOME, WARN))
+    weekend = spec("b", local(2027, 1, 2), local(*MONDAY), "r2", "r1")
+    found = check(weekend, type_rules=some)
+    assert [(v.path, v.reject) for v in found] == [(("resources", 1), False)]  # r2 has no calendar: it always works
+
+
+def test_an_update_may_not_leave_a_booking_without_working_time() -> None:
+    """What the change does counts (spec §4.3): shortened to its weekend, or moved there, a booking loses its working
+    time; one that never had any may be shortened or left as it is, but not moved or lengthened over more of it."""
+    some = rules(WorkingTimeRule(Scope.SOME, REJECT))
+    refused = ["booking.outside_working_time"]
+    long = spec("b", local(2027, 1, 1), local(2027, 1, 5), "r1")  # Friday to Monday
+    weekend = replace(long, start=local(2027, 1, 2), end=local(*MONDAY))
+    saturday = replace(weekend, end=local(2027, 1, 3))
+    assert codes(check(weekend, long, some)) == refused
+    assert check(weekend, weekend, some) == []
+    assert check(saturday, weekend, some) == []
+    assert codes(check(weekend, saturday, some)) == refused
+    assert codes(check(replace(saturday, start=local(2027, 1, 3), end=local(*MONDAY)), saturday, some)) == refused
+    assert check(replace(weekend, end=local(2027, 1, 5)), weekend, some) == []
+    with_r1 = replace(weekend, allocations=spec("x", weekend.start, weekend.end, "r2", "r1").allocations)
+    on_r2 = replace(weekend, allocations=spec("x", weekend.start, weekend.end, "r2").allocations)
+    assert [v.path for v in check(with_r1, on_r2, some)] == [("resources", 1)]
+    assert codes(check(weekend, replace(weekend, booking_type_id=SICK), some)) == refused
 
 
 # Overlap (spec §4.2)

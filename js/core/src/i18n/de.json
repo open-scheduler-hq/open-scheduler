@@ -78,7 +78,7 @@
   "booking.too_long": "Diese Buchung ist zu lang: Sie darf höchstens {max} dauern.",
   "booking.too_soon": "Diese Buchung beginnt zu früh: Buchen Sie mindestens {min} im Voraus.",
   "booking.too_far_ahead": "Diese Buchung liegt zu weit in der Zukunft: Buchen Sie höchstens {max} im Voraus.",
-  "booking.outside_working_time": "{scope, select, endpoints {Buchungen von {resource_name} müssen innerhalb der Arbeitszeit beginnen und enden.} other {{resource_name} ist von {start, date, medium} {start, time, short} bis {end, date, medium} {end, time, short} nicht verfügbar.}}",
+  "booking.outside_working_time": "{scope, select, endpoints {Buchungen von {resource_name} müssen innerhalb der Arbeitszeit beginnen und enden.} some {{resource_name} hat während dieser Buchung keine Arbeitszeit, etwa wegen eines Wochenendes oder Feiertags.} other {{resource_name} ist von {start, date, medium} {start, time, short} bis {end, date, medium} {end, time, short} nicht verfügbar.}}",
   "booking.overlap": "{resource_name} hat von {start, date, medium} {start, time, short} bis {end, date, medium} {end, time, short} bereits eine Buchung dieser Art.",
   "booking.concurrent_limit": "Höchstens {max, number} gleichzeitig{hasScope, select, yes { in {scope}} other {}}: Das wird ab {at, date, medium} {at, time, short} überschritten.",
   "booking.not_allowed_user": "{hasResource, select, yes {Nur die Personen, die bei {resource_name} eingetragen sind, dürfen es buchen.} other {Nur die Personen, die bei einer Ressource eingetragen sind, dürfen sie buchen.}}",

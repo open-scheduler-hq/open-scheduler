@@ -371,10 +371,10 @@ Weekly working hours in force from `from` (null: before every other pattern). A 
 
 ### `WorkingTimeRuleIn`
 
-`entire`: the whole booking lies in each resource's working time; `endpoints`: its start and its end do.
+`entire`: the whole booking lies in each resource's working time; `endpoints`: its start and its end do; `some`: each resource has some working time in it (leave may span a weekend, but not be one).
 
 - `kind`: `working_time`; required.
-- `scope`: one of `entire`, `endpoints`; default `"entire"`.
+- `scope`: one of `entire`, `endpoints`, `some`; default `"entire"`.
 - `on_violation`: one of `reject`, `warn`; default `"reject"`.
 
 ### `WorkspaceViews`

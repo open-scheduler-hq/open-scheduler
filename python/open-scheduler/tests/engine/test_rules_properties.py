@@ -114,3 +114,34 @@ def test_the_whole_booking_rule_fires_exactly_when_an_added_minute_is_outside_wo
                 outside = True
             moment += QUARTER
     assert bool(found) == outside
+
+
+@settings(max_examples=200, deadline=None)
+@given(quarters, st.integers(1, 4 * 80), st.one_of(st.none(), st.tuples(quarters, st.integers(1, 4 * 80))))
+def test_the_some_rule_fires_exactly_when_a_change_leaves_no_working_minute(
+    start: int, length: int, before: tuple[int, int] | None
+) -> None:
+    """No working quarter hour in the booking, and the change is why: it's new, it adds time, or it had one before."""
+    week = local(2027, 1, 4)
+    tz = zone(OFFICE_CALENDAR.time_zone)
+
+    def works(first: datetime, end: datetime) -> bool:
+        moment = first
+        while moment < end:
+            wall = moment.astimezone(tz)
+            hours = day_plan(OFFICE_CALENDAR, wall.date(), NO_HOLIDAYS).hours
+            if any(h.start <= wall.hour * 60 + wall.minute < h.end for h in hours):
+                return True
+            moment += QUARTER
+        return False
+
+    candidate = spec("b", week + QUARTER * start, week + QUARTER * (start + length), "r1")
+    stored = None if before is None else spec("b", week + QUARTER * before[0], week + QUARTER * sum(before), "r1")
+    found = check(candidate, stored, rules(WorkingTimeRule(Scope.SOME, V.REJECT)))
+    why = (
+        stored is None
+        or candidate.start < stored.start
+        or candidate.end > stored.end
+        or works(stored.start, stored.end)
+    )
+    assert bool(found) == (why and not works(candidate.start, candidate.end))

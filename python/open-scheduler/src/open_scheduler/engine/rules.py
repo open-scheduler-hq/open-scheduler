@@ -65,10 +65,12 @@ class OnViolation(StrEnum):
 
 
 class Scope(StrEnum):
-    """What the working-time rule looks at: the whole booking, or its start and end."""
+    """What the working-time rule asks of a booking: all of it in working time, its start and its end there, or some
+    working time in it (leave: a weekend inside one is fine, a weekend alone isn't)."""
 
     ENTIRE = "entire"
     ENDPOINTS = "endpoints"
+    SOME = "some"
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,7 +93,7 @@ class NoticeRule:
 
 @dataclass(frozen=True, slots=True)
 class WorkingTimeRule:
-    """Within each resource's working time: the whole booking, or its endpoints."""
+    """Within each resource's working time: the whole booking, its endpoints, or some of it."""
 
     scope: Scope = Scope.ENTIRE
     on_violation: OnViolation = OnViolation.REJECT
@@ -324,6 +326,10 @@ def check_type_rules(
                     new = allocation.resource_id not in known
                     if rule.scope is Scope.ENTIRE:
                         stretch = _outside(calendar, added.get(allocation.resource_id, []), holidays)
+                    elif rule.scope is Scope.SOME:
+                        before = None if new or stored is None else (stored.start, stored.end)
+                        grows = bool(added.get(allocation.resource_id))
+                        stretch = _without_work(calendar, (candidate.start, candidate.end), before, grows, holidays)
                     else:
                         stretch = _closed_endpoint(calendar, candidate, new or start_moved, new or end_moved, holidays)
                     if stretch is not None:
@@ -450,6 +456,20 @@ def _outside(calendar: Calendar, pieces: list[Interval], holidays: HolidayLookup
         return None
     outside = subtract(pieces, working_time(calendar, pieces[0][0], pieces[-1][1], holidays))
     return outside[0] if outside else None
+
+
+def _without_work(
+    calendar: Calendar, booked: Interval, before: Interval | None, grows: bool, holidays: HolidayLookup
+) -> Interval | None:
+    """The whole booking, when none of it is working time and the change is why: the booking (or this resource in it)
+    is new, the change adds time (`grows`), or it takes away the working time there was `before`."""
+    if booked == before:
+        return None
+    if working_time(calendar, *booked, holidays):
+        return None
+    if before is None or grows or working_time(calendar, *before, holidays):
+        return booked
+    return None
 
 
 def _closed_endpoint(

@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from open_scheduler.engine import Allocation, Blocks, BookingSpec, BookingStatus, OnConflict
-from open_scheduler.engine.calendars import resolve
+from open_scheduler.engine.calendars import CalendarException, resolve
 from open_scheduler.engine.free import FreeResult, ResourceFacts, candidate_slots, default_step, free_slots
 from open_scheduler.engine.localtime import to_utc, zone
 from open_scheduler.engine.rules import (
@@ -19,7 +19,7 @@ from open_scheduler.engine.rules import (
     WorkingTimeRule,
 )
 
-from .calendar_helpers import OFFICE, level
+from .calendar_helpers import OFFICE, level, week
 from .free_helpers import oracle, query
 from .rule_helpers import BERLIN, NO_HOLIDAYS, OFFICE_CALENDAR, d, local
 
@@ -265,6 +265,33 @@ def test_a_timed_type_with_its_own_working_time_rule_offers_what_the_rule_lets_a
     assert free_slots(query(*window, length="P1D", rules=whole), [MICROSCOPE], [], []).slots == ()
     plain = TypeRules(Granularity.MINUTE, 30)
     assert free_slots(query(*window, length="P1D", rules=plain), [MICROSCOPE], [], []).slots == ()
+
+
+def test_a_half_day_type_with_the_some_scope_leaves_out_the_halves_nobody_works() -> None:
+    """The vacation pack's rule: no day of leave on a weekend or a holiday alone, while Friday to Monday is offered."""
+    holiday = CalendarException(date(2026, 12, 16), date(2026, 12, 16), ())
+    closed = resolve([level("office", weeks=[OFFICE], exceptions=[holiday])])
+    anna = ResourceFacts("anna", Decimal(1), closed)
+    window = (local(2026, 12, 14), local(2026, 12, 21))  # Monday to the next Monday
+    some = TypeRules(Granularity.HALF_DAY, 1, (WorkingTimeRule(Scope.SOME),))
+    days = free_slots(query(*window, length="P1D", step=1440, rules=some), [anna], [], [])
+    assert starts(days) == [local(2026, 12, day) for day in (14, 15, 17, 18)]
+    long = free_slots(query(*window, length="P4D", step=1440, rules=some), [anna], [], [])
+    assert starts(long) == [local(2026, 12, day) for day in range(14, 21)]
+
+
+def test_a_some_rule_on_a_one_minute_grid_answers_quickly() -> None:
+    """20 resources that share no working time, over 62 days: each start is judged from working time computed once."""
+    import time
+
+    nobody = resolve([level("never", weeks=[week()])])
+    everyone = [ResourceFacts(f"r{n}", Decimal(1), OFFICE_CALENDAR) for n in range(19)]
+    start = local(2027, 1, 4)
+    rules = TypeRules(Granularity.MINUTE, 1, (WorkingTimeRule(Scope.SOME),))
+    many = query(start, start + timedelta(days=62), step=1, rules=rules)
+    began = time.perf_counter()
+    assert free_slots(many, [*everyone, ResourceFacts("r19", Decimal(1), nobody)], [], []).slots == ()
+    assert time.perf_counter() - began < 3
 
 
 def test_a_window_the_notice_rule_refuses_answers_quickly() -> None:

@@ -24,7 +24,8 @@ the same way. A parameter sent as `null` is left out, and its default doesn't co
 All three give everyone in the organization the Member role in the new workspace, and come with sample bookings dated
 from the day you apply them: in the current month, week or year, as each sample needs. Equipment's and staffing's land
 inside opening and working hours, whatever your week's first day is; vacation's are placed by the month, so one may
-fall on a weekend.
+span a weekend. In a country with long runs of holidays, a sample vacation that would fall only on free days is left
+out, and the answer's `warnings` say so.
 
 ### Vacation and absence (`templates.vacation`)
 
@@ -35,10 +36,11 @@ leave that colleagues see only as "Away"; a warning when too many of a team are 
   fields Manager, Joined, Left, Department, Role and Skills, in two teams, Engineering and Sales. Their calendar is a
   Monday-to-Friday week of eight hours with the country's public holidays.
 - **Booking types:** Vacation (half days, two approval stages: the person's manager, then anyone with Approve; a
-  warning when more of a team than `max_away` are away), Sick leave (private: colleagues see "Away"; no approval),
-  Unpaid leave (approval, not counted), Training (approval). Vacation, Unpaid leave and Training refuse to overlap one
-  another; sick leave may fall into approved leave. All four take the person away everywhere, so a staffed person's
-  leave shows in the staffing workspace too, as a warning, never a refusal.
+  warning when more of a team than `max_away` are away; refused when the person has no working time in it, such as a
+  Saturday, a weekend or a holiday alone, while Friday to Monday is fine), Sick leave (private: colleagues see "Away";
+  no approval), Unpaid leave (approval, not counted), Training (approval). Vacation, Unpaid leave and Training refuse
+  to overlap one another; sick leave may fall into approved leave. All four take the person away everywhere, so a
+  staffed person's leave shows in the staffing workspace too, as a warning, never a refusal.
 - **Quota:** Vacation days, per person and calendar year, refusing what goes over; each person sees only their own
   balance. Days not taken carry over, at most `carry_over_max`, and expire `carry_over_expires_after` into the new
   year. The allowance is pro-rated by the Joined and Left fields.

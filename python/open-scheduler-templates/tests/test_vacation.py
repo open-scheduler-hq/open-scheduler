@@ -1,13 +1,17 @@
 """`templates.vacation` (M8 spec §8.3; part G plan, Task 2): applies with no parameters on any clock and in any
 locale, with every sample; its approval, rules, privacy and quota work as the spec says."""
 
-from datetime import datetime
+import json
+from datetime import datetime, time, timedelta
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
+from open_scheduler.engine.calendars import HolidayRegion
+from open_scheduler.engine.holidays import holiday_names
 from open_scheduler.storage import Database
+from open_scheduler_templates.plugin import HERE
 
 from .helpers import CLOCKS, LOCALES, apply, bookings, call, client_at, without_ids
 
@@ -133,6 +137,64 @@ def test_leave_rules(db: Database) -> None:
         assert again.status_code == 422 and again.json()["errors"][0]["code"] == "booking.overlap", again.text
         sick = _book(client, made, "sick", "anna", *week)
         assert sick.status_code == 201, sick.text
+
+
+def test_vacation_needs_a_working_day_in_it(db: Database) -> None:
+    """A Saturday, a weekend or a holiday alone takes no vacation day, so it's refused as a vacation, as is a half of
+    one; a weekend or holidays inside a longer vacation are fine. Sick leave may fall on any day."""
+    with client_at(db) as client:
+        made = apply(client, "vacation", samples=False)
+
+        def codes(start: str, end: str, kind: str = "vacation") -> list[str]:
+            response = _book(client, made, kind, "anna", start, end, status="confirmed")
+            if response.status_code == 201:
+                call(client, "POST", f"/bookings/{response.json()['id']}/cancel", {}, status=200)
+                return []
+            assert response.status_code == 422, response.text
+            assert all(e["params"]["scope"] == "some" for e in response.json()["errors"])
+            return [e["code"] for e in response.json()["errors"]]
+
+        refused = ["booking.outside_working_time"]
+        assert codes("2027-06-11T22:00:00Z", "2027-06-12T22:00:00Z") == refused  # Saturday, June 12
+        assert codes("2027-06-11T22:00:00Z", "2027-06-13T22:00:00Z") == refused  # the weekend
+        assert codes("2027-06-12T10:00:00Z", "2027-06-12T22:00:00Z") == refused  # Saturday afternoon
+        assert codes("2027-05-16T22:00:00Z", "2027-05-17T22:00:00Z") == refused  # Whit Monday alone
+        assert codes("2027-05-14T22:00:00Z", "2027-05-17T22:00:00Z") == refused  # and with its weekend
+        assert codes("2027-06-10T22:00:00Z", "2027-06-14T22:00:00Z") == []  # Friday to Monday
+        assert codes("2027-06-11T10:00:00Z", "2027-06-13T22:00:00Z") == []  # Friday afternoon and the weekend
+        assert codes("2026-12-22T23:00:00Z", "2027-01-02T23:00:00Z") == []  # Dec 23 to Jan 2, a Saturday
+        for kind in ("sick", "unpaid", "training"):
+            assert codes("2027-06-11T22:00:00Z", "2027-06-12T22:00:00Z", kind) == []
+
+
+def test_every_sample_vacation_has_a_working_day_whatever_the_month() -> None:
+    """The samples' dates follow the month the pack is applied in: none may fall on free days only (Germany's
+    nationwide holidays, the pack's default), or it would be left out."""
+    germany = HolidayRegion("DE", None)
+    off = {day for year in range(2026, 2042) for day in holiday_names(germany, year, "de")}
+    document = json.loads((HERE / "vacation.json").read_text(encoding="utf-8"))
+
+    def moment(when: dict[str, Any], month: int) -> datetime:
+        relative = when["$relative"]
+        assert relative["anchor"] == "month"
+        first = month + relative["months"]
+        day = datetime(first // 12, first % 12 + 1, 1) + timedelta(days=relative["days"])
+        return datetime.combine(day, time.fromisoformat(relative.get("time", "00:00")))
+
+    for sample in document["bookings"]:
+        if sample["type"] != {"$ref": "vacation"}:
+            continue
+        for month in range(2026 * 12, 2040 * 12):
+            start, end = moment(sample["start"], month), moment(sample["end"], month)
+            worked = [
+                day
+                for n in range((end - start).days + 2)
+                if (day := start.date() + timedelta(days=n)).weekday() < 5
+                and day not in off
+                and start < datetime.combine(day, time(17))
+                and end > datetime.combine(day, time(9))
+            ]
+            assert worked, (sample, start)
 
 
 def test_sick_leave_shows_to_a_colleague_as_away(db: Database) -> None:

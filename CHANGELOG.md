@@ -31,9 +31,10 @@ Everything below will be the first release, 0.1.0: the v1 roadmap ([docs/roadmap
   shared capacity and partial allocation, with a conflict check that holds under simultaneous requests. SQLite or
   PostgreSQL, with its own tables and migrations, and every query filtered by tenant.
 - **Rules:** working hours, public holidays by country and region, blocked periods, time zones, half days, minimum and
-  maximum length, notice and how far ahead; series expanded on the server; approvals in one or more stages with
-  substitutes; quotas and allowances with pro-rating, carry-over and expiry, and balances; tentative bookings;
-  rules that look across resources ("max N away", qualified users).
+  maximum length, notice and how far ahead; bookings inside working hours, starting and ending in them, or with at
+  least some in them; series expanded on the server; approvals in one or more stages with substitutes; quotas and
+  allowances with pro-rating, carry-over and expiry, and balances; tentative bookings; rules that look across
+  resources ("max N away", qualified users).
 - **Permissions and privacy:** roles per workspace (view, book for self, book for others, approve, administer);
   other workspaces see busy or free only; private booking types and fields.
 - **The REST API** (OpenAPI), mounted in FastAPI, Starlette, Django or Flask with your own login through hooks, or
@@ -53,7 +54,7 @@ Everything below will be the first release, 0.1.0: the v1 roadmap ([docs/roadmap
   resource and booking types, calendars and quotas, and the web app. One container image, Docker Compose files and a
   Helm chart; an admin recovery command.
 - **Templates** (`open-scheduler-templates`): vacation and absence planning, equipment booking and project staffing,
-  offered at setup with sample data.
+  offered at setup with sample data. A vacation needs a working day in it: a weekend or a holiday alone is refused.
 - **AI with your own key** (`open-scheduler-ai`), off until an admin adds one: Anthropic, OpenAI or any
   OpenAI-compatible endpoint; setting a workspace up from a description; booking from a sentence; an MCP server
   through which a person's assistant reads their schedule and proposes bookings. The AI only suggests; a person

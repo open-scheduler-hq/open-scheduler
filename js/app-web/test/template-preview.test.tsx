@@ -47,6 +47,7 @@ const PREVIEW: TemplatePreviewOut = {
         { kind: 'concurrent', settings: { max: 2, scope: 'group', booking_types: [] }, on_violation: 'warn' },
         { kind: 'overlap', settings: { booking_types: ['Maintenance'] }, on_violation: 'reject' },
         { kind: 'working_time', settings: { scope: 'endpoints' }, on_violation: 'reject' },
+        { kind: 'working_time', settings: { scope: 'some' }, on_violation: 'reject' },
         { kind: 'lab.training', settings: { course: 'safety' }, on_violation: 'reject' },
       ],
     },
@@ -113,6 +114,7 @@ describe('the template preview', () => {
       'At most 2 at once in the group (a warning)',
       'No overlap with Maintenance',
       'Starting and ending in working time',
+      'With at least some working time in it',
       'lab.training: {"course":"safety"}',
     ]) {
       expect(items).toContain(text);

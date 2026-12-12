@@ -942,10 +942,11 @@ class NoticeRuleIn(_In):
 
 
 class WorkingTimeRuleIn(_In):
-    """`entire`: the whole booking lies in each resource's working time; `endpoints`: its start and its end do."""
+    """`entire`: the whole booking lies in each resource's working time; `endpoints`: its start and its end do;
+    `some`: each resource has some working time in it (leave may span a weekend, but not be one)."""
 
     kind: Literal["working_time"]
-    scope: Literal["entire", "endpoints"] = "entire"
+    scope: Literal["entire", "endpoints", "some"] = "entire"
     on_violation: OnViolation = "reject"
 
 

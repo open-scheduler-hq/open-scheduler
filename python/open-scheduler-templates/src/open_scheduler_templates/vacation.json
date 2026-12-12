@@ -569,6 +569,10 @@
       ],
       "rules": [
         {
+          "kind": "working_time",
+          "scope": "some"
+        },
+        {
           "kind": "overlap",
           "booking_types": [
             {
@@ -962,15 +966,15 @@
         "$relative": {
           "anchor": "month",
           "months": 1,
-          "days": 20
+          "days": 20,
+          "time": "12:00"
         }
       },
       "end": {
         "$relative": {
           "anchor": "month",
           "months": 1,
-          "days": 20,
-          "time": "12:00"
+          "days": 25
         }
       },
       "status": "confirmed"
@@ -1019,7 +1023,7 @@
         "$relative": {
           "anchor": "month",
           "months": 1,
-          "days": 10
+          "days": 11
         }
       },
       "status": "confirmed"
@@ -1144,7 +1148,7 @@
         "$relative": {
           "anchor": "month",
           "months": 1,
-          "days": 18
+          "days": 20
         }
       }
     },
@@ -1168,7 +1172,7 @@
         "$relative": {
           "anchor": "month",
           "months": 0,
-          "days": 6
+          "days": 9
         }
       },
       "status": "confirmed"
@@ -1235,14 +1239,14 @@
         "$relative": {
           "anchor": "month",
           "months": 0,
-          "days": 24
+          "days": 23
         }
       },
       "end": {
         "$relative": {
           "anchor": "month",
           "months": 0,
-          "days": 27
+          "days": 28
         }
       },
       "status": "confirmed"

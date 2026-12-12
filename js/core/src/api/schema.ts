@@ -6049,7 +6049,8 @@ export interface components {
         };
         /**
          * WorkingTimeRuleIn
-         * @description `entire`: the whole booking lies in each resource's working time; `endpoints`: its start and its end do.
+         * @description `entire`: the whole booking lies in each resource's working time; `endpoints`: its start and its end do;
+         *     `some`: each resource has some working time in it (leave may span a weekend, but not be one).
          */
         WorkingTimeRuleIn: {
             /**
@@ -6062,7 +6063,7 @@ export interface components {
              * @default entire
              * @enum {string}
              */
-            scope?: "entire" | "endpoints";
+            scope?: "entire" | "endpoints" | "some";
             /**
              * On Violation
              * @default reject

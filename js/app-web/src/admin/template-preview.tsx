@@ -44,7 +44,8 @@ function ruleText(t: T, rule: PreviewRuleOut, fieldName: (key: string) => string
   } else if (rule.kind === 'notice' || rule.kind === 'duration') {
     text = bounded(t, rule.kind, settings);
   } else if (rule.kind === 'working_time') {
-    text = t(`app.preview.rule.working_time.${settings.scope === 'endpoints' ? 'endpoints' : 'entire'}`);
+    const scope = settings.scope === 'endpoints' || settings.scope === 'some' ? settings.scope : 'entire';
+    text = t(`app.preview.rule.working_time.${scope}`);
   } else if (rule.kind === 'overlap') {
     const types = names(settings.booking_types);
     text = types.length

@@ -92,6 +92,9 @@ def test_done_when_14_anna_finds_a_slot_and_proposes_it(db: Database) -> None:
         assert "starts and ends in working time" in booking["rules"]
         assert any(rule.startswith("only people named in") for rule in booking["rules"])
         assert scope in {node["resource_id"] for node in described["tree"]}
+        team = ok(w, "describe_workspace", {"workspace_id": w.workspaces["vacation"]["id"]})
+        leave = next(t for t in team["booking_types"] if t["id"] == w.types["vacation"]["Vacation"])
+        assert "has at least some working time in it" in leave["rules"]
         found = ok(w, "find_resources", {"workspace_id": equipment, "query": "CONFOCAL"})
         assert [r["id"] for r in found["resources"]] == [scope]
         free = ok(

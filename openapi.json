@@ -10713,7 +10713,8 @@
             "type": "string",
             "enum": [
               "entire",
-              "endpoints"
+              "endpoints",
+              "some"
             ],
             "title": "Scope",
             "default": "entire"
@@ -10734,7 +10735,7 @@
           "kind"
         ],
         "title": "WorkingTimeRuleIn",
-        "description": "`entire`: the whole booking lies in each resource's working time; `endpoints`: its start and its end do."
+        "description": "`entire`: the whole booking lies in each resource's working time; `endpoints`: its start and its end do;\n`some`: each resource has some working time in it (leave may span a weekend, but not be one)."
       },
       "WorkspaceIn": {
         "properties": {

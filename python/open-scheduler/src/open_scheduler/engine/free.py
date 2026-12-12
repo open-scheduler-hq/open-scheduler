@@ -235,8 +235,8 @@ def _working_filter(
     query: FreeQuery, resources: Sequence[ResourceFacts], low: datetime, high: datetime, holidays: HolidayLookup
 ) -> Callable[[datetime, datetime], bool] | None:
     """A quick test the type's working-time rules need to pass (review M9D I5), from each resource's working time
-    computed once: `entire`, the slot inside it; `endpoints`, the start inside it and the end inside or at its edge.
-    The booking check still decides; this only keeps it from slots that can't pass."""
+    computed once: `entire`, the slot inside it; `endpoints`, the start inside it and the end inside or at its edge;
+    `some`, some of it in the slot. The booking check still decides; this only keeps it from slots that can't pass."""
     if query.rules is None:
         return None
     scopes = {rule.scope for rule in query.rules.rules if isinstance(rule, WorkingTimeRule)}
@@ -251,6 +251,8 @@ def _working_filter(
             if Scope.ENTIRE in scopes and not room.holds(start, end):
                 return False
             if Scope.ENDPOINTS in scopes and not (room.contains(start) and room.touches(end)):
+                return False
+            if Scope.SOME in scopes and not room.meets(start, end):
                 return False
         return True
 
@@ -267,6 +269,11 @@ class _Room:
     def holds(self, start: datetime, end: datetime) -> bool:
         index = bisect.bisect_right(self._starts, start) - 1
         return index >= 0 and self._ends[index] >= end
+
+    def meets(self, start: datetime, end: datetime) -> bool:
+        """Whether any interval has time in `[start, end)`."""
+        index = bisect.bisect_left(self._starts, end) - 1
+        return index >= 0 and self._ends[index] > start
 
     def contains(self, moment: datetime) -> bool:
         """`moment` inside an interval, its end left out."""

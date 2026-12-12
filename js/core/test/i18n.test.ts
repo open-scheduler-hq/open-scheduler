@@ -512,11 +512,11 @@ describe('messages', () => {
     const grids = ['minute', 'half_day', 'day'].map((granularity) =>
       t('booking.misaligned', { granularity, minute_step: 15, time_zone: 'Europe/Berlin' }),
     );
-    const scopes = ['entire', 'endpoints'].map((scope) =>
+    const scopes = ['entire', 'endpoints', 'some'].map((scope) =>
       t('booking.outside_working_time', { ...SAMPLE_PARAMS, scope }),
     );
     expect(new Set(grids).size).toBe(3);
-    expect(new Set(scopes).size).toBe(2);
+    expect(new Set(scopes).size).toBe(3);
     expect(grids[0]).toContain('15');
     for (const text of [...grids, ...scopes]) expect(text).not.toMatch(/[{}]/);
   });

@@ -171,6 +171,34 @@ def test_working_time_at_the_endpoints_only(s: SchedulerSession) -> None:
     )
 
 
+def test_at_least_some_working_time_in_the_booking(s: SchedulerSession) -> None:
+    lab = make_lab(s)
+    leave = booking_type(s, lab.ws, "Leave", rules=[WorkingTimeRuleIn(kind="working_time", scope="some")])
+    assert book(s, leave, local(11, 0), local(15, 0), lab.scope).warnings == []  # Friday to Monday
+    with pytest.raises(ValidationFailed) as error:
+        book(s, leave, local(19, 0), local(21, 0), lab.scope)  # a weekend
+    weekend = {
+        "resource_id": str(lab.scope.id),
+        "resource_name": "Microscope",
+        "scope": "some",
+        "start": "2026-12-18T23:00:00Z",
+        "end": "2026-12-20T23:00:00Z",
+    }
+    assert problems(error.value) == [("booking.outside_working_time", ("resources", 0), weekend)]
+    free = s.availability.free(lab.ws.id, [lab.scope.id], start=local(18, 0), end=local(22, 0), length="P1D")
+    assert free.slots == []  # without the type, a slot lies inside working time
+    typed = s.availability.free(
+        lab.ws.id,
+        [lab.scope.id],
+        start=local(18, 0),
+        end=local(22, 0),
+        length="P1D",
+        step="P1D",
+        booking_type_id=leave.id,
+    )
+    assert [slot.start for slot in typed.slots] == [local(18, 0), local(21, 0)]
+
+
 def test_rules_that_warn_save_the_booking_and_say_why(s: SchedulerSession) -> None:
     lab = make_lab(s)
     loose = booking_type(

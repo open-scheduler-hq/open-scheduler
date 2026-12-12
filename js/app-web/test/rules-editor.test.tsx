@@ -157,6 +157,18 @@ describe('RulesEditor', () => {
     expect(await save()).toEqual([{ kind: 'working_time', scope: 'endpoints', on_violation: 'reject' }]);
   });
 
+  it('keeps a working time rule that asks for some working time, and offers it', async () => {
+    show([{ kind: 'working_time', scope: 'some', on_violation: 'reject' }]);
+    await screen.findByRole('group', { name: 'Rules' });
+    const scope = row(1, 'Working time').getByLabelText('Applies to') as HTMLSelectElement;
+    expect([...scope.options].map((option) => option.text)).toEqual([
+      'The whole booking',
+      'Its start and end',
+      'At least part of the booking',
+    ]);
+    expect(await save()).toEqual([{ kind: 'working_time', scope: 'some', on_violation: 'reject' }]);
+  });
+
   it('sends "This type" alone as an empty list, and its own id among other types', async () => {
     show();
     await screen.findByRole('group', { name: 'Rules' });

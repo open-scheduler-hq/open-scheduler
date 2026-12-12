@@ -304,8 +304,10 @@ or on one resource, such as a part-timer.
 A booking type says where its bookings start and end, in the workspace's zone: `granularity` `any`, `minute` (on a
 multiple of `minute_step` minutes), `half_day` or `day`. It can carry rules: `duration`, `notice` (how far ahead),
 `working_time` (within each resource's working time) and `overlap` (no other booking of the listed types on the same
-resource). A broken rule refuses the booking (`on_violation: "reject"`, the default) or saves it with a warning
-(`"warn"`). Continuing the example:
+resource). The working-time rule's `scope` says what it asks: `entire` (the default), the whole booking; `endpoints`,
+its start and its end; `some`, at least some working time in it, so leave may span a weekend or a holiday but not be
+one. A broken rule refuses the booking (`on_violation: "reject"`, the default) or saves it with a warning (`"warn"`).
+Continuing the example:
 
 ```python
 from open_scheduler.errors import ValidationFailed

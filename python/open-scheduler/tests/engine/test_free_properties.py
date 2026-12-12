@@ -3,7 +3,7 @@
 Soundness and completeness at once: the slots `free_slots` answers are exactly the step grid's slots that draw nothing
 from the engine's own checks (`free_helpers.oracle`). A coverage test keeps both from passing on empty answers."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from functools import cache
@@ -109,7 +109,7 @@ def scenarios(draw: st.DrawFn) -> Scenario:
                 )
             )
         if draw(st.integers(0, 3)) == 0:
-            found.append(WorkingTimeRule(draw(st.sampled_from([Scope.ENTIRE, Scope.ENDPOINTS])), severity(draw)))
+            found.append(WorkingTimeRule(draw(st.sampled_from(list(Scope))), severity(draw)))
         if draw(st.integers(0, 2)) == 0:
             found.append(OverlapRule(frozenset({"other"}), severity(draw)))
         rules = TypeRules(granularity, minute_step, tuple(found))
@@ -209,6 +209,34 @@ def test_the_strategy_mostly_finds_slots() -> None:
     run()
     assert len(seen) >= 150
     assert sum(seen) / len(seen) >= 0.3, f"{sum(seen)} of {len(seen)} examples have a slot"
+
+
+@settings(max_examples=150, deadline=None)
+@given(scenarios(), st.sampled_from([Granularity.HALF_DAY, Granularity.DAY, Granularity.MINUTE]), st.data())
+def test_free_slots_mirror_the_some_scope(scenario: Scenario, granularity: Granularity, data: st.DataObject) -> None:
+    """The property above, every example with a `some` rule, over windows long enough to hold whole closed days."""
+    rules = TypeRules(granularity, 30, (WorkingTimeRule(Scope.SOME, data.draw(st.sampled_from(list(OnViolation)))),))
+    length = data.draw(st.sampled_from(["PT30M", "P1D"] if granularity is Granularity.MINUTE else ["P1D", "P2D"]))
+    if granularity is Granularity.HALF_DAY:
+        length = data.draw(st.sampled_from(["PT12H", "P1D"]))
+    query = replace(
+        scenario.query,
+        end=scenario.query.start + timedelta(days=9),
+        length=parse_duration(length),
+        step_minutes=default_step(rules),
+        rules=rules,
+    )
+    scenario = replace(scenario, query=query)
+    expected = oracle(query, scenario.resources, scenario.existing, scenario.periods, NO_HOLIDAYS)
+    without = oracle(
+        replace(query, rules=replace(rules, rules=())),
+        scenario.resources,
+        scenario.existing,
+        scenario.periods,
+        NO_HOLIDAYS,
+    )
+    event("the rule takes slots" if len(expected) < len(without) else "the rule takes none")
+    assert answered(scenario) == expected
 
 
 def test_zone_list_holds_a_midnight_gap() -> None:
