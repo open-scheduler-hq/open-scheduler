@@ -2,7 +2,10 @@
 (`osp_<plugin>_alembic_version`, M4 spec §6). Each history sees only its own tables, in the database and in the models;
 none sees the host's."""
 
+import hashlib
+import logging
 import sqlite3
+import time
 from collections.abc import Callable, Collection, Generator, MutableMapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
@@ -13,7 +16,7 @@ from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
-from sqlalchemy import Engine
+from sqlalchemy import Engine, text
 from sqlalchemy.engine import Connection
 
 if TYPE_CHECKING:
@@ -22,6 +25,7 @@ if TYPE_CHECKING:
 __all__ = [
     "CORE_HISTORY",
     "MIGRATIONS_DIR",
+    "MIGRATION_LOCK",
     "PLUGIN_MIGRATIONS_DIR",
     "VERSION_TABLE",
     "alembic_config",
@@ -31,6 +35,7 @@ __all__ = [
     "migrate",
     "migrate_histories",
     "migration_connection",
+    "migration_lock",
     "plugin_config",
     "plugin_filters",
     "plugin_version_table",
@@ -43,6 +48,10 @@ PLUGIN_MIGRATIONS_DIR = Path(__file__).parent / "plugin_migrations"  # the envir
 VERSION_TABLE = "os_alembic_version"
 CORE_HISTORY: Final = "open-scheduler"  # the core's history, among the plugins' in `revisions`
 _PREFIX = "os_"
+# pg_advisory_lock's key: 64 bits of a hash of a name of our own, the same in every engine and host.
+MIGRATION_LOCK: Final = int.from_bytes(hashlib.sha256(b"open-scheduler:migrate").digest()[:8], "big", signed=True)
+_POLL_S: Final = 0.5
+_log = logging.getLogger(__name__)
 
 
 ParentNames = MutableMapping[Literal["schema_name", "table_name", "schema_qualified_table_name"], str | None]
@@ -151,6 +160,30 @@ def migration_connection(engine: Engine) -> Generator[Connection]:
                 dbapi.execute("PRAGMA foreign_keys = ON")
 
 
+@contextmanager
+def migration_lock(engine: Engine) -> Generator[None]:
+    """Holds PostgreSQL's advisory lock `MIGRATION_LOCK` while the block runs, so processes that migrate at once do it
+    one after another and the later ones find nothing to do (the whole-project review, I7). It's tried every half
+    second rather than waited for in the database, so a signal stops a process that waits; it's held on a connection
+    of its own in autocommit, which an idle-in-transaction timeout can't end. Nothing on SQLite, where one process per
+    database file migrates."""
+    if engine.dialect.name != "postgresql":
+        yield
+        return
+    with engine.connect() as connection:
+        lock = connection.execution_options(isolation_level="AUTOCOMMIT")
+        waiting = False
+        while not lock.execute(text("SELECT pg_try_advisory_lock(:key)"), {"key": MIGRATION_LOCK}).scalar_one():
+            if not waiting:
+                _log.info("waiting for another engine's migration of the database")
+                waiting = True
+            time.sleep(_POLL_S)
+        try:
+            yield
+        finally:
+            lock.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": MIGRATION_LOCK})
+
+
 def _foreign_keys_on(dbapi: sqlite3.Connection) -> bool:
     row = dbapi.execute("PRAGMA foreign_keys").fetchone()
     return row is not None and row[0] == 1
@@ -164,7 +197,8 @@ def migrate(
     load_entry_points: bool = True,
 ) -> None:
     """Bring the core's tables, then each active plugin's, to their latest version (M4 spec §6). Safe to run on every
-    start; the host's tables are untouched. The plugins are those `create_app()` gets with the same arguments: the
+    start, in several processes at once (on PostgreSQL they take turns: `migration_lock`); the host's tables are
+    untouched. The plugins are those `create_app()` gets with the same arguments: the
     built-in and installed ones (`load_entry_points=False` skips the installed ones), the plugin objects in `plugins`,
     less `disabled_plugins`. Without the host's hooks, no plugin leaves itself out."""
     from ..plugins import Plugins  # the plugin package imports storage: not at module level
@@ -172,10 +206,15 @@ def migrate(
     migrate_histories(engine, Plugins(plugins, load_entry_points=load_entry_points, disabled=disabled_plugins))
 
 
-def migrate_histories(engine: Engine, registry: "Plugins") -> None:
+def migrate_histories(engine: Engine, registry: "Plugins", *, locked: bool = False) -> None:
     """The core's history to its head, then the history of each of `registry`'s plugins with migrations, in name order,
     each in a transaction of its own: a plugin's failing revision leaves the core, and the plugins before it,
-    migrated."""
+    migrated. On PostgreSQL under `migration_lock`, unless the caller holds it already (`locked`); each history reads
+    its version once the lock is held."""
+    if not locked:
+        with migration_lock(engine):
+            migrate_histories(engine, registry, locked=True)
+        return
     with migration_connection(engine) as connection:
         command.upgrade(alembic_config(connection), "head")
     for name, directory in sorted(registry.migrations.items()):

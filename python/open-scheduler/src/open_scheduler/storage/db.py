@@ -10,14 +10,14 @@ from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from typing import Any, Final, cast
 
-from sqlalchemy import Connection, Engine, create_engine, event, select, text
+from sqlalchemy import Connection, Engine, create_engine, event, func, select, text
 from sqlalchemy.engine import URL
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 
 from .models import Booking, BookingSeries, Calendar, Quota, Resource, Workspace
 from .tenant import TENANT_KEY, OSSession
 
-__all__ = ["EVENTS_CHANNEL", "Database", "read_notice"]
+__all__ = ["EVENTS_CHANNEL", "Database", "lowercase", "read_notice"]
 
 # PostgreSQL's channel for new events. Each notice is JSON: {"tenant": <the tenant id>, "seq": <its log's last seq>}.
 EVENTS_CHANNEL: Final = "open_scheduler_events"
@@ -43,6 +43,26 @@ def read_notice(payload: str) -> tuple[str, int] | None:
     if not isinstance(tenant, str) or not isinstance(seq, int) or isinstance(seq, bool):
         return None
     return tenant, seq
+
+
+_LOWER: Final = "os_lower"
+
+
+def _lower(value: str | bytes | int | float | None) -> str | bytes | int | float | None:
+    return value.lower() if isinstance(value, str) else value
+
+
+def lowercase(s: Session) -> Callable[[Any], Any]:
+    """SQL's `lower()` for comparing text in any case alike on both databases, with the query's own text in Python's
+    `str.lower`: PostgreSQL's folds every letter, SQLite's A to Z only, so on SQLite the session's connection gets
+    Python's `str.lower` as `os_lower` (the whole-project review, I6). Call it in the read or write that runs the
+    query: the session keeps that connection until its transaction ends."""
+    if s.get_bind().dialect.name != "sqlite":
+        return func.lower
+    driver = s.connection().connection.driver_connection
+    assert isinstance(driver, sqlite3.Connection)
+    driver.create_function(_LOWER, 1, _lower, deterministic=True)
+    return getattr(func, _LOWER)
 
 
 def _enable_sqlite_foreign_keys(dbapi_connection: Any, connection_record: object) -> None:

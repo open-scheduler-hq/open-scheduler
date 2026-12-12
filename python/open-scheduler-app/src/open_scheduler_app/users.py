@@ -6,10 +6,13 @@ import logging
 import uuid
 from typing import TYPE_CHECKING, Final
 
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session
 
+from open_scheduler.data_out import IcsPlugin
 from open_scheduler.errors import SchedulerError
+from open_scheduler.plugins import Plugins
+from open_scheduler.storage import lowercase
 
 from .admins import admin_people, admin_principals, lock_organization
 from .clock import Clock
@@ -24,6 +27,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "delete_user",
+    "end_feed_addresses",
     "find_user",
     "lock_instance_admins",
     "remove_second_factor",
@@ -98,6 +102,15 @@ def set_flags(
     return user
 
 
+def end_feed_addresses(plugins: Plugins, s: Session, user_id: uuid.UUID) -> None:
+    """The person's calendar feed addresses end in the write `s`, as their API tokens do on a reset or a disabling: a
+    feed's address is a standing credential too (the whole-project review, A1). The feeds stay, so their owner gets new
+    addresses by rotating them. Nothing without the `ics` plugin."""
+    for active in plugins.active:
+        if isinstance(active.plugin, IcsPlugin):
+            active.plugin.revoke_addresses(s, str(user_id))
+
+
 def remove_second_factor(s: Session, user_id: uuid.UUID, *, clock: Clock) -> bool:
     """Switch the account's second factor off for its owner, who lost it (spec §5.3): the secret and the recovery
     codes go, and every session ends. True when one was on."""
@@ -113,10 +126,11 @@ def users_page(s: Session, *, q: str | None, cursor: str | None, limit: int) -> 
     statement = select(UserRow)
     if q:
         pattern = "%" + q.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        lower = lowercase(s)  # any case on both databases (the whole-project review, I6)
         statement = statement.where(
             or_(
-                func.lower(UserRow.display_name).like(pattern, escape="\\"),
-                func.lower(UserRow.email).like(pattern, escape="\\"),
+                lower(UserRow.display_name).like(pattern, escape="\\"),
+                lower(UserRow.email).like(pattern, escape="\\"),
             )
         )
     if cursor is not None:

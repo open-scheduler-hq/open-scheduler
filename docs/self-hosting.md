@@ -490,7 +490,9 @@ app's API only `GET /api/app/v1/me` and `GET /api/app/v1/organization/people`; a
 `token.session_required`, and another organization 403 `token.other_organization`.
 
 `GET /api/app/v1/me/tokens` lists someone's tokens by name and hint; `DELETE /api/app/v1/me/tokens/{id}` revokes one at
-once. A token is also revoked when its user is disabled, leaves the organization or resets their password.
+once. A token is also revoked when its user is disabled, leaves the organization or resets their password. Disabling
+an account and resetting its password also end the addresses of its calendar feeds, for good: the feeds stay, and
+"Rotate" gives each a new address.
 
 ## Administering an organization
 
@@ -617,8 +619,8 @@ session (never a token), and their writes a recent confirmation (403 `reauth.req
   `verification.sign_in_required` and the link keeps working after signing in. Only instance admins set the domains,
   so no organization can claim a mail provider's domain.
 - `/api/app/v1/instance/users`: lists the accounts (`q`, pages); `PATCH …/{id}` sets `disabled` (their sessions end
-  and their tokens are revoked, for good), `instance_admin` and `email_verified`. The last active instance admin
-  can't be demoted, disabled or deleted (409 `instance.last_admin`).
+  and their tokens and calendar feed addresses are revoked, for good), `instance_admin` and `email_verified`. The
+  last active instance admin can't be demoted, disabled or deleted (409 `instance.last_admin`).
 - `POST /api/app/v1/instance/users/{id}/reset-link`: a link that sets the account's password, once, within an hour,
   as `open-scheduler admin reset-password` prints; the second factor is still asked for.
 - `DELETE /api/app/v1/instance/users/{id}`: deletes the account, its memberships, sessions, tokens and roles; its
@@ -690,7 +692,7 @@ in the environment, whose values win field by field and show read-only there:
 | `OPEN_SCHEDULER_AI_PRIVATE_NETWORKS` | `true` lets compatible endpoints be on private networks (default `false`) |
 | `OPEN_SCHEDULER_AI_ALLOWED_BASE_URLS` | compatible endpoints organizations may choose for their own keys, comma-separated |
 | `OPEN_SCHEDULER_AI_FEATURES` | `setup,booking,mcp` by default; leave any out |
-| `OPEN_SCHEDULER_AI_SHARE` | `all` or `none`: whether organizations may use the instance's key; unset, it's shared only while instance admins alone create organizations |
+| `OPEN_SCHEDULER_AI_SHARE` | `all` or `none`: whether organizations may use the instance's key; unset, it's shared only while instance admins alone create organizations, and closing creation again saves `none` (docs/ai.md) |
 | `OPEN_SCHEDULER_AI_PROPOSAL_URL` | the engine's link for an assistant's proposal (the app makes its own) |
 | `OPEN_SCHEDULER_AI_TURN_SECONDS` | how long one setup turn may take (default `180`) |
 

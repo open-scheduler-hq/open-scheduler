@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from .. import invitations
 from ..accounts import check_email, check_name
 from ..admins import lock_organization
+from ..ai import keep_unshared
 from ..codes import INVITATION_LIFETIME, RESET_LIFETIME, issue, link
 from ..errors import AppError
 from ..instance import Instance, instance, store_instance
@@ -38,7 +39,15 @@ from ..outbox import OutgoingEmail, outgoing
 from ..second_factor import has_second_factor
 from ..state import AppState
 from ..storage import InvitationRow, OrganizationRow, SettingRow, UserRow, reading, writing
-from ..users import delete_user, find_user, remove_second_factor, set_flags, user_organizations, users_page
+from ..users import (
+    delete_user,
+    end_feed_addresses,
+    find_user,
+    remove_second_factor,
+    set_flags,
+    user_organizations,
+    users_page,
+)
 from ..web import Caller
 from .deps import InstanceAdmin, InstanceWrite, State, user_id
 from .schemas import (
@@ -131,6 +140,11 @@ def patch_instance(body: InstancePatchIn, state: State, caller: InstanceWrite) -
     address); `organization_creation: everyone` lets every signed-in user create organizations."""
     _no_nulls(body, ("instance_name", "sign_up", "organization_creation"))
     name = _name(body.instance_name, "instance_name") if body.instance_name is not None else None
+    if body.organization_creation == "instance_admins":
+        with reading(state.database) as s:
+            closing = instance(s).organization_creation == "everyone"
+        if closing:
+            keep_unshared(state, by=str(user_id(caller)))
     with writing(state.database) as s:
         current = instance(s)
         changed = Instance(
@@ -424,9 +438,9 @@ def list_users(
 
 @instance_routes.patch("/instance/users/{user_id}")
 def patch_user(user_id: uuid.UUID, body: InstanceUserPatchIn, state: State, caller: InstanceWrite) -> InstanceUserOut:
-    """Disable or enable an account (disabling ends its sessions, and its tokens stop), make it an instance admin or
-    not (the last active one stays: 409 `instance.last_admin`), or set its email verified or not (for an
-    installation without email; it joins nothing)."""
+    """Disable or enable an account (disabling ends its sessions, and its tokens and calendar feed addresses stop, for
+    good), make it an instance admin or not (the last active one stays: 409 `instance.last_admin`), or set its email
+    verified or not (for an installation without email; it joins nothing)."""
     _no_nulls(body, ("disabled", "instance_admin", "email_verified"))
     with writing(state.database) as s:
         set_flags(
@@ -437,6 +451,8 @@ def patch_user(user_id: uuid.UUID, body: InstanceUserPatchIn, state: State, call
             email_verified=body.email_verified,
             clock=state.clock,
         )
+        if body.disabled is True:
+            end_feed_addresses(state.scheduler.plugins, s, user_id)
     return _one_user(state, user_id)
 
 

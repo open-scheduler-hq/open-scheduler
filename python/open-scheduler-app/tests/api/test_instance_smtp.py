@@ -145,6 +145,13 @@ def test_a_password_left_out_is_needed_again_for_another_host_or_username(
     assert (found["host"], found["username"], found["password_set"]) == ("127.0.0.1", "mailer", True)
 
 
+def test_a_password_left_out_stays_with_the_hosts_name_in_another_case(admin: Admin, smtp: SmtpServer) -> None:
+    admin.ok("PUT", "/instance/smtp", saved(smtp, host="Localhost"))
+    body = saved(smtp, host="localhost")
+    del body["password"]
+    assert admin.ok("PUT", "/instance/smtp", body)["password_set"] is True
+
+
 def test_a_password_left_out_with_nothing_saved_is_none(admin: Admin, smtp: SmtpServer) -> None:
     body = saved(smtp)
     del body["password"]

@@ -46,6 +46,7 @@ from ..setup import run_setup
 from ..state import AppState
 from ..storage import OrganizationRow, UserRow, reading, writing
 from ..throttle import Key, account_keys, code_keys, second_factor_keys
+from ..users import end_feed_addresses
 from .deps import CallerDep, State, cookie_of, throttled
 from .schemas import (
     CheckEmailOut,
@@ -381,7 +382,8 @@ def _send_reset_link(state: AppState, email: str, language: str | None) -> None:
 
 @public.post("/auth/reset-password", response_model_exclude_none=True)
 def reset(body: ResetIn, request: Request, response: Response, state: State, caller: CallerDep) -> SignedInOut:
-    """Set the password with a reset code: every session and API token of the account ends, and this session begins.
+    """Set the password with a reset code: every session, API token and calendar feed address of the account ends, and
+    this session begins.
     An account with a second factor gives its code or a recovery code in the same request (part D plan, decision 7):
     without, 403 `second_factor.required`, the reset code left alone; each guess takes one of the reset code's five
     slots and counts on the user's limits, and a wrong one is 403 `second_factor.invalid`."""
@@ -391,6 +393,7 @@ def reset(body: ResetIn, request: Request, response: Response, state: State, cal
     checked = _reset_proof(state, body, caller.address)
     with outgoing(state.outbox) as mail, writing(state.database) as s:
         user = reset_password(s, body.code, password, clock=state.clock)
+        end_feed_addresses(state.scheduler.plugins, s, user.id)
         started = start_session(
             s,
             user.id,

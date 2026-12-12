@@ -15,6 +15,7 @@ from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from open_scheduler.errors import LastAdmin
+from open_scheduler.storage import lowercase
 
 from .accounts import check_name
 from .clock import Clock
@@ -164,7 +165,7 @@ def people(
     )
     if q:
         pattern = f"%{_escaped(q.lower())}%"
-        statement = statement.where(func.lower(UserRow.display_name).like(pattern, escape="\\"))
+        statement = statement.where(lowercase(s)(UserRow.display_name).like(pattern, escape="\\"))
     if cursor is not None:
         try:
             after = uuid.UUID(cursor)
@@ -240,10 +241,11 @@ def members(
         statement = statement.where(UserRow.id == user_id)
     if q:
         pattern = f"%{_escaped(q.lower())}%"
+        lower = lowercase(s)
         statement = statement.where(
             or_(
-                func.lower(UserRow.display_name).like(pattern, escape="\\"),
-                func.lower(UserRow.email).like(pattern, escape="\\"),
+                lower(UserRow.display_name).like(pattern, escape="\\"),
+                lower(UserRow.email).like(pattern, escape="\\"),
             )
         )
     after = _after(cursor)
@@ -332,7 +334,7 @@ def check_group_name(s: Session, organization_id: uuid.UUID, name: str, *, other
     any case (409 `group.name_taken`). Call it in a write that locked the organization."""
     trimmed = check_name(name)
     taken = select(GroupRow.id).where(
-        GroupRow.organization_id == organization_id, func.lower(GroupRow.name) == trimmed.lower()
+        GroupRow.organization_id == organization_id, lowercase(s)(GroupRow.name) == trimmed.lower()
     )
     if other_than is not None:
         taken = taken.where(GroupRow.id != other_than)
@@ -378,7 +380,8 @@ def organizations_page(
         counts, counts.c.organization_id == OrganizationRow.id
     )
     if q:
-        statement = statement.where(func.lower(OrganizationRow.name).like(f"%{_escaped(q.lower())}%", escape="\\"))
+        pattern = f"%{_escaped(q.lower())}%"
+        statement = statement.where(lowercase(s)(OrganizationRow.name).like(pattern, escape="\\"))
     after = _after(cursor)
     if after is not None:
         statement = statement.where(OrganizationRow.id > after)

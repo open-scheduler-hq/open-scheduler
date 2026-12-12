@@ -60,7 +60,7 @@ from ..storage.models import (
     WorkspaceNode,
 )
 from ..storage.tenant import OSSession
-from . import events
+from . import events, stages
 from .booking_status import series_stages
 from .calendars import resolved_calendars, resource_calendar_id
 from .context import EARLIEST_CALENDAR_TIME, LATEST_CALENDAR_TIME, Context, check_window, field_defs, get_or_404
@@ -121,18 +121,30 @@ def workspace_actions(ctx: Context, workspace: WorkspaceOut) -> list[WorkspaceAc
 
 
 def booking_actions(
-    ctx: Context, booking: BookingOut, *, facts: BookingFacts | None = None, view_private: bool = False
+    ctx: Context,
+    booking: BookingOut,
+    *,
+    facts: BookingFacts | None = None,
+    view_private: bool = False,
+    substitute: bool = False,
 ) -> list[BookingAction]:
     """What the user may do with a booking the timeline lists in `bookings`: each check with `facts`, or else the facts
     derived from the rows (`Visibility.prime` read them); without hooks, everything is allowed and nothing is
     derived. `view_private` is listed when the caller says the booking's type has private fields and the user may see
-    them, which the caller has already asked to hide them (M5 spec §3.3)."""
+    them, which the caller has already asked to hide them (M5 spec §3.3). Facts given never substitute (they are about
+    then); with `substitute`, a refused `approve` on a request is asked again as a read asks it, when the user stands
+    in for someone in its workspace today, so a live update offers a substitute what a reload would (the whole-project
+    review, I4)."""
     out = booking.checked_out_at is not None and booking.returned_at is None  # cancel and delete wait for its return
     names: list[BookingAction] = [
         name
         for name in _BOOKING_ACTIONS
         if not (out and name in _WHILE_OUT) and ctx.allowed(f"booking.{name}", booking, booking=facts)
     ]
+    if substitute and facts is not None and "approve" not in names and booking.approval_stage is not None:
+        with ctx.operation() as s:
+            if stages.stands_in(ctx, s, booking.workspace_id) and ctx.allowed("booking.approve", booking):
+                names.append("approve")  # the last of _BOOKING_ACTIONS: the order stays
     handover = _handover_action(booking)
     if handover is not None and ctx.allowed("booking.handover", booking, booking=facts):
         names.append(handover)

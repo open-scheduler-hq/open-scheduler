@@ -4,17 +4,16 @@ request (notices, feeds, names) read the app's tables, one organization at a tim
 
 import uuid
 from collections import defaultdict
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Final
 
-from sqlalchemy import func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy import or_, select
 from starlette.requests import Request
 
 from open_scheduler.hooks import AuthCheck, Credential, FoundPrincipal, User
 from open_scheduler.permissions import decide
-from open_scheduler.storage import Database
+from open_scheduler.storage import Database, lowercase
 
 from .accounts import email_key
 from .org_settings import organization_settings
@@ -40,22 +39,6 @@ def _uuid(value: str) -> uuid.UUID | None:
 
 def _organization(tenant_id: str) -> uuid.UUID | None:
     return None if tenant_id == INSTANCE_TENANT else _uuid(tenant_id)
-
-
-_CASEFOLD: Final = "os_casefold"
-
-
-def _casefold(value: object) -> object:
-    return value.casefold() if isinstance(value, str) else value
-
-
-def _folding(s: Session) -> tuple[Callable[[Any], Any], Callable[[str], str]]:
-    """How names are compared whatever their letters' case: in SQL, and in Python for the query. SQLite's own `lower()`
-    folds ASCII only, so on SQLite the connection gets a Python `casefold` (the final review's I3)."""
-    if s.get_bind().dialect.name != "sqlite":
-        return func.lower, str.lower
-    s.connection().connection.driver_connection.create_function(_CASEFOLD, 1, _casefold, deterministic=True)  # type: ignore[union-attr]
-    return getattr(func, _CASEFOLD), str.casefold
 
 
 class AppHooks:
@@ -192,7 +175,7 @@ class AppHooks:
             return []
         found: list[FoundPrincipal] = []
         with reading(self._database) as s:
-            fold, folded = _folding(s)
+            lower = lowercase(s)  # every letter's case on both databases (the final review's I3)
             if "user" in kinds:
                 people = s.execute(
                     select(UserRow.id, UserRow.display_name)
@@ -201,7 +184,7 @@ class AppHooks:
                         MembershipRow.organization_id == organization,
                         UserRow.disabled_at.is_(None),
                         or_(
-                            fold(UserRow.display_name).contains(folded(text), autoescape=True),
+                            lower(UserRow.display_name).contains(text.lower(), autoescape=True),
                             UserRow.email_key == email_key(text),
                         ),
                     )
@@ -214,7 +197,7 @@ class AppHooks:
                     select(GroupRow.id, GroupRow.name)
                     .where(
                         GroupRow.organization_id == organization,
-                        fold(GroupRow.name).contains(folded(text), autoescape=True),
+                        lower(GroupRow.name).contains(text.lower(), autoescape=True),
                     )
                     .order_by(GroupRow.name, GroupRow.id)
                     .limit(limit - len(found))

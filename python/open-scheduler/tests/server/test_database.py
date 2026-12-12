@@ -2,6 +2,8 @@
 PostgreSQL advisory lock, or checked; a database newer than the engine refused; `/readyz`'s answer."""
 
 import logging
+import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -230,3 +232,68 @@ def _unused_config(connection: object) -> Config:
 def test_a_history_that_shares_a_name_or_version_table_is_refused(extra: list[MigrationHistory]) -> None:
     with pytest.raises(ValueError, match="version table"):
         Histories(Plugins(load_entry_points=False), extra)
+
+
+# --- the lock outside the engine's start (the whole-project review, I7) ----------------------------------------------
+
+
+@pytest.mark.postgres
+@pytest.mark.parametrize("how", ["migrate", "db upgrade"])
+def test_migrate_and_db_upgrade_wait_for_anothers_migration(how: str) -> None:
+    """An embedded host's `migrate()` at each worker's start, and two `db upgrade` runs at once, hold the same lock as
+    the engine's start: without it, all but one crash on PostgreSQL with a duplicate type or column."""
+    if not POSTGRES_URL:
+        pytest.skip("OS_TEST_POSTGRES_URL is not set")
+    from open_scheduler.cli import main
+    from open_scheduler.storage import migrate
+
+    schemas = _schema()
+    database = next(schemas)
+    holder = create_engine(POSTGRES_URL).connect().execution_options(isolation_level="AUTOCOMMIT")
+    try:
+        assert holder.execute(text("SELECT pg_try_advisory_lock(:key)"), {"key": MIGRATION_LOCK}).scalar_one()
+        failed: list[BaseException] = []
+        url = database.engine.url.render_as_string(hide_password=False)
+
+        def start() -> None:
+            try:
+                if how == "migrate":
+                    migrate(database.engine, load_entry_points=False)
+                else:
+                    assert main(["db", "upgrade", "--url", url]) == 0
+            except BaseException as error:  # reported below
+                failed.append(error)
+
+        waiting = threading.Thread(target=start)
+        waiting.start()
+        time.sleep(1.5)
+        assert waiting.is_alive() and tables(database) == set()  # it waits for the lock, migrating nothing
+        holder.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": MIGRATION_LOCK})
+        waiting.join(60)
+        assert (failed, waiting.is_alive(), at_head(database)) == ([], False, True)
+        locks = holder.execute(text("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory'")).scalar_one()
+        assert locks == 0
+    finally:
+        holder.execute(text("SELECT pg_advisory_unlock_all()"))  # a failure above may hold it still
+        holder.close()
+        next(schemas, None)
+
+
+@pytest.mark.postgres
+def test_four_processes_migrating_an_empty_database_at_once_all_succeed() -> None:
+    if not POSTGRES_URL:
+        pytest.skip("OS_TEST_POSTGRES_URL is not set")
+    schemas = _schema()
+    database = next(schemas)
+    try:
+        url = database.engine.url.render_as_string(hide_password=False)
+        code = "import sys; from sqlalchemy import create_engine; from open_scheduler.storage import migrate; "
+        code += "migrate(create_engine(sys.argv[1]), load_entry_points=False)"
+        started = [
+            subprocess.Popen([sys.executable, "-c", code, url], stderr=subprocess.PIPE, text=True) for _ in range(4)
+        ]
+        outcomes = [(process.wait(120), process.stderr.read() if process.stderr else "") for process in started]
+        assert [code for code, _ in outcomes] == [0, 0, 0, 0], [error[-500:] for _, error in outcomes]
+        assert at_head(database)
+    finally:
+        next(schemas, None)

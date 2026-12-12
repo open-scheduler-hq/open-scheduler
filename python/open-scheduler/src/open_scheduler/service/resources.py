@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from ..engine.fields import FieldDef, Issue, kept_values, validate_values, visible_values
 from ..errors import InUse, UserIdTaken
 from ..schemas import ResourceIn, ResourceOut, ResourcePage, ResourcePatch
+from ..storage.db import lowercase
 from ..storage.models import (
     BookingResource,
     BookingSeriesResource,
@@ -120,7 +121,8 @@ class Resources:
             if user_id is not None:
                 base = base.where(Resource.user_id == user_id)
             if q:
-                base = base.where(Resource.name.ilike(f"%{_like_escape(q)}%", escape="\\"))
+                lower = lowercase(s)  # any case on both databases (the whole-project review, I6)
+                base = base.where(lower(Resource.name).like(f"%{_like_escape(q.lower())}%", escape="\\"))
             visibility = Visibility(self._ctx, s)
             page = paginate(s, base, Resource, limit=limit, cursor=cursor, convert=lambda r: _shown(visibility, r))
             type_ids = {r.resource_type_id for r in page.items}

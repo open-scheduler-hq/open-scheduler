@@ -39,6 +39,7 @@ __all__ = [
     "effective",
     "hint",
     "instance_view",
+    "keep_share",
     "open_key",
     "organization_row",
     "organization_view",
@@ -557,6 +558,33 @@ def clear_instance(scheduler: Scheduler, *, by: str) -> None:
                     connection.execute(insert(AiInstance).values(id=INSTANCE_ID, **cleared))
             return
         except IntegrityError:
+            if attempt == 2:
+                raise
+
+
+def keep_share(scheduler: Scheduler, ai: AiPlugin, share: Share, *, by: str) -> None:
+    """Saves `share` as the instance's choice when nothing chose one yet (neither a save nor the environment), so a
+    later change of the host's default leaves it. The app calls it with `none` when organization creation closes
+    again: organizations strangers opened meanwhile must not get the instance's key (the whole-project review, AI-1)."""
+    if ai.environment.share is not None:
+        return
+    now = scheduler.clock().astimezone(UTC)
+    for attempt in (1, 2):
+        try:
+            with scheduler.db.system_write() as connection:
+                current = connection.execute(select(AiInstance.share).where(AiInstance.id == INSTANCE_ID)).first()
+                if current is None:
+                    connection.execute(
+                        insert(AiInstance).values(id=INSTANCE_ID, share=share, updated_at=now, updated_by=by)
+                    )
+                elif current.share is None:
+                    connection.execute(
+                        update(AiInstance)
+                        .where(AiInstance.id == INSTANCE_ID)
+                        .values(share=share, updated_at=now, updated_by=by)
+                    )
+            return
+        except IntegrityError:  # the row was missing and another request made it meanwhile: look again
             if attempt == 2:
                 raise
 

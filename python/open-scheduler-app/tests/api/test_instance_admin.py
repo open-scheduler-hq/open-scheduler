@@ -706,3 +706,14 @@ def test_open_sign_ups_from_one_address_are_limited(inst: Inst) -> None:
     assert sign_up(world, "s20@x.example", address="192.0.2.51").status_code == 202
     world.clock.advance(HOUR)
     assert sign_up(world, "s21@x.example", address="192.0.2.50").status_code == 202
+
+
+def test_accounts_and_organizations_are_found_in_any_case_beyond_ascii(inst: Inst) -> None:
+    """The whole-project review, I6: SQLite's own `lower()` folds A to Z only."""
+    ozlem = inst.world.user("oezlem@x.example", "Özlem Ünal")
+    inst.world.organization("Ärztehaus Österreich", ozlem)
+    for query in ("özlem", "ÖZLEM", "ünal"):
+        assert [item["id"] for item in inst.ok("GET", f"/instance/users?q={query}")["items"]] == [str(ozlem.id)]
+    for query in ("ärzte", "ÄRZTEHAUS", "österreich"):
+        names = [item["name"] for item in inst.ok("GET", f"/instance/organizations?q={query}")["items"]]
+        assert names == ["Ärztehaus Österreich"], query

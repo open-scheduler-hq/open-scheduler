@@ -60,6 +60,9 @@ from open_scheduler.storage import migrate
 migrate(create_engine("sqlite:///scheduler.db"))
 ```
 
+It's safe at every start of every worker: on PostgreSQL, both hold an advisory lock (`MIGRATION_LOCK`), so processes
+that start together migrate one after another and the later ones find nothing to do.
+
 ## 1. Mount the API in your app
 
 Your app keeps its own login. It answers three questions through *hooks*: which tenant a request belongs to, who is
@@ -2253,6 +2256,9 @@ API. Signed in:
 - `GET /v1/plugins/ics/feeds` lists your feeds; with `?all=true`, a tenant admin's lists everyone's
 - `PATCH` and `DELETE /v1/plugins/ics/feeds/{id}` change and remove one, and `POST …/{id}/rotate` gives it a new
   address. The old address answers 404 at once. A tenant admin may delete anyone's feed, to revoke it.
+- a host ends a person's addresses where it ends their other credentials, in its own write transaction:
+  `IcsPlugin.revoke_addresses(session, user_id)` ends every feed address the user owns, in every tenant, and keeps
+  the feeds (the app calls it on a password reset and when it disables an account)
 
 A feed is busy/free by default: every booking is "Busy" and nothing else. With `details`, an event says its type and
 resources, its description and the custom fields the owner may see, and a booking the owner may not view in detail is
@@ -3904,6 +3910,11 @@ it, and then your hooks' `forget_user`, when they have one. A plugin removes wha
 `purge_user(context, user_id)`: `context` is a `PurgeContext` with the `tenant_id`, the purge's `session` (the tenant
 filter is on; flush, never commit) and `now`. It answers how many rows went, or None for none. Raising rolls the whole
 purge back, and the error reaches the caller.
+
+When your app deletes a group, `Scheduler.purge_group(tenant_id, group_id)` takes it out of every resource's
+`principals` fields, as the library, and answers how many resources changed. A field it alone filled keeps the entry
+that matches no one, as a purged user's does. Without it, a field stage would wait for a group nobody is in instead of
+falling back to the holders of `booking.approve`.
 
 **Who is given a permission.** `Scheduler.principals(tenant_id, permission, workspace_id=None)` answers the
 principals (`users`, `groups`, and whether `everyone`) of the assignments of roles holding `permission`: tenant-wide

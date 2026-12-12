@@ -66,12 +66,14 @@ _QUOTAS = frozenset({"quota", "quota_grant", "quota_allowance"})
 @dataclass
 class ViewerState:
     """What one user's stream of one workspace knows besides the log: the workspace as last seen; the resources of its
-    tree, read when the stream opens and again when the tree changes; and the user's role assignments, read when it
-    opens and again after an event that changes roles or assignments."""
+    tree, read when the stream opens and again when the tree changes; the user's role assignments, read when it
+    opens and again after an event that changes roles or assignments; and whether the users they stand in for were
+    looked up, when it opens and again after a change of their substitutions."""
 
     workspace: WorkspaceOut
     tree: frozenset[uuid.UUID]
     assignments: access.Assignments | None = None
+    stages_prepared: bool = False  # whom the user stands in for was looked up (`Context.prepare_stages`) since a change
 
 
 @dataclass(frozen=True)
@@ -93,15 +95,24 @@ class Live:
 
     def open(self, workspace_id: uuid.UUID) -> ViewerState:
         """404 for a workspace that doesn't exist; `workspace.view`."""
+        self._ctx.prepare_stages()
         with self._ctx.read() as s:
             workspace = workspace_out(get_or_404(s, Workspace, workspace_id))
             self._ctx.authorize("workspace.view", workspace)
-            return ViewerState(workspace, _tree(s, workspace_id), self._ctx.known_assignments(s))
+            return ViewerState(workspace, _tree(s, workspace_id), self._ctx.known_assignments(s), stages_prepared=True)
+
+    def _prepare(self, viewer: ViewerState) -> None:
+        """Look up whom the user stands in for again after a change of their substitutions, before the read: a
+        substitute's `approve` on a request asks as the user they stand in for (`Context.prepare_stages`)."""
+        if not viewer.stages_prepared:
+            self._ctx.prepare_stages()
+            viewer.stages_prepared = True
 
     def changes(self, viewer: ViewerState, after: int, *, limit: int = 100) -> LiveBatch:
         """Looks at up to `limit` events after `after`, in order, and returns what each changes for the user, up to the
         first ending. 410 `events.expired` for an `after` below what pruning kept, past the log's last seq, or more
         than `MAX_BEHIND` events before it."""
+        self._prepare(viewer)
         with self._ctx.read() as s:
             rows = list(s.scalars(select(Event).where(Event.seq > after).order_by(Event.seq).limit(limit)))
             last, pruned = events.position(s, self._ctx.tenant_id)  # after the rows, as the log's reader does
@@ -120,6 +131,7 @@ class Live:
     def look_at(self, viewer: ViewerState, rows: Sequence[Event], after: int) -> LiveBatch:
         """What events read elsewhere change for the user, as `changes` (the hub's feed read them, once for all its
         streams): `rows` are the events after `after`, in order."""
+        self._prepare(viewer)
         with self._ctx.read() as s:
             return _look(self._ctx, s, viewer, rows, after)
 
@@ -189,7 +201,10 @@ class _Looking:
             return self._reload(kind)  # whose resource it is changes who's in its bookings
         if kind == "approval_substitute":  # who may approve what changed for its two people (decision 15)
             people = {(row.data or {}).get("user_id"), (row.data or {}).get("substitute_id")}
-            return self._reload(kind) if self._ctx.user.id in people else None
+            if self._ctx.user.id not in people:
+                return None
+            self._viewer.stages_prepared = False  # looked up again before the next look
+            return self._reload(kind)
         if kind in _ROLES:
             self._ctx.forget_assignments(self._s)
             if not self._ctx.allowed("workspace.view", viewer.workspace):
@@ -240,7 +255,9 @@ class _Looking:
                 keys: list[str] = known_after["private_keys"]
                 sees = self._visibility.private_fields(after, keys, facts=facts)
                 shown = self._redacted(after, known_after, facts, sees=sees)
-                allowed = booking_actions(self._ctx, shown, facts=facts, view_private=bool(keys) and sees)
+                allowed = booking_actions(
+                    self._ctx, shown, facts=facts, view_private=bool(keys) and sees, substitute=True
+                )
                 ops.append(LiveBookingOp(op="booking", booking=shown, allowed=allowed))
             elif now == "private_bookings":
                 block = private_block(after, known_after["label"])

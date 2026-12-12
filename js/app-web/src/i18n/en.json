@@ -374,7 +374,7 @@
   "app.email.password": "Password",
   "app.email.passwordIsSet": "Set",
   "app.email.passwordNotSet": "Not set",
-  "app.email.passwordSet": "A password is set; leave this empty to keep it.",
+  "app.email.passwordSet": "A password is set; leave this empty to keep it while the host and username stay the same.",
   "app.email.port": "Port",
   "app.email.portHint": "Leave empty for the security's usual port (587, 465 or 25).",
   "app.email.remove": "Remove",

@@ -1,12 +1,14 @@
 """API tokens through the app (M7 spec §1.4 done-when 10, §5.4; part D plan, decisions 11 and 12, Review Focus 2):
 made, listed and revoked with a session; a token acts as its user in its organization on the library's API and on
-two of the app's reads; a read-only one writes nothing; an ended, revoked, disabled, removed or reset one is 401."""
+two of the app's reads; a read-only one writes nothing; an ended, revoked, disabled, removed or reset one is 401. A
+calendar feed's address, the other standing credential, ends with a reset and a disabling too."""
 
 import json
 import re
 import uuid
 from datetime import timedelta
 from typing import Any
+from urllib.parse import urlsplit
 
 import pytest
 from sqlalchemy import delete, event, select, update
@@ -265,6 +267,58 @@ def test_what_ends_a_token(world: World) -> None:
     with reading(world.database) as s:
         assert s.scalars(select(ApiTokenRow)).all() == []  # the foreign key took them
     problem(as_token(world, "GET", "/api/v1/workspaces", disabled), 401, "token.invalid")
+
+
+def make_feed(world: World, session: SessionStarted, organization: uuid.UUID, *, workspace: bool = True) -> str:
+    """A calendar feed of the caller's (after a workspace of theirs), and the path of its address."""
+    if workspace:
+        made = world.call("POST", "/api/v1/workspaces", {"name": "Lab"}, session=session, organization=organization)
+        assert made.status_code == 201, made.text
+    body = {"name": "Mine", "mine": False, "details": True}
+    feed = world.call("POST", "/api/v1/plugins/ics/feeds", body, session=session, organization=organization)
+    assert feed.status_code == 201, feed.text
+    path = urlsplit(feed.json()["url"]).path
+    assert world.call("GET", path).status_code == 200
+    return path
+
+
+def test_a_reset_ends_the_calendar_feeds_addresses(world: World) -> None:
+    """Whoever held the account may have made a feed and kept its address: a reset ends those as it ends tokens, in
+    every organization, and the feed's owner gets a new address by rotating it (the whole-project review, A1)."""
+    alice, acme, session = alice_in_acme(world)
+    globex = world.organization("Globex", alice)
+    world.state.scheduler.bootstrap_owner(str(globex), str(alice.id))
+    in_acme = make_feed(world, session, acme)
+    in_globex = make_feed(world, world.sign_in(alice, globex), globex)
+    bob = world.user("bob@x.example", "Bob")
+    with writing(world.database) as s:
+        s.add(MembershipRow(organization_id=acme, user_id=bob.id, joined_at=world.clock.now()))
+    bobs = make_feed(world, world.sign_in(bob, acme), acme, workspace=False)
+    world.call("POST", f"{APP}/auth/forgot-password", {"email": "alice@x.example"})
+    code = fragment_code(world.outbox.last("reset_password").values["link"])
+    reset = world.call("POST", f"{APP}/auth/reset-password", {"code": code, "password": "a brand new passphrase"})
+    assert reset.status_code == 200, reset.text
+    assert world.call("GET", in_acme).status_code == 404
+    assert world.call("GET", in_globex).status_code == 404
+    assert world.call("GET", bobs).status_code == 200  # someone else's stays
+    session = world.sign_in(alice, acme)
+    [feed] = world.call("GET", "/api/v1/plugins/ics/feeds", session=session, organization=acme).json()["items"]
+    rotated = world.call("POST", f"/api/v1/plugins/ics/feeds/{feed['id']}/rotate", session=session, organization=acme)
+    assert rotated.status_code == 200, rotated.text
+    assert world.call("GET", urlsplit(rotated.json()["url"]).path).status_code == 200
+
+
+def test_disabling_ends_the_calendar_feeds_addresses_for_good(world: World) -> None:
+    alice, acme, session = alice_in_acme(world)
+    path = make_feed(world, session, acme)
+    ivan = world.user("ivan@x.example", "Ivan Admin", instance_admin=True)
+    ivans = world.sign_in(ivan)
+    disabled = world.call("PATCH", f"{APP}/instance/users/{alice.id}", {"disabled": True}, session=ivans)
+    assert disabled.status_code == 200, disabled.text
+    assert world.call("GET", path).status_code == 404
+    enabled = world.call("PATCH", f"{APP}/instance/users/{alice.id}", {"disabled": False}, session=ivans)
+    assert enabled.status_code == 200, enabled.text
+    assert world.call("GET", path).status_code == 404  # enabling it again brings none back, as with tokens
 
 
 def test_use_is_written_at_most_once_a_minute(world: World) -> None:

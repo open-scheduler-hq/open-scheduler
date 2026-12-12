@@ -15,10 +15,11 @@ from typing import Any, Literal
 import pytest
 from sqlalchemy import delete, select, update
 
+from open_scheduler.engine.fields import PURGED_PRINCIPAL, FieldDef, FieldType
 from open_scheduler.errors import SchedulerError
 from open_scheduler.hooks import User
 from open_scheduler.permissions import PERMISSIONS
-from open_scheduler.schemas import Principal, RoleAssignmentIn, RoleIn
+from open_scheduler.schemas import Principal, ResourceIn, ResourceTypeIn, RoleAssignmentIn, RoleIn
 from open_scheduler.service import SchedulerSession
 from open_scheduler.storage.models import RoleAssignment
 from open_scheduler_app import tokens
@@ -383,6 +384,24 @@ def test_the_members_list(acme: Acme) -> None:
     assert str(acme.carol.id) not in {item["id"] for item in people}  # part C's M10
 
 
+def test_names_are_found_and_compared_in_any_case_beyond_ascii(acme: Acme) -> None:
+    """SQLite's own `lower()` folds A to Z only; both databases must find "Özlem" by "özlem" and refuse "ärzte" beside
+    "Ärzte" (the whole-project review, I6)."""
+    world = acme.world
+    for email, name in (("oezlem@y.example", "Özlem Ünal"), ("oemer@y.example", "Ömer Müller")):
+        user = world.user(email, name)
+        with writing(world.database) as s:
+            s.add(MembershipRow(organization_id=acme.id, user_id=user.id, joined_at=world.clock.now()))
+    for query in ("özlem", "ÖZLEM", "ünal"):
+        members = acme.call(acme.alice, "GET", f"/organization/members?q={query}").json()["items"]
+        assert [item["display_name"] for item in members] == ["Özlem Ünal"], query
+        people = acme.call(acme.alice, "GET", f"/organization/people?q={query}").json()["items"]
+        assert [item["display_name"] for item in people] == ["Özlem Ünal"], query
+    assert acme.call(acme.alice, "POST", "/organization/groups", {"name": "Ärzte"}).status_code == 201
+    for name in ("ärzte", "ÄRZTE"):
+        problem(acme.call(acme.alice, "POST", "/organization/groups", {"name": name}), 409, "group.name_taken")
+
+
 def test_members_are_found_by_name_or_email_and_paged(acme: Acme) -> None:
     world = acme.world
     for number in range(5):
@@ -520,6 +539,22 @@ def test_groups_are_made_listed_renamed_and_deleted(acme: Acme) -> None:
     assert [item["name"] for item in listed] == ["Labs", "Team"]
     assert acme.call(acme.bob, "DELETE", f"/organization/groups/{group['id']}").status_code == 204
     assert [item["name"] for item in acme.call(acme.bob, "GET", "/organization/groups").json()["items"]] == ["Team"]
+
+
+def test_a_deleted_group_leaves_the_resources_principals_fields(acme: Acme) -> None:
+    """Fields naming a deleted group would keep waiting for it: nobody could book, and a field stage would never fall
+    back to the holders of `booking.approve` (the whole-project review, I3). Others in the field stay."""
+    lab = acme.group("Lab users", acme.carol)
+    named = [{"kind": "group", "id": str(lab)}, {"kind": "user", "id": str(acme.bob.id)}]
+    qualified = FieldDef(key="qualified", label="Qualified", type=FieldType.PRINCIPALS)
+    with acme.library(acme.alice) as ss:
+        kind = ss.resource_types.create(ResourceTypeIn(name="Instrument", field_defs=[qualified]))
+        both = ss.resources.create(ResourceIn(resource_type_id=kind.id, name="Both", fields={"qualified": named}))
+        only = ss.resources.create(ResourceIn(resource_type_id=kind.id, name="Only", fields={"qualified": named[:1]}))
+    assert acme.call(acme.alice, "DELETE", f"/organization/groups/{lab}").status_code == 204
+    with acme.library(acme.alice) as ss:
+        assert ss.resources.get(both.id).fields == {"qualified": named[1:]}
+        assert ss.resources.get(only.id).fields == {"qualified": [PURGED_PRINCIPAL]}
 
 
 def test_a_group_says_whether_a_provider_sets_its_members(acme: Acme) -> None:

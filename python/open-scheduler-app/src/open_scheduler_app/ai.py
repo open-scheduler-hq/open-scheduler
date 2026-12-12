@@ -5,6 +5,7 @@ from typing import Literal
 from urllib.parse import quote
 
 from open_scheduler_ai import AiPlugin, ai_plugin
+from open_scheduler_ai.settings import keep_share
 
 from .errors import AppError
 from .hooks import INSTANCE_TENANT
@@ -13,7 +14,7 @@ from .paths import landing
 from .state import AppState
 from .storage import reading
 
-__all__ = ["AppAiHost", "attach_ai", "the_ai"]
+__all__ = ["AppAiHost", "attach_ai", "keep_unshared", "the_ai"]
 
 
 class AppAiHost:
@@ -43,6 +44,17 @@ def attach_ai(state: AppState) -> None:
     except LookupError:
         return
     found.attach(AppAiHost(state))
+
+
+def keep_unshared(state: AppState, *, by: str) -> None:
+    """Before organization creation closes to instance admins again: the instance's key stays unshared until an
+    instance admin chooses, since strangers may have opened organizations while anyone could (the whole-project
+    review, AI-1). A choice already saved, or the environment's, stays."""
+    try:
+        found = ai_plugin(state.scheduler.plugins)
+    except LookupError:
+        return
+    keep_share(state.scheduler, found, "none", by=by)
 
 
 def the_ai(state: AppState) -> AiPlugin:

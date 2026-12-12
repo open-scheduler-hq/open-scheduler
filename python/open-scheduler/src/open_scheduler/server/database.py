@@ -1,15 +1,14 @@
 """The database at the engine's start (M6 spec §3.5): migrated, or checked that it's up to date, and refused when a
 newer engine migrated it; and `/readyz`'s answer. No uvicorn needed.
 
-On PostgreSQL the migration holds an advisory lock, so engines that start at once migrate one after another and the
-later ones find nothing to do. It's tried every half second rather than waited for in the database, so a signal stops
-an engine that waits; it's held on a connection of its own in autocommit, which an idle-in-transaction timeout can't
-end. On SQLite, one engine per database file migrates (the docs say so)."""
+On PostgreSQL the migration holds an advisory lock (`storage.migrate.migration_lock`, as `migrate()` and `db upgrade`
+do), so engines that start at once migrate one after another and the later ones find nothing to do. It's tried every
+half second rather than waited for in the database, so a signal stops an engine that waits; it's held on a connection
+of its own in autocommit, which an idle-in-transaction timeout can't end. On SQLite, one engine per database file
+migrates (the docs say so)."""
 
-import hashlib
 import logging
 import os
-import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,17 +18,19 @@ from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from alembic.util import CommandError
-from sqlalchemy import Connection, Engine, String, column, inspect, select, table, text
+from sqlalchemy import Connection, Engine, String, column, inspect, select, table
 from sqlalchemy.exc import SQLAlchemyError
 
 from .. import env
 from ..storage import Database
 from ..storage.migrate import (
     CORE_HISTORY,
+    MIGRATION_LOCK,
     VERSION_TABLE,
     alembic_config,
     migrate_histories,
     migration_connection,
+    migration_lock,
     plugin_config,
     plugin_version_table,
 )
@@ -40,10 +41,6 @@ if TYPE_CHECKING:
 __all__ = ["MIGRATION_LOCK", "DatabaseNotReady", "Histories", "MigrationHistory", "prepare_database", "readiness"]
 
 _log = logging.getLogger(__name__)
-
-# pg_advisory_lock's key: 64 bits of a hash of a name of our own, the same in every engine.
-MIGRATION_LOCK: Final = int.from_bytes(hashlib.sha256(b"open-scheduler:migrate").digest()[:8], "big", signed=True)
-_POLL_S: Final = 0.5
 
 
 class DatabaseNotReady(RuntimeError):
@@ -157,7 +154,7 @@ def _check(database: Database, histories: Histories, *, migrate: bool, upgrade_h
             f"the database isn't up to date ({'; '.join(behind)}): run `{upgrade_hint}` with the same plugins first"
         )
     if behind:
-        migrate_histories(database.engine, histories.plugins)
+        migrate_histories(database.engine, histories.plugins, locked=True)
         _migrate_extra(database.engine, histories.extra)
 
 
@@ -183,21 +180,11 @@ def prepare_database(
     same PostgreSQL advisory lock. `upgrade_hint`: the command the refusal of a database behind names (`open-scheduler
     db upgrade`, which doesn't know `extra`: a host with histories of its own names the command that migrates them)."""
     histories = Histories(plugins, extra)
-    if not migrate or database.dialect_name != "postgresql":
-        _check(database, histories, migrate=migrate, upgrade_hint=upgrade_hint)
+    if not migrate:
+        _check(database, histories, migrate=False, upgrade_hint=upgrade_hint)
         return
-    with database.engine.connect() as connection:
-        lock = connection.execution_options(isolation_level="AUTOCOMMIT")
-        waiting = False
-        while not lock.execute(text("SELECT pg_try_advisory_lock(:key)"), {"key": MIGRATION_LOCK}).scalar_one():
-            if not waiting:
-                _log.info("waiting for another engine's migration of the database")
-                waiting = True
-            time.sleep(_POLL_S)
-        try:
-            _check(database, histories, migrate=True)
-        finally:
-            lock.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": MIGRATION_LOCK})
+    with migration_lock(database.engine):
+        _check(database, histories, migrate=True, upgrade_hint=upgrade_hint)
 
 
 def readiness(

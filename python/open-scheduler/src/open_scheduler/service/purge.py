@@ -22,7 +22,7 @@ from .resources import resource_event_facts
 from .roles import remove_user_assignments
 from .substitutes import remove_user_substitutes
 
-__all__ = ["check_user_id", "purge_user", "refuse_user_id"]
+__all__ = ["check_user_id", "purge_group", "purge_user", "refuse_user_id"]
 
 _CHUNK = 500  # notice ids per statement: far below SQLite's 32,766 variables and PostgreSQL's 65,535 parameters
 
@@ -63,13 +63,13 @@ def _remove_from_notices(tenant_id: str, s: OSSession, user_id: str) -> int:
     return removed
 
 
-def _remove_from_principal_fields(s: OSSession, user_id: str) -> int:
-    """Take the user out of every resource's `principals` values (M8 spec §2.1): the resources whose types have such
-    fields and that hold a value under one are read (the database finds them), the lists are edited here, and each
-    changed resource is saved with a `resource.updated` event. A value of a wrong shape is left as it is; one the user's
-    removal would empty keeps `PURGED_PRINCIPAL`, which matches no one. How many resources changed."""
+def _remove_from_principal_fields(s: OSSession, entry: dict[str, str]) -> int:
+    """Take the principal `entry` (a user or a group) out of every resource's `principals` values (M8 spec §2.1): the
+    resources whose types have such fields and that hold a value under one are read (the database finds them), the
+    lists are edited here, and each changed resource is saved with a `resource.updated` event. A value of a wrong shape
+    is left as it is; one the removal would empty keeps `PURGED_PRINCIPAL`, which matches no one. How many resources
+    changed."""
     changed = 0
-    entry = {"kind": "user", "id": user_id}
     for kind in s.scalars(select(ResourceType).order_by(ResourceType.id)):
         defs = field_defs(kind.field_defs)
         keys = [d.key for d in defs if d.type == FieldType.PRINCIPALS]
@@ -103,7 +103,7 @@ def purge_user(ctx: Context, user_id: str) -> PurgeReport:
         ctx.authorize("tenant.admin", None)
         assignments = remove_user_assignments(ctx, s, user_id)
         notices = _remove_from_notices(ctx.tenant_id, s, user_id)
-        resources = _remove_from_principal_fields(s, user_id)
+        resources = _remove_from_principal_fields(s, {"kind": "user", "id": user_id})
         substitutes = remove_user_substitutes(s, user_id)
         plugins = ctx.plugins.purge_user(PurgeContext(ctx.tenant_id, s, ctx.now()), user_id)
         s.flush()
@@ -116,3 +116,13 @@ def purge_user(ctx: Context, user_id: str) -> PurgeReport:
         plugins=plugins,
         skipped=ctx.plugins.purge_skipped,
     )
+
+
+def purge_group(ctx: Context, group_id: str) -> int:
+    """Take the group `group_id`, which the host deleted, out of every resource's `principals` fields of `ctx`'s
+    tenant, as `purge_user` does a user (the whole-project review, I3): a field stage then falls back to the holders of
+    `booking.approve` (M8 spec §3.2) instead of waiting for a group nobody is in. How many resources changed."""
+    with ctx.write() as s:
+        changed = _remove_from_principal_fields(s, {"kind": "group", "id": group_id})
+        s.flush()
+    return changed

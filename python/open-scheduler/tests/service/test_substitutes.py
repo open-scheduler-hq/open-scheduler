@@ -25,6 +25,7 @@ from open_scheduler.schemas import (
     BookingTypeOut,
     BookingTypePatch,
     FieldApprovers,
+    LiveBookingOp,
     PermissionApprovers,
     ResourceOut,
     RoleIn,
@@ -32,6 +33,7 @@ from open_scheduler.schemas import (
     WorkspaceOut,
 )
 from open_scheduler.service import Scheduler, SchedulerSession, context
+from open_scheduler.service.live import ViewerState
 from open_scheduler.storage import Database
 from open_scheduler.storage.models import Event
 
@@ -507,3 +509,47 @@ def test_a_substitute_never_confirms_at_once(
         as_("ed").bookings.update(made.id, BookingPatch(status="confirmed"))
     assert as_("ed").bookings.approve(made.id).status == "confirmed"  # the control
     assert as_("bob").bookings.history(made.id).items[-1].on_behalf_of == "carol"
+
+
+def _live_allowed(s: SchedulerSession, state: ViewerState, seq: int, booking: uuid.UUID) -> list[str]:
+    """What the stream's last `booking` op for `booking` allows."""
+    found = [
+        op.allowed
+        for _, ops in s.live.changes(state, seq).items
+        if not isinstance(ops, str)
+        for op in ops
+        if isinstance(op, LiveBookingOp) and op.booking.id == booking
+    ]
+    assert found, "no booking op"
+    return list(found[-1])
+
+
+def test_a_substitutes_live_updates_offer_approve(team: Team, as_: Callable[[str], SchedulerSession]) -> None:
+    """The stream asks with the event's facts, which never substitute; a substitute is asked again as a read asks, so
+    Ed's open timeline offers what a reload would (the whole-project review, I4): the lead's field stage, then HR's
+    permission stage, for which `get_user` is asked outside the stream's reads."""
+    away(as_("carol"), "carol", "ed", team.ws)
+    ed = as_("ed")
+    seq, state = ed.live.last_seq(), ed.live.open(team.ws.id)
+    id = leave(as_("bob"), team)
+    assert "approve" in _live_allowed(ed, state, seq, id)
+    assert "approve" in ed.timeline(team.ws.id, start=at(0, 1), end=at(0, 20)).allowed[id]
+    seq = ed.live.last_seq()
+    as_("carol").bookings.approve(id)  # now at HR's stage, which Ed doesn't stand in for
+    assert "approve" not in _live_allowed(ed, state, seq, id)
+    seq = ed.live.last_seq()
+    away(as_("dana"), "dana", "ed", team.ws)  # Dana approves HR's stage by her permission; Ed stands in for her
+    batch = ed.live.changes(state, seq)  # the stream reloads, and looks up whom Ed stands in for before the next look
+    assert [getattr(op, "reason", None) for _, ops in batch.items for op in ops] == ["approval_substitute"]
+    as_("bob").bookings.update(id, BookingPatch(description="Back on the 9th"))
+    assert "approve" in _live_allowed(ed, state, batch.last_seq, id)
+
+
+def test_a_live_update_for_someone_elses_substitute_offers_nothing_more(
+    team: Team, as_: Callable[[str], SchedulerSession]
+) -> None:
+    away(as_("carol"), "carol", "ed", team.ws)
+    zed = as_("zed")
+    seq, state = zed.live.last_seq(), zed.live.open(team.ws.id)
+    id = leave(as_("bob"), team)
+    assert "approve" not in _live_allowed(zed, state, seq, id)

@@ -184,6 +184,36 @@ def test_the_share_follows_who_may_create_organizations_live(inst: Inst) -> None
     assert organization_status(inst, "Initech")[1]["booking"] is True  # the instance admin chose to share
 
 
+def test_closing_organization_creation_keeps_the_key_unshared(inst: Inst) -> None:
+    """Strangers may have opened organizations while anyone could: closing creation again must not hand those the
+    instance's key, so the default it had then is saved, until the instance admin chooses (the review's AI-1)."""
+    inst.ok("PUT", "/instance/ai", saved())
+    inst.ok("PATCH", "/instance", {"organization_creation": "everyone"})
+    mallory = inst.world.user("mallory@stranger.example", "Mallory")
+    stranger = inst.world.organization("Strangers", mallory)
+
+    def status() -> dict[str, bool]:
+        session = inst.world.sign_in(mallory, stranger)
+        response = inst.world.call("GET", f"{AI}/status", session=session, organization=stranger)
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    assert status()["booking"] is False
+    inst.ok("PATCH", "/instance", {"organization_creation": "instance_admins"})
+    got = inst.ok("GET", "/instance/ai")
+    assert (got["share"], got["share_choice"]) == ("none", "none")
+    assert status()["booking"] is False and status()["setup"] is False
+    inst.ok("PUT", "/instance/ai", saved(key=None, share="all"))  # the instance admin's choice still counts
+    assert organization_status(inst, "Initech")[1]["booking"] is True
+
+
+def test_closing_organization_creation_keeps_a_chosen_share(inst: Inst) -> None:
+    inst.ok("PUT", "/instance/ai", saved(share="all"))
+    inst.ok("PATCH", "/instance", {"organization_creation": "everyone"})
+    inst.ok("PATCH", "/instance", {"organization_creation": "instance_admins"})
+    assert inst.ok("GET", "/instance/ai")["share_choice"] == "all"
+
+
 def test_the_test_call_uses_the_saved_settings(inst: Inst) -> None:
     inst.ok("PUT", "/instance/ai", saved())
     got = inst.ok("POST", "/instance/ai/test")

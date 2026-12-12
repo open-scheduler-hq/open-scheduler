@@ -419,3 +419,35 @@ def test_removing_a_user_named_only_in_fields_isnt_a_404(db: Database, setup: Sc
     with Scheduler(db, load_entry_points=False).session(TENANT, User(id="setup")) as s:
         report = s.remove_user("zoe")
     assert report.resources == 1 and report.role_assignments == 0
+
+
+# --- a group's removal from principals fields (the whole-project review, I3) -----------------------------------------
+
+
+def test_purging_a_group_removes_it_from_principals_fields(db: Database, setup: SchedulerSession) -> None:
+    """A host that deletes a group takes it out of the fields too, as a purge does a user: else a field stage waits for
+    a group nobody is in, and its holders of `booking.approve` never get it."""
+    kind = resource_type(setup, "Microscope", field_defs=[QUALIFIED])
+    one = resource(setup, "One", type_=kind, fields={"qualified": [BOB, CHRIS, STAFF]})
+    resource(setup, "Two", type_=kind, fields={"qualified": [STAFF]})
+    resource(setup, "Three", type_=kind, fields={"qualified": [BOB]})  # the user "bob", not the group: stays
+    with Scheduler(db, load_entry_points=False).session("other", User(id="setup")) as elsewhere:
+        theirs = resource_type(elsewhere, "Microscope", field_defs=[QUALIFIED])
+        resource(elsewhere, "Theirs", type_=theirs, fields={"qualified": [STAFF]})
+    assert scheduler(db).purge_group(TENANT, "bob") == 2
+    assert _resource_fields(db) == {
+        "One": {"qualified": [BOB, CHRIS]},
+        "Two": {"qualified": [PURGED_PRINCIPAL]},  # never left empty, as for a user
+        "Three": {"qualified": [BOB]},
+    }
+    assert _resource_fields(db, "other") == {"Theirs": {"qualified": [STAFF]}}
+    with db.session(TENANT) as s:
+        changed = s.scalars(select(Event).where(Event.type == "resource.updated").order_by(Event.seq)).all()
+        assert sorted(str(e.subject_id) for e in changed) == sorted([str(one.id), str(_id(db, "Two"))])
+    assert scheduler(db).purge_group(TENANT, "bob") == 0
+
+
+@pytest.mark.parametrize("group_id", ["", "x" * 256, "a\x00b"])
+def test_ids_that_cant_be_groups_are_refused(db: Database, group_id: str) -> None:
+    with pytest.raises(ValueError, match="can't be purged"):
+        scheduler(db).purge_group(TENANT, group_id)

@@ -123,6 +123,17 @@ def test_resource_list_filters(s: SchedulerSession) -> None:
     assert [r.id for r in s.resources.list(external_id="inv-1").items] == [scope.id]
 
 
+def test_the_resource_search_finds_names_in_any_case_beyond_ascii(s: SchedulerSession) -> None:
+    """SQLite's own LIKE folds A to Z only: "übung" must find "Übungsraum" on both databases (the whole-project review,
+    I6)."""
+    room = resource(s, "Übungsraum")
+    doctors = resource(s, "Ärztezimmer", type_=resource_type(s, "Room"))
+    for query in ("übung", "ÜBUNG", "Übung"):
+        assert [r.id for r in s.resources.list(q=query).items] == [room.id], query
+    assert [r.id for r in s.resources.list(q="ärzte").items] == [doctors.id]
+    assert [r.id for r in s.resources.list(q="ÄRZTE_").items] == []  # `_` stays a character, not a wildcard
+
+
 def test_resource_type_in_use(s: SchedulerSession) -> None:
     type_ = resource_type(s)
     resource(s, "Microscope", type_=type_)

@@ -3,8 +3,10 @@ as their owner. The feeds' settings, tables and signed-in routes are in `ics_fee
 feed in `ics_fetch`, the format in `ics_format`, the texts in `ics_texts`."""
 
 from pathlib import Path
+from typing import Any, cast
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import CursorResult, delete, func, select
+from sqlalchemy.orm import Session
 
 from ..hooks import Hooks, UserLookup
 from ..plugins import PluginRoutes, PurgeContext, hookimpl
@@ -55,6 +57,16 @@ class IcsPlugin:
         s.execute(delete(IcsSecret).where(IcsSecret.tenant_id == context.tenant_id, IcsSecret.owner == user_id))
         s.execute(delete(IcsFeed).where(*owned).execution_options(synchronize_session=False))
         return count
+
+    def revoke_addresses(self, s: Session, user_id: str) -> int:
+        """Ends the addresses of every feed `user_id` owns, in every tenant, in the host's own write transaction `s` on
+        the library's database; the feeds stay, and their owner gets new addresses by rotating them. A host calls it
+        where it ends a person's other standing credentials, such as their API tokens on a password reset or when
+        their account is disabled (the whole-project review, A1). The number of addresses ended."""
+        done = s.execute(
+            delete(IcsSecret).where(IcsSecret.owner == user_id).execution_options(synchronize_session=False)
+        )
+        return cast(CursorResult[Any], done).rowcount
 
     @hookimpl
     def messages(self) -> dict[str, dict[str, str]]:

@@ -345,8 +345,9 @@ def _admins_last(assignments: list[RoleAssignmentOut]) -> list[RoleAssignmentOut
 
 @organization_routes.delete("/organization/groups/{group_id}", status_code=204)
 def delete_group(group_id: uuid.UUID, state: State, caller: OrgAdmin) -> None:
-    """Delete a group and, after it, its role assignments. The admin must be able to take what it gives (the
-    library's 403); 409 `member.last_admin` when it holds the last admin's role."""
+    """Delete a group and, after it, its role assignments and its entries in resources' `principals` fields (a field
+    it alone filled keeps an entry that matches no one). The admin must be able to take what it gives (the library's
+    403); 409 `member.last_admin` when it holds the last admin's role."""
     organization = _organization(caller)
     with reading(state.database) as s:
         find_group(s, organization, group_id)
@@ -380,6 +381,10 @@ def delete_group(group_id: uuid.UUID, state: State, caller: OrgAdmin) -> None:
                 ss.role_assignments.delete(assignment.id)
             except SchedulerError:  # it names a group nobody is in: it grants nothing
                 _log.warning("a deleted group's role assignment %s was left", assignment.id, exc_info=True)
+    try:
+        state.scheduler.purge_group(str(organization), str(group_id))
+    except SchedulerError:  # a field naming a group nobody is in lets nobody in: it fails closed
+        _log.warning("a deleted group %s was left in resources' fields", group_id, exc_info=True)
 
 
 @organization_routes.put("/organization/groups/{group_id}/members")

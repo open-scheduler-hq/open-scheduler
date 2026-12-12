@@ -171,7 +171,8 @@ export interface paths {
         put?: never;
         /**
          * Reset
-         * @description Set the password with a reset code: every session and API token of the account ends, and this session begins.
+         * @description Set the password with a reset code: every session, API token and calendar feed address of the account ends, and
+         *     this session begins.
          *     An account with a second factor gives its code or a recovery code in the same request (part D plan, decision 7):
          *     without, 403 `second_factor.required`, the reset code left alone; each guess takes one of the reset code's five
          *     slots and counts on the user's limits, and a wrong one is 403 `second_factor.invalid`.
@@ -707,8 +708,9 @@ export interface paths {
         post?: never;
         /**
          * Delete Group
-         * @description Delete a group and, after it, its role assignments. The admin must be able to take what it gives (the
-         *     library's 403); 409 `member.last_admin` when it holds the last admin's role.
+         * @description Delete a group and, after it, its role assignments and its entries in resources' `principals` fields (a field
+         *     it alone filled keeps an entry that matches no one). The admin must be able to take what it gives (the library's
+         *     403); 409 `member.last_admin` when it holds the last admin's role.
          */
         delete: operations["delete_group"];
         options?: never;
@@ -1047,9 +1049,9 @@ export interface paths {
         head?: never;
         /**
          * Patch User
-         * @description Disable or enable an account (disabling ends its sessions, and its tokens stop), make it an instance admin or
-         *     not (the last active one stays: 409 `instance.last_admin`), or set its email verified or not (for an
-         *     installation without email; it joins nothing).
+         * @description Disable or enable an account (disabling ends its sessions, and its tokens and calendar feed addresses stop, for
+         *     good), make it an instance admin or not (the last active one stays: 409 `instance.last_admin`), or set its email
+         *     verified or not (for an installation without email; it joins nothing).
          */
         patch: operations["patch_user"];
         trace?: never;

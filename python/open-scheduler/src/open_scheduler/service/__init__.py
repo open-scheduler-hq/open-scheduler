@@ -60,7 +60,7 @@ from .names import Names
 from .nodes import Nodes
 from .notices import DEFAULT_NOTICE_RETENTION
 from .principals import PrincipalDirectory
-from .purge import check_user_id, purge_user, refuse_user_id
+from .purge import check_user_id, purge_group, purge_user, refuse_user_id
 from .quotas import QuotaAllowances, QuotaGrants, Quotas
 from .resource_types import ResourceTypes
 from .resources import Resources
@@ -591,6 +591,17 @@ class Scheduler:
             raise ValueError(f"the user id {user_id!r} can't be purged ({reason})")
         ctx = Context(self.db, tenant_id, User(id=SYSTEM_USER_ID), None, self.plugins, self.clock)
         return purge_user(ctx, user_id)
+
+    def purge_group(self, tenant_id: str, group_id: str) -> int:
+        """Take a group the host deleted out of every resource's `principals` fields of the tenant, as the library
+        (whom its `resource.updated` events name), asking no hook; an emptied field keeps an entry that matches no
+        one, as a purged user's does. How many resources changed. Raises `ValueError` for a tenant id that isn't 1 to
+        64 characters and a group id that isn't 1 to 255, or holds a NUL."""
+        self.db.session(tenant_id).close()  # validates the tenant id
+        if not 1 <= len(group_id) <= 255 or "\x00" in group_id:
+            raise ValueError(f"the group id {group_id!r} can't be purged")
+        ctx = Context(self.db, tenant_id, User(id=SYSTEM_USER_ID), None, self.plugins, self.clock)
+        return purge_group(ctx, group_id)
 
     def bootstrap_owner(self, tenant_id: str, user_id: str, *, reset_role: bool = False) -> OwnerBootstrap:
         """Make `user_id` owner of the tenant without asking any hook (M3 spec §3.4); running it again changes nothing.

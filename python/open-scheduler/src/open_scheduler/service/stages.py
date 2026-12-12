@@ -31,6 +31,7 @@ __all__ = [
     "prime_stages",
     "stage_facts",
     "standing_in_for",
+    "stands_in",
     "substitutes_of",
     "workspace_approvers",
 ]
@@ -264,6 +265,12 @@ def on_behalf_of(ctx: "Context", s: OSSession, target: Target) -> str | None:
     if ctx.hooks is None or ctx.allowed("booking.approve", target, substitute=False):
         return None
     return acting_for(ctx, s, target)
+
+
+def stands_in(ctx: "Context", s: OSSession, workspace_id: uuid.UUID) -> bool:
+    """Whether the caller stands in for anyone today in the workspace's zone: a cheap first question before asking
+    `booking.approve` again for a substitute (read once per operation and workspace)."""
+    return bool(_standing(ctx, s, workspace_id))
 
 
 def _standing(ctx: "Context", s: OSSession, workspace_id: uuid.UUID) -> tuple[str, ...]:

@@ -4,7 +4,7 @@ library's column types where they need them: `UTCDateTime` (aware UTC times on e
 PostgreSQL)."""
 
 from .base import Base, Record, SystemTable, TenantScoped
-from .db import Database
+from .db import Database, lowercase
 from .migrate import migrate, schema_diff
 from .tenant import CrossTenantError, OSSession, TenantNotSetError, session_tenant
 from .types import JSONType, UTCDateTime
@@ -20,6 +20,7 @@ __all__ = [
     "TenantNotSetError",
     "TenantScoped",
     "UTCDateTime",
+    "lowercase",
     "migrate",
     "schema_diff",
     "session_tenant",
