@@ -212,7 +212,7 @@
   "app.bookingTypes.create": "Buchungsart anlegen",
   "app.bookingTypes.deleteConfirm": "Diese Buchungsart löschen",
   "app.bookingTypes.deleted": "Gelöscht.",
-  "app.bookingTypes.deletedBudgetLeft": "Gelöscht. Ihr Budget konnte nicht entfernt werden: Entfernen Sie es unter Kontingente.",
+  "app.bookingTypes.deletedBudgetLeft": "Gelöscht. Das Budget der Buchungsart konnte nicht entfernt werden: Entfernen Sie es unter Kontingente.",
   "app.bookingTypes.description": "Beschreibung",
   "app.bookingTypes.fields": "Eigene Felder",
   "app.bookingTypes.forbidden": "Eine Art öffentlich zu machen, ein privates Feld zu entfernen oder eine private Art zu löschen, die Kontingente zählen, erfordert die Berechtigung, private Details in diesem Arbeitsbereich zu sehen.",
