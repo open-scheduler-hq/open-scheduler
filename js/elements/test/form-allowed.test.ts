@@ -77,6 +77,20 @@ describe('the form’s allowed resources', () => {
     expect(model.refused.size).toBe(0);
   });
 
+  it('marks a resource refused when any of its rules rejects, whatever order the rules come in', async () => {
+    const both = () => ({
+      refused: [
+        { resource_id: SCOPE, rule_index: 0, reject: true, overridable: true },
+        { resource_id: SCOPE, rule_index: 1, reject: false, overridable: true },
+      ],
+    });
+    const { controller } = serving(both);
+    const model = new FormModel({ controller, timeline: read(), init: { bookingTypeId: LAB }, now: NOW });
+    await model.load();
+    await flush();
+    expect(model.refused.get(SCOPE)).toBe(true);
+  });
+
   it('marks nothing when the read fails', async () => {
     const { controller } = serving(refusing(true), true);
     const model = new FormModel({ controller, timeline: read(), init: { bookingTypeId: LAB }, now: NOW });

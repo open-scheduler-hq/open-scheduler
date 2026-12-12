@@ -341,6 +341,27 @@ test('vacation days are all-day entries in the workspace’s zone and timed in N
   expect(Date.parse(saved.end)).toBe(Date.parse('2027-04-29T22:00:00Z'));
 });
 
+test('a timed request in the week view is hatched dark, which shows on its pale entry', async ({ page }) => {
+  await openPage(page, CALENDAR, 'locale=en', 'Alice', 'os-calendar');
+  const away = await create(page, {
+    workspace: 'Vacation',
+    type: 'Vacation',
+    resource: 'Chris',
+    start: '2027-05-05T22:00:00Z', // the morning of Thursday 6 May in Berlin: half a day, a timed entry
+    end: '2027-05-06T10:00:00Z',
+    description: 'Calendar: Chris asks',
+  });
+  expect(away.status).toBe('requested');
+  const vacation = await workspaceId(page, 'Vacation');
+  await page.goto(`${CALENDAR}?workspace=${vacation}&locale=en&view=week&date=2027-05-03`);
+  const timed = page.locator(
+    `os-calendar .b-day-view-day-container .b-cal-event-wrap[data-event-id="${away.id}"].os-pending .b-cal-event`,
+  );
+  await expect(timed.first()).toBeVisible();
+  const stripes = await timed.first().evaluate((node) => getComputedStyle(node).backgroundImage);
+  expect(stripes).toContain('rgba(0, 0, 0, 0.18)');
+});
+
 test('a day view that cannot scroll down to 7 AM stays put while the user holds it, instead of jumping late', async ({
   page,
 }) => {

@@ -44,11 +44,11 @@ describe('emit', () => {
       start,
       end,
       groupBy: 'department',
-      utilization: true,
+      utilization: 'percent',
     });
     emit(target, 'os-filter-change', { filter: { mine: true } });
     expect(seen).toEqual([
-      { view: 'week', date: '2027-01-11', start, end, groupBy: 'department', utilization: true },
+      { view: 'week', date: '2027-01-11', start, end, groupBy: 'department', utilization: 'percent' },
       { filter: { mine: true } },
     ]);
   });

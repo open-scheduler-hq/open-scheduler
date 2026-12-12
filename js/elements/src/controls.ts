@@ -151,7 +151,8 @@ export class Controls {
     this.#back.title = t('ui.nav.back');
     this.#forward.setAttribute('aria-label', t('ui.nav.forward'));
     this.#forward.title = t('ui.nav.forward');
-    this.#title.textContent = state.title;
+    // The title is a live region: written only when it changes, a scroll within the period isn't announced again.
+    if (this.#title.textContent !== state.title) this.#title.textContent = state.title;
     this.#view.setAttribute('aria-label', t('ui.nav.view'));
     this.#options(
       this.#view,

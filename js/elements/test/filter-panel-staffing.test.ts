@@ -84,6 +84,15 @@ describe('FilterPanel and staffing', () => {
     ]);
   });
 
+  it('keeps the focus on "Show archived types" as it adds and takes away the archived types', () => {
+    open([type('a', 'Apollo'), type('old', 'Old project', { archived: true })]);
+    boxes('filter-archived')[0]?.focus();
+    tick(boxes('filter-archived')[0], true);
+    expect(document.activeElement).toBe(boxes('filter-archived')[0]);
+    tick(boxes('filter-archived')[0], false);
+    expect(document.activeElement).toBe(boxes('filter-archived')[0]);
+  });
+
   it('offers an archived type the filter leaves out, unticked, so it can be ticked again', () => {
     open([type('a', 'Apollo'), type('old', 'Old project', { archived: true })], { bookingTypes: ['a'] });
     expect(boxes('filter-type').map((input) => [input.value, input.checked])).toEqual([

@@ -63,7 +63,10 @@ function absolute(url: string): string {
  * Loads the UI modules of the server's plugins into `registry`: for each plugin `GET /v1/plugins` lists with a `ui`,
  * imports it from under the API's base and calls its default export's `register(registry, context)`. A module
  * already loaded into the registry is skipped, so calling this again (after sign-in, a user switch, a language
- * change) is safe. A module that fails is in `failed` and warned about; the others load.
+ * change) is safe, but its `register` isn't called again: the context it got is the first call's, with that call's
+ * translator and locale. A contribution should use what it's given when it runs (a field editor's or a settings
+ * panel's context), never the translator or locale it kept from `register`. A module that fails is in `failed` and
+ * warned about; the others load.
  */
 export async function loadPluginUi(options: LoadPluginUiOptions): Promise<LoadPluginUiResult> {
   const { client, registry, locale } = options;

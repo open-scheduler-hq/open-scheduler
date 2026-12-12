@@ -2117,7 +2117,9 @@ A page loads them after sign-in, since listing the plugins needs a user, with
 each module once per registry and calls its default export's `register(registry, context)`, where `context` is
 `{ client, translator, locale }`. A module that fails to load or throws is in the answer's `failed` and warned about
 on the console, and the page keeps working; calling it again, after a user switch or a change of language, adds
-nothing twice. The answer's `listed` is false when the plugins couldn't be listed (before sign-in, or offline), so the
+nothing twice. So `register` runs once, and its `context` stays the first call's, in the first call's language: a
+contribution takes the translator and locale from the context it's given when it runs (a field editor's, a settings
+panel's), never from the one `register` kept. The answer's `listed` is false when the plugins couldn't be listed (before sign-in, or offline), so the
 page can try again later.
 
 ```js

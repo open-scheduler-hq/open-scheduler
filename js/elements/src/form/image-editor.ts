@@ -1,8 +1,9 @@
 /**
  * The `image` field's editor (M8 spec §6.1; part E plan decision 20): the picture, a file input for PNG, JPEG or WebP
  * that uploads as soon as a file is picked, and "Remove". The value is the file's id. A refusal shows its message
- * under the field and keeps the value it had. Without `files` (a page that can't upload), or in a read-only form, the
- * picture shows and nothing changes it.
+ * under the field and keeps the value it had. In a read-only form the picture shows and nothing changes it. Without
+ * `files` (a page that can't fetch or upload pictures) there's no picture to show either: the field is disabled. While
+ * a picture uploads, "Remove" waits too, or the finished upload would put the picture back.
  */
 import { type FieldEditor, type FieldEditorContext, ProblemError } from '@open-scheduler/core';
 
@@ -73,6 +74,7 @@ export function imageEditor(
     if (!picked || !files) return;
     say(null);
     input.disabled = true;
+    remove.disabled = true;
     files
       .upload(picked)
       .then((made) => {
@@ -88,6 +90,7 @@ export function imageEditor(
       })
       .finally(() => {
         input.disabled = context.readOnly;
+        remove.disabled = context.readOnly;
         input.value = '';
       });
   });

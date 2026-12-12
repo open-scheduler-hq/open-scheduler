@@ -1,5 +1,5 @@
 import { createApiClient } from '@open-scheduler/core';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { loadBalances } from '../src/balances/model';
 
 const BASE = 'https://api.example';
@@ -83,6 +83,29 @@ describe('loadBalances', () => {
     const found = await loadBalances(client, { workspace: WS, resource: ALICE, bridgeDays: true });
     expect(found).toEqual({ rows: [], bridges: [] });
     expect(asked.map((url) => url.pathname)).toEqual(['/v1/quotas']);
+  });
+
+  it('still shows the balances when the bridge days fail, with none suggested (review 328)', async () => {
+    const { client } = server({
+      '/v1/quotas': () => json({ items: [quota('q-res', 'resource')] }),
+      '/v1/quotas/q-res/balances': () => json({ items: [balance(ALICE)] }),
+      '/v1/workspaces/ws-1/bridge-days': () => json({ status: 500, title: 'Internal', code: 'internal' }, 500),
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const found = await loadBalances(client, {
+        workspace: WS,
+        resource: ALICE,
+        date: '2028-02-01',
+        timeZone: 'Europe/Berlin',
+        bridgeDays: true,
+      });
+      expect(found.rows.map((row) => row.quota.id)).toEqual(['q-res']);
+      expect(found.bridges).toEqual([]);
+      expect(warn).toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('leaves a per-resource quota out without a resource', async () => {

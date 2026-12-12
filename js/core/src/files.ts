@@ -85,13 +85,20 @@ export class ImageCache {
   }
 }
 
-/** Keeps `blob` as a picture (`POST /v1/files`), sent as it is with its type; a refusal rejects with `ProblemError`. */
+/** The types the server takes as they are; it reads any other as `application/octet-stream`, by the picture's bytes. */
+const SENT_AS_IS = new Set(['image/png', 'image/jpeg', 'image/webp']);
+
+/**
+ * Keeps `blob` as a picture (`POST /v1/files`), sent as it is, with its type when that's PNG, JPEG or WebP and as
+ * `application/octet-stream` otherwise: a system's odd label (`image/pjpeg`, `image/jpg`) would get 415, while the
+ * server tells the picture by its bytes anyway. A refusal rejects with `ProblemError`.
+ */
 export async function uploadImage(client: ApiClient, blob: Blob): Promise<FileOut> {
   const ask = () =>
     client.POST('/v1/files', {
       body: blob as unknown as string,
       bodySerializer: (body: unknown) => body as BodyInit,
-      headers: { 'Content-Type': blob.type || 'application/octet-stream' },
+      headers: { 'Content-Type': SENT_AS_IS.has(blob.type) ? blob.type : 'application/octet-stream' },
     });
   let answer: Awaited<ReturnType<typeof ask>>;
   try {

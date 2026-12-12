@@ -268,6 +268,16 @@ test('done-when 9: grouping by department, with "No Department", collapsing on e
   expect(sent).toBe(0);
 });
 
+test('a search opens the collapsed groups that hold what it finds', async ({ page }) => {
+  await open(page, THIS_WEEK);
+  await showWorkspace(page, 'Projects', PROJECTS_ROWS);
+  await control(page, 'collapse-all').click();
+  await expect(treeRows(page)).toHaveText(['Engineering', 'Design']);
+  await filterButton(page).click();
+  await control(page, 'filter-text').fill('Alice');
+  await expect(treeRows(page)).toHaveText(['Engineering', 'Alice']);
+});
+
 test('a grouping by a key no field has, set before or after, shows the tree, with one warning', async ({ page }) => {
   const warnings: string[] = [];
   page.on('console', (message) => {

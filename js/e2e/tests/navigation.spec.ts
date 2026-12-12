@@ -127,6 +127,40 @@ test('the week and month views move by a week and a month, and the title follows
   await expect(title(page)).toHaveText('January 2027');
 });
 
+test('Month, Year, then Month again comes back to the month it left, in the year shown', async ({ page }) => {
+  await open(page, 'locale=en&view=month&date=2026-06-15');
+  await expect(title(page)).toHaveText('June 2026');
+  await control(page, 'view').selectOption('year');
+  await expect(title(page)).toHaveText('2026');
+  await control(page, 'view').selectOption('month');
+  await expect(title(page)).toHaveText('June 2026');
+  // Another year shown: its start, as before.
+  await control(page, 'view').selectOption('year');
+  await control(page, 'forward').click();
+  await expect(title(page)).toHaveText('2027');
+  await control(page, 'view').selectOption('month');
+  await expect(title(page)).toHaveText('January 2027');
+});
+
+test('a month picked on a page whose view is day loads with a month’s margin, so a small scroll reads nothing', async ({
+  page,
+}) => {
+  const reads = requestsTo(page.context(), '/timeline');
+  await open(page, 'locale=en&view=day&date=2026-12-16');
+  await control(page, 'view').selectOption('month');
+  await expect(title(page)).toHaveText('December 2026');
+  await expect.poll(() => reads.open).toBe(0);
+  const last = reads.urls.at(-1);
+  // A month's margin is 31 days on each side: the read starts in October, not two days before December.
+  expect(Date.parse(last?.searchParams.get('from') ?? '')).toBeLessThan(Date.parse('2026-11-01T00:00:00Z'));
+  const sent = reads.sent;
+  await page.locator('os-timeline .b-grid-sub-grid-normal').evaluate((node) => {
+    node.scrollLeft += 300;
+  });
+  await page.waitForTimeout(600); // a load would start 200 ms after the range changed
+  expect(reads.sent).toBe(sent);
+});
+
 test('done-when 10: Vacation’s year view shows twelve months in days, and no read asks for more than 400 days', async ({
   page,
 }) => {

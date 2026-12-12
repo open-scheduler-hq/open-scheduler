@@ -246,7 +246,11 @@ export class FormModel {
     this.controller.client.GET('/v1/workspaces/{workspace_id}/allowed-resources', { params }).then(
       (answer) => {
         if (asked !== this.#refusedKey || !answer.data) return;
-        this.refused = new Map(answer.data.refused.map((r) => [r.resource_id, r.reject]));
+        // One entry per rule: a resource any rule rejects is refused, whichever comes last.
+        const refused = new Map<string, boolean>();
+        for (const r of answer.data.refused)
+          refused.set(r.resource_id, r.reject || refused.get(r.resource_id) === true);
+        this.refused = refused;
         this.#changed();
       },
       () => undefined, // a failed read marks nothing

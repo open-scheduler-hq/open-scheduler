@@ -85,3 +85,27 @@
     transparent 4px 8px
   );
 }
+
+/* A timed entry in the day and week views is pale: a white hatch hardly shows on it, so a request's is dark there,
+   alone or under a tentative one's. Last: no rule above may follow it with a lower specificity. */
+.b-day-view-day-container .b-cal-event-wrap.os-pending .b-cal-event {
+  background-image: repeating-linear-gradient(
+    135deg,
+    var(--os-pending-timed-stripe, light-dark(rgb(0 0 0 / 18%), rgb(255 255 255 / 22%))) 0 6px,
+    transparent 6px 12px
+  );
+}
+
+.b-day-view-day-container .b-cal-event-wrap.os-pending.os-tentative .b-cal-event {
+  background-image:
+    repeating-linear-gradient(
+      135deg,
+      var(--os-pending-timed-stripe, light-dark(rgb(0 0 0 / 18%), rgb(255 255 255 / 22%))) 0 6px,
+      transparent 6px 12px
+    ),
+    repeating-linear-gradient(
+      45deg,
+      var(--os-tentative-stripe, light-dark(rgb(255 255 255 / 45%), rgb(0 0 0 / 35%))) 0 6px,
+      transparent 6px 12px
+    );
+}

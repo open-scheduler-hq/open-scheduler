@@ -61,6 +61,21 @@ describe('imageEditor', () => {
     expect(remove?.hidden).toBe(true);
   });
 
+  it('can’t be cleared while a picture uploads, which would put the picture back (review 351)', async () => {
+    let finish: (made: { id: string }) => void = () => {};
+    const uploading = new Promise<{ id: string }>((resolve) => {
+      finish = resolve;
+    });
+    const editor = imageEditor(context, document, files({ upload: vi.fn(() => uploading) }));
+    editor.value = 'f1';
+    const remove = [...editor.element.querySelectorAll('button')].find((b) => b.textContent === 'Remove');
+    pick(editor, PNG);
+    expect(remove?.disabled).toBe(true);
+    finish({ id: 'new-file' });
+    await vi.waitFor(() => expect(editor.value).toBe('new-file'));
+    await vi.waitFor(() => expect(remove?.disabled).toBe(false));
+  });
+
   it('shows a refusal in words and keeps the value it had', async () => {
     const refusal = new ProblemError({
       status: 422,

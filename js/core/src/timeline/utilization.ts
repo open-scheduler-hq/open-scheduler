@@ -128,13 +128,13 @@ export function utilizationText(
   const { name } = subject;
   if (value.state === 'away' || value.ratio === null) return translator.t('ui.utilization.away', { name, period });
   const percent = utilizationPercent(translator.locale, value.ratio);
-  // The tentative part, on the same footing as the ratio (M8 spec §7.1): "…, of which 25% tentative".
+  // The tentative part of what's booked (M8 spec §7.1), as the cell's band shows it: "…, of which 25% tentative".
   const tentative = value.tentative ?? 0;
   const held = (text: string) =>
-    tentative > 0 && value.available > 0
+    tentative > 0 && value.booked > 0
       ? translator.t('ui.utilization.tentative', {
           text,
-          percent: utilizationPercent(translator.locale, tentative / value.available),
+          percent: utilizationPercent(translator.locale, tentative / value.booked),
         })
       : text;
   if (subject.capacity === undefined || value.present <= 0) {

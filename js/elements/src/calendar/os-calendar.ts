@@ -1231,7 +1231,4 @@ declare global {
   interface HTMLElementTagNameMap {
     'os-calendar': OsCalendar;
   }
-  interface HTMLElementEventMap {
-    'os-resources-change': CustomEvent<OsCalendarEventMap['os-resources-change']>;
-  }
 }

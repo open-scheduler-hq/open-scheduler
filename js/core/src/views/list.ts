@@ -338,15 +338,21 @@ function rowTimes(
   const start = wallClock(startUtc, options.zone);
   const end = wallClock(endUtc, options.zone);
   const when = dateFormat(options.locale, { dateStyle: 'medium', timeStyle: 'short' });
-  if (type?.granularity === 'day' || type?.granularity === 'half_day') {
+  const zone = read.workspace.time_zone;
+  // A private block has no type: one from midnight to midnight in the workspace is whole days, named as a day type's.
+  const midnight = (utc: Date) => {
+    const shown = wallClock(utc, zone);
+    return shown.getHours() === 0 && shown.getMinutes() === 0 && shown.getSeconds() === 0;
+  };
+  const wholeDays = type === undefined && endUtc > startUtc && midnight(startUtc) && midnight(endUtc);
+  if (type?.granularity === 'day' || type?.granularity === 'half_day' || wholeDays) {
     // A day type's days are the workspace's: its first day, and the day its end includes (spec §12.1). A half-day
     // type's edge at noon names its half, as the form picks it.
-    const zone = read.workspace.time_zone;
     const date = dateFormat(options.locale, { dateStyle: 'medium' });
     const edge = (utc: Date, which: 'start' | 'end'): string => {
       const shown = wallClock(utc, zone);
       const noon = shown.getHours() === 12 && shown.getMinutes() === 0;
-      if (type.granularity === 'half_day' && noon) {
+      if (type?.granularity === 'half_day' && noon) {
         const halves = options.halfDays;
         if (!halves) return when.format(shown);
         return `${date.format(shown)} (${which === 'start' ? halves.pm : halves.am})`;

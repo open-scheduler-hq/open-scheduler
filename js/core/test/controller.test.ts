@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createApiClient } from '../src/api/client';
 import type { Booking, BookingAction, BookingType, LiveOp } from '../src/api/types';
 import { TimelineController } from '../src/timeline/controller';
@@ -600,6 +600,47 @@ describe('TimelineController: live changes (M3 spec §6.6)', () => {
     expect(controller.apply(13, [shown(edge)])).toEqual(NOTHING); // it ends where the window starts
     const inside = booking({ id: B2, version: 3, start: '2026-12-13T23:00:00Z', end: '2026-12-14T00:01:00Z' });
     expect(controller.apply(14, [shown(inside)]).put.map(({ event }) => event.id)).toEqual([B2]);
+  });
+
+  it('keeps a loan still out from before the window when it changes, as the load does (review 337)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-20T12:00:00Z')); // the window is in the past: late loans show their tails
+    try {
+      const controller = await live();
+      const late = booking({
+        id: B2,
+        version: 4,
+        start: '2026-12-10T09:00:00Z',
+        end: '2026-12-11T09:00:00Z',
+        checked_out_at: '2026-12-10T09:00:00Z',
+        description: 'Commented on',
+      });
+      expect(controller.apply(11, [shown(late)]).put.map(({ event }) => event.id)).toEqual([B2]);
+      expect(controller.knownBookings().map((b) => b.id)).toContain(B2);
+      // Back now: it's just a booking from before the window, which the view lets go of.
+      const back = { ...late, version: 5, returned_at: '2026-12-20T11:00:00Z' };
+      expect(controller.apply(12, [shown(back)])).toEqual({ ...NOTHING, remove: [B2] });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('leaves out a loan still out from before a window that hasn’t started yet, as the load does', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-12T12:00:00Z'));
+    try {
+      const controller = await live();
+      const late = booking({
+        id: B2,
+        version: 4,
+        start: '2026-12-10T09:00:00Z',
+        end: '2026-12-11T09:00:00Z',
+        checked_out_at: '2026-12-10T09:00:00Z',
+      });
+      expect(controller.apply(11, [shown(late)])).toEqual(NOTHING);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("doesn't bring back a booking it let go of with a change from before, but does with a later one", async () => {

@@ -131,19 +131,19 @@ describe('utilization’s tentative share (part F plan decision 9)', () => {
     expect(none).not.toHaveProperty('tentative');
   });
 
-  it('says how much of it is tentative in the hover', () => {
+  it('says how much of what is booked is tentative in the hover, as the band shows it (review 362)', () => {
     const alice = { name: 'Alice', capacity: 100, unit: '%' };
-    expect(utilizationText(createTranslator('en'), alice, 'Mon', value(6, 2))).toBe(
-      'Alice, Mon: 75 of 100 % booked (75%), of which 25% tentative',
+    expect(utilizationText(createTranslator('en'), alice, 'Mon', value(6.4, 1.6))).toBe(
+      'Alice, Mon: 80 of 100 % booked (80%), of which 25% tentative',
     );
-    expect(utilizationText(createTranslator('de'), alice, 'Mo.', value(6, 2))).toBe(
-      'Alice, Mo.: 75 von 100 % gebucht (75\u00a0%), davon 25\u00a0% vorläufig',
+    expect(utilizationText(createTranslator('de'), alice, 'Mo.', value(6.4, 1.6))).toBe(
+      'Alice, Mo.: 80 von 100 % gebucht (80\u00a0%), davon 25\u00a0% vorläufig',
     );
     expect(utilizationText(createTranslator('en'), alice, 'Mon', value(6, 0))).toBe(
       'Alice, Mon: 75 of 100 % booked (75%)',
     );
     expect(utilizationText(createTranslator('en'), { name: 'Team' }, 'Mon', value(6, 2))).toBe(
-      'Team, Mon: 75% booked, of which 25% tentative',
+      'Team, Mon: 75% booked, of which 33% tentative',
     );
   });
 });

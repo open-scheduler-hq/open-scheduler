@@ -236,6 +236,7 @@ export function otherRows(
       status: booking.status,
       seriesId: booking.series_id ?? null,
       description: booking.description,
+      tentative: booking.tentative === true,
       cls: ['os-other', classes(booking)].filter((name) => name !== '').join(' '),
       readOnly: true,
       draggable: false,

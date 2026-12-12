@@ -123,6 +123,17 @@ describe('uploadImage', () => {
     expect(server.requests[0]?.headers.get('content-type')).toBe('application/octet-stream');
   });
 
+  it('sends an odd type the system gave a picture as octet-stream, which the server reads by its bytes (review 352)', async () => {
+    const server = fakeFetch(() => jsonResponse({ id: 'f1' }, 201));
+    const client = createApiClient({ baseUrl: 'https://example.test', fetch: server.fetch });
+    await uploadImage(client, new Blob([PNG], { type: 'image/pjpeg' }));
+    await uploadImage(client, new Blob([PNG], { type: 'image/webp' }));
+    expect(server.requests.map((sent) => sent.headers.get('content-type'))).toEqual([
+      'application/octet-stream',
+      'image/webp',
+    ]);
+  });
+
   it('turns a refusal into a ProblemError', async () => {
     const refusal = { code: 'files.not_an_image', status: 422, title: 'x', detail: 'no' };
     const server = fakeFetch(() => jsonResponse(refusal, 422));

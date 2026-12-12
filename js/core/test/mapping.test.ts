@@ -176,6 +176,25 @@ describe('toSchedulerData', () => {
     ]);
   });
 
+  it('marks another workspace’s tentative booking tentative, not only hatched (review 357)', () => {
+    const data = timeline();
+    data.others = [
+      booking({
+        id: O1,
+        workspace_id: OTHER_WS,
+        booking_type_id: OTHER_TYPE,
+        resources: [{ resource_id: R3, amount: null }],
+        tentative: true,
+      }),
+    ];
+    data.other_booking_types = [{ id: OTHER_TYPE, workspace_id: OTHER_WS, name: 'Training', color: '#123456' }];
+    data.other_workspaces = [{ id: OTHER_WS, name: 'Teaching' }];
+    expect(toSchedulerData(data).events.find((row) => row.id === O1)).toMatchObject({
+      tentative: true,
+      cls: 'os-other os-tentative',
+    });
+  });
+
   it('skips nodes whose resource is missing from the response', () => {
     const data = timeline();
     data.resources = data.resources.filter((resource) => resource.id !== R4);

@@ -3,7 +3,7 @@
  * other fields with values, in its type's order. The picture comes as a `blob:` URL the element made with its API
  * client (an `<img>` can't send a bearer token); until it's there, the tooltip has none.
  */
-import { fieldValueText, type Resource, type ResourceType } from '@open-scheduler/core';
+import { fieldValueText, type Resource, type ResourceType, type Timeline } from '@open-scheduler/core';
 
 export interface ResourceTipDeps {
   locale: string;
@@ -14,6 +14,20 @@ export interface ResourceTipDeps {
 
 function typeOf(resource: Resource, types: readonly ResourceType[]): ResourceType | undefined {
   return types.find((type) => type.id === resource.resource_type_id);
+}
+
+/**
+ * The names of the users and groups the resources' `principals` fields name, by `kind:id`, as the timeline read gives
+ * them (M8 spec §2.1).
+ */
+export function principalNames(read: {
+  readonly users?: Pick<Timeline['users'][number], 'id' | 'display_name'>[];
+  readonly groups?: Pick<NonNullable<Timeline['groups']>[number], 'id' | 'name'>[];
+}): Map<string, string> {
+  const names = new Map<string, string>();
+  for (const user of read.users ?? []) names.set(`user:${user.id}`, user.display_name);
+  for (const group of read.groups ?? []) names.set(`group:${group.id}`, group.name);
+  return names;
 }
 
 /** The file id of the resource's first `image` field that has one. */
@@ -40,7 +54,7 @@ export function resourceTooltipHtml(
   for (const def of typeOf(resource, types)?.field_defs ?? []) {
     if (def.type === 'image') continue;
     const text = fieldValueText(def, resource.fields?.[def.key], locale, names);
-    if (text !== '') rows.push(`<dt>${encode(def.label)}</dt><dd>${encode(text)}</dd>`);
+    if (text !== '') rows.push(`<dt>${encode(def.label || def.key)}</dt><dd>${encode(text)}</dd>`);
   }
   if (rows.length > 0) parts.push(`<dl class="os-resource-tip-fields">${rows.join('')}</dl>`);
   return `<div class="os-resource-tip">${parts.join('')}</div>`;

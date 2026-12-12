@@ -68,6 +68,25 @@ describe('Controls (M5 spec §8.2, §9, §10)', () => {
     expect(parent.querySelector('.os-period')?.textContent).toBe('Week 2, 2027');
   });
 
+  it('leaves the title alone when it hasn’t changed, so a screen reader doesn’t announce it again on each scroll', async () => {
+    const title = parent.querySelector('.os-period');
+    if (!title) throw new Error('no title');
+    const changes: MutationRecord[] = [];
+    const observer = new MutationObserver((records) => changes.push(...records));
+    observer.observe(title, { childList: true, characterData: true, subtree: true });
+    controls.render(STATE);
+    controls.render(STATE);
+    await Promise.resolve();
+    changes.push(...observer.takeRecords());
+    expect(changes).toEqual([]);
+    controls.render({ ...STATE, title: 'Week 3, 2027' });
+    await Promise.resolve();
+    changes.push(...observer.takeRecords());
+    observer.disconnect();
+    expect(changes.length).toBeGreaterThan(0);
+    expect(title.textContent).toBe('Week 3, 2027');
+  });
+
   it('drops the year from the picker while narrow, unless the year shows (M5 spec §16.1)', () => {
     const view = named<HTMLSelectElement>('view');
     controls.parts = { navigation: true, views: ['day', 'week', 'month', 'year'], grouping: true, dropYear: true };

@@ -115,7 +115,7 @@ import { applyBryntumLocale } from './bryntum-locale';
 import { askComment } from './comment';
 import { Controls, TIMELINE_PARTS } from './controls';
 import { openDialog } from './dialog';
-import { emit, type OsTimelineEventMap } from './events';
+import { emit } from './events';
 import { type FilterChoices, FilterPanel } from './filter-panel';
 import { drawnDraft, type FormRequest } from './form/open';
 import { Narrow } from './narrow';
@@ -142,7 +142,7 @@ import { bookingTooltip, recordWaiting, tipRecord } from './views/booking-toolti
 import { putRows, type RowStores, removeRows } from './views/bryntum-rows';
 import { type Drawn, FormSheet, type SheetHost } from './views/form-sheet';
 import { ViewMessages } from './views/messages';
-import { resourcePicture, resourceTooltipHtml } from './views/resource-tooltip';
+import { principalNames, resourcePicture, resourceTooltipHtml } from './views/resource-tooltip';
 import { type PluginsHost, ViewPlugins } from './views/view-plugins';
 import { followViews } from './views-follow';
 
@@ -286,6 +286,10 @@ export class OsTimeline extends HTMLElement {
   #groupBy: GroupBy = 'tree';
   /** The rows collapsed in each grouping, for the element's life; the grouping whose rows the stores hold. */
   readonly #collapsed = new Map<GroupBy, Set<string>>();
+  /** The row filter whose matches the timeline last opened the collapsed groups for (review M6), as JSON. */
+  #openedFor = '';
+  /** Where the view before the year view was (review M7): leaving the year goes back there, if it's in the year shown. */
+  #beforeYear: Date | undefined;
   #storeGrouping: GroupBy | undefined;
   #expandable = false;
   #warnedGroup: string | undefined;
@@ -771,7 +775,8 @@ export class OsTimeline extends HTMLElement {
         const types = read.resource_types ?? [];
         const picture = resourcePicture(resource, types);
         const url = picture && this.#images ? await this.#images.url(picture) : null;
-        const deps = { locale: this.#options?.locale ?? 'en', encode: StringHelper.encodeHtml };
+        const locale = this.#options?.locale ?? 'en';
+        const deps = { locale, encode: StringHelper.encodeHtml, names: principalNames(read) };
         return resourceTooltipHtml(resource, types, deps, url);
       },
     });
@@ -1034,7 +1039,7 @@ export class OsTimeline extends HTMLElement {
       this.#syncUtilization(); // reads only if its step or week start changed
       return true;
     }
-    return this.#load(loadWindow(options.view, visible));
+    return this.#load(loadWindow(this.#view, visible)); // the view shown, which the user may have picked
   }
 
   /** Whether the stores hold the window now: false when the load failed, or a newer load or a teardown won. */
@@ -1180,11 +1185,17 @@ export class OsTimeline extends HTMLElement {
     void this.#session.requestLoad('range');
   }
 
-  /** Another view, of the period that holds the one shown. */
+  /**
+   * Another view, of the period that holds the one shown. The year's anchor is its start, so leaving it goes back to
+   * where the view before it was when that's in the year shown (review M7): June, Year, Month is June again.
+   */
   #pickView(view: View): void {
     const anchor = this.#anchor();
     if (!anchor || view === this.#view) return;
-    this.#go(view, visibleRange(view, anchor, this.#weekStart()));
+    let from = anchor;
+    if (view === 'year') this.#beforeYear = anchor;
+    else if (this.#view === 'year' && this.#beforeYear?.getFullYear() === anchor.getFullYear()) from = this.#beforeYear;
+    this.#go(view, visibleRange(view, from, this.#weekStart()));
     void this.#session.requestLoad('range');
   }
 
@@ -1402,11 +1413,41 @@ export class OsTimeline extends HTMLElement {
             bookings.byResource.get(String(record.get('resourceId') ?? record.id)) ?? [],
           ),
       });
-    } else if (rows.filters.getBy('id', FILTER_ID)) {
-      rows.removeFilter(FILTER_ID);
+      this.#openMatches(scheduler);
+    } else {
+      this.#openedFor = '';
+      if (rows.filters.getBy('id', FILTER_ID)) rows.removeFilter(FILTER_ID);
     }
     // A group's strip counts the members the filter shows: it changes without a read (§14).
     if (this.#utilizationAnswer) this.#repaintRanges();
+  }
+
+  /**
+   * A new search, or another row filter, opens the collapsed groups that hold its matches, so they show (review M6);
+   * the same filter applied again (after a load, a live change) leaves alone what the user collapsed since.
+   */
+  #openMatches(scheduler: Scheduler): void {
+    const key = JSON.stringify({ text: this.#filter.text ?? '', fields: this.#filter.fields ?? {} });
+    if (key === this.#openedFor) return;
+    this.#openedFor = key;
+    const store = scheduler.resourceStore;
+    const hidden: Model[] = [];
+    store.traverse((record: Model) => {
+      if (!isBookable(record)) return;
+      let parent = record.parent as Model | undefined;
+      while (parent && !parent.isRoot) {
+        if (!parent.isExpanded(store)) {
+          hidden.push(record);
+          return;
+        }
+        parent = parent.parent as Model | undefined;
+      }
+    });
+    if (hidden.length > 0) {
+      void (scheduler as unknown as { expandTo(records: Model[], scroll?: boolean): Promise<void> })
+        .expandTo(hidden, false)
+        .catch((error: unknown) => console.error(error));
+    }
   }
 
   /** What the filter reads of every bar, by bar and by the resources it's on. */
@@ -2147,11 +2188,5 @@ export class OsTimeline extends HTMLElement {
 declare global {
   interface HTMLElementTagNameMap {
     'os-timeline': OsTimeline;
-  }
-  interface HTMLElementEventMap {
-    'os-booking-saved': CustomEvent<OsTimelineEventMap['os-booking-saved']>;
-    'os-booking-deleted': CustomEvent<OsTimelineEventMap['os-booking-deleted']>;
-    'os-booking-rejected': CustomEvent<OsTimelineEventMap['os-booking-rejected']>;
-    'os-error': CustomEvent<OsTimelineEventMap['os-error']>;
   }
 }

@@ -270,6 +270,8 @@ const UI = [
   'ui.form.image_choose',
   'ui.form.image_remove',
   'ui.form.principals_search',
+  'ui.form.principals_results',
+  'ui.form.principals_failed',
   'ui.form.refused_reject',
   'ui.form.refused_warn',
   'ui.form.save',
@@ -456,6 +458,21 @@ describe('messages', () => {
       if (code !== 'unknown') expect(text, code).not.toBe(t('unknown')); // no param it needs is missing
       expect(text.length, code).toBeGreaterThan(code.startsWith('ui.') ? 1 : 5);
     }
+  });
+
+  it('words a substitute who can’t see the workspace for whoever creates the row, and German says Buchungsart', () => {
+    // An admin may create the row for someone else: "for you" would be wrong (review 315).
+    expect(messages.en['substitute.no_view']).not.toMatch(/\byou\b/i);
+    expect(messages.de['substitute.no_view']).not.toMatch(/\bSie\b/);
+    for (const text of Object.values(messages.de)) {
+      expect(text).not.toMatch(/Anträge|Buchungen dieses Typs/);
+    }
+  });
+
+  it.each(LOCALES)('%s gives a picture’s size limit in megabytes, not bytes (review 352)', (locale) => {
+    const text = createTranslator(locale).t('files.too_large', { limit: 5_242_880 });
+    expect(text).toContain('5 MB');
+    expect(text).not.toMatch(/5[.,]?242/);
   });
 
   it.each(LOCALES)('%s says what still uses a calendar and which part of a holiday region is unknown', (locale) => {

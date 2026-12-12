@@ -2,7 +2,7 @@
 /** A resource's tooltip on the timeline (M8 spec §6.1; part E plan decision 18). */
 import type { Resource, ResourceType } from '@open-scheduler/core';
 import { describe, expect, it } from 'vitest';
-import { resourcePicture, resourceTooltipHtml } from '../src/views/resource-tooltip';
+import { principalNames, resourcePicture, resourceTooltipHtml } from '../src/views/resource-tooltip';
 
 const PHOTO = '0193a0a0-0000-7000-8000-0000000000f1';
 const TYPE = {
@@ -57,6 +57,26 @@ describe('the resource tooltip', () => {
       'Mar 1, 2024',
       'Alice',
     ]);
+  });
+
+  it('names a principals field’s users and groups from the timeline read, and labels a field by its key without a label (review 350)', () => {
+    const names = principalNames({
+      users: [{ id: 'u-1', display_name: 'Alice' }],
+      groups: [{ id: 'g-1', name: 'Imaging' }],
+    });
+    const unlabelled = {
+      ...TYPE,
+      field_defs: [...TYPE.field_defs, { key: 'bay', label: '', type: 'text' }],
+    } as unknown as ResourceType;
+    const trained = [
+      { kind: 'user', id: 'u-1' },
+      { kind: 'group', id: 'g-1' },
+    ];
+    const host = drawn(
+      resourceTooltipHtml(scope({ trained, bay: '3' }), [unlabelled], { locale: 'en', encode, names }),
+    );
+    expect([...host.querySelectorAll('dt')].map((term) => term.textContent)).toEqual(['Trained users', 'bay']);
+    expect(host.querySelector('dd')?.textContent).toBe('Alice, Imaging');
   });
 
   it('draws no picture until its URL is there, and only a blob: one', () => {

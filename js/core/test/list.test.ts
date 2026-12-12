@@ -189,6 +189,21 @@ describe('listRows', () => {
     expect(privateRow(read(), { ...block, label: 'Away' }, OPTIONS).typeName).toBe('Away');
   });
 
+  it('names a private block of whole days in the workspace by its first and last day, as a day type’s row', () => {
+    const block = {
+      id: B3,
+      resources: [{ resource_id: R1, amount: null }],
+      start: '2027-06-20T22:00:00Z', // midnights in Berlin, the workspace's zone
+      end: '2027-06-22T22:00:00Z',
+      label: '',
+    };
+    const days = privateRow(read(), block, OPTIONS);
+    expect([days.startText, days.endText]).toEqual(['Jun 21, 2027', 'Jun 22, 2027']);
+    // Times of day keep their times.
+    const timed = privateRow(read(), { ...block, end: '2027-06-21T10:00:00Z' }, OPTIONS);
+    expect([timed.startText, timed.endText]).toEqual(['Jun 20, 2027, 10:00 PM', 'Jun 21, 2027, 10:00 AM']);
+  });
+
   it('lists the read’s bookings, then its private blocks', () => {
     const data = { ...read(), bookings: [booking(), booking({ id: B2 })] };
     data.private_bookings = [

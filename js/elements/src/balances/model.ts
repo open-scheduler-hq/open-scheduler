@@ -135,7 +135,11 @@ async function bridgesOf(client: ApiClient, query: BalancesQuery & { resource: s
     },
   });
   if (response.status === 403 || response.status === 404) return [];
-  if (error || !data) throw error ?? new Error('no bridge days');
+  if (error || !data) {
+    // Suggestions are extra: a failing read (a holiday library's error) leaves them out, not the balances.
+    console.warn(`Couldn't read the bridge days: HTTP ${response.status}`, error);
+    return [];
+  }
   const free = await Promise.all(
     data.items.map(async (bridge) => {
       const first = bridge.take[0];
@@ -158,7 +162,10 @@ async function zoneOf(client: ApiClient, workspace: string): Promise<string | un
   return data?.time_zone;
 }
 
-/** The rows and bridge days for `query`. Network failures and unexpected answers reject. */
+/**
+ * The rows and bridge days for `query`. Network failures and unexpected answers reject, except the bridge days': a
+ * failing bridge-days answer only leaves the suggestions out.
+ */
 export async function loadBalances(client: ApiClient, query: BalancesQuery): Promise<Balances> {
   const quotas = await quotasOf(client, query.workspace);
   if (!quotas.length) return { rows: [], bridges: [] };

@@ -140,6 +140,32 @@ describe('the principals editor', () => {
     expect(slot.read()).toEqual(initial);
   });
 
+  it('names its search and results, and says when a search fails rather than finding no one (review 299)', async () => {
+    const forbidden = new ProblemError(localProblem('forbidden', 403));
+    const principals = source({ search: () => Promise.reject(forbidden) });
+    const slot = buildField(PRINCIPALS, options({ initial: null, principals }));
+    const element = slot.editor.element;
+    const search = element.querySelector<HTMLInputElement>('.osf-principals-search');
+    if (!search) throw new Error('no search box');
+    expect(search.getAttribute('aria-label')).toBe(translator.t('ui.form.principals_search'));
+    expect(element.querySelector('.osf-principals-results')?.getAttribute('aria-label')).toBe(
+      translator.t('ui.form.principals_results'),
+    );
+    search.value = 'ul';
+    search.dispatchEvent(new Event('input'));
+    await vi.advanceTimersByTimeAsync(500);
+    const failed = translator.t('ui.form.principals_failed');
+    expect(failed).not.toBe('ui.form.principals_failed');
+    expect(element.textContent).toContain(failed);
+    expect(element.querySelector('.osf-principals-search')).not.toBeNull(); // still editable: it may work next time
+    // The next search that answers takes the note away.
+    principals.search = async () => [named('user:u1')];
+    search.value = 'ull';
+    search.dispatchEvent(new Event('input'));
+    await vi.advanceTimersByTimeAsync(500);
+    expect(element.textContent).not.toContain(failed);
+  });
+
   it('keeps a value of the wrong shape until it’s edited', async () => {
     const slot = buildField(PRINCIPALS, options({ initial: 'nope', principals: source() }));
     await flush();

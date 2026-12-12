@@ -1,5 +1,13 @@
 /** The DOM events the elements dispatch (M1 spec §6.3, M5 spec §2.1). They bubble and leave the shadow root. */
-import type { BookingWrite, Filter, GroupBy, Problem, SeriesWrite, Warning } from '@open-scheduler/core';
+import type {
+  BookingWrite,
+  Filter,
+  GroupBy,
+  Problem,
+  SeriesWrite,
+  UtilizationMode,
+  Warning,
+} from '@open-scheduler/core';
 import type { CalendarView } from './calendar-options';
 import type { View } from './options';
 
@@ -24,9 +32,16 @@ export interface OsTimelineEventMap {
   /**
    * The view, its visible range, the grouping or the utilization strip changed (M5 spec §2.1, §14), not at the first
    * render. `date` is the day the view's period is taken from, as the `date` attribute takes it; `start` and `end` are
-   * the visible range; `utilization` is whether the strip shows.
+   * the visible range; `utilization` is the strip's mode, `off` while it doesn't show.
    */
-  'os-view-change': { view: View; date: string; start: Date; end: Date; groupBy: GroupBy; utilization: boolean };
+  'os-view-change': {
+    view: View;
+    date: string;
+    start: Date;
+    end: Date;
+    groupBy: GroupBy;
+    utilization: UtilizationMode;
+  };
   /**
    * The user changed the filter (M5 spec §8.2), or another workspace dropped the parts it doesn't have. The element
    * doesn't keep it: a page that wants it does.
@@ -123,6 +138,28 @@ type EventName =
   | keyof OsListEventMap
   | keyof OsCalendarEventMap;
 type DetailOf<K extends EventName> = EventMaps extends infer M ? (M extends Record<K, infer D> ? D : never) : never;
+
+declare global {
+  /**
+   * The elements' events on `addEventListener`, typed for a TypeScript page: an event two elements send has either's
+   * detail (`os-view-change`'s `view` tells them apart).
+   */
+  interface HTMLElementEventMap {
+    'os-booking-saved': CustomEvent<OsTimelineEventMap['os-booking-saved']>;
+    'os-booking-deleted': CustomEvent<OsTimelineEventMap['os-booking-deleted']>;
+    'os-booking-rejected': CustomEvent<OsTimelineEventMap['os-booking-rejected']>;
+    'os-series-saved': CustomEvent<OsTimelineEventMap['os-series-saved']>;
+    'os-series-deleted': CustomEvent<OsTimelineEventMap['os-series-deleted']>;
+    'os-error': CustomEvent<OsTimelineEventMap['os-error']>;
+    'os-view-change': CustomEvent<
+      OsTimelineEventMap['os-view-change'] | OsListEventMap['os-view-change'] | OsCalendarEventMap['os-view-change']
+    >;
+    'os-filter-change': CustomEvent<OsTimelineEventMap['os-filter-change']>;
+    'os-resources-change': CustomEvent<OsCalendarEventMap['os-resources-change']>;
+    'os-close': CustomEvent<OsBookingFormEventMap['os-close']>;
+    'os-draft-change': CustomEvent<OsBookingFormEventMap['os-draft-change']>;
+  }
+}
 
 export function emit<K extends EventName>(target: EventTarget, type: K, detail: DetailOf<K>): CustomEvent<DetailOf<K>> {
   const event = new CustomEvent(type, { detail, bubbles: true, composed: true });

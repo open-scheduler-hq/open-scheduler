@@ -154,16 +154,24 @@ function followBox(dialog: HTMLDialogElement, target: Element): () => void {
 }
 
 /**
+ * Below this share of the window's height, the view's visible part is a sliver too low for a sheet: it takes the
+ * window's. The demo's own page shows its timeline in 44% of a phone turned on its side, which stays the view's.
+ */
+const LOWEST_COVER = 1 / 3;
+
+/**
  * Puts the sheet over `target`'s box, clipped to the window: a narrow view's sheet fills the view, and on a phone,
- * where the view is about the screen, the screen (M5 spec §16.1).
+ * where the view is about the screen, the screen (M5 spec §16.1). A view scrolled mostly off the screen shows only a
+ * sliver: the sheet then takes the window's height, so the form stays usable.
  */
 function coverBox(dialog: HTMLDialogElement, target: Element): void {
   const window = target.ownerDocument.defaultView ?? globalThis;
   const box = target.getBoundingClientRect();
   const left = Math.max(0, box.left);
-  const top = Math.max(0, box.top);
   const right = Math.min(window.innerWidth, box.right);
-  const bottom = Math.min(window.innerHeight, box.bottom);
+  const sliver = Math.min(window.innerHeight, box.bottom) - Math.max(0, box.top) < LOWEST_COVER * window.innerHeight;
+  const top = sliver ? 0 : Math.max(0, box.top);
+  const bottom = sliver ? window.innerHeight : Math.min(window.innerHeight, box.bottom);
   dialog.classList.add('os-sheet-cover');
   dialog.style.left = `${left}px`;
   dialog.style.top = `${top}px`;

@@ -556,7 +556,7 @@ export class TimelineController {
       this.#forget(booking.id, booking.version, changes);
       return;
     }
-    if (!this.#within(booking.start, booking.end)) {
+    if (!this.#within(booking.start, booking.end) && !this.#lateBefore(booking)) {
       this.#forget(booking.id, booking.version - 1, changes);
       return;
     }
@@ -583,6 +583,16 @@ export class TimelineController {
 
   #dropOther(id: string, changes: Changes): void {
     if (this.#others.delete(id)) changes.remove(id);
+  }
+
+  /**
+   * Whether `booking` is a loan still out that ended before the loaded window, which started in the past: the load
+   * holds such a loan for its overdue tail (part D plan decision 17a), so a change to it keeps it too.
+   */
+  #lateBefore(booking: Booking): boolean {
+    const loaded = this.#loaded;
+    if (loaded === undefined || !booking.checked_out_at || booking.returned_at) return false;
+    return Date.parse(booking.end) <= loaded[0] && loaded[0] < Date.now();
   }
 
   /** Whether `[start, end)` meets the loaded window. */

@@ -77,6 +77,19 @@ describe('FilterPanel (M5 spec §8.2)', () => {
     expect(named('filter-clear').textContent).toBe('Clear');
   });
 
+  it('keeps a part of the page’s filter it can’t show, such as a text field’s values, when a box is ticked', () => {
+    open({ fields: { notes: ['urgent'], department: ['design'] } });
+    tick(named<HTMLInputElement>('filter-type', 't-leave'), false);
+    expect(changes.at(-1)).toEqual({
+      fields: { department: ['design'], notes: ['urgent'] },
+      bookingTypes: ['t-alloc'],
+    });
+    named<HTMLButtonElement>('filter-clear').click(); // Clear clears it too
+    expect(changes.at(-1)).toEqual({});
+    tick(named<HTMLInputElement>('filter-mine'), true);
+    expect(changes.at(-1)).toEqual({ mine: true });
+  });
+
   it('reports the whole filter on each change', () => {
     open();
     const text = named<HTMLInputElement>('filter-text');

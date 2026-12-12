@@ -182,6 +182,27 @@ describe('openSheet', () => {
     }
   });
 
+  it('takes the window’s height when only a sliver of the view shows, scrolled mostly off the screen', () => {
+    const view = document.createElement('div');
+    document.body.append(view);
+    view.getBoundingClientRect = () =>
+      ({ left: 0, top: -2000, right: 390, bottom: 120, width: 390, height: 2120 }) as DOMRect;
+    vi.stubGlobal('innerWidth', 390);
+    vi.stubGlobal('innerHeight', 844);
+    try {
+      openSheet(root, document.createElement('section'), view);
+      const dialog = root.querySelector<HTMLDialogElement>('dialog.os-sheet');
+      expect([dialog?.style.left, dialog?.style.top, dialog?.style.width, dialog?.style.height]).toEqual([
+        '0px',
+        '0px',
+        '390px',
+        '844px',
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('follows the view while open: a rotated phone or a resized view moves the sheet (review I4)', async () => {
     const view = document.createElement('div');
     document.body.append(view);

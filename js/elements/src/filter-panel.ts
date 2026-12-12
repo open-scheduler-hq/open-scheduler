@@ -28,6 +28,8 @@ export class FilterPanel {
    * Every other archived type counts as ticked (review I1).
    */
   #left: ReadonlySet<string> = new Set();
+  /** The filter the panel last showed: its `fields` keys the panel has no list for are kept as they are. */
+  #shown: Filter = {};
   readonly #id = `os-filter-${++panels}`;
 
   constructor(onChange: (filter: Filter) => void, t: Translate) {
@@ -89,6 +91,7 @@ export class FilterPanel {
   sync(filter: Filter): void {
     const panel = this.#panel;
     if (!panel) return;
+    this.#shown = filter;
     const left = this.#leftOut(filter);
     if (!sameSet(left, this.#left)) {
       // Another set of archived types to offer: the type boxes change.
@@ -137,6 +140,8 @@ export class FilterPanel {
     panel.replaceChildren();
     this.#build(panel, filter);
     this.sync(filter);
+    // Built again: the focus goes back to the box the user ticked, not to the page.
+    panel.querySelector<HTMLInputElement>('[name="filter-archived"]')?.focus();
   }
 
   #inputs(name: string): HTMLInputElement[] {
@@ -243,7 +248,11 @@ export class FilterPanel {
     const panel = this.#panel;
     if (!panel) return {};
     const text = panel.querySelector<HTMLInputElement>('[name="filter-text"]')?.value ?? '';
-    const fields: Record<string, string[]> = {};
+    // A part of the filter the panel can't show (a field it has no list for, e.g. a text field) stays as it was.
+    const listed = new Set(this.#choices.fields.map((field) => field.key));
+    const fields: Record<string, string[]> = Object.fromEntries(
+      Object.entries(this.#shown.fields ?? {}).filter(([key]) => !listed.has(key)),
+    ) as Record<string, string[]>;
     for (const field of this.#choices.fields) {
       const chosen = this.#inputs(`filter-field-${field.key}`)
         .filter((input) => input.checked)

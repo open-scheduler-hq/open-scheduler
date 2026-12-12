@@ -73,7 +73,11 @@ export interface FieldEditorContribution extends Contribution {
   create(field: FieldDef, context: FieldEditorContext): FieldEditor;
 }
 
-/** What a UI plugin's `register` gets when `loadPluginUi` loads it (M7 spec §3.1). */
+/**
+ * What a UI plugin's `register` gets when `loadPluginUi` loads it (M7 spec §3.1). `register` runs once per registry:
+ * after a language change, its translator and locale are still the first load's. Contributions take the language
+ * from the context they're given when they run.
+ */
 export interface UiContext {
   readonly client: ApiClient;
   readonly translator: Translator;

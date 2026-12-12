@@ -178,6 +178,7 @@ export function principalsEditor(
   let timer: ReturnType<typeof setTimeout> | undefined;
   let found: NamedPrincipal[] = [];
   let asked = 0;
+  let failing = false;
 
   const list = document.createElement('ul');
   list.className = 'osf-chips';
@@ -185,19 +186,24 @@ export function principalsEditor(
   search.type = 'search';
   search.className = 'osf-principals-search';
   search.placeholder = context.t('ui.form.principals_search');
+  search.setAttribute('aria-label', context.t('ui.form.principals_search'));
   const results = document.createElement('ul');
   results.className = 'osf-principals-results';
+  results.setAttribute('aria-label', context.t('ui.form.principals_results'));
   const note = document.createElement('p');
   note.className = 'osf-note';
   note.textContent = context.t('ui.form.principals_unavailable');
+  const failed = document.createElement('p');
+  failed.className = 'osf-note';
+  failed.setAttribute('role', 'status');
+  failed.textContent = context.t('ui.form.principals_failed');
 
   const editable = () => available && !context.readOnly;
   const unavailable = (error: unknown) => {
     const problem = error instanceof Error && 'problem' in error ? (error as { problem: unknown }).problem : error;
-    if (isProblem(problem) && problem.code === 'principals.unsupported') {
-      available = false;
-      render();
-    }
+    if (isProblem(problem) && problem.code === 'principals.unsupported') available = false;
+    else failing = true; // a refusal (403) or no network: say so, not "no one found"
+    render();
   };
 
   function changed(): void {
@@ -239,7 +245,12 @@ export function principalsEditor(
           return item;
         }),
     );
-    element.replaceChildren(list, ...(editable() ? [search, results] : []), ...(available ? [] : [note]));
+    element.replaceChildren(
+      list,
+      ...(editable() ? [search, results] : []),
+      ...(available ? [] : [note]),
+      ...(available && failing ? [failed] : []),
+    );
   }
 
   function name(): void {
@@ -261,11 +272,17 @@ export function principalsEditor(
     }
     timer = setTimeout(() => {
       const mine = ++asked;
-      source.search(query, ['user', 'group']).then((answer) => {
-        if (mine !== asked) return; // a later search is on its way
-        found = answer;
-        render();
-      }, unavailable);
+      source.search(query, ['user', 'group']).then(
+        (answer) => {
+          if (mine !== asked) return; // a later search is on its way
+          found = answer;
+          failing = false;
+          render();
+        },
+        (error) => {
+          if (mine === asked) unavailable(error);
+        },
+      );
     }, SEARCH_DELAY_MS);
   });
 
