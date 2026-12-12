@@ -14,6 +14,7 @@ import pytest
 from alembic.config import Config
 from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.engine import make_url
+from sqlalchemy.pool import AssertionPool, Pool, QueuePool, SingletonThreadPool, StaticPool
 
 from open_scheduler.plugins import Plugins
 from open_scheduler.server.database import (
@@ -296,4 +297,63 @@ def test_four_processes_migrating_an_empty_database_at_once_all_succeed() -> Non
         assert [code for code, _ in outcomes] == [0, 0, 0, 0], [error[-500:] for _, error in outcomes]
         assert at_head(database)
     finally:
+        next(schemas, None)
+
+
+@pytest.mark.postgres
+@pytest.mark.parametrize(
+    ("pool", "options"),
+    [
+        (QueuePool, {"pool_size": 1, "max_overflow": 0}),
+        (QueuePool, {"pool_size": 1, "max_overflow": 0, "pool_timeout": 600}),
+        (StaticPool, {}),
+        (SingletonThreadPool, {}),
+        (AssertionPool, {}),
+    ],
+    ids=["one connection", "one connection, a long wait", "static", "one per thread", "assertion"],
+)
+def test_migrating_with_an_engine_of_one_connection_says_it_needs_two(
+    pool: type[Pool], options: dict[str, object], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The lock stands on a connection of its own, so a host's engine that gives only one is refused at once, with the
+    reason, not after the pool's own wait; nothing is migrated and the connection and the lock are free again."""
+    if not POSTGRES_URL:
+        pytest.skip("OS_TEST_POSTGRES_URL is not set")
+    from open_scheduler.storage import migrate
+
+    # `storage` exports the function under the module's name
+    monkeypatch.setattr(sys.modules["open_scheduler.storage.migrate"], "SECOND_CONNECTION_S", 0.5)
+    schemas = _schema()
+    database = next(schemas)
+    engine = create_engine(database.engine.url, poolclass=pool, **options)
+    try:
+        started = time.monotonic()
+        with pytest.raises(RuntimeError, match="two database connections"):
+            migrate(engine, load_entry_points=False)
+        assert time.monotonic() - started < 10
+        assert tables(database) == set()
+        with engine.connect() as connection:  # given back
+            locks = text("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory'")
+            assert connection.execute(locks).scalar_one() == 0
+        migrate(database.engine, load_entry_points=False)
+        assert at_head(database)
+    finally:
+        engine.dispose()
+        next(schemas, None)
+
+
+@pytest.mark.postgres
+def test_two_connections_are_enough_to_migrate() -> None:
+    if not POSTGRES_URL:
+        pytest.skip("OS_TEST_POSTGRES_URL is not set")
+    from open_scheduler.storage import migrate
+
+    schemas = _schema()
+    database = next(schemas)
+    engine = create_engine(database.engine.url, pool_size=2, max_overflow=0, pool_timeout=5)
+    try:
+        migrate(engine, load_entry_points=False)
+        assert at_head(database)
+    finally:
+        engine.dispose()
         next(schemas, None)

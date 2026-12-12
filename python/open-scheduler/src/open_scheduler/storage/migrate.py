@@ -5,6 +5,7 @@ none sees the host's."""
 import hashlib
 import logging
 import sqlite3
+import threading
 import time
 from collections.abc import Callable, Collection, Generator, MutableMapping, Sequence
 from contextlib import contextmanager
@@ -51,6 +52,8 @@ _PREFIX = "os_"
 # pg_advisory_lock's key: 64 bits of a hash of a name of our own, the same in every engine and host.
 MIGRATION_LOCK: Final = int.from_bytes(hashlib.sha256(b"open-scheduler:migrate").digest()[:8], "big", signed=True)
 _POLL_S: Final = 0.5
+SECOND_CONNECTION_S: Final = 10.0
+"""How long the migration waits for its second connection, whatever the engine's pool would wait."""
 _log = logging.getLogger(__name__)
 
 
@@ -165,12 +168,14 @@ def migration_lock(engine: Engine) -> Generator[None]:
     """Holds PostgreSQL's advisory lock `MIGRATION_LOCK` while the block runs, so processes that migrate at once do it
     one after another and the later ones find nothing to do (the whole-project review, I7). It's tried every half
     second rather than waited for in the database, so a signal stops a process that waits; it's held on a connection
-    of its own in autocommit, which an idle-in-transaction timeout can't end. Nothing on SQLite, where one process per
-    database file migrates."""
+    of its own in autocommit, which an idle-in-transaction timeout can't end, so the engine must give two at once:
+    `RuntimeError` when it doesn't within `SECOND_CONNECTION_S`. Nothing on SQLite, where one process per database file
+    migrates."""
     if engine.dialect.name != "postgresql":
         yield
         return
     with engine.connect() as connection:
+        _check_a_second_connection(engine, connection)
         lock = connection.execution_options(isolation_level="AUTOCOMMIT")
         waiting = False
         while not lock.execute(text("SELECT pg_try_advisory_lock(:key)"), {"key": MIGRATION_LOCK}).scalar_one():
@@ -182,6 +187,35 @@ def migration_lock(engine: Engine) -> Generator[None]:
             yield
         finally:
             lock.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": MIGRATION_LOCK})
+
+
+def _check_a_second_connection(engine: Engine, first: Connection) -> None:
+    """Whether `engine` gives a connection besides `first`, on which the migration runs while `first` holds the lock.
+    A pool of one would make it wait for the pool's timeout, which may be long, so a thread asks; once `first` is
+    given back, a thread still waiting gets that one and gives it back too. A pool that shares one connection
+    (`StaticPool`) would run the migration in the lock's autocommit, so a stop halfway would leave half of it."""
+    given = threading.Event()
+    failed: list[Exception] = []
+
+    def ask() -> None:
+        try:
+            with engine.connect():
+                given.set()
+        except Exception as error:  # the pool's, or the database's: told below
+            failed.append(error)
+
+    asking = threading.Thread(target=ask, name="open-scheduler-migrate-second-connection", daemon=True)
+    asking.start()
+    asking.join(SECOND_CONNECTION_S)
+    if given.is_set():
+        with engine.connect() as second:  # in this thread, where the migration runs: a pool may give one per thread
+            if second.connection.dbapi_connection is not first.connection.dbapi_connection:
+                return
+    raise RuntimeError(
+        "migrating a PostgreSQL database needs two database connections at once, one to hold the migration lock and "
+        "one to migrate on, and the engine gives only one: give its pool room for two (such as pool_size=1, "
+        "max_overflow=1), or migrate with an engine of its own"
+    ) from (failed[0] if failed else None)
 
 
 def _foreign_keys_on(dbapi: sqlite3.Connection) -> bool:
@@ -198,7 +232,8 @@ def migrate(
 ) -> None:
     """Bring the core's tables, then each active plugin's, to their latest version (M4 spec §6). Safe to run on every
     start, in several processes at once (on PostgreSQL they take turns: `migration_lock`); the host's tables are
-    untouched. The plugins are those `create_app()` gets with the same arguments: the
+    untouched. On PostgreSQL `engine` must give two connections at once, one for the lock and one to migrate on:
+    `RuntimeError` when it gives only one. The plugins are those `create_app()` gets with the same arguments: the
     built-in and installed ones (`load_entry_points=False` skips the installed ones), the plugin objects in `plugins`,
     less `disabled_plugins`. Without the host's hooks, no plugin leaves itself out."""
     from ..plugins import Plugins  # the plugin package imports storage: not at module level
