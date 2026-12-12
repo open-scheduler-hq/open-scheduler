@@ -1,6 +1,7 @@
 """`Database` itself: the engine it makes for a URL (M7 part C review I4)."""
 
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -102,6 +103,25 @@ def test_a_file_that_refuses_wal_still_opens_and_warns_once(tmp_path: Path, capl
         assert "write-ahead log" in warning.getMessage()
     finally:
         database.engine.dispose()
+
+
+def test_a_file_locked_at_the_first_connect_gets_wal_at_the_next_without_a_warning(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    path = tmp_path / "busy.db"
+    with closing(sqlite3.connect(path, isolation_level=None)) as holder:
+        holder.execute("CREATE TABLE t (v INTEGER)")
+        holder.execute("BEGIN EXCLUSIVE")
+        database = Database(f"sqlite:///{path}?timeout=0.1")
+        try:
+            database.engine.connect().close()
+            holder.execute("COMMIT")
+            holder.close()
+            database.engine.dispose()
+            assert _mode(database) == "wal"
+            assert caplog.records == []
+        finally:
+            database.engine.dispose()
 
 
 def test_a_hosts_own_engine_keeps_its_journal_mode(tmp_path: Path) -> None:

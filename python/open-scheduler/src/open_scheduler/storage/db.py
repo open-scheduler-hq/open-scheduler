@@ -76,7 +76,8 @@ class _WriteAheadLog:
     """Puts a SQLite file in write-ahead log (WAL) mode at each connect, so readers and the writer don't hold each
     other up. The mode is kept in the file: every program that opens it uses it from then on. `synchronous` stays
     FULL, so a committed write survives a power cut. A database in memory keeps its own mode. A file that can't have
-    WAL (a read-only one, or a file system without shared memory) keeps the mode it has, logged once."""
+    WAL (a read-only one, or a file system without shared memory) keeps the mode it has, logged once; one that is
+    locked just then gets it at a later connect."""
 
     def __init__(self) -> None:
         self._warned = False
@@ -87,7 +88,8 @@ class _WriteAheadLog:
             mode = str(cursor.execute("PRAGMA journal_mode=WAL").fetchone()[0])
             refused = None if mode in ("wal", "memory") else f"it stays in the mode {mode!r}"
         except sqlite3.OperationalError as error:
-            refused = str(error)
+            locked = error.sqlite_errorcode & 0xFF in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
+            refused = None if locked else str(error)
         finally:
             cursor.close()
         if refused is not None and not self._warned:

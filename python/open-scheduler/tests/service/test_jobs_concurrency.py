@@ -10,6 +10,7 @@ from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 
 import pytest
+from sqlalchemy import text
 
 from open_scheduler.hooks import User
 from open_scheduler.plugins import Plugins
@@ -177,3 +178,35 @@ def test_workers_at_once_never_run_more_of_a_kind_than_its_limit(
     at_once(*(runner(scheduler) for scheduler in schedulers for _ in range(3)))
     assert 1 <= most <= 2
     assert sorted(ran) == list(range(60))
+
+
+@pytest.mark.postgres
+def test_a_held_limits_lock_holds_up_only_the_limited_kinds(
+    db: Database, other: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A claim that hangs in another process while it holds the limits' lock: the rest, such as email, still runs."""
+    if db.dialect_name != "postgresql":
+        pytest.skip("SQLite's claims run one at a time")
+    monkeypatch.setitem(jobs.KINDS, KIND, jobs.Kind(lambda job: None, max_running=1))
+    monkeypatch.setitem(jobs.KINDS, "test.free", jobs.Kind(lambda job: None))
+    queue_many(db, 1)
+    ctx = Context(db, "acme", User(id="alice"), None, Plugins((), load_entry_points=False), lambda: T0)
+    with ctx.write() as s:
+        jobs.queue(s, "test.free", {}, now=T0)
+    claimed: list[str] = []
+
+    def claim() -> None:
+        found = jobs.claim(db, T0, limit=10, kinds=[KIND, "test.free"], limits={KIND: 1})
+        claimed.extend(job.kind for job in found)
+
+    with other.engine.connect() as holding:
+        holding.execute(text("SELECT pg_advisory_xact_lock(hashtext('open_scheduler.job_limits'))"))
+        claiming = threading.Thread(target=claim, daemon=True)
+        claiming.start()
+        claiming.join(5)
+        before = list(claimed)
+        holding.rollback()
+    claiming.join(5)
+    assert before == ["test.free"]
+    claim()
+    assert claimed == ["test.free", KIND]

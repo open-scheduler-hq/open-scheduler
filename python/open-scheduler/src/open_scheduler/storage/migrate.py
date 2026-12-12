@@ -19,6 +19,7 @@ from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
 from sqlalchemy import Engine, text
 from sqlalchemy.engine import Connection
+from sqlalchemy.exc import DBAPIError
 
 if TYPE_CHECKING:
     from ..plugins import Plugins
@@ -193,7 +194,8 @@ def _check_a_second_connection(engine: Engine, first: Connection) -> None:
     """Whether `engine` gives a connection besides `first`, on which the migration runs while `first` holds the lock.
     A pool of one would make it wait for the pool's timeout, which may be long, so a thread asks; once `first` is
     given back, a thread still waiting gets that one and gives it back too. A pool that shares one connection
-    (`StaticPool`) would run the migration in the lock's autocommit, so a stop halfway would leave half of it."""
+    (`StaticPool`) would run the migration in the lock's autocommit, so a stop halfway would leave half of it. The
+    database's own refusal (too many clients, say) is raised as it is."""
     given = threading.Event()
     failed: list[Exception] = []
 
@@ -211,6 +213,8 @@ def _check_a_second_connection(engine: Engine, first: Connection) -> None:
         with engine.connect() as second:  # in this thread, where the migration runs: a pool may give one per thread
             if second.connection.dbapi_connection is not first.connection.dbapi_connection:
                 return
+    if failed and isinstance(failed[0], DBAPIError):
+        raise failed[0]
     raise RuntimeError(
         "migrating a PostgreSQL database needs two database connections at once, one to hold the migration lock and "
         "one to migrate on, and the engine gives only one: give its pool room for two (such as pool_size=1, "

@@ -9,11 +9,13 @@ import time
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from alembic.config import Config
 from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.pool import AssertionPool, Pool, QueuePool, SingletonThreadPool, StaticPool
 
 from open_scheduler.plugins import Plugins
@@ -337,6 +339,33 @@ def test_migrating_with_an_engine_of_one_connection_says_it_needs_two(
             assert connection.execute(locks).scalar_one() == 0
         migrate(database.engine, load_entry_points=False)
         assert at_head(database)
+    finally:
+        engine.dispose()
+        next(schemas, None)
+
+
+@pytest.mark.postgres
+def test_a_second_connection_the_server_refuses_is_told_as_the_servers_error() -> None:
+    """Too many clients, say: the engine's pool isn't to blame."""
+    if not POSTGRES_URL:
+        pytest.skip("OS_TEST_POSTGRES_URL is not set")
+    from open_scheduler.storage import migrate
+
+    schemas = _schema()
+    database = next(schemas)
+    engine = create_engine(database.engine.url)
+    opened: list[object] = []
+
+    def connect(dialect: Any, record: object, args: Any, params: Any) -> None:
+        opened.append(record)
+        if len(opened) > 1:
+            raise dialect.dbapi.OperationalError("FATAL: sorry, too many clients already")
+
+    event.listen(engine, "do_connect", connect)
+    try:
+        with pytest.raises(OperationalError, match="too many clients"):
+            migrate(engine, load_entry_points=False)
+        assert tables(database) == set()
     finally:
         engine.dispose()
         next(schemas, None)

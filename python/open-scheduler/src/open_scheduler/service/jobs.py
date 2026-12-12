@@ -77,7 +77,7 @@ SYSTEM_USER: Final = User(id=SYSTEM_USER_ID, display_name="Open Scheduler")  # t
 _QUEUED: Final = "open_scheduler.jobs_queued"  # in a write session's `info`: the write queued jobs
 _MAX_ERROR: Final = 2000  # characters of an error kept in `last_error`
 _MAX_LANE: Final = 255  # characters of a lane, as `os_job.lane` holds them
-_LIMITS_LOCK: Final = text("SELECT pg_advisory_xact_lock(hashtext('open_scheduler.job_limits'))")
+_LIMITS_LOCK: Final = text("SELECT pg_try_advisory_xact_lock(hashtext('open_scheduler.job_limits'))")
 
 _log = logging.getLogger(__name__)
 _random = random.Random()
@@ -255,15 +255,16 @@ def _within_limits(connection: Connection, now: datetime, limits: Mapping[str, i
     earliest due jobs a claim may take as there are places free, the kind's running jobs whose lease holds taking one
     each.
 
-    Claims that see a limited kind's due jobs take turns, so two at once never fill the same place: on PostgreSQL they
-    hold an advisory lock until the claim commits (it's taken before any row's, so it deadlocks with nothing); on
-    SQLite claims run one at a time anyway."""
+    Of the claims that see a limited kind's due jobs, one at a time takes them, so two at once never fill the same
+    place: on PostgreSQL it holds an advisory lock until it commits, and a claim that finds the lock held leaves the
+    limited kinds for a later one rather than wait, so a claim that hangs never holds up the other kinds; on SQLite
+    claims run one at a time anyway."""
     waiting = connection.execute(select(Job.kind).where(_due(Job, now), Job.kind.in_(sorted(limits))).distinct())
     found = sorted(waiting.scalars())
     if not found:  # whatever is queued meanwhile waits for the next claim
         return Job.kind.not_in(sorted(limits))
-    if connection.dialect.name == "postgresql":
-        connection.execute(_LIMITS_LOCK)
+    if connection.dialect.name == "postgresql" and not connection.execute(_LIMITS_LOCK).scalar_one():
+        return Job.kind.not_in(sorted(limits))
     running = select(Job.kind, func.count()).where(Job.kind.in_(found), Job.status == "running", Job.locked_until > now)
     taken = {kind: count for kind, count in connection.execute(running.group_by(Job.kind))}
     allowed: list[ColumnElement[bool]] = [Job.kind.not_in(sorted(limits))]
