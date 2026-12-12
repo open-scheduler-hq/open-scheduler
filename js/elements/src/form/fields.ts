@@ -277,14 +277,18 @@ export function buildField(def: FieldDef, options: FieldOptions): FieldSlot {
   if (plugin) registry.attempt(plugin, () => current.onChange(heard));
   else current.onChange(heard);
 
-  /** A plugin's editor whose value can't be read: the fallback takes its place, from the value it started with. */
+  /** A plugin's editor whose value can't be read: the fallback takes its place and focus, from the value it started with. */
   const giveWay = (broken: FieldEditor, from: FieldEditorContribution): void => {
     const replacement = fallback(initial, context, document);
     for (const name of ['aria-labelledby', 'aria-describedby', 'aria-required']) {
       const value = broken.element.getAttribute(name);
       if (value !== null) replacement.element.setAttribute(name, value);
     }
+    // The editor may have had the focus, the key that broke it just typed: the fallback takes it over.
+    const focused = (broken.element.getRootNode() as Document | ShadowRoot).activeElement;
+    const had = focused != null && broken.element.contains(focused);
     broken.element.replaceWith(replacement.element);
+    if (had) replacement.focus();
     registry.attempt(from, () => broken.destroy?.());
     replacement.onChange(heard);
     current = replacement;

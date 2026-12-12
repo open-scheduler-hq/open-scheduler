@@ -238,6 +238,39 @@ describe('a plugin’s editor', () => {
     expect(slot.read()).toBe('APO-8');
     expect(error).toHaveBeenCalledTimes(1);
   });
+
+  it('gives the fallback the focus its editor had, in the form’s shadow root too, and takes no one else’s', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = host.attachShadow({ mode: 'open' });
+    for (const inside of [true, false]) {
+      const registry = createRegistry();
+      const element = document.createElement('div');
+      const typed = document.createElement('input');
+      element.append(typed);
+      registry.add(
+        'fieldEditors',
+        ticketEditor(() => ({
+          element,
+          get value(): unknown {
+            throw new Error('broken');
+          },
+          set value(_: unknown) {},
+          focus: () => undefined,
+          onChange: () => undefined,
+        })),
+      );
+      const slot = buildField(def('demo.ticket'), options({ registry, serverPlugins: DEMO, initial: 'APO-7' }));
+      const other = document.createElement('input');
+      root.replaceChildren(slot.editor.element, other);
+      (inside ? typed : other).focus();
+      slot.read();
+      expect(slot.source).toBe('fallback');
+      expect(root.activeElement).toBe(inside ? slot.editor.element : other);
+    }
+    host.remove();
+  });
 });
 
 describe('the fallback', () => {
