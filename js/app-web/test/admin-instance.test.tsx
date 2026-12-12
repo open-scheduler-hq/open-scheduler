@@ -145,7 +145,8 @@ describe("the instance's email", () => {
     const app = api({ 'PUT /api/app/v1/instance/smtp': () => json(smtpOut()) });
     renderApp('/admin/email', app);
     const before = statusReads(app.requests);
-    fireEvent.change(await screen.findByLabelText('Host'), { target: { value: 'mail.x.example' } });
+    // The host and username stay: the server keeps a password left out only then (review O1).
+    fireEvent.change(await screen.findByLabelText('From'), { target: { value: 'Planner <planner@x.example>' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Saved.')).toBeTruthy();
     // Review I3: the saved form is drawn again, so the focus goes to what says it's saved.
@@ -157,11 +158,11 @@ describe("the instance's email", () => {
       (request) => request.body as Record<string, unknown>,
     );
     expect(first).toEqual({
-      host: 'mail.x.example',
+      host: 'smtp.x.example',
       port: 587,
       security: 'starttls',
       username: 'mailer',
-      from: 'Scheduler <scheduler@x.example>',
+      from: 'Planner <planner@x.example>',
     });
     expect(second?.password).toBe('hunter2');
     await waitFor(() => expect((screen.getByLabelText('Password') as HTMLInputElement).value).toBe(''));

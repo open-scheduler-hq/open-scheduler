@@ -332,6 +332,35 @@ def test_rotate_secrets_reseals_a_disabled_plugins_secrets_too(
     assert opened == b"sk-stored"
 
 
+def test_rotate_secrets_goes_on_when_a_switched_off_plugin_wont_import(
+    database: Database,
+    tmp_path: Path,
+    environ: Any,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A switched-off plugin that no longer imports (a broken install, a missing dependency) must not stop the rotation
+    of everything else: it warns that that plugin's secrets stay under the old key (the fixes' review, IMP-3)."""
+    import open_scheduler.plugins
+
+    environ(app_environ(database, tmp_path / "data"))
+    assert run("app", "migrate") == 0
+    real = open_scheduler.plugins.Plugins
+
+    def broken(*args: Any, **kwargs: Any) -> Any:
+        if "disabled" not in kwargs:  # the rotation's registry, with the switched-off plugins too
+            raise ImportError("No module named 'gone'")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(open_scheduler.plugins, "Plugins", broken)
+    environ(
+        app_environ(database, tmp_path / "data", SECRET_KEY=OTHER_KEY, SECRET_KEY_OLD=SECRET_KEY, DISABLED_PLUGINS="ai")
+    )
+    capsys.readouterr()
+    assert run("app", "rotate-secrets") == 0
+    assert "stay under the old key" in capsys.readouterr().err
+
+
 def with_totp(database: Database, clock: FakeClock, user: UserRow, key: str) -> bytes:
     """Turn `user`'s second factor on, its secret sealed with `key`, with a recovery code; the plain secret."""
     with writing(database) as s:

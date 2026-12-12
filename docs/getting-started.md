@@ -603,8 +603,8 @@ Usage is stored when a booking is written, by the calendars of that moment. Afte
 workspace's zone changes, recompute their usage from a date on: `s.quotas.recompute(...)`, or
 `POST /v1/quotas/{id}/recompute` with `{"subject", "from"}`; so too after a resource's capacity changes, for quotas
 counted by share (`weight: "share"`, below), whose usage is the booking's amount over the capacity it had then.
-Recompute too after creating a quota, or adding a type to one, while people are booking: a booking saved at that very
-moment can miss it.
+Creating a quota, or adding a type to one, while people are booking needs no recompute: bookings saved meanwhile wait
+for it and are counted.
 
 ### Approval in stages
 

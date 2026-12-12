@@ -524,7 +524,7 @@ export class FormModel {
 
   /**
    * A picked start or end: it goes to the type's grid; an end it passes moves one step after it. A repeat on the
-   * start's weekday or day of the month moves with the start (`followStart`).
+   * start's weekday or day of the month moves with the start (`followStart`), unless the series is stored.
    */
   setPicker(edge: Edge, value: PickerValue): void {
     const draft = this.draft;
@@ -534,7 +534,10 @@ export class FormModel {
     const end = edge === 'end' ? instant : draft.end;
     const moved = { start: edge === 'start', end: edge === 'end' };
     const times = type ? placed(start, end, moved, gridOf(type), this.#workspaceZone) : { start, end };
-    if (this.showRepeat) this.repeat = followStart(this.repeat, draft.start, times.start, this.seriesZone);
+    // A new repeat follows the start; a stored series' rule is its own, changed only when the user changes it.
+    if (this.showRepeat && !this.storedSeries) {
+      this.repeat = followStart(this.repeat, draft.start, times.start, this.seriesZone);
+    }
     this.#set({ ...draft, ...times });
   }
 

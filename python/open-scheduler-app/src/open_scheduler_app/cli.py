@@ -261,7 +261,7 @@ def _app_rotators() -> "Sequence[Rotator]":
 def _rotate(args: argparse.Namespace, context: "CommandContext") -> int:
     from sqlalchemy import inspect
 
-    from open_scheduler.plugins import PluginError, Plugins
+    from open_scheduler.plugins import Plugins
     from open_scheduler.secrets import ColumnRotator
 
     from .secrets import SecretError, rotate_secrets
@@ -279,7 +279,7 @@ def _rotate(args: argparse.Namespace, context: "CommandContext") -> int:
     # would find them sealed with it (the M9 part A review, #12). Only the tables it made, while it was on.
     try:
         plugins = Plugins(load_plugins(settings))
-    except PluginError as error:
+    except Exception as error:  # a PluginError, or a switched-off plugin's import failing: the rest still rotates
         _warn([f"a switched-off plugin won't load, so its secrets, if any, stay under the old key: {error}"])
         plugins = migrations(settings, ())
     tables = set(inspect(database.engine).get_table_names())

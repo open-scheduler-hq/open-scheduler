@@ -8,7 +8,7 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from open_scheduler.storage import Database
 from open_scheduler_app import second_factor as module
@@ -448,3 +448,36 @@ def test_nothing_secret_in_a_repr(database: Database, clock: FakeClock) -> None:
     for secret in (enrollment.secret, enrollment.uri, "123456", "ABCD-EFGH-IJKL-MNOP", "f" * 64, "pending-code-x"):
         assert secret not in shown
     assert module.TOTP_SECRET.table == "osa_user"
+
+
+def test_a_sign_in_that_read_the_user_earlier_in_its_write_still_sees_a_second_factor(
+    database: Database, clock: FakeClock, tmp_path: Path
+) -> None:
+    """The OIDC, rehash and reset sign-ins read the user before `start_session` in the same write: the locked read
+    must load the row again, not hand back the one read before an enrolment committed (the fixes' review, IMP-2)."""
+    settings = settings_for(tmp_path)
+    alice = make_user(database, clock, "alice@x.example")
+    bob = make_user(database, clock, "bob@x.example")
+    enroll(database, clock, bob)
+    with reading(database) as s:
+        enrolled = s.get(UserRow, bob.id)
+        assert enrolled is not None
+        secret, enabled = enrolled.totp_secret, enrolled.totp_enabled_at
+    with writing(database) as s:
+        before = s.get(UserRow, alice.id)
+        assert before is not None and before.totp_enabled_at is None  # read before the enrolment, as those paths do
+        s.execute(  # the enrolment, committed by another request meanwhile: the row changes, the object read doesn't
+            update(UserRow).where(UserRow.id == alice.id).values(totp_secret=secret, totp_enabled_at=enabled),
+            execution_options={"synchronize_session": False},
+        )
+        started = start_session(
+            s,
+            alice.id,
+            how="oidc",
+            organization_id=None,
+            address=None,
+            user_agent=None,
+            settings=settings,
+            clock=clock,
+        )
+    assert isinstance(started, SecondFactorNeeded)

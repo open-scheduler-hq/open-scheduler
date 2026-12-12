@@ -189,6 +189,14 @@ function seriesForm(
 }
 
 describe('a series (spec §7.3)', () => {
+  it('keeps a stored series’ weekday when its start moves: the rule is the series’, not the form’s pick', async () => {
+    const { model } = seriesForm(() => undefined);
+    await model.load();
+    const before = model.repeat;
+    model.setPicker('start', { date: '2027-01-29', time: '09:00' }); // a Friday
+    expect(model.repeat).toEqual(before);
+  });
+
   it('opens from its template with its rule as a choice, a locked type and no "Confirm now"', async () => {
     const { model, requests } = seriesForm(() => undefined);
     await model.load();
