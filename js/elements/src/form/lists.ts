@@ -199,11 +199,9 @@ export function principalsEditor(
   failed.textContent = context.t('ui.form.principals_failed');
 
   const editable = () => available && !context.readOnly;
-  const unavailable = (error: unknown) => {
+  const unsupported = (error: unknown) => {
     const problem = error instanceof Error && 'problem' in error ? (error as { problem: unknown }).problem : error;
-    if (isProblem(problem) && problem.code === 'principals.unsupported') available = false;
-    else failing = true; // a refusal (403) or no network: say so, not "no one found"
-    render();
+    return isProblem(problem) && problem.code === 'principals.unsupported';
   };
 
   function changed(): void {
@@ -245,28 +243,42 @@ export function principalsEditor(
           return item;
         }),
     );
-    element.replaceChildren(
-      list,
-      ...(editable() ? [search, results] : []),
-      ...(available ? [] : [note]),
-      ...(available && failing ? [failed] : []),
-    );
+    // What stays isn't moved: the search box, taken out and put back, would lose the focus at every key.
+    if (!list.parentNode) element.append(list);
+    if (!editable()) for (const part of [search, results]) part.remove();
+    else if (!search.parentNode) list.after(search, results);
+    for (const [text, shown] of [
+      [note, !available],
+      [failed, available && failing],
+    ] as const) {
+      if (!shown) text.remove();
+      else if (!text.parentNode) element.append(text);
+    }
   }
 
   function name(): void {
     const unnamed = chosen.map(keyOf).filter((key) => !names.has(key));
     if (!source || !available || unnamed.length === 0) return;
-    source.name(unnamed).then((answer) => {
-      for (const principal of answer) names.set(`${principal.kind}:${principal.id}`, principal.name);
-      render();
-    }, unavailable);
+    source.name(unnamed).then(
+      (answer) => {
+        for (const principal of answer) names.set(`${principal.kind}:${principal.id}`, principal.name);
+        render();
+      },
+      (error) => {
+        if (!unsupported(error)) return; // the ids show: no search has failed
+        available = false;
+        render();
+      },
+    );
   }
 
   search.addEventListener('input', () => {
     clearTimeout(timer);
     const query = search.value.trim();
     if (query.length < SEARCH_FROM || !source) {
+      asked++; // an answer on its way is to a search given up
       found = [];
+      failing = false;
       render();
       return;
     }
@@ -280,7 +292,10 @@ export function principalsEditor(
           render();
         },
         (error) => {
-          if (mine === asked) unavailable(error);
+          if (mine !== asked) return;
+          if (unsupported(error)) available = false;
+          else failing = true; // a refusal (403) or no network: say so, not "no one found"
+          render();
         },
       );
     }, SEARCH_DELAY_MS);

@@ -166,6 +166,68 @@ describe('the principals editor', () => {
     expect(element.textContent).not.toContain(failed);
   });
 
+  it('says nothing of a search when the names can’t be looked up: the ids show', async () => {
+    const forbidden = new ProblemError(localProblem('forbidden', 403));
+    const principals = source({ name: () => Promise.reject(forbidden) });
+    const slot = buildField(PRINCIPALS, options({ initial: [{ kind: 'user', id: 'u1' }], principals }));
+    await flush();
+    expect(chips(slot.editor.element)).toEqual(['u1']);
+    expect(slot.editor.element.querySelector('.osf-principals-search')).not.toBeNull();
+    expect(slot.editor.element.textContent).not.toContain(translator.t('ui.form.principals_failed'));
+  });
+
+  it('takes the failed search’s note away with the search, also when its answer comes after that', async () => {
+    const forbidden = new ProblemError(localProblem('forbidden', 403));
+    let fail: () => void = () => undefined;
+    const principals = source({
+      search: () => new Promise((_, reject) => (fail = () => reject(forbidden))),
+    });
+    const slot = buildField(PRINCIPALS, options({ initial: null, principals }));
+    const element = slot.editor.element;
+    const search = element.querySelector('.osf-principals-search') as HTMLInputElement;
+    const type = async (text: string) => {
+      search.value = text;
+      search.dispatchEvent(new Event('input'));
+      await vi.advanceTimersByTimeAsync(500);
+    };
+    const failed = translator.t('ui.form.principals_failed');
+    await type('ul');
+    fail();
+    await flush();
+    expect(element.textContent).toContain(failed);
+    await type('');
+    expect(element.textContent).not.toContain(failed);
+    await type('ul');
+    await type('');
+    fail();
+    await flush();
+    expect(element.textContent).not.toContain(failed);
+  });
+
+  it('keeps the search box in the page, and so the focus in it, while its results and notes change', async () => {
+    const principals = source();
+    const slot = buildField(PRINCIPALS, options({ initial: null, principals }));
+    const element = slot.editor.element;
+    const search = element.querySelector('.osf-principals-search') as HTMLInputElement;
+    const taken: Node[] = [];
+    const observer = new MutationObserver((records) => {
+      for (const record of records) taken.push(...record.removedNodes);
+    });
+    observer.observe(element, { childList: true });
+    for (const text of ['u', 'ul', '']) {
+      search.value = text;
+      search.dispatchEvent(new Event('input'));
+      await vi.advanceTimersByTimeAsync(500);
+    }
+    principals.search = () => Promise.reject(new ProblemError(localProblem('forbidden', 403)));
+    search.value = 'ull';
+    search.dispatchEvent(new Event('input'));
+    await vi.advanceTimersByTimeAsync(500);
+    expect(element.textContent).toContain(translator.t('ui.form.principals_failed'));
+    observer.disconnect();
+    expect(taken).not.toContain(search); // taken out and put back, it would lose the focus
+  });
+
   it('keeps a value of the wrong shape until it’s edited', async () => {
     const slot = buildField(PRINCIPALS, options({ initial: 'nope', principals: source() }));
     await flush();
