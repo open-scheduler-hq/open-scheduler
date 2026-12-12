@@ -95,6 +95,18 @@ pass "/healthz"
 [[ $(docker exec "$container" id -u) == 10001 ]] || fail "the app doesn't run as uid 10001"
 pass "uid 10001"
 
+licenses='
+import sys
+from importlib.metadata import files
+for name in sys.argv[1:]:
+    found = [file for file in files(name) or [] if file.match("*.dist-info/licenses/LICENSE") and file.locate().is_file()]
+    if not found: sys.exit(name)
+'
+docker exec "$container" python -c "$licenses" open-scheduler open-scheduler-templates open-scheduler-ai \
+    open-scheduler-app ||
+    fail "an installed package has no LICENSE"
+pass "every package of ours carries its LICENSE"
+
 headers=$(curl -s -D - -o "$work/index" "http://127.0.0.1:$port/")
 grep -q '^HTTP/1.1 200' <<<"$headers" || fail "/ isn't 200"
 grep -qi '^content-security-policy:' <<<"$headers" || fail "/ has no Content-Security-Policy"

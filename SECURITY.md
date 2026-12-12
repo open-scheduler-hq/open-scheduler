@@ -29,7 +29,7 @@ Please include what you can of:
 
 ## What to expect
 
-- We acknowledge a report within a week, and keep you informed while we work on it.
+- We answer a report as soon as we can, and keep you informed while we work on it.
 - We fix confirmed vulnerabilities in a new release and publish a GitHub security advisory with it, crediting you if
   you wish.
 - Please give us a reasonable time to release a fix before you disclose the issue; we'll agree on a date with you.

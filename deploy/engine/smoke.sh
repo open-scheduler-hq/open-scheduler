@@ -88,6 +88,17 @@ ai=$(curl -fsS -H "Authorization: Bearer $token" "http://127.0.0.1:$port/v1/plug
 docker exec "$container" python -c 'import anthropic, openai, open_scheduler_ai' || fail "the AI package or an SDK is missing"
 pass "AI: off, both SDKs installed"
 
+licenses='
+import sys
+from importlib.metadata import files
+for name in sys.argv[1:]:
+    found = [file for file in files(name) or [] if file.match("*.dist-info/licenses/LICENSE") and file.locate().is_file()]
+    if not found: sys.exit(name)
+'
+docker exec "$container" python -c "$licenses" open-scheduler open-scheduler-ai ||
+    fail "an installed package has no LICENSE"
+pass "every package of ours carries its LICENSE"
+
 document=$(curl -fsS "http://127.0.0.1:$port/openapi.json") || fail "/openapi.json didn't answer"
 grep -q '"openapi"' <<<"$document" || fail "/openapi.json isn't the document"
 pass "/openapi.json"

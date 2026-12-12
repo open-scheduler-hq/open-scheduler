@@ -13,7 +13,9 @@ if found=$(grep -E "$forbidden" <<<"$listing"); then
     head -20 <<<"$found" >&2
     exit 1
 fi
-for needed in LICENSE THIRD_PARTY_NOTICES.md python/open-scheduler/LICENSE python/open-scheduler/README.md \
+# A wheel builds without its LICENSE and says nothing, so each package's is asked for.
+for needed in LICENSE THIRD_PARTY_NOTICES.md python/open-scheduler/LICENSE python/open-scheduler-ai/LICENSE \
+    python/open-scheduler-app/LICENSE python/open-scheduler-templates/LICENSE python/open-scheduler/README.md \
     python/uv.lock python/open-scheduler-app/hatch_build.py python/open-scheduler-templates/pyproject.toml \
     python/open-scheduler-ai/pyproject.toml python/open-scheduler-ai/src/open_scheduler_ai/__init__.py \
     python/open-scheduler-templates/src/open_scheduler_templates/vacation.json js/pnpm-lock.yaml js/app-web/index.html \

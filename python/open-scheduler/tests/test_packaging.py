@@ -1,12 +1,14 @@
-"""What the published artifacts carry (the release review's I-4, I-5, I-6): the MIT license in every wheel, sdist and
-npm tarball, the third-party notices in `@open-scheduler/elements`, and a README and links on every package's page.
+"""What the published artifacts carry: the MIT license in every wheel, sdist and npm tarball, the third-party notices
+in `@open-scheduler/elements`, and a README and links on every package's page.
 
 Python's build can't reach the repository's `LICENSE` (PEP 639's `license-files` stay inside the project, and a
 symlink breaks the sdist), so each Python package keeps a copy, checked here against the original. The npm packages
 copy it at `prepack` and remove it at `postpack` (`js/pack-files.mjs`), so they keep none."""
 
 import email
+import io
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -105,6 +107,23 @@ def test_the_sdist_and_the_wheel_carry_the_license_and_the_readme(name: str, tmp
     assert sorted(metadata.get_all("Project-URL", [])) == sorted(f"{key}, {url}" for key, url in URLS.items())
 
 
+def copy_npm(folder: str, scratch: Path) -> Path:
+    """`js/<folder>` in a copy of the workspace, as far as packing needs it, so that `prepack` writes nothing into the
+    checkout: the manifests, the READMEs, `pack-files.mjs` and the files it copies, and the link to our core."""
+    for name in ("LICENSE", NOTICES, "js/package.json", "js/pnpm-workspace.yaml", "js/.npmrc", "js/pack-files.mjs"):
+        (scratch / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(REPO / name, scratch / name)
+    for name in NPM:
+        (scratch / "js" / name).mkdir()
+        for file in ("package.json", "README.md"):
+            shutil.copy(REPO / "js" / name / file, scratch / "js" / name / file)
+        for dependency in REPO.glob(f"js/{name}/node_modules/@open-scheduler/*"):  # `workspace:*` becomes its version
+            link = scratch / dependency.relative_to(REPO)
+            link.parent.mkdir(parents=True, exist_ok=True)
+            link.symlink_to(scratch / "js" / dependency.name, target_is_directory=True)
+    return scratch / "js" / folder
+
+
 @pytest.mark.skipif(
     shutil.which("pnpm") is None or not (REPO / "js" / "node_modules").is_dir(), reason="needs pnpm and pnpm install"
 )
@@ -112,7 +131,7 @@ def test_the_sdist_and_the_wheel_carry_the_license_and_the_readme(name: str, tmp
 def test_the_npm_tarball_carries_the_license_and_leaves_no_copy(folder: str, tmp_path: Path) -> None:
     pnpm = shutil.which("pnpm")
     assert pnpm is not None
-    package = REPO / "js" / folder
+    package = copy_npm(folder, tmp_path / "repo")
     subprocess.run(
         [pnpm, "pack", "--pack-destination", str(tmp_path)], cwd=package, check=True, capture_output=True, timeout=120
     )
@@ -127,4 +146,36 @@ def test_the_npm_tarball_carries_the_license_and_leaves_no_copy(folder: str, tmp
             assert notices is not None and notices.read() == (REPO / NOTICES).read_bytes()
         else:
             assert f"package/{NOTICES}" not in names
+        manifest = archive.extractfile("package/package.json")
+        assert manifest is not None and b"workspace:" not in manifest.read()
     assert not (package / "LICENSE").exists() and not (package / NOTICES).exists()  # postpack removed the copies
+
+
+@pytest.mark.skipif(shutil.which("git") is None or not (REPO / ".git").exists(), reason="needs the git checkout")
+@pytest.mark.parametrize("missing", [None, *(f"python/{name}/LICENSE" for name in PYTHON)])
+def test_the_app_images_context_check_asks_for_every_packages_license(missing: str | None, tmp_path: Path) -> None:
+    """A wheel builds without its LICENSE and says nothing, so `deploy/app/check-context.sh` looks for each. Docker is
+    a stand-in here that answers with the context's listing: the tracked files, but `missing`."""
+    tracked = ["git", "ls-files", "LICENSE", NOTICES, "python", "js"]
+    listing = subprocess.run(tracked, cwd=REPO, capture_output=True, text=True, check=True).stdout.splitlines()
+    context = tmp_path / "context.tar"
+    with tarfile.open(context, "w") as archive:
+        for name in listing:
+            if name != missing:
+                archive.addfile(tarfile.TarInfo(name), io.BytesIO())
+    docker = tmp_path / "bin" / "docker"
+    docker.parent.mkdir()
+    docker.write_text(f"#!/bin/sh\ncat '{context}'\n")
+    docker.chmod(0o755)
+    done = subprocess.run(
+        ["bash", str(REPO / "deploy/app/check-context.sh")],
+        env=os.environ | {"PATH": f"{docker.parent}{os.pathsep}{os.environ['PATH']}", "TAPE": "-"},
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    if missing is None:
+        assert done.returncode == 0, done.stderr
+    else:
+        assert done.returncode == 1 and f"the build context lacks {missing}" in done.stderr

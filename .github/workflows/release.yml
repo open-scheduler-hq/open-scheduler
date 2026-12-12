@@ -4,7 +4,11 @@
 # pre-release), attests their build provenance, and makes the GitHub release with openapi.json attached. The chart
 # isn't published to a chart repository yet: people install it from the repository's folder. Run by hand, it's a dry run, even on a tag: it
 # checks that every package has one version and builds both architectures, pushing and releasing nothing. Nothing publishes to
-# PyPI or npm (spec decision 10). Actions are pinned to commit SHAs, with the release they belong to in a comment.
+# PyPI or npm (spec decision 10). For npm by hand (a first version, which reserves a name): `pnpm publish
+# --provenance=false` in the package's folder, since its publishConfig asks for provenance, which npm signs only in CI
+# and only for a public repository. Never with --ignore-scripts: the LICENSE and the notices come from `prepack`, and a
+# tarball without them packs without an error. A job that publishes should check the tarballs for both. Actions are
+# pinned to commit SHAs, with the release they belong to in a comment.
 name: Release
 
 on:
