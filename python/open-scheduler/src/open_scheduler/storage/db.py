@@ -72,8 +72,36 @@ def _enable_sqlite_foreign_keys(dbapi_connection: Any, connection_record: object
     cursor.close()
 
 
+class _WriteAheadLog:
+    """Puts a SQLite file in write-ahead log (WAL) mode at each connect, so readers and the writer don't hold each
+    other up. The mode is kept in the file: every program that opens it uses it from then on. `synchronous` stays
+    FULL, so a committed write survives a power cut. A database in memory keeps its own mode. A file that can't have
+    WAL (a read-only one, or a file system without shared memory) keeps the mode it has, logged once."""
+
+    def __init__(self) -> None:
+        self._warned = False
+
+    def __call__(self, dbapi_connection: Any, connection_record: object) -> None:
+        cursor: sqlite3.Cursor = dbapi_connection.cursor()
+        try:
+            mode = str(cursor.execute("PRAGMA journal_mode=WAL").fetchone()[0])
+            refused = None if mode in ("wal", "memory") else f"it stays in the mode {mode!r}"
+        except sqlite3.OperationalError as error:
+            refused = str(error)
+        finally:
+            cursor.close()
+        if refused is not None and not self._warned:
+            self._warned = True
+            _log.warning(
+                "the SQLite database can't use a write-ahead log (%s): it works without one, but reads and writes wait "
+                "for each other",
+                refused,
+            )
+
+
 class Database:
-    """Our handle on a database. Pass a URL (we create and own the engine) or the host's engine (left untouched).
+    """Our handle on a database. Pass a URL (we create and own the engine, and a SQLite file gets a write-ahead log and
+    foreign keys) or the host's engine (left untouched: no listener of ours, no `PRAGMA`).
     `hide_parameters` (for an engine we create) keeps the values a failed statement was given out of its error's text
     and the engine's log, for a host that stores secrets' hashes."""
 
@@ -85,8 +113,9 @@ class Database:
         else:
             self.engine = create_engine(url_or_engine, hide_parameters=hide_parameters)
             if self.engine.dialect.name == "sqlite":
-                # Our own engine: turn on foreign keys, which back the tenant guard (spec §2.1), and let a writer wait
-                # 30 s for the write lock.
+                # Our own engine: a write-ahead log; foreign keys, which back the tenant guard (spec §2.1); and 30 s for
+                # a writer to wait for the write lock.
+                event.listen(self.engine, "connect", _WriteAheadLog())
                 event.listen(self.engine, "connect", _enable_sqlite_foreign_keys)
         self.dialect_name: str = self.engine.dialect.name
         if self.dialect_name not in _SUPPORTED:

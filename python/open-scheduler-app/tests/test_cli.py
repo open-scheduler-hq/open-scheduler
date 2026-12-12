@@ -170,6 +170,29 @@ def test_migrate_keeps_the_sqlite_file_to_its_owner_in_a_data_directory_that_exi
     assert database.stat().st_mode & 0o777 == 0o600
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes")
+def test_the_write_ahead_log_beside_the_sqlite_file_is_its_owners_too(tmp_path: Path, environ: Any) -> None:
+    """The `-wal` file holds the newest rows: SQLite makes it with the database's mode, and one left loose by an app
+    that stopped hard is set right at the next start."""
+    data = tmp_path / "data"
+    environ(fresh(tmp_path))
+    assert run("app", "migrate") == 0
+    database = data / "open-scheduler.db"
+    settings = read_app_settings(dict(os.environ))[0]
+    beside = [data / "open-scheduler.db-wal", data / "open-scheduler.db-shm"]
+    held = Database(settings.engine.database_url)  # a connection kept open keeps the files
+    try:
+        with held.engine.begin() as connection:
+            connection.exec_driver_sql("PRAGMA user_version = 7")
+        assert [path.stat().st_mode & 0o777 for path in beside] == [0o600, 0o600]
+        for path in (database, *beside):
+            path.chmod(0o644)
+        assert run("app", "migrate") == 0
+        assert [path.stat().st_mode & 0o777 for path in (database, *beside)] == [0o600] * 3
+    finally:
+        held.engine.dispose()
+
+
 def test_migrate_on_an_empty_database(
     empty_database: Database, tmp_path: Path, environ: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:

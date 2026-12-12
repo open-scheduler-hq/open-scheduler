@@ -1,5 +1,6 @@
 """`Database` itself: the engine it makes for a URL (M7 part C review I4)."""
 
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -42,3 +43,70 @@ def test_a_sqlite_writer_waits_up_to_30_s_for_the_write_lock(tmp_path: Path) -> 
             assert connection.exec_driver_sql("PRAGMA busy_timeout").scalar() == 30000
     finally:
         database.engine.dispose()
+
+
+def _mode(database: Database) -> object:
+    with database.engine.connect() as connection:
+        return connection.exec_driver_sql("PRAGMA journal_mode").scalar()
+
+
+def test_a_sqlite_file_is_in_wal_mode_so_a_write_commits_beside_an_open_read(tmp_path: Path) -> None:
+    """Write-ahead logging: readers don't hold up the writer, nor it them. A commit stays synced to the disk
+    (`synchronous` FULL), so it survives a power cut."""
+    path = tmp_path / "ours.db"
+    database = Database(f"sqlite:///{path}")
+    try:
+        assert _mode(database) == "wal"
+        with database.engine.begin() as connection:
+            connection.execute(text("CREATE TABLE t (v INTEGER)"))
+            connection.execute(text("INSERT INTO t VALUES (1)"))
+        with database.engine.connect() as reader:
+            reader.exec_driver_sql("BEGIN")
+            assert reader.exec_driver_sql("SELECT count(*) FROM t").scalar() == 1
+            with database.engine.connect() as writer:
+                assert writer.exec_driver_sql("PRAGMA synchronous").scalar() == 2
+                writer.exec_driver_sql("PRAGMA busy_timeout = 0")  # it needn't wait for the read
+                writer.execute(text("INSERT INTO t VALUES (2)"))
+                writer.commit()
+            assert reader.exec_driver_sql("SELECT count(*) FROM t").scalar() == 1  # as it was when the read began
+        assert (tmp_path / "ours.db-wal").exists()
+    finally:
+        database.engine.dispose()
+    assert [found.name for found in tmp_path.iterdir()] == ["ours.db"]  # closed: one file again, with everything
+
+
+def test_a_database_in_memory_has_no_wal_and_no_warning(caplog: pytest.LogCaptureFixture) -> None:
+    for url in ("sqlite://", "sqlite:///:memory:", "sqlite:///file:shared?mode=memory&cache=shared&uri=true"):
+        database = Database(url)
+        try:
+            assert _mode(database) == "memory"
+        finally:
+            database.engine.dispose()
+    assert caplog.records == []
+
+
+def test_a_file_that_refuses_wal_still_opens_and_warns_once(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    """A read-only file can't change its mode; neither can one on some file systems."""
+    path = tmp_path / "host.db"
+    with sqlite3.connect(path) as made:
+        made.execute("CREATE TABLE t (v INTEGER)")
+    made.close()
+    database = Database(f"sqlite:///file:{path}?mode=ro&uri=true")
+    try:
+        with database.engine.connect() as first, database.engine.connect() as second:
+            assert first.exec_driver_sql("SELECT count(*) FROM t").scalar() == 0
+            assert second.exec_driver_sql("PRAGMA foreign_keys").scalar() == 1  # what comes after still applies
+        (warning,) = caplog.records
+        assert warning.levelname == "WARNING"
+        assert "write-ahead log" in warning.getMessage()
+    finally:
+        database.engine.dispose()
+
+
+def test_a_hosts_own_engine_keeps_its_journal_mode(tmp_path: Path) -> None:
+    """The library adds no listener to an engine it didn't make, and changes nothing about its file."""
+    engine = create_engine(f"sqlite:///{tmp_path / 'host.db'}")
+    try:
+        assert _mode(Database(engine)) == "delete"
+    finally:
+        engine.dispose()

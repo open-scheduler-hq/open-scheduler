@@ -112,9 +112,9 @@ def open_installation(settings: AppSettings, *, fingerprint: bool = True) -> tup
 
 def _data_dir(settings: AppSettings) -> None:
     """`app serve` and `app migrate` make the data directory (mode 0700): the SQLite file and the key go there. The
-    SQLite file, with emails, password hashes and bookings, is made 0600 before SQLite opens it (its journal and WAL
-    files take its mode), or set to 0600 if it exists: a directory the operator made may let others in (review of M7
-    part C, M7)."""
+    SQLite file, with emails, password hashes and bookings, is made 0600 before SQLite opens it (SQLite gives its
+    `-wal` and `-shm` files the same mode), or set to 0600 if it exists, with the `-wal` and `-shm` files a stopped app
+    may have left: a directory the operator made may let others in (review of M7 part C, M7)."""
     settings.data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = _sqlite_file(settings)
     if path is None or os.name != "posix":
@@ -122,13 +122,21 @@ def _data_dir(settings: AppSettings) -> None:
     try:
         os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
     except FileExistsError:
-        if path.stat().st_mode & 0o077:
-            try:
-                path.chmod(0o600)
-            except OSError as error:
-                _log.warning("the database %s can be read by others, and its mode can't be changed: %s", path, error)
+        for suffix in ("", "-wal", "-shm"):
+            _keep_to_owner(path.with_name(path.name + suffix))
     except OSError:
         pass  # its directory doesn't exist or can't be written: opening the database says why
+
+
+def _keep_to_owner(path: Path) -> None:
+    """Set the database's file, or one SQLite keeps beside it, to 0600 if others may read it."""
+    try:
+        if path.stat().st_mode & 0o077:
+            path.chmod(0o600)
+    except FileNotFoundError:
+        pass  # SQLite deletes the files beside the database when the last connection closes
+    except OSError as error:
+        _log.warning("the database file %s can be read by others, and its mode can't be changed: %s", path, error)
 
 
 def migrate_app(settings: AppSettings, *, plugins: Sequence[object] = ()) -> list[str]:

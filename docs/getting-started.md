@@ -107,9 +107,15 @@ default. The API takes only `application/json` bodies (anything else gets 415), 
 stops other sites from sending forms to it in your users' names (CSRF).
 
 **Your own engine:** `create_app` also takes your SQLAlchemy engine instead of a URL, so both share one connection
-pool. On SQLite, turn on foreign keys for that engine. SQLite leaves them off, and the library turns them on only in
-engines it creates itself, because it never adds listeners to yours. The library's foreign keys include the tenant, so
-they're a second guard between tenants.
+pool. On SQLite, turn on foreign keys for that engine, and choose its journal mode. SQLite leaves foreign keys off, and
+the library turns them on only in engines it creates itself, because it never adds listeners to yours. The library's
+foreign keys include the tenant, so they're a second guard between tenants.
+
+An engine the library creates from a `sqlite:///` URL also puts the file in **write-ahead log** mode (WAL), in which
+readers and the writer don't wait for each other; yours keeps the mode you give it. We recommend WAL there too, as
+below, on a local disk: it doesn't work on network file systems. SQLite keeps the mode in the file, so every program
+that opens it uses WAL from then on, and the newest changes are in a `-wal` file beside it: [the self-hosting
+guide](self-hosting.md#sqlites-files) says what that means for copies and backups.
 
 ```python
 from sqlalchemy import create_engine, event
@@ -118,7 +124,8 @@ engine = create_engine("sqlite:///scheduler.db")
 
 
 @event.listens_for(engine, "connect")
-def turn_on_foreign_keys(dbapi_connection, connection_record):
+def set_up_sqlite(dbapi_connection, connection_record):
+    dbapi_connection.execute("PRAGMA journal_mode = WAL")
     dbapi_connection.execute("PRAGMA foreign_keys = ON")
 
 

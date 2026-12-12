@@ -72,7 +72,9 @@ mkdir -p /srv/open-scheduler && sudo chown 10001:10001 /srv/open-scheduler
 docker run -v /srv/open-scheduler:/data …
 ```
 
-`serve --check` says so when it isn't. One engine per SQLite file; for several engines, use PostgreSQL.
+`serve --check` says so when it isn't. One engine per SQLite file, on a local disk; for several engines, or storage on
+the network, use PostgreSQL. Don't copy the file while the engine runs: its newest changes are in
+`open-scheduler.db-wal` beside it ([backups](../../docs/self-hosting.md#sqlites-files)).
 
 ## Settings
 

@@ -110,13 +110,28 @@ Caddy 2.5 and later set `X-Forwarded-For` themselves and ignore a client's own (
 proxy on another machine, publish the port on an address it reaches, and set `OPEN_SCHEDULER_FORWARDED_ALLOW_IPS` to
 the proxy's address.
 
-**Backups.** With SQLite, copy the volume with the app stopped; it holds the database and the key:
+**Backups.** With SQLite, copy the whole volume with the app stopped; it holds the database, the key and the pictures:
 
 ```sh
 docker compose stop app
 docker compose run --rm -T --no-deps --entrypoint tar app -czf - -C /data . > open-scheduler-data.tgz
 docker compose start app
 ```
+
+While the app runs, never copy the database's file: the newest changes are in the files beside it (see [SQLite's
+files](#sqlites-files)), and a copy made while they change can be broken. SQLite's backup command makes a whole copy
+without stopping the app:
+
+```sh
+docker compose exec -T app python -c "import os, sqlite3; os.umask(0o077); \
+  sqlite3.connect('/data/open-scheduler.db').backup(sqlite3.connect('/data/backup.db'))"
+docker compose cp app:/data/backup.db open-scheduler-backup.db
+docker compose exec -T app rm /data/backup.db
+```
+
+(Without Docker: `sqlite3 data/open-scheduler.db ".backup 'open-scheduler-backup.db'"`.) That is the database alone.
+Copy the key (`docker compose cp app:/data/secret-key .`) and the pictures (`docker compose cp app:/data/files .`)
+too.
 
 With PostgreSQL, back up the database with `pg_dump` (`docker compose -f compose.yaml -f compose.postgres.yaml exec
 -T db pg_dump -U open_scheduler -Fc open_scheduler > open-scheduler.dump`), and the volume `open-scheduler_data` as
@@ -132,6 +147,17 @@ docker compose run --rm -T --no-deps --entrypoint sh app \
 docker compose start app
 ```
 
+That empties the volume first, so nothing of the old database stays. To put back only a copy of the database, delete
+the old one's `-wal` and `-shm` files as well: SQLite would read an old `-wal` into the restored file and break it.
+
+```sh
+docker compose stop app
+docker compose run --rm -T --no-deps --entrypoint sh app \
+  -c 'cd /data && rm -f open-scheduler.db-wal open-scheduler.db-shm && cat > open-scheduler.db' \
+  < open-scheduler-backup.db
+docker compose start app
+```
+
 With PostgreSQL, restore the volume the same way (it holds the key), then the database, with the app stopped:
 
 ```sh
@@ -144,6 +170,20 @@ docker compose -f compose.yaml -f compose.postgres.yaml start app
 **Upgrades.** Back up, then `git pull` and `docker compose up -d --build` (or a newer `image:` tag and `docker compose
 up -d`). The app migrates the database as it starts. There's no going back: an older app refuses a database a newer
 one migrated ("the database is newer than this engine"), so restore the backup instead.
+
+## SQLite's files
+
+The app opens its SQLite database with a write-ahead log (WAL), so people who read don't hold up a change, nor a
+change them. Beside `open-scheduler.db` there are then two more files while the app runs, `open-scheduler.db-wal` and
+`open-scheduler.db-shm`. They belong to the database, and `-wal` holds its newest changes:
+
+- Don't delete, move or copy one without the others. They go away when the app stops; after a crash they stay, and the
+  next start reads them.
+- They have the database's mode: `app serve` and `app migrate` keep all three readable by their owner only (0600).
+- **Keep the database on a local disk.** A write-ahead log doesn't work on a network file system (NFS, SMB), and there
+  SQLite can't always tell: the database can break. For storage on the network use PostgreSQL.
+- On a file system that refuses the mode, or with a read-only file, the app logs a warning once and works without it.
+- A change that was confirmed survives a crash and a power cut: each one is synced to the disk.
 
 ## Kubernetes (Helm)
 

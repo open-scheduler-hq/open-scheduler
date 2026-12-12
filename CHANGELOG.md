@@ -9,6 +9,13 @@ packages, the npm packages, the container images and the Helm chart share one ve
 
 Everything below will be the first release, 0.1.0: the v1 roadmap ([docs/roadmap.md](docs/roadmap.md), M1–M9).
 
+### Changed
+
+- **SQLite files use a write-ahead log** (WAL) when the library opens them from a URL: readers and the writer no longer
+  wait for each other. While the app runs there are `-wal` and `-shm` files beside the database, so a running database
+  must not be copied file by file, and it must be on a local disk ([docs/self-hosting.md](docs/self-hosting.md),
+  "SQLite's files"). An engine a host passes in is left as it is.
+
 ### Added
 
 - **The scheduling engine** (`open-scheduler`, Python 3.11+): resource types and booking types with custom fields,
