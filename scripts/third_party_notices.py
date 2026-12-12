@@ -6,7 +6,7 @@ Two builds bundle third-party code: the app's web build (`js/app-web`, shipped i
 (so from the lockfile): `dependencies`, `optionalDependencies` and `peerDependencies` (a third party's optional peers
 aside), through our own workspace packages, which aren't listed, less those the bundler drops (`LEFT_OUT`). Each
 package's license files are copied as it ships them, and Bryntum's `licenses.md` (its own third-party notices, with
-the SIL Open Font License) with them.
+the SIL Open Font License) with them. A license that isn't in `ALLOWED_LICENSES` stops the script: a person decides.
 
     python scripts/third_party_notices.py          # rewrite THIRD_PARTY_NOTICES.md (`just third-party-notices`)
     python scripts/third_party_notices.py --check  # exit 1 when it's out of date (`just lint`)
@@ -24,9 +24,13 @@ from typing import Any, cast
 
 ROOT = Path(__file__).resolve().parent.parent
 OUTPUT = "THIRD_PARTY_NOTICES.md"
+SCRIPT = Path(__file__).name
 # The workspace packages whose builds bundle third-party code.
 BUNDLES = ("app-web", "elements")  # in js/
 LICENSE_FILE = re.compile(r"^(licen[cs]e|copying|notice)([.-].*)?$", re.IGNORECASE)
+# The licenses (SPDX ids, as `package.json` names them) we may bundle in our MIT packages, with their texts. For
+# another, or an expression: check what it asks for before adding it here, or do without the package.
+ALLOWED_LICENSES = frozenset({"MIT", "ISC", "0BSD", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0"})
 # Bryntum ships its own third-party notices beside its license (Font Awesome, chronograph, the OFL's text).
 EXTRA_FILES = {"@bryntum/": ("licenses.md",)}
 FONT_AWESOME_FROM = "@bryntum/core-community"
@@ -93,7 +97,7 @@ def normalized(text: str) -> str:
 
 def bundled(root: Path, left_out: dict[str, str] = LEFT_OUT) -> list[Package]:
     """The third-party packages the bundles hold, by name, without those `left_out` and what only they need. Stops
-    (`SystemExit`) on one without a license file."""
+    (`SystemExit`) on one without a license file, or whose license isn't in `ALLOWED_LICENSES`."""
     js = (root / "js").resolve()
     todo = [js / bundle for bundle in BUNDLES]
     seen: set[Path] = set()
@@ -128,7 +132,11 @@ def bundled(root: Path, left_out: dict[str, str] = LEFT_OUT) -> list[Package]:
         found[(name, version)] = Package(
             name, version, str(manifest.get("license", "")), url_of(manifest), texts, folder
         )
-    return [found[key] for key in sorted(found)]
+    packages = [found[key] for key in sorted(found)]
+    if refused := [package for package in packages if package.license not in ALLOWED_LICENSES]:
+        names = "\n".join(f"{package.name} {package.version}: {package.license or '(none)'}" for package in refused)
+        raise SystemExit(f"Bundled packages whose license isn't in ALLOWED_LICENSES (scripts/{SCRIPT}):\n{names}")
+    return packages
 
 
 def fenced(text: str) -> str:

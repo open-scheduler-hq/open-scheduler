@@ -12,7 +12,9 @@ It changes, each in place and nothing else in the file:
 - the examples' own versions (`examples/*/pyproject.toml`);
 and then re-locks the four uv projects (`uv lock` in `python/` and `examples/{fastapi,django,flask}`), which CI runs
 locked. Every place is checked before anything is written: one that moved stops it with its name. It warns about a
-plugin's `OPEN_SCHEDULER_REQUIRES` range that excludes the new version (the built-in plugins move with the core).
+plugin's `OPEN_SCHEDULER_REQUIRES` range that excludes the new version (the built-in plugins move with the core), and
+about a version lower than today's. Given today's version, it checks the places and re-locks: after a `uv lock` that
+failed, run it again.
 
 Afterwards: `just gen-client` (it should change nothing), the tests, and `scripts/check-release-tag.py v<version>`.
 It needs `packaging` (run it with `uv run`, from `python/`).
@@ -170,8 +172,9 @@ def main(argv: list[str] | None = None) -> int:
     new = spellings(args.version)
     old = spellings(current(root))
     if new == old:
-        print(f"The packages are {new[0]} already: nothing to change.")
-        return 0
+        print(f"The packages are {new[0]} already: only the locks are left to check.")
+    elif Version(new[0]) < Version(old[0]):
+        print(f"warning: {new[0]} is lower than {old[0]}, the packages' version today", file=sys.stderr)
     if strays := stray_pins(root, old[0]):
         raise SystemExit("Pins between the packages disagree with their version:\n" + "\n".join(strays))
     planned: dict[Path, str] = {}

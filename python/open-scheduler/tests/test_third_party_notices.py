@@ -143,6 +143,25 @@ def test_a_bundled_package_without_a_license_file_stops_the_script(repo: Path) -
         load().bundled(repo)
 
 
+@pytest.mark.parametrize("license_id", ["GPL-3.0-only", "SEE LICENSE IN LICENSE", "(MIT OR GPL-2.0)", None])
+def test_a_license_that_isnt_on_the_list_stops_the_script(repo: Path, license_id: str | None) -> None:
+    """Its text would be copied like any other's: whether we may ship it is a person's decision."""
+    path = next((repo / "js/node_modules/.pnpm").glob("cookie@*")) / "node_modules/cookie/package.json"
+    fields = json.loads(path.read_text()) | {"license": license_id}
+    path.write_text(json.dumps({key: value for key, value in fields.items() if value is not None}))
+    for args in ([], ["--check"]):
+        done = run("--root", str(repo), *args)
+        assert done.returncode == 1
+        assert f"cookie 1.2.0: {license_id or '(none)'}" in done.stderr and "ALLOWED_LICENSES" in done.stderr
+    assert not (repo / "THIRD_PARTY_NOTICES.md").exists()
+
+
+def test_the_task_runner_uses_the_projects_python() -> None:
+    """Not whichever `python3` is first on the PATH: macOS's own is 3.9, too old for the script."""
+    recipes = [line for line in (REPO / "justfile").read_text().splitlines() if SCRIPT.name in line]
+    assert len(recipes) == 2 and all("uv run python ../scripts/" in line for line in recipes), recipes
+
+
 def test_check_says_when_the_file_is_stale(repo: Path) -> None:
     assert run("--root", str(repo)).returncode == 0
     assert (repo / "THIRD_PARTY_NOTICES.md").is_file()
@@ -165,14 +184,14 @@ def test_the_committed_notices_are_current() -> None:
 
 def test_a_package_the_bundler_drops_is_left_out_with_what_it_alone_needs(repo: Path) -> None:
     """The closure is a superset: a dependency the bundler drops (server-side code, types only) isn't shipped, so its
-    license isn't a notice we owe, nor are its own dependencies' (the release review, I-1)."""
+    license isn't a notice we owe, nor are its own dependencies'."""
     found = [p.name for p in load().bundled(repo, left_out={"cookie": "server-side cookies, dropped by the bundler"})]
     assert found == ["@bryntum/core-community", "fetcher", "router"]
 
 
 @pytest.mark.skipif(not (REPO / "js" / "node_modules").is_dir(), reason="needs the JS dependencies (pnpm install)")
 def test_the_committed_notices_hold_only_what_the_bundles_ship_and_no_email_address() -> None:
-    """Built with source maps, the web build and the standalone bundle hold none of these (the release review, I-1);
+    """Built with source maps, the web build and the standalone bundle hold none of these;
     cookie-es's license names its authors' email addresses, which the notices would serve from every installation."""
     text = (REPO / "THIRD_PARTY_NOTICES.md").read_text()
     for dropped in ("cookie-es", "@remix-run/route-pattern", "openapi-typescript-helpers"):

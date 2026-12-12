@@ -1,5 +1,5 @@
-"""The version bump (the release review's I-1): `scripts/bump_version.py <version>` sets every place the packages'
-version lives, which move together (`CLAUDE.md` §4.10), so that `scripts/check-release-tag.py v<version>` passes."""
+"""The version bump: `scripts/bump_version.py <version>` sets every place the packages' version lives, which move
+together (`CLAUDE.md` §4.10), so that `scripts/check-release-tag.py v<version>` passes."""
 
 import importlib.util
 import json
@@ -155,5 +155,27 @@ def test_a_pin_to_another_version_stops_it(copy: Path) -> None:
 
 def test_the_same_version_changes_nothing(copy: Path) -> None:
     before = {path: path.read_bytes() for path in copy.rglob("*") if path.is_file()}
-    assert bump.main([current(), "--root", str(copy)]) == 0
+    assert bump.main([current(), "--root", str(copy), "--no-lock"]) == 0
     assert {path: path.read_bytes() for path in copy.rglob("*") if path.is_file()} == before
+
+
+def test_the_same_version_again_still_locks(copy: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A first run whose `uv lock` failed (offline, say) leaves the manifests bumped and the locks behind: running it
+    again finishes the job."""
+    locked: list[str] = []
+
+    def run(command: list[str], *, cwd: Path, check: bool) -> None:
+        assert command[1:] == ["lock"] and check
+        locked.append(cwd.relative_to(copy).as_posix())
+
+    monkeypatch.setattr(bump.shutil, "which", str)  # a uv on the PATH: its own name
+    monkeypatch.setattr(bump.subprocess, "run", run)
+    assert bump.main([current(), "--root", str(copy)]) == 0
+    assert locked == list(bump.LOCKED)
+
+
+def test_a_lower_version_is_warned_about(copy: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert bump.main([NEW, "--root", str(copy), "--no-lock"]) == 0
+    assert "lower" not in capsys.readouterr().err
+    assert bump.main([BEFORE, "--root", str(copy), "--dry-run"]) == 0
+    assert f"warning: {BEFORE} is lower than {NEW}" in capsys.readouterr().err
