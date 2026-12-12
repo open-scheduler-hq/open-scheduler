@@ -48,6 +48,8 @@ docker logs open-scheduler        # "… open http://localhost:8080/setup and en
 
 - `/data` holds the SQLite database and the secret key the app makes at its first start. Keep the volume: a new key
   can't read what the old one sealed.
+- **Keep `/data` on a local disk of the machine that runs the container**, not on a NAS share (NFS, SMB): SQLite's
+  database can break there ([SQLite's files](#sqlites-files)). For storage on the network use PostgreSQL.
 - `OPEN_SCHEDULER_PUBLIC_URL` is required: the app listens on every address of the container, and refuses to start
   without it.
 - The image sets `OPEN_SCHEDULER_HOST` (`0.0.0.0`) and `OPEN_SCHEDULER_DATA_DIR` (`/data`), and the app listens on
@@ -90,6 +92,8 @@ only from its public URL's origin, `http://localhost:8080` unless you set anothe
 - **Email:** `-f compose.mail.yaml` adds Mailpit, which catches every email the app sends; its inbox is on
   `http://localhost:8025`. For real email, set `OPEN_SCHEDULER_SMTP_HOST` and the other SMTP settings in `.env`
   instead.
+- **Storage:** the volume `data` is on this machine's disk. Don't move it to a NAS share (NFS, SMB): SQLite's database
+  can break there ([SQLite's files](#sqlites-files)).
 - The app is published on `127.0.0.1` only, runs read-only without capabilities, and gets 75 seconds to stop.
 - To run a published image instead of a build, remove `build:` and its two lines from `compose.yaml`, and set
   `image:` to `ghcr.io/open-scheduler-hq/open-scheduler:<version>` (with PostgreSQL, an image you built with the

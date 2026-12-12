@@ -29,6 +29,7 @@ services:
       - 127.0.0.1:${APP_PORT:-8080}:8080
     volumes:
       # The SQLite database and the secret key the app makes at its first start: keep this volume, and back it up.
+      # On this machine's own disk: on a NAS share (NFS, SMB) SQLite's database can break.
       - data:/data
     read_only: true
     tmpfs:
