@@ -2,7 +2,7 @@
 
 > **Status: the v1 roadmap (M1–M9) is done; not yet released** (0.1.0 is being prepared:
 > [`CHANGELOG.md`](CHANGELOG.md)). This file is the agreed technical design. v1 was built in milestones, each with
-> its own spec and plan; the milestones are in [`docs/roadmap.md`](docs/roadmap.md), each milestone's spec in
+> its own spec; the milestones are in [`docs/roadmap.md`](docs/roadmap.md), each milestone's spec in
 > [`docs/specs/`](docs/specs/).
 
 ## 1. Vision
@@ -211,7 +211,7 @@ open-scheduler/
 │  ├─ elements/                    @open-scheduler/elements
 │  ├─ react/                       @open-scheduler/react
 │  └─ app-web/                     APP frontend (React)
-├─ docs/                           guides (getting started, self-hosting, templates, AI, Bryntum), specs, plans
+├─ docs/                           guides (getting started, self-hosting, templates, AI, Bryntum), specs
 ├─ deploy/                         app image, headless engine image, compose, Helm (one-click templates: later)
 ├─ examples/                       FastAPI, Django, Flask, Spring Boot (service mode), plain HTML, React
 ├─ scripts/                        release tag check, version bump, third-party notices

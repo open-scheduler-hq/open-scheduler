@@ -693,19 +693,19 @@ New problem codes, with English and German texts: `user.not_found`, `identity.ke
 12. **Webhook signatures checked by hand in Java**, with `javax.crypto`: a few lines that show the scheme, with no
     dependency to vet.
 13. **Django 5.2 LTS, Flask 3, Spring Boot 4, Java 21**: the current long-term or major versions.
-14. **Amended with the part A plan** (`docs/plans/2026-12-05-m6a-identity.md`): the binding hook is `bind_scheduler`
+14. **Amended with the part A plan**: the binding hook is `bind_scheduler`
     (an `isinstance` check on a protocol looks only at names, and `bind` is common, e.g. sockets); `JwtHooks` ends
     streams at `exp` plus the leeway; a closed hub answers 503; `KnownUsers` prunes itself. With its review: a
     secret's default algorithms are those it is long enough for (HS384 needs 48 bytes, HS512 64), a key ring of the
     host's own comes with `custom_keys=True`, a PEM text may hold several keys, a subclass of `JwtHooks` given `users`
     has the user lookups, and control characters in a name become spaces (§2.3).
-15. **Amended with the part B plan** (`docs/plans/2026-12-05-m6b-engine.md`, after its review): the image sets
+15. **Amended with the part B plan** (after its review): the image sets
     `OPEN_SCHEDULER_DATABASE_URL_DEFAULT` instead of the URL itself, so `_FILE` works on it; the access log is off
     unless `OPEN_SCHEDULER_ACCESS_LOG=true`, since a feed's URL holds its secret; empty values are unset and quoted
     ones refused; Kubernetes' service-link variables are skipped; CORS origins are normalized; a public URL's path may
     not be `/v1`. `create_server` also takes `hooks` (or a factory given the engine's database), `keys` and
     `plugins`.
-16. **Amended with the part C plan** (`docs/plans/2026-12-06-m6c-django-flask.md`): the spike found streams reach the
+16. **Amended with the part C plan**: the spike found streams reach the
     browser unbuffered through a2wsgi and waitress, so Flask keeps waitress and live mode. a2wsgi 1.10 never ends a
     stream whose browser went away, so Flask mounts the API with the example's `mount_asgi`, which cancels a
     response's task when the server closes or drops it before its end; waitress keeps reading busy connections
@@ -715,7 +715,7 @@ New problem codes, with English and German texts: `user.not_found`, `identity.ke
     (`restart`) before they stop. Flask's session holds an HMAC of the user's password hash, so a new password signs
     the other sessions out, as in Django. `DJANGO_DEBUG` and `FLASK_DEBUG` give cookies that work over plain http.
     The examples' tests run on SQLite only; the library's own tests cover PostgreSQL.
-17. **Amended with the part D plan** (`docs/plans/2026-12-06-m6d-spring-boot.md`, after its review): the app finds
+17. **Amended with the part D plan** (after its review): the app finds
     its webhook by `external_id` (`spring-example:webhook`), as it finds everything else, rather than by URL, and
     PATCHes its URL, events and `active` when they differ, so a new webhook URL updates it rather than adding a
     second one. Without Docker, `just spring-boot` runs the engine with uv and the app with `./gradlew bootRun`,
