@@ -1,8 +1,9 @@
 # Open Scheduler: project context
 
-> **Status: design phase.** This file is the agreed technical design. Implementation follows in milestones, each with
-> its own plan, because v1 is too big for a single plan. The milestones are in [`docs/roadmap.md`](docs/roadmap.md);
-> each milestone's spec is in [`docs/specs/`](docs/specs/).
+> **Status: the v1 roadmap (M1–M9) is done; not yet released** (0.1.0 is being prepared:
+> [`CHANGELOG.md`](CHANGELOG.md)). This file is the agreed technical design. v1 was built in milestones, each with
+> its own spec and plan; the milestones are in [`docs/roadmap.md`](docs/roadmap.md), each milestone's spec in
+> [`docs/specs/`](docs/specs/).
 
 ## 1. Vision
 
@@ -210,9 +211,11 @@ open-scheduler/
 │  ├─ elements/                    @open-scheduler/elements
 │  ├─ react/                       @open-scheduler/react
 │  └─ app-web/                     APP frontend (React)
-├─ docs/                           library guides, API reference, self-hosting
-├─ deploy/                         app image, headless engine image, compose, Helm, one-click templates
-└─ examples/                       FastAPI, Django, Spring Boot (service mode), plain HTML, React
+├─ docs/                           guides (getting started, self-hosting, templates, AI, Bryntum), specs, plans
+├─ deploy/                         app image, headless engine image, compose, Helm (one-click templates: later)
+├─ examples/                       FastAPI, Django, Flask, Spring Boot (service mode), plain HTML, React
+├─ scripts/                        release tag check, version bump, third-party notices
+└─ openapi.json                    the library's API reference (the app's and the AI plugin's are in their packages)
 ```
 
 | Concern | Python | TypeScript |
@@ -224,7 +227,8 @@ open-scheduler/
 | Build / publish | uv build → PyPI | Vite → npm |
 
 - Python and TS package versions **move together**.
-- **GitHub Actions CI:** tests on both databases, a Docker image on GHCR, PyPI/npm publishing with signed provenance.
+- **GitHub Actions CI:** tests on both databases; a release (tag `v<version>`) pushes both images to GHCR and makes the
+  GitHub release. PyPI/npm publishing with signed provenance is planned and not wired yet.
 - **Task runner `just`:** `just dev`, `just test`, `just gen-client`.
 
 ### 4.11 Integration modes

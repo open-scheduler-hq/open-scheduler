@@ -1,5 +1,5 @@
 """The release's version check (M6 spec §4.2; part B plan, decision 22): `scripts/check-release-tag.py` compares a tag
-with every package's version, Python's and TypeScript's after normalizing (`0.1.0.dev0` ↔ `0.1.0-dev.0`), since they
+with every package's version, Python's and TypeScript's after normalizing (`1.2.0rc1` ↔ `1.2.0-rc.1`), since they
 move together (`CLAUDE.md` §4.10)."""
 
 import importlib.util
@@ -11,6 +11,7 @@ from pathlib import Path
 from types import ModuleType
 
 import pytest
+from packaging.version import Version
 
 REPO = Path(__file__).resolve().parents[3]
 SCRIPT = REPO / "scripts" / "check-release-tag.py"
@@ -43,11 +44,17 @@ def current() -> str:
     return load().versions(REPO)[0][1]
 
 
+def current_npm() -> str:
+    """The current version in npm's spelling (`scripts/bump_version.py` writes it so)."""
+    return next(version for name, version in load().versions(REPO) if name == "@open-scheduler/core")
+
+
 def test_the_tag_of_the_current_version_passes_and_says_what_to_publish() -> None:
     version = current()
     done = run(f"v{version}")
     assert done.returncode == 0, done.stderr
-    assert done.stdout.splitlines() == [f"version={version}", "prerelease=true"]  # 0.1.0.dev0 is a pre-release
+    prerelease = "true" if Version(version).is_prerelease else "false"
+    assert done.stdout.splitlines() == [f"version={Version(version)}", f"prerelease={prerelease}"]
 
 
 def test_another_version_fails_naming_each_package() -> None:
@@ -59,7 +66,7 @@ def test_another_version_fails_naming_each_package() -> None:
     assert done.stdout == ""
 
 
-@pytest.mark.parametrize("tag", ["0.1.0.dev0", "version-0.1.0", "v", "vnot-a-version", ""])
+@pytest.mark.parametrize("tag", ["1.2.0", "version-1.2.0", "v", "vnot-a-version", ""])
 def test_a_tag_that_isnt_v_and_a_version_fails(tag: str) -> None:
     done = run(tag)
     assert done.returncode == 1
@@ -69,7 +76,7 @@ def test_a_tag_that_isnt_v_and_a_version_fails(tag: str) -> None:
 def test_npm_and_python_spellings_of_one_version_match(copy: Path) -> None:
     core = copy / "js/core/package.json"
     manifest = json.loads(core.read_text())
-    assert manifest["version"] == "0.1.0-dev.0"  # npm's spelling of 0.1.0.dev0
+    assert manifest["version"] == current_npm() and Version(manifest["version"]) == Version(current())
     for path, version in (
         ("python/open-scheduler/pyproject.toml", "1.2.0rc1"),
         ("js/core/package.json", "1.2.0-rc.1"),
@@ -119,7 +126,7 @@ def test_the_chart_moves_with_the_packages(copy: Path, field: str) -> None:
     """Part I plan, decision 6: the Helm chart's version (npm's spelling) and appVersion (the image's tag, Python's)
     are the packages' version, so a release can't publish a chart naming another image."""
     chart = (copy / CHART).read_text()
-    assert "\nversion: 0.1.0-dev.0\n" in chart and '\nappVersion: "0.1.0.dev0"\n' in chart
+    assert f"\nversion: {current_npm()}\n" in chart and f'\nappVersion: "{current()}"\n' in chart
     set_chart(copy / CHART, **{field: "0.2.0"})
     done = run("--root", str(copy), "--same-version")
     assert done.returncode == 1

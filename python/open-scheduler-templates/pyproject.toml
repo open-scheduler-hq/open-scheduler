@@ -5,6 +5,8 @@ description = "Open Scheduler's template packs: vacation and absence, equipment 
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
+# PEP 639 keeps license files inside the project: LICENSE is a copy of the repository's, which a test compares.
+license-files = ["LICENSE"]
 authors = [{ name = "Open Scheduler contributors" }]
 classifiers = [
     "Development Status :: 2 - Pre-Alpha",
@@ -14,6 +16,13 @@ classifiers = [
 dependencies = [
     "open-scheduler==0.1.0.dev0",  # the versions move together (CLAUDE.md §4.10)
 ]
+
+[project.urls]
+Homepage = "https://github.com/open-scheduler-hq/open-scheduler"
+Documentation = "https://github.com/open-scheduler-hq/open-scheduler/tree/main/docs"
+Repository = "https://github.com/open-scheduler-hq/open-scheduler"
+Issues = "https://github.com/open-scheduler-hq/open-scheduler/issues"
+Changelog = "https://github.com/open-scheduler-hq/open-scheduler/blob/main/CHANGELOG.md"
 
 # A built-in plugin (M8 spec §8.2): the library loads it from this entry point.
 [project.entry-points."open_scheduler.plugins"]

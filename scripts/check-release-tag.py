@@ -2,7 +2,7 @@
 
 Python's and TypeScript's packages move together (`CLAUDE.md` §4.10): a release's tag, `v<version>`, must be the
 version of every package that is published, and the Helm chart's `version` and `appVersion` (the image's tag), after
-normalizing (npm's `0.1.0-dev.0` is Python's `0.1.0.dev0`).
+normalizing (npm's `1.2.0-rc.1` is Python's `1.2.0rc1`). `scripts/bump_version.py <version>` sets them all.
 
     python scripts/check-release-tag.py v0.1.0          # a tag: every package is 0.1.0
     python scripts/check-release-tag.py --same-version  # a dry run: every package has one version

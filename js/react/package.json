@@ -10,6 +10,10 @@
     "url": "git+https://github.com/open-scheduler-hq/open-scheduler.git",
     "directory": "js/react"
   },
+  "homepage": "https://github.com/open-scheduler-hq/open-scheduler/tree/main/js/react#readme",
+  "bugs": {
+    "url": "https://github.com/open-scheduler-hq/open-scheduler/issues"
+  },
   "files": [
     "dist"
   ],
@@ -26,7 +30,9 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run && vitest run --config vitest.react18.config.ts"
+    "test": "vitest run && vitest run --config vitest.react18.config.ts",
+    "prepack": "node ../pack-files.mjs",
+    "postpack": "node ../pack-files.mjs --clean"
   },
   "dependencies": {
     "@open-scheduler/elements": "workspace:*"
@@ -54,5 +60,9 @@
     "typescript": "~5.9.3",
     "vite": "^8.4.1",
     "vitest": "^5.1.2"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
   }
 }

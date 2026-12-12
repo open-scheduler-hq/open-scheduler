@@ -609,7 +609,7 @@ def _django_and_flask(guide: str) -> str:
 
 def test_the_guide_tells_hosts_in_other_languages_about_the_spring_boot_example() -> None:
     guide = GUIDE.read_text(encoding="utf-8")
-    assert "> **Status:** M6 done" in guide
+    assert "> **Status:** the v1 roadmap (M1–M9) is done" in guide
     section = guide[guide.index("### A backend in another language: the Spring Boot example") : guide.index("## 19.")]
     for words in (
         "`examples/spring-boot`",  # M6 spec §7

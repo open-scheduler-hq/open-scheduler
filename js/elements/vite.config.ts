@@ -9,6 +9,17 @@ function external(id: string): boolean {
   return id.startsWith('@bryntum/') && !/\.(css|woff2)(\?.*)?$/.test(id);
 }
 
+/**
+ * The standalone file is mostly Bryntum: its first lines name the licenses it carries; the texts are in the package's
+ * THIRD_PARTY_NOTICES.md (`scripts/third_party_notices.py`).
+ */
+const standaloneBanner = `/*!
+ * @open-scheduler/elements, standalone. MIT License (see LICENSE).
+ * Bundles Bryntum Scheduler, Grid, Calendar and Core Community (MIT License, Copyright (c) Bryntum AB),
+ * Font Awesome Free's solid font (SIL OFL 1.1; icons CC BY 4.0, https://fontawesome.com) and the dependencies of
+ * @open-scheduler/core: their notices and license texts are in THIRD_PARTY_NOTICES.md.
+ */`;
+
 export default defineConfig(({ mode }) => {
   const standalone = mode === 'standalone';
   return {
@@ -32,7 +43,7 @@ export default defineConfig(({ mode }) => {
         formats: ['es'],
         fileName: (_format, name) => `${name}.js`,
       },
-      rollupOptions: standalone ? {} : { external },
+      rollupOptions: standalone ? { output: { banner: standaloneBanner } } : { external },
       emptyOutDir: !standalone,
       // The standalone bundle is mostly Bryntum; its map would be 12 MB.
       sourcemap: !standalone,

@@ -21,6 +21,9 @@ npm install @bryntum/calendar-community
 
 React 18 or newer. Bryntum's Community packages are peer dependencies, so a page has one copy of them.
 
+The packages aren't on npm yet: until then, build them from a checkout of the repository (`just build`),
+pack them (`pnpm pack` in `js/core`, `js/elements` and `js/react`) and install the three tarballs.
+
 ## Use
 
 ```tsx
@@ -65,6 +68,7 @@ Components frameworks.
 
 ## Example
 
-`examples/react` in the repository: a Vite app against the demo host, with a timeline and a "New booking" form.
+[`examples/react`](https://github.com/open-scheduler-hq/open-scheduler/tree/main/examples/react) in the repository: a
+Vite app against the demo host, with a timeline and a "New booking" form.
 
 MIT licensed.

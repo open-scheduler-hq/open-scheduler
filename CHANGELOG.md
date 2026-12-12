@@ -1,0 +1,46 @@
+# Changelog
+
+All notable changes to Open Scheduler are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html); before 1.0, a minor version may change APIs. The Python
+packages, the npm packages, the container images and the Helm chart share one version.
+
+## [Unreleased]
+
+Everything below will be the first release, 0.1.0: the v1 roadmap ([docs/roadmap.md](docs/roadmap.md), M1–M9).
+
+### Added
+
+- **The scheduling engine** (`open-scheduler`, Python 3.11+): resource types and booking types with custom fields,
+  a resource tree per workspace over resources shared within a tenant, and one capacity model for exclusive booking,
+  shared capacity and partial allocation, with a conflict check that holds under simultaneous requests. SQLite or
+  PostgreSQL, with its own tables and migrations, and every query filtered by tenant.
+- **Rules:** working hours, public holidays by country and region, blocked periods, time zones, half days, minimum and
+  maximum length, notice and how far ahead; series expanded on the server; approvals in one or more stages with
+  substitutes; quotas and allowances with pro-rating, carry-over and expiry, and balances; tentative bookings;
+  rules that look across resources ("max N away", qualified users).
+- **Permissions and privacy:** roles per workspace (view, book for self, book for others, approve, administer);
+  other workspaces see busy or free only; private booking types and fields.
+- **The REST API** (OpenAPI), mounted in FastAPI, Starlette, Django or Flask with your own login through hooks, or
+  called without HTTP. Domain events, live updates over server-sent events (across instances through PostgreSQL's
+  LISTEN/NOTIFY), signed webhooks, a job queue in the database with an optional worker.
+- **Plugins** through entry points: routes, job kinds, event handlers, permissions, tables, field types, rule kinds,
+  notification channels, settings and UI modules. Built in: ICS calendar feeds, CSV export and notifications.
+- **Files and pictures** on local disk or any S3-compatible store; a resource's page with a QR code.
+- **UI packages:** `@open-scheduler/core` (typed API client, live updates, translations),
+  `@open-scheduler/elements` (`<os-timeline>`, `<os-calendar>`, `<os-list>`, `<os-booking-form>`, `<os-balances>`:
+  filtering, tree grouping, utilization, light and dark, phones and touch) and `@open-scheduler/react`, built on
+  Bryntum Scheduler, Grid and Calendar Community.
+- **Service mode:** `open-scheduler serve` and the engine's container image, for a backend in any language, with
+  JWT/JWKS sign-in and role mapping. Examples: FastAPI, Django, Flask, Spring Boot, plain HTML and React.
+- **The app** (`open-scheduler-app`): first-run setup, organizations, local accounts, any OIDC provider, a second
+  factor (TOTP), invitations, API tokens, email over SMTP, notifications, admin screens for people, roles, workspaces,
+  resource and booking types, calendars and quotas, and the web app. One container image, Docker Compose files and a
+  Helm chart; an admin recovery command.
+- **Templates** (`open-scheduler-templates`): vacation and absence planning, equipment booking and project staffing,
+  offered at setup with sample data.
+- **AI with your own key** (`open-scheduler-ai`), off until an admin adds one: Anthropic, OpenAI or any
+  OpenAI-compatible endpoint; setting a workspace up from a description; booking from a sentence; an MCP server
+  through which a person's assistant reads their schedule and proposes bookings. The AI only suggests; a person
+  confirms.
+- English and German throughout.

@@ -8,7 +8,8 @@ A small Django 5.2 project that embeds Open Scheduler, the way a Python team wou
 - **The page at `/`** shows `<os-timeline>` and `<os-booking-form>` on the first workspace, with live updates.
 - **One SQLite file** holds Django's tables and Open Scheduler's (`os_…`, and the built-in plugins' `osp_…`).
 
-It uses the library from this repository; a project of your own installs `open-scheduler` from PyPI instead.
+It uses the library from this repository. A project of your own will install `open-scheduler` from PyPI once it's
+published; until then, it installs it from a checkout too.
 
 ## Run it
 

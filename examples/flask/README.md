@@ -9,7 +9,8 @@ A small Flask 3 app that embeds Open Scheduler, the way a Python team would add 
 - **One SQLite file** holds the app's `users` table and Open Scheduler's tables (`os_…`, and the built-in plugins'
   `osp_…`).
 
-It uses the library from this repository; a project of your own installs `open-scheduler` from PyPI instead.
+It uses the library from this repository. A project of your own will install `open-scheduler` from PyPI once it's
+published; until then, it installs it from a checkout too.
 
 ## Run it
 

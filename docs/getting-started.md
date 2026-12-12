@@ -5,7 +5,7 @@ next to your own routes, and web components for your pages (a timeline, a calend
 as React components. This guide shows the three ways to use the library, how to say when resources work and what
 bookings may do, how to put the elements on a page, and how plugins add to them.
 
-> **Status:** M6 done, so the library v1 is complete. That covers:
+> **Status:** the v1 roadmap (M1–M9) is done, not yet released. The library v1 (M1–M6) covers:
 >
 > - the walking skeleton and the rules engine: calendars, time zones, booking rules, approvals, quotas and series;
 > - permissions and privacy;
@@ -14,8 +14,9 @@ bookings may do, how to put the elements on a page, and how plugins add to them.
 > - the elements in English and German, on phones, in light and dark, and in React;
 > - embedding in Django and Flask, and service mode, with a Spring Boot example.
 >
-> Nothing is on PyPI or npm yet, so install from a checkout of this repository. Names and APIs may still change
-> before 0.1.0.
+> The app, the templates and the optional AI are built on it (M7–M9: [self-hosting](self-hosting.md),
+> [templates](templates.md), [AI](ai.md)). Nothing is on PyPI or npm yet, so install from a checkout of this
+> repository. Names and APIs may still change before the first release.
 
 ## Try the demo first
 
@@ -3176,7 +3177,8 @@ A backend in another language (Java, .NET, Node, PHP, Go) runs Open Scheduler as
 REST API: the engine, `open-scheduler serve` or its image (below). Its users sign in with your identity
 provider, such as Keycloak, Auth0 or Microsoft Entra ID, and the API checks the provider's access token on each request.
 `open_scheduler.identity.JwtHooks` are the hooks that do this, and a Python app can mount them like any others. They
-need the `jwt` extra: `pip install 'open-scheduler[jwt]'`.
+need the `jwt` extra: `pip install 'open-scheduler[jwt]'` (the packages aren't published yet: until the first
+release, install from a checkout, `pip install -e "path/to/open-scheduler/python/open-scheduler[jwt]"`).
 
 Here a backend signs its own tokens with a secret. Groups in the token map to roles, and the users the engine has seen
 are remembered so that reads and calendar feeds can name them:
@@ -3348,7 +3350,9 @@ print("booking.approve" in company_roles.permissions_for(User(id="erin", groups=
 
 The engine is the library's API run as a service of its own, for a backend in any language: `JwtHooks` built from
 environment variables, the built-in plugins, `/healthz`, `/readyz` and `/openapi.json`, CORS, a limit on request
-bodies, and the jobs. It needs the `jwt` and `server` extras, or the image (below):
+bodies, and the jobs. It needs the `jwt` and `server` extras, or the image (below). The packages aren't published
+yet: until then, install from a checkout,
+`pip install -e "path/to/open-scheduler/python/open-scheduler[jwt,server]"`.
 
 ```sh
 pip install 'open-scheduler[jwt,server]'
@@ -3406,7 +3410,8 @@ for a Service named `open-scheduler` are skipped, except `OPEN_SCHEDULER_PORT`, 
 | `SECRET_KEY`, `SECRET_KEY_OLD` | none | the key (at least 32 bytes; `_FILE` too) that seals secrets plugins store, such as AI keys; the old one while rotating |
 
 **Sealed secrets.** Plugins that store secrets, such as the AI plugin's keys, seal them with
-`OPEN_SCHEDULER_SECRET_KEY`, which needs the `secrets` extra (`pip install 'open-scheduler[jwt,server,secrets]'`). The
+`OPEN_SCHEDULER_SECRET_KEY`, which needs the `secrets` extra (`pip install 'open-scheduler[jwt,server,secrets]'`;
+from a checkout until it's on PyPI). The
 database records the key's fingerprint, and the engine refuses another key. To rotate, move the key to
 `OPEN_SCHEDULER_SECRET_KEY_OLD`, set the new one as `OPEN_SCHEDULER_SECRET_KEY`, and run
 `open-scheduler rotate-secrets --url <database>`, which re-seals every plugin's secrets in one transaction; afterwards

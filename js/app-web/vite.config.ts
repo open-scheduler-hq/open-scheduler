@@ -1,5 +1,6 @@
+import { readFileSync } from 'node:fs';
 import react from '@vitejs/plugin-react';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 
 /**
  * The web app (M7 part F). `vite build` writes into the app package, which serves it (`web/static.py`); `vite` (the
@@ -8,8 +9,24 @@ import { defineConfig } from 'vite';
  */
 const backend = process.env.OS_APP_URL ?? 'http://127.0.0.1:8080';
 
+/**
+ * The build bundles Bryntum, React and the rest of its dependencies, so their licenses travel with it: the repository's
+ * `LICENSE` and `THIRD_PARTY_NOTICES.md` (`scripts/third_party_notices.py`) are copied into the build's top folder.
+ */
+function legalFiles(): Plugin {
+  return {
+    name: 'open-scheduler:legal-files',
+    apply: 'build',
+    generateBundle() {
+      for (const fileName of ['LICENSE', 'THIRD_PARTY_NOTICES.md']) {
+        this.emitFile({ type: 'asset', fileName, source: readFileSync(new URL(`../../${fileName}`, import.meta.url)) });
+      }
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), legalFiles()],
   build: {
     outDir: '../../python/open-scheduler-app/src/open_scheduler_app/web_dist',
     emptyOutDir: true,

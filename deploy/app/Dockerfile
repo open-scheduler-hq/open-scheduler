@@ -26,13 +26,16 @@ SHELL ["/bin/bash", "-e", "-u", "-o", "pipefail", "-c"]
 ENV CI=true
 WORKDIR /src/js
 COPY js/ ./
+# The web build copies the licenses into web_dist, so they ship in the wheel and the image.
+COPY LICENSE THIRD_PARTY_NOTICES.md /src/
 RUN corepack enable
 # Vite writes the build to ../../python/open-scheduler-app/src/open_scheduler_app/web_dist (app-web's outDir).
 RUN --mount=type=cache,id=open-scheduler-pnpm,target=/root/.local/share/pnpm/store \
     mkdir -p /src/python/open-scheduler-app/src/open_scheduler_app \
  && pnpm install --frozen-lockfile --filter "@open-scheduler/app-web..." \
  && pnpm --filter "@open-scheduler/app-web..." build \
- && test -f /src/python/open-scheduler-app/src/open_scheduler_app/web_dist/index.html
+ && test -f /src/python/open-scheduler-app/src/open_scheduler_app/web_dist/index.html \
+ && test -f /src/python/open-scheduler-app/src/open_scheduler_app/web_dist/THIRD_PARTY_NOTICES.md
 
 # --- the packages, installed under /install: the locked requirements of the extras asked for, and the four wheels ---
 FROM ${PYTHON_IMAGE} AS build

@@ -9,7 +9,9 @@ permissions. Your own key's use is never metered by us: the counts below are you
 > are AI workspace setup, booking from a sentence and the MCP server for assistants.
 
 The AI is the built-in plugin `ai` (the package `open-scheduler-ai`). The app installs it. A host of the library or the
-engine installs it with `pip install 'open-scheduler-ai[anthropic,openai]'`.
+engine installs it with `pip install 'open-scheduler-ai[anthropic,openai]'`. It isn't published yet: until the first
+release, install it from a checkout,
+`pip install -e "path/to/open-scheduler/python/open-scheduler-ai[anthropic,openai]"`.
 
 - [Turning it on](#turning-it-on)
 - [AI workspace setup](#ai-workspace-setup)

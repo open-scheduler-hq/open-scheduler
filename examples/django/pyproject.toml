@@ -23,7 +23,8 @@ build-backend = "hatchling.build"
 packages = ["scheduler_site"]
 
 [tool.uv.sources]
-# This repository's library. A project of your own installs `open-scheduler` from PyPI instead.
+# This repository's library. A project of your own will install `open-scheduler` from PyPI once it's published (not
+# yet: until then, from a checkout like this).
 open-scheduler = { path = "../../python/open-scheduler", editable = true }
 
 [dependency-groups]

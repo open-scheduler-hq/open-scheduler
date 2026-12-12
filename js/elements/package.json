@@ -10,8 +10,13 @@
     "url": "git+https://github.com/open-scheduler-hq/open-scheduler.git",
     "directory": "js/elements"
   },
+  "homepage": "https://github.com/open-scheduler-hq/open-scheduler/tree/main/js/elements#readme",
+  "bugs": {
+    "url": "https://github.com/open-scheduler-hq/open-scheduler/issues"
+  },
   "files": [
-    "dist"
+    "dist",
+    "THIRD_PARTY_NOTICES.md"
   ],
   "exports": {
     ".": {
@@ -35,7 +40,9 @@
   "scripts": {
     "build": "vite build && vite build --mode standalone && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "prepack": "node ../pack-files.mjs",
+    "postpack": "node ../pack-files.mjs --clean"
   },
   "dependencies": {
     "@open-scheduler/core": "workspace:*"
@@ -61,5 +68,9 @@
     "typescript": "~5.9.3",
     "vite": "^8.4.1",
     "vitest": "^5.1.2"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
   }
 }

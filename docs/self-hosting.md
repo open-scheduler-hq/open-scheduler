@@ -1,9 +1,9 @@
 # Self-hosting Open Scheduler
 
-> **Status:** M7. This page covers installing the app (from a checkout, with Docker, Docker Compose or Helm), its
-> accounts, sessions, first-run setup, email, sign-in with an OIDC provider, its web app and its admin screens. The
-> web app uses the same APIs any client can: `/api/app/v1/…` for accounts and sessions, `/api/v1/…` for
-> scheduling (the library's API, see [getting started](getting-started.md)).
+> **Status:** the v1 roadmap is done, not yet released. This page covers installing the app (from a checkout, with
+> Docker, Docker Compose or Helm), its accounts, sessions, first-run setup, email, sign-in with an OIDC provider, its
+> web app and its admin screens. The web app uses the same APIs any client can: `/api/app/v1/…` for accounts and
+> sessions, `/api/v1/…` for scheduling (the library's API, see [getting started](getting-started.md)).
 
 The Open Scheduler app is the library with what a host would otherwise build itself: people sign in with an email
 and a password, belong to organizations (each one a tenant of the library), and use the library's API with their
@@ -309,7 +309,8 @@ RUN pip install open-scheduler-templates==<version>
 USER 10001:10001
 ```
 
-The package's version moves with the engine's: install the same one.
+The package's version moves with the engine's: install the same one. It isn't on PyPI yet: until then,
+copy `python/open-scheduler-templates` from a checkout into the build and `pip install` that folder instead.
 
 ## The web app
 
@@ -845,7 +846,7 @@ the environment:
 | `open-scheduler admin disable-2fa --email E` | switches off the account's second factor and its recovery codes, and ends its sessions |
 
 A printed link works once, within an hour, and its code is in the part after `#`, which browsers never send to a
-server. Without email (until part E) the app logs `email not sent (no SMTP)` where it would send one, without the
+server. Without email (no SMTP set up) the app logs `email not sent (no SMTP)` where it would send one, without the
 link: use these commands to give people links.
 
 The other commands: `open-scheduler app serve`, `open-scheduler app migrate`, `open-scheduler app worker` and

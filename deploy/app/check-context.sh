@@ -13,7 +13,8 @@ if found=$(grep -E "$forbidden" <<<"$listing"); then
     head -20 <<<"$found" >&2
     exit 1
 fi
-for needed in python/uv.lock python/open-scheduler-app/hatch_build.py python/open-scheduler-templates/pyproject.toml \
+for needed in LICENSE THIRD_PARTY_NOTICES.md python/open-scheduler/LICENSE python/open-scheduler/README.md \
+    python/uv.lock python/open-scheduler-app/hatch_build.py python/open-scheduler-templates/pyproject.toml \
     python/open-scheduler-ai/pyproject.toml python/open-scheduler-ai/src/open_scheduler_ai/__init__.py \
     python/open-scheduler-templates/src/open_scheduler_templates/vacation.json js/pnpm-lock.yaml js/app-web/index.html \
     js/core/src/index.ts; do

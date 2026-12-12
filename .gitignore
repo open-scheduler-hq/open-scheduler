@@ -70,3 +70,7 @@ examples/spring-boot/.gradle/
 # The web app built into the app package (part F: `just app-web`, the wheel's build hook), and `just app`'s data.
 python/open-scheduler-app/src/open_scheduler_app/web_dist/
 .app-data/
+
+# The license files `prepack` copies into an npm package while it's packed (js/pack-files.mjs); `postpack` removes them.
+js/*/LICENSE
+js/*/THIRD_PARTY_NOTICES.md

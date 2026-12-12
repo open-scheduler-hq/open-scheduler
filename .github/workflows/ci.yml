@@ -173,6 +173,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Lint (Biome)
         run: pnpm lint
+      - name: Third-party notices are current (scripts/third_party_notices.py, from node_modules)
+        run: python3 ../scripts/third_party_notices.py --check
       - name: Types
         run: pnpm typecheck
       - name: Unit tests (Vitest)
@@ -258,6 +260,8 @@ jobs:
         run: |
           uv build --package open-scheduler-app --wheel --out-dir dist-app
           python3 -m zipfile -l dist-app/open_scheduler_app-*.whl | grep -q 'open_scheduler_app/web_dist/index.html'
+          python3 -m zipfile -l dist-app/open_scheduler_app-*.whl | grep -q 'open_scheduler_app/web_dist/THIRD_PARTY_NOTICES.md'
+          python3 -m zipfile -l dist-app/open_scheduler_app-*.whl | grep -q 'dist-info/licenses/LICENSE'
       - name: The packs' wheel carries the three templates
         working-directory: python
         run: |

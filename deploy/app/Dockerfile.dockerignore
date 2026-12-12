@@ -2,9 +2,14 @@
 # the web app is built from, and nothing else, so private files, local data, the engine's development key pair
 # (deploy/engine/dev/), built files and node_modules never reach the builder. deploy/app/check-context.sh lists it.
 *
+# The licenses: the web build copies both into web_dist (js/app-web/vite.config.ts); each package has a LICENSE.
+!LICENSE
+!THIRD_PARTY_NOTICES.md
 !python/pyproject.toml
 !python/uv.lock
+!python/*/LICENSE
 !python/open-scheduler/pyproject.toml
+!python/open-scheduler/README.md
 !python/open-scheduler/src/
 !python/open-scheduler-ai/pyproject.toml
 !python/open-scheduler-ai/README.md

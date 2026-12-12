@@ -20,6 +20,7 @@ lint:
     cd examples/django && uv run ruff check . && uv run ruff format --check . && uv run pyright
     cd examples/flask && uv run ruff check . && uv run ruff format --check . && uv run pyright
     cd js && pnpm lint && pnpm typecheck
+    python3 scripts/third_party_notices.py --check
 
 # Apply formatting and safe lint fixes.
 fmt:
@@ -81,6 +82,16 @@ gen-client:
     cd js/core && pnpm exec openapi-typescript ../../openapi.json -o src/api/schema.ts --default-non-nullable=false
     cd js/core && pnpm exec openapi-typescript ../../python/open-scheduler-app/openapi.json -o ../app-web/src/api/app-schema.ts --default-non-nullable=false
     cd js/core && pnpm exec openapi-typescript ../../python/open-scheduler-ai/openapi.json -o ../app-web/src/api/ai-schema.ts --default-non-nullable=false
+
+# Rewrite THIRD_PARTY_NOTICES.md from the licenses in js/node_modules (after a JS dependency changes; `just lint` checks
+# it's current). The web build and the elements' package ship it.
+third-party-notices:
+    python3 scripts/third_party_notices.py
+
+# Set every package's version (Python's, npm's, the chart's, the pins between them, the OpenAPI documents, the locks):
+# `just bump-version 0.1.0`. `--dry-run` lists the files it would change.
+bump-version version *ARGS:
+    cd python && uv run python ../scripts/bump_version.py {{version}} {{ARGS}}
 
 # Build the JS packages.
 build:
