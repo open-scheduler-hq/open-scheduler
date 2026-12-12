@@ -2718,8 +2718,10 @@ What the form shows follows the booking type and what the user may do:
   When someone else changed the booking meanwhile, the form shows their version with the user's changes on top, to
   check and save again.
 
-**Field editors.** The form edits the core field types (`text`, `number`, `boolean`, `date`, `select`) itself. A UI
-plugin edits its own field type through the `fieldEditors` point: `create(field, context)` returns an editor with an
+**Field editors.** The form edits the core field types (`text`, `number`, `boolean`, `date`, `select`, and
+`principals` and `image`) itself. A `boolean` is a checkbox; a required one asks with two radio buttons, Yes and No,
+neither picked at first, because "required" means it must be answered: the server takes `false` and refuses a missing
+value or null with `field.required`. A UI plugin edits its own field type through the `fieldEditors` point: `create(field, context)` returns an editor with an
 `element`, a JSON `value` the form reads and sets, `focus()`, `onChange(listener)`, and optionally `destroy()`. The
 `context` holds the form's `locale`, `translator`, `t(code, params)` and `readOnly`. The last editor added for a type
 is used; one that throws is skipped and logged, as at the other points. A field type without an editor shows its value

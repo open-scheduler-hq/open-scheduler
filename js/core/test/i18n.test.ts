@@ -265,6 +265,8 @@ const UI = [
   'ui.form.archived_type',
   'ui.form.noOpenType',
   'ui.form.required',
+  'ui.form.yes',
+  'ui.form.no',
   'ui.form.editor_missing',
   'ui.form.editor_failed',
   'ui.form.field_unavailable',

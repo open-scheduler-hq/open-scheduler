@@ -153,6 +153,19 @@
   list-style: none;
 }
 
+/* A required yes or no: its two answers side by side. */
+.osf-answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+.osf-answers label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .osf-check {
   display: flex;
   align-items: center;

@@ -634,7 +634,8 @@ Its sections come in three groups. **People**:
   what their own roles let them read.
 - **Resource types**: a type's capacity unit and default, calendar and custom fields: each field's label, key, type
   (the core five, then the plugins' types), whether it's required or private, and a choice field's options, one per
-  line (`value = label`).
+  line (`value = label`). A required "Yes or no" field must be answered, and No is an answer: its form asks with
+  two buttons, Yes and No, neither picked at first.
 - **Resources**: searched by name, filtered by type and paged. A resource's type, capacity and calendar (else its
   type's), the member it is, if it's a person (linking one needs `workspace.view_private` across the organization),
   and its type's custom fields, with the plugins' editors.

@@ -245,6 +245,8 @@
   "ui.form.archived_type": "{name} (archiviert)",
   "ui.form.noOpenType": "Alle Buchungsarten hier sind archiviert, es gibt also nichts zu buchen. Eine Administratorin oder ein Administrator kann eine wiederherstellen.",
   "ui.form.required": "Pflichtfeld",
+  "ui.form.yes": "Ja",
+  "ui.form.no": "Nein",
   "ui.form.editor_missing": "Der Editor dieses Felds ist nicht installiert, daher steht sein Wert als JSON da.",
   "ui.form.editor_failed": "Der Editor dieses Felds ist ausgefallen, daher steht sein Wert wie zuvor als JSON da.",
   "ui.form.field_unavailable": "Das Plugin dieses Felds ist aus, daher lässt es sich nicht ändern.",

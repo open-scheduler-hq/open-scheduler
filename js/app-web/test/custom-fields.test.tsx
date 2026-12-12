@@ -4,7 +4,7 @@
  * of a plugin that's off, labelled, with their errors, and rebuilt when the definitions change.
  */
 import { createRegistry, type FieldDef, type FieldEditorContribution, type Registry } from '@open-scheduler/core';
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { useRef, useState } from 'react';
 import { Route, Routes } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -123,6 +123,46 @@ describe('CustomFields', () => {
     fireEvent.input(serial);
     expect(handle?.changed()).toBe(true);
     expect(handle?.read().serial).toBe('S-2');
+  });
+
+  describe('a required yes or no', () => {
+    const asked: FieldDef = { key: 'size', label: 'Insured', type: 'boolean', required: true };
+    const answers = async () => {
+      const group = await screen.findByRole('radiogroup', { name: 'Insured' });
+      return ['Yes', 'No'].map((name) => within(group).getByRole('radio', { name }) as HTMLInputElement);
+    };
+
+    it('has no answer until one is picked, and No is one', async () => {
+      show({ defs: [asked] });
+      const [yes, no] = (await answers()) as [HTMLInputElement, HTMLInputElement];
+      expect([yes.checked, no.checked, handle?.read(), handle?.changed()]).toEqual([false, false, {}, false]);
+      fireEvent.click(no);
+      expect([handle?.read(), handle?.changed()]).toEqual([{ size: false }, true]);
+    });
+
+    it('shows a stored answer as picked', async () => {
+      show({ defs: [asked], values: { size: false } });
+      const [yes, no] = (await answers()) as [HTMLInputElement, HTMLInputElement];
+      expect([yes.checked, no.checked, handle?.changed()]).toEqual([false, true, false]);
+    });
+
+    it('gets the focus when the server says it’s required', async () => {
+      show({ defs: [asked], refuse: true });
+      const [yes] = (await answers()) as [HTMLInputElement, HTMLInputElement];
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(await screen.findByText('“size” is required.')).toBeTruthy();
+      await waitFor(() => expect(document.activeElement).toBe(yes));
+      expect(screen.getByRole('radiogroup').getAttribute('aria-invalid')).toBe('true');
+    });
+
+    it('isn’t answered by the untouched checkbox of another type’s field of its key', async () => {
+      const ticked: FieldDef = { key: 'size', label: 'Insured?', type: 'boolean' };
+      show({ defs: [ticked], next: [asked] });
+      expect((await screen.findByLabelText('Insured?')) as HTMLInputElement).toHaveProperty('type', 'checkbox');
+      fireEvent.click(screen.getByRole('button', { name: 'Switch' }));
+      const [yes, no] = (await answers()) as [HTMLInputElement, HTMLInputElement];
+      expect([yes.checked, no.checked, handle?.read(), handle?.changed()]).toEqual([false, false, {}, false]);
+    });
   });
 
   it('uses a plugin’s editor for its type', async () => {

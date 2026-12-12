@@ -72,6 +72,60 @@ describe('the built-in editors', () => {
     expect(slot.read()).toBe(false);
   });
 
+  describe('a required yes or no', () => {
+    const radios = (element: HTMLElement) => [...element.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
+    const required = (initial: unknown, extra: Partial<FieldOptions> = {}) =>
+      buildField(def('boolean', { required: true }), options({ initial, ...extra }));
+
+    it('asks with two radio buttons, neither picked until the user answers', () => {
+      for (const initial of [undefined, null]) {
+        const slot = required(initial);
+        const group = slot.editor.element;
+        expect([slot.source, group.getAttribute('role'), slot.read()]).toEqual(['core', 'radiogroup', null]);
+        expect([...group.querySelectorAll('label')].map((label) => label.textContent?.trim())).toEqual(['Yes', 'No']);
+        expect(radios(group).map((radio) => radio.checked)).toEqual([false, false]);
+      }
+    });
+
+    it('takes No as an answer, and shows a stored one as picked', () => {
+      const slot = required(undefined);
+      const [yes, no] = radios(slot.editor.element) as [HTMLInputElement, HTMLInputElement];
+      let changes = 0;
+      slot.editor.onChange(() => changes++);
+      document.body.append(slot.editor.element); // a click changes a radio on a page
+      no.click();
+      expect([slot.read(), yes.checked, no.checked, changes]).toEqual([false, false, true, 1]);
+      yes.click();
+      expect([slot.read(), yes.checked, no.checked, changes]).toEqual([true, true, false, 2]);
+      document.body.replaceChildren();
+      expect(radios(required(false).editor.element).map((radio) => radio.checked)).toEqual([false, true]);
+      expect(radios(required(true).editor.element).map((radio) => radio.checked)).toEqual([true, false]);
+    });
+
+    it('is one group for the keyboard, apart from the other fields’, and takes the focus', () => {
+      const first = required(undefined);
+      const second = required(false);
+      const names = [first, second].map((slot) => new Set(radios(slot.editor.element).map((radio) => radio.name)));
+      expect(names.map((group) => group.size)).toEqual([1, 1]);
+      expect([...(names[0] ?? [])][0]).not.toBe([...(names[1] ?? [])][0]);
+      document.body.append(first.editor.element, second.editor.element);
+      first.editor.focus();
+      expect(document.activeElement).toBe(radios(first.editor.element)[0]);
+      second.editor.focus();
+      expect(document.activeElement).toBe(radios(second.editor.element)[1]);
+      document.body.replaceChildren();
+    });
+
+    it('answers in German, and can’t be changed in a read-only form', () => {
+      const german = createTranslator('de');
+      const slot = required(true, {
+        context: { locale: 'de', translator: german, t: (code, params) => german.t(code, params), readOnly: true },
+      });
+      expect(slot.editor.element.textContent?.replace(/\s+/g, ' ').trim()).toBe('Ja Nein');
+      expect(radios(slot.editor.element).map((radio) => radio.disabled)).toEqual([true, true]);
+    });
+  });
+
   it('edits a date as YYYY-MM-DD, unless the form brings its own date editor', () => {
     const slot = buildField(def('date'), options({ initial: '2027-01-18' }));
     expect([(slot.editor.element as HTMLInputElement).type, slot.read()]).toEqual(['date', '2027-01-18']);

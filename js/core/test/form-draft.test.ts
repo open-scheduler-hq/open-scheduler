@@ -190,6 +190,16 @@ describe('complete', () => {
     expect(isComplete({ ...draft, fields: { room: 'R1', agenda: 'x' }, end: draft.start }, meeting)).toBe(false);
     expect(isComplete({ ...draft, fields: { room: 'R1', agenda: 'x' } }, leave)).toBe(false); // another type
   });
+
+  it('takes No as the answer to a required yes or no, and waits for one', () => {
+    const asks: BookingType = {
+      ...meeting,
+      field_defs: [{ key: 'insured', label: 'Insured', type: 'boolean', required: true }],
+    };
+    for (const fields of [{}, { insured: null }]) expect(isComplete({ ...draft, fields }, asks)).toBe(false);
+    for (const insured of [true, false]) expect(isComplete({ ...draft, fields: { insured } }, asks)).toBe(true);
+    expect(createInput({ ...draft, fields: { insured: false } }).fields).toEqual({ insured: false });
+  });
 });
 
 describe('whom it’s for', () => {

@@ -1508,6 +1508,25 @@ a {
   gap: 0.25rem;
 }
 
+/* A required yes or no: its two answers side by side, each line a touch target. */
+.custom-fields .osf-answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+}
+
+.custom-fields .osf-answers label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: var(--os-app-touch);
+  font-weight: 400;
+}
+
+.custom-fields .osf-answers input {
+  margin: 0;
+}
+
 /* A workspace's own admin area (part H2 plan, decision 2): its sections' links wrap under its name. */
 .workspace-admin .back-link {
   margin: 1rem 0 0;

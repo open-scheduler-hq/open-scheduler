@@ -21,7 +21,7 @@ import { useFormState } from '../ui/form';
 export interface CustomFieldsHandle {
   /** Each field's value by key; fields without a value (an empty editor reads null) are left out. */
   read(): Record<string, unknown>;
-  /** Whether a value differs from the one its editor first read (an unset boolean counts as false). */
+  /** Whether a value differs from the one its editor first read (an unset checkbox counts as false). */
   changed(): boolean;
 }
 
@@ -45,9 +45,12 @@ function inOrder(def: FieldDef, value: unknown): unknown {
   return [...value].sort((a, b) => stable(a).localeCompare(stable(b)));
 }
 
+/** Whether two values of a field are the same. An unset checkbox is unticked; a required yes or no may be unanswered. */
 function same(def: FieldDef, before: unknown, after: unknown): boolean {
-  const start = def.type === 'boolean' && (before === undefined || before === null) ? false : before;
-  const now = def.type === 'boolean' && (after === undefined || after === null) ? false : after;
+  const ticked = (value: unknown) =>
+    def.type === 'boolean' && !def.required && (value === undefined || value === null) ? false : value;
+  const start = ticked(before);
+  const now = ticked(after);
   return stable(inOrder(def, start) ?? null) === stable(inOrder(def, now) ?? null);
 }
 
@@ -93,7 +96,13 @@ export function CustomFields(props: {
   useLayoutEffect(() => {
     if (!usable) return;
     const values: Record<string, unknown> = { ...stored.current };
-    for (const [key, slot] of slots.current) values[key] = slot.read(); // what was typed survives a rebuild
+    for (const [key, slot] of slots.current) {
+      const value = slot.read();
+      // What was typed survives a rebuild. An untouched editor starts over from the stored value, so a checkbox nobody
+      // ticked doesn't answer a required yes or no of its key.
+      if (same(slot.def, firstReads.current.get(key), value)) firstReads.current.delete(key);
+      else values[key] = value;
+    }
     for (const slot of slots.current.values()) slot.destroy();
     const context = {
       locale: tag,

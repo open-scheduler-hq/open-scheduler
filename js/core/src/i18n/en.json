@@ -245,6 +245,8 @@
   "ui.form.archived_type": "{name} (archived)",
   "ui.form.noOpenType": "Every booking type here is archived, so there is nothing to book. An administrator can restore one.",
   "ui.form.required": "Required",
+  "ui.form.yes": "Yes",
+  "ui.form.no": "No",
   "ui.form.editor_missing": "This field’s editor isn’t installed, so its value shows as JSON.",
   "ui.form.editor_failed": "This field’s editor failed, so its value shows as JSON, as it was.",
   "ui.form.field_unavailable": "The plugin of this field is off, so it can’t be changed.",

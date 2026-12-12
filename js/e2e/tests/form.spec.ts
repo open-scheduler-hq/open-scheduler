@@ -362,6 +362,53 @@ test('a planner who may not see private fields edits a booking without them, and
   }
 });
 
+test('a required yes or no waits for an answer, which the keyboard gives, and No is one', async ({ page }) => {
+  await open(page, THIS_WEEK);
+  const api = page.request;
+  const workspace = await json<{ id: string }>(
+    api.post('/scheduler/v1/workspaces', { data: { name: 'Z yes or no', time_zone: 'Europe/Berlin' } }),
+    201,
+  );
+  try {
+    const alice = (await items<{ id: string; name: string }>(page, 'resources?limit=100')).find(
+      (resource) => resource.name === 'Alice',
+    );
+    if (!alice) throw new Error('no Alice');
+    await json(api.post(`/scheduler/v1/workspaces/${workspace.id}/nodes`, { data: { resource_id: alice.id } }), 201);
+    await json(
+      api.post('/scheduler/v1/booking-types', {
+        data: {
+          workspace_id: workspace.id,
+          name: 'Trip',
+          field_defs: [{ key: 'insured', label: 'Insured', type: 'boolean', required: true }],
+        },
+      }),
+      201,
+    );
+    await page.goto(`/demo/form?locale=en&workspace=${workspace.id}`);
+    const form = page.locator('os-booking-form');
+    const group = form.getByRole('radiogroup', { name: 'Insured' });
+    const [yes, no] = [group.getByRole('radio', { name: 'Yes' }), group.getByRole('radio', { name: 'No' })];
+    await pick(form, 'Alice').check();
+    await formField(form, 'description').fill('Unanswered');
+    await expect(yes).not.toBeChecked();
+    await expect(no).not.toBeChecked();
+    await expect(group).toHaveAttribute('aria-required', 'true');
+    await expect(formField(form, 'save')).toBeDisabled();
+    await yes.focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(no).toBeFocused();
+    await expect(no).toBeChecked();
+    const saved = (await saveForm(form, 'POST')) as Stored;
+    expect(saved.fields).toEqual({ insured: false });
+    // Opened again, the form shows the answer.
+    await page.goto(`/demo/form?locale=en&workspace=${workspace.id}&booking=${saved.id}`);
+    await expect(no).toBeChecked();
+  } finally {
+    expect((await api.delete(`/scheduler/v1/workspaces/${workspace.id}`)).status()).toBe(204);
+  }
+});
+
 test('in another time zone, a vacation shows the workspace’s days and saves its midnights, across the clock change', async ({
   page,
 }) => {

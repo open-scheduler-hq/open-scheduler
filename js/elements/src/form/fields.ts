@@ -99,6 +99,43 @@ function input(document: Document, type: string): HTMLInputElement {
   return element;
 }
 
+let answers = 0;
+
+/**
+ * A required yes or no: two radio buttons, neither picked until the user answers, so "required" means "must be
+ * answered" and No is an answer. Without one its value is null. The form names the group and says it's required.
+ */
+function yesNoEditor(context: FieldEditorContext, document: Document): FieldEditor {
+  const element = document.createElement('div');
+  element.className = 'osf-answers';
+  element.setAttribute('role', 'radiogroup');
+  // The arrow keys move between radios of one name: each field's own.
+  const name = `osf-answer-${++answers}`;
+  const radio = (code: string): HTMLInputElement => {
+    const button = input(document, 'radio');
+    button.name = name;
+    button.disabled = context.readOnly;
+    const label = document.createElement('label');
+    label.append(button, ` ${context.t(code)} `);
+    element.append(label);
+    return button;
+  };
+  const yes = radio('ui.form.yes');
+  const no = radio('ui.form.no');
+  return {
+    element,
+    get value() {
+      return yes.checked ? true : no.checked ? false : null;
+    },
+    set value(value: unknown) {
+      yes.checked = value === true;
+      no.checked = value === false;
+    },
+    focus: () => (no.checked ? no : yes).focus(),
+    onChange: (listener) => element.addEventListener('change', listener),
+  };
+}
+
 const BUILTINS: Record<CoreType, BuiltinEditor> = {
   text: (_, context, document) => {
     const element = input(document, 'text');
@@ -126,7 +163,8 @@ const BUILTINS: Record<CoreType, BuiltinEditor> = {
       context.readOnly,
     );
   },
-  boolean: (_, context, document) => {
+  boolean: (field, context, document) => {
+    if (field.required) return yesNoEditor(context, document);
     const element = input(document, 'checkbox');
     return control(
       element,

@@ -83,7 +83,11 @@ export function Form(props: {
   useEffect(() => {
     if (round === 0) return;
     const invalid = form.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
-    (invalid ?? summaryRef.current)?.focus();
+    // An editor of several controls (a required yes or no, a choice list) takes no focus itself: its control does.
+    const control = invalid?.matches('div:not([tabindex])')
+      ? invalid.querySelector<HTMLElement>(':is(input, select, button):not(:disabled)')
+      : null;
+    (control ?? invalid ?? summaryRef.current)?.focus();
   }, [round]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {

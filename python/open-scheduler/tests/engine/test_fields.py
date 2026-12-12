@@ -92,6 +92,14 @@ def test_missing_required_value() -> None:
     assert codes(validate_values(DEFS, {"serial_number": None})) == [("field.required", ("fields", "serial_number"))]
 
 
+def test_a_required_boolean_must_be_answered_and_no_is_an_answer() -> None:
+    defs = [FieldDef(key="insured", label="Insured", type=FieldType.BOOLEAN, required=True)]
+    for values in ({}, {"insured": None}):
+        assert codes(validate_values(defs, values)) == [("field.required", ("fields", "insured"))]
+    for answer in (True, False):
+        assert validate_values(defs, {"insured": answer}) == []
+
+
 def test_unknown_key() -> None:
     issues = validate_values(DEFS, {"serial_number": "x", "colour": "red"})
     assert codes(issues) == [("field.unknown", ("fields", "colour"))]
