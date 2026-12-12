@@ -380,7 +380,7 @@ def test_a_hosts_authorize_reads_the_claims_and_no_answer_or_log_shows_them(
     caplog.set_level("DEBUG")
     hooks, checks = level_hooks(keys)
     secret = "R&D-band-E7"
-    with TestClient(create_app(db, hooks)) as client:
+    with TestClient(create_app(db, hooks, load_entry_points=False, run_jobs=False)) as client:
 
         def create(name: str, **given: Any) -> Any:
             sent = {"Authorization": f"Bearer {token(keys, band=secret, **given)}"}
@@ -421,5 +421,7 @@ class BrokenClaims(JwtHooks):
 
 def test_a_failing_request_claims_fails_the_request(db: Database, keys: Keys) -> None:
     """Never an empty mapping instead: a host's rule may refuse on a claim."""
-    with TestClient(create_app(db, BrokenClaims(settings(), keys=Counting(keys))), raise_server_exceptions=False) as c:
+    hooks = BrokenClaims(settings(), keys=Counting(keys))
+    app = create_app(db, hooks, load_entry_points=False, run_jobs=False)
+    with TestClient(app, raise_server_exceptions=False) as c:
         assert c.get("/v1/me", headers={"Authorization": f"Bearer {token(keys)}"}).status_code == 500
