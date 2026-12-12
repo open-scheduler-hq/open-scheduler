@@ -227,8 +227,9 @@ open-scheduler/
 | Build / publish | uv build → PyPI | Vite → npm |
 
 - Python and TS package versions **move together**.
-- **GitHub Actions CI:** tests on both databases; a release (tag `v<version>`) pushes both images to GHCR and makes the
-  GitHub release. PyPI/npm publishing with signed provenance is planned and not wired yet.
+- **GitHub Actions CI:** tests on SQLite on every push and on PostgreSQL each night; a release (tag `v<version>`) needs
+  both, pushes both images to GHCR and makes the GitHub release. PyPI/npm publishing with signed provenance is planned
+  and not wired yet.
 - **Task runner `just`:** `just dev`, `just test`, `just gen-client`.
 
 ### 4.11 Integration modes

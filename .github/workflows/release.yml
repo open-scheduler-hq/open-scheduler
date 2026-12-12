@@ -1,14 +1,14 @@
-# A release (M6 spec §4.2). On a tag v<version>: checks that every Python and TypeScript
-# package and the Helm chart have that version and that CI passed for the tagged commit, builds the engine's image and
-# the app's (M7 part I) for linux/amd64 and linux/arm64, pushes both to GHCR as <version> (and as latest unless it's a
-# pre-release), attests their build provenance, and makes the GitHub release with openapi.json attached. The chart
-# isn't published to a chart repository yet: people install it from the repository's folder. Run by hand, it's a dry run, even on a tag: it
-# checks that every package has one version and builds both architectures, pushing and releasing nothing. Nothing publishes to
-# PyPI or npm (spec decision 10). For npm by hand (a first version, which reserves a name): `pnpm publish
-# --provenance=false` in the package's folder, since its publishConfig asks for provenance, which npm signs only in CI
-# and only for a public repository. Never with --ignore-scripts: the LICENSE and the notices come from `prepack`, and a
-# tarball without them packs without an error. A job that publishes should check the tarballs for both. Actions are
-# pinned to commit SHAs, with the release they belong to in a comment.
+# A release (M6 spec §4.2). On a tag v<version>: checks that every Python and TypeScript package and the Helm chart have
+# that version and that CI and the PostgreSQL tests (postgres.yml) passed for the tagged commit, builds the engine's
+# image and the app's for linux/amd64 and linux/arm64, pushes both to GHCR as <version> (and as latest unless it's a
+# pre-release), attests their build provenance, and makes the GitHub release with openapi.json attached. The chart isn't
+# published to a chart repository yet: people install it from the repository's folder. Run by hand, it's a dry run, even
+# on a tag: it checks that every package has one version and builds both architectures, pushing and releasing nothing.
+# Nothing publishes to PyPI or npm (spec decision 10). For npm by hand (a first version, which reserves a name): `pnpm
+# publish --provenance=false` in the package's folder, since its publishConfig asks for provenance, which npm signs only
+# in CI and only for a public repository. Never with --ignore-scripts: the LICENSE and the notices come from `prepack`,
+# and a tarball without them packs without an error. A job that publishes should check the tarballs for both. Actions
+# are pinned to commit SHAs, with the release they belong to in a comment.
 name: Release
 
 on:
@@ -59,18 +59,21 @@ jobs:
           else
             uv run python ../scripts/check-release-tag.py --same-version >> "$GITHUB_OUTPUT"
           fi
-      - name: CI passed for the tagged commit
+      - name: CI and the PostgreSQL tests passed for the tagged commit
         if: github.event_name == 'push' && github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ github.sha }}
         run: |
-          passed=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$SHA" --status success \
-            --json databaseId --jq length)
-          if [ "$passed" -eq 0 ]; then
-            echo "::error::no successful CI run for $SHA: push the commit, let CI pass, then tag it"
-            exit 1
-          fi
+          for workflow in ci.yml postgres.yml; do
+            passed=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$workflow" --commit "$SHA" --status success \
+              --json databaseId --jq length)
+            if [ "$passed" -eq 0 ]; then
+              echo "::error::no successful run of $workflow for $SHA: let it pass for the commit, then tag it" \
+                "(postgres.yml runs at night, or by hand: gh workflow run postgres.yml)"
+              exit 1
+            fi
+          done
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build the engine's image for both architectures
