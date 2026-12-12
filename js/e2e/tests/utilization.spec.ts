@@ -115,22 +115,51 @@ test('full and over read without colour: a line at the top, and one more at the 
   /** The lines a cell draws over its colour, at its top and bottom. */
   const lines = (cell: Locator) =>
     cell.evaluate((node) => {
-      const style = getComputedStyle(node);
-      const drawn = style.backgroundImage.split(/,\s*(?=linear-gradient)/).filter((one) => one.startsWith('linear'));
-      return drawn.map((_, index) => style.backgroundPositionY.split(',')[index]?.trim());
+      const style = getComputedStyle(node, '::after');
+      const drawn = { top: style.borderTopWidth, bottom: style.borderBottomWidth };
+      if (style.content === 'none') return [];
+      return Object.entries(drawn).flatMap(([side, width]) => (width === '2px' ? [side] : []));
     });
   await showProjects(page, THIS_WEEK);
   for (const theme of ['light', 'dark']) {
     await page.locator('os-timeline').evaluate((node, value) => node.setAttribute('theme', value), theme);
     await page.locator('os-timeline [name="view"]').selectOption('week');
     await expect.poll(async () => lines(await stripCell(page, 'Engineering', '2026-12-14'))).toEqual([]); // calm
-    expect(await lines(await stripCell(page, 'Engineering', '2026-12-16'))).toEqual(['0px']); // full
-    expect(await lines(await stripCell(page, 'Engineering', '2026-12-17'))).toEqual(['0px', '100%']); // over
+    await expect.poll(async () => lines(await stripCell(page, 'Engineering', '2026-12-16'))).toEqual(['top']); // full
+    await expect.poll(async () => lines(await stripCell(page, 'Engineering', '2026-12-17'))).toEqual(['top', 'bottom']); // over
     await page.locator('os-timeline [name="view"]').selectOption('year');
     const week = await stripCell(page, 'Alice', '2026-12-13');
     await expect(week).toHaveAttribute('data-ratio', '0.96');
-    expect(await lines(week)).toEqual(['0px']);
+    await expect.poll(async () => lines(await stripCell(page, 'Alice', '2026-12-13'))).toEqual(['top']);
   }
+});
+
+test('an over-booked cell keeps its bottom line where part of it is tentative', async ({ page }) => {
+  await showProjects(page, THIS_WEEK);
+  // Two cells of our own in the timeline's shadow root, with its styles: the strip's are drawn anew as it loads.
+  await page.locator('os-timeline').evaluate((element) => {
+    const cell = (left: number, band: string) =>
+      `<div class="os-u os-u-over" style="position:fixed;z-index:99999;left:${left}px;top:20px;width:40px;height:14px;inset-block-end:auto">${band}</div>`;
+    const cells = cell(20, '') + cell(80, '<div class="os-u-tentative" style="height:57%"></div>');
+    element.shadowRoot?.querySelector('.os-root')?.insertAdjacentHTML('beforeend', cells);
+  });
+  const shot = (await page.screenshot({ clip: { x: 20, y: 20, width: 100, height: 14 } })).toString('base64');
+  /** The colours, left without and right with a tentative part, at a height from the cells' top. */
+  const at = (y: number) =>
+    page.evaluate(
+      async ([data, row]) => {
+        const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+        const context = new OffscreenCanvas(image.width, image.height).getContext('2d');
+        context?.drawImage(image, 0, 0);
+        return [20, 80].map((x) => [...(context?.getImageData(x, row, 1, 1).data ?? [])].join());
+      },
+      [shot, y] as const,
+    );
+  const [plain, line] = await at(13);
+  expect(line).toBe(plain);
+  const [colour, band] = await at(9);
+  expect(band).not.toBe(colour); // the band is there, under the line
+  expect(plain).not.toBe(colour);
 });
 
 test('Bob is away on Christmas Eve, and the year counts his weeks at 50 % over the days he is there', async ({

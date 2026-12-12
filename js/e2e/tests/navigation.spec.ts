@@ -219,11 +219,8 @@ test('from a year opened by the page or by Today, Month shows the month of that 
 }) => {
   await open(page, 'locale=en&view=month&date=2026-06-15');
   await expect(title(page)).toHaveText('June 2026');
-  // Bryntum may land a month early when a view is left while its first read, 200 ms after it opens, is on its way.
-  const settled = () => page.waitForTimeout(600);
   await control(page, 'view').selectOption('year');
   await control(page, 'today').click();
-  await settled();
   await control(page, 'view').selectOption('month');
   const month = { year: 'numeric', month: 'long', timeZone: 'Europe/Berlin' } as const;
   await expect(title(page)).toHaveText(new Intl.DateTimeFormat('en', month).format(new Date()));
@@ -232,8 +229,31 @@ test('from a year opened by the page or by Today, Month shows the month of that 
     element.setAttribute('date', '2026-09-20');
   });
   await expect(title(page)).toHaveText('2026');
-  await settled();
   await control(page, 'view').selectOption('month');
+  await expect(title(page)).toHaveText('September 2026');
+});
+
+test('Month from the year scrolls again when Bryntum’s shifting axis lands it a month early', async ({ page }) => {
+  await open(page, 'locale=en&view=year&date=2026-09-20');
+  await expect(title(page)).toHaveText('2026');
+  // What a shift of the time axis does to a scroll on its way, now and then, when a month follows the year at once.
+  await page.evaluate(() => {
+    interface Scheduler {
+      scrollToDate(date: Date, options?: object): Promise<void>;
+    }
+    const { bryntum } = window as unknown as { bryntum: { query(type: string): Scheduler } };
+    const scheduler = bryntum.query('scheduler');
+    const scroll = scheduler.scrollToDate.bind(scheduler);
+    let early = true;
+    scheduler.scrollToDate = (date, options) => {
+      const ours = date.getTime() === new Date(2026, 8, 1).getTime(); // Bryntum scrolls by itself too
+      const to = ours && early ? new Date(2026, 7, 17) : date;
+      if (ours) early = false;
+      return scroll(to, options);
+    };
+  });
+  await control(page, 'view').selectOption('month');
+  await page.waitForTimeout(600); // what's on screen says the title, once the scroll ended
   await expect(title(page)).toHaveText('September 2026');
 });
 

@@ -120,11 +120,11 @@ pool. On SQLite, turn on foreign keys for that engine, and choose its journal mo
 the library turns them on only in engines it creates itself, because it never adds listeners to yours. The library's
 foreign keys include the tenant, so they're a second guard between tenants.
 
-An engine the library creates from a `sqlite:///` URL also puts the file in **write-ahead log** mode (WAL), in which
-readers and the writer don't wait for each other; yours keeps the mode you give it. We recommend WAL there too, as
-below, on a local disk: it doesn't work on network file systems. SQLite keeps the mode in the file, so every program
-that opens it uses WAL from then on, and the newest changes are in a `-wal` file beside it: [the self-hosting
-guide](self-hosting.md#sqlites-files) says what that means for copies and backups.
+An engine that `Database` (and so `create_app`) creates from a `sqlite:///` URL also puts the file in **write-ahead
+log** mode (WAL), in which readers and the writer don't wait for each other; yours keeps the mode you give it. We
+recommend WAL there too, as below, on a local disk: it doesn't work on network file systems. SQLite keeps the mode in
+the file, so every program that opens it uses WAL from then on, and the newest changes are in a `-wal` file beside it:
+[the self-hosting guide](self-hosting.md#sqlites-files) says what that means for copies and backups.
 
 ```python
 from sqlalchemy import create_engine, event
@@ -2100,8 +2100,10 @@ skipped and logged once with `console.error`; so is an action whose `run` throws
 "Something went wrong."
 
 The `ctx` of a toolbar action holds the workspace (`workspaceId`, `workspace`), what the user may do there (`actions`:
-`book`, `book_others`, `approve`, `override`, `admin`), the range shown (`range`, as the instants it starts and ends at; `null` in the approvals inbox, which has none, so an
-action about the range hides there with `visible: (ctx) => ctx.range !== null`, as "Export CSV" does), the element's API `client`
+`book`, `book_others`, `approve`, `override`, `admin`), the range shown (`range`, as the instants it starts and ends at:
+the view's whole period after a move to it, the part on screen once someone scrolled; `null` in the approvals inbox,
+which has none, so an action about the range hides there with `visible: (ctx) => ctx.range !== null`, as "Export CSV"
+does), the element's API `client`
 (openapi-fetch, signed in as the element is), the `translator` and `t(code, params)`, `toast(text, kind)`,
 `dialog({ title, body, actions })`, which answers the id of the button that closed it or null, and `reload()`. A
 booking's `ctx` also holds the `booking`, its `type`, and what the user may do with it (`allowed`: `update`, `delete`,

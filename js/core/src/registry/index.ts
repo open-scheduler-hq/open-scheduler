@@ -136,7 +136,7 @@ export interface DialogOptions {
 
 export type ToastKind = 'info' | 'warning' | 'error';
 
-/** What a contribution about the view gets: the workspace, the visible range, and the component's helpers. */
+/** What a contribution about the view gets: the workspace, the range shown, and the component's helpers. */
 export interface ViewContext {
   readonly workspaceId: string;
   /** The workspace as the timeline last loaded it; undefined before the first load. */
@@ -144,7 +144,8 @@ export interface ViewContext {
   /** What the user may do in the workspace, from the last load (M3 spec §3.8): `book`, `admin`. */
   readonly actions: readonly WorkspaceAction[];
   /**
-   * The range on screen, as the instants it starts and ends at: December in a Berlin workspace starts at Berlin's
+   * The range shown, as the instants it starts and ends at: the view's whole period after a move to it (Back, Today,
+   * another view), and the part on screen once someone scrolled. December in a Berlin workspace starts at Berlin's
    * midnight whatever the browser's zone, so `toISOString()` gives what the API expects. Null in a view that has no
    * range: the approvals inbox, which lists requests at any date. An action about the range hides there (`visible`).
    */

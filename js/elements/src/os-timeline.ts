@@ -262,6 +262,8 @@ export class OsTimeline extends HTMLElement {
   #loaded: Range | undefined;
   #visible: Range | undefined;
   #loadToken = 0;
+  /** Counts the moves to a period, so only the latest one scrolls again (`#scrollTo`). */
+  #move = 0;
   #rangeTimer: ReturnType<typeof setTimeout> | undefined;
   #scheduled = false;
   #rebuildClient = true;
@@ -1171,14 +1173,29 @@ export class OsTimeline extends HTMLElement {
     const yearly = view === 'year';
     if (scheduler.infiniteScroll === yearly) scheduler.infiniteScroll = !yearly;
     if (changed) scheduler.viewPreset = { ...viewPreset(view), options: {} };
+    this.#move++; // an earlier move's second scroll is off
     if (yearly) scheduler.setTimeSpan(range.start, range.end);
-    else void scheduler.scrollToDate(range.start, { block: 'start' });
+    else void this.#scrollTo(range.start);
     this.#visible = range;
     this.#viewMoved = true;
     this.#snapToFinest();
     this.#dropOtherKind();
     this.#renderControls();
     this.#viewSoon();
+  }
+
+  /**
+   * Scrolls to `start`, and once more if that landed elsewhere: leaving the year turns infinite scroll on, and Bryntum
+   * then shifts its time axis over the next frames, so a scroll worked out before a shift can end a month early.
+   */
+  async #scrollTo(start: Date): Promise<void> {
+    const scheduler = this.#scheduler;
+    const move = ++this.#move;
+    await scheduler?.scrollToDate(start, { block: 'start' });
+    if (!scheduler || move !== this.#move || this.#scheduler !== scheduler) return; // moved on, or torn down
+    const shown = scheduler.visibleDateRange as { startDate: Date } | undefined;
+    if (!shown || Math.abs(shown.startDate.getTime() - start.getTime()) < DAY_MS / 2) return;
+    await scheduler.scrollToDate(start, { block: 'start' });
   }
 
   /** Now, in the display zone. */
