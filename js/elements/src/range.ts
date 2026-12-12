@@ -78,6 +78,17 @@ export function step(view: View, date: Date, count: number, weekStartDay: number
 }
 
 /**
+ * The day another view opens on from the year view, whose own anchor is the year's start (`year`): the day the year was
+ * opened `around` when that's in the year shown (June, Year, Month is June again), else today in this year, else the
+ * year's start. An `around` at the year's very start only names the year, as a page's `date` may.
+ */
+export function afterYear(year: Date, around: Date | undefined, now: Date): Date {
+  const within = (date: Date) => date.getFullYear() === year.getFullYear();
+  if (around && within(around) && around.getTime() !== year.getTime()) return around;
+  return within(now) ? now : year;
+}
+
+/**
  * The number of the week that holds `date`, with weeks starting on `weekStartDay` (0 is Sunday), and the year it
  * belongs to. As Bryntum's time axis numbers them (`DateHelper.getWeekNumber`): a week belongs to the year of its
  * fourth day, and week 1 is the first with four days in the year. With Monday weeks that is ISO 8601.

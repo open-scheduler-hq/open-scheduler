@@ -1,6 +1,7 @@
 import { createTranslator } from '@open-scheduler/core';
 import { describe, expect, it } from 'vitest';
 import {
+  afterYear,
   covers,
   isoDate,
   loadWindow,
@@ -78,6 +79,28 @@ describe('the day and year views (M5 spec §10)', () => {
     expect((window.end.getTime() - window.start.getTime()) / DAY).toBeLessThanOrEqual(MAX_WINDOW_DAYS + 1);
     const today = visibleRange('day', day(2027, 3, 28), 1);
     expect(covers(loadWindow('day', today), today)).toBe(true);
+  });
+});
+
+describe('afterYear: where another view opens from the year view', () => {
+  const year = day(2026, 1, 1);
+  const june = day(2026, 6, 15, 12);
+
+  it('goes back to the day the year was opened around, in the year shown', () => {
+    expect(afterYear(year, june, day(2026, 12, 12))).toEqual(june);
+    expect(afterYear(year, day(2026, 1, 1, 12), day(2026, 12, 12))).toEqual(day(2026, 1, 1, 12)); // January was shown
+  });
+
+  it('goes to today when that day is in another year, unknown, or the year’s start, which names no month', () => {
+    const now = day(2026, 12, 12, 9);
+    expect(afterYear(year, day(2025, 6, 15), now)).toEqual(now);
+    expect(afterYear(year, undefined, now)).toEqual(now);
+    expect(afterYear(year, year, now)).toEqual(now);
+  });
+
+  it('goes to the year’s start when today is in another year too', () => {
+    expect(afterYear(year, undefined, day(2027, 2, 3))).toEqual(year);
+    expect(afterYear(day(2025, 1, 1), june, day(2026, 12, 12))).toEqual(day(2025, 1, 1));
   });
 });
 

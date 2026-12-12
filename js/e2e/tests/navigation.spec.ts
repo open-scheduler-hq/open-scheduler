@@ -206,12 +206,35 @@ test('Month, Year, then Month again comes back to the month it left, in the year
   await expect(title(page)).toHaveText('2026');
   await control(page, 'view').selectOption('month');
   await expect(title(page)).toHaveText('June 2026');
-  // Another year shown: its start, as before.
+  // Another year shown, which today isn't in either: its start.
   await control(page, 'view').selectOption('year');
-  await control(page, 'forward').click();
-  await expect(title(page)).toHaveText('2027');
+  await control(page, 'back').click();
+  await expect(title(page)).toHaveText('2025');
   await control(page, 'view').selectOption('month');
-  await expect(title(page)).toHaveText('January 2027');
+  await expect(title(page)).toHaveText('January 2025');
+});
+
+test('from a year opened by the page or by Today, Month shows the month of that day, not one left long before', async ({
+  page,
+}) => {
+  await open(page, 'locale=en&view=month&date=2026-06-15');
+  await expect(title(page)).toHaveText('June 2026');
+  // Bryntum may land a month early when a view is left while its first read, 200 ms after it opens, is on its way.
+  const settled = () => page.waitForTimeout(600);
+  await control(page, 'view').selectOption('year');
+  await control(page, 'today').click();
+  await settled();
+  await control(page, 'view').selectOption('month');
+  const month = { year: 'numeric', month: 'long', timeZone: 'Europe/Berlin' } as const;
+  await expect(title(page)).toHaveText(new Intl.DateTimeFormat('en', month).format(new Date()));
+  await page.locator('os-timeline').evaluate((element) => {
+    element.setAttribute('view', 'year');
+    element.setAttribute('date', '2026-09-20');
+  });
+  await expect(title(page)).toHaveText('2026');
+  await settled();
+  await control(page, 'view').selectOption('month');
+  await expect(title(page)).toHaveText('September 2026');
 });
 
 test('a month picked on a page whose view is day loads with a month’s margin, so a small scroll reads nothing', async ({

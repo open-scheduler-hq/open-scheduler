@@ -132,7 +132,7 @@ import {
   type View,
 } from './options';
 import { viewPreset } from './presets';
-import { covers, isoDate, loadWindow, periodTitle, type Range, step, visibleRange } from './range';
+import { afterYear, covers, isoDate, loadWindow, periodTitle, type Range, step, visibleRange } from './range';
 import { type Resolution, rangeAt, rangesHtml, resolutionFor, tailsHtml } from './ranges';
 import { allowedOf, dialogTexts, ITEM_RIGHTS, isHandover } from './status';
 import { storeEvent } from './store';
@@ -291,8 +291,8 @@ export class OsTimeline extends HTMLElement {
   readonly #collapsed = new Map<GroupBy, Set<string>>();
   /** The row filter whose matches the timeline last opened the collapsed groups for (review M6), as JSON. */
   #openedFor = '';
-  /** Where the view before the year view was (review M7): leaving the year goes back there, if it's in the year shown. */
-  #beforeYear: Date | undefined;
+  /** The day the year view was last opened around, by the user, the page or Today (review M7; `afterYear`). */
+  #yearAround: Date | undefined;
   #storeGrouping: GroupBy | undefined;
   #expandable = false;
   #warnedGroup: string | undefined;
@@ -667,8 +667,9 @@ export class OsTimeline extends HTMLElement {
       this.#scheduler = this.#createScheduler(options.view, visible);
       this.#resourceTip = this.#createResourceTip(this.#scheduler);
       this.#visible = visible;
+      this.#yearAround = options.date;
     } else if (moved) {
-      this.#go(options.view, visibleRange(options.view, options.date, this.#weekStart()));
+      this.#go(options.view, visibleRange(options.view, options.date, this.#weekStart()), options.date);
     } else if (before && before.locale !== options.locale && anchor) {
       // The middle of the period shown: a week from Sunday becomes the week from Monday that holds most of it.
       const shown = visibleRange(this.#view, anchor, weekStartDay(before.locale));
@@ -1157,10 +1158,14 @@ export class OsTimeline extends HTMLElement {
     return new Date(Math.min(visible.start.getTime() + half, visible.end.getTime()));
   }
 
-  /** Shows `range` in `view`: a year spans its twelve months without infinite scrolling; the rest scroll to its start. */
-  #go(view: View, range: Range): void {
+  /**
+   * Shows `range` in `view`: a year spans its twelve months without infinite scrolling; the rest scroll to its start.
+   * `around`: the day the range was taken around, which a year keeps for the view after it.
+   */
+  #go(view: View, range: Range, around?: Date): void {
     const scheduler = this.#scheduler;
     if (!scheduler) return;
+    if (view === 'year' && around) this.#yearAround = around;
     const changed = view !== this.#view;
     this.#view = view;
     const yearly = view === 'year';
@@ -1176,10 +1181,15 @@ export class OsTimeline extends HTMLElement {
     this.#viewSoon();
   }
 
+  /** Now, in the display zone. */
+  #now(): Date {
+    return this.#controller?.toDisplay(new Date()) ?? new Date();
+  }
+
   /** Today: the period of the view that holds today, in the display zone. */
   #today(): void {
-    const now = this.#controller?.toDisplay(new Date()) ?? new Date();
-    this.#go(this.#view, visibleRange(this.#view, now, this.#weekStart()));
+    const now = this.#now();
+    this.#go(this.#view, visibleRange(this.#view, now, this.#weekStart()), now);
     void this.#session.requestLoad('range');
   }
 
@@ -1191,17 +1201,12 @@ export class OsTimeline extends HTMLElement {
     void this.#session.requestLoad('range');
   }
 
-  /**
-   * Another view, of the period that holds the one shown. The year's anchor is its start, so leaving it goes back to
-   * where the view before it was when that's in the year shown (review M7): June, Year, Month is June again.
-   */
+  /** Another view, of the period that holds the one shown; from the year view, around the day `afterYear` says. */
   #pickView(view: View): void {
     const anchor = this.#anchor();
     if (!anchor || view === this.#view) return;
-    let from = anchor;
-    if (view === 'year') this.#beforeYear = anchor;
-    else if (this.#view === 'year' && this.#beforeYear?.getFullYear() === anchor.getFullYear()) from = this.#beforeYear;
-    this.#go(view, visibleRange(view, from, this.#weekStart()));
+    const from = this.#view === 'year' ? afterYear(anchor, this.#yearAround, this.#now()) : anchor;
+    this.#go(view, visibleRange(view, from, this.#weekStart()), from);
     void this.#session.requestLoad('range');
   }
 
@@ -1847,7 +1852,7 @@ export class OsTimeline extends HTMLElement {
     if (followed.utilization) this.#setUtilization(followed.utilization, false);
     if (followed.range) {
       const { view, anchor } = followed.range;
-      this.#go(view, visibleRange(view, anchor, this.#weekStart()));
+      this.#go(view, visibleRange(view, anchor, this.#weekStart()), anchor);
       void this.#session.requestLoad('range');
     }
     return followed.groupBy ? this.#regroup(followed.groupBy) : undefined;
