@@ -33,13 +33,14 @@ from open_scheduler.schemas import (
     RoleAssignmentIn,
     WorkspaceIn,
 )
-from open_scheduler.server import readiness
+from open_scheduler.server import prepare_database, readiness
 from open_scheduler.service import Scheduler
 from open_scheduler.storage import Database
 from open_scheduler_app import create_app, read_app_settings
 from open_scheduler_app.hooks import AppHooks
 from open_scheduler_app.second_factor import TOTP_SECRET, begin
 from open_scheduler_app.secrets import SecretBox
+from open_scheduler_app.setup import setup_required
 from open_scheduler_app.start import migrations
 from open_scheduler_app.state import app_state
 from open_scheduler_app.storage import (
@@ -47,6 +48,7 @@ from open_scheduler_app.storage import (
     MembershipRow,
     RecoveryCodeRow,
     SessionRow,
+    SettingRow,
     UserRow,
     reading,
     writing,
@@ -150,6 +152,24 @@ def test_migrate_makes_the_database_and_the_key(
     assert run("app", "migrate") == 0  # again: nothing to do
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes")
+def test_migrate_keeps_the_sqlite_file_to_its_owner_in_a_data_directory_that_existed(
+    tmp_path: Path, environ: Any
+) -> None:
+    """Review of M7 part C, M7: a data directory the operator made (0755) doesn't protect the database, which holds
+    emails, password hashes and bookings: the file is 0600, made so, or made so again by the next migrate."""
+    data = tmp_path / "data"
+    data.mkdir(mode=0o755)
+    data.chmod(0o755)
+    environ(fresh(tmp_path))
+    assert run("app", "migrate") == 0
+    database = data / "open-scheduler.db"
+    assert database.stat().st_mode & 0o777 == 0o600
+    database.chmod(0o644)  # an installation from before
+    assert run("app", "migrate") == 0
+    assert database.stat().st_mode & 0o777 == 0o600
+
+
 def test_migrate_on_an_empty_database(
     empty_database: Database, tmp_path: Path, environ: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -157,6 +177,20 @@ def test_migrate_on_an_empty_database(
     assert run("app", "migrate") == 0
     settings = read_app_settings(dict(os.environ))[0]
     assert readiness(empty_database, migrations(settings, ()), extra=[APP_HISTORY]) is None
+
+
+def test_serve_without_migrate_behind_on_the_apps_own_tables_names_app_migrate(
+    empty_database: Database, tmp_path: Path, environ: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Review of M7 part B: `open-scheduler db upgrade` migrates the library's and the plugins' tables, not the app's,
+    so with `MIGRATE` off the refusal names the command that migrates them all."""
+    environ(app_environ(empty_database, tmp_path / "data", MIGRATE="false"))
+    settings = read_app_settings(dict(os.environ))[0]
+    prepare_database(empty_database, migrations(settings, ()), migrate=True)  # as `db upgrade`: no app tables
+    assert run("app", "serve") == 1
+    err = capsys.readouterr().err
+    assert "open-scheduler app migrate" in err
+    assert "db upgrade" not in err
 
 
 @pytest.mark.parametrize(
@@ -234,6 +268,31 @@ def test_admin_create_list_and_reset(
         assert client.post("/api/app/v1/auth/reset-password", json=body).status_code == 200
 
 
+def test_admin_create_closes_the_first_run_setup(
+    database: Database, tmp_path: Path, environ: Any, capsys: pytest.CaptureFixture[str], clock: FakeClock
+) -> None:
+    """Review of M7 part C, M5: `admin list` offers `admin create` instead of the setup screen, so the instance admin
+    it makes ends the setup: /setup refuses, and no setup code is kept or logged any more."""
+    environ(app_environ(database, tmp_path / "data", SETUP_CODE="ABCD-EFGH-JKMN-PQRS"))
+    assert run("app", "migrate") == 0
+    settings = read_app_settings(dict(os.environ))[0]
+    with TestClient(create_app(settings, clock=clock), base_url=LOCAL, headers={"Origin": LOCAL}) as client:
+        assert setup_required(database)  # the start stored the code's hash
+        assert run("admin", "create", "--email", "ada@x.example", "--name", "Ada Admin") == 0
+        assert not setup_required(database)
+        with reading(database) as s:
+            assert s.get(SettingRow, "setup_code") is None
+        body = {
+            "code": "ABCD-EFGH-JKMN-PQRS",
+            "name": "Eve",
+            "email": "eve@x.example",
+            "password": "a long enough passphrase",
+            "organization": "Eve's",
+        }
+        refused = client.post("/api/app/v1/setup", json=body)
+        assert refused.status_code == 409 and refused.json()["code"] == "setup.done", refused.text
+
+
 def test_rotate_secrets_moves_the_database_to_the_new_key(
     database: Database, tmp_path: Path, environ: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -247,6 +306,30 @@ def test_rotate_secrets_moves_the_database_to_the_new_key(
     settings = read_app_settings(dict(os.environ))[0]
     with TestClient(create_app(settings)) as client:
         assert client.get("/readyz").status_code == 200
+
+
+def test_rotate_secrets_reseals_a_disabled_plugins_secrets_too(
+    database: Database, tmp_path: Path, environ: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Review of M9 part A, #3: with the AI plugin switched off, its stored keys are still in the database; a rotation
+    that left them under the old key would lose them once that key is gone, so it re-seals them too."""
+    from open_scheduler_ai.models import INSTANCE_ID, INSTANCE_KEY, AiInstance
+
+    environ(app_environ(database, tmp_path / "data"))
+    assert run("app", "migrate") == 0
+    with writing(database) as s:
+        row = s.get(AiInstance, INSTANCE_ID) or AiInstance(id=INSTANCE_ID)
+        row.key_sealed = SecretBox(SECRET_KEY.encode()).seal(b"sk-stored", where=INSTANCE_KEY, row_id=INSTANCE_ID)
+        s.add(row)
+    environ(
+        app_environ(database, tmp_path / "data", SECRET_KEY=OTHER_KEY, SECRET_KEY_OLD=SECRET_KEY, DISABLED_PLUGINS="ai")
+    )
+    assert run("app", "rotate-secrets") == 0, capsys.readouterr().err
+    with reading(database) as s:
+        stored = s.get(AiInstance, INSTANCE_ID)
+        assert stored is not None and stored.key_sealed is not None
+        opened = SecretBox(OTHER_KEY.encode()).open(stored.key_sealed, where=INSTANCE_KEY, row_id=INSTANCE_ID)
+    assert opened == b"sk-stored"
 
 
 def with_totp(database: Database, clock: FakeClock, user: UserRow, key: str) -> bytes:

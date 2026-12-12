@@ -54,8 +54,14 @@ __all__ = [
 REAUTH_WITHIN: Final = timedelta(minutes=5)  # how recent a provider's `auth_time` must be to re-authenticate
 
 
-def tell_linked(mail: Pending, state: "AppState", user: UserRow, provider: Provider) -> None:
-    values = {"link": f"{state.settings.public_url}/settings/sign-in", "provider": provider.name}
+def tell_linked(mail: Pending, state: "AppState", user: UserRow, provider: Provider, claims: Claims) -> None:
+    """Tell the account by email that a provider's identity was linked to it, naming that identity (its email at the
+    provider, else its subject), so the owner can tell their own link from someone else's (review of M7 part E, M6)."""
+    values = {
+        "link": f"{state.settings.public_url}/settings/sign-in",
+        "provider": provider.name,
+        "identity": claims.email or claims.subject,
+    }
     mail.queue(OutgoingEmail("identity_linked", user.email, values, user.locale, to_name=user.display_name))
 
 
@@ -166,7 +172,7 @@ def prove_link(
             raise AppError(409, refused.code) from None
         except IntegrityError:
             raise AppError(409, "identity.taken") from None
-        tell_linked(mail, state, user, provider)
+        tell_linked(mail, state, user, provider, claims)
         started = start_session(
             s,
             user.id,
@@ -223,7 +229,7 @@ def link_for_session(
         if _refuse_taken(s, user.id, provider, claims):
             return
         link_identity(s, user.id, provider, claims, clock=state.clock)
-        tell_linked(mail, state, user, provider)
+        tell_linked(mail, state, user, provider, claims)
 
 
 def confirm_for_session(

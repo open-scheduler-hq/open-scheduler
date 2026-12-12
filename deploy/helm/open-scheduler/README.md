@@ -64,6 +64,10 @@ env:
   OPEN_SCHEDULER_SMTP_PASSWORD_FILE: /run/secrets/open-scheduler/smtpPassword
 ```
 
+The app reads its secrets when it starts. After you change what a Secret holds (your `existingSecret`, or
+`database.url`, which the chart's own Secret holds), restart the pods so they read it again:
+`kubectl -n scheduler rollout restart deployment -l app.kubernetes.io/instance=<release>`.
+
 The pods read every secret from files (`OPEN_SCHEDULER_SECRET_KEY_FILE`, `…_SETUP_CODE_FILE`,
 `…_DATABASE_URL_FILE`), never from `env` values, so `kubectl describe` shows none of them.
 
@@ -113,8 +117,19 @@ address, and they all share its sign-in limits.
 
 Every pod runs as uid 10001 with a read-only root filesystem, no capabilities, `RuntimeDefault` seccomp, no service
 account token and no service links (a Service named `open-scheduler` would otherwise put `OPEN_SCHEDULER_PORT=tcp://…`
-into the environment, which the app refuses). Override `podSecurityContext` and `securityContext` for platforms that
-choose the uid themselves, such as OpenShift.
+into the environment, which the app refuses). On platforms that choose the uid themselves, such as OpenShift, clear
+the ids: Helm merges your values into the chart's, so `podSecurityContext: {}` would keep them, but a `null` removes a
+key:
+
+```yaml
+podSecurityContext:
+  runAsUser: null
+  runAsGroup: null
+  fsGroup: null
+```
+
+`runAsNonRoot` and the seccomp profile stay, as OpenShift's `restricted-v2` allows; `securityContext` (the container's)
+sets no ids.
 
 ## Checks
 

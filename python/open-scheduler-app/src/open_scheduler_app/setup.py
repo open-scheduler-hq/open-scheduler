@@ -28,7 +28,15 @@ from .settings import AppSettings, normalize_setup_code
 from .storage import SettingRow, reading, writing
 from .throttle import Throttle, code_keys
 
-__all__ = ["ALPHABET", "log_setup_code", "normalize_code", "prepare_setup", "run_setup", "setup_required"]
+__all__ = [
+    "ALPHABET",
+    "close_setup",
+    "log_setup_code",
+    "normalize_code",
+    "prepare_setup",
+    "run_setup",
+    "setup_required",
+]
 
 ALPHABET: Final = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"  # Crockford's base32: 16 characters are 80 bits
 _LENGTH: Final = 16
@@ -51,7 +59,10 @@ def _shown(code: str) -> str:
 
 
 def log_setup_code(public_url: str, code: str) -> None:
-    _log.warning("Open Scheduler isn't set up yet: open %s/setup and enter the setup code %s", public_url, code)
+    """Log the code at WARNING, or at the configured level when that is higher (`LOG_LEVEL=error`): without the line,
+    a fresh install can't be set up, and nothing would say why."""
+    level = max(logging.WARNING, _log.getEffectiveLevel())
+    _log.log(level, "Open Scheduler isn't set up yet: open %s/setup and enter the setup code %s", public_url, code)
 
 
 def setup_required(database: Database) -> bool:
@@ -100,13 +111,20 @@ def _record(s: Session, record: dict[str, Any]) -> None:
     s.flush()
 
 
+def close_setup(s: Session) -> None:
+    """Setup is done, and its code gone, in the write `s`: its step 3, and what `open-scheduler admin create` does
+    with the instance admin it makes (review of M7 part C, M5), so /setup no longer takes a code that might have been
+    logged, and no process logs one again."""
+    record = _locked(s)
+    if record.get("step") != "done":
+        _record(s, {**record, "step": "done"})
+    s.execute(delete(SettingRow).where(SettingRow.key == _CODE))
+
+
 def _mark_done(database: Database) -> None:
     """Step 3: setup is done, and its code gone."""
     with writing(database) as s:
-        record = _locked(s)
-        if record.get("step") != "done":
-            _record(s, {**record, "step": "done"})
-        s.execute(delete(SettingRow).where(SettingRow.key == _CODE))
+        close_setup(s)
 
 
 def run_setup(

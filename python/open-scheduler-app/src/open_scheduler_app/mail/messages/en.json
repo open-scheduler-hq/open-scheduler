@@ -38,7 +38,7 @@
   "password_changed.action": "Sign in",
   "password_changed.outro": "If you didn't change it, reset your password from the sign-in page now.",
   "identity_linked.subject": "Signing in through {provider} was added to your account",
-  "identity_linked.intro": "Your account at {instance} can now be signed in to through {provider}.",
+  "identity_linked.intro": "Your account at {instance} can now be signed in to through {provider}, as {identity} there.",
   "identity_linked.action": "Review how you sign in",
   "identity_linked.outro": "If you didn't do this, remove it in your account's settings and change your password.",
   "smtp_test.subject": "Test email from {instance}",

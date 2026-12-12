@@ -70,7 +70,7 @@ def extend(commands: "CliCommands") -> None:
     )
     commands.add(
         "admin create",
-        help="create an instance admin and print a link to set their password",
+        help="create an instance admin and print a link to set their password (this ends the first-run setup)",
         run=_create,
         database=False,
         plugins=False,
@@ -259,8 +259,13 @@ def _app_rotators() -> "Sequence[Rotator]":
 
 
 def _rotate(args: argparse.Namespace, context: "CommandContext") -> int:
+    from sqlalchemy import inspect
+
+    from open_scheduler.plugins import PluginError, Plugins
+    from open_scheduler.secrets import ColumnRotator
+
     from .secrets import SecretError, rotate_secrets
-    from .start import NotInstalled, migrations, open_installation
+    from .start import NotInstalled, load_plugins, migrations, open_installation
 
     settings = _settings()
     if settings is None:
@@ -270,8 +275,17 @@ def _rotate(args: argparse.Namespace, context: "CommandContext") -> int:
     except (NotInstalled, SecretError) as error:
         _error(str(error))
         return 1
+    # A switched-off plugin's secrets too: after the rotation the old key is gone, and switching the plugin back on
+    # would find them sealed with it (the M9 part A review, #12). Only the tables it made, while it was on.
     try:
-        changed = rotate_secrets(database, box, plugins=migrations(settings, ()))
+        plugins = Plugins(load_plugins(settings))
+    except PluginError as error:
+        _warn([f"a switched-off plugin won't load, so its secrets, if any, stay under the old key: {error}"])
+        plugins = migrations(settings, ())
+    tables = set(inspect(database.engine).get_table_names())
+    columns = [ColumnRotator(where) for where in plugins.sealed_columns if where.table in tables]
+    try:
+        changed = rotate_secrets(database, box, extra=columns)
     except SecretError as error:
         _error(str(error))
         return 1
@@ -292,6 +306,7 @@ def _create(args: argparse.Namespace, context: "CommandContext") -> int:
     from .clock import SYSTEM_CLOCK
     from .codes import RESET_LIFETIME, issue, link
     from .errors import AppError
+    from .setup import close_setup
     from .storage import writing
 
     settings = _settings()
@@ -309,6 +324,7 @@ def _create(args: argparse.Namespace, context: "CommandContext") -> int:
                 email_verified=True,
                 clock=SYSTEM_CLOCK,
             )
+            close_setup(s)  # an instance admin now exists: the first-run setup and its code end
             code = issue(
                 s, "reset_password", user_id=user.id, email=user.email, lifetime=RESET_LIFETIME, clock=SYSTEM_CLOCK
             )

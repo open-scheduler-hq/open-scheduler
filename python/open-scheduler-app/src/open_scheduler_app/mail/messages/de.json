@@ -38,7 +38,7 @@
   "password_changed.action": "Anmelden",
   "password_changed.outro": "Wenn Sie es nicht geändert haben, setzen Sie Ihr Passwort sofort auf der Anmeldeseite zurück.",
   "identity_linked.subject": "Anmeldung über {provider} zu Ihrem Konto hinzugefügt",
-  "identity_linked.intro": "Sie können sich jetzt über {provider} bei Ihrem Konto bei {instance} anmelden.",
+  "identity_linked.intro": "Sie können sich jetzt über {provider}, dort als {identity}, bei Ihrem Konto bei {instance} anmelden.",
   "identity_linked.action": "Anmeldemethoden ansehen",
   "identity_linked.outro": "Wenn Sie das nicht waren, entfernen Sie sie in den Einstellungen Ihres Kontos und ändern Sie Ihr Passwort.",
   "smtp_test.subject": "Test-E-Mail von {instance}",

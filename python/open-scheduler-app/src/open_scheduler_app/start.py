@@ -4,6 +4,7 @@ fingerprint. Under another ASGI server, the lifespan finishes it if the database
 on `/readyz` and `/api/` until `open-scheduler app migrate` ran (each request checks, as does the housekeeping)."""
 
 import logging
+import os
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Final
@@ -38,6 +39,9 @@ __all__ = [
 ]
 
 _log: Final = logging.getLogger("open_scheduler_app")
+MIGRATE_HINT: Final = "open-scheduler app migrate"
+"""What brings the app's database up to date: the library's tables, the plugins' and the app's (`db upgrade` leaves out
+the app's)."""
 
 
 def load_plugins(settings: AppSettings) -> list[object]:
@@ -66,14 +70,19 @@ class NotInstalled(Exception):
     """The database a command that creates nothing needs isn't there, or isn't migrated; the message says what to do."""
 
 
-def missing_database(settings: AppSettings) -> str | None:
-    """Why the database isn't there, for a SQLite file that doesn't exist (opening it would create it), else None."""
+def _sqlite_file(settings: AppSettings) -> Path | None:
+    """The database's file, for SQLite on a plain path; None for another database, memory or a `file:` URI."""
     url = make_url(settings.engine.database_url)
     name = url.database
     if url.get_backend_name() != "sqlite" or not name or name == ":memory:" or name.startswith("file:"):
         return None
-    path = Path(name).resolve()
-    if path.exists():
+    return Path(name).resolve()
+
+
+def missing_database(settings: AppSettings) -> str | None:
+    """Why the database isn't there, for a SQLite file that doesn't exist (opening it would create it), else None."""
+    path = _sqlite_file(settings)
+    if path is None or path.exists():
         return None
     return (
         f"there is no database at {path}: run `open-scheduler app migrate` first, or check {PREFIX}DATA_DIR and "
@@ -102,8 +111,24 @@ def open_installation(settings: AppSettings, *, fingerprint: bool = True) -> tup
 
 
 def _data_dir(settings: AppSettings) -> None:
-    """`app serve` and `app migrate` make the data directory (mode 0700): the SQLite file and the key go there."""
+    """`app serve` and `app migrate` make the data directory (mode 0700): the SQLite file and the key go there. The
+    SQLite file, with emails, password hashes and bookings, is made 0600 before SQLite opens it (its journal and WAL
+    files take its mode), or set to 0600 if it exists: a directory the operator made may let others in (review of M7
+    part C, M7)."""
     settings.data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path = _sqlite_file(settings)
+    if path is None or os.name != "posix":
+        return
+    try:
+        os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+    except FileExistsError:
+        if path.stat().st_mode & 0o077:
+            try:
+                path.chmod(0o600)
+            except OSError as error:
+                _log.warning("the database %s can be read by others, and its mode can't be changed: %s", path, error)
+    except OSError:
+        pass  # its directory doesn't exist or can't be written: opening the database says why
 
 
 def migrate_app(settings: AppSettings, *, plugins: Sequence[object] = ()) -> list[str]:
@@ -124,7 +149,7 @@ def start(state: AppState, *, migrate: bool) -> list[str]:
     """`open-scheduler app serve`, before serving: migrate the database (`MIGRATE`) or check it's up to date, then
     finish the start, making the key if it's missing. Returns warnings; raises `DatabaseNotReady` or `SecretError`."""
     _data_dir(state.settings)
-    prepare_database(state.database, state.migrations, migrate=migrate, extra=[APP_HISTORY])
+    prepare_database(state.database, state.migrations, migrate=migrate, extra=[APP_HISTORY], upgrade_hint=MIGRATE_HINT)
     return _finish(state, create=True)
 
 

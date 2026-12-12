@@ -177,7 +177,9 @@ log.
   anything the chart makes. To move an installation that's already running to `existingSecret`, copy its key, never
   make a new one: the app would refuse the database the old key sealed. `kubectl -n scheduler get secret
   scheduler-open-scheduler -o jsonpath='{.data.secretKey}' | base64 -d` prints it, and the chart's README shows the
-  whole step.
+  whole step. The app reads its secrets when it starts, so after changing what a Secret holds (your `existingSecret`,
+  or `database.url`, which the chart's own Secret holds), restart the pods: `kubectl -n scheduler rollout restart
+  deployment -l app.kubernetes.io/instance=<release>`.
 - **Ingress:** `ingress.enabled`, `ingress.className`, `ingress.hosts` and `ingress.tls`, and `forwardedAllowIps` set
   to the ingress pods' addresses or their network: without it everyone shares the ingress's address and its sign-in
   limits.
@@ -632,7 +634,7 @@ factor), then is sent again; cancelling leaves the form as it was.
 
 - **Settings**: the instance's name, sign-up and who creates organizations.
 - **Email**: the environment's SMTP settings shown read-only, else the form (the password is never shown: leave it
-  empty to keep it) and "Remove"; "Send a test email" sends one to you.
+  empty to keep it, unless you change the host or the username) and "Remove"; "Send a test email" sends one to you.
 - **AI**: the provider, key, model and limits (see [AI](#ai)); the environment's values read-only; "Test"; the use per
   organization.
 - **Sign-in**: each provider with its redirect URI to copy into the provider's settings. The environment's providers
@@ -654,8 +656,10 @@ accounts stay unverified until an instance admin verifies them, and nobody is of
 Give the SMTP server in the environment (`OPEN_SCHEDULER_SMTP_HOST` and the others, above) or let an instance admin save
 it: `GET`/`PUT`/`DELETE /api/app/v1/instance/smtp` (`host`, `port`, `security`, `username`, `password`, `from`). The
 environment's settings win as a whole, and saving answers 409 `smtp.environment` while they're set. The password is
-sealed with the secret key and never answered: only whether there is one. A username with `security: none` is refused
-unless the host is this machine, since the password would cross the network in clear.
+sealed with the secret key and never answered: only whether there is one. A `PUT` without `password` keeps the saved
+one only while the host and the username stay the same; with another, it's 422 with `value.required` at `password`, so
+the saved password never goes to another server. A username with `security: none` is refused unless the host is this
+machine, since the password would cross the network in clear.
 
 `POST /api/app/v1/instance/smtp/test` sends a test email to the calling admin, and only to them, at once: 200 once the
 server took it, 409 `smtp.off` without SMTP, or 502 `smtp.failed` with the server's reply.
@@ -831,7 +835,7 @@ the environment:
 | Command | Does |
 |---|---|
 | `open-scheduler admin list` | lists the instance admins |
-| `open-scheduler admin create --email E --name N` | makes an instance admin and prints a link to set their password |
+| `open-scheduler admin create --email E --name N` | makes an instance admin and prints a link to set their password; it ends the first-run setup, as `/setup` would |
 | `open-scheduler admin reset-password --email E` | prints a link to set a new password |
 | `open-scheduler admin disable-2fa --email E` | switches off the account's second factor and its recovery codes, and ends its sessions |
 

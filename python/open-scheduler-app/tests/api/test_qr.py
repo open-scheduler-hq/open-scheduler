@@ -7,6 +7,7 @@ import uuid
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
+from xml.etree import ElementTree
 
 import pytest
 
@@ -89,6 +90,17 @@ def test_the_sheet_has_a_titled_symbol_per_resource_in_tree_order(acme: Acme) ->
         f"{base}/o/{acme.id}/r/{script}"
     ]
     assert answer.headers["content-security-policy"] == "sandbox"
+
+
+def test_a_control_character_in_a_name_leaves_the_sheet_well_formed(acme: Acme) -> None:
+    """Review of M8 part E, M3: a vertical tab pasted from a spreadsheet isn't allowed in XML, even escaped, so the
+    sheet would be ill-formed and the print page would find no codes in it. The title leaves it out."""
+    made = lab(acme, ["A\x0bB", "C\x01D\x1fE"])
+    answer = get(acme, f"{SHEET}?workspace={made['workspace']}")
+    assert answer.status_code == 200, answer.text
+    root = ElementTree.fromstring(answer.text)
+    titles = [title.text for title in root.iter("{http://www.w3.org/2000/svg}title")]
+    assert titles == ["AB", "CDE"]
 
 
 def test_a_node_narrows_the_sheet_and_another_workspaces_node_is_404(acme: Acme) -> None:

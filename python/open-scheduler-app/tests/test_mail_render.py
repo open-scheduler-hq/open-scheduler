@@ -30,7 +30,7 @@ VALUES: dict[str, dict[str, str]] = {
     "second_factor_removed": {"link": LINK},
     "sign_up_existing": {"link": LINK},
     "password_changed": {"link": LINK},
-    "identity_linked": {"link": LINK, "provider": "Corp SSO"},
+    "identity_linked": {"link": LINK, "provider": "Corp SSO", "identity": "alice@corp.example"},
     "smtp_test": {},
     "notice": {
         "title": "Dana booked Leave for you",

@@ -157,6 +157,15 @@ def test_every_name_in_the_example_is_read() -> None:
     assert named and [name for name in sorted(named) if unknown(name)] == []
 
 
+def test_the_example_suggests_naming_the_postgresql_override_once() -> None:
+    """Review of M7 part I: on PostgreSQL, a `docker compose up` that forgets `-f compose.postgres.yaml` starts an empty
+    SQLite app beside the data. COMPOSE_FILE in `.env` names both files for every command; the files exist."""
+    found = re.search(r"^# COMPOSE_FILE=(\S+)$", example(), re.MULTILINE)
+    assert found is not None
+    assert found[1].split(":") == ["compose.yaml", "compose.postgres.yaml"]
+    assert all((COMPOSE / name).is_file() for name in found[1].split(":"))
+
+
 def test_the_example_assigns_nothing_live() -> None:
     """Every setting is commented: copied as it is, `.env` changes nothing but compose's own names."""
     assert re.search(r"^OPEN_SCHEDULER_", example(), re.MULTILINE) is None

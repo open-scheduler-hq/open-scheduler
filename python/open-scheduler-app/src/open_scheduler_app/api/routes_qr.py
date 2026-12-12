@@ -10,6 +10,7 @@
 Both read as the caller: a resource, workspace or node they may not see, or that isn't there, is the same 404. Both
 are served as `sandbox`ed SVG: the page fetches them with the app's client, never as a URL of their own."""
 
+import re
 import uuid
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
@@ -35,6 +36,9 @@ MAX_SHEET: Final = 500
 """The most codes one sheet holds; a bigger tree is printed a node at a time."""
 _SVG_HEADERS: Final = {"Content-Security-Policy": "sandbox", "X-Content-Type-Options": "nosniff"}
 _BORDER: Final = 2  # modules of quiet zone around each code
+# The characters XML 1.0 doesn't allow, even escaped: a name with one (a vertical tab pasted from a spreadsheet) would
+# make the whole sheet ill-formed.
+_NOT_XML: Final = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
 
 qr_routes = APIRouter(prefix="/v1", tags=["organization"])
 
@@ -100,7 +104,7 @@ def _symbol(resource: ResourceOut, link: str) -> str:
             path.append(f"M{start} {y}h{x - start}v1h-{x - start}z")
     return (
         f'<symbol id="qr-{resource.id}" data-link="{escape(link, {chr(34): "&quot;"})}" viewBox="0 0 {size} {size}">'
-        f"<title>{escape(resource.name)}</title>"
+        f"<title>{escape(_NOT_XML.sub('', resource.name))}</title>"
         f'<rect width="{size}" height="{size}" fill="#fff"/><path d="{"".join(path)}" fill="#000"/></symbol>'
     )
 

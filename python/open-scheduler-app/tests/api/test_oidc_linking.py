@@ -218,7 +218,9 @@ def test_linking_from_settings(linking: Linking) -> None:
     response = linking.back(redirect)
     assert response.headers["location"] == f"{LOCAL}{SETTINGS}"
     assert linking.identities() == [(alice.id, "alice-elsewhere")]
-    assert world.outbox.last("identity_linked").to == "alice@x.example"
+    linked = world.outbox.last("identity_linked")
+    # The provider-side account, so the owner can tell their own link from someone else's (review of M7 part E, M6).
+    assert linked.to == "alice@x.example" and linked.values["identity"] == "someone@else.example"
     listed = world.call("GET", f"{APP}/me/identities", session=session)
     assert listed.status_code == 200, listed.text
     [item] = listed.json()["items"]

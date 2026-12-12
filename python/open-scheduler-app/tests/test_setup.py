@@ -2,6 +2,7 @@
 given), and three steps, each in a write that locks the setup's record, so a retry resumes and two at once make one
 admin and one organization."""
 
+import logging
 import re
 import threading
 from pathlib import Path
@@ -106,6 +107,18 @@ def test_the_logged_line_names_the_setup_page(
     lines = [record.getMessage() for record in caplog.records if "setup code" in record.getMessage()]
     assert len(lines) == 1 and "http://localhost:8080/setup" in lines[0]
     assert DISPLAYED.search(lines[0].split()[-1].rstrip("."))
+
+
+def test_the_code_is_logged_even_when_the_log_level_is_error(
+    secrets: Secrets, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Review of M7 part C, M6: with `LOG_LEVEL=error` a fresh install would never show its code, and nothing would say
+    why, so the line goes out at the configured level when that is above WARNING."""
+    secrets.allow_line("enter the setup code")
+    caplog.set_level(logging.ERROR, logger="open_scheduler_app")
+    setup.log_setup_code("http://localhost:8080", "ABCD-EFGH-JKMN-PQRS")
+    [record] = [r for r in caplog.records if "setup code" in r.getMessage()]
+    assert record.getMessage().endswith("ABCD-EFGH-JKMN-PQRS") and record.levelno == logging.ERROR
 
 
 def test_a_given_code_is_never_logged_and_works_however_typed(

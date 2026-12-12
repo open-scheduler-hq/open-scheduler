@@ -370,6 +370,49 @@ def test_with_a_proof_the_session_starts_and_the_proof_is_used(
         sign_in(database, clock, settings, alice, proof=checked)
 
 
+def test_a_sign_in_racing_the_enrolment_keeps_no_session_without_a_proof(
+    database: Database, clock: FakeClock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review of M7 part D, M2: a password sign-in that read the user just before their enrolment finished must not
+    keep a session without a second factor. The sign-in locks the user's row, so the enrolment waits for it and then
+    ends its session (on SQLite, the sign-in's write holds the database anyway)."""
+    settings = settings_for(tmp_path)
+    alice = make_user(database, clock, "alice@x.example")
+    with writing(database) as s:
+        begin(s, alice.id, box=BOX, issuer=ISSUER)
+    code = now_code(secret_of(database, alice.id), clock)
+    read, go = threading.Event(), threading.Event()
+    real = module.has_second_factor
+
+    def paused(user: UserRow) -> bool:
+        found = real(user)
+        if threading.current_thread().name == "sign-in":
+            read.set()
+            go.wait(5)
+        return found
+
+    monkeypatch.setattr(module, "has_second_factor", paused)
+    signed_in: list[SessionStarted | SecondFactorNeeded] = []
+    sign_in_thread = threading.Thread(
+        target=lambda: signed_in.append(sign_in(database, clock, settings, alice)), name="sign-in"
+    )
+    sign_in_thread.start()
+    assert read.wait(5)
+    enrolled = threading.Thread(
+        target=lambda: finish(database, alice.id, code, box=BOX, keep_session_id=None, clock=clock)
+    )
+    enrolled.start()
+    enrolled.join(1)  # unlocked, the enrolment finishes now, before the sign-in writes its session
+    go.set()
+    sign_in_thread.join(10)
+    enrolled.join(10)
+    with reading(database) as s:
+        stored = s.get(UserRow, alice.id)
+        sessions = s.scalars(select(SessionRow).where(SessionRow.user_id == alice.id)).all()
+    assert stored is not None and has_second_factor(stored)
+    assert sessions == [] or isinstance(signed_in[0], SecondFactorNeeded)
+
+
 def test_another_users_proof_is_a_programming_error(database: Database, clock: FakeClock, tmp_path: Path) -> None:
     settings = settings_for(tmp_path)
     alice = make_user(database, clock, "alice@x.example")

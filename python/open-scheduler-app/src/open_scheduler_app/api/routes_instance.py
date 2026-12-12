@@ -176,8 +176,10 @@ def get_smtp(state: State, caller: InstanceAdmin) -> SmtpOut:
 @instance_routes.put("/instance/smtp")
 def put_smtp(body: SmtpIn, state: State, caller: InstanceWrite) -> SmtpOut:
     """Save the SMTP settings (409 `smtp.environment` while the environment sets them). `port` left out follows
-    `security`; `password` left out keeps the saved one (with a username), null removes it. A username with security
-    `none` is refused unless the host is this machine: the password would cross the network in clear."""
+    `security`; `password` left out keeps the saved one (with a username) while the host and the username stay the
+    same, else it's 422 with `value.required` at `password`: the saved one would go to another server, or be tried for
+    another account. Null removes it. A username with security `none` is refused unless the host is this machine: the
+    password would cross the network in clear."""
     _not_from_the_environment(state)
     port = body.port if body.port is not None else DEFAULT_PORTS[body.security]
     if "password" in body.model_fields_set:
@@ -185,6 +187,14 @@ def put_smtp(body: SmtpIn, state: State, caller: InstanceWrite) -> SmtpOut:
     else:
         current = read_saved(state)
         password = current.password if current is not None and body.username is not None else None
+        if (
+            current is not None
+            and password is not None
+            and (current.host.lower() != body.host.lower() or current.username != body.username)
+        ):
+            raise AppError(
+                422, "value.required", errors=[{"code": "value.required", "path": ["body", "password"], "params": {}}]
+            )
     problems = smtp_problems(
         host=body.host,
         port=port,

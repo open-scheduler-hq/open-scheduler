@@ -307,7 +307,7 @@ def _start(
             raise OidcRefused("user.disabled", f"the account {signing.user_id} is disabled")
         if signing.identity_id is None:
             link_identity(s, user.id, provider, claims, clock=state.clock)
-            tell_linked(mail, state, user, provider)
+            tell_linked(mail, state, user, provider, claims)
         else:
             identity = s.get(IdentityRow, signing.identity_id)
             if identity is None or identity.user_id != user.id:

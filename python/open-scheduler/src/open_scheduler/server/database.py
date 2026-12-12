@@ -143,15 +143,18 @@ def _newer(newer: list[str]) -> str:
     )
 
 
-def _check(database: Database, histories: Histories, *, migrate: bool) -> None:
+UPGRADE_HINT: Final = "open-scheduler db upgrade"
+"""The command that brings a database behind the engine up to date; a host with histories of its own names its own."""
+
+
+def _check(database: Database, histories: Histories, *, migrate: bool, upgrade_hint: str = UPGRADE_HINT) -> None:
     with database.engine.connect() as connection:
         newer, behind = histories.state(connection)
     if newer:
         raise DatabaseNotReady(_newer(newer))
     if behind and not migrate:
         raise DatabaseNotReady(
-            f"the database isn't up to date ({'; '.join(behind)}): run `open-scheduler db upgrade` with the same "
-            "plugins first"
+            f"the database isn't up to date ({'; '.join(behind)}): run `{upgrade_hint}` with the same plugins first"
         )
     if behind:
         migrate_histories(database.engine, histories.plugins)
@@ -166,16 +169,22 @@ def _migrate_extra(engine: Engine, extra: Sequence[MigrationHistory]) -> None:
 
 
 def prepare_database(
-    database: Database, plugins: "Plugins", *, migrate: bool, extra: Sequence[MigrationHistory] = ()
+    database: Database,
+    plugins: "Plugins",
+    *,
+    migrate: bool,
+    extra: Sequence[MigrationHistory] = (),
+    upgrade_hint: str = UPGRADE_HINT,
 ) -> None:
     """Bring the database to this engine's version (`migrate`), or check that it is; `DatabaseNotReady` when it can't
     be: a database newer than the engine, or one behind it without `migrate`. `plugins` is a registry without hooks
     (`Plugins(given, disabled=...)`, as `db upgrade` builds it), so a plugin the API leaves out for want of a hook
     still gets its tables, as `worker` expects. `extra`: the host's own histories, upgraded after those, under the
-    same PostgreSQL advisory lock."""
+    same PostgreSQL advisory lock. `upgrade_hint`: the command the refusal of a database behind names (`open-scheduler
+    db upgrade`, which doesn't know `extra`: a host with histories of its own names the command that migrates them)."""
     histories = Histories(plugins, extra)
     if not migrate or database.dialect_name != "postgresql":
-        _check(database, histories, migrate=migrate)
+        _check(database, histories, migrate=migrate, upgrade_hint=upgrade_hint)
         return
     with database.engine.connect() as connection:
         lock = connection.execution_options(isolation_level="AUTOCOMMIT")

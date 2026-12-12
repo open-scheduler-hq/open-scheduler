@@ -128,7 +128,9 @@ def start_session(
 
     if proof is not None and proof.user_id != user_id:
         raise ValueError("a proof of another user's second factor")
-    user = s.get(UserRow, user_id)
+    # Locked (FOR NO KEY UPDATE on PostgreSQL): an enrolment finishing meanwhile waits, then ends this session, so a
+    # sign-in that read the user just before can't keep a session without a second factor (review of M7 part D, M2).
+    user = s.get(UserRow, user_id, with_for_update={"key_share": True})
     if user is None:
         raise ValueError(f"no user {user_id}")
     if has_second_factor(user):
