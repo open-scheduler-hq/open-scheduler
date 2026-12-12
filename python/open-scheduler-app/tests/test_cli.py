@@ -88,7 +88,9 @@ def fresh(tmp_path: Path, **values: str) -> dict[str, str]:
     }
 
 
-def test_the_help_lists_the_apps_commands(capsys: pytest.CaptureFixture[str]) -> None:
+def test_the_help_lists_the_apps_commands(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("NO_COLOR", "1")  # Python 3.14 and newer color the help, in CI too (FORCE_COLOR)
+    monkeypatch.delenv("FORCE_COLOR", raising=False)
     with pytest.raises(SystemExit) as done:
         run("--help")
     assert done.value.code == 0
