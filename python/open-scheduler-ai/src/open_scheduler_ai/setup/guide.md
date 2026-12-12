@@ -11,7 +11,7 @@ A template is one JSON object of at most 1,048,576 bytes as compact JSON, with t
 ## Conventions
 
 - `ref`: any item of a section may have one, a name of `[A-Za-z0-9_.-]`, 1 to 100 characters, unique in the template. Other items name it with `$ref`, `{"$ref": "<ref>"}`, wherever the format takes an item.
-- Localized text: at the keys `category`, `description`, `label`, `name`, `private_label`, a string, or an object of strings by locale, such as `{"en": "Room", "de": "Raum"}`.
+- Localized text: at the keys `capacity_unit`, `category`, `description`, `label`, `name`, `private_label`, a string, or an object of strings by locale, such as `{"en": "Room", "de": "Raum"}`.
 - `$param`, `{"$param": "<key>"}`: the parameter's value, or its default. With neither, the key it stands at is left out, so give a required value a default or make its key optional.
 - `$relative`, `{"$relative": {…}}`: a time relative to the day the template is applied, in `blocked_periods` and `bookings` only. Its keys: `anchor` (`day`, `month`, `week`, `year`; default `day`, the day itself; `week` is the locale's first day of the week), `years` (±10), `months` (±120), `days` (±3,660), and `time` (`HH:MM`, `24:00` for the next midnight, default `00:00`), in the workspace's time zone.
 - Never write `id` or `external_id`: they would match records the organization already has.

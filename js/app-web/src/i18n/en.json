@@ -908,6 +908,7 @@
   "app.resourceTypes.new": "New resource type",
   "app.resourceTypes.none": "No resource types yet.",
   "app.resourceTypes.unit": "Capacity unit",
+  "app.resourceTypes.unitDefault": "units",
   "app.resourceTypes.unitHint": "Such as seats, hours or units.",
   "app.resources.all": "All resources",
   "app.resources.calendar": "Calendar",

@@ -240,6 +240,14 @@ def test_localized_text() -> None:
     assert found(types) == [("template.resource_types.0.field_defs.0.options.0.label", "localized_text")]
 
 
+def test_a_capacity_unit_is_localized_text() -> None:
+    """It lands in sentences ("3 of 10 units free"), so a German workspace needs it in German (docs review, I-13)."""
+    unit = {"en": "seats", "de": "Plätze"}
+    assert found(example(resource_types=[{"ref": "room", "name": "Room", "capacity_unit": unit}])) == []
+    wrong = example(resource_types=[{"ref": "room", "name": "Room", "capacity_unit": {"en": "seats", "xx-y-": "?"}}])
+    assert found(wrong) == [("template.resource_types.0.capacity_unit", "localized_text")]
+
+
 def test_values_metadata_and_settings_are_left_alone() -> None:
     kept = example(
         workspace={"name": "Rooms", "metadata": {"a": {"$ref": "nowhere"}, "name": {"weird": 1}, "$x": 1}},

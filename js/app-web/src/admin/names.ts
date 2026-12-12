@@ -154,6 +154,25 @@ export function namesOf(lists: {
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 
+/** The names the library gives the preset roles it makes (`PRESET_NAMES` in the library's `permissions.py`). */
+const PRESET_DEFAULTS: Readonly<Record<string, string>> = {
+  viewer: 'Viewer',
+  member: 'Member',
+  planner: 'Planner',
+  approver: 'Approver',
+  admin: 'Admin',
+  owner: 'Owner',
+};
+
+/**
+ * A role's name in the language shown: a preset role that keeps the English name the library gave it reads as its
+ * preset's name (`app.roles.preset.*`); a renamed one, or a role of the organization's own, as it's named (docs
+ * review, finding I-11).
+ */
+export function roleName(t: Translate, role: { name: string; preset?: string | null }): string {
+  return role.preset && PRESET_DEFAULTS[role.preset] === role.name ? t(`app.roles.preset.${role.preset}`) : role.name;
+}
+
 /** A member's name, else their email. */
 export function memberName(member: Pick<MemberName, 'display_name' | 'email'>): string {
   return member.display_name || member.email;

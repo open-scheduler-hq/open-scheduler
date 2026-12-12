@@ -143,7 +143,10 @@
         "en": "Instrument",
         "de": "Gerät"
       },
-      "capacity_unit": "units",
+      "capacity_unit": {
+        "en": "units",
+        "de": "Stück"
+      },
       "default_capacity": 1,
       "calendar": {
         "$ref": "opening_hours"
@@ -206,7 +209,10 @@
         "en": "Consumable",
         "de": "Verbrauchsmaterial"
       },
-      "capacity_unit": "units",
+      "capacity_unit": {
+        "en": "units",
+        "de": "Stück"
+      },
       "default_capacity": 1,
       "calendar": {
         "$ref": "opening_hours"

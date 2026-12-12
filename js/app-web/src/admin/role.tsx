@@ -16,7 +16,7 @@ import { Form } from '../ui/form';
 import { Loaded, ShowMore } from '../ui/loaded';
 import { Page } from '../ui/page';
 import { AdminList, useFocusLater } from './list';
-import { principalName, type RoleAssignmentOut, type RoleOut, readAdminNames, scopeName } from './names';
+import { principalName, type RoleAssignmentOut, type RoleOut, readAdminNames, roleName, scopeName } from './names';
 import { PermissionBoxes } from './permissions';
 import { adminNotes, refusalText, useRereadOnForbidden } from './refusal';
 import { permissionsOf, ROLE_FIELDS, useRolePermissions } from './roles';
@@ -97,7 +97,7 @@ export function RolePage() {
   };
 
   return (
-    <Page title={role.data?.name ?? t('app.admin.roles')}>
+    <Page title={role.data ? roleName(t, role.data) : t('app.admin.roles')}>
       <p>
         <Link to={`/o/${org}/admin/roles`}>{t('app.roles.all')}</Link>
       </p>

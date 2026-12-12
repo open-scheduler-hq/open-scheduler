@@ -3,7 +3,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { adminApi, calendarOut, page, resourceTypeOut, sent } from './admin';
 import { type Handler, json, problem, refused } from './fake-api';
-import { renderApp } from './render';
+import { renderApp, sessionOut } from './render';
 
 const ROOM_FIELD = { key: 'room', label: 'Room', type: 'text', required: false, private: false };
 const TYPES = [
@@ -19,8 +19,8 @@ const TYPES = [
 ];
 const CALENDARS = [calendarOut({ id: 'c-office', name: 'Office hours' }), calendarOut({ id: 'c-lab', name: 'Lab' })];
 
-function api(routes: Record<string, Handler> = {}) {
-  return adminApi({
+function apiRoutes(routes: Record<string, Handler> = {}): Record<string, Handler> {
+  return {
     'GET /api/v1/resource-types': () => page(TYPES),
     'GET /api/v1/calendars': () => page(CALENDARS),
     'GET /api/v1/resource-types/{resource_type_id}': (request) => {
@@ -28,7 +28,11 @@ function api(routes: Record<string, Handler> = {}) {
       return found ? json(found) : refused(404, 'not_found');
     },
     ...routes,
-  });
+  };
+}
+
+function api(routes: Record<string, Handler> = {}) {
+  return adminApi(apiRoutes(routes));
 }
 
 async function table() {
@@ -87,6 +91,17 @@ describe('the resource types', () => {
       description: null,
       field_defs: [],
     });
+  });
+
+  it('starts a new one with the unit in the language shown (docs review, I-13)', async () => {
+    renderApp('/o/a/admin/resource-types/new', api());
+    expect(((await screen.findByLabelText('Capacity unit')) as HTMLInputElement).value).toBe('units');
+  });
+
+  it('starts a new one in German with a German unit', async () => {
+    const german = sessionOut({ user: { ...sessionOut().user, locale: 'de' } });
+    renderApp('/o/a/admin/resource-types/new', adminApi(apiRoutes(), { session: german }));
+    expect(((await screen.findByLabelText('Kapazitätseinheit')) as HTMLInputElement).value).toBe('Stück');
   });
 
   it('sends only what changed, takes the answer as its start, and says it’s saved', async () => {

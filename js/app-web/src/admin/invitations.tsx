@@ -17,7 +17,7 @@ import { ShownOnce } from '../ui/shown-once';
 import { Checkboxes, checked } from './checkboxes';
 import { groupProvider, groupSourceText, MANUAL } from './groups-text';
 import { AdminList, focusAfterRow, RowActions, rowIn, useFocusLater } from './list';
-import { type AdminNames, memberName, scopeName } from './names';
+import { type AdminNames, memberName, roleName, scopeName } from './names';
 import { adminNotes, refusalText } from './refusal';
 import { grantsOf, type RoleRow, RoleRows } from './role-rows';
 
@@ -110,7 +110,8 @@ export function Invitations(props: { names: AdminNames }) {
   };
 
   const grantText = (grant: { role_id: string; workspace_id?: string | null }) => {
-    const role = names.role(grant.role_id)?.name ?? t('app.names.formerRole');
+    const found = names.role(grant.role_id);
+    const role = found ? roleName(t, found) : t('app.names.formerRole');
     return grant.workspace_id
       ? t('app.invitations.roleIn', { role, place: scopeName(t, names, grant.workspace_id) })
       : t('app.invitations.roleEverywhere', { role });

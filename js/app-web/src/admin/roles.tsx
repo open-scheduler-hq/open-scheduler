@@ -15,7 +15,7 @@ import { Loaded } from '../ui/loaded';
 import { Page } from '../ui/page';
 import { checked } from './checkboxes';
 import { AdminList } from './list';
-import { type RoleOut, readAdminNames } from './names';
+import { type RoleOut, readAdminNames, roleName } from './names';
 import { PermissionBoxes } from './permissions';
 import { adminNotes, refusalText, useRereadOnForbidden } from './refusal';
 
@@ -56,8 +56,8 @@ export function RolesPage() {
     setRefusal(null);
     try {
       const roles = await unwrap(library.POST('/v1/roles/presets', {}));
-      const added = roles.filter((role) => role.created).map((role) => role.name);
-      const updated = roles.filter((role) => !role.created && role.gained.length > 0).map((role) => role.name);
+      const added = roles.filter((role) => role.created).map((role) => roleName(t, role));
+      const updated = roles.filter((role) => !role.created && role.gained.length > 0).map((role) => roleName(t, role));
       const parts = [
         ...(added.length > 0 ? [t('app.roles.presetsAdded', { names: added.join(', ') })] : []),
         ...(updated.length > 0 ? [t('app.roles.presetsUpdated', { names: updated.join(', ') })] : []),
@@ -138,7 +138,7 @@ export function RolesPage() {
               label: t('app.roles.name'),
               cell: (role) => (
                 <>
-                  <Link to={`/o/${org}/admin/roles/${role.id}`}>{role.name}</Link>
+                  <Link to={`/o/${org}/admin/roles/${role.id}`}>{roleName(t, role)}</Link>
                   {role.preset && (
                     <span className="tag">{t('app.roles.preset', { preset: presetName(t, role.preset) })}</span>
                   )}

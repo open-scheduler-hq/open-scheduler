@@ -159,7 +159,10 @@
         "en": "Person",
         "de": "Person"
       },
-      "capacity_unit": "h/day",
+      "capacity_unit": {
+        "en": "h/day",
+        "de": "Std./Tag"
+      },
       "default_capacity": 8,
       "calendar": {
         "$ref": "working_week"

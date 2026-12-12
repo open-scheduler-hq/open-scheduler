@@ -30,6 +30,8 @@ def test_it_applies_with_no_parameters(db: Database, locale: str) -> None:
         made = apply(client, "staffing", locale=locale)
         workspace = made["workspace"]
         assert workspace["name"] == ("Projektplanung" if locale == "de" else "Project staffing")
+        person = call(client, "GET", f"/resource-types/{made['refs']['person']}", status=200)
+        assert person["capacity_unit"] == ("Std./Tag" if locale == "de" else "h/day")  # docs review, I-13
         views = workspace["views"]
         assert (views["default"], views["range"], views["group_by"], views["utilization"]) == (
             "timeline",

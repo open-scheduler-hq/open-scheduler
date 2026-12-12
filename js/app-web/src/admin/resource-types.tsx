@@ -82,7 +82,7 @@ function TypeFields(props: {
         hint={t('app.resourceTypes.unitHint')}
         required
         autoComplete="off"
-        defaultValue={type?.capacity_unit ?? 'units'}
+        defaultValue={type?.capacity_unit ?? t('app.resourceTypes.unitDefault')}
       />
       <Field
         name="default_capacity"

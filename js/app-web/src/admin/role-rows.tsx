@@ -5,7 +5,7 @@
  */
 import { useI18n } from '../i18n/provider';
 import { FieldGroup, SelectField } from '../ui/field';
-import type { AdminNames } from './names';
+import { type AdminNames, roleName } from './names';
 import { formProblem } from './refusal';
 
 export interface RoleGrant {
@@ -46,7 +46,7 @@ export function RoleRows(props: { names: AdminNames; value: readonly RoleRow[]; 
             onChange={(event) => change(index, { role_id: event.currentTarget.value })}
             options={[
               { value: '', label: t('app.roles.choose') },
-              ...names.roles.map((role) => ({ value: role.id, label: role.name })),
+              ...names.roles.map((role) => ({ value: role.id, label: roleName(t, role) })),
             ]}
           />
           <SelectField

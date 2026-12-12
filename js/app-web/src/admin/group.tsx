@@ -22,7 +22,7 @@ import { AssignmentForm } from './assignment-form';
 import { GROUP_FIELDS } from './groups';
 import { groupProvider } from './groups-text';
 import { AdminList, useFocusLater } from './list';
-import { type AdminNames, memberName, type RoleAssignmentOut, readAdminNames, scopeName } from './names';
+import { type AdminNames, memberName, type RoleAssignmentOut, readAdminNames, roleName, scopeName } from './names';
 import { PersonPicker } from './person-picker';
 import { adminNotes, refusalText, useRereadOnForbidden } from './refusal';
 
@@ -313,8 +313,10 @@ function GroupRoles(props: { group: GroupOut; names: AdminNames }) {
             {
               key: 'role',
               label: t('app.assignments.role'),
-              cell: (assignment) =>
-                names.role(assignment.role_id)?.name ?? assignment.role?.name ?? t('app.names.formerRole'),
+              cell: (assignment) => {
+                const role = names.role(assignment.role_id) ?? assignment.role;
+                return role ? roleName(t, role) : t('app.names.formerRole');
+              },
             },
             {
               key: 'where',

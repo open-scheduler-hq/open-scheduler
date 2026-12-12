@@ -682,7 +682,9 @@ A template is a JSON document. Its sections take the shapes of the API's inputs,
 - **`{"$param": "<key>"}`** stands where a value goes. `parameters` are field definitions (M1 §2.3), so a parameter's
   value is checked like a custom field's, and a missing optional one leaves the property out.
 - **Localized text** `{"en": "...", "de": "..."}` may stand for any name, label, description, private label or option
-  label. Applying picks the request's locale, then English, then the first one given.
+  label. Applying picks the request's locale, then English, then the first one given. (**Amended after the
+  whole-project review**, finding I-13:) also for a category and a resource type's `capacity_unit`, which lands in
+  sentences such as "3 of 10 units free".
 - **`{"$relative": {"days": n, "time": "HH:MM"}}`** stands for a time in `bookings` and `blocked_periods`: the local
   date `n` days after the day the template is applied, at that time (midnight without one), in the workspace's zone.
 - `format` is 1. The loader refuses formats it doesn't know.

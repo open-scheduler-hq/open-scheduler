@@ -19,7 +19,7 @@ import { Loaded } from '../ui/loaded';
 import { AssignmentForm } from './assignment-form';
 import { useAdminAccess } from './layout';
 import { AdminList, focusAfterRow, rowIn, useFocusLater } from './list';
-import { everyPage, PAGE, principalName, type RoleAssignmentOut, readAdminNames } from './names';
+import { everyPage, PAGE, principalName, type RoleAssignmentOut, readAdminNames, roleName } from './names';
 import { refusalText } from './refusal';
 import { useWorkspaceAdmin, WorkspaceSection } from './workspace-layout';
 
@@ -164,7 +164,10 @@ function Assignments(props: { workspaceId: string }) {
                   {
                     key: 'role',
                     label: t('app.assignments.role'),
-                    cell: (item) => known.role(item.role_id)?.name ?? item.role?.name ?? t('app.names.formerRole'),
+                    cell: (item) => {
+                      const role = known.role(item.role_id) ?? item.role;
+                      return role ? roleName(t, role) : t('app.names.formerRole');
+                    },
                   },
                   {
                     key: 'who',

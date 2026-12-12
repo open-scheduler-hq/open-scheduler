@@ -4,7 +4,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { adminApi, memberOut, namesRoutes, ROLES, sent } from './admin';
 import { type Handler, json, refused } from './fake-api';
-import { renderApp } from './render';
+import { renderApp, sessionOut } from './render';
 
 type Assignment = Schemas['RoleAssignmentOut'];
 
@@ -34,22 +34,25 @@ const ASSIGNMENTS: Assignment[] = [
   assignment('a-5', 'r-member', { kind: 'user', id: 'u-gone' }, null),
 ];
 
-function api(routes: Record<string, Handler> = {}) {
-  return adminApi({
-    ...namesRoutes([
-      memberOut({ id: 'u-alice', display_name: 'Alice' }),
-      memberOut({ id: 'u-bob', display_name: 'Bob' }),
-    ]),
-    'GET /api/v1/role-assignments': (request) => {
-      if (request.query.get('workspace_id')) throw new Error('filtered on the server');
-      return request.query.get('cursor') === 'c2'
-        ? json({ items: ASSIGNMENTS.slice(3), next_cursor: null })
-        : json({ items: ASSIGNMENTS.slice(0, 3), next_cursor: 'c2' });
+function api(routes: Record<string, Handler> = {}, options: Parameters<typeof adminApi>[1] = {}) {
+  return adminApi(
+    {
+      ...namesRoutes([
+        memberOut({ id: 'u-alice', display_name: 'Alice' }),
+        memberOut({ id: 'u-bob', display_name: 'Bob' }),
+      ]),
+      'GET /api/v1/role-assignments': (request) => {
+        if (request.query.get('workspace_id')) throw new Error('filtered on the server');
+        return request.query.get('cursor') === 'c2'
+          ? json({ items: ASSIGNMENTS.slice(3), next_cursor: null })
+          : json({ items: ASSIGNMENTS.slice(0, 3), next_cursor: 'c2' });
+      },
+      'GET /api/app/v1/organization/people': () =>
+        json({ items: [{ id: 'u-bob', display_name: 'Bob' }], next_cursor: null }),
+      ...routes,
     },
-    'GET /api/app/v1/organization/people': () =>
-      json({ items: [{ id: 'u-bob', display_name: 'Bob' }], next_cursor: null }),
-    ...routes,
-  });
+    options,
+  );
 }
 
 async function table() {
@@ -87,6 +90,14 @@ describe('the assignments', () => {
       ['Lab lead', 'Former group', "A workspace you can't see"],
       ['Member', 'Former member', 'Whole organization'],
     ]);
+  });
+
+  it('name the preset roles that keep their default names in the language shown (docs review, I-11)', async () => {
+    const german = sessionOut({ user: { ...sessionOut().user, locale: 'de' } });
+    renderApp('/o/a/admin/assignments', api({}, { session: german }));
+    const list = await screen.findByRole('table', { name: 'Zuweisungen' });
+    await waitFor(() => expect(rows(list)).toHaveLength(5));
+    expect(rows(list).map((row) => row[0])).toEqual(['Administrator', 'Mitglied', 'Lab lead', 'Lab lead', 'Mitglied']);
   });
 
   it('are filtered by scope on the page', async () => {

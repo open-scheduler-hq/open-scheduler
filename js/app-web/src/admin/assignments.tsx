@@ -13,7 +13,7 @@ import { Loaded } from '../ui/loaded';
 import { Page } from '../ui/page';
 import { AssignmentForm } from './assignment-form';
 import { AdminList, focusAfterRow, rowIn, useFocusLater } from './list';
-import { everyPage, PAGE, principalName, type RoleAssignmentOut, readAdminNames, scopeName } from './names';
+import { everyPage, PAGE, principalName, type RoleAssignmentOut, readAdminNames, roleName, scopeName } from './names';
 import { refusalText, useRereadOnForbidden } from './refusal';
 
 /** The filter's value for assignments in the whole organization. */
@@ -162,7 +162,10 @@ export function AssignmentsPage() {
                   {
                     key: 'role',
                     label: t('app.assignments.role'),
-                    cell: (item) => known.role(item.role_id)?.name ?? item.role?.name ?? t('app.names.formerRole'),
+                    cell: (item) => {
+                      const role = known.role(item.role_id) ?? item.role;
+                      return role ? roleName(t, role) : t('app.names.formerRole');
+                    },
                   },
                   {
                     key: 'who',

@@ -41,6 +41,8 @@ def test_it_applies_with_no_parameters(db: Database, locale: str) -> None:
         assert sorted(sum(1 for n in tree if n["parent_id"] == g["id"]) for g in groups) == [2, 4]
         laptops = call(client, "GET", f"/resources/{made['refs']['laptops']}", status=200)
         assert laptops["capacity"] == 5
+        instrument = call(client, "GET", f"/resource-types/{made['refs']['instrument']}", status=200)
+        assert instrument["capacity_unit"] == ("Stück" if locale == "de" else "units")  # docs review, I-13
         types = call(client, "GET", "/booking-types", status=200, params={"workspace_id": workspace["id"]})["items"]
         assert len(types) == 3
 

@@ -10,7 +10,7 @@ import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
 import { SelectField } from '../ui/field';
 import { Form, useFormState } from '../ui/form';
-import { type AdminNames, memberName, type PrincipalOut, type RoleAssignmentOut } from './names';
+import { type AdminNames, memberName, type PrincipalOut, type RoleAssignmentOut, roleName } from './names';
 import { PersonPicker } from './person-picker';
 import { adminNotes, formProblem } from './refusal';
 
@@ -85,7 +85,7 @@ export function AssignmentForm(props: {
         label={t('app.assignments.role')}
         options={[
           { value: '', label: t('app.roles.choose') },
-          ...names.roles.map((item) => ({ value: item.id, label: item.name })),
+          ...names.roles.map((item) => ({ value: item.id, label: roleName(t, item) })),
         ]}
       />
       {!props.principal && (

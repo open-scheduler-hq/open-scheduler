@@ -3,7 +3,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { adminApi, memberOut, namesRoutes, ROLES, roleOut, sent } from './admin';
 import { type Handler, json, problem, refused } from './fake-api';
-import { renderApp } from './render';
+import { renderApp, sessionOut } from './render';
 
 const CORE = [
   'tenant.admin',
@@ -41,19 +41,22 @@ function pluginOut(name: string, messages: Record<string, string> = {}) {
   };
 }
 
-function api(routes: Record<string, Handler> = {}) {
-  return adminApi({
-    ...namesRoutes([memberOut({ id: 'u-bob', display_name: 'Bob' })]),
-    'GET /api/v1/plugins': () =>
-      json([pluginOut('demo', { 'demo.permission.comment': 'Comment on bookings' }), pluginOut('tickets')]),
-    'GET /api/v1/roles/permissions': () => json(PERMISSIONS),
-    'GET /api/v1/roles/{role_id}': (request) => {
-      const role = ROLES.find((item) => item.id === request.params.role_id);
-      return role ? json(role) : refused(404, 'not_found');
+function api(routes: Record<string, Handler> = {}, options: Parameters<typeof adminApi>[1] = {}) {
+  return adminApi(
+    {
+      ...namesRoutes([memberOut({ id: 'u-bob', display_name: 'Bob' })]),
+      'GET /api/v1/plugins': () =>
+        json([pluginOut('demo', { 'demo.permission.comment': 'Comment on bookings' }), pluginOut('tickets')]),
+      'GET /api/v1/roles/permissions': () => json(PERMISSIONS),
+      'GET /api/v1/roles/{role_id}': (request) => {
+        const role = ROLES.find((item) => item.id === request.params.role_id);
+        return role ? json(role) : refused(404, 'not_found');
+      },
+      'GET /api/v1/role-assignments': () => json({ items: [], next_cursor: null }),
+      ...routes,
     },
-    'GET /api/v1/role-assignments': () => json({ items: [], next_cursor: null }),
-    ...routes,
-  });
+    options,
+  );
 }
 
 afterEach(() => {
@@ -69,6 +72,15 @@ describe('the roles', () => {
     expect(within(admin).getByText('2 permissions')).toBeTruthy();
     const lab = within(table).getByRole('link', { name: 'Lab lead' });
     expect(lab.getAttribute('href')).toBe('/o/a/admin/roles/r-lab');
+  });
+
+  it('show a preset role that keeps its default name in the language shown, a renamed one as named', async () => {
+    const german = sessionOut({ user: { ...sessionOut().user, locale: 'de' } });
+    renderApp('/o/a/admin/roles', api({}, { session: german }));
+    const table = await screen.findByRole('table', { name: 'Rollen' });
+    expect(within(table).getByRole('link', { name: 'Administrator' })).toBeTruthy();
+    expect(within(table).getByRole('link', { name: 'Mitglied' })).toBeTruthy();
+    expect(within(table).getByRole('link', { name: 'Lab lead' })).toBeTruthy();
   });
 
   it('add the missing preset roles and say what changed', async () => {

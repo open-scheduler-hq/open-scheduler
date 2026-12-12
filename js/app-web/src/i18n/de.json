@@ -908,6 +908,7 @@
   "app.resourceTypes.new": "Neuer Ressourcentyp",
   "app.resourceTypes.none": "Noch keine Ressourcentypen.",
   "app.resourceTypes.unit": "Kapazitätseinheit",
+  "app.resourceTypes.unitDefault": "Stück",
   "app.resourceTypes.unitHint": "Zum Beispiel Plätze, Stunden oder Einheiten.",
   "app.resources.all": "Alle Ressourcen",
   "app.resources.calendar": "Kalender",

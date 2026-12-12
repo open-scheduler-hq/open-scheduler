@@ -2387,8 +2387,8 @@ workspace) and `bookings`. Items name what they point at where the API takes ids
   and an item comes after what it names, but a booking type's overlap rule may name any type, itself included.
 - `{"$param": "<key>"}`: a parameter's value. `parameters` are field definitions, so values are checked as custom
   fields are, and a missing optional one leaves the property out.
-- **Localized text**, `{"en": "Room", "de": "Raum"}`, for any name, label, description or private label: applying
-  picks the request's `locale`, then English, then the first one given.
+- **Localized text**, `{"en": "Room", "de": "Raum"}`, for any name, label, description, private label, category or
+  resource type's capacity unit: applying picks the request's `locale`, then English, then the first one given.
 - `{"$relative": {"days": 1, "time": "10:00"}}`, for a time in `bookings` and `blocked_periods`: that time on the day
   `days` after the template is applied, in the workspace's zone (at the first moment the clocks show it).
 
@@ -3726,8 +3726,10 @@ only with the booking itself.
 `<plugin>.<channel>`. `deliver` gets a `Delivery` per notice and recipient, as a job of its own (`notices.<channel>`),
 so one slow channel holds up no other: the notice's `tenant_id` (to link into it, and to read your own data for that
 tenant), the recipient (`User`), the `level` (`full`, `private` or `ids`), the `subject`, the workspace's and the
-actor's names, the `comment`, and `texts(locale, time_zone)`, the notice's title and lines in English or German. It may
-raise `Retry` or `GiveUp`, as job kinds do.
+actor's names, the `comment`, and `texts(locale, time_zone)`, the notice's title and lines in English or German. Their
+times are in `time_zone`, or the workspace's when it's None; a booking of a `day` or `half_day` type is always written in
+the workspace's zone, and one from midnight to midnight as its days, the last one included. It may raise `Retry` or
+`GiveUp`, as job kinds do.
 
 **Kinds of your own:** `notice_kinds()` returns `NoticeKind(name, events, make, email_default, values)`; `make` gets
 the event and the other events of its write and returns `NoticeDraft`s naming the subject and the audiences
