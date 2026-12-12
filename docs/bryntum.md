@@ -454,6 +454,9 @@ What the part D spike found in 8.0.2 (a throwaway page, both widgets in a shadow
 - **Drawing:**
   - `beforeDragCreateEnd` is awaited too. While its promise is open, the drawn entry stays in the view, though not
     in the store. `false` removes it.
+  - **The drawn entry is rendered once**, at the drag's first move, so changing its record in `beforeDragCreateEnd`
+    shows nothing. `features.drag.newName` can be a function: it's called with the record just before that render, and
+    what it returns is the name; a color it sets on the record shows too. Unset, the name is the locale's "New event".
   - **`beforeAutoCreate` fires for a drag-create too**: at its start, with `domEvent.type` `mousemove`, and
     `startDate` equal to `endDate`. Returning `false` there stops the drawing.
   - A double-click fires it with `dblclick` and a one-hour range (`autoCreate.duration`). So we veto only

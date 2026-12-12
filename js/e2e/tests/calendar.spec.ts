@@ -299,6 +299,70 @@ test('done-when 11: drawing opens the form with Microscope 1 and the drawn times
   await expect(entry(page, made.id)).toHaveAttribute('aria-label', /10 AM to 11 AM/);
 });
 
+test('a drawn entry shows the name and colour of the type its form starts with, and “New event” without a type', async ({
+  page,
+}) => {
+  await openPage(page, CALENDAR, LAB_WEEK, 'Alice', 'os-calendar');
+  const make = async <T>(path: string, data: object): Promise<T> => {
+    const answer = await page.request.post(`/scheduler/v1/${path}`, { data });
+    expect(answer.status(), await answer.text()).toBe(201);
+    return (await answer.json()) as T;
+  };
+  const workspace = await make<{ id: string }>('workspaces', { name: 'Z drawn', time_zone: 'Europe/Berlin' });
+  /** Draws an hour on Thursday and gives its entry, while the pointer is down and once the form is open. */
+  const draw = async (check: (drawn: Locator) => Promise<void>) => {
+    await page.goto(`${CALENDAR}?${LAB_WEEK}&workspace=${workspace.id}&resources=`);
+    const thursday = await column(page, '2027-04-22');
+    const drawn = page.locator('os-calendar .b-cal-tentative-event');
+    const [from, to] = [at(thursday, 10.1), at(thursday, 10.9)];
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 5 });
+    await check(drawn);
+    await page.mouse.up();
+    await expect(sheetForm(page, 'os-calendar')).toBeVisible();
+    await check(drawn);
+  };
+  const colour = (entry: Locator) =>
+    entry.locator('.b-cal-event-body').evaluate((node) => getComputedStyle(node).borderLeftColor);
+  try {
+    await make(`workspaces/${workspace.id}/nodes`, { resource_id: await resourceId(page, 'Alice') });
+    const seen: string[] = [];
+    await draw(async (drawn) => {
+      await expect(drawn.locator('.os-entry')).toHaveText('New event');
+      seen.push(await colour(drawn));
+    });
+
+    const old = await make<{ id: string }>('booking-types', {
+      workspace_id: workspace.id,
+      name: 'Old',
+      color: '#1d4ed8',
+    });
+    expect((await page.request.patch(`/scheduler/v1/booking-types/${old.id}`, { data: { archived: true } })).ok()).toBe(
+      true,
+    );
+    // A private type: the person who draws it sees its name, as on their saved booking; others only ever its label.
+    const type = { workspace_id: workspace.id, name: 'Sick leave', color: '#b91c1c', privacy: 'private' };
+    await make('booking-types', { ...type, private_label: 'Away' });
+    await draw(async (drawn) => {
+      await expect(drawn.locator('.os-entry')).toHaveText('Sick leave');
+      await expect(drawn).toHaveAttribute('aria-label', /^Sick leave,/);
+      seen.push(await colour(drawn));
+    });
+    const form = sheetForm(page, 'os-calendar');
+    await expect(form.locator('select[name="type"] option:checked')).toHaveText('Sick leave');
+    if (!(await pick(form, 'Alice').isChecked())) await pick(form, 'Alice').check();
+    const saved = await saveForm(form, 'POST');
+    await expect(entry(page, saved.id).locator('.os-entry')).toHaveText('Sick leave');
+    await page.mouse.move(0, 0);
+    const red = 'rgb(185, 28, 28)';
+    expect([...seen.slice(2), await colour(entry(page, saved.id))]).toEqual([red, red, red]);
+    expect(seen.slice(0, 2)).not.toContain(red);
+  } finally {
+    expect((await page.request.delete(`/scheduler/v1/workspaces/${workspace.id}`)).status()).toBe(204);
+  }
+});
+
 test('os-view-change names the whole month, and the weeks around it that show', async ({ page }) => {
   await openPage(page, CALENDAR, LAB_WEEK, 'Alice', 'os-calendar');
   await listen(page, 'os-view-change');

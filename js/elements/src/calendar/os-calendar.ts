@@ -50,6 +50,7 @@ import {
   type LoadKind,
   listMatcher,
   localProblem,
+  openTypes,
   ProblemError,
   type Registry,
   type SchedulerData,
@@ -107,6 +108,9 @@ interface DragInfo {
   newStartDate: Date;
   newEndDate: Date;
 }
+
+/** Calendar's `drag.newName`: the name of an entry it's about to draw, before it's in a store. */
+type DrawnName = (record: EventModel) => string;
 
 /** What `beforeEventDelete` gives: `finalize(true)` takes the entries out of the store, `finalize(false)` keeps them. */
 interface DeleteContext {
@@ -787,8 +791,12 @@ export class OsCalendar extends HTMLElement {
       if (token !== this.#loadToken || this.#calendar !== calendar) return false;
       this.#plugins.workspaceActions = data.actions;
       this.#canBook = data.actions.includes('book');
-      const drag = calendar.features.drag as unknown as { creatable: boolean } | undefined;
-      if (drag) drag.creatable = this.#canBook;
+      const drag = calendar.features.drag as unknown as { creatable: boolean; newName?: DrawnName | null } | undefined;
+      if (drag) {
+        drag.creatable = this.#canBook;
+        // Without a type to name it by, a drawn entry keeps Bryntum's "New event".
+        drag.newName = this.#drawnType() ? this.#nameDrawn : null;
+      }
       const project = calendar.project as unknown as ProjectModelCommunity;
       await project.loadInlineData(this.#storeData(data));
       this.#loaded = window;
@@ -1114,6 +1122,21 @@ export class OsCalendar extends HTMLElement {
     return answer;
   };
 
+  /** The type a drawn booking starts with: the workspace's first one open to new bookings (M8 spec §7.3), as the form. */
+  #drawnType(): BookingType | undefined {
+    return openTypes(this.#controller?.bookingTypes ?? [])[0];
+  }
+
+  /**
+   * A drawn entry shows its type's name and colour from the first move on. Calendar calls this before it draws the
+   * entry, which it then never renders from its record again (docs/bryntum.md).
+   */
+  #nameDrawn: DrawnName = (record) => {
+    const type = this.#drawnType();
+    if (type) record.set({ bookingTypeId: type.id, eventColor: type.color });
+    return type?.name ?? '';
+  };
+
   /**
    * Drawing opens the form with the drawn times, and the picked resource when exactly one is picked (Decision 6). The
    * drawn entry stays while the form is open; it always goes, since the booking that stays is the server's.
@@ -1121,8 +1144,6 @@ export class OsCalendar extends HTMLElement {
   #onDrawn = ({ eventRecord, newStartDate, newEndDate }: DragInfo): Promise<boolean> => {
     const controller = this.#controller;
     if (!controller || !this.#canBook) return Promise.resolve(false);
-    const [type] = controller.bookingTypes;
-    if (type) eventRecord.set({ name: type.name, eventColor: type.color });
     return new Promise<boolean>((resolve) => {
       this.#sheet.open(
         { draft: this.#draft(newStartDate, newEndDate) },
@@ -1147,7 +1168,7 @@ export class OsCalendar extends HTMLElement {
     const controller = this.#controller;
     const [only] = this.#picked.length === 1 ? this.#picked : [];
     return drawnDraft({
-      typeId: controller?.bookingTypes[0]?.id,
+      typeId: this.#drawnType()?.id,
       resourceId: only,
       start,
       end,
