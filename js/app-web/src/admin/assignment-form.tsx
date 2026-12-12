@@ -85,7 +85,7 @@ export function AssignmentForm(props: {
         label={t('app.assignments.role')}
         options={[
           { value: '', label: t('app.roles.choose') },
-          ...names.roles.map((item) => ({ value: item.id, label: roleName(t, item) })),
+          ...names.roles.map((item) => ({ value: item.id, label: roleName(t, item, names.roles) })),
         ]}
       />
       {!props.principal && (

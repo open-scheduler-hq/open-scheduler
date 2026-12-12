@@ -111,7 +111,7 @@ export function Invitations(props: { names: AdminNames }) {
 
   const grantText = (grant: { role_id: string; workspace_id?: string | null }) => {
     const found = names.role(grant.role_id);
-    const role = found ? roleName(t, found) : t('app.names.formerRole');
+    const role = found ? roleName(t, found, names.roles) : t('app.names.formerRole');
     return grant.workspace_id
       ? t('app.invitations.roleIn', { role, place: scopeName(t, names, grant.workspace_id) })
       : t('app.invitations.roleEverywhere', { role });

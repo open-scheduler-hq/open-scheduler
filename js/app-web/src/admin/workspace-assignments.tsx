@@ -166,7 +166,7 @@ function Assignments(props: { workspaceId: string }) {
                     label: t('app.assignments.role'),
                     cell: (item) => {
                       const role = known.role(item.role_id) ?? item.role;
-                      return role ? roleName(t, role) : t('app.names.formerRole');
+                      return role ? roleName(t, role, known.roles) : t('app.names.formerRole');
                     },
                   },
                   {

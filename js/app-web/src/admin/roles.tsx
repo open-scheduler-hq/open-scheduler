@@ -56,8 +56,9 @@ export function RolesPage() {
     setRefusal(null);
     try {
       const roles = await unwrap(library.POST('/v1/roles/presets', {}));
-      const added = roles.filter((role) => role.created).map((role) => roleName(t, role));
-      const updated = roles.filter((role) => !role.created && role.gained.length > 0).map((role) => roleName(t, role));
+      const shown = (role: RoleOut) => roleName(t, role, names.data?.roles ?? []);
+      const added = roles.filter((role) => role.created).map(shown);
+      const updated = roles.filter((role) => !role.created && role.gained.length > 0).map(shown);
       const parts = [
         ...(added.length > 0 ? [t('app.roles.presetsAdded', { names: added.join(', ') })] : []),
         ...(updated.length > 0 ? [t('app.roles.presetsUpdated', { names: updated.join(', ') })] : []),
@@ -138,7 +139,7 @@ export function RolesPage() {
               label: t('app.roles.name'),
               cell: (role) => (
                 <>
-                  <Link to={`/o/${org}/admin/roles/${role.id}`}>{roleName(t, role)}</Link>
+                  <Link to={`/o/${org}/admin/roles/${role.id}`}>{roleName(t, role, names.data?.roles ?? [])}</Link>
                   {role.preset && (
                     <span className="tag">{t('app.roles.preset', { preset: presetName(t, role.preset) })}</span>
                   )}

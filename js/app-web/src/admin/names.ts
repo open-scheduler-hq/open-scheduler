@@ -154,8 +154,9 @@ export function namesOf(lists: {
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 
-/** The names the library gives the preset roles it makes (`PRESET_NAMES` in the library's `permissions.py`). */
-const PRESET_DEFAULTS: Readonly<Record<string, string>> = {
+/** The names the library gives the preset roles it makes: a copy of `PRESET_NAMES` in its `permissions.py` (a test
+ *  compares them), since the API doesn't give them. */
+export const PRESET_DEFAULTS: Readonly<Record<string, string>> = {
   viewer: 'Viewer',
   member: 'Member',
   planner: 'Planner',
@@ -167,9 +168,19 @@ const PRESET_DEFAULTS: Readonly<Record<string, string>> = {
 /**
  * A role's name in the language shown: a preset role that keeps the English name the library gave it reads as its
  * preset's name (`app.roles.preset.*`); a renamed one, or a role of the organization's own, as it's named (docs
- * review, finding I-11).
+ * review, finding I-11). When another of `roles`, those it's shown among, reads the same, the translated one says it's
+ * the preset.
  */
-export function roleName(t: Translate, role: { name: string; preset?: string | null }): string {
+export function roleName(t: Translate, role: NamedRole, roles: readonly NamedRole[]): string {
+  const name = readAs(t, role);
+  if (name === role.name) return name;
+  const taken = roles.some((other) => other.id !== role.id && readAs(t, other) === name);
+  return taken ? t('app.roles.presetNamed', { name }) : name;
+}
+
+type NamedRole = Pick<RoleOut, 'id' | 'name' | 'preset'>;
+
+function readAs(t: Translate, role: NamedRole): string {
   return role.preset && PRESET_DEFAULTS[role.preset] === role.name ? t(`app.roles.preset.${role.preset}`) : role.name;
 }
 

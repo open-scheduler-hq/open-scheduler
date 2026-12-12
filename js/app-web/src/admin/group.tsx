@@ -315,7 +315,7 @@ function GroupRoles(props: { group: GroupOut; names: AdminNames }) {
               label: t('app.assignments.role'),
               cell: (assignment) => {
                 const role = names.role(assignment.role_id) ?? assignment.role;
-                return role ? roleName(t, role) : t('app.names.formerRole');
+                return role ? roleName(t, role, names.roles) : t('app.names.formerRole');
               },
             },
             {

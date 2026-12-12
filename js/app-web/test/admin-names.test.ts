@@ -1,6 +1,8 @@
 /** The names an admin page reads once (part G plan, Task 3, decision 4). */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { principalName, readAdminNames, scopeName } from '../src/admin/names';
+import { PRESET_DEFAULTS, principalName, readAdminNames, roleName, scopeName } from '../src/admin/names';
 import { createClients } from '../src/api/clients';
 import { Connection } from '../src/api/connection';
 import { GROUPS, memberOut, ROLES, WORKSPACES } from './admin';
@@ -66,6 +68,43 @@ describe('readAdminNames', () => {
     const names = await readAdminNames(clientsFor(api), new AbortController().signal, { members: true });
     expect(page).toBe(50);
     expect(names.cut).toBe(true);
+  });
+});
+
+describe('roleName', () => {
+  const GERMAN: Record<string, string> = {
+    'app.roles.preset.member': 'Mitglied',
+    'app.roles.preset.planner': 'Planer',
+  };
+  const german = (key: string, values: Record<string, unknown> = {}) =>
+    key === 'app.roles.presetNamed' ? `${values.name} (Vorlage)` : (GERMAN[key] ?? key);
+  const member = { id: 'r-1', name: 'Member', preset: 'member' as const };
+
+  it("knows the names the library gives its preset roles: a copy of its PRESET_NAMES, which the API doesn't give", () => {
+    const source = readFileSync(
+      join(import.meta.dirname, '../../../python/open-scheduler/src/open_scheduler/permissions.py'),
+      'utf8',
+    );
+    const table = /^PRESET_NAMES\b[^{]*\{([^}]*)\}/m.exec(source)?.[1] ?? '';
+    const names = Object.fromEntries([...table.matchAll(/"(\w+)": "([^"]+)"/g)].map((match) => [match[1], match[2]]));
+    expect(Object.keys(names)).not.toHaveLength(0);
+    expect(PRESET_DEFAULTS).toEqual(names);
+  });
+
+  it("translates a preset role's default name only: not a renamed one, nor the organization's own role", () => {
+    expect(roleName(german, member, [member])).toBe('Mitglied');
+    expect(roleName(german, { id: 'r-1', name: 'Crew', preset: 'member' }, [])).toBe('Crew');
+    expect(roleName(german, { id: 'r-2', name: 'Member', preset: null }, [])).toBe('Member');
+  });
+
+  it('marks the preset role when another role reads the same', () => {
+    const own = { id: 'r-2', name: 'Mitglied', preset: null };
+    expect(roleName(german, member, [member, own])).toBe('Mitglied (Vorlage)');
+    expect(roleName(german, own, [member, own])).toBe('Mitglied');
+    // A renamed preset role can read like another's translation too.
+    const planner = { id: 'r-3', name: 'Mitglied', preset: 'planner' as const };
+    expect(roleName(german, member, [planner, member])).toBe('Mitglied (Vorlage)');
+    expect(roleName(german, planner, [planner, member])).toBe('Mitglied');
   });
 });
 

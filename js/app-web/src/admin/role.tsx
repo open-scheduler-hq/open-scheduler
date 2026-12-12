@@ -97,7 +97,7 @@ export function RolePage() {
   };
 
   return (
-    <Page title={role.data ? roleName(t, role.data) : t('app.admin.roles')}>
+    <Page title={role.data ? roleName(t, role.data, []) : t('app.admin.roles')}>
       <p>
         <Link to={`/o/${org}/admin/roles`}>{t('app.roles.all')}</Link>
       </p>
@@ -143,7 +143,7 @@ export function RolePage() {
               </h2>
               <ConfirmButton
                 label={t('app.roles.delete')}
-                confirm={t('app.roles.deleteConfirm', { name: role.data.name })}
+                confirm={t('app.roles.deleteConfirm', { name: roleName(t, role.data, []) })}
                 onConfirm={() => void remove()}
               />
               {refusal && (

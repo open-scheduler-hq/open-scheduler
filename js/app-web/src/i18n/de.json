@@ -969,6 +969,7 @@
   "app.roles.preset.owner": "Eigentümer",
   "app.roles.preset.planner": "Planer",
   "app.roles.preset.viewer": "Betrachter",
+  "app.roles.presetNamed": "{name} (Vorlage)",
   "app.roles.presets": "Fehlende Vorlagenrollen hinzufügen",
   "app.roles.presetsAdded": "Hinzugefügt: {names}.",
   "app.roles.presetsCurrent": "Die Vorlagenrollen sind aktuell.",

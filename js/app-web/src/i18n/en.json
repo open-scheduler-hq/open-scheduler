@@ -969,6 +969,7 @@
   "app.roles.preset.owner": "Owner",
   "app.roles.preset.planner": "Planner",
   "app.roles.preset.viewer": "Viewer",
+  "app.roles.presetNamed": "{name} (preset)",
   "app.roles.presets": "Add missing preset roles",
   "app.roles.presetsAdded": "Added: {names}.",
   "app.roles.presetsCurrent": "The preset roles are up to date.",

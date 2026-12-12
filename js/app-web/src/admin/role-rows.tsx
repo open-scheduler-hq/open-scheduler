@@ -46,7 +46,7 @@ export function RoleRows(props: { names: AdminNames; value: readonly RoleRow[]; 
             onChange={(event) => change(index, { role_id: event.currentTarget.value })}
             options={[
               { value: '', label: t('app.roles.choose') },
-              ...names.roles.map((role) => ({ value: role.id, label: roleName(t, role) })),
+              ...names.roles.map((role) => ({ value: role.id, label: roleName(t, role, names.roles) })),
             ]}
           />
           <SelectField

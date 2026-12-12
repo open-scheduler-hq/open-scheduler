@@ -59,6 +59,12 @@ function api(routes: Record<string, Handler> = {}, options: Parameters<typeof ad
   );
 }
 
+const german = sessionOut({ user: { ...sessionOut().user, locale: 'de' } });
+
+function rolesRoute(roles: ReturnType<typeof roleOut>[]): Record<string, Handler> {
+  return { 'GET /api/v1/roles': () => json({ items: roles, next_cursor: null }) };
+}
+
 afterEach(() => {
   vi.restoreAllMocks();
 });
@@ -75,12 +81,40 @@ describe('the roles', () => {
   });
 
   it('show a preset role that keeps its default name in the language shown, a renamed one as named', async () => {
-    const german = sessionOut({ user: { ...sessionOut().user, locale: 'de' } });
-    renderApp('/o/a/admin/roles', api({}, { session: german }));
+    const roles = [
+      roleOut({ id: 'r-admin', name: 'Admin', preset: 'admin' }),
+      roleOut({ id: 'r-crew', name: 'Crew', preset: 'member' }), // renamed
+      roleOut({ id: 'r-own', name: 'Member' }), // the organization's own, which took the name the preset gave up
+    ];
+    renderApp('/o/a/admin/roles', api(rolesRoute(roles), { session: german }));
     const table = await screen.findByRole('table', { name: 'Rollen' });
-    expect(within(table).getByRole('link', { name: 'Administrator' })).toBeTruthy();
-    expect(within(table).getByRole('link', { name: 'Mitglied' })).toBeTruthy();
-    expect(within(table).getByRole('link', { name: 'Lab lead' })).toBeTruthy();
+    expect(
+      within(table)
+        .getAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual(['Administrator', 'Crew', 'Member']);
+  });
+
+  it('mark the preset role when one of the organization reads the same, in the list and where a role is chosen', async () => {
+    const roles = [
+      roleOut({ id: 'r-member', name: 'Member', preset: 'member' }),
+      roleOut({ id: 'r-own', name: 'Mitglied' }),
+    ];
+    const list = renderApp('/o/a/admin/roles', api(rolesRoute(roles), { session: german }));
+    const table = await screen.findByRole('table', { name: 'Rollen' });
+    expect(within(table).getByRole('link', { name: 'Mitglied' }).getAttribute('href')).toBe('/o/a/admin/roles/r-own');
+    expect(within(table).getByRole('link', { name: 'Mitglied (Vorlage)' }).getAttribute('href')).toBe(
+      '/o/a/admin/roles/r-member',
+    );
+    list.unmount();
+    renderApp('/o/a/admin/assignments', api(rolesRoute(roles), { session: german }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Zuweisung hinzufügen' }));
+    const choice = (await screen.findByLabelText('Rolle')) as HTMLSelectElement;
+    expect([...choice.options].map((option) => option.text)).toEqual([
+      'Rolle wählen',
+      'Mitglied (Vorlage)',
+      'Mitglied',
+    ]);
   });
 
   it('add the missing preset roles and say what changed', async () => {
@@ -253,6 +287,13 @@ describe("a role's page", () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete role' }));
     fireEvent.click(screen.getByRole('button', { name: 'Yes, delete Lab lead' }));
     await waitFor(() => expect(rendered.location()).toBe('/o/a/admin/roles'));
+  });
+
+  it('asks about deleting a preset role by the name the page shows', async () => {
+    renderApp('/o/a/admin/roles/r-member', api({}, { session: german }));
+    await screen.findByRole('heading', { name: 'Mitglied', level: 1 });
+    fireEvent.click(await screen.findByRole('button', { name: 'Rolle löschen' }));
+    expect(screen.getByRole('button', { name: 'Ja, Mitglied löschen' })).toBeTruthy();
   });
 
   it('says when the role is gone', async () => {
