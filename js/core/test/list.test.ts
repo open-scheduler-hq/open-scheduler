@@ -402,7 +402,7 @@ describe('listMatches (M5 spec §8.1, Decision 9)', () => {
                 }
     expect(cases).toBe(15 * 3 * 3 * 2 * 7 * 2 * 5);
     expect(listedCases).toBeGreaterThan(0);
-  });
+  }, 30_000); // thousands of cases: over the usual 5 s on a busy machine
 });
 
 describe('a workspace without people', () => {
