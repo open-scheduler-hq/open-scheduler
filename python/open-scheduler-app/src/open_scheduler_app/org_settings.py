@@ -14,6 +14,7 @@ __all__ = [
     "Language",
     "OrganizationSettings",
     "Require2fa",
+    "accepted_language",
     "organization_settings",
     "store_settings",
 ]
@@ -34,6 +35,26 @@ class OrganizationSettings:
     invitation_days: int = 7
     token_max_days: int | None = None
     language: Language | None = None
+
+
+def accepted_language(header: str | None) -> Language | None:
+    """The first of `LANGUAGES` a request's `Accept-Language` asks for, by its weights (`q`), else None: the language
+    of the emails a request sends to whoever made it, when they chose none (docs review, finding I-10). The web app
+    shows them that same language, picked from the browser's."""
+    ranked: list[tuple[float, int, str]] = []
+    for position, item in enumerate((header or "").split(",")):
+        tag, _, rest = item.strip().partition(";")
+        weight = 1.0
+        if rest.strip().startswith("q="):
+            try:
+                weight = float(rest.strip()[2:])
+            except ValueError:
+                continue
+        ranked.append((-weight, position, tag.strip().partition("-")[0].lower()))
+    for weight, _, language in sorted(ranked):
+        if weight < 0 and language in LANGUAGES:
+            return language
+    return None
 
 
 def _days(value: object, most: int) -> int | None:

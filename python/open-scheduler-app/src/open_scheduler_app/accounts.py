@@ -177,10 +177,15 @@ def change_password(
     end_sessions(s, stored.id, except_id=keep_session_id, clock=clock)
 
 
-def password_changed(user: UserRow, public_url: str) -> OutgoingEmail:
-    """The email that tells an account its password changed (spec §4.5; part E plan, decision 30)."""
+def password_changed(user: UserRow, public_url: str, language: str | None = None) -> OutgoingEmail:
+    """The email that tells an account its password changed (spec §4.5; part E plan, decision 30); in `language`,
+    the request's, when the account chose none."""
     return OutgoingEmail(
-        "password_changed", user.email, {"link": f"{public_url}/sign-in"}, user.locale, to_name=user.display_name
+        "password_changed",
+        user.email,
+        {"link": f"{public_url}/sign-in"},
+        user.locale or language,
+        to_name=user.display_name,
     )
 
 
@@ -241,10 +246,11 @@ def verify_email(s: Session, code: str, *, clock: Clock) -> tuple[UserRow, bool]
     return user, first
 
 
-def request_email_change(state: "AppState", user_id: uuid.UUID, email: str) -> None:
+def request_email_change(state: "AppState", user_id: uuid.UUID, email: str, language: str | None = None) -> None:
     """The work of `PATCH /me {email}`, done after the answer (part D plan, decision 9), so its time tells nothing:
-    the new address gets a code (kind `change_email`, a day), or a note when another account has it. Nothing for the
-    account's own address, nor past the emails' limit."""
+    the new address gets a code (kind `change_email`, a day; in `language`, the request's, when the account chose
+    none), or a note when another account has it. Nothing for the account's own address, nor past the emails'
+    limit."""
     key = email_key(email)
     with outgoing(state.outbox) as mail:
         with reading(state.database) as s:
@@ -271,7 +277,7 @@ def request_email_change(state: "AppState", user_id: uuid.UUID, email: str) -> N
                 clock=state.clock,
             )
         values = {"link": codes.link(state.settings.public_url, "verify-email", code)}
-        mail.queue(OutgoingEmail("change_email", email, values, user.locale, to_name=user.display_name))
+        mail.queue(OutgoingEmail("change_email", email, values, user.locale or language, to_name=user.display_name))
 
 
 def change_email(s: Session, code: str, *, clock: Clock) -> tuple[UserRow, str]:

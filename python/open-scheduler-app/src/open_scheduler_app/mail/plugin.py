@@ -23,13 +23,14 @@ from email.errors import MessageError
 from typing import TYPE_CHECKING, Any, Final
 from urllib.parse import urlsplit
 
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 
 from open_scheduler.hooks import User
 from open_scheduler.plugins import Delivery, GiveUp, JobKind, NotificationChannel, Retry, Running, hookimpl
 from open_scheduler.schemas import PrivateBookingOut, SeriesOut
 
 from .. import __version__
+from ..accounts import user_by_email
 from ..instance import instance
 from ..org_settings import organization_settings
 from ..outbox import OutgoingEmail, unsealed
@@ -65,12 +66,24 @@ def _forget(state: "AppState", email_id: uuid.UUID) -> None:
 
 
 def _language(state: "AppState", message: OutgoingEmail) -> str | None:
-    """The language of the organization the email is about, for a recipient who chose none."""
-    if message.organization_id is None or message.locale is not None:
+    """For a recipient who chose no language: the language of the organization the email is about; for an email
+    about none (an account's), the one their organizations agree on, if they set one (docs review, finding I-10)."""
+    if message.locale is not None:
         return None
     with reading(state.database) as s:
-        row = s.get(OrganizationRow, message.organization_id)
-        return organization_settings(row).language if row is not None else None
+        if message.organization_id is not None:
+            row = s.get(OrganizationRow, message.organization_id)
+            return organization_settings(row).language if row is not None else None
+        user = user_by_email(s, message.to)
+        if user is None:
+            return None
+        rows = s.scalars(
+            select(OrganizationRow)
+            .join(MembershipRow, MembershipRow.organization_id == OrganizationRow.id)
+            .where(MembershipRow.user_id == user.id)
+        )
+        languages = {organization_settings(row).language for row in rows}
+        return languages.pop() if len(languages) == 1 else None
 
 
 def _uuid(value: str) -> uuid.UUID | None:
@@ -158,7 +171,7 @@ class EmailPlugin:
             language = organization_settings(organization).language
             to, to_name, locale, zone = user.email, user.display_name, user.locale or language or "en", user.time_zone
             organization_name = organization.name
-        texts = delivery.texts(locale, zone or "UTC")
+        texts = delivery.texts(locale, zone)  # None: the workspace's zone (correctness review, finding I5)
         here = f"{state.settings.public_url}/o/{organization_id}"
         settings_link = f"{here}/settings/notifications"
         message = OutgoingEmail(

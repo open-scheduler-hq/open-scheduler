@@ -4,14 +4,16 @@ texts for one recipient, in their language and time zone.
 A kind's texts are a title and numbered lines under its key (`notice_text_key`): `<key>.title`, `<key>.line.1`, …,
 picked key by key for the locale with English as the fallback. Their `{name}` placeholders take the notice's values:
 the common ones (`COMMON_VALUES`) and the kind's own. `{start}` and `{end}` are the subject's times, written out in the
-recipient's zone with the server's date names (`date.*` in `i18n`). A line whose values are missing or empty is left
-out; a title's missing values are left empty. Startup refuses a kind without an English title, or with a placeholder
-its values don't offer (`check_texts`).
+recipient's zone (the workspace's for a recipient without one) with the server's date names (`date.*` in `i18n`). A
+booking of a whole-day type (`day`, `half_day`) is written in the workspace's zone, as every view shows it; one from
+midnight to midnight as its days, the last one included (correctness review, finding I5). A line whose values are
+missing or empty is left out; a title's missing values are left empty. Startup refuses a kind without an English title,
+or with a placeholder its values don't offer (`check_texts`).
 """
 
 import string
 from collections.abc import Collection, Mapping
-from datetime import datetime
+from datetime import date, datetime, time, timedelta
 from typing import Final
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -106,11 +108,31 @@ def _date(when: datetime, zone: ZoneInfo, words: Mapping[str, str]) -> str:
     )
 
 
+def _day(day: date, words: Mapping[str, str]) -> str:
+    return words["date.day_format"].format(
+        weekday=words[f"date.weekday.{day.weekday()}"],
+        month=words[f"date.month.{day.month}"],
+        day=day.day,
+        year=day.year,
+    )
+
+
 def _zone(time_zone: str) -> ZoneInfo:
     try:
         return ZoneInfo(time_zone)
     except (ZoneInfoNotFoundError, ValueError):
         return ZoneInfo("UTC")
+
+
+def _when(
+    when: tuple[datetime, datetime], zone: ZoneInfo, words: Mapping[str, str], whole_days: bool
+) -> tuple[str, str]:
+    """`{start}` and `{end}`: the days, the last one included, when `whole_days` and both are midnights in `zone`;
+    else the times."""
+    start, end = (moment.astimezone(zone) for moment in when)
+    if whole_days and start.time() == time(0) and end.time() == time(0) and end > start:
+        return _day(start.date(), words), _day(end.date() - timedelta(days=1), words)
+    return _date(start, zone, words), _date(end, zone, words)
 
 
 def render(
@@ -119,15 +141,22 @@ def render(
     values: Mapping[str, str],
     when: tuple[datetime, datetime] | None,
     locale: str,
-    time_zone: str,
+    time_zone: str | None,
+    *,
+    home_zone: str = "UTC",
+    whole_days: bool = False,
 ) -> RenderedTexts:
     """The kind's texts under `key` in `messages` (a plugin's, by locale) for `locale` and `time_zone`, filled from
-    `values` and the subject's times `when`. An unknown locale falls back to English, an unknown zone to UTC."""
+    `values` and the subject's times `when`. An unknown locale falls back to English, an unknown zone to UTC.
+
+    `home_zone`: the workspace's zone, for a recipient without one (`time_zone` None). `whole_days`: the subject's
+    type is a whole-day one, so its times are in `home_zone` whatever the recipient's, and a booking from midnight to
+    midnight shows its days."""
     texts = i18n.pick(messages, locale)
     filled = {name: value for name, value in values.items() if value}
     if when is not None:
-        zone, words = _zone(time_zone), i18n.messages(locale)
-        filled["start"], filled["end"] = (_date(moment, zone, words) for moment in when)
+        zone = _zone(home_zone if whole_days or time_zone is None else time_zone)
+        filled["start"], filled["end"] = _when(when, zone, i18n.messages(locale), whole_days)
     title = string.Formatter().vformat(texts.get(f"{key}.title", ""), (), _Blank(filled))
     numbered = sorted(
         (int(name.rsplit(".", 1)[1]), text)

@@ -119,3 +119,30 @@ def test_a_kinds_own_values_may_be_used() -> None:
 
 def test_the_built_in_plugin_passes_the_check() -> None:
     assert NoticesPlugin().messages()["en"]
+
+
+# --- the zone and day bookings (correctness review, finding I5) -----------------------------------------------------
+
+BERLIN_DAYS = (datetime(2026, 12, 22, 23, tzinfo=UTC), datetime(2027, 1, 2, 23, tzinfo=UTC))  # Dec 23 – Jan 2, Berlin
+
+
+def test_without_a_zone_of_their_own_times_are_in_the_workspaces_zone() -> None:
+    key = notice_text_key("notices", "booking.requested")
+    texts = render(key, MESSAGES, {}, WHEN, "en", None, home_zone="Europe/Berlin")
+    assert texts.lines[0] == "When: Monday, December 14, 2026, 09:00 – Monday, December 14, 2026, 10:30"
+
+
+@pytest.mark.parametrize("time_zone", [None, "UTC", "America/New_York"])
+def test_a_day_booking_shows_its_days_in_the_workspaces_zone_the_last_one_included(time_zone: str | None) -> None:
+    key = notice_text_key("notices", "booking.requested")
+    english = render(key, MESSAGES, {}, BERLIN_DAYS, "en", time_zone, home_zone="Europe/Berlin", whole_days=True)
+    german = render(key, MESSAGES, {}, BERLIN_DAYS, "de", time_zone, home_zone="Europe/Berlin", whole_days=True)
+    assert english.lines[0] == "When: Wednesday, December 23, 2026 – Saturday, January 2, 2027"
+    assert german.lines[0] == "Wann: Mittwoch, 23. Dezember 2026 – Samstag, 2. Januar 2027"
+
+
+def test_a_half_day_shows_its_times_in_the_workspaces_zone() -> None:
+    morning = (datetime(2026, 12, 22, 23, tzinfo=UTC), datetime(2026, 12, 23, 11, tzinfo=UTC))
+    key = notice_text_key("notices", "booking.requested")
+    texts = render(key, MESSAGES, {}, morning, "en", "UTC", home_zone="Europe/Berlin", whole_days=True)
+    assert texts.lines[0] == "When: Wednesday, December 23, 2026, 00:00 – Wednesday, December 23, 2026, 12:00"

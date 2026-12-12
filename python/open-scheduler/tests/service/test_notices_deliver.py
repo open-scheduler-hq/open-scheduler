@@ -14,7 +14,7 @@ from open_scheduler.engine.fields import FieldDef, FieldType
 from open_scheduler.errors import Forbidden, NotFound
 from open_scheduler.hooks import Hooks, User
 from open_scheduler.plugins import Delivery, GiveUp, NotificationChannel, Retry, hookimpl
-from open_scheduler.schemas import BookingOut, BookingTypePatch, PrivateBookingOut, RoleIn
+from open_scheduler.schemas import BookingIn, BookingOut, BookingTypePatch, PrivateBookingOut, RoleIn, WorkspacePatch
 from open_scheduler.service import Scheduler, SchedulerSession, jobs, notices
 from open_scheduler.storage import Database
 from open_scheduler.storage.models import Job, NoticeRecipient
@@ -370,3 +370,29 @@ def test_no_delivery_shows_what_the_api_hides(
         held = repr(delivery) + "".join(repr(delivery.texts(locale, "UTC")) for locale in ("en", "de"))
         leaked = [marker for marker in MARKERS if marker in held and marker not in shown]
         assert leaked == [], (delivery.level, leaked)
+
+
+def test_a_delivery_shows_a_day_booking_as_days_in_the_workspaces_zone(db: Database, office: Office) -> None:
+    """Correctness review, finding I5: an email to someone without a zone of their own said "22 Dec 23:00 – 2 Jan
+    23:00" (UTC) for a vacation of 23 Dec – 2 Jan in Berlin."""
+    from .build import alloc
+
+    pings = Pings(("people",))
+    host = scheduler(db, pings)
+    with as_user(host, "alice") as alice:
+        alice.workspaces.update(office.ws.id, WorkspacePatch(time_zone="Europe/Berlin"))
+        days = booking_type(alice, office.ws, "Vacation", granularity="day")
+        start, end = datetime(2026, 12, 22, 23, tzinfo=UTC), datetime(2027, 1, 2, 23, tzinfo=UTC)
+        alice.bookings.create(BookingIn(booking_type_id=days.id, start=start, end=end, resources=[alloc(office.bob)]))
+        hour = (datetime(2027, 6, 14, 7, tzinfo=UTC), datetime(2027, 6, 14, 8, tzinfo=UTC))
+        meeting = BookingIn(
+            booking_type_id=office.meeting.id, start=hour[0], end=hour[1], resources=[alloc(office.bob)]
+        )
+        alice.bookings.create(meeting)
+    nb.make_notices(host)
+    nb.deliver(host)
+    lines = sorted(d.texts("en", None).lines[0] for d in pings.delivered if d.kind == "booking.booked_for_you")
+    assert lines == [
+        "When: Monday, June 14, 2027, 09:00 – Monday, June 14, 2027, 10:00",
+        "When: Wednesday, December 23, 2026 – Saturday, January 2, 2027",
+    ]

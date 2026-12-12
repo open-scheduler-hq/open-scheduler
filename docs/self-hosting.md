@@ -669,7 +669,10 @@ a refused login) is retried after 1, 10 and 60 minutes; a permanent one (a 5xx, 
 email is sealed with the secret key until it's sent. An address whose local part isn't ASCII (`jürgen@…`) needs a
 server that offers `SMTPUTF8`; domains are sent in their ASCII form. The app sends account emails (verification,
 reset, invitations, a changed email or password, a removed second factor, a provider linked) in the account's
-language, and notices to those who chose email for them.
+language, and notices to those who chose email for them. For someone who chose no language, an email their own request
+sends (a sign-up's verification, a reset, a changed email or password) is in the language their browser asks for, as the
+web app is; any other is in the organization's language (for an account's own emails, the one all their organizations
+set), else English. Notices show times in the person's time zone, or the workspace's when they set none.
 
 ## AI
 

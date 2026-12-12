@@ -37,8 +37,9 @@ if TYPE_CHECKING:
 __all__ = ["LIBRARY_NAME", "NoticeRef", "Seen", "notice_ref", "read_notice", "seen", "user_context"]
 
 _USER_VALUES = frozenset({"on_behalf_of"})
-_UNKNOWN_KIND = "notice.unknown"  # the core's texts for a kind whose plugin is gone
 """The core's values that hold a user id (M8 part B plan, decision 14): read out by display name."""
+_UNKNOWN_KIND = "notice.unknown"  # the core's texts for a kind whose plugin is gone
+_WHOLE_DAYS = frozenset({"day", "half_day"})  # types whose notices show times in the workspace's zone, or whole days
 
 LIBRARY_NAME = "Open Scheduler"
 """The actor's name when the library did it (a job, a plugin)."""
@@ -90,7 +91,7 @@ class Seen:
     workspace_name: str | None
     actor_name: str | None
     comment: str | None
-    texts: Callable[[str, str], RenderedTexts]
+    texts: Callable[[str, str | None], RenderedTexts]
 
 
 def user_context(scheduler: "Scheduler", tenant: str, user: User) -> Context:
@@ -113,6 +114,8 @@ def seen(ctx: Context, notice: NoticeRef, names: dict[str, str] | None = None) -
         sees_workspace = workspace is not None and ctx.allowed("workspace.view", workspace_out(workspace))
         model = Booking if notice.subject_kind == "booking" else BookingSeries
         row: Any = s.get(model, notice.subject_id)
+        home = workspace.time_zone if workspace is not None else "UTC"
+        whole_days = row is not None and row.booking_type.granularity in _WHOLE_DAYS
         if row is not None and sees_workspace:
             defs = field_defs(row.booking_type.field_defs)
             shown: BookingOut | SeriesOut = booking_out(row, defs) if model is Booking else series_out(row, defs)
@@ -144,7 +147,7 @@ def seen(ctx: Context, notice: NoticeRef, names: dict[str, str] | None = None) -
         messages, key = ctx.plugins.messages.get(plugin, {}), notice_text_key(plugin, notice.kind)
     else:  # the kind's plugin was removed: the core's general texts (`notice.unknown.*`), not an empty title
         messages, key = {locale: i18n.messages(locale) for locale in i18n.LOCALES}, _UNKNOWN_KIND
-    texts = partial(render, key, messages, values, when)
+    texts = partial(render, key, messages, values, when, home_zone=home, whole_days=whole_days)
     return Seen(level, subject, notice.workspace_id, workspace_name, actor_name, comment, texts)
 
 

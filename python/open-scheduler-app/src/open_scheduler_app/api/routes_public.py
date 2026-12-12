@@ -28,6 +28,7 @@ from ..errors import AppError
 from ..instance import instance, setup_step
 from ..mail.config import smtp_config
 from ..oidc.registry import all_providers
+from ..org_settings import accepted_language
 from ..organizations import auto_join, claiming, memberships
 from ..outbox import OutgoingEmail, outgoing
 from ..passwords import verify_password
@@ -228,6 +229,7 @@ def sign_up(
     state.throttle.sign_up(caller.address)  # open sign-ups from one address, in a fixed window (decision 23)
     password = new_password(body.password, address)  # the hash every answer waits for, made outside a transaction
     public_url = state.settings.public_url
+    language = accepted_language(request.headers.get("accept-language"))
     with outgoing(state.outbox) as mail:
         with reading(state.database) as s:
             existing = user_by_email(s, address)
@@ -251,7 +253,9 @@ def sign_up(
                 if allowed:
                     values = {"link": link(public_url, "verify-email", code)}
                     mail.queue(
-                        OutgoingEmail("verify_email", user.email, values, user.locale, to_name=user.display_name)
+                        OutgoingEmail(
+                            "verify_email", user.email, values, user.locale or language, to_name=user.display_name
+                        )
                     )
                 return CheckEmailOut()
         else:
@@ -323,7 +327,7 @@ def _joining(s: Session, code: str, clock: Clock) -> uuid.UUID | None:
 
 
 @public.post("/auth/verify-email")
-def verify(body: CodeIn, state: State, caller: CallerDep) -> VerifiedOut:
+def verify(body: CodeIn, request: Request, state: State, caller: CallerDep) -> VerifiedOut:
     """Verify the email a code was sent to (400 `code.invalid` for one that isn't, used or ended). A code sent to a
     new address (`PATCH /me {email}`) changes the account's email to it, while it's free (409 `email.taken`), and
     tells the old address. The sign-up's verification joins the organizations that claim the address's domain
@@ -343,7 +347,8 @@ def verify(body: CodeIn, state: State, caller: CallerDep) -> VerifiedOut:
         if changing:
             user, old = change_email(s, body.code, clock=state.clock)
             values = {"link": f"{state.settings.public_url}/sign-in"}
-            mail.queue(OutgoingEmail("email_changed", old, values, user.locale, to_name=user.display_name))
+            language = user.locale or accepted_language(request.headers.get("accept-language"))
+            mail.queue(OutgoingEmail("email_changed", old, values, language, to_name=user.display_name))
         else:
             user, first = verify_email(s, body.code, clock=state.clock)
     state.throttle.succeeded(keys, attempted_at)
@@ -353,14 +358,14 @@ def verify(body: CodeIn, state: State, caller: CallerDep) -> VerifiedOut:
 
 
 @public.post("/auth/forgot-password", status_code=202)
-def forgot_password(body: EmailIn, state: State, background: BackgroundTasks) -> CheckEmailOut:
+def forgot_password(body: EmailIn, request: Request, state: State, background: BackgroundTasks) -> CheckEmailOut:
     """Email a reset link (valid an hour) to the account's stored address, if there's an account: 202 either way.
     The answer comes first and the work after it, so its time can't tell whether the email has an account."""
-    background.add_task(_send_reset_link, state, body.email)
+    background.add_task(_send_reset_link, state, body.email, accepted_language(request.headers.get("accept-language")))
     return CheckEmailOut()
 
 
-def _send_reset_link(state: AppState, email: str) -> None:
+def _send_reset_link(state: AppState, email: str, language: str | None) -> None:
     with outgoing(state.outbox) as mail:
         with reading(state.database) as s:
             user = user_by_email(s, email)
@@ -370,7 +375,8 @@ def _send_reset_link(state: AppState, email: str) -> None:
                     s, "reset_password", user_id=user.id, email=user.email, lifetime=RESET_LIFETIME, clock=state.clock
                 )
             values = {"link": link(state.settings.public_url, "reset-password", code)}
-            mail.queue(OutgoingEmail("reset_password", user.email, values, user.locale, to_name=user.display_name))
+            locale = user.locale or language
+            mail.queue(OutgoingEmail("reset_password", user.email, values, locale, to_name=user.display_name))
 
 
 @public.post("/auth/reset-password", response_model_exclude_none=True)
@@ -399,7 +405,8 @@ def reset(body: ResetIn, request: Request, response: Response, state: State, cal
         )
         if isinstance(started, SecondFactorNeeded):  # a second factor set up since it was read: no reset without it
             raise AppError(403, "second_factor.required")
-        mail.queue(password_changed(user, state.settings.public_url))
+        language = accepted_language(request.headers.get("accept-language"))
+        mail.queue(password_changed(user, state.settings.public_url, language))
     state.throttle.succeeded(keys, attempted_at)
     if checked is not None:
         state.throttle.succeeded(checked[1], checked[2])

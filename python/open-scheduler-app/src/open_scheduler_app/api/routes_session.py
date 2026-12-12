@@ -5,7 +5,7 @@ session."""
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, Query, Response
+from fastapi import APIRouter, BackgroundTasks, Query, Request, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -23,7 +23,7 @@ from ..codes import VERIFY_LIFETIME, issue, link
 from ..errors import AppError, field_error
 from ..instance import instance
 from ..oidc.linking import sign_in_ways
-from ..org_settings import organization_settings
+from ..org_settings import accepted_language, organization_settings
 from ..organizations import create_organization, member, member_by_email, memberships, people
 from ..outbox import OutgoingEmail, outgoing
 from ..passwords import verify_password
@@ -230,7 +230,7 @@ def get_me(state: State, caller: Authenticated) -> MeOut:
 
 
 @signed_in_routes.patch("/me")
-def patch_me(body: MePatchIn, state: State, caller: SignedIn, background: BackgroundTasks) -> MeOut:
+def patch_me(body: MePatchIn, request: Request, state: State, caller: SignedIn, background: BackgroundTasks) -> MeOut:
     """Change the name, the locale or the time zone; a field left out stays, `null` clears the locale or the zone.
     A new `email` (re-authenticated) changes nothing yet: after the answer, the address gets a code that changes it
     (or a note, when another account has it), so the answer is the same either way (part D plan, decision 9)."""
@@ -253,12 +253,13 @@ def patch_me(body: MePatchIn, state: State, caller: SignedIn, background: Backgr
         s.flush()
         answer = _me_out(user)
     if new_email is not None:
-        background.add_task(request_email_change, state, user_id(caller), new_email)
+        language = accepted_language(request.headers.get("accept-language"))
+        background.add_task(request_email_change, state, user_id(caller), new_email, language)
     return answer
 
 
 @signed_in_routes.post("/me/password", status_code=204)
-def change_my_password(body: PasswordChangeIn, state: State, caller: SignedIn) -> None:
+def change_my_password(body: PasswordChangeIn, request: Request, state: State, caller: SignedIn) -> None:
     """Change the password, given the current one: the user's other sessions end, this one stays. With a second
     factor, the session must be re-authenticated too (the password alone would be one factor)."""
     if caller.totp:
@@ -279,12 +280,13 @@ def change_my_password(body: PasswordChangeIn, state: State, caller: SignedIn) -
         raise AppError(error.status, error.code, params=error.params, errors=renamed) from None
     with outgoing(state.outbox) as mail, writing(state.database) as s:
         change_password(s, user_id(caller), password, keep_session_id=caller.session_id, clock=state.clock)
-        mail.queue(password_changed(_user(s, caller), state.settings.public_url))
+        language = accepted_language(request.headers.get("accept-language"))
+        mail.queue(password_changed(_user(s, caller), state.settings.public_url, language))
     state.throttle.succeeded(keys, attempted_at)
 
 
 @signed_in_routes.post("/me/verify-email", status_code=202)
-def send_verification(state: State, caller: SignedIn) -> CheckEmailOut:
+def send_verification(request: Request, state: State, caller: SignedIn) -> CheckEmailOut:
     """Send a new verification link to an unverified account's email (at most three an hour)."""
     with outgoing(state.outbox) as mail:
         with reading(state.database) as s:
@@ -297,7 +299,8 @@ def send_verification(state: State, caller: SignedIn) -> CheckEmailOut:
                     s, "verify_email", user_id=user.id, email=user.email, lifetime=VERIFY_LIFETIME, clock=state.clock
                 )
             values = {"link": link(state.settings.public_url, "verify-email", code)}
-            mail.queue(OutgoingEmail("verify_email", user.email, values, user.locale, to_name=user.display_name))
+            locale = user.locale or accepted_language(request.headers.get("accept-language"))
+            mail.queue(OutgoingEmail("verify_email", user.email, values, locale, to_name=user.display_name))
     return CheckEmailOut()
 
 

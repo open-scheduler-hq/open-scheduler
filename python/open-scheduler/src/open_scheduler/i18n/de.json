@@ -1,4 +1,5 @@
 {
+  "date.day_format": "{weekday}, {day}. {month} {year}",
   "date.format": "{weekday}, {day}. {month} {year}, {time}",
   "date.month.1": "Januar",
   "date.month.10": "Oktober",

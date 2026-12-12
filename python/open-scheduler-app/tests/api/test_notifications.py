@@ -223,9 +223,9 @@ def test_a_removed_members_preferences_go(mail_world: World) -> None:
 
 
 def delivery(
-    acme: Acme, user_id: str, *, tenant: str | None = None, seen: list[tuple[str, str]] | None = None
+    acme: Acme, user_id: str, *, tenant: str | None = None, seen: list[tuple[str, str | None]] | None = None
 ) -> Delivery:
-    def texts(locale: str, zone: str) -> RenderedTexts:
+    def texts(locale: str, zone: str | None) -> RenderedTexts:
         if seen is not None:
             seen.append((locale, zone))
         return RenderedTexts(f"Title in {locale}", ("Line one", f"Zone {zone}"))
@@ -253,14 +253,17 @@ def test_the_channel_emails_a_member_with_links_to_the_inbox_and_the_settings(
     mail_world: World, smtp: SmtpServer
 ) -> None:
     acme = acme_in(mail_world)
-    deliver(mail_world, delivery(acme, str(acme.alice.id)))
+    seen: list[tuple[str, str | None]] = []
+    deliver(mail_world, delivery(acme, str(acme.alice.id), seen=seen))
     [received] = smtp.received
     message = message_from_bytes(received.data, policy=default)
     settings = f"{LOCAL}/o/{acme.id}/settings/notifications"
     assert received.rcpt_to == ("alice@x.example",) and message["Subject"] == "Title in en"
     assert message["List-Unsubscribe"] == f"<{settings}>"
     text = email_text(received.data)
-    assert "Line one" in text and "Zone UTC" in text
+    assert "Line one" in text
+    # Alice chose no zone: the times are in the workspace's, not UTC (correctness review, finding I5).
+    assert seen == [("en", None)]
     assert f"{LOCAL}/o/{acme.id}/inbox" in text and settings in text
 
 
@@ -270,7 +273,7 @@ def test_the_channel_uses_the_recipients_language_and_zone(mail_world: World, sm
         alice = s.get(UserRow, acme.alice.id)
         assert alice is not None
         alice.locale, alice.time_zone = "de", "Europe/Berlin"
-    seen: list[tuple[str, str]] = []
+    seen: list[tuple[str, str | None]] = []
     deliver(mail_world, delivery(acme, str(acme.alice.id), seen=seen))
     assert seen == [("de", "Europe/Berlin")]
     assert message_from_bytes(smtp.received[0].data, policy=default)["Subject"] == "Title in de"

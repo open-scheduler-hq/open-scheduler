@@ -12,8 +12,9 @@ import pytest
 from sqlalchemy import select
 
 from open_scheduler.storage import Database
+from open_scheduler_app.org_settings import OrganizationSettings, store_settings
 from open_scheduler_app.outbox import JobOutbox
-from open_scheduler_app.storage import EmailRow, UserRow, reading
+from open_scheduler_app.storage import EmailRow, OrganizationRow, UserRow, reading, writing
 
 from ..conftest import FakeClock, Secrets
 from ..helpers import LOCAL, PASSWORD
@@ -117,3 +118,48 @@ def test_the_password_changed_email_reaches_the_server(mail_world: World, smtp: 
     mail_world.state.scheduler.run_due_jobs()
     [received] = smtp.received
     assert message_from_bytes(received.data, policy=default)["Subject"] == "Your password was changed"
+
+
+# --- the language of account emails to someone who chose none (docs review, finding I-10) ---------------------------
+
+GERMAN_BROWSER = {"Accept-Language": "de-DE,de;q=0.9,en;q=0.8"}
+
+
+def test_account_emails_follow_the_browsers_language_for_someone_who_chose_none(world: World) -> None:
+    world.settings("instance", {"sign_up": True})
+    body = {"email": "nina@x.example", "password": PASSWORD, "name": "Nina"}
+    assert world.call("POST", "/api/app/v1/auth/sign-up", body, headers=GERMAN_BROWSER).status_code == 202
+    assert world.outbox.last("verify_email").locale == "de"
+    world.user("alice@x.example", "Alice")
+    world.call("POST", "/api/app/v1/auth/forgot-password", {"email": "alice@x.example"}, headers=GERMAN_BROWSER)
+    assert world.outbox.last("reset_password").locale == "de"
+    english = {"Accept-Language": "fr-CA, en;q=0.5, de;q=0.1"}  # the first language there are emails in
+    world.call("POST", "/api/app/v1/auth/forgot-password", {"email": "alice@x.example"}, headers=english)
+    assert world.outbox.last("reset_password").locale == "en"
+
+
+def test_a_language_someone_chose_wins_over_the_browsers(world: World) -> None:
+    alice = world.user("alice@x.example", "Alice")
+    with writing(world.database) as s:
+        found = s.get(UserRow, alice.id)
+        assert found is not None
+        found.locale = "en"
+    session = world.sign_in(alice)
+    body = {"current": PASSWORD, "new": NEW_PASSWORD}
+    world.call("POST", "/api/app/v1/me/password", body, session=session, headers=GERMAN_BROWSER)
+    assert world.outbox.last("password_changed").locale == "en"
+
+
+def test_without_a_browsers_language_account_emails_are_in_the_organizations(
+    mail_world: World, smtp: SmtpServer
+) -> None:
+    alice = mail_world.user("alice@x.example", "Alice")
+    acme = mail_world.organization("Acme", alice)
+    with writing(mail_world.database) as s:
+        row = s.get(OrganizationRow, acme)
+        assert row is not None
+        store_settings(row, OrganizationSettings(language="de"))
+    mail_world.call("POST", "/api/app/v1/auth/forgot-password", {"email": "alice@x.example"})
+    mail_world.state.scheduler.run_due_jobs()
+    [received] = smtp.received
+    assert message_from_bytes(received.data, policy=default)["Subject"] == "Setzen Sie Ihr Passwort zurück"
