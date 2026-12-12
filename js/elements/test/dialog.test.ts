@@ -148,6 +148,11 @@ describe('openSheet', () => {
     sheet.close(); // again: nothing
   });
 
+  it('is named by its label, for assistive technology', () => {
+    openSheet(root, document.createElement('section'), undefined, 'New booking');
+    expect(root.querySelector('dialog.os-sheet')?.getAttribute('aria-label')).toBe('New booking');
+  });
+
   it('closes on Escape', async () => {
     const sheet = openSheet(root, document.createElement('section'));
     root.querySelector('dialog')?.dispatchEvent(new Event('cancel', { cancelable: true }));

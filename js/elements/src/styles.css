@@ -216,6 +216,10 @@
   font-size: 1.1em;
 }
 
+.os-comment-note {
+  margin: 0 0 12px;
+}
+
 .os-comment-label {
   display: grid;
   gap: 4px;

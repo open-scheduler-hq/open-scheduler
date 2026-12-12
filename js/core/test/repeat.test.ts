@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   firstUntil,
+  followStart,
   type Repeat,
   type RepeatEnd,
   repeatOf,
@@ -127,6 +128,27 @@ describe('the repeat choices as a rule (M5 spec §7.2)', () => {
     expect(startRepeat('monthly', START, BERLIN)).toEqual({ kind: 'monthly', day: 4, end: { count: 10 } });
     expect(startRepeat('rule', START, BERLIN)).toEqual({ kind: 'rule', text: 'FREQ=WEEKLY;COUNT=10;BYDAY=TU' });
     expect(WEEKDAYS).toEqual(['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU']);
+  });
+
+  it('moves the weekday or day the start gave to the start’s new one, and keeps one the user picked', () => {
+    const thursday = new Date('2027-05-06T07:00:00Z'); // the 6th
+    const end = { count: 10 };
+    const weekly = (days: Weekday[]): Repeat => ({ kind: 'weekly', interval: 1, days, end });
+    expect(followStart(weekly(['TU']), START, thursday, BERLIN)).toEqual(weekly(['TH']));
+    expect(followStart(weekly(['MO']), START, thursday, BERLIN)).toEqual(weekly(['MO']));
+    expect(followStart(weekly(['TU', 'FR']), START, thursday, BERLIN)).toEqual(weekly(['TU', 'FR']));
+    expect(followStart({ kind: 'monthly', day: 4, end }, START, thursday, BERLIN)).toEqual({
+      kind: 'monthly',
+      day: 6,
+      end,
+    });
+    expect(followStart({ kind: 'monthly', day: 15, end }, START, thursday, BERLIN)).toEqual({
+      kind: 'monthly',
+      day: 15,
+      end,
+    });
+    const daily: Repeat = { kind: 'daily', interval: 2, end };
+    expect(followStart(daily, START, thursday, BERLIN)).toBe(daily);
   });
 
   it('says what’s wrong with a choice before the server is asked', () => {

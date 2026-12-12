@@ -86,8 +86,8 @@ export function fromPicker(value: PickerValue, edge: Edge, granularity: Granular
 
 /**
  * The draft's times after an edit (spec §4.3): each endpoint that `moved` goes to the type's grid in the workspace's
- * zone, and one that didn't stays as it is, even off the grid. An end that isn't after the start goes one step past
- * it; the start is never moved for the end's sake.
+ * zone, and one that didn't stays as it is, even off the grid. On a grid, an end that isn't after the start goes one
+ * step past it; a type without a grid (`any`) has no step, and its times stay as given.
  */
 export function placed(
   start: Date,

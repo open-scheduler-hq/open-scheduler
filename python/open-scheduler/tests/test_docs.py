@@ -157,6 +157,8 @@ def test_the_guide_tells_hosts_about_the_form_what_the_m5_spec_asks() -> None:
     assert "`fieldEditors`" in section and "`onChange(listener)`" in section  # §5.1, with an example
     assert "as JSON" in section  # §5.2: a field type without an editor
     assert "`GET /v1/me`" in section and "`include=actions`" in section  # §3.1, §3.2
+    # The example answer has every field of `MeOut`, the user's groups too.
+    assert '`{"user": {"id": "bob", "display_name": "Bob", "groups": [' in section
     for action in ("workspace.book_others", "workspace.approve", "workspace.override"):
         assert f"| `{action}` |" in guide  # §3.2: the list of actions gains them
     assert "hides those parts of the UI, and nothing more" in guide  # §3.2: what a strict `authorize` hides

@@ -1,7 +1,8 @@
 /**
  * `<os-timeline>`'s toolbar (M4 spec §10.3, M5 spec §10): a row above the timeline, our own markup and not Bryntum's.
  * Our controls come first (navigation, grouping, filter), then the plugins' buttons; it hides when it shows neither.
- * Button texts go in with `textContent`.
+ * Button texts go in with `textContent`. It's a labelled `group`, not a `toolbar`: that role promises arrow keys between
+ * its controls, which its selects need for themselves; Tab reaches each control.
  *
  * Narrow (M5 spec §16.1), the row is one "⋯" button whose menu holds every control and button, stacked. Escape, a
  * click outside, or anything run from it closes the menu; a button that opens a panel of its own (`aria-haspopup`:
@@ -38,7 +39,7 @@ export class Toolbar {
     const document = parent.ownerDocument ?? globalThis.document;
     this.#bar = document.createElement('div');
     this.#bar.className = 'os-toolbar';
-    this.#bar.setAttribute('role', 'toolbar');
+    this.#bar.setAttribute('role', 'group');
     this.#bar.hidden = true;
     this.#menu = document.createElement('div');
     this.#menu.className = 'os-toolbar-menu';

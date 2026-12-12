@@ -75,15 +75,17 @@ export interface SeriesFeedbackContext extends FeedbackContext {
    * date without a time. A day at midnight in Berlin is the day before in New York (review I4).
    */
   readonly dayTranslator?: Translator;
+  /** A stored series' check of a change to its template: the dates it lists are changed, not made (a PATCH). */
+  readonly changes?: boolean;
 }
 
 /** How many dates a line names before it says how many more (M5 part B's ruling). */
 const SHOWN_DATES = 12;
 
 /**
- * The lines for a series check's or save's answer (M5 spec §7.2): the dates it makes, each skipped date with its
- * reason, each occurrence's warnings once; after a `series.rejected`, each refused date with its reason; any other
- * refusal as for a booking.
+ * The lines for a series check's or save's answer (M5 spec §7.2): the dates it makes (or changes), each skipped date
+ * with its reason, each occurrence's warnings once; after a `series.rejected`, each refused date with its reason; any
+ * other refusal as for a booking.
  */
 export function seriesLines(result: SeriesResult | undefined, context: SeriesFeedbackContext): FeedbackLine[] {
   if (!result) return [];
@@ -110,7 +112,13 @@ export function seriesLines(result: SeriesResult | undefined, context: SeriesFee
   const dates = bookings.slice(0, SHOWN_DATES).map((booking) => when(booking.start));
   if (bookings.length > SHOWN_DATES) dates.push(more(bookings.length - SHOWN_DATES));
   const lines: FeedbackLine[] = [
-    { tone: 'info', text: translator.t('ui.form.series_dates', { count: bookings.length, dates }) },
+    {
+      tone: 'info',
+      text: translator.t(context.changes ? 'ui.form.series_changes' : 'ui.form.series_dates', {
+        count: bookings.length,
+        dates,
+      }),
+    },
   ];
   for (const text of each(skipped, 'ui.form.series_skipped')) lines.push({ tone: 'warning', text });
   const warned = new Set<string>();

@@ -416,6 +416,43 @@ test('Delete the series asks first: Back keeps it, Delete removes its dates', as
   }
 });
 
+test('Cancel the series asks for a comment under a button that says so, and says unsaved changes go', async ({
+  page,
+}) => {
+  let made: string[] = [];
+  try {
+    await signIn(page, 'Bob');
+    const weekly = await makeSeries(page, {
+      resource: 'Microscope 1',
+      start: '2027-08-26T08:00:00Z', // Thursdays 10:00 to 11:00 in Berlin
+      end: '2027-08-26T09:00:00Z',
+      rule: 'FREQ=WEEKLY;COUNT=2',
+      description: 'Evening course',
+    });
+    made = [weekly.id];
+    await openLab(page, week('2027-08-23'), 'Bob');
+    const first = weekly.bookings[0];
+    if (!first) throw new Error('no occurrence');
+    const form = await openForm(page, await bar(page, first, 'Microscope 1'));
+    await formField(form, 'edit-series').click();
+    const dialog = form.locator('dialog.os-comment');
+
+    await formField(form, 'cancel-series').click();
+    await expect(dialog.locator('h2')).toHaveText('Cancel the series’ dates that haven’t started?');
+    await expect(dialog.locator('.os-comment-confirm')).toHaveText('Cancel the series');
+    await expect(dialog.locator('.os-comment-note')).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Back' }).click();
+
+    await formField(form, 'description').fill('Evening course, room 2');
+    await formField(form, 'cancel-series').click();
+    await expect(dialog.locator('.os-comment-note')).toHaveText('Your unsaved changes will be discarded.');
+    await dialog.getByRole('button', { name: 'Back' }).click();
+    await expect(formField(form, 'description')).toHaveValue('Evening course, room 2');
+  } finally {
+    await cleanUp(page, { series: made });
+  }
+});
+
 test('Dana, a viewer, sees an occurrence and its series read-only, without the series’ buttons', async ({ page }) => {
   let made: string[] = [];
   try {

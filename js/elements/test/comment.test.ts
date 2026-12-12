@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { askComment, MAX_COMMENT } from '../src/comment';
+import type { DialogTexts } from '../src/status';
 
-const TEXTS = { title: 'Approve this booking?', comment: 'Comment', confirm: 'Approve', back: 'Back' };
+const TEXTS: DialogTexts = { title: 'Approve this booking?', comment: 'Comment', confirm: 'Approve', back: 'Back' };
 
 describe('askComment', () => {
   let root: ShadowRoot;
@@ -36,6 +37,16 @@ describe('askComment', () => {
     expect(area.maxLength).toBe(MAX_COMMENT);
     expect(MAX_COMMENT).toBe(2000);
     expect(dialog.getAttribute('aria-labelledby')).toBe(dialog.querySelector('h2')?.id);
+  });
+
+  it('says what else the action does, as a note the dialog is described by, when it’s given one', () => {
+    const { dialog } = open({ ...TEXTS, note: 'Your unsaved changes will be discarded.' });
+    const note = dialog.querySelector('.os-comment-note');
+    expect(note?.textContent).toBe('Your unsaved changes will be discarded.');
+    expect(dialog.getAttribute('aria-describedby')).toBe(note?.id);
+    dialog.close();
+    const plain = open().dialog;
+    expect([plain.querySelector('.os-comment-note'), plain.hasAttribute('aria-describedby')]).toEqual([null, false]);
   });
 
   it('answers the comment on confirm, trimmed, and closes', async () => {

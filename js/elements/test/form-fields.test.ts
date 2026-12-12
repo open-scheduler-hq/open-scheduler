@@ -146,23 +146,42 @@ describe('a plugin’s editor', () => {
     expect(error).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps the value it started with when its value can’t be read, and says so once', () => {
+  it('gives way to the JSON editor, at its place, with the value it started with, when its value can’t be read', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const registry = createRegistry();
+    const broken = document.createElement('input');
+    let changed: (() => void) | undefined;
     registry.add(
       'fieldEditors',
       ticketEditor(() => ({
-        element: document.createElement('input'),
+        element: broken,
         get value(): unknown {
           throw new Error('broken');
         },
         set value(_: unknown) {},
         focus: () => undefined,
-        onChange: () => undefined,
+        onChange: (listener) => {
+          changed = listener;
+        },
       })),
     );
     const slot = buildField(def('demo.ticket'), options({ registry, serverPlugins: DEMO, initial: 'APO-7' }));
+    const row = document.createElement('div');
+    row.append(slot.editor.element);
+    slot.editor.element.setAttribute('aria-labelledby', 'caption');
+    const heard = vi.fn();
+    slot.editor.onChange(heard);
+    changed?.(); // the user edits the plugin's editor, whose value then can't be read
+    expect(heard).toHaveBeenCalledTimes(1);
+    // Its edit can't be saved: the fallback shows instead, so the stored value isn't sent back without a word.
     expect([slot.read(), slot.read()]).toEqual(['APO-7', 'APO-7']);
+    expect([slot.source, slot.note]).toEqual(['fallback', 'ui.form.editor_failed']);
+    const input = slot.editor.element as HTMLInputElement;
+    expect([input === broken, broken.isConnected, row.firstElementChild === input]).toEqual([false, false, true]);
+    expect([input.value, input.getAttribute('aria-labelledby')]).toEqual(['"APO-7"', 'caption']);
+    typeInto(input, 'APO-8');
+    expect(heard).toHaveBeenCalledTimes(2);
+    expect(slot.read()).toBe('APO-8');
     expect(error).toHaveBeenCalledTimes(1);
   });
 });

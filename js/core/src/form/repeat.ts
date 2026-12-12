@@ -145,6 +145,23 @@ export function startRepeat(kind: 'daily' | 'weekly' | 'monthly' | 'rule', start
   }
 }
 
+/**
+ * The choice after the start moved from `from` to `to` (in `zone`): a weekly choice on the old start's weekday alone
+ * moves to the new start's, a monthly one on the old start's day to the new start's, as `startRepeat` would pick
+ * them; a weekday or day the user picked, and any other choice, stays.
+ */
+export function followStart(repeat: Repeat, from: Date, to: Date, zone: string): Repeat {
+  const before = localDay(from, zone);
+  const after = localDay(to, zone);
+  if (repeat.kind === 'weekly' && repeat.days.length === 1 && repeat.days[0] === before.weekday) {
+    return repeat.days[0] === after.weekday ? repeat : { ...repeat, days: [after.weekday] };
+  }
+  if (repeat.kind === 'monthly' && repeat.day === before.day) {
+    return repeat.day === after.day ? repeat : { ...repeat, day: after.day };
+  }
+  return repeat;
+}
+
 /** A rule's parts in a fixed order, for comparing; the text itself when it isn't `NAME=value` parts. */
 function normal(text: string | null): string | null {
   if (text === null) return null;

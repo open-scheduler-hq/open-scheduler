@@ -3,7 +3,7 @@
  * booking or for the bar the user drew. The form's events stop at the sheet: the view handles them and dispatches its
  * own, so a page hears each change once (spec §2.1).
  */
-import type { Registry } from '@open-scheduler/core';
+import { createTranslator, type Registry } from '@open-scheduler/core';
 import { openSheet } from '../dialog';
 import type { OsBookingFormEventMap } from '../events';
 import type { Theme } from '../theme';
@@ -60,7 +60,9 @@ export function openBookingForm(options: OpenFormOptions): OpenForm {
   form.registry = options.registry;
   form.context = options.context;
   if ('draft' in request) form.draft = request.draft;
-  const sheet = openSheet(host, form, options.cover);
+  // Named as the form titles itself, in the view's language.
+  const title = createTranslator(options.locale).t('bookingId' in request ? 'ui.form.edit_title' : 'ui.form.new_title');
+  const sheet = openSheet(host, form, options.cover, title);
   const on = <K extends keyof OsBookingFormEventMap>(type: K, then: (detail: OsBookingFormEventMap[K]) => void) => {
     form.addEventListener(type, (event) => {
       event.stopPropagation();

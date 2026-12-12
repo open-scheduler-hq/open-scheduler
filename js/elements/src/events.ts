@@ -49,7 +49,10 @@ export interface OsBookingFormEventMap {
   'os-series-saved': OsTimelineEventMap['os-series-saved'];
   /** The user deleted the series from the form. */
   'os-series-deleted': OsTimelineEventMap['os-series-deleted'];
-  /** The user asked to close the form (Close, or Escape); the host takes it away. */
+  /**
+   * The user clicked the form's Close button; the host takes it away. Escape doesn't send it: a view's sheet closes on
+   * Escape by itself.
+   */
   'os-close': Record<string, never>;
   /**
    * The form's booking type or picked resources changed, at first too (M8 plan decision 30): a host shows what goes with

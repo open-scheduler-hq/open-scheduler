@@ -311,10 +311,10 @@ export class OsBookingForm extends HTMLElement {
       this.#showFailure(model.problem);
       return;
     }
-    if (model.noOpenType) {
-      // Every type is archived (part F plan decision 11a): nothing a new booking could be.
+    if (model.emptyNote) {
+      // No type yet, or every type is archived (part F plan decision 11a): nothing a new booking could be.
       // In a sheet it's the only way out on a phone (review I3): the note gets the failure's Close button.
-      this.#frame.replaceChildren(this.#note(this.#t('ui.form.noOpenType')), this.#closeButtons());
+      this.#frame.replaceChildren(this.#note(this.#t(model.emptyNote)), this.#closeButtons());
       return;
     }
     this.#view = new FormView(this.#frame, model, {
@@ -432,15 +432,19 @@ const SERIES_TITLES: Readonly<Record<StatusAction, string>> = {
 
 /**
  * A custom field's editor on Bryntum's `DateField`, so its format follows the locale as the times do, and its picker
- * starts weeks on `weekStart` (M5 spec §15.2).
+ * starts weeks on `weekStart` (M5 spec §15.2). Its input is named `label` through `ariaLabel` (Bryntum renders the
+ * input again, dropping attributes set on it); the holder is a group, so the caption and the error that the form ties
+ * to it name and describe it.
  */
-function dateEditor(readOnly: boolean, document: Document, weekStart: number): FieldEditor {
+function dateEditor(label: string, readOnly: boolean, document: Document, weekStart: number): FieldEditor {
   const element = document.createElement('div');
   element.className = 'osf-cell';
+  element.setAttribute('role', 'group');
   const listeners = new Set<() => void>();
   const field = new DateField({
     appendTo: element,
     clearable: true,
+    ariaLabel: label,
     readOnly,
     weekStartDay: weekStart,
     onChange: ({ userAction }: { userAction?: boolean }) => {
@@ -518,6 +522,8 @@ class FormView {
   readonly #occurrence: HTMLDivElement;
   /** The stage a request waits at (M8 spec §3.5). */
   readonly #waiting: HTMLParagraphElement;
+  /** Why a stored booking's controls are greyed out: the user can't change it. */
+  readonly #readOnlyNote: HTMLParagraphElement;
   readonly #feedback: HTMLDivElement;
   readonly #lines: HTMLDivElement;
   readonly #backToApproval: HTMLParagraphElement;
@@ -627,6 +633,8 @@ class FormView {
 
     this.#repeat = new RepeatSection(model, { translator, locale: view.locale, document: this.#document });
     this.#waiting = this.#el('p', 'osf-note osf-waiting');
+    this.#readOnlyNote = this.#el('p', 'osf-note osf-read-only');
+    this.#readOnlyNote.textContent = t('ui.form.read_only');
     this.#occurrence = this.#el('div', 'osf-occurrence');
     const occurrenceText = this.#el('p', 'osf-note');
     occurrenceText.textContent = t('ui.form.occurrence_note');
@@ -693,6 +701,7 @@ class FormView {
 
     frame.replaceChildren(
       head,
+      this.#readOnlyNote,
       this.#waiting,
       this.#occurrence,
       typeField,
@@ -800,6 +809,7 @@ class FormView {
     this.#occurrence.hidden = model.occurrenceOf === undefined || model.saving;
     this.#waiting.textContent = waitingText(model.waiting, (code, params) => this.#t(code, params));
     this.#waiting.hidden = model.waiting === null;
+    this.#readOnlyNote.hidden = !model.readOnlyNote;
     this.#type.value = draft.bookingTypeId;
     this.#type.disabled = readOnly || model.isSeries; // a series keeps its type (spec §7.3)
     this.#search.disabled = readOnly;
@@ -865,21 +875,35 @@ class FormView {
     }
     const asked = await askComment(host, {
       ...dialogTexts(action, (code) => this.#t(code)),
+      ...this.#unsavedNote(),
       title: this.#t(SERIES_TITLES[action]),
+      confirm: this.#t(SERIES_TEXTS[action]),
     });
     if (asked) this.#view.seriesActed(await model.actSeries(action, asked.comment));
   }
 
+  /** The comment dialog's note while the form has changes it hasn't saved: the action drops them. */
+  #unsavedNote(): { note?: string } {
+    return this.#model.changed ? { note: this.#t('ui.form.unsaved_dropped') } : {};
+  }
+
   /**
-   * A status button (spec §4.6): Approve, Decline and Cancel booking ask for a comment, as the timeline's menu does;
-   * Delete asks to confirm. Check out and Return send at once, Return with "End the booking now" if it's ticked.
+   * A status button (spec §4.6): Approve, Decline and Cancel booking ask for a comment, as the timeline's menu does,
+   * and so do Check out and Return, for the handover's history ("returned with a scratch"); Return ends the booking
+   * now if "End the booking now" is ticked. Delete asks to confirm. Each dialog says when unsaved changes would go.
    */
   async #act(action: FormAction): Promise<void> {
     const model = this.#model;
     const { host } = this.#view;
     if (action === 'check_out' || action === 'return') {
       const release = action === 'return' && this.#release.checked && !this.#releaseField.hidden;
-      this.#view.acted(await model.handover(action, release ? { release } : {}));
+      const asked = await askComment(host, {
+        ...dialogTexts(action, (code) => this.#t(code)),
+        ...this.#unsavedNote(),
+      });
+      if (!asked) return;
+      const body = { ...(asked.comment ? { comment: asked.comment } : {}), ...(release ? { release } : {}) };
+      this.#view.acted(await model.handover(action, body));
       return;
     }
     if (action === 'delete') {
@@ -893,10 +917,7 @@ class FormView {
       if (answer === 'delete') this.#view.removed(await model.remove());
       return;
     }
-    const asked = await askComment(
-      host,
-      dialogTexts(action, (code) => this.#t(code)),
-    );
+    const asked = await askComment(host, { ...dialogTexts(action, (code) => this.#t(code)), ...this.#unsavedNote() });
     if (asked) this.#view.acted(await model.act(action, asked.comment));
   }
 
@@ -1014,8 +1035,10 @@ class FormView {
     const changed = ({ userAction }: { userAction?: boolean }) => {
       if (userAction) this.#picked(edge);
     };
-    // Named through `ariaLabel`: Bryntum renders the input again on a change, dropping attributes set on it.
+    // Named through `ariaLabel`: Bryntum renders the input again on a change, dropping attributes set on it. The date
+    // takes the caption, the half of the day or the time a name of its own.
     const label = caption.textContent;
+    const start = edge === 'start';
     const date = new DateField({
       appendTo: dateHolder,
       cls: 'osf-date',
@@ -1029,7 +1052,7 @@ class FormView {
     if (granularity === 'half_day') {
       half = this.#el('select');
       half.name = `${edge}-half`;
-      half.setAttribute('aria-label', label);
+      half.setAttribute('aria-label', this.#t(start ? 'ui.form.start_half' : 'ui.form.end_half'));
       for (const [value, code] of [
         ['am', 'ui.form.morning'],
         ['pm', 'ui.form.afternoon'],
@@ -1048,7 +1071,7 @@ class FormView {
         cls: 'osf-clock',
         step,
         clearable: false,
-        ariaLabel: label,
+        ariaLabel: this.#t(start ? 'ui.form.start_time' : 'ui.form.end_time'),
         onChange: changed,
       });
     }
@@ -1118,7 +1141,8 @@ class FormView {
         context,
         document: this.#document,
         builtins: {
-          date: (_, { readOnly }, document) => dateEditor(readOnly, document, weekStartDay(this.#view.locale)),
+          date: (field, { readOnly }, document) =>
+            dateEditor(field.label, readOnly, document, weekStartDay(this.#view.locale)),
         },
       }),
     );
@@ -1138,19 +1162,51 @@ class FormView {
         }
         slot.editor.element.setAttribute('aria-labelledby', caption.id);
         row.append(caption, slot.editor.element);
-        for (const text of [slot.def.description, slot.note && this.#t(slot.note)]) {
-          if (!text) continue;
-          const note = this.#el('p', 'osf-note');
-          note.textContent = text;
-          row.append(note);
+        if (slot.def.description) {
+          const description = this.#el('p', 'osf-note osf-description');
+          description.id = `${caption.id}-description`;
+          description.textContent = slot.def.description;
+          row.append(description);
         }
+        // The slot's note: its editor is missing or failed (then it can change: `read`), or its plugin is off.
+        const note = this.#el('p', 'osf-note osf-slot-note');
+        note.id = `${caption.id}-note`;
+        row.append(note);
         const error = this.#el('p', 'osf-error');
+        error.id = `${caption.id}-error`;
         error.hidden = true;
         row.append(error);
-        slot.editor.onChange(() => model.setField(slot.def.key, slot.read()));
+        this.#showSlotNote(row, slot);
+        slot.editor.onChange(() => {
+          const value = slot.read();
+          this.#showSlotNote(row, slot);
+          model.setField(slot.def.key, value);
+        });
         return row;
       }),
     );
+  }
+
+  /** A field's note as its slot says now, and what describes its editor. */
+  #showSlotNote(row: HTMLElement, slot: FieldSlot): void {
+    const note = row.querySelector<HTMLParagraphElement>(':scope > .osf-slot-note');
+    if (!note) return;
+    note.hidden = slot.note === undefined;
+    note.textContent = slot.note === undefined ? '' : this.#t(slot.note);
+    this.#describe(row, slot.editor.element);
+  }
+
+  /** A field's editor is described by its description, note and error that show, and invalid while it has an error. */
+  #describe(row: HTMLElement, editor: HTMLElement): void {
+    const shown = [':scope > .osf-description', ':scope > .osf-slot-note', ':scope > .osf-error']
+      .map((selector) => row.querySelector<HTMLElement>(selector))
+      .filter((part): part is HTMLElement => part !== null && !part.hidden)
+      .map((part) => part.id);
+    if (shown.length) editor.setAttribute('aria-describedby', shown.join(' '));
+    else editor.removeAttribute('aria-describedby');
+    const error = row.querySelector<HTMLElement>(':scope > .osf-error');
+    if (error && !error.hidden) editor.setAttribute('aria-invalid', 'true');
+    else editor.removeAttribute('aria-invalid');
   }
 
   /** A translator that names whole days in `zone`, the one they're picked in (review I4); kept per zone. */
@@ -1175,6 +1231,8 @@ class FormView {
       ? seriesLines(failed ?? model.seriesCheck, {
           ...context,
           ...(days ? { dayTranslator: this.#dayTranslator(model.seriesZone) } : {}),
+          // A change of schedule starts a new series, which makes its dates; any other change changes them.
+          changes: model.isSeries && !model.scheduleNote,
         })
       : feedbackLines(failed ?? model.check, context);
     const byField = new Map<string, string[]>();
@@ -1211,6 +1269,8 @@ class FormView {
       const texts = byField.get(row.dataset.key ?? '');
       error.hidden = !texts;
       error.textContent = texts?.join('\n') ?? '';
+      const slot = this.#slots.find((candidate) => candidate.def.key === row.dataset.key);
+      if (slot) this.#describe(row, slot.editor.element);
     }
     this.#backToApproval.hidden = !model.backToApproval;
     this.#overrideField.hidden = !model.canOverride;

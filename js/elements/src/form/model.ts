@@ -18,6 +18,7 @@ import {
   type Edge,
   type EditResult,
   type FieldDef,
+  followStart,
   fromPicker,
   gridOf,
   type HandoverAction,
@@ -377,10 +378,13 @@ export class FormModel {
     return answer.data;
   }
 
-  /** A new booking: the attributes' values, its times on the type's grid (an hour from now when none are given). */
+  /**
+   * A new booking: the attributes' values, its times on the type's grid (an hour from now when none are given, from the
+   * minute: the pickers show no seconds, and a type with any times has no grid to round them off).
+   */
   #fresh(read: Timeline): Draft {
     const { init } = this.#options;
-    const start = init.start ?? this.#now();
+    const start = init.start ?? new Date(Math.floor(this.#now().getTime() / 60_000) * 60_000);
     const end = init.end ?? new Date(start.getTime() + HOUR_MS);
     const draft = newDraft(read.booking_types, {
       ...(init.bookingTypeId === undefined ? {} : { bookingTypeId: init.bookingTypeId }),
@@ -434,6 +438,12 @@ export class FormModel {
     return !this.stored && !this.storedSeries && this.pickableTypes.length === 0;
   }
 
+  /** What the form says instead of its fields when `noOpenType`: the workspace has no type yet, or all are archived. */
+  get emptyNote(): 'ui.form.no_types' | 'ui.form.noOpenType' | undefined {
+    if (!this.noOpenType) return undefined;
+    return this.types.length === 0 ? 'ui.form.no_types' : 'ui.form.noOpenType';
+  }
+
   /**
    * The stage the stored request (or series) waits at, as its stored type names its stages (M8 spec §3.5); null for
    * anything else, and for a new booking.
@@ -468,11 +478,22 @@ export class FormModel {
     return !this.#inRead || !this.allowed.includes('update');
   }
 
-  /** The private field keys the user can't see: an existing booking's, without `view_private` (spec §4.3 item 6). */
+  /** Whether the form says the user can't change the stored booking (or series) it shows, greyed out: not once deleted. */
+  get readOnlyNote(): boolean {
+    return this.readOnly && !this.deleted && (this.stored !== undefined || this.storedSeries !== undefined);
+  }
+
+  /**
+   * The private field keys the user can't see: an existing booking's, without `view_private` (spec §4.3 item 6). A
+   * booking the read leaves out (declined, cancelled) came from the server without the values the user may not see:
+   * those it has, the user sees; one it lacks stays hidden, as it may be one left out.
+   */
   get hidden(): ReadonlySet<string> {
     if (this.storedSeries) return new Set(this.#seriesSeesPrivate ? [] : privateKeys(this.type));
-    if (!this.stored || this.allowed.includes('view_private')) return new Set();
-    return new Set(privateKeys(this.type));
+    const stored = this.stored;
+    if (!stored || this.allowed.includes('view_private')) return new Set();
+    const keys = privateKeys(this.type);
+    return new Set(this.#inRead ? keys : keys.filter((key) => !Object.hasOwn(stored.fields, key)));
   }
 
   get #workspaceZone(): string {
@@ -497,7 +518,10 @@ export class FormModel {
     return toPicker(edge === 'start' ? draft.start : draft.end, edge, this.type?.granularity ?? 'any', this.pickerZone);
   }
 
-  /** A picked start or end: it goes to the type's grid; an end it passes moves one step after it. */
+  /**
+   * A picked start or end: it goes to the type's grid; an end it passes moves one step after it. A repeat on the
+   * start's weekday or day of the month moves with the start (`followStart`).
+   */
   setPicker(edge: Edge, value: PickerValue): void {
     const draft = this.draft;
     const type = this.type;
@@ -506,6 +530,7 @@ export class FormModel {
     const end = edge === 'end' ? instant : draft.end;
     const moved = { start: edge === 'start', end: edge === 'end' };
     const times = type ? placed(start, end, moved, gridOf(type), this.#workspaceZone) : { start, end };
+    if (this.showRepeat) this.repeat = followStart(this.repeat, draft.start, times.start, this.seriesZone);
     this.#set({ ...draft, ...times });
   }
 
@@ -623,8 +648,17 @@ export class FormModel {
     return !this.stored || this.stored.status === 'requested' || this.backToApproval || this.draft.confirm;
   }
 
-  /** The status the booking would get: the last check's, else what the type and the stored status suggest. */
+  /**
+   * The status the booking would get: the last check's, else what the type and the stored status suggest. A stored
+   * series' changes make a request only when its check says a date would wait for approval.
+   */
   get #status(): Booking['status'] | undefined {
+    if (this.storedSeries) {
+      const checked = this.seriesCheck;
+      return checked?.ok && checked.series.bookings.some((booking) => booking.status === 'requested')
+        ? 'requested'
+        : 'confirmed';
+    }
     if (this.check?.ok) return this.check.booking.status;
     if (this.stored) return this.stored.status;
     return this.type?.approval === 'required' && !this.draft.confirm ? 'requested' : 'confirmed';
@@ -731,12 +765,16 @@ export class FormModel {
     return this.isSeries && this.repeatProblem === undefined && changesSchedule(this.seriesChanges());
   }
 
-  /** The series' buttons (spec §7.3), as `series_allowed` allows them; Decline goes with Approve. */
+  /**
+   * The series' buttons (spec §7.3), as `series_allowed` allows them; Decline goes with Approve, and both only while a
+   * date waits for approval (its `approval_stage`, null when none does; a server that doesn't say leaves them).
+   */
   get seriesActions(): readonly FormSeriesAction[] {
     const series = this.storedSeries;
     if (!series || this.#options.readOnly || this.deleted) return [];
     const allowed = this.#seriesAllowed(series.id);
-    const actions: FormSeriesAction[] = ['approve', 'decline', 'cancel', 'delete'];
+    const waits = series.approval_stage !== null;
+    const actions: FormSeriesAction[] = [...(waits ? (['approve', 'decline'] as const) : []), 'cancel', 'delete'];
     return actions.filter((action) => allowed.includes(action === 'decline' ? 'approve' : action));
   }
 

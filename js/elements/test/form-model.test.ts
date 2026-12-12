@@ -69,6 +69,22 @@ describe('loading', () => {
     ]);
   });
 
+  it('starts a new booking of a type with any times at the minute, not at the clock’s second', async () => {
+    const read = formRead();
+    const any = read.booking_types.map((type) => (type.id === LAB ? { ...type, granularity: 'any' as const } : type));
+    const model = new FormModel({
+      controller: serving().controller,
+      timeline: { ...read, booking_types: any },
+      init: {},
+      now: () => new Date('2027-01-18T07:12:42.315Z'),
+    });
+    await model.load();
+    expect([model.draft.start.toISOString(), model.draft.end.toISOString()]).toEqual([
+      '2027-01-18T07:12:00.000Z',
+      '2027-01-18T08:12:00.000Z',
+    ]);
+  });
+
   it('reads the booking, then the timeline for its day, and edits it as stored', async () => {
     const { controller, requests } = serving(formRead(), (request) =>
       request.url.endsWith(`/v1/bookings/${B1}`) ? json(storedBooking()) : undefined,
@@ -94,6 +110,48 @@ describe('loading', () => {
     await model.load();
     expect(model.stored?.status).toBe('declined');
     expect(model.readOnly).toBe(true);
+    expect(model.readOnlyNote).toBe(true);
+  });
+
+  it('says why a stored booking is read-only, and says nothing for one the user may change or a new one', async () => {
+    const edit = new FormModel({ controller: serving().controller, timeline: formRead(), init: { bookingId: B1 } });
+    await edit.load();
+    expect([edit.readOnly, edit.readOnlyNote]).toEqual([false, false]);
+    const view = formRead({ actions: [], allowed: { [B1]: ['cancel'] } });
+    const fresh = new FormModel({ controller: serving().controller, timeline: view, init: {}, now: NOW });
+    await fresh.load();
+    expect([fresh.readOnly, fresh.readOnlyNote]).toEqual([true, false]);
+    const shown = new FormModel({ controller: serving().controller, timeline: view, init: { bookingId: B1 } });
+    await shown.load();
+    expect([shown.readOnly, shown.readOnlyNote]).toEqual([true, true]);
+  });
+
+  it('shows the private fields the server sent with a booking the read leaves out, and hides those it left out', async () => {
+    // Bob's own declined leave: the server sends him its reason, as he may see it; the read leaves the booking out.
+    const declined = storedBooking({
+      booking_type_id: LEAVE,
+      status: 'declined',
+      created_by: 'bob',
+      booked_for: 'bob',
+      fields: { reason: 'Flu' },
+    });
+    const { controller } = serving(formRead({ bookings: [], allowed: {} }), (request) =>
+      request.url.endsWith(`/v1/bookings/${B1}`) ? json(declined) : undefined,
+    );
+    const model = new FormModel({ controller, init: { bookingId: B1 }, now: NOW });
+    await model.load();
+    expect(model.fieldDefs.map((def) => def.key)).toEqual(['reason', 'note']);
+    expect(model.draft.fields).toEqual({ reason: 'Flu' });
+    // Without it (redacted, or never set), the field stays hidden rather than showing empty.
+    const redacted = new FormModel({
+      controller: serving(formRead({ bookings: [], allowed: {} }), (request) =>
+        request.url.endsWith(`/v1/bookings/${B1}`) ? json({ ...declined, fields: {} }) : undefined,
+      ).controller,
+      init: { bookingId: B1 },
+      now: NOW,
+    });
+    await redacted.load();
+    expect(redacted.fieldDefs.map((def) => def.key)).toEqual(['note']);
   });
 
   it('is read-only without `book` for a new booking, or without `update` for an edit', async () => {

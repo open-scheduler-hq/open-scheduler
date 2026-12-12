@@ -79,6 +79,17 @@ describe('a new booking that repeats (spec §7.2)', () => {
     expect(model.check).toBeUndefined();
   });
 
+  it('moves the weekday the start gave when the start moves, and keeps one the user picked', async () => {
+    const model = newForm(serving(() => undefined).controller);
+    await model.load();
+    model.setRepeat(WEEKLY); // on Mondays, the start's weekday
+    model.setPicker('start', { date: '2027-01-27', time: '09:00' }); // a Wednesday
+    expect(model.repeat).toEqual({ ...WEEKLY, days: ['WE'] });
+    model.setRepeat({ ...WEEKLY, days: ['FR'] });
+    model.setPicker('start', { date: '2027-01-26', time: '09:00' });
+    expect(model.repeat).toEqual({ ...WEEKLY, days: ['FR'] });
+  });
+
   it('checks the booking again once the user picks "Doesn’t repeat", and drops the series check on its way', async () => {
     const late = deferred<Response>();
     const { controller, requests } = serving((request) => {
@@ -308,6 +319,43 @@ describe('a series (spec §7.3)', () => {
     const canceller = seriesForm(() => undefined, { [S1]: ['cancel'] });
     await canceller.model.load();
     expect([canceller.model.readOnly, canceller.model.seriesActions]).toEqual([true, ['cancel']]);
+  });
+});
+
+describe('a series of a type that needs approval', () => {
+  function leaveSeries(stage: string | null, checked: 'confirmed' | 'requested' = 'confirmed') {
+    const series = { booking_type_id: LEAVE, fields: { reason: 'Course' }, approval_stage: stage };
+    return seriesForm((request) => {
+      if (request.method === 'GET' && request.url.includes('/v1/series/')) return json(storedSeries(series));
+      if (request.method === 'PATCH') {
+        const write = seriesWrite(MONDAYS, series);
+        return json({ ...write, bookings: write.bookings.map((booking) => ({ ...booking, status: checked })) });
+      }
+      return undefined;
+    });
+  }
+
+  it('saves its changes under "Save", unless the check says they make its dates requests again', async () => {
+    const { model } = leaveSeries(null);
+    await model.load();
+    model.setDescription('Weekly course, room 2');
+    expect(model.saveLabel).toBe('ui.form.save');
+    await vi.advanceTimersByTimeAsync(400); // the series check: its dates stay confirmed
+    expect([model.seriesCheck?.ok, model.saveLabel]).toEqual([true, 'ui.form.save']);
+    const moved = leaveSeries(null, 'requested').model;
+    await moved.load();
+    moved.setDescription('Weekly course, room 2');
+    await vi.advanceTimersByTimeAsync(400);
+    expect([moved.seriesCheck?.ok, moved.saveLabel]).toEqual([true, 'ui.form.request']);
+  });
+
+  it('offers Approve and Decline only while something in it waits for approval', async () => {
+    const confirmed = leaveSeries(null);
+    await confirmed.model.load();
+    expect(confirmed.model.seriesActions).toEqual(['cancel', 'delete']);
+    const waiting = leaveSeries('lead');
+    await waiting.model.load();
+    expect(waiting.model.seriesActions).toEqual(['approve', 'decline', 'cancel', 'delete']);
   });
 });
 

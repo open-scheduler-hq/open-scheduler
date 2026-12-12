@@ -273,6 +273,15 @@ describe('seriesLines (M5 spec §7.2)', () => {
     ]);
   });
 
+  it('says a stored series’ change of its template changes its dates, rather than making them', () => {
+    const lines = seriesLines({ ok: true, series: seriesWrite(weekly(2)) }, { ...context, changes: true });
+    expect(lines).toEqual([
+      { tone: 'info', text: 'Changes 2 bookings: Jan 25, 2027, 9:00 AM and Feb 1, 2027, 9:00 AM' },
+    ]);
+    const de = { ...context, translator: createTranslator('de', { timeZone: 'Europe/Berlin' }), changes: true };
+    expect(seriesLines({ ok: true, series: seriesWrite(weekly(1)) }, de)[0]?.text).toMatch(/^Ändert eine Buchung: /);
+  });
+
   it('lists whole days in the zone they’re picked in, not the display zone (review I4)', () => {
     const newYork = { ...context, translator: createTranslator('en', { timeZone: 'America/New_York' }) };
     const berlinMidnights = ['2027-03-01T23:00:00Z', '2027-03-08T23:00:00Z']; // Tuesdays in Berlin

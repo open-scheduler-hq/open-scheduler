@@ -9,8 +9,10 @@ import {
   type Booking,
   bar,
   closeWindows,
+  formField,
   items,
   open,
+  openForm,
   PROJECTS_ROWS,
   showWorkspace,
   stripCell,
@@ -113,4 +115,26 @@ test('`utilization="left"` on people falls back to percent, without errors (Revi
   await showWorkspace(page, 'Projects', PROJECTS_ROWS);
   await expect(await stripCell(page, 'Alice', '2026-12-16')).toHaveText('120%');
   expect(errors).toEqual([]);
+});
+
+test('the booking form asks for a handover comment, and says the unsaved changes go', async ({ page }) => {
+  await open(page, thisWeek(), 'Alice');
+  await showWorkspace(page, 'Loans', LOANS_ROWS);
+  const talk = await loan(page, 'Conference talk'); // out, and overdue
+  const form = await openForm(page, await bar(page, talk, 'Tablets'));
+  const dialog = form.locator('dialog.os-comment');
+  await formField(form, 'description').fill('Conference talk, Berlin');
+  await formField(form, 'return').click();
+  await expect(dialog.locator('h2')).toHaveText('Take this booking back?');
+  await expect(dialog.locator('.os-comment-note')).toHaveText('Your unsaved changes will be discarded.');
+  await dialog.getByRole('button', { name: 'Back' }).click();
+  await expect(dialog).toHaveCount(0);
+
+  await formField(form, 'return').click();
+  await dialog.locator('textarea').fill('Returned with a scratch');
+  const back = answer(page, 'return');
+  await dialog.getByRole('button', { name: 'Return' }).click();
+  const response = await back;
+  expect(response.status()).toBe(200);
+  expect(response.request().postDataJSON()).toEqual({ comment: 'Returned with a scratch' });
 });

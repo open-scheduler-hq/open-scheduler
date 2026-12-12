@@ -24,6 +24,13 @@ export function askComment(host: ShadowRoot | HTMLElement, texts: DialogTexts): 
 
   const form = document.createElement('form');
   form.method = 'dialog';
+  const note = texts.note === undefined ? undefined : document.createElement('p');
+  if (note) {
+    note.id = `os-comment-note-${dialogs}`;
+    note.className = 'os-comment-note';
+    note.textContent = texts.note ?? '';
+    dialog.setAttribute('aria-describedby', note.id);
+  }
   const label = document.createElement('label');
   label.className = 'os-comment-label';
   const caption = document.createElement('span');
@@ -45,7 +52,7 @@ export function askComment(host: ShadowRoot | HTMLElement, texts: DialogTexts): 
   confirm.className = 'os-comment-confirm';
   confirm.textContent = texts.confirm;
   buttons.append(back, confirm);
-  form.append(title, label, buttons);
+  form.append(title, ...(note ? [note] : []), label, buttons);
   dialog.append(form);
 
   return new Promise((resolve) => {

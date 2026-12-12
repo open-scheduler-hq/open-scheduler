@@ -1,7 +1,8 @@
 /**
  * The booking form's field editors (M5 spec §5): the last editor a UI plugin registered for a field's type, else the
  * built-in one for a core type, else the fallback, a JSON text field. Building one never throws, and reading one never
- * loses a value: an editor that fails is replaced by the fallback, or keeps the value it started with, and the
+ * loses a value: an editor that fails while it's built is replaced by the fallback; one whose value can't be read gives
+ * way to the fallback at its place, with the value it started with, so the user sees their edit didn't take; and the
  * registry logs it once (M4 spec §10.2).
  */
 import {
@@ -47,11 +48,21 @@ export interface FieldOptions {
 /** A field's editor in the form. */
 export interface FieldSlot {
   readonly def: FieldDef;
+  /**
+   * The editor: its `element` is the fallback's once a plugin's editor gave way to it (`read`), at the same place and
+   * with the same attributes; listeners given to `onChange` hear either.
+   */
   readonly editor: FieldEditor;
   readonly source: 'core' | 'registry' | 'fallback';
-  /** A note to show under the field, as a text code: the editor isn't installed, or the type's plugin is off. */
-  readonly note: 'ui.form.editor_missing' | 'ui.form.field_unavailable' | undefined;
-  /** The editor's value; the value it started with when it can't be read. */
+  /**
+   * A note to show under the field, as a text code: the editor isn't installed, its value couldn't be read, or the
+   * type's plugin is off.
+   */
+  readonly note: 'ui.form.editor_missing' | 'ui.form.editor_failed' | 'ui.form.field_unavailable' | undefined;
+  /**
+   * The editor's value. When a plugin's editor can't say it, the value it started with, and the fallback takes the
+   * editor's place.
+   */
   read(): unknown;
   destroy(): void;
 }
@@ -214,21 +225,72 @@ export function buildField(def: FieldDef, options: FieldOptions): FieldSlot {
     source = 'core';
   }
   if (!editor) editor = fallback(initial, context, document);
-  const built = editor;
-  const note = unavailable ? 'ui.form.field_unavailable' : source === 'fallback' ? 'ui.form.editor_missing' : undefined;
+  let current: FieldEditor = editor;
+  let note: FieldSlot['note'] = unavailable
+    ? 'ui.form.field_unavailable'
+    : source === 'fallback'
+      ? 'ui.form.editor_missing'
+      : undefined;
+  const listeners = new Set<() => void>();
+  const heard = () => {
+    for (const listener of [...listeners]) listener();
+  };
+  const plugin = contribution;
+  if (plugin) registry.attempt(plugin, () => current.onChange(heard));
+  else current.onChange(heard);
+
+  /** A plugin's editor whose value can't be read: the fallback takes its place, from the value it started with. */
+  const giveWay = (broken: FieldEditor, from: FieldEditorContribution): void => {
+    const replacement = fallback(initial, context, document);
+    for (const name of ['aria-labelledby', 'aria-describedby', 'aria-required']) {
+      const value = broken.element.getAttribute(name);
+      if (value !== null) replacement.element.setAttribute(name, value);
+    }
+    broken.element.replaceWith(replacement.element);
+    registry.attempt(from, () => broken.destroy?.());
+    replacement.onChange(heard);
+    current = replacement;
+    contribution = undefined;
+    source = 'fallback';
+    note = 'ui.form.editor_failed';
+  };
+
+  const shown: FieldEditor = {
+    get element() {
+      return current.element;
+    },
+    get value() {
+      return current.value;
+    },
+    set value(value: unknown) {
+      current.value = value;
+    },
+    focus: () => current.focus(),
+    onChange: (listener) => listeners.add(listener),
+    destroy: () => current.destroy?.(),
+  };
   return {
     def,
-    editor: built,
-    source,
-    note,
+    editor: shown,
+    get source() {
+      return source;
+    },
+    get note() {
+      return note;
+    },
     read: () => {
-      if (!contribution) return built.value;
-      const read = registry.attempt(contribution, () => ({ value: built.value }));
-      return read ? read.value : initial;
+      const from = contribution;
+      if (!from) return current.value;
+      const broken = current;
+      const read = registry.attempt(from, () => ({ value: broken.value }));
+      if (read) return read.value;
+      giveWay(broken, from);
+      return initial;
     },
     destroy: () => {
-      if (contribution) registry.attempt(contribution, () => built.destroy?.());
-      else built.destroy?.();
+      const from = contribution;
+      if (from) registry.attempt(from, () => current.destroy?.());
+      else current.destroy?.();
     },
   };
 }

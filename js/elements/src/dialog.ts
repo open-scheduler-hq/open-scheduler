@@ -93,12 +93,19 @@ export interface Sheet {
 
 /**
  * Puts `element` in a modal `<dialog>` in `host` (M5 spec §6), e.g. a booking form: Escape or `close()` takes it away.
- * Whatever the element shows decides its size; the dialog only frames it.
+ * Whatever the element shows decides its size; the dialog only frames it. `label` names it for assistive technology:
+ * a title inside the element's shadow root can't (`aria-labelledby` doesn't cross it).
  */
-export function openSheet(host: ShadowRoot | HTMLElement, element: HTMLElement, cover?: Element): Sheet {
+export function openSheet(
+  host: ShadowRoot | HTMLElement,
+  element: HTMLElement,
+  cover?: Element,
+  label?: string,
+): Sheet {
   const document = host.ownerDocument ?? globalThis.document;
   const dialog = document.createElement('dialog');
   dialog.className = 'os-sheet';
+  if (label) dialog.setAttribute('aria-label', label);
   dialog.append(element);
   let open = true;
   const closed = new Promise<void>((resolve) => {

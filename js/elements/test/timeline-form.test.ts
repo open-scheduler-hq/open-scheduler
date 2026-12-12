@@ -76,6 +76,8 @@ describe('openBookingForm', () => {
     ]);
     expect(form.context).toBe(context);
     expect(form.registry).toBe(defaultRegistry);
+    // The sheet is named as the form's title, in the view's language.
+    expect(root.querySelector('dialog.os-sheet')?.getAttribute('aria-label')).toBe('Buchung bearbeiten');
   });
 
   it('opens a new booking from a draft', () => {
@@ -88,6 +90,7 @@ describe('openBookingForm', () => {
     const { opened } = open({ draft });
     expect(opened.form.hasAttribute('booking')).toBe(false);
     expect((opened.form as unknown as { draft: unknown }).draft).toEqual(draft);
+    expect(root.querySelector('dialog.os-sheet')?.getAttribute('aria-label')).toBe('Neue Buchung');
   });
 
   it('stops the form’s saved event, hands it to the view, and closes', async () => {

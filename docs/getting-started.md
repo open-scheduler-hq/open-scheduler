@@ -2689,7 +2689,8 @@ that's off (then the editor is read-only), `read()` and `destroy()`. `CORE_FIELD
 Open Scheduler app's admin screens use it.
 
 **What the user may do.** `GET /v1/me` answers the user, as your `get_current_user` hook gives them, and whether they
-are a tenant admin: `{"user": {"id": "bob", "display_name": "Bob"}, "tenant_admin": false}`, or 401 without a user.
+are a tenant admin: `{"user": {"id": "bob", "display_name": "Bob", "groups": ["staff"]}, "tenant_admin": false}`, or 401
+without a user.
 `GET /v1/workspaces` with `include=actions` adds `actions` to each page: a map from each workspace's id to what the user
 may do there, from `book`, `book_others`, `approve`, `override` and `admin`; it asks your hook five times per workspace. The timeline read carries the same `actions`, the
 `user`, and, in each booking's `allowed`, `view_private` where the type has private fields and the user may see them.

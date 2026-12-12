@@ -56,6 +56,10 @@ describe('dialogTexts', () => {
     ['de', 'approve', 'Diese Buchung genehmigen?', 'Genehmigen', 'Kommentar', 'Zurück'],
     ['de', 'decline', 'Diese Buchung ablehnen?', 'Ablehnen', 'Kommentar', 'Zurück'],
     ['de', 'cancel', 'Diese Buchung stornieren?', 'Buchung stornieren', 'Kommentar', 'Zurück'],
+    ['en', 'check_out', 'Check this booking out?', 'Check out', 'Comment', 'Back'],
+    ['en', 'return', 'Take this booking back?', 'Return', 'Comment', 'Back'],
+    ['de', 'check_out', 'Diese Buchung ausgeben?', 'Ausgeben', 'Kommentar', 'Zurück'],
+    ['de', 'return', 'Diese Buchung zurücknehmen?', 'Zurücknehmen', 'Kommentar', 'Zurück'],
   ] as const)('%s, %s: asks "%s" and confirms with "%s"', (locale, action, title, confirm, comment, back) => {
     const { t } = createTranslator(locale);
     expect(dialogTexts(action, t)).toEqual({ title, confirm, comment, back });

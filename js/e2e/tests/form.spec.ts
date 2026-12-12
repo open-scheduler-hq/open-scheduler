@@ -210,6 +210,7 @@ test('Alice books a vacation for Chris with "Confirm now", and Dana gets a read-
 
   const form = sheetForm(page);
   await expect(formField(form, 'save')).toHaveText('Send request');
+  await expect(form.locator('.osf-read-only')).toBeHidden();
   await formField(form, 'confirm').check();
   await expect(formField(form, 'save')).toHaveText('Save');
   const saved = await saveForm(form, 'POST');
@@ -222,6 +223,7 @@ test('Alice books a vacation for Chris with "Confirm now", and Dana gets a read-
   const redesign = await booking(page, 'Projects', 'Website redesign'); // Chris's
   const readOnly = await openForm(page, await bar(page, redesign, 'Chris'));
   await expect(readOnly.locator('.osf-buttons button:visible')).toHaveText(['Close']);
+  await expect(readOnly.locator('.osf-read-only')).toHaveText('You can’t change this booking.');
   await expect(formField(readOnly, 'type')).toBeDisabled();
   await expect(formField(readOnly, 'description')).toHaveJSProperty('readOnly', true);
 });
@@ -430,5 +432,85 @@ test('an approver who may not approve their own booking sees the refusal under "
   } finally {
     await signInAs(api, 'alice');
     expect((await api.delete(`/scheduler/v1/role-assignments/${assignment.id}`)).status()).toBe(204);
+  }
+});
+
+test('the form names each control for assistive technology, and ties a field’s refusal to its editor', async ({
+  page,
+}) => {
+  await open(page, THIS_WEEK); // as Alice, the owner
+  const api = page.request;
+  const workspace = await json<{ id: string }>(
+    api.post('/scheduler/v1/workspaces', { data: { name: 'Z named controls', time_zone: 'Europe/Berlin' } }),
+    201,
+  );
+  const laptops = (await items<{ name: string; resource_type_id: string }>(page, 'resources?limit=100')).find(
+    (resource) => resource.name === 'Laptops',
+  );
+  if (!laptops) throw new Error('no Laptops');
+  const kit = await json<{ id: string }>(
+    api.post('/scheduler/v1/resources', {
+      data: { resource_type_id: laptops.resource_type_id, name: 'Label kit', capacity: 1 },
+    }),
+    201,
+  );
+  try {
+    await json(api.post(`/scheduler/v1/workspaces/${workspace.id}/nodes`, { data: { resource_id: kit.id } }), 201);
+    await json(
+      api.post('/scheduler/v1/booking-types', {
+        data: {
+          workspace_id: workspace.id,
+          name: 'Labelled',
+          field_defs: [
+            { key: 'due', label: 'Due', type: 'date' },
+            { key: 'ref', label: 'Reference', type: 'text' },
+          ],
+        },
+      }),
+      201,
+    );
+    // Every check refuses the reference, so its refusal shows under it.
+    await page.route(/\/scheduler\/v1\/bookings\?dry_run=true/, (route) =>
+      route.fulfill({
+        status: 422,
+        contentType: 'application/problem+json',
+        body: JSON.stringify({
+          type: 'about:blank',
+          status: 422,
+          title: 'Unprocessable',
+          code: 'booking.invalid',
+          detail: 'x',
+          params: {},
+          errors: [{ code: 'field.invalid', params: {}, path: ['fields', 'ref'] }],
+        }),
+      }),
+    );
+    await page.goto(`/demo/form?locale=en&workspace=${workspace.id}`);
+    const form = page.locator('os-booking-form');
+    await expect(form.locator('h2')).toHaveText('New booking');
+    const start = form.locator('.osf-time[data-edge="start"]');
+    const end = form.locator('.osf-time[data-edge="end"]');
+    await expect(start.locator('.osf-date input')).toHaveAccessibleName('Start');
+    await expect(start.locator('.osf-clock bry-time input').first()).toHaveAccessibleName(/^Start time .* hour\.$/);
+    await expect(end.locator('.osf-date input')).toHaveAccessibleName('End');
+    await expect(end.locator('.osf-clock bry-time input').first()).toHaveAccessibleName(/^End time .* hour\.$/);
+    const due = form.locator('.osf-field[data-key="due"]');
+    await expect(due.locator('input')).toHaveAccessibleName('Due');
+    await expect(due.locator('[role="group"]')).toHaveAccessibleName('Due');
+
+    await pick(form, 'Label kit').check();
+    const ref = form.locator('.osf-field[data-key="ref"]');
+    await ref.locator('input').fill('R-1');
+    const error = ref.locator('.osf-error');
+    await expect(error).toBeVisible();
+    await expect(ref.locator('input')).toHaveAccessibleDescription((await error.textContent()) ?? '');
+    await expect(ref.locator('input')).toHaveAttribute('aria-invalid', 'true');
+    await page.unroute(/\/scheduler\/v1\/bookings\?dry_run=true/);
+    await ref.locator('input').fill('R-2');
+    await expect(error).toBeHidden();
+    await expect(ref.locator('input')).not.toHaveAttribute('aria-invalid', 'true');
+  } finally {
+    expect((await api.delete(`/scheduler/v1/workspaces/${workspace.id}`)).status()).toBe(204);
+    expect((await api.delete(`/scheduler/v1/resources/${kit.id}`)).status()).toBe(204);
   }
 });

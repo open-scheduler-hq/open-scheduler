@@ -32,7 +32,8 @@ describe('Toolbar', () => {
 
   it('is a row before the timeline, hidden until it has actions', () => {
     expect(bar().nextElementSibling).toBe(timeline);
-    expect(bar().getAttribute('role')).toBe('toolbar');
+    // A labelled group, not a `toolbar`: that role promises arrow keys between its controls, and its selects use them.
+    expect(bar().getAttribute('role')).toBe('group');
     expect(bar().hidden).toBe(true);
     toolbar.render([], 'Actions');
     expect(bar().hidden).toBe(true);

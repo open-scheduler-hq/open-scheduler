@@ -71,5 +71,13 @@ describe('archived types', () => {
     const model = await newModel(typesWith({ [LAB]: { archived: true }, [LEAVE]: { archived: true } }));
     expect(model.noOpenType).toBe(true);
     expect(model.pickableTypes).toEqual([]);
+    expect(model.emptyNote).toBe('ui.form.noOpenType');
+  });
+
+  it('say a workspace without any type has none yet, not that they are archived', async () => {
+    const model = await newModel([]);
+    expect(model.noOpenType).toBe(true);
+    expect(model.emptyNote).toBe('ui.form.no_types');
+    expect((await newModel(formRead().booking_types)).emptyNote).toBeUndefined();
   });
 });

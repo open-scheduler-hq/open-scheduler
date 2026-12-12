@@ -18,6 +18,7 @@ import {
   weekStartDay,
 } from '@open-scheduler/core';
 import type { FormModel } from './model';
+import { everyTexts, invalidInput, type RepeatInput } from './repeat-labels';
 
 type Kind = Repeat['kind'];
 const KINDS: readonly Kind[] = ['none', 'daily', 'weekly', 'monthly', 'rule'];
@@ -59,6 +60,8 @@ export class RepeatSection {
   readonly #kind: HTMLSelectElement;
   readonly #everyRow: HTMLLabelElement;
   readonly #every: HTMLInputElement;
+  /** "Every" before the interval: it agrees with the number and the unit ("Jede Woche", "Alle 2 Wochen"). */
+  readonly #everyText: HTMLSpanElement;
   readonly #unit: HTMLSpanElement;
   readonly #daysRow: HTMLDivElement;
   readonly #days = new Map<Weekday, HTMLInputElement>();
@@ -101,12 +104,11 @@ export class RepeatSection {
     this.#kind.addEventListener('change', () => this.#pickKind());
 
     this.#everyRow = this.#el('label', 'osf-inline');
-    const everyText = this.#el('span');
-    everyText.textContent = t('ui.form.repeat_every');
+    this.#everyText = this.#el('span');
     this.#every = this.#number('repeat-interval', 1, 999);
     this.#every.addEventListener('input', () => this.#change({ interval: Number(this.#every.value) }));
     this.#unit = this.#el('span');
-    this.#everyRow.append(everyText, this.#every, this.#unit);
+    this.#everyRow.append(this.#everyText, this.#every, this.#unit);
 
     this.#daysRow = this.#el('div', 'osf-inline osf-days');
     this.#daysRow.setAttribute('role', 'group');
@@ -248,8 +250,9 @@ export class RepeatSection {
     this.#collideRow.hidden = !repeats;
     if (repeat.kind === 'daily' || repeat.kind === 'weekly') {
       this.#show(this.#every, String(repeat.interval));
-      const unit = repeat.kind === 'daily' ? 'ui.form.repeat_days_unit' : 'ui.form.repeat_weeks_unit';
-      this.#unit.textContent = t(unit, { count: Number.isFinite(repeat.interval) ? repeat.interval : 1 });
+      const texts = everyTexts(repeat.kind, repeat.interval, t);
+      this.#everyText.textContent = texts.every;
+      this.#unit.textContent = texts.unit;
     }
     if (repeat.kind === 'weekly') {
       for (const [day, box] of this.#days) box.checked = repeat.days.includes(day);
@@ -284,9 +287,17 @@ export class RepeatSection {
     const problem = repeats ? model.repeatProblem : undefined;
     this.#problem.hidden = problem === undefined;
     this.#problem.textContent = problem === undefined ? '' : t(problem);
-    for (const input of [this.#every, this.#monthDay, this.#count, this.#rule]) {
-      if (problem === undefined) input.removeAttribute('aria-invalid');
-      else input.setAttribute('aria-invalid', 'true');
+    // Only the input the problem is about is marked, so a screen reader names the one to fix.
+    const invalid = invalidInput(problem);
+    const inputs: Readonly<Record<RepeatInput, HTMLElement>> = {
+      every: this.#every,
+      monthDay: this.#monthDay,
+      count: this.#count,
+      rule: this.#rule,
+    };
+    for (const [name, input] of Object.entries(inputs)) {
+      if (name === invalid) input.setAttribute('aria-invalid', 'true');
+      else input.removeAttribute('aria-invalid');
     }
     this.#scheduleNote.hidden = !model.scheduleNote;
   }

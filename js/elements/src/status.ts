@@ -102,20 +102,24 @@ export interface DialogTexts {
   confirm: string;
   /** The button that backs out. */
   back: string;
+  /** What else the action does, said above the comment box, e.g. that the form's unsaved changes go. */
+  note?: string;
 }
 
-const TITLES: Readonly<Record<StatusAction, string>> = {
+const TITLES: Readonly<Record<StatusAction | HandoverAction, string>> = {
   approve: 'ui.approve_title',
   decline: 'ui.decline_title',
   cancel: 'ui.cancel_title',
+  check_out: 'ui.check_out_title',
+  return: 'ui.return_title',
 };
 
-/** The dialog's texts for `action`, in the language of `t`. */
-export function dialogTexts(action: StatusAction, t: (code: string) => string): DialogTexts {
+/** The dialog's texts for `action`, in the language of `t`: a status change, or a handover the form asks about. */
+export function dialogTexts(action: StatusAction | HandoverAction, t: (code: string) => string): DialogTexts {
   return {
     title: t(TITLES[action]),
     comment: t('ui.comment'),
-    confirm: t(MENU_ITEMS[action].text),
+    confirm: t((isHandover(action) ? HANDOVER_ITEMS[action] : MENU_ITEMS[action]).text),
     back: t('ui.back'),
   };
 }
