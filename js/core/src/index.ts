@@ -160,6 +160,7 @@ export {
   type UtilizationStep,
   type UtilizationWindow,
   unitsLeft,
+  utilizationAlt,
   utilizationCells,
   utilizationLeft,
   utilizationLevel,

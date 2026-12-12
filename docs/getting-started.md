@@ -2944,6 +2944,11 @@ locale's first day) in the year view. It's off by default, since only some works
   draws nothing. Hosts recolor them through `--os-utilization-calm`, `--os-utilization-full`, `--os-utilization-over`
   and `--os-utilization-away` (and the text through `--os-utilization-text-color` and
   `--os-utilization-over-text-color`), which reach into the shadow root.
+- **Without colour:** a full cell also has a line along its top, and one above 100 % a line along its top and its
+  bottom, in `--os-utilization-text-color` (else the theme's text colour), also in the year view. Every cell is an
+  image to a screen reader, named by its row, its day or week and its percentage, in the element's language: "Alice,
+  Wed, Dec 16: 120% booked, over capacity", "Bob, Thu, Dec 24: Away", and with the units left where the cell shows
+  them.
 - **The text:** a cell shows its percentage, in the locale's format, when it's at least 36 px wide. Hovering anywhere
   over the row's free space names the cell under the pointer: "Alice, Wed, Dec 16: 120 of 100 % booked (120%)", the
   average load while she's there against what she has, in the resource's unit; "Bob, Thu, Dec 24: Away"; in the year

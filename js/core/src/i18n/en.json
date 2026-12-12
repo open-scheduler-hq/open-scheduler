@@ -345,6 +345,7 @@
   "booking.checked_out": "{reason, select, needs_approval {This change would need approval again, which a checked-out booking can’t wait for. Ask someone who may approve it.} other {This booking is checked out: return it first.}}",
   "ui.utilization.left": "{left} of {capacity}",
   "ui.utilization.left_cell": "{name}, {period}: {left} of {capacity} {unit} left",
+  "ui.utilization.alt": "{name}, {period}: {hasLeft, select, yes {{left} left, } other {}}{percent} booked{hasTentative, select, yes {, {tentative} of it tentative} other {}}{over, select, yes {, over capacity} other {}}",
   "ui.check_out": "Check out",
   "ui.return": "Return",
   "ui.return_release": "End the booking now",

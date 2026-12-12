@@ -337,7 +337,9 @@
 
 /* The utilization strip (M5 spec §14): 14 px at the bottom of a resource's row, in the band the bars leave free
    (`resourceMargin`), or across a group row, which holds no bars. In the ranges' layer, so it takes no pointer events:
-   the schedule tooltip names the cell. Hosts recolor it through the custom properties. */
+   the schedule tooltip names the cell. Hosts recolor it through the custom properties. Full and over carry lines
+   in the page's text color as well, so they read without color: one at the top is full, one at the top and one at the bottom
+   over. Not dashes: the year view's day lines cut a solid line into those. */
 .os-utilization {
   position: absolute;
   inset-inline: 0;
@@ -360,6 +362,7 @@
   overflow: hidden;
   border-inline-end: 1px solid light-dark(rgb(255 255 255 / 60%), rgb(0 0 0 / 45%));
   color: var(--os-utilization-text-color, var(--os-text));
+  --line: var(--os-utilization-text-color, var(--os-text));
   font-size: 10px;
   line-height: 1;
   white-space: nowrap;
@@ -372,11 +375,16 @@
 }
 
 .os-u-full {
-  background: var(--os-utilization-full, light-dark(#ffb74d, #8a5a00));
+  background:
+    linear-gradient(var(--line), var(--line)) 0 0 / 100% 2px no-repeat,
+    var(--os-utilization-full, light-dark(#ffb74d, #8a5a00));
 }
 
 .os-u-over {
-  background: var(--os-utilization-over, light-dark(#c62828, #d32f2f));
+  background:
+    linear-gradient(var(--line), var(--line)) 0 0 / 100% 2px no-repeat,
+    linear-gradient(var(--line), var(--line)) 0 100% / 100% 2px no-repeat,
+    var(--os-utilization-over, light-dark(#c62828, #d32f2f));
   color: var(--os-utilization-over-text-color, #fff);
 }
 

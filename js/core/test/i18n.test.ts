@@ -343,6 +343,7 @@ const UI = [
   'ui.utilization.week',
   'ui.utilization.left',
   'ui.utilization.left_cell',
+  'ui.utilization.alt',
   'ui.check_out',
   'ui.return',
   'ui.return_release',
@@ -374,6 +375,10 @@ const UI = [
 
 const SAMPLE_PARAMS = {
   key: 'skills',
+  hasLeft: 'yes',
+  hasTentative: 'yes',
+  tentative: '25%',
+  over: 'yes',
   type: 'kinds.code',
   when: 'Dec 7, 2026, 10:00 AM',
   label: 'Department',

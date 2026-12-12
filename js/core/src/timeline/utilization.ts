@@ -109,9 +109,19 @@ export function peakLevel(peak: number, capacity: number): Exclude<UtilizationLe
   return ratioLevel(capacity > 0 ? peak / capacity : 0);
 }
 
-/** The ratio as the locale writes a whole percentage: "120%", "120 %". */
+const percents = new Map<string, Intl.NumberFormat>();
+
+/**
+ * The ratio as the locale writes a whole percentage: "120%", "120 %". One formatter a locale: a strip writes a
+ * percentage or two per cell, and making a formatter costs ten times as much as the rest of the cell.
+ */
 export function utilizationPercent(locale: string, ratio: number): string {
-  return new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 0 }).format(ratio);
+  let format = percents.get(locale);
+  if (!format) {
+    format = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 0 });
+    percents.set(locale, format);
+  }
+  return format.format(ratio);
 }
 
 /**
@@ -154,6 +164,33 @@ export function utilizationText(
       percent,
     }),
   );
+}
+
+/**
+ * A cell in words, for who can't see its colour or its text: "Alice, Wed, Dec 9: 120% booked, over capacity", "…: Away";
+ * `left` is the units left as the cell writes them ("3 of 5"), in "units left" mode. Shorter than the hover's text and
+ * cheap, since every cell has one.
+ */
+export function utilizationAlt(
+  translator: Translator,
+  name: string,
+  period: string,
+  value: UtilizationValue,
+  level: UtilizationLevel,
+  left?: string,
+): string {
+  if (level === 'away' || value.ratio === null) return translator.t('ui.utilization.away', { name, period });
+  const tentative = value.booked > 0 ? (value.tentative ?? 0) / value.booked : 0;
+  return translator.t('ui.utilization.alt', {
+    name,
+    period,
+    percent: utilizationPercent(translator.locale, value.ratio),
+    hasLeft: left === undefined ? 'no' : 'yes',
+    left: left ?? '',
+    hasTentative: tentative > 0 ? 'yes' : 'no',
+    tentative: tentative > 0 ? utilizationPercent(translator.locale, tentative) : '',
+    over: level === 'over' ? 'yes' : 'no',
+  });
 }
 
 /** What a strip's cells say (M8 spec §5.2): nothing (`off`), the share booked (`percent`) or the units left (`left`). */

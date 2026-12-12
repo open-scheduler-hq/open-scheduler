@@ -65,6 +65,8 @@ Everything below will be the first release, 0.1.0: the v1 roadmap ([docs/roadmap
 - **`os-view-change`** names the whole period the view shows as `start` and `end`, and what's on screen as
   `visibleStart` and `visibleEnd`, on the timeline and the calendar.
 - **Drawing in the calendar** shows the entry in the name and color of the booking type its form starts with.
+- **The utilization strip reads without color:** lines mark full and over-booked cells, and each cell has a text
+  alternative with its row, period and percentage.
 - English and German throughout. A resource type's capacity unit can have a text per language with a singular
   ("1 seat", "10 Plätze"): `capacity_unit` takes a string or texts by language, and reads give the string and
   `capacity_unit_texts`.

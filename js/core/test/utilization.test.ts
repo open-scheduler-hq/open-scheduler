@@ -5,6 +5,7 @@ import { wallClock } from '../src/time/zone';
 import {
   groupUtilization,
   UtilizationFeed,
+  utilizationAlt,
   utilizationCells,
   utilizationLevel,
   utilizationStep,
@@ -151,6 +152,40 @@ describe('utilizationText (M5 spec §14: the hover)', () => {
     expect(utilizationText(de, alice, 'Do., 10. Dez.', AWAY)).toBe('Alice, Do., 10. Dez.: Abwesend');
     expect(utilizationText(de, { name: 'Engineering' }, 'KW 50', working(16, 16, 13.6))).toBe(
       'Engineering, KW 50: 85\u00a0% gebucht',
+    );
+  });
+});
+
+describe('utilizationAlt (a cell in words, for who can’t see its colour or text)', () => {
+  const en = createTranslator('en');
+  const de = createTranslator('de');
+
+  it('names the row, the period and the share booked, and says over', () => {
+    expect(utilizationAlt(en, 'Alice', 'Wed, Dec 9', working(8, 8, 4.8), 'calm')).toBe('Alice, Wed, Dec 9: 60% booked');
+    expect(utilizationAlt(en, 'Alice', 'Wed, Dec 9', working(8, 8, 8), 'full')).toBe('Alice, Wed, Dec 9: 100% booked');
+    expect(utilizationAlt(en, 'Alice', 'week 50', working(8, 8, 9.6), 'over')).toBe(
+      'Alice, week 50: 120% booked, over capacity',
+    );
+    expect(utilizationAlt(de, 'Alice', 'KW 50', working(8, 8, 9.6), 'over')).toBe(
+      'Alice, KW 50: 120\u00a0% gebucht, überbucht',
+    );
+  });
+
+  it('says Away, the tentative part, and the units left the cell writes', () => {
+    expect(utilizationAlt(en, 'Bob', 'Thu, Dec 10', AWAY, 'away')).toBe('Bob, Thu, Dec 10: Away');
+    expect(utilizationAlt(de, 'Bob', 'Do., 10. Dez.', AWAY, 'away')).toBe('Bob, Do., 10. Dez.: Abwesend');
+    const maybe = { ...working(8, 8, 4), tentative: 1 };
+    expect(utilizationAlt(en, 'Bob', 'Thu, Dec 10', maybe, 'calm')).toBe(
+      'Bob, Thu, Dec 10: 50% booked, 25% of it tentative',
+    );
+    expect(utilizationAlt(de, 'Bob', 'Do., 10. Dez.', maybe, 'calm')).toBe(
+      'Bob, Do., 10. Dez.: 50\u00a0% gebucht, davon 25\u00a0% vorläufig',
+    );
+    expect(utilizationAlt(en, 'Laptops', 'Thu, Dec 10', working(8, 8, 2), 'over', '0 of 5')).toBe(
+      'Laptops, Thu, Dec 10: 0 of 5 left, 25% booked, over capacity',
+    );
+    expect(utilizationAlt(de, 'Laptops', 'Do., 10. Dez.', working(8, 8, 2), 'calm', '3 von 5')).toBe(
+      'Laptops, Do., 10. Dez.: 3 von 5 frei, 25\u00a0% gebucht',
     );
   });
 });

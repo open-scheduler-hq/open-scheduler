@@ -75,6 +75,64 @@ test('done-when 14: Alice reads 60 % on Monday and Tuesday, then 120 % in red, w
   await expect(hoverText(page)).toContainText('Alice, Wed, Dec 16: 120 of 100 % booked (120%)');
 });
 
+test('a screen reader reaches each cell by its row, period and percentage, in both languages and in the year', async ({
+  page,
+}) => {
+  /** The names of the images in the browser's accessibility tree: what assistive technology is given. */
+  const session = await page.context().newCDPSession(page);
+  const images = async () => {
+    const { nodes } = await session.send('Accessibility.getFullAXTree');
+    return nodes
+      .filter((node) => !node.ignored && node.role?.value === 'image')
+      .map((node) => String(node.name?.value));
+  };
+  await showProjects(page, THIS_WEEK);
+  await expect
+    .poll(images)
+    .toEqual(
+      expect.arrayContaining([
+        'Alice, Tue, Dec 15: 60% booked',
+        'Alice, Wed, Dec 16: 120% booked, over capacity',
+        'Bob, Thu, Dec 17: Away',
+        'Engineering, Wed, Dec 16: 85% booked',
+      ]),
+    );
+  await page.locator('#locale').selectOption('de');
+  await expect
+    .poll(images)
+    .toEqual(
+      expect.arrayContaining(['Alice, Mi., 16. Dez.: 120\u00a0% gebucht, überbucht', 'Bob, Do., 17. Dez.: Abwesend']),
+    );
+  await page.locator('#locale').selectOption('en');
+  // A week is too narrow for its percentage: the name still says it.
+  await page.locator('os-timeline [name="view"]').selectOption('year');
+  const week = await stripCell(page, 'Bob', '2026-12-13');
+  await expect(week).toHaveText('');
+  await expect.poll(images).toContain('Bob, week 50: 50% booked');
+});
+
+test('full and over read without colour: a line at the top, and one more at the bottom', async ({ page }) => {
+  /** The lines a cell draws over its colour, at its top and bottom. */
+  const lines = (cell: Locator) =>
+    cell.evaluate((node) => {
+      const style = getComputedStyle(node);
+      const drawn = style.backgroundImage.split(/,\s*(?=linear-gradient)/).filter((one) => one.startsWith('linear'));
+      return drawn.map((_, index) => style.backgroundPositionY.split(',')[index]?.trim());
+    });
+  await showProjects(page, THIS_WEEK);
+  for (const theme of ['light', 'dark']) {
+    await page.locator('os-timeline').evaluate((node, value) => node.setAttribute('theme', value), theme);
+    await page.locator('os-timeline [name="view"]').selectOption('week');
+    await expect.poll(async () => lines(await stripCell(page, 'Engineering', '2026-12-14'))).toEqual([]); // calm
+    expect(await lines(await stripCell(page, 'Engineering', '2026-12-16'))).toEqual(['0px']); // full
+    expect(await lines(await stripCell(page, 'Engineering', '2026-12-17'))).toEqual(['0px', '100%']); // over
+    await page.locator('os-timeline [name="view"]').selectOption('year');
+    const week = await stripCell(page, 'Alice', '2026-12-13');
+    await expect(week).toHaveAttribute('data-ratio', '0.96');
+    expect(await lines(week)).toEqual(['0px']);
+  }
+});
+
 test('Bob is away on Christmas Eve, and the year counts his weeks at 50 % over the days he is there', async ({
   page,
 }) => {

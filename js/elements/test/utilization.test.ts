@@ -24,6 +24,7 @@ function drawn(cells: readonly UtilizationCell[], group = false, place = x) {
   layer.innerHTML = utilizationHtml(cells, AXIS, place, {
     group,
     minText: 36,
+    alt: () => 'Alice, Wed: 60% booked',
     text: (value) => `${Math.round((value.ratio ?? 0) * 100)}%`,
   });
   const strip = layer.firstElementChild;
@@ -103,7 +104,7 @@ describe('utilizationHtml (M5 spec §14: the strip)', () => {
 
   it('draws nothing at all without cells', () => {
     const layer = document.createElement('div');
-    layer.innerHTML = utilizationHtml([], AXIS, x, { group: false, minText: 36, text: () => '' });
+    layer.innerHTML = utilizationHtml([], AXIS, x, { group: false, minText: 36, text: () => '', alt: () => '' });
     expect(layer.children).toHaveLength(0);
   });
 });
@@ -130,6 +131,7 @@ describe('utilizationHtml text by bucket (M8 part D decision 26)', () => {
     layer.innerHTML = utilizationHtml([cell(0, working(0.25)), cell(1, working(0.25))], AXIS, x, {
       group: false,
       minText: 36,
+      alt: () => 'Alice, Wed: 60% booked',
       text: () => '',
       level: (_, index) => (index === 0 ? 'full' : undefined),
     });
@@ -145,9 +147,32 @@ describe('utilizationHtml text by bucket (M8 part D decision 26)', () => {
     layer.innerHTML = utilizationHtml([cell(0, working(0.4)), cell(1, working(0))], AXIS, x, {
       group: false,
       minText: 36,
+      alt: () => 'Alice, Wed: 60% booked',
       text: (_value, index) => left[index] ?? '',
     });
     expect([...layer.querySelectorAll('.os-u')].map((child) => child.textContent)).toEqual(['3 of 5', '5 of 5']);
+  });
+});
+
+describe('utilizationHtml’s text alternative', () => {
+  const strip = (cells: readonly UtilizationCell[]) => {
+    const layer = document.createElement('div');
+    layer.innerHTML = utilizationHtml(cells, AXIS, (date) => x(date) / 4, {
+      group: false,
+      minText: 36,
+      text: () => '50%',
+      alt: (value, index, level) => `<b>"A & B"</b>, ${index}: ${value.ratio ?? 'away'} ${level}`,
+    });
+    return [...(layer.firstElementChild?.children ?? [])];
+  };
+
+  it('names every cell drawn, also one too narrow for its text: an image to a screen reader, its name escaped', () => {
+    const cells = strip([cell(0, working(0.5)), cell(1, OFF), cell(2, working(1.2)), cell(3, AWAY)]);
+    expect(cells.map((one) => [one.getAttribute('role'), one.getAttribute('aria-label'), one.textContent])).toEqual([
+      ['img', '<b>"A & B"</b>, 0: 0.5 calm', ''],
+      ['img', '<b>"A & B"</b>, 2: 1.2 over', ''],
+      ['img', '<b>"A & B"</b>, 3: away away', ''],
+    ]);
   });
 });
 
@@ -158,6 +183,7 @@ describe('utilizationHtml’s tentative band (M8 part F plan decision 9)', () =>
     layer.innerHTML = utilizationHtml([cell(0, maybe), cell(1, working(0.5)), cell(2, AWAY)], AXIS, x, {
       group: false,
       minText: 36,
+      alt: () => 'Alice, Wed: 60% booked',
       text: () => '50%',
     });
     const [first, second, third] = [...(layer.firstElementChild?.children ?? [])];

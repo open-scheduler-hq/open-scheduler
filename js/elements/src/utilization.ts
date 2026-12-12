@@ -13,7 +13,7 @@ import {
   utilizationLevel,
 } from '@open-scheduler/core';
 import { weekNumber } from './range';
-import type { Axis } from './ranges';
+import { type Axis, escapeHtml } from './ranges';
 
 export interface StripOptions {
   /** A group row's strip covers the row. */
@@ -24,6 +24,11 @@ export interface StripOptions {
   readonly text: (value: UtilizationValue, index: number) => string;
   /** The bucket's level when the strip sets it (the peak, in "units left" mode); else its share booked's. */
   readonly level?: (value: UtilizationValue, index: number) => UtilizationLevel | undefined;
+  /**
+   * The cell in words (`utilizationAlt`), its name for a screen reader: every cell gets it, whatever its width, since
+   * its level is a colour and its text may not fit. Runs for each cell of a row as the row is drawn, so it stays cheap.
+   */
+  readonly alt: (value: UtilizationValue, index: number, level: UtilizationLevel) => string;
 }
 
 /** The narrowest cell that shows its percentage. */
@@ -59,7 +64,7 @@ function px(value: number): string {
 /**
  * The strip's HTML: a cell per bucket that isn't off, clipped to the time axis, with its level as a class
  * (`os-u-calm`, `-full`, `-over`, `-away`), its own first day (`data-start`, the workspace's), state and ratio as data, and
- * its percentage when it's wide enough. Nothing without cells.
+ * its percentage when it's wide enough. Each is an image named by `alt`. Nothing without cells.
  */
 export function utilizationHtml(
   cells: readonly UtilizationCell[],
@@ -84,8 +89,9 @@ export function utilizationHtml(
     const held = share > 0 ? Math.round(Math.min(share, 1) * 10_000) / 10_000 : 0;
     const band = held > 0 ? `<div class="os-u-tentative" style="height:${Math.round(held * 1000) / 10}%"></div>` : '';
     const tentative = held > 0 ? ` data-tentative="${held}"` : '';
+    const alt = escapeHtml(options.alt(cell.value, index, level));
     parts.push(
-      `<div class="os-u os-u-${level}" style="left:${px(Math.min(from, to))};width:${px(width)}" data-start="${cell.day}" data-state="${cell.value.state}"${ratio}${tentative}>${band}${text}</div>`,
+      `<div class="os-u os-u-${level}" role="img" aria-label="${alt}" style="left:${px(Math.min(from, to))};width:${px(width)}" data-start="${cell.day}" data-state="${cell.value.state}"${ratio}${tentative}>${band}${text}</div>`,
     );
   }
   if (parts.length === 0) return '';

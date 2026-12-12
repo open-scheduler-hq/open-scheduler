@@ -91,6 +91,7 @@ import {
   type StatusAction,
   type Timeline,
   TimelineController,
+  type Translator,
   textFieldKeys,
   type Utilization,
   UtilizationFeed,
@@ -100,6 +101,7 @@ import {
   type UtilizationWindow,
   unitLabel,
   unitsLeft,
+  utilizationAlt,
   utilizationCells,
   utilizationLeft,
   utilizationPercent,
@@ -331,6 +333,8 @@ export class OsTimeline extends HTMLElement {
   );
   /** The answer's buckets' starts, as instants, for the bucket under the pointer. */
   #utilizationStarts: number[] = [];
+  /** The answer's buckets by name ("Wed, Dec 16"), in the language they were made in (`#periodAt`). */
+  #periodNames: { answer: Utilization | null; translator: Translator; weekStart: number; names: string[] } | undefined;
   /** The tip whose `getHtml` is watched, and what the pointer was over at its last move. */
   #watchedTip: object | undefined;
   #tipKey = '';
@@ -2076,7 +2080,9 @@ export class OsTimeline extends HTMLElement {
     if (this.#utilization === 'off' || !answer || !controller) return '';
     const found = this.#rowUtilization(scheduler, rowId);
     if (!found) return '';
-    const locale = this.#plugins.translator.locale;
+    const translator = this.#plugins.translator;
+    const { locale } = translator;
+    const name = String(found.record.get('name') ?? '');
     const cells = utilizationCells(answer, found.values, (utc) => controller.toDisplay(utc));
     const left = this.#utilization === 'left' ? this.#leftTexts(found) : undefined;
     return utilizationHtml(cells, axis, x, {
@@ -2085,7 +2091,25 @@ export class OsTimeline extends HTMLElement {
       text: (value, index) =>
         left?.[index]?.text ?? (value.ratio === null ? '' : utilizationPercent(locale, value.ratio)),
       level: (_, index) => left?.[index]?.level,
+      alt: (value, index, level) =>
+        utilizationAlt(translator, name, this.#periodAt(index), value, level, left?.[index]?.text),
     });
+  }
+
+  /** The name of the answer's bucket `index`, made once for all the rows: each cell's text alternative has it. */
+  #periodAt(index: number): string {
+    const answer = this.#utilizationAnswer;
+    const translator = this.#plugins.translator;
+    const weekStart = this.#weekStart();
+    let names = this.#periodNames;
+    if (names?.answer !== answer || names.translator !== translator || names.weekStart !== weekStart) {
+      names = { answer, translator, weekStart, names: [] };
+      this.#periodNames = names;
+    }
+    const day = answer?.buckets[index]?.start.slice(0, 10);
+    if (!answer || day === undefined) return '';
+    names.names[index] ??= utilizationPeriod(translator, answer.step, day, weekStart);
+    return names.names[index];
   }
 
   /**

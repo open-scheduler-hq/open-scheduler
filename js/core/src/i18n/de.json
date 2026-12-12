@@ -345,6 +345,7 @@
   "booking.checked_out": "{reason, select, needs_approval {Diese Änderung müsste erneut genehmigt werden, und darauf kann eine ausgegebene Buchung nicht warten. Bitten Sie jemanden, der genehmigen darf.} other {Diese Buchung ist ausgegeben: Nehmen Sie sie zuerst zurück.}}",
   "ui.utilization.left": "{left} von {capacity}",
   "ui.utilization.left_cell": "{name}, {period}: {left} von {capacity} {unit} frei",
+  "ui.utilization.alt": "{name}, {period}: {hasLeft, select, yes {{left} frei, } other {}}{percent} gebucht{hasTentative, select, yes {, davon {tentative} vorläufig} other {}}{over, select, yes {, überbucht} other {}}",
   "ui.check_out": "Ausgeben",
   "ui.return": "Zurücknehmen",
   "ui.return_release": "Buchung jetzt beenden",
