@@ -136,7 +136,9 @@ describe("the instance's email", () => {
     expect(password.value).toBe('');
     expect(password.getAttribute('autocomplete')).toBe('new-password');
     expect(
-      screen.getByText('A password is set; leave this empty to keep it while the host and username stay the same.'),
+      screen.getByText(
+        'A password is set; leave this empty to keep it while the host, port and username stay the same.',
+      ),
     ).toBeTruthy();
     expect((screen.getByLabelText('From') as HTMLInputElement).value).toBe('Scheduler <scheduler@x.example>');
   });
@@ -212,7 +214,9 @@ describe("the instance's email", () => {
     const host = (await screen.findByLabelText('Host')) as HTMLInputElement;
     expect(host.value).toBe('');
     expect(
-      screen.queryByText('A password is set; leave this empty to keep it while the host and username stay the same.'),
+      screen.queryByText(
+        'A password is set; leave this empty to keep it while the host, port and username stay the same.',
+      ),
     ).toBeNull();
     expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
   });
