@@ -10,6 +10,7 @@ import {
   bar,
   booking,
   closeWindows,
+  create,
   formField,
   items,
   open,
@@ -137,11 +138,22 @@ test('`utilization="left"` on people falls back to percent, without errors (Revi
 
 test('the booking form asks for a handover comment, and says the unsaved changes go', async ({ page }) => {
   await open(page, thisWeek(), 'Alice');
+  // A loan of its own, out from this hour for a day: returning the seed's overdue one would take it from the tests that
+  // look for it.
+  const hour = Math.floor(Date.now() / 3_600_000) * 3_600_000;
+  const day = await create(page, {
+    workspace: 'Loans',
+    type: 'Loan',
+    resource: 'Tablets',
+    start: new Date(hour).toISOString(),
+    end: new Date(hour + 86_400_000).toISOString(),
+    description: 'Open day',
+  });
+  expect((await page.request.post(`/scheduler/v1/bookings/${day.id}/check-out`, { data: {} })).status()).toBe(200);
   await showWorkspace(page, 'Loans', LOANS_ROWS);
-  const talk = await loan(page, 'Conference talk'); // out, and overdue
-  const form = await openForm(page, await bar(page, talk, 'Tablets'));
+  const form = await openForm(page, await bar(page, day, 'Tablets'));
   const dialog = form.locator('dialog.os-comment');
-  await formField(form, 'description').fill('Conference talk, Berlin');
+  await formField(form, 'description').fill('Open day, Berlin');
   await formField(form, 'return').click();
   await expect(dialog.locator('h2')).toHaveText('Take this booking back?');
   await expect(dialog.locator('.os-comment-note')).toHaveText('Your unsaved changes will be discarded.');
