@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CALENDAR_VIEWS } from '../../elements/src/calendar-options';
 import { VIEWS } from '../../elements/src/options';
 import { CALENDAR_SCALES, TIMELINE_SCALES } from '../src/pages/workspace-url';
-import { json } from './fake-api';
+import { json, refused } from './fake-api';
 import { apiFor, renderApp, sessionOut } from './render';
 
 /** The last props each mocked view got. */
@@ -168,6 +168,16 @@ describe('a workspace', () => {
       message: 'Someone booked this meanwhile.',
     });
     expect((await screen.findByRole('status')).textContent).toBe('Someone booked this meanwhile.');
+  });
+
+  it('names no "Loading…" beside the refusal of a workspace the person may not view', async () => {
+    const fake = api();
+    fake.route('GET /api/v1/workspaces/{workspace_id}', () => refused(403, 'forbidden'));
+    renderApp('/o/a/w/w-1', fake);
+    await screen.findByRole('alert');
+    const heading = screen.getByRole('heading', { level: 1 });
+    expect(heading.textContent).toBe('Workspace');
+    expect(document.title).not.toContain('Loading');
   });
 
   it('opens the booking form in a dialog, which Escape and the form close', async () => {

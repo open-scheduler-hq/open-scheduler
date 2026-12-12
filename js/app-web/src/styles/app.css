@@ -190,6 +190,15 @@ a {
   margin: 0;
 }
 
+/* A tab left open across an upgrade: the notice and its "Reload" on one line where they fit. */
+.notice.new-version {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
 .link-list.plain {
   list-style: none;
   padding: 0;
@@ -275,6 +284,14 @@ a {
   background: var(--os-app-surface);
   color: inherit;
   cursor: pointer;
+}
+
+/* The list and its "Switch" on one line in the header. */
+.organization-switcher {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin: 0;
 }
 
 .organization-name {
@@ -441,6 +458,53 @@ a {
 
 .view-message:empty {
   display: none;
+}
+
+/* "Describe a booking" (M9 part C): the label above a field and "Go" on one line, wrapping on a phone; the status
+   line (empty until the AI works or asks) and the question's choices under it. */
+.book-it {
+  margin-block-end: 0.75rem;
+}
+
+.book-it-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.book-it-form label {
+  flex-basis: 100%;
+  font-weight: 600;
+}
+
+.book-it-form input {
+  flex: 1 1 16rem;
+  min-width: 0;
+  min-height: var(--os-app-touch);
+  font: inherit;
+  padding: 0.5rem 0.625rem;
+  border: 1px solid var(--os-app-border);
+  border-radius: var(--os-app-radius);
+  background: var(--os-app-surface);
+  color: inherit;
+}
+
+.book-it-status {
+  margin: 0.5rem 0 0;
+  color: var(--os-app-muted);
+}
+
+/* Empty, it takes no room but stays shown: a live region that appears with its text isn't always read out. */
+.book-it-status:empty {
+  margin: 0;
+}
+
+.book-it-question {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-block-start: 0.5rem;
 }
 
 /* The dialog. */
@@ -1003,10 +1067,14 @@ a {
   overflow-wrap: anywhere;
 }
 
+/* A header breaks between words or, hyphenated in the page's language, between syllables: never mid-word anywhere
+   (German "Organ/isatio/nen" at about 900 px; review M8). A cell's long value may still break anywhere. */
 .admin-list th {
   color: var(--os-app-muted);
   font-size: 0.875rem;
   font-weight: 600;
+  overflow-wrap: normal;
+  hyphens: auto;
 }
 
 .admin-actions {
@@ -1692,4 +1760,14 @@ a {
     color: #000;
     background: #fff;
   }
+}
+
+/* "Describe it"'s status line: there from the start (a live region), taking no room while empty. */
+.describe-it-status:empty {
+  margin: 0;
+}
+
+/* The AI's summary of a setup keeps its lines (review M10). */
+.describe-it-text {
+  white-space: pre-line;
 }

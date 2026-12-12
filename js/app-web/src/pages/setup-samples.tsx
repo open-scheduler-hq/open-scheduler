@@ -13,7 +13,7 @@ import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
 import { Page } from '../ui/page';
-import { browserZone, localeRegion, placeValues } from './place-defaults';
+import { browserZone, localeRegion, placeValues, withoutUnknownZone } from './place-defaults';
 
 type Outcome = { done: true } | { done: false; message: string };
 
@@ -54,12 +54,20 @@ export function SetupSamples() {
     for (const template of listed.filter(ticked)) {
       const keys = template.parameters.map((parameter) => parameter.key);
       let outcome: Outcome;
-      try {
-        await unwrap(
-          library.POST('/v1/templates/apply', {
-            body: { template: template.id, locale: tag, samples, parameters: placeValues(keys, place) },
-          }),
+      const apply = (parameters: Record<string, string>) =>
+        unwrap(
+          library.POST('/v1/templates/apply', { body: { template: template.id, locale: tag, samples, parameters } }),
         );
+      const parameters = placeValues(keys, place);
+      try {
+        try {
+          await apply(parameters);
+        } catch (error) {
+          // A browser zone the server doesn't know: once more with the template's own (review).
+          const fewer = withoutUnknownZone(parameters, problemOf(error).problem);
+          if (!fewer) throw error;
+          await apply(fewer);
+        }
         outcome = { done: true };
       } catch (error) {
         outcome = { done: false, message: translator.formatProblem(problemOf(error).problem) };

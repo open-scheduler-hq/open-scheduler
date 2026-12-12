@@ -3,7 +3,9 @@
  * 16): who approves for whom while they're away, in one workspace or all, from a day to a day (both included, in each
  * workspace's zone). A member sees the rows naming them, either side, and adds their own by a colleague's exact email
  * (the app's member lookup: the address goes in a request's body, never a URL). An admin also chooses whose rows they
- * see and add, and picks people by name. Rows have no edit: delete one and add another.
+ * see and add, and picks people by name. Rows have no edit: delete one (after a question) and add another. Rows that
+ * ended before today (in the person's zone) hide behind "Show ended". The note says who reads it: both people and the
+ * administrators who may manage the row.
  */
 import type { ApiClient } from '@open-scheduler/core';
 import { useState } from 'react';
@@ -15,8 +17,10 @@ import { problemOf, unwrap } from '../api/problems';
 import type { PersonOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
+import { dateIn } from '../pages/workspace-today';
 import { readAll } from '../reads/pages';
 import { useClients, useSignedIn } from '../session/session';
+import { ConfirmButton } from '../ui/confirm-button';
 import { Field, SelectField, TextAreaField } from '../ui/field';
 import { Form } from '../ui/form';
 import { Loaded } from '../ui/loaded';
@@ -52,6 +56,7 @@ export function SubstitutesPage() {
   const [substitute, setSubstitute] = useState<PersonOut | null>(null);
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
   const [refusal, setRefusal] = useState<string | null>(null);
+  const [showEnded, setShowEnded] = useState(false);
   const rows = useApi((signal) => readRows(library, whose?.id ?? null, signal), [library, whose?.id]);
   const workspaces = useApi((signal) => readWorkspaces(library, signal), [library]);
   const days = new Intl.DateTimeFormat(tag, { dateStyle: 'medium', timeZone: 'UTC' });
@@ -110,7 +115,10 @@ export function SubstitutesPage() {
     }
   };
 
-  const items = (rows.data?.items ?? []).filter((item) => !gone.has(item.id));
+  const today = dateIn(translator.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const all = (rows.data?.items ?? []).filter((item) => !gone.has(item.id));
+  const ended = all.filter((item) => item.end < today).length;
+  const items = showEnded ? all : all.filter((item) => item.end >= today);
   return (
     <Page title={t('app.settings.substitutes')}>
       <p>{t('app.substitutes.intro')}</p>
@@ -174,7 +182,13 @@ export function SubstitutesPage() {
           />
           <Field name="start" type="date" label={t('app.substitutes.start')} required />
           <Field name="end" type="date" label={t('app.substitutes.end')} required />
-          <TextAreaField name="note" label={t('app.substitutes.note')} maxLength={500} rows={2} />
+          <TextAreaField
+            name="note"
+            label={t('app.substitutes.note')}
+            hint={t('app.substitutes.noteHint')}
+            maxLength={500}
+            rows={2}
+          />
         </Form>
       ) : (
         <button type="button" className="button primary" onClick={() => setAdding(true)}>
@@ -182,6 +196,13 @@ export function SubstitutesPage() {
         </button>
       )}
       <Loaded loading={rows.loading} problem={rows.problem} reload={rows.reload}>
+        {ended > 0 && (
+          <p>
+            <button type="button" className="button" onClick={() => setShowEnded((value) => !value)}>
+              {showEnded ? t('app.substitutes.hideEnded') : t('app.substitutes.showEnded', { count: ended })}
+            </button>
+          </p>
+        )}
         {items.length === 0 ? (
           <p>{t('app.substitutes.none')}</p>
         ) : (
@@ -198,9 +219,11 @@ export function SubstitutesPage() {
                     {'note' in item && item.note && <span>{item.note}</span>}
                   </p>
                 </div>
-                <button type="button" className="button" onClick={() => void remove(item.id)}>
-                  {t('app.delete')}
-                </button>
+                <ConfirmButton
+                  label={t('app.delete')}
+                  confirm={t('app.substitutes.deleteConfirm')}
+                  onConfirm={() => void remove(item.id)}
+                />
               </li>
             ))}
           </ul>

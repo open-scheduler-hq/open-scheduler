@@ -39,10 +39,16 @@ function shown(value: unknown): string {
   return typeof value === 'string' ? value : stable(value);
 }
 
+/** A multiple select's values in order, so the same choices in another order compare equal (review M9). */
+function inOrder(def: FieldDef, value: unknown): unknown {
+  if (def.type !== 'select' || def.multiple !== true || !Array.isArray(value)) return value;
+  return [...value].sort((a, b) => stable(a).localeCompare(stable(b)));
+}
+
 function same(def: FieldDef, before: unknown, after: unknown): boolean {
   const start = def.type === 'boolean' && (before === undefined || before === null) ? false : before;
   const now = def.type === 'boolean' && (after === undefined || after === null) ? false : after;
-  return stable(start ?? null) === stable(now ?? null);
+  return stable(inOrder(def, start) ?? null) === stable(inOrder(def, now) ?? null);
 }
 
 export function CustomFields(props: {

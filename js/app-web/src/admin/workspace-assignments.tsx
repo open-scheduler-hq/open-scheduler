@@ -4,9 +4,12 @@
  * fixed; removing asks first, and a refusal shows in its row. The organization's admins may give a role to a group
  * and see groups by name; an admin of the workspace only can't read the organization's groups or members, so the
  * form offers a member or everyone, people are named from the people list and a group's assignment reads "A group".
- * Without `admin` here the section says who can see it and reads nothing.
+ * A line under the heading says that roles given for the whole organization reach the workspace too, linking to the
+ * organization's assignments for those who may open them. Without `admin` here the section says who can see it and
+ * reads nothing.
  */
 import { useRef, useState } from 'react';
+import { Link, useParams } from 'react-router';
 import { problemOf, unwrap } from '../api/problems';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
@@ -107,6 +110,7 @@ function Assignments(props: { workspaceId: string }) {
 
   return (
     <WorkspaceSection label="app.workspaceAdmin.assignments">
+      <OrganizationWide tenant={tenant} />
       <p className="list-note" role="status" tabIndex={-1} ref={statusLine}>
         {note}
       </p>
@@ -188,5 +192,26 @@ function Assignments(props: { workspaceId: string }) {
         )}
       </Loaded>
     </WorkspaceSection>
+  );
+}
+
+/** "Roles given for the whole organization reach this workspace too: …", linked for those who may open them. */
+function OrganizationWide(props: { tenant: boolean }) {
+  const { t } = useI18n();
+  const { org = '' } = useParams();
+  const marker = '\u0000';
+  const [before = '', after = ''] = t('app.workspaceAssignments.organizationWide', { assignments: marker }).split(
+    marker,
+  );
+  return (
+    <p className="field-hint">
+      {before}
+      {props.tenant ? (
+        <Link to={`/o/${encodeURIComponent(org)}/admin/assignments`}>{t('app.admin.assignments')}</Link>
+      ) : (
+        t('app.admin.assignments')
+      )}
+      {after}
+    </p>
   );
 }

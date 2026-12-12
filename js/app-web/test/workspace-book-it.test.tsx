@@ -169,6 +169,7 @@ describe('Describe it', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Tomorrow' }));
     await screen.findByTestId('form');
     expect(sent[2]?.text).toBe('book the room\nthe big room\ntomorrow');
+    expect((screen.getByLabelText('Describe a booking') as HTMLInputElement).value).toBe(''); // what was sent goes
   });
 
   it('drops an answer that comes after the person opened the form themselves (review M9C I3)', async () => {
@@ -184,6 +185,49 @@ describe('Describe it', () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(seen.props.form?.draft).toBeUndefined();
     expect(screen.queryByText(/^Vacation for Anna Schmidt/)).toBeNull();
+  });
+
+  it('says it works while the AI does, in a status line there from the start, and keeps text typed meanwhile', async () => {
+    let release: (response: Response) => void = () => {};
+    renderApp(
+      '/o/a/w/w-1',
+      api(true, () => new Promise<Response>((resolve) => (release = resolve)) as never),
+    );
+    const field = (await screen.findByLabelText('Describe a booking')) as HTMLInputElement;
+    const status = document.querySelector('.book-it [role="status"]');
+    expect(status).not.toBeNull();
+    expect(status?.textContent).toBe('');
+    await say('tomorrow');
+    await waitFor(() => expect(status?.textContent).toBe('Working…'));
+    fireEvent.change(field, { target: { value: 'the day after, actually' } });
+    release(json(proposal()));
+    await screen.findByTestId('form');
+    expect(status?.textContent).toBe('');
+    expect(field.value).toBe('the day after, actually');
+  });
+
+  it('keys choices apart when two have the same label (review M9C)', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const question = {
+      ...proposal(),
+      draft: null,
+      labels: null,
+      check: null,
+      question: 'Which Anna?',
+      choices: [
+        { label: 'Anna', text: 'Anna Schmidt' },
+        { label: 'Anna', text: 'Anna Weber' },
+      ],
+    };
+    renderApp(
+      '/o/a/w/w-1',
+      api(true, () => json(question)),
+    );
+    await say('Anna is off tomorrow');
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Anna' })).toHaveLength(2));
+    expect(document.querySelector('.book-it [role="status"]')?.textContent).toBe('Which Anna?');
+    expect(errors.mock.calls.filter((call) => /same key/.test(String(call[0])))).toEqual([]);
+    errors.mockRestore();
   });
 
   it('is in German for a German person', async () => {

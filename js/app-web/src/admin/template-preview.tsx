@@ -3,7 +3,8 @@
  * `preview`: the workspace, the resource types with their fields and counts, the tree to three levels, the booking
  * types with their approval, quotas and rules, the quotas, blocked periods, roles and sample bookings. The library
  * answers facts, never sentences: the words are the app's, plurals included. The core's rule kinds read as
- * sentences; a plugin's rule shows by its kind's name with its settings.
+ * sentences; a plugin's rule shows by its kind's name with its settings. A preset role reads by its name in the
+ * page's language (`approver` → "Approver"). Lists key their items by place and name: a template may repeat a name.
  */
 import { useId } from 'react';
 import type { PreviewNodeOut, PreviewRuleOut, TemplatePreviewOut } from '../api/types';
@@ -13,6 +14,8 @@ import { splitDuration } from './duration';
 type T = ReturnType<typeof useI18n>['t'];
 
 const CORE_KINDS = new Set(['notice', 'duration', 'working_time', 'overlap', 'concurrent', 'allowed_users']);
+/** The preset roles, which `app.roles.preset.<id>` names. */
+const PRESETS = new Set(['owner', 'admin', 'planner', 'approver', 'member', 'viewer']);
 
 function duration(t: T, value: unknown): string | null {
   if (typeof value !== 'string' || !value) return null;
@@ -134,8 +137,9 @@ export function TemplatePreview(props: { preview: TemplatePreviewOut }) {
         <>
           <h4>{t('app.preview.resourceTypes')}</h4>
           <ul>
-            {preview.resource_types.map((kind) => (
-              <li key={kind.name}>
+            {preview.resource_types.map((kind, index) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: a template may repeat a name; its lists never move
+              <li key={`${index}:${kind.name}`}>
                 <span>{t('app.preview.resourceCount', { name: kind.name, count: kind.resources })}</span>
                 {kind.fields.length > 0 && (
                   <p className="field-hint">
@@ -166,10 +170,11 @@ export function TemplatePreview(props: { preview: TemplatePreviewOut }) {
         <>
           <h4>{t('app.preview.bookingTypes')}</h4>
           <ul>
-            {preview.booking_types.map((type) => {
+            {preview.booking_types.map((type, index) => {
               const approval = t('app.preview.approval', { count: type.approval_stages });
               return (
-                <li key={type.name}>
+                // biome-ignore lint/suspicious/noArrayIndexKey: a template may repeat a name; its lists never move
+                <li key={`${index}:${type.name}`}>
                   <span>{type.name}</span>
                   <p className="field-hint">
                     {type.quotas.length
@@ -194,7 +199,7 @@ export function TemplatePreview(props: { preview: TemplatePreviewOut }) {
         <>
           <h4>{t('app.preview.quotas')}</h4>
           <ul>
-            {preview.quotas.map((quota) => {
+            {preview.quotas.map((quota, index) => {
               const values = {
                 name: quota.name,
                 allowance: String(quota.allowance ?? ''),
@@ -203,7 +208,12 @@ export function TemplatePreview(props: { preview: TemplatePreviewOut }) {
                 period: quota.period ? t(`app.quotas.period.${quota.period}`) : '',
               };
               const period = quota.period && quota.period !== 'none';
-              return <li key={quota.name}>{t(period ? 'app.preview.quota' : 'app.preview.quotaNoPeriod', values)}</li>;
+              return (
+                // biome-ignore lint/suspicious/noArrayIndexKey: a template may repeat a name; its lists never move
+                <li key={`${index}:${quota.name}`}>
+                  {t(period ? 'app.preview.quota' : 'app.preview.quotaNoPeriod', values)}
+                </li>
+              );
             })}
           </ul>
         </>
@@ -234,8 +244,9 @@ export function TemplatePreview(props: { preview: TemplatePreviewOut }) {
               const whom = String(grant.principal?.id ?? '');
               const key =
                 kind === 'group' ? 'app.preview.group' : kind === 'user' ? 'app.preview.user' : 'app.preview.everyone';
+              const role = PRESETS.has(grant.role) ? t(`app.roles.preset.${grant.role}`) : grant.role;
               // biome-ignore lint/suspicious/noArrayIndexKey: in the template's order
-              return <li key={index}>{t(key, { role: grant.role, id: whom })}</li>;
+              return <li key={index}>{t(key, { role, id: whom })}</li>;
             })}
           </ul>
         </>

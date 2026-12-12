@@ -6,10 +6,13 @@
  * document and "Try again" goes back to the description. A failed one shows its errors at their places and offers
  * what the AI wrote. The setup's id is kept in the tab's `sessionStorage` per organization and person, so a reload
  * resumes it and another person signed in on the tab never sees it (review M4); "Cancel" deletes it, and a setup the
- * server no longer has (pruned), or refuses to show, says so. Leaving the page stops the polling.
+ * server no longer has (pruned), or refuses to show, says so. Leaving the page stops the polling. One status line, there
+ * from the start, says where the setup is, and each change of phase moves the focus to what replaced the old one: the
+ * status line while it runs, the summary's heading when it's done, the failure when it failed, the description when
+ * it goes back to the form (review M5).
  */
 import { saveDownload } from '@open-scheduler/elements/plugins';
-import { type ReactNode, useEffect, useId, useState } from 'react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { problemOf, unwrap } from '../api/problems';
 import type { AiSetupOut, TemplateWarningOut } from '../api/types';
 import { useI18n } from '../i18n/provider';
@@ -105,6 +108,16 @@ export function DescribeIt(props: { org: string; template(written: Written, onCr
       : { kind: 'form', notice: null };
   });
   const runningId = phase.kind === 'running' ? phase.id : null;
+  const root = useRef<HTMLDivElement>(null);
+  const shownKind = useRef(phase.kind);
+
+  // A new phase takes the focus (never when first drawn: a resumed setup leaves it where it is).
+  useEffect(() => {
+    if (shownKind.current === phase.kind) return;
+    shownKind.current = phase.kind;
+    const target = root.current?.querySelector<HTMLElement>(phase.kind === 'form' ? 'textarea' : '[data-focus-phase]');
+    target?.focus();
+  }, [phase.kind]);
   const firstDelay = phase.kind === 'running' ? phase.first : 0;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `firstDelay` is read once per setup; later reads come every SETUP_POLL
@@ -176,31 +189,33 @@ export function DescribeIt(props: { org: string; template(written: Written, onCr
 
   const again = (setupId: string) => void cancel(setupId);
 
+  let status = '';
+  let body: ReactNode;
   if (phase.kind === 'running') {
     const state = phase.setup?.state ?? 'queued';
     const turn = phase.setup?.turn ?? 1;
-    return (
+    status =
+      state === 'repairing'
+        ? t('app.describeIt.state.repairing', { turn, turns: TURNS })
+        : t(`app.describeIt.state.${state}`);
+    body = (
       <div className="describe-it">
-        <p role="status">
-          {state === 'repairing'
-            ? t('app.describeIt.state.repairing', { turn, turns: TURNS })
-            : t(`app.describeIt.state.${state}`)}
-        </p>
         {phase.trouble && <p role="alert">{phase.trouble}</p>}
         <button type="button" className="button" onClick={() => void cancel(phase.id)}>
           {t('app.describeIt.cancel')}
         </button>
       </div>
     );
-  }
-
-  if (phase.kind === 'done') {
+  } else if (phase.kind === 'done') {
     const { setup } = phase;
     const template = setup.template ?? {};
-    return (
+    status = t('app.describeIt.state.done');
+    body = (
       <div className="describe-it">
         <section className="describe-it-summary" aria-labelledby={`${id}-summary`}>
-          <h3 id={`${id}-summary`}>{t('app.describeIt.summary')}</h3>
+          <h3 id={`${id}-summary`} tabIndex={-1} data-focus-phase>
+            {t('app.describeIt.summary')}
+          </h3>
           <p>
             <strong className="badge">{t('app.describeIt.writtenByAi')}</strong>
           </p>
@@ -225,13 +240,13 @@ export function DescribeIt(props: { org: string; template(written: Written, onCr
         )}
       </div>
     );
-  }
-
-  if (phase.kind === 'failed') {
+  } else if (phase.kind === 'failed') {
     const { setup } = phase;
-    return (
+    body = (
       <div className="describe-it">
-        <p role="alert">{t('app.describeIt.failed')}</p>
+        <p role="alert" tabIndex={-1} data-focus-phase>
+          {t('app.describeIt.failed')}
+        </p>
         <ul>
           {(setup.errors ?? []).map((item) => {
             const code = String(item.code ?? '');
@@ -260,29 +275,43 @@ export function DescribeIt(props: { org: string; template(written: Written, onCr
         </p>
       </div>
     );
+  } else {
+    body = (
+      <>
+        {phase.notice && <p role="alert">{phase.notice}</p>}
+        <Form onSubmit={start} submit={t('app.describeIt.write')}>
+          <TextAreaField
+            name="description"
+            label={t('app.describeIt.description')}
+            hint={t('app.describeIt.descriptionHint')}
+            defaultValue={draft.description}
+            rows={6}
+            maxLength={MAX_DESCRIPTION}
+            required
+          />
+          <SelectField
+            name="locale"
+            label={t('app.describeIt.language')}
+            defaultValue={LANGUAGES.some((item) => item.value === draft.locale) ? draft.locale : 'en'}
+            options={LANGUAGES}
+          />
+          <CheckboxField name="samples" label={t('app.describeIt.samples')} defaultChecked={draft.samples} />
+        </Form>
+      </>
+    );
   }
 
   return (
-    <>
-      {phase.notice && <p role="alert">{phase.notice}</p>}
-      <Form onSubmit={start} submit={t('app.describeIt.write')}>
-        <TextAreaField
-          name="description"
-          label={t('app.describeIt.description')}
-          hint={t('app.describeIt.descriptionHint')}
-          defaultValue={draft.description}
-          rows={6}
-          maxLength={MAX_DESCRIPTION}
-          required
-        />
-        <SelectField
-          name="locale"
-          label={t('app.describeIt.language')}
-          defaultValue={LANGUAGES.some((item) => item.value === draft.locale) ? draft.locale : 'en'}
-          options={LANGUAGES}
-        />
-        <CheckboxField name="samples" label={t('app.describeIt.samples')} defaultChecked={draft.samples} />
-      </Form>
-    </>
+    <div ref={root} className="describe-it-flow">
+      <p
+        className="describe-it-status"
+        role="status"
+        tabIndex={-1}
+        data-focus-phase={phase.kind === 'running' || undefined}
+      >
+        {status}
+      </p>
+      {body}
+    </div>
   );
 }

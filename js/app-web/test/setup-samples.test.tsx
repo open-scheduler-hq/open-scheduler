@@ -7,6 +7,7 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ORGANIZATION_HEADER } from '../src/api/connection';
+import { browserZone } from '../src/pages/place-defaults';
 import { type Handler, json, problem } from './fake-api';
 import { apiFor, renderApp, sessionOut, statusOut } from './render';
 
@@ -121,6 +122,39 @@ describe('the sample workspaces step', () => {
     expect(api.requests.find((r) => r.path === '/api/v1/templates')?.query.get('locale')).toBe('en-GB');
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     await waitFor(() => expect(app.location()).toBe('/o/o-acme'));
+  });
+
+  it('leaves a zone the server doesn’t know to the template’s default (review: Etc/Unknown, old tzdata)', async () => {
+    vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({
+      ...new Intl.DateTimeFormat('en').resolvedOptions(),
+      timeZone: 'America/Ciudad_Juarez',
+    });
+    const api = settingUp({
+      'POST /api/v1/templates/apply': (request) => {
+        const parameters = (request.body as { parameters: Record<string, unknown> }).parameters;
+        if (parameters.time_zone === 'America/Ciudad_Juarez') {
+          const unknown = { code: 'time.unknown_zone', path: ['body', 'time_zone'], params: {} };
+          return json(problem(422, 'validation_failed', { errors: [unknown] }), 422);
+        }
+        return json({ workspace: {}, refs: {}, warnings: [], dry_run: false }, 201);
+      },
+    });
+    await setUp(api);
+    fireEvent.click(screen.getByLabelText('Equipment booking'));
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    await screen.findByText('Vacation and absence: done');
+    expect(applies(api).map((request) => (request.body as { parameters: unknown }).parameters)).toEqual([
+      { time_zone: 'America/Ciudad_Juarez', country: 'GB' },
+      { country: 'GB' },
+    ]);
+  });
+
+  it('sends no zone when the browser knows none (Etc/Unknown)', () => {
+    vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({
+      ...new Intl.DateTimeFormat('en').resolvedOptions(),
+      timeZone: 'Etc/Unknown',
+    });
+    expect(browserZone()).toBeNull();
   });
 
   it('waits for the holiday library’s countries before it starts, so the country is never dropped (review)', async () => {

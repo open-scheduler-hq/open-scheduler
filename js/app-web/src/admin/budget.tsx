@@ -1,8 +1,11 @@
 /**
  * A booking type's "Budget" (M8 spec §7.3; part F plan decision 16): hours a project may use, kept as a quota of the
  * workspace on this type alone, counted by share of working hours with no period and warning when it's exceeded. The
- * oldest such quota is the budget; its own page holds everything else about it.
+ * oldest such quota is the budget; its own page holds everything else about it. Save waits for the quotas' read (a
+ * failed read would make a second budget), and a budget gone over says by how much. Deleting the type deletes its
+ * budgets too (`deleteBudgets`).
  */
+import type { ApiClient } from '@open-scheduler/core';
 import { type FormEvent, useId, useState } from 'react';
 import { Link } from 'react-router';
 import { problemOf, unwrap } from '../api/problems';
@@ -47,6 +50,25 @@ export function budgetBody(type: BookingTypeOut, name: string, hours: number): Q
   };
 }
 
+/**
+ * Deletes the budgets of `typeId` (a type just deleted: they'd count nothing); whether all went, a gone one included.
+ */
+export async function deleteBudgets(library: ApiClient, workspaceId: string, typeId: string): Promise<boolean> {
+  try {
+    const quotas = await readQuotas(library, new AbortController().signal, workspaceId);
+    for (const quota of budgetsOf(quotas.items, typeId)) {
+      try {
+        await unwrap(library.DELETE('/v1/quotas/{quota_id}', { params: { path: { quota_id: quota.id } } }));
+      } catch (error) {
+        if (problemOf(error).problem.status !== 404) throw error;
+      }
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const hoursFormat = (locale: string) => new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
 
 export function BudgetSection(props: { type: BookingTypeOut; base: string; disabled: boolean }) {
@@ -75,6 +97,8 @@ export function BudgetSection(props: { type: BookingTypeOut; base: string; disab
   const hours = typed ?? (quota?.allowance === null || quota?.allowance === undefined ? '' : String(quota.allowance));
   const value = Number(hours);
   const valid = hours.trim() !== '' && Number.isFinite(value) && value >= 0;
+  // Unread quotas (loading, or a failed read) may hold the budget: a save then would make a second one.
+  const unread = quotas.loading || quotas.problem !== null;
 
   const act = async (work: () => Promise<unknown>) => {
     setRefusal(null);
@@ -93,7 +117,7 @@ export function BudgetSection(props: { type: BookingTypeOut; base: string; disab
 
   const save = (event: FormEvent) => {
     event.preventDefault();
-    if (!valid) return;
+    if (!valid || unread) return;
     void act(() =>
       quota
         ? unwrap(
@@ -142,7 +166,7 @@ export function BudgetSection(props: { type: BookingTypeOut; base: string; disab
           />
         </div>
         <div className="form-actions">
-          <button type="submit" className="button primary" disabled={disabled || busy || !valid}>
+          <button type="submit" className="button primary" disabled={disabled || busy || !valid || unread}>
             {t('app.budget.save')}
           </button>
           {quota && (
@@ -162,11 +186,17 @@ export function BudgetSection(props: { type: BookingTypeOut; base: string; disab
       )}
       {quota && used !== null && balance.data && (
         <p>
-          {t('app.budget.use', {
-            used: number.format(used),
-            total: number.format(used + balance.data.remaining),
-            left: number.format(balance.data.remaining),
-          })}
+          {balance.data.remaining < 0
+            ? t('app.budget.over', {
+                used: number.format(used),
+                total: number.format(used + balance.data.remaining),
+                over: number.format(-balance.data.remaining),
+              })
+            : t('app.budget.use', {
+                used: number.format(used),
+                total: number.format(used + balance.data.remaining),
+                left: number.format(balance.data.remaining),
+              })}
         </p>
       )}
       {quota && (

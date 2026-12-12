@@ -98,6 +98,23 @@ describe('CustomFields', () => {
     expect(handle?.read()).toEqual(values);
   });
 
+  it('takes a multiple value stored in another order as the same, unchanged and not unfit (review M9)', async () => {
+    const tags: FieldDef = {
+      key: 'tags',
+      label: 'Tags',
+      type: 'select',
+      multiple: true,
+      options: [
+        { value: 'a', label: 'A' },
+        { value: 'b', label: 'B' },
+      ],
+    };
+    show({ defs: [tags], values: { tags: ['b', 'a'] } });
+    await screen.findByText('Tags');
+    expect(screen.queryByText(/isn’t one this field offers any more/)).toBeNull();
+    expect(handle?.changed()).toBe(false);
+  });
+
   it('counts nothing as changed until an editor changes, an unset boolean being false', async () => {
     show({ defs: DEFS, values: { serial: 'S-1' } });
     const serial = (await screen.findByLabelText('Serial')) as HTMLInputElement;

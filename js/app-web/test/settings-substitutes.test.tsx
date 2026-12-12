@@ -4,7 +4,7 @@
  * deletes one; an admin also chooses whose rows they see and add, and picks people by name. Refusals say why.
  */
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type FakeRequest, json, refused } from './fake-api';
 import { apiFor, renderApp, sessionOut } from './render';
 
@@ -44,6 +44,15 @@ function api(routes: Parameters<typeof apiFor>[2] = {}, admin = false) {
 }
 
 const PAGE = '/o/a/settings/substitutes';
+
+// The rows' days are fixed: today is before them all, so none has ended (only the clock is fake).
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-12-12T10:00:00Z'));
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe('the substitutes', () => {
   it('lists the rows naming the person, with names, workspaces and days', async () => {
@@ -160,8 +169,36 @@ describe('the substitutes', () => {
     await screen.findByText('Holidays');
     const mine = screen.getAllByRole('listitem').find((item) => item.textContent?.includes('Holidays')) as HTMLElement;
     fireEvent.click(within(mine).getByRole('button', { name: 'Delete' }));
+    expect(deleted).toBeNull(); // it asks first
+    fireEvent.click(within(mine).getByRole('button', { name: 'Yes, delete it' }));
     await waitFor(() => expect(deleted).toBe('/api/v1/approval-substitutes/as-1'));
     await waitFor(() => expect(screen.queryByText('Holidays')).toBeNull());
+  });
+
+  it('hides the rows that ended before today until asked', async () => {
+    const fake = api();
+    fake.route('GET /api/v1/approval-substitutes', () =>
+      json({
+        items: [row(), row({ id: 'as-old', start: '2025-07-01', end: '2025-07-14', note: 'Summer' })],
+        next_cursor: null,
+        users: { 'u-alice': 'Alice', 'u-bob': 'Bob' },
+      }),
+    );
+    renderApp(PAGE, fake);
+    await screen.findByText('Holidays');
+    expect(screen.queryByText('Summer')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Show ended (1)' }));
+    expect(await screen.findByText('Summer')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Hide ended' }));
+    await waitFor(() => expect(screen.queryByText('Summer')).toBeNull());
+  });
+
+  it('says who can read a note', async () => {
+    renderApp(PAGE, api());
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a substitute' }));
+    const note = screen.getByLabelText('Note');
+    const hint = document.getElementById(note.getAttribute('aria-describedby')?.split(' ')[0] ?? '');
+    expect(hint?.textContent).toMatch(/administrators of the workspace and of the organization can read this note/);
   });
 
   it('lets an admin choose whose rows they see and add, picking people by name', async () => {

@@ -160,6 +160,24 @@ describe('Describe it', () => {
     expect(window.sessionStorage.getItem(STORED)).toBeNull();
   });
 
+  it('moves the focus with each phase and says when the setup is written (review M5)', async () => {
+    const fake = api({ 'GET /api/v1/plugins/ai/setup/{setup_id}': polled([setup('writing'), DONE]) });
+    await describeIt(fake);
+    const statusLine = () => document.querySelector('.describe-it-status');
+    const status = statusLine() as HTMLElement;
+    expect(status.getAttribute('role')).toBe('status');
+    await started();
+    expect(statusLine()).toBe(status); // the same live region, there from the start
+    await waitFor(() => expect(document.activeElement).toBe(status));
+    await tick();
+    await tick();
+    const heading = await screen.findByRole('heading', { name: 'What the AI wrote' });
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+    expect(status.textContent).toBe('The AI wrote the template. Check it below.');
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('Describe what to schedule')));
+  });
+
   it('downloads the document alone, and "Try again" keeps the description', async () => {
     let saved: Blob | null = null;
     let name = '';

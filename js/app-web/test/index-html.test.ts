@@ -19,3 +19,14 @@ describe('index.html', () => {
     expect(html).not.toMatch(/\sstyle=/i);
   });
 });
+
+// Every unknown top-level path answers the index, so without a file of its own `/robots.txt` would too (review M6):
+// the build ships one that keeps search engines out of an instance's sign-in and public pages.
+describe('robots.txt', () => {
+  it('ships in public/, asking every crawler to stay out', () => {
+    const robots = readFileSync(join(import.meta.dirname, '..', 'public', 'robots.txt'), 'utf8');
+    expect(robots.split('\n').map((line) => line.trim())).toEqual(
+      expect.arrayContaining(['User-agent: *', 'Disallow: /']),
+    );
+  });
+});

@@ -36,7 +36,6 @@ describe('the forgotten-password page', () => {
   it.each([
     ['sent', () => json({ status: 'check_email' }, 202)],
     ['throttled', () => refused(429, 'throttle.wait', { params: { seconds: 30 } })],
-    ['unavailable', () => refused(503, 'smtp.off')],
   ])('shows the same page whatever the answer: %s', async (_, answer) => {
     const api = apiFor(null, undefined, { 'POST /api/app/v1/auth/forgot-password': answer });
     renderApp('/forgot-password', api);
@@ -45,6 +44,25 @@ describe('the forgotten-password page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send the link' }));
     expect(await screen.findByText(/If an account has this address, an email with a link is on its way/)).toBeTruthy();
     expect(api.requests.find((request) => request.method === 'POST')?.body).toEqual({ email: 'grace@x.example' });
+  });
+
+  it.each([
+    ['unavailable', () => refused(503, 'smtp.off')],
+    ['a server error', () => json({ detail: 'Internal Server Error' }, 500)],
+    [
+      'the network down',
+      () => {
+        throw new TypeError('Failed to fetch');
+      },
+    ],
+  ])('says to try again, promising no email, when the request failed: %s', async (_, answer) => {
+    renderApp('/forgot-password', apiFor(null, undefined, { 'POST /api/app/v1/auth/forgot-password': answer }));
+    await screen.findByLabelText('Email address');
+    type('Email address', 'grace@x.example');
+    fireEvent.click(screen.getByRole('button', { name: 'Send the link' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('Try again');
+    expect(screen.queryByText(/an email with a link is on its way/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Send the link' })).toBeTruthy();
   });
 
   it('says to ask an administrator when the installation sends no email', async () => {

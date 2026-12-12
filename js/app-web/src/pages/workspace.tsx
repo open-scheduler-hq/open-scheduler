@@ -9,7 +9,9 @@
  * decision 23). Without a view in the address the page starts at the person's last view of this workspace, else at
  * the workspace's `views.default`; without a scale the elements start at its `views.range` themselves (part D decision
  * 30; M8 part G decision 18). With `views.host.today` the switch has "Today": the list of today's bookings in the
- * workspace's zone, by type and then resource, where a phone starts (part G decision 16).
+ * workspace's zone, by type and then resource, where a phone starts (part G decision 16). An assistant's proposal
+ * (`?proposal=`) that is gone says so and leaves the address; one that can't be read for another reason (a 5xx, the
+ * network) says why and offers "Try again", keeping the address.
  */
 import type { Filter, Problem } from '@open-scheduler/core';
 import { Balances, BookingForm, BookingList, Timeline } from '@open-scheduler/react';
@@ -136,6 +138,7 @@ export function WorkspacePage() {
     next.delete('proposal');
     setSearch(next, { replace: true });
   }, [gone, t, search, setSearch]);
+  const unreadProposal = proposalId !== null && asked.problem && asked.problem.status !== 404 ? asked.problem : null;
   const cancelling = found?.kind === 'cancel' && found.workspace_id === id && proposalId === found.id ? found : null;
   const show = (view: WorkspaceView) => {
     setMessage(null);
@@ -158,7 +161,10 @@ export function WorkspacePage() {
     onBookingRejected: refused,
   };
   return (
-    <Page title={workspace?.name ?? t('app.loading')} className="workspace-page">
+    <Page
+      title={workspace?.name ?? (state.problem ? t('app.workspace.title') : t('app.loading'))}
+      className="workspace-page"
+    >
       <Loaded loading={state.loading} problem={state.problem} reload={state.reload}>
         {workspace?.description && <p className="workspace-description">{workspace.description}</p>}
         <div className="workspace-toolbar">
@@ -210,6 +216,14 @@ export function WorkspacePage() {
         {url.view === 'calendar' && <Calendar {...common} {...scaleAndDate(url)} onViewChange={viewChanged} />}
         {url.view === 'list' && <BookingList {...common} />}
         {url.view === 'today' && today && <TodayList common={common} today={today} />}
+        {unreadProposal && (
+          <div className="read-problem">
+            <p role="alert">{t('app.proposal.unread', { reason: translator.formatProblem(unreadProposal) })}</p>
+            <button type="button" className="button" onClick={asked.reload}>
+              {t('app.retry')}
+            </button>
+          </div>
+        )}
         <p className="view-message" role="status">
           {message}
         </p>

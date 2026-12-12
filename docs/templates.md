@@ -12,7 +12,9 @@ A template applied with no parameters, such as `POST /v1/templates/apply {"templ
 workspace in **Berlin** (`Europe/Berlin`) with **Germany's** public holidays: those are the parameters' defaults. The
 setup screen and the "New workspace" screen fill in your browser's time zone instead, and, for the templates that take
 a country, the country of your language's region when the holiday library knows it (`en-GB` gives `GB`; a bare `en`
-gives `US`, `de` gives `DE`). On "New workspace" you see those values and can change them before you apply.
+gives `US`, `de` gives `DE`). On "New workspace" you see those values and can change them before you apply. When the
+server doesn't know your browser's zone (an older time zone database), the setup screen applies the template with its
+own zone instead.
 
 `GET /v1/templates` gives each template's `defaults` beside its `parameters`, so a screen of your own can prefill them
 the same way. A parameter sent as `null` is left out, and its default doesn't come back.
@@ -141,3 +143,6 @@ and [Anchored dates and parameter defaults](getting-started.md#anchored-dates-an
 templates use: `{"$relative": {"anchor": "week", "days": 3}}` for a sample on the current week's fourth day, and
 `"default"` on a parameter. Give the people, calendars and types you want shared an `external_id`, so a second template
 finds them instead of making copies. Install only packs you trust: a plugin runs inside the server.
+
+The two screens fill in only the parameters named exactly `time_zone` and `country` from the browser; name yours so if
+they should follow it. Any other parameter keeps its default.

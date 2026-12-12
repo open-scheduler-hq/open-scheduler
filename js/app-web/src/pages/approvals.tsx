@@ -2,10 +2,13 @@
  * Approvals (`/o/:org/approvals`, part F plan, decision 9): the requested series and bookings the person may approve,
  * across the organization's workspaces, series first, then bookings by start. A series' own requested dates show
  * under it, not as rows of their own. Each row approves or declines with an optional comment; a 412 rereads the list.
+ * After a decision the header reads its count again, and the focus moves to the next row's first button (else the
+ * previous row's, else the status line).
  */
 import { type ApiClient, type Booking, type Series, type User, waitingFor } from '@open-scheduler/core';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useParams } from 'react-router';
+import { useFocusLater } from '../admin/list';
 import { unwrap } from '../api/problems';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
@@ -15,6 +18,7 @@ import { Described } from '../reads/describe';
 import { type Names, readNames } from '../reads/names';
 import { readAll } from '../reads/pages';
 import { useClients } from '../session/session';
+import { approvalsChanged } from '../shell/approvals-count';
 import { Loaded } from '../ui/loaded';
 import { Page } from '../ui/page';
 import { When } from '../ui/when';
@@ -97,9 +101,17 @@ export function ApprovalsPage() {
   const [done, setDone] = useState<Set<string>>(new Set());
   const [note, setNote] = useState<string | null>(null);
   const state = useApi((signal) => readWaiting(library, signal), [library, org]);
+  const statusLine = useRef<HTMLParagraphElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const later = useFocusLater();
   const decided = (id: string, decision: Decision, what: string) => {
+    const row = list.current?.querySelector(`li[data-row="${CSS.escape(id)}"]`);
+    const next = row?.nextElementSibling ?? row?.previousElementSibling ?? null;
+    const target = next?.querySelector<HTMLElement>('button') ?? statusLine.current;
     setDone((before) => new Set(before).add(id));
     setNote(t(decision === 'approve' ? 'app.approvals.approved' : 'app.approvals.declined', { what }));
+    approvalsChanged();
+    later(() => target?.focus());
   };
   const reread = () => {
     setDone(new Set());
@@ -111,14 +123,14 @@ export function ApprovalsPage() {
   const bookings = data?.bookings.filter((item) => !done.has(item.id)) ?? [];
   return (
     <Page title={t('app.approvals.title')}>
-      <p className="list-note" role="status">
+      <p className="list-note" role="status" tabIndex={-1} ref={statusLine}>
         {note}
       </p>
       <Loaded loading={state.loading} problem={state.problem} reload={state.reload}>
         {data && series.length + bookings.length === 0 ? (
           <p>{t('app.approvals.none')}</p>
         ) : (
-          <ul className="decisions">
+          <ul className="decisions" ref={list}>
             {data &&
               series.map((item) => (
                 <DecisionRow
@@ -170,7 +182,7 @@ function DecisionRow(props: {
   const what = person ? t('app.approvals.what', { type, person }) : type;
   const isSeries = 'rule' in item;
   return (
-    <li className="decision">
+    <li className="decision" data-row={item.id}>
       <h2 className="decision-title">{isSeries ? t('app.approvals.seriesTitle', { what }) : what}</h2>
       {waiting && (
         <p className="decision-waiting">

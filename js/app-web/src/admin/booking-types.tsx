@@ -21,7 +21,7 @@ import { Form } from '../ui/form';
 import { Loaded } from '../ui/loaded';
 import { Page } from '../ui/page';
 import { ApprovalStagesEditor, sameStages, stagesOf } from './approval-stages';
-import { BudgetSection } from './budget';
+import { BudgetSection, deleteBudgets } from './budget';
 import { FieldDefsEditor, fieldDefsOf, sameFieldDefs, useFieldTypes } from './field-defs';
 import { AdminList, focusAfterRow, rowIn, useFocusLater } from './list';
 import { everyPage, PAGE } from './names';
@@ -419,8 +419,9 @@ export function BookingTypesPage() {
         return;
       }
     }
+    const budgetsGone = await deleteBudgets(library, workspace.id, type.id);
     setRemoved((before) => new Set([...before, type.id]));
-    setNote(t('app.bookingTypes.deleted'));
+    setNote(t(budgetsGone ? 'app.bookingTypes.deleted' : 'app.bookingTypes.deletedBudgetLeft'));
     later(moveOn);
   };
 

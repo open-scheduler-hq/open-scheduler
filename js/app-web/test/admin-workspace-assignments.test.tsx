@@ -76,6 +76,13 @@ describe('a workspace’s assignments for the organization’s admins', () => {
     ]);
   });
 
+  it("says that the organization's roles reach this workspace too, linking to them", async () => {
+    renderApp(BASE, api());
+    await rows();
+    const hint = screen.getByText(/Roles given for the whole organization reach this workspace too/);
+    expect(within(hint).getByRole('link', { name: 'Assignments' }).getAttribute('href')).toBe('/o/a/admin/assignments');
+  });
+
   it('adds one for a group with the workspace fixed', async () => {
     const fake = api();
     renderApp(BASE, fake);
@@ -128,6 +135,13 @@ describe('a workspace’s assignments for the organization’s admins', () => {
 });
 
 describe('a workspace’s assignments for an admin of the workspace only (Review Focus 4)', () => {
+  it("says that the organization's roles reach this workspace too, without a link it can't open", async () => {
+    renderApp(BASE, api({ tenantAdmin: false }));
+    await rows();
+    const hint = screen.getByText(/Roles given for the whole organization reach this workspace too/);
+    expect(within(hint).queryByRole('link')).toBeNull();
+  });
+
   it('offers no group, starts at a member, and names people from the people list', async () => {
     const fake = api({ tenantAdmin: false });
     renderApp(BASE, fake);

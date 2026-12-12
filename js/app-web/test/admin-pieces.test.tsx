@@ -299,6 +299,40 @@ describe('PersonPicker', () => {
     expect(screen.queryByRole('listbox')).toBeNull();
   });
 
+  it('asks for more of the name when everyone on the page found is left out and more may exist (review M4)', async () => {
+    const people = Array.from({ length: 20 }, (_, index) => ({ id: `u-${index}`, display_name: `Ben ${index}` }));
+    renderTree(
+      '/',
+      api({ 'GET /api/app/v1/organization/people': () => json({ items: people, next_cursor: 'next' }) }),
+      <PersonPicker
+        label="Add a member"
+        exclude={new Set(people.map((person) => person.id))}
+        onPick={() => undefined}
+      />,
+    );
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Add a member' }), { target: { value: 'ben' } });
+    expect(await screen.findByText(/Type more of the name/)).toBeTruthy();
+    expect(screen.queryByText('No one found.')).toBeNull();
+  });
+
+  it('closes its list when the focus leaves it', async () => {
+    renderTree(
+      '/',
+      pickerApi([]),
+      <>
+        <PersonPicker label="Add a member" onPick={() => undefined} />
+        <button type="button">Elsewhere</button>
+      </>,
+    );
+    const box = await screen.findByRole('combobox', { name: 'Add a member' });
+    box.focus();
+    fireEvent.change(box, { target: { value: 'b' } });
+    await screen.findByRole('listbox');
+    fireEvent.blur(box, { relatedTarget: screen.getByRole('button', { name: 'Elsewhere' }) });
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(box.getAttribute('aria-expanded')).toBe('false');
+  });
+
   it('says when nobody is found', async () => {
     renderTree(
       '/',

@@ -359,6 +359,15 @@ describe('the resources', () => {
     expect(patches(fake, 'r-ana')).toEqual([{ user_id: null }]);
   });
 
+  it("says a capacity is in the type's unit, promising the type's default only for a new one (review M6)", async () => {
+    renderApp('/o/a/admin/resources/r-ana', api());
+    const capacity = (await screen.findByLabelText('Capacity')) as HTMLInputElement;
+    await waitFor(() => expect(capacity.value).toBe('8'));
+    const hint = document.getElementById(capacity.getAttribute('aria-describedby')?.split(' ')[0] ?? '');
+    expect(hint?.textContent).toBe('In hours.');
+    expect(capacity.hasAttribute('min')).toBe(false); // 0 is refused: the spinner mustn't offer it as the floor
+  });
+
   it('refuses an emptied capacity before sending', async () => {
     const fake = api();
     renderApp('/o/a/admin/resources/r-ana', fake);

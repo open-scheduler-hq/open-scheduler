@@ -4,7 +4,7 @@
  * then "and N more".
  */
 import { render, screen, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { TemplatePreview } from '../src/admin/template-preview';
 import type { TemplatePreviewOut } from '../src/api/types';
 import { I18nProvider } from '../src/i18n/provider';
@@ -121,8 +121,8 @@ describe('the template preview', () => {
     expect(within(region).getByText('No approval')).toBeTruthy();
     expect(items).toContain('Monthly hours: 20 Hours per person booked for, each Month');
     expect(items).toContain('Christmas: Dec 24, 2026 to Dec 27, 2026');
-    expect(items).toContain('member: everyone');
-    expect(items).toContain('approver: the group lab-heads');
+    expect(items).toContain('Member: everyone');
+    expect(items).toContain('Approver: the group lab-heads');
   });
 
   it('words a blocked period’s times as dates, with the time of day in the workspace’s zone when it has one', () => {
@@ -177,5 +177,21 @@ describe('the template preview', () => {
     expect(within(region).getByText('The workspace Lab, in the time zone its parameters give')).toBeTruthy();
     expect(within(region).queryByRole('list', { name: 'Tree' })).toBeNull();
     expect(within(region).queryByText(/sample booking/)).toBeNull();
+  });
+
+  it('keys same-named types and quotas apart, and names a role that is no preset as it is (review M10)', () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const twice = {
+      ...PREVIEW,
+      resource_types: [PREVIEW.resource_types[1], PREVIEW.resource_types[1]],
+      booking_types: [PREVIEW.booking_types[1], PREVIEW.booking_types[1]],
+      quotas: [PREVIEW.quotas[0], PREVIEW.quotas[0]],
+      assignments: [{ role: 'lab-lead', principal: null }],
+    } as TemplatePreviewOut;
+    const region = show(twice);
+    expect(within(region).getAllByText('Maintenance')).toHaveLength(2);
+    expect(errors.mock.calls.filter((call) => /same key/.test(String(call[0])))).toEqual([]);
+    expect(within(region).getByText('lab-lead: everyone')).toBeTruthy();
+    errors.mockRestore();
   });
 });

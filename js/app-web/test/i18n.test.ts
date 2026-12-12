@@ -32,6 +32,17 @@ describe('the message files', () => {
     expect(values.filter((text) => /Einzelheiten/.test(text))).toEqual([]);
   });
 
+  it('say plainly in German what a button takes away and which days count (reviews M9, M5)', () => {
+    const german = de as Record<string, string>;
+    // "entfernen" read like deleting the person; the button takes away their admin rights.
+    expect(german['app.users.removeAdmin']).toBe('Instanz-Administratorrechte entziehen');
+    // "Werktag" includes Saturday in German: a holiday on Sunday would seem to move to Saturday.
+    expect(german['app.calendars.observed']).toBe(
+      'Auf einen Wochentag (Montag bis Freitag) verschieben, wenn er auf ein Wochenende fällt',
+    );
+    expect(Object.values(german).filter((text) => /Werktag/.test(text))).toEqual([]);
+  });
+
   it('have the same keys', () => {
     expect(Object.keys(de).sort()).toEqual(Object.keys(en).sort());
     expect(appMessages.en).toBe(en);

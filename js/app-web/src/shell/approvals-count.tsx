@@ -3,11 +3,30 @@
  * person may approve; past 99 it shows as `99+`.
  */
 import type { ApiClient } from '@open-scheduler/core';
+import { useEffect, useRef } from 'react';
 import { Link } from 'react-router';
 import { unwrap } from '../api/problems';
 import { useI18n } from '../i18n/provider';
 
 export const APPROVALS_PAGE = 100;
+
+/** Sent on the window when the person decided a request here, so the header reads its approvals' count again. */
+export const APPROVALS_CHANGED = 'os-app:approvals-changed';
+
+export function approvalsChanged(): void {
+  window.dispatchEvent(new Event(APPROVALS_CHANGED));
+}
+
+/** Calls `changed` whenever the person decided a request on this page. */
+export function useApprovalsChanged(changed: () => void): void {
+  const latest = useRef(changed);
+  latest.current = changed;
+  useEffect(() => {
+    const listener = () => latest.current();
+    window.addEventListener(APPROVALS_CHANGED, listener);
+    return () => window.removeEventListener(APPROVALS_CHANGED, listener);
+  }, []);
+}
 
 /** How many wait for the person's decision: a number up to 99, or `99+`. */
 export async function readApprovalsCount(library: ApiClient): Promise<string> {

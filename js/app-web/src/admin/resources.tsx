@@ -117,9 +117,12 @@ function ResourceForm(props: {
       <Field
         name="capacity"
         label={t('app.resources.capacity')}
-        hint={type ? t('app.resources.capacityHint', { unit: type.capacity_unit }) : undefined}
+        hint={
+          type
+            ? t(resource ? 'app.resources.capacityUnit' : 'app.resources.capacityHint', { unit: type.capacity_unit })
+            : undefined
+        }
         type="number"
-        min="0"
         step="any"
         required={resource !== undefined}
         placeholder={resource ? undefined : type ? String(type.default_capacity) : undefined}

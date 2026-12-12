@@ -83,6 +83,47 @@ describe('approvals', () => {
     expect(screen.getByRole('status').textContent).toContain('Approved');
   });
 
+  it('reads the header badge again after a decision, and focuses the next row', async () => {
+    let approved = false;
+    const fake = api({
+      'POST /api/v1/bookings/{booking_id}/approve': () => {
+        approved = true;
+        return json(booking({ status: 'confirmed', version: 4 }));
+      },
+    });
+    fake.route('GET /api/v1/bookings', (request) => {
+      if (request.query.get('series_id'))
+        return json(page([booking({ id: 'o-1', series_id: 's-1' })], null, { users: USERS }));
+      const later = booking({ id: 'b-2', start: '2026-12-22T08:00:00Z', end: '2026-12-22T16:00:00Z' });
+      const own = booking({ id: 'o-1', series_id: 's-1', created_by: 'u-carol', booked_for: 'u-carol' });
+      return json(page(approved ? [later, own] : [later, booking(), own], null, { users: USERS }));
+    });
+    renderApp('/o/a/approvals', fake);
+    await screen.findByRole('link', { name: 'Approvals, 3 waiting' });
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    fireEvent.click(within(rows()[1] as HTMLElement).getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(rows()).toHaveLength(2));
+    await screen.findByRole('link', { name: 'Approvals, 2 waiting' });
+    await waitFor(() =>
+      expect(document.activeElement).toBe(within(rows()[1] as HTMLElement).getByRole('button', { name: 'Approve' })),
+    );
+  });
+
+  it('focuses the status line when the last row leaves', async () => {
+    renderApp(
+      '/o/a/approvals',
+      api({
+        'GET /api/v1/series': () => json(page([])),
+        'GET /api/v1/bookings': () => json(page([booking()], null, { users: USERS })),
+        'POST /api/v1/bookings/{booking_id}/approve': () => json(booking({ status: 'confirmed', version: 4 })),
+      }),
+    );
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    fireEvent.click(within(rows()[0] as HTMLElement).getByRole('button', { name: 'Approve' }));
+    await screen.findByText('Nothing waits for your approval.');
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('status')));
+  });
+
   it('declines without a body when there is no comment', async () => {
     let seen: FakeRequest | null = null;
     renderApp(

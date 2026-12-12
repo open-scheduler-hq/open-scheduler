@@ -1,7 +1,11 @@
-/** `/forgot-password`: a reset link to the account's address; the same page whatever the answer (decision 3). */
+/**
+ * `/forgot-password`: a reset link to the account's address; the same page whatever the server answered (decision 3),
+ * as the server answers 202 for every address. Only when the request failed (the network, a 5xx) does it say to try
+ * again: no email is on its way then.
+ */
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { ApiProblem, unwrap } from '../api/problems';
+import { ApiProblem, problemOf, unwrap } from '../api/problems';
 import { useI18n } from '../i18n/provider';
 import { useClients, useSession } from '../session/session';
 import { Field } from '../ui/field';
@@ -20,6 +24,13 @@ export function ForgotPassword() {
     } catch (error) {
       // A mistyped address is the person's to fix; any other answer must not tell whether the address has an account.
       if (error instanceof ApiProblem && error.problem.code === 'validation_failed') throw error;
+      const found = problemOf(error);
+      if (found.handled) throw error;
+      const status = found.problem.status;
+      if (status === 0 || status >= 500) {
+        const failed = t('app.forgot.failed');
+        throw new ApiProblem({ status, title: '', code: 'app.forgot.failed', detail: failed, params: {} });
+      }
     }
     setSent(true);
   }

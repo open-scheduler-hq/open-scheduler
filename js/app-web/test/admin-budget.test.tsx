@@ -125,4 +125,54 @@ describe('a booking type’s budget', () => {
     fireEvent.click(area.getByRole('button', { name: 'Save budget' }));
     expect(await area.findByRole('alert')).toBeTruthy();
   });
+
+  it('keeps Save off while the quotas are unread, so it never makes a second budget (review M7)', async () => {
+    const fake = api([budget('q-old', 100, '2026-01-01T00:00:00Z')], balanceOut('w-lab'), {
+      'GET /api/v1/quotas': () => json({ detail: 'down' }, 503),
+    });
+    renderApp(PAGE, fake);
+    const area = await section();
+    const hours = (await area.findByLabelText('Hours')) as HTMLInputElement;
+    await waitFor(() => expect(area.getByText(/down|error/i)).toBeTruthy());
+    fireEvent.change(hours, { target: { value: '100' } });
+    expect((area.getByRole('button', { name: 'Save budget' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.submit(hours.closest('form') as HTMLFormElement);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(sent(fake.requests, 'POST', '/api/v1/quotas')).toHaveLength(0);
+  });
+
+  it('says how far over the budget is, not a negative number left', async () => {
+    const over = balanceOut('w-lab', { allowance: 100, used: 110, requested: 6, remaining: -16 });
+    renderApp(PAGE, api([budget('q-old', 100, '2026-01-01T00:00:00Z')], over));
+    const area = await section();
+    expect(await area.findByText('Booked 116 h of 100 h, 16 h over.')).toBeTruthy();
+  });
+});
+
+describe('deleting a booking type', () => {
+  it('removes its budget with it', async () => {
+    const other = budget('q-other', 10, '2026-01-01T00:00:00Z', { booking_type_ids: ['bt-other'] });
+    const fake = api([budget('q-old', 100, '2026-01-01T00:00:00Z'), other], balanceOut('w-lab'), {
+      'DELETE /api/v1/booking-types/{booking_type_id}': () => new Response(null, { status: 204 }),
+    });
+    renderApp('/o/a/admin/workspaces/w-lab/booking-types', fake);
+    const row = (await screen.findByRole('link', { name: 'Apollo' })).closest('tr') as HTMLElement;
+    fireEvent.click(within(row).getByRole('button', { name: 'Delete' }));
+    fireEvent.click(within(row).getByRole('button', { name: 'Delete this booking type' }));
+    await waitFor(() => expect(sent(fake.requests, 'DELETE', '/api/v1/quotas/q-old')).toHaveLength(1));
+    expect(sent(fake.requests, 'DELETE', '/api/v1/quotas/q-other')).toHaveLength(0);
+    expect((await screen.findByRole('status')).textContent).toBe('Deleted.');
+  });
+
+  it('says so when its budget stays', async () => {
+    const fake = api([budget('q-old', 100, '2026-01-01T00:00:00Z')], balanceOut('w-lab'), {
+      'DELETE /api/v1/booking-types/{booking_type_id}': () => new Response(null, { status: 204 }),
+      'DELETE /api/v1/quotas/{quota_id}': () => json({ detail: 'down' }, 503),
+    });
+    renderApp('/o/a/admin/workspaces/w-lab/booking-types', fake);
+    const row = (await screen.findByRole('link', { name: 'Apollo' })).closest('tr') as HTMLElement;
+    fireEvent.click(within(row).getByRole('button', { name: 'Delete' }));
+    fireEvent.click(within(row).getByRole('button', { name: 'Delete this booking type' }));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/budget/));
+  });
 });

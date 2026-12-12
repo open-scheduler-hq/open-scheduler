@@ -1,6 +1,8 @@
 /**
  * "Describe it" on a workspace's page (M9 spec §4; part C plan, decision 12): a sentence becomes a draft the booking
- * form opens, or the AI's question with its choices. The form's own check, as it opens, shows what the rules say.
+ * form opens, or the AI's question with its choices. The form's own check, as it opens, shows what the rules say. A
+ * status line, there from the start, says "Working…" while the AI works and then its question; a draft clears the
+ * field only when it still holds what was sent (text typed meanwhile stays).
  */
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { problemOf, unwrap } from '../api/problems';
@@ -91,7 +93,8 @@ export function BookIt(props: { workspace: string; onDraft(answer: AiProposeOut)
   const [busy, setBusy] = useState(false);
   const [hidden, setHidden] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const [asked, setAsked] = useState<{ original: string; answer: AiProposeOut } | null>(null);
+  // `original`: everything said so far; `typed`: the field's text it started from.
+  const [asked, setAsked] = useState<{ original: string; typed: string; answer: AiProposeOut } | null>(null);
   // The latest props for an answer that comes late, and whether this field is still shown (review M9C I3).
   const latest = useRef(props);
   latest.current = props;
@@ -103,7 +106,8 @@ export function BookIt(props: { workspace: string; onDraft(answer: AiProposeOut)
     };
   }, []);
 
-  const send = async (said: string) => {
+  /** Sends `said`, which came from `typed` (the field's text then); a draft clears the field if it still holds it. */
+  const send = async (said: string, typed: string) => {
     setBusy(true);
     setNotice(null);
     try {
@@ -115,10 +119,10 @@ export function BookIt(props: { workspace: string; onDraft(answer: AiProposeOut)
       if (!live.current) return;
       if (answer.draft) {
         setAsked(null);
-        setText('');
+        setText((now) => (now.trim() === typed ? '' : now));
         latest.current.onDraft(answer);
       } else {
-        setAsked({ original: said, answer }); // a further choice adds to everything said so far (review M9C I2)
+        setAsked({ original: said, typed, answer }); // a further choice adds to everything said so far (review M9C I2)
       }
     } catch (error) {
       if (!live.current) return;
@@ -135,7 +139,7 @@ export function BookIt(props: { workspace: string; onDraft(answer: AiProposeOut)
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const said = text.trim();
-    if (said) void send(said);
+    if (said) void send(said, said);
   };
 
   if (hidden) return null;
@@ -155,17 +159,20 @@ export function BookIt(props: { workspace: string; onDraft(answer: AiProposeOut)
           {t('app.bookIt.go')}
         </button>
       </form>
+      <p className="book-it-status" role="status">
+        {busy ? t('app.bookIt.working') : (asked?.answer.question ?? '')}
+      </p>
       {notice && <p role="alert">{notice}</p>}
       {asked && (
-        <div className="book-it-question" role="status">
-          <p>{asked.answer.question}</p>
-          {asked.answer.choices.map((choice) => (
+        <div className="book-it-question">
+          {asked.answer.choices.map((choice, index) => (
             <button
-              key={choice.label}
+              // biome-ignore lint/suspicious/noArrayIndexKey: choices may share a label; they never move
+              key={index}
               type="button"
               className="button"
               disabled={busy}
-              onClick={() => void send(withChoice(asked.original, choice.text))}
+              onClick={() => void send(withChoice(asked.original, choice.text), asked.typed)}
             >
               {choice.label}
             </button>

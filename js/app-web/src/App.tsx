@@ -6,6 +6,7 @@ import { type PluginHost, PluginsProvider } from './plugins/load';
 import { AppRoutes } from './routing/routes';
 import { SessionProvider, useSessionLoading } from './session/session';
 import { ConfirmProvider } from './settings/confirm';
+import { NewVersion } from './shell/new-version';
 
 export interface AppProps {
   /** The `fetch` to send with (tests). */
@@ -32,6 +33,7 @@ export function AppProviders(props: AppProps & { children: ReactNode }) {
 export function App(props: AppProps) {
   return (
     <AppProviders {...props}>
+      <NewVersion />
       <AppRoutes />
     </AppProviders>
   );

@@ -3,7 +3,7 @@
  * the draft, or a dialog to cancel a booking. Saving, the form's Close, "Cancel booking" and "Keep it" delete the
  * proposal; Escape only drops the parameter. The views and the form are mocked, as in `workspace-book-it`.
  */
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FakeRequest } from './fake-api';
 import { json, refused } from './fake-api';
@@ -132,7 +132,8 @@ describe('a booking proposal', () => {
     call(new CustomEvent('x', { detail }));
     await waitFor(() => expect(deleted(requests)).toEqual(['p-1']));
     await waitFor(() => expect(screen.queryByTestId('form')).toBeNull());
-    expect(app.location()).toBe('/o/a/w/w-1?view=list');
+    // The router moves in a transition, which may come after the form's removal under load.
+    await waitFor(() => expect(app.location()).toBe('/o/a/w/w-1?view=list'));
   });
 
   it('Escape drops the parameter and keeps the proposal', async () => {
@@ -165,6 +166,26 @@ describe('a booking proposal', () => {
     expect(await screen.findByText('This proposal is gone: saved, discarded or older than seven days.')).toBeTruthy();
     expect(screen.queryByTestId('form')).toBeNull();
     await waitFor(() => expect(app.location()).toBe('/o/a/w/w-1'));
+  });
+});
+
+describe('a proposal that can’t be read', () => {
+  it('says why on a 5xx, keeps the parameter, and reads it again on "Try again" (review M9)', async () => {
+    let calls = 0;
+    const app = renderApp(
+      '/o/a/w/w-1?proposal=p-1',
+      api(() => {
+        calls += 1;
+        return calls === 1 ? json({ detail: 'Bad gateway' }, 502) : json(bookingProposal);
+      }),
+    );
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toMatch(/proposal/i);
+    expect(app.location()).toBe('/o/a/w/w-1?proposal=p-1');
+    fireEvent.click(within(alert.parentElement as HTMLElement).getByRole('button', { name: 'Try again' }));
+    await screen.findByTestId('form');
+    expect(seen.props.form?.draft).toEqual(draft);
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });
 

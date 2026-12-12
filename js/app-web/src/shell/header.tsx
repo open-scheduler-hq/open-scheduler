@@ -11,7 +11,7 @@ import { useTenantAdmin } from '../admin/use-me';
 import { problemOf, unwrap } from '../api/problems';
 import { useI18n } from '../i18n/provider';
 import { useClients, useSession } from '../session/session';
-import { ApprovalsLink, readApprovalsCount } from './approvals-count';
+import { ApprovalsLink, readApprovalsCount, useApprovalsChanged } from './approvals-count';
 import { Bell, useNoticesRead } from './bell';
 import { Disclosure, useOnNavigation } from './disclosure';
 import { useNarrow } from './narrow';
@@ -37,6 +37,7 @@ export function Header(props: { organization: string | null }) {
   const [approvals, setApprovals] = useState<string | null>(null);
   const [nudge, setNudge] = useState(0);
   useNoticesRead(() => setNudge((value) => value + 1));
+  useApprovalsChanged(() => setNudge((value) => value + 1));
   // Its own read (part G plan, decision 2): when it fails, only the link to the administration is missing. A
   // workspace's admins get the link too, from the first page of workspaces below (part H2 plan, decision 3).
   const admin = useTenantAdmin(organization).admin === true || workspaceAdmin;

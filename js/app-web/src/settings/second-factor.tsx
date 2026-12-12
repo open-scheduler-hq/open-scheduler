@@ -1,8 +1,9 @@
 /**
  * The second factor (`/settings/second-factor`): set up (a QR code and the secret, a code from the app, then the
- * recovery codes, shown once), new recovery codes, and turning it off; each through a confirmation.
+ * recovery codes, shown once), new recovery codes, and turning it off; each through a confirmation. Where the clipboard
+ * is missing or refuses (a plain-http address), "Copy" selects the codes and says to copy them with the keyboard.
  */
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { problemOf, unwrap } from '../api/problems';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
@@ -25,6 +26,7 @@ export function SecondFactorPage() {
   const [stage, setStage] = useState<Stage>({ kind: 'idle' });
   const [refusal, setRefusal] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const codesList = useRef<HTMLUListElement>(null);
 
   const act = async (action: () => Promise<void>) => {
     setRefusal(null);
@@ -56,6 +58,23 @@ export function SecondFactorPage() {
       const found = await confirm(() => unwrap(app.POST('/v1/me/recovery-codes')));
       setStage({ kind: 'codes', codes: found.recovery_codes });
     });
+  const copyCodes = async (codes: string[]) => {
+    try {
+      if (!navigator.clipboard) throw new Error('no clipboard');
+      await navigator.clipboard.writeText(codes.join('\n'));
+      setNote(t('app.totp.copied'));
+    } catch {
+      const list = codesList.current;
+      if (list) {
+        list.focus();
+        const range = document.createRange();
+        range.selectNodeContents(list);
+        window.getSelection()?.removeAllRanges();
+        window.getSelection()?.addRange(range);
+      }
+      setNote(t('app.totp.copyFailed'));
+    }
+  };
   const turnOff = () =>
     act(async () => {
       await confirm(() => unwrap(app.DELETE('/v1/me/totp')));
@@ -104,7 +123,7 @@ export function SecondFactorPage() {
     body = (
       <section className="recovery-codes">
         <p>{t('app.totp.codesText')}</p>
-        <ul className="codes">
+        <ul className="codes" ref={codesList} tabIndex={-1} aria-label={t('app.totp.codes')}>
           {stage.codes.map((code) => (
             <li key={code}>
               <code>{code}</code>
@@ -112,13 +131,7 @@ export function SecondFactorPage() {
           ))}
         </ul>
         <div className="actions">
-          <button
-            type="button"
-            className="button"
-            onClick={() =>
-              void navigator.clipboard?.writeText(stage.codes.join('\n')).then(() => setNote(t('app.totp.copied')))
-            }
-          >
+          <button type="button" className="button" onClick={() => void copyCodes(stage.codes)}>
             {t('app.totp.copy')}
           </button>
           <button type="button" className="button primary" onClick={saved}>

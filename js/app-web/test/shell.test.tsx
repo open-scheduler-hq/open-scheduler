@@ -72,8 +72,15 @@ describe('the header', () => {
         .getAllByRole('option')
         .map((option) => option.textContent),
     ).toEqual(['Acme', 'Beta']);
+    // Choosing alone doesn't switch (WCAG 3.2.2: an arrow key on a closed list changes it on some platforms).
     fireEvent.change(switcher, { target: { value: 'b' } });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(app.location()).toBe('/o/a');
+    fireEvent.click(screen.getByRole('button', { name: 'Switch organization' }));
     await waitFor(() => expect(app.location()).toBe('/o/b'));
+    await waitFor(() =>
+      expect((screen.getByRole('combobox', { name: 'Organization' }) as HTMLSelectElement).value).toBe('b'),
+    );
   });
 
   it('names a single organization without a switcher', async () => {
@@ -225,5 +232,21 @@ describe('a menu', () => {
     renderTree('/', apiFor(sessionOut()), <OpenedAtOnce />);
     expect((await screen.findByRole('button', { name: 'Alice' })).getAttribute('aria-expanded')).toBe('true');
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy();
+  });
+});
+
+describe('a new version (vite:preloadError)', () => {
+  it('offers a reload when a part of the old version can no longer be loaded', async () => {
+    renderApp('/o/a', shellApi());
+    await screen.findByRole('link', { name: 'Team' });
+    const reload = vi.fn();
+    vi.spyOn(window, 'location', 'get').mockReturnValue({ ...window.location, reload });
+    expect(screen.queryByText(/A new version/)).toBeNull();
+    const event = new Event('vite:preloadError', { cancelable: true });
+    window.dispatchEvent(event);
+    expect((await screen.findByRole('alert')).textContent).toContain('A new version');
+    expect(event.defaultPrevented).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
+    expect(reload).toHaveBeenCalled();
   });
 });

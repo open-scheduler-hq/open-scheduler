@@ -53,6 +53,7 @@ function api(options: { admin?: boolean } = {}, routes: Record<string, Handler> 
       return json(stored.find((item) => item.id === id));
     },
     'DELETE /api/v1/booking-types/{booking_type_id}': () => new Response(null, { status: 204 }),
+    'GET /api/v1/quotas': () => json({ items: [], next_cursor: null }), // no budget to delete with a type
     ...routes,
   });
 }
@@ -107,6 +108,7 @@ describe('the booking types list', () => {
     fireEvent.click(within(rowOf('On call')).getByRole('button', { name: 'Delete this booking type' }));
     await waitFor(() => expect(screen.queryByRole('link', { name: 'On call' })).toBeNull());
     expect(sent(fake.requests, 'DELETE', '/api/v1/booking-types/bt-call')).toHaveLength(1);
+    expect(screen.getByText('Deleted.')).toBeTruthy();
   });
 });
 

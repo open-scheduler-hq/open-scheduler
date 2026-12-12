@@ -182,6 +182,28 @@ describe('the second factor', () => {
     await waitFor(() => expect(screen.queryByText('aaaa-bbbb')).toBeNull());
   });
 
+  it("selects the recovery codes and says so where there's no clipboard (plain http)", async () => {
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+    renderApp(
+      '/settings/second-factor',
+      api(
+        { 'POST /api/app/v1/me/recovery-codes': () => json({ recovery_codes: ['aaaa-bbbb', 'cccc-dddd'] }) },
+        {
+          totp: true,
+        },
+      ),
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'New recovery codes' }));
+    await screen.findByText('aaaa-bbbb');
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    expect(await screen.findByText(/Couldn't copy/)).toBeTruthy();
+    const list = screen.getByRole('list', { name: 'Recovery codes' });
+    expect(document.activeElement).toBe(list);
+    const selected = window.getSelection()?.toString() ?? '';
+    expect(selected).toContain('aaaa-bbbb');
+    expect(selected).toContain('cccc-dddd');
+  });
+
   it('turns off through a confirmation', async () => {
     const seen: FakeRequest[] = [];
     renderApp(

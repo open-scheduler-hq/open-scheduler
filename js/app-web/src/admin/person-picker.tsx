@@ -1,8 +1,9 @@
 /**
  * Finding a person by name (part G plan, decision 4): a combobox that searches the organization's active members
  * (`GET /organization/people?q=`, one page of 20) once typing stops, so it works in an organization of any size.
- * Arrows move through the answers, Enter picks one without sending the form it's in, Escape closes them. `search`
- * replaces where it looks (the instance's users).
+ * Arrows move through the answers, Enter picks one without sending the form it's in, Escape and the focus leaving
+ * close them. When everyone the page found is left out (`exclude`) and the organization has more matches, it asks for
+ * more of the name instead of "No one found." (review M4). `search` replaces where it looks (the instance's users).
  */
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
 import { problemOf, unwrap } from '../api/problems';
@@ -12,6 +13,8 @@ import { useClients } from '../session/session';
 
 /** How long typing must stop before a search, in milliseconds. */
 export const SEARCH_DELAY = 300;
+/** How many people one search reads. */
+export const PICKER_PAGE = 20;
 
 export function PersonPicker(props: {
   label: string;
@@ -28,6 +31,7 @@ export function PersonPicker(props: {
   const id = useId();
   const [text, setText] = useState('');
   const [found, setFound] = useState<PersonOut[] | null>(null);
+  const [more, setMore] = useState(false); // the search found more than its page
   const [active, setActive] = useState(-1);
   const [open, setOpen] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -44,14 +48,20 @@ export function PersonPicker(props: {
     }
     const controller = new AbortController();
     const timer = setTimeout(() => {
-      const read =
-        search.current ??
-        (async (q: string, signal: AbortSignal) =>
-          (await unwrap(app.GET('/v1/organization/people', { params: { query: { q, limit: 20 } }, signal }))).items);
+      const own = search.current;
+      const read = own
+        ? async (q: string, signal: AbortSignal) => ({ people: await own(q, signal), more: false })
+        : async (q: string, signal: AbortSignal) => {
+            const page = await unwrap(
+              app.GET('/v1/organization/people', { params: { query: { q, limit: PICKER_PAGE } }, signal }),
+            );
+            return { people: page.items, more: page.next_cursor !== null };
+          };
       read(query, controller.signal).then(
-        (people) => {
+        (answer) => {
           if (controller.signal.aborted) return;
-          setFound(people);
+          setFound(answer.people);
+          setMore(answer.more);
           setActive(-1);
           setOpen(true);
         },
@@ -100,7 +110,9 @@ export function PersonPicker(props: {
     }
   };
 
-  const status = problem ?? (found !== null && options.length === 0 ? t('app.admin.nobodyFound') : '');
+  const left = found !== null && options.length === 0;
+  const status =
+    problem ?? (left ? t(more && found.length > 0 ? 'app.admin.refineSearch' : 'app.admin.nobodyFound') : '');
   return (
     <div className="field person-picker">
       <label htmlFor={id}>{props.label}</label>
@@ -123,6 +135,10 @@ export function PersonPicker(props: {
         disabled={props.disabled}
         onChange={(event) => setText(event.currentTarget.value)}
         onKeyDown={key}
+        onBlur={() => {
+          setOpen(false);
+          setActive(-1);
+        }}
       />
       {shown && (
         // The ARIA combobox pattern: the focus stays in the input, which moves through the options by
