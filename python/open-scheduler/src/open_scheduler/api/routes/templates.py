@@ -15,6 +15,7 @@ from ...schemas import (
     TemplateName,
     TemplateSummaryOut,
 )
+from ...templates.document import TEXT_LOCALE_PATTERN
 from ..routing import Session, make_router, problems
 
 __all__ = ["templates"]
@@ -86,8 +87,9 @@ def export_workspace(
         Query(
             min_length=2,
             max_length=35,
-            pattern=LOCALE_PATTERN,
-            description="Write every name, label and description as localized text in this language, like `de`.",
+            pattern=TEXT_LOCALE_PATTERN,
+            description="Write every name, label and description as localized text in this language, like `de`: a "
+            "language of 2 or 3 letters, then any subtags, as the template format's localized text takes.",
         ),
     ] = None,
 ) -> dict[str, Any]:

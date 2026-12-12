@@ -1,6 +1,7 @@
 """Applying a template (M4 spec §13.3): one write that makes the workspace and everything in it, section by section,
 through the session's services, so every check they make applies, as it would to the same records made by hand. A
-failure anywhere rolls everything back; the dry run always does. Every error is at its place in the document.
+failure anywhere rolls everything back; the dry run always does. Every error is at its place in the document, or at
+`parameters.<key>` when it's about a value that parameter gave.
 
 An item is made in three steps: its substitutions (`Substitution.item`); its template keys renamed to the API's
 (`RENAMES`), `ref` and `id` dropped and the workspace added where the API takes one; then the input model, whose
@@ -91,6 +92,34 @@ def _preset_back(path: Path_) -> Path_:
 
 def _moved(issue: Issue, path: Path_, back: Back) -> Issue:
     return Issue(issue.code, (*path, *back(issue.path)), issue.params)
+
+
+def _param_places(document: Mapping[str, Any]) -> dict[Path_, str]:
+    """Where in the document each `$param` stands (`("template", "calendars", 0, …)`), and the parameter's key."""
+    places: dict[Path_, str] = {}
+    stack: list[tuple[object, Path_]] = [(document, ("template",))]
+    while stack:
+        current, path = stack.pop()
+        if isinstance(current, dict):
+            mapping = cast(dict[str, object], current)
+            key = mapping.get("$param")
+            if len(mapping) == 1 and isinstance(key, str):
+                places[path] = key
+                continue
+            stack.extend((value, (*path, name)) for name, value in mapping.items() if name != "parameters")
+        elif isinstance(current, list):
+            stack.extend((value, (*path, index)) for index, value in enumerate(cast(list[object], current)))
+    return places
+
+
+def _at_parameter(issue: Issue, places: Mapping[Path_, str]) -> Issue:
+    """An error about a value a parameter gave, at `parameters.<key>`, where the form that took it shows it (review of
+    M8 part G): an emptied or lower-case country is the Country field's error, not the calendar's."""
+    for end in range(len(issue.path), 1, -1):
+        key = places.get(issue.path[:end])
+        if key is not None:
+            return Issue(issue.code, ("parameters", key), issue.params, issue.overridable)
+    return issue
 
 
 def _has_ref(value: object) -> bool:
@@ -198,6 +227,17 @@ class Loader:
         )
 
     def run(self) -> TemplateAppliedOut:
+        """Apply the template; an error about a value a parameter gave is at `parameters.<key>`."""
+        try:
+            return self._run()
+        except ValidationFailed as error:
+            places = _param_places(self._document)
+            moved = [_at_parameter(issue, places) for issue in error.issues]
+            if moved == error.issues:
+                raise
+            raise ValidationFailed(moved, error.detail) from error
+
+    def _run(self) -> TemplateAppliedOut:
         with self._ctx.write(dry_run=self._data.dry_run):
             self._ctx.authorize("tenant.admin", None)
             self._check_parameters()

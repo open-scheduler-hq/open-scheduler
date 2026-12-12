@@ -55,6 +55,16 @@ def test_parameters_set_the_place(db: Database) -> None:
         assert (calendar["time_zone"], [h["country"] for h in calendar["holidays"]]) == ("America/New_York", ["US"])
 
 
+@pytest.mark.parametrize("country", ["de", "", None])
+def test_a_wrong_or_emptied_country_is_refused_at_the_parameter(db: Database, country: str | None) -> None:
+    """Review of M8 part G: the Country parameter fills the holiday calendar's country; an error about that value is
+    the parameter's, at `parameters.country`, where the setup wizard shows it, not at the calendar in the document."""
+    with client_at(db) as client:
+        body = {"template": "templates.vacation", "parameters": {"country": country}}
+        refused = call(client, "POST", "/templates/apply", body, status=422)
+        assert refused["errors"] and {tuple(e["path"]) for e in refused["errors"]} == {("parameters", "country")}
+
+
 def test_without_samples_there_are_no_bookings(db: Database) -> None:
     with client_at(db) as client:
         made = apply(client, "vacation", samples=False)

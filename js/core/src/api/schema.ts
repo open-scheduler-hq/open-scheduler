@@ -15460,7 +15460,7 @@ export interface operations {
             query?: {
                 /** @description The tree's resources too, with the fields you may see, and their nodes. */
                 resources?: boolean;
-                /** @description Write every name, label and description as localized text in this language, like `de`. */
+                /** @description Write every name, label and description as localized text in this language, like `de`: a language of 2 or 3 letters, then any subtags, as the template format's localized text takes. */
                 locale?: string | null;
             };
             header?: never;

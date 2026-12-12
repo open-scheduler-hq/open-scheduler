@@ -493,10 +493,10 @@ class Scheduler:
     def start_worker(self, *, threads: int = THREADS, poll_every: timedelta = POLL_EVERY) -> None:
         """Start a worker in this process, in threads of its own (M3 spec §7.2): `threads` (4) run the jobs of every
         tenant, as soon as a write through this scheduler queues them, and those of other processes when it checks,
-        every `poll_every` (5 seconds); it prunes events and jobs at start, then daily. A host whose jobs should run
-        right after a restart calls it at startup; `create_app` calls it at the first request. Starting it again does
-        nothing, unless its claiming loop ended: then a new worker replaces it. Its threads end with the process: a job
-        cut short runs again once its lease runs out (5 minutes)."""
+        every `poll_every` (5 seconds); it prunes events, notices, jobs and webhook attempts at start, then daily. A
+        host whose jobs should run right after a restart calls it at startup; `create_app` calls it at the first
+        request. Starting it again does nothing, unless its claiming loop ended: then a new worker replaces it. Its
+        threads end with the process: a job cut short runs again once its lease runs out (5 minutes)."""
         with self._worker_lock:
             ended = self._worker
             if ended is not None and not ended.ended:

@@ -32,6 +32,7 @@ __all__ = [
     "SECTIONS",
     "SHARED",
     "TEXT_KEYS",
+    "TEXT_LOCALE_PATTERN",
     "Path",
     "Refs",
     "check_document",
@@ -91,7 +92,11 @@ _NODE_KEYS: Final = frozenset({"ref", "label", "resource", "children"})
 _SUBSTITUTIONS: Final = frozenset({"$ref", "$param", "$relative"})
 _RELATIVE_SECTIONS: Final = frozenset({"blocked_periods", "bookings"})
 _REF: Final = re.compile(r"^[A-Za-z0-9_.-]{1,100}$")
-_LOCALE: Final = re.compile(r"^[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{1,8})*$")
+TEXT_LOCALE_PATTERN: Final = r"^[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{1,8})*$"
+"""A locale localized text takes as a key: a language of 2 or 3 letters (`de`, `fil`), then subtags. A longer first
+part would read an object of the document, such as `{"default": …, "range": …}`, as localized text; so an export
+takes only these (review of M4 part E, M5)."""
+_LOCALE: Final = re.compile(TEXT_LOCALE_PATTERN)
 _TIME: Final = re.compile(r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$|^24:00$")
 _ANY: Final = -1  # in a place's pattern: any list index
 

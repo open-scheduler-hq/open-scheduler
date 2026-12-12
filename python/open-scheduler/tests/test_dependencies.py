@@ -43,3 +43,13 @@ def test_the_server_extra_is_uvicorn_under_a_bsd_license() -> None:
         *found.get_all("Classifier", []),
     ]
     assert any("BSD" in text for text in licenses), licenses
+
+
+def test_no_license_classifier_beside_the_license_expression() -> None:
+    """PEP 639: a package with a `License-Expression` may not also carry a `License ::` classifier, and PyPI may
+    refuse such an upload. All four packages declare `license = "MIT"`, so none keeps the classifier."""
+    for name in ("open-scheduler", "open-scheduler-app", "open-scheduler-templates", "open-scheduler-ai"):
+        pyproject = PYPROJECT.parents[1] / name / "pyproject.toml"
+        project = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]
+        assert project["license"] == "MIT", name
+        assert not [text for text in project.get("classifiers", []) if text.startswith("License ::")], name

@@ -512,9 +512,10 @@ def _parser() -> argparse.ArgumentParser:
         "worker",
         help="run the jobs of every tenant, such as webhook deliveries, until stopped",
         description="Runs a worker until Ctrl+C or SIGTERM, then waits up to 30 seconds for the jobs it runs. It runs "
-        "the due jobs of every tenant on 4 threads, checks for new ones every 5 seconds, and prunes events and jobs "
-        "at start, then daily. Hosts that run it pass run_jobs=False to create_app, and give it the same plugins as "
-        "the API: a plugin's jobs run only in a worker that runs the plugin. Its settings come from the "
+        "the due jobs of every tenant on 4 threads, checks for new ones every 5 seconds, and prunes events, notices, "
+        "jobs and webhook attempts at start, then daily. Hosts that run it pass run_jobs=False to create_app, and "
+        "give it the same plugins as the API: a plugin's jobs run only in a worker that runs the plugin. Its settings "
+        "come from the "
         f"environment: ${ENV_RETENTION} (default {_DEFAULT_RETENTION}), ${ENV_WEBHOOK_TIMEOUT} (seconds, at most 60; "
         f"default {_DEFAULT_WEBHOOK_TIMEOUT}), ${ENV_ALLOW_PRIVATE} (true or false; default false), "
         f"${ENV_SCHEDULES} (whether it queues the periodic schedules' jobs; true or false, default true), "

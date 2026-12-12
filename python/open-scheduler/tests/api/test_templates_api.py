@@ -255,6 +255,19 @@ def test_an_export_in_a_locale_and_a_malformed_locale(alice: TestClient) -> None
     problem(alice.get(f"/v1{path}", params={"locale": "d"}), 422, "validation_failed")
 
 
+def test_an_export_takes_only_a_locale_its_document_can_hold(alice: TestClient) -> None:
+    """Review of M4 part E, M5: localized text takes a language of 2 or 3 letters (`fil`, `de-AT`), so an export in
+    `engl` would make a document that doesn't apply: it's refused, and one in `fil` applies again."""
+    made = call(
+        alice, "POST", "/templates/apply", {"template": "rooms.meeting", "parameters": {"seats": 4}}, status=201
+    )
+    path = f"/workspaces/{made['workspace']['id']}/template"
+    problem(alice.get(f"/v1{path}", params={"locale": "engl"}), 422, "validation_failed")
+    exported = call(alice, "GET", path, status=200, params={"locale": "fil-PH"})
+    assert exported["workspace"]["name"] == {"fil-PH": "Rooms"}
+    call(alice, "POST", "/templates/apply", {"template": exported}, status=201)
+
+
 def test_an_export_needs_workspace_admin_and_a_known_workspace(alice: TestClient, hooks: HeaderHooks) -> None:
     made = call(alice, "POST", "/templates/apply", {"template": DESKS}, status=201)
     path = f"/v1/workspaces/{made['workspace']['id']}/template"

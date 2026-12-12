@@ -3,9 +3,9 @@
 One thread claims jobs of its scheduler's kinds, at most as many as the pool has free threads, and hands them to the
 pool, which runs each with `jobs.run`. It claims again when a job ends, when a commit through its scheduler's database
 queued jobs, and at least every `poll_every` (5 seconds), which finds the jobs other processes queue and those whose
-time came. When it starts, then every 24 hours, it prunes events and jobs, and fails the jobs whose kind no worker has
-known for 30 days (M4 spec §4.3). An unexpected error in a cycle is logged, and the loop goes on `RECOVER_AFTER` later;
-a `BaseException` (`SystemExit`, `KeyboardInterrupt`) ends it.
+time came. When it starts, then every 24 hours, it prunes events, notices, jobs and webhook attempts, and fails the jobs
+whose kind no worker has known for 30 days (M4 spec §4.3). An unexpected error in a cycle is logged, and the loop goes
+on `RECOVER_AFTER` later; a `BaseException` (`SystemExit`, `KeyboardInterrupt`) ends it.
 
 Its threads are daemon threads, since a mounted app gets no shutdown event: they end with the process, and a job cut
 short keeps its claim until the lease runs out, then runs again (at least once, §7.1).

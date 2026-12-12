@@ -1556,7 +1556,8 @@ workspace, and the events of none, such as resources'), `include_private` and `a
 `value.invalid` at `events.<i>`, its `reason` `unknown_pattern`.
 
 Each message is the event as the log shows it (section 11), with the same `id`. Without `include_private`, a private
-booking's events aren't sent at all, and private fields and comments are left out of the rest; `include_private` needs
+booking's events aren't sent at all, nor the allowance and grant events of a quota that counts a private booking type or
+keeps balances to their own, and private fields and comments are left out of the rest; `include_private` needs
 `workspace.view_private` in every workspace the webhook reaches. A webhook's own events never hold its URL, which
 often holds the receiver's token.
 
@@ -2404,7 +2405,8 @@ pack fails there; the rest is checked when it's applied.
 - It needs `tenant.admin`, and every permission doing the same by hand would, such as giving the roles.
 - It makes everything in one write, through the same services as the routes, so every check they make applies: all of
   it is made, or on any error nothing is. Errors are 422 with paths into the document
-  (`template.booking_types.2.rules.0.max`) or the parameters (`parameters.seats`).
+  (`template.booking_types.2.rules.0.max`) or the parameters (`parameters.seats`); an error about a value a
+  `$param` put into the document is the parameter's, at `parameters.<key>`.
 - Sample bookings are best effort: each is made in a savepoint, and one that a rule or the capacity check rejects is
   left out with a warning (`left_out: true`); the others go on. A sample the template got wrong itself, such as a field
   value its type refuses, fails the apply. `samples: false` makes none.
