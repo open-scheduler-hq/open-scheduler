@@ -16,7 +16,7 @@ from starlette.concurrency import run_in_threadpool
 
 from ..engine.fields import Issue
 from ..errors import Unauthenticated, UnsupportedMediaType, ValidationFailed
-from ..hooks import Challenge, Hooks, reserved_user_id
+from ..hooks import Challenge, ClaimsHook, Hooks, reserved_user_id
 from ..schemas import LOCALE_PATTERN, UtcDateTime
 from ..service import Scheduler, SchedulerSession
 from .problems import PROBLEM_JSON, status_phrase
@@ -148,8 +148,11 @@ def make_router(tag: str) -> APIRouter:
 
 
 def _session(request: Request) -> Iterator[SchedulerSession]:
-    with scheduler_of(request).session(
-        request.state.open_scheduler_tenant, request.state.open_scheduler_user
+    scheduler = scheduler_of(request)
+    hooks = _hooks(scheduler)
+    claims = hooks.request_claims(request) if isinstance(hooks, ClaimsHook) else None
+    with scheduler.session(
+        request.state.open_scheduler_tenant, request.state.open_scheduler_user, claims=claims
     ) as session:
         yield session
 

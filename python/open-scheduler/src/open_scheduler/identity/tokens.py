@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Final, cast
 
-from ..hooks import User, reserved_user_id
+from ..hooks import Claims, User, reserved_user_id
 from .claims import claim_value
 from .keys import KeyRing, fits
 from .settings import JwtSettings
@@ -77,12 +77,14 @@ _log = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class Checked:
-    """A token that passed: its user (id, name, groups), the tenant, when it expires, and when it was issued."""
+    """A token that passed: its user (id, name, groups), the tenant, when it expires, when it was issued, and its
+    claims (experimental), read-only, all of them as the provider signed them; never the token. They're in no repr."""
 
     user: User
     tenant_id: str
     expires_at: datetime
     issued_at: datetime | None
+    claims: Claims = field(default_factory=Claims, repr=False, compare=False)
 
 
 @dataclass(frozen=True)
@@ -219,6 +221,7 @@ class TokenChecker:
             tenant,
             datetime.fromtimestamp(expires, UTC),
             None if issued is None else datetime.fromtimestamp(issued, UTC),
+            Claims(claims),
         )
 
     def _user(self, claims: dict[str, object]) -> User:

@@ -15,7 +15,6 @@ Everything below will be the first release, 0.1.0: the v1 roadmap ([docs/roadmap
   wait for each other. While the app runs there are `-wal` and `-shm` files beside the database, so a running database
   must not be copied file by file, and it must be on a local disk ([docs/self-hosting.md](docs/self-hosting.md),
   "SQLite's files"). An engine a host passes in is left as it is.
-
 - **AI setup leaves room for email and webhooks:** at most two of its turns run at once in the whole instance, besides
   one per organization. Plugins can limit their own job kinds the same way (`JobKind(max_running=...)`).
 - **A deletion's notice says what was deleted**, in the inbox and by email: the type and the dates, to the people who
@@ -23,6 +22,8 @@ Everything below will be the first release, 0.1.0: the v1 roadmap ([docs/roadmap
 
 ### Added
 
+- **A host's own rule can read the token's claims** (experimental): `AuthCheck.claims`, the verified claims of the
+  caller's token, read-only, from `JwtHooks` or any host's `request_claims(request)`.
 - **The scheduling engine** (`open-scheduler`, Python 3.11+): resource types and booking types with custom fields,
   a resource tree per workspace over resources shared within a tenant, and one capacity model for exclusive booking,
   shared capacity and partial allocation, with a conflict check that holds under simultaneous requests. SQLite or

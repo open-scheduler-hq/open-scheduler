@@ -25,6 +25,8 @@ from open_scheduler.hooks import (
     AuthCheck,
     BindScheduler,
     Challenge,
+    Claims,
+    ClaimsHook,
     Credential,
     CredentialHook,
     CredentialsExpiry,
@@ -42,6 +44,7 @@ from open_scheduler.identity import (
     RoleMap,
     StaticKeys,
 )
+from open_scheduler.service import Scheduler
 from open_scheduler.storage import Database
 
 from .conftest import Clock, Keys, pem
@@ -336,3 +339,87 @@ def test_the_credential_is_a_bearer_token_only_when_one_was_checked(keys: Keys) 
     assert hooks.request_credential(request(f"Bearer {token(keys)}")) == Credential("bearer", read_only=False)
     assert hooks.request_credential(request()) == Credential("other")
     assert hooks.request_credential(request("Bearer a.b.c")) == Credential("other")
+
+
+# --- the verified claims, for a host's own rule (experimental) --------------------------------------------------------
+
+
+def test_request_claims_are_a_checked_tokens_and_empty_otherwise(hooks: JwtHooks, keys: Keys) -> None:
+    """An unverified claim never appears: not a refused token's, whatever it says."""
+    assert isinstance(hooks, ClaimsHook)
+    assert hooks.request_claims(request(f"Bearer {token(keys, level=3)}"))["level"] == 3
+    assert hooks.request_claims(request()) == {}
+    expired = token(keys, level=3, iat=int(time.time()) - 900, exp=int(time.time()) - 600)
+    head, _, signature = token(keys, level=3).split(".")
+    forged = (
+        f"{head}.{part({'iss': ISSUER, 'aud': AUDIENCE, 'sub': 'alice', 'exp': 4102444800, 'level': 9})}.{signature}"
+    )
+    for refused in (expired, forged, "a.b.c"):
+        assert hooks.request_claims(request(f"Bearer {refused}")) == {}
+
+
+def level_hooks(keys: Keys) -> tuple[JwtHooks, list[AuthCheck]]:
+    """Hooks with a host's rule on a claim of its own, only people of level 3 and up create workspaces; and the checks
+    they were asked."""
+    checks: list[AuthCheck] = []
+
+    class LevelHooks(JwtHooks):
+        def authorize(self, check: AuthCheck) -> bool:
+            checks.append(check)
+            if check.action != "tenant.admin":
+                return True
+            level = check.claims.get("level")
+            return isinstance(level, int) and level >= 3
+
+    return LevelHooks(settings(), keys=Counting(keys)), checks
+
+
+def test_a_hosts_authorize_reads_the_claims_and_no_answer_or_log_shows_them(
+    db: Database, keys: Keys, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level("DEBUG")
+    hooks, checks = level_hooks(keys)
+    secret = "R&D-band-E7"
+    with TestClient(create_app(db, hooks)) as client:
+
+        def create(name: str, **given: Any) -> Any:
+            sent = {"Authorization": f"Bearer {token(keys, band=secret, **given)}"}
+            return client.post("/v1/workspaces", json={"name": name}, headers=sent)
+
+        assert create("Lab", level=3).status_code == 201
+        assert create("Office", level=2).status_code == 403
+        assert create("Shop").status_code == 403  # no claim: the rule allows on a claim, so it refuses
+        me = client.get("/v1/me", headers={"Authorization": f"Bearer {token(keys, band=secret)}"})
+        assert me.status_code == 200 and secret not in me.text
+    assert checks and all(check.claims["band"] == secret for check in checks)
+    assert secret not in caplog.text and secret not in repr(checks)
+
+
+def test_checks_about_anyone_else_have_no_claims(db: Database, keys: Keys) -> None:
+    """The caller's claims say nothing of the user a substitute stands in for, and a session without a request (a
+    job, a notice, a calendar feed) has none."""
+    hooks, checks = level_hooks(keys)
+    scheduler = Scheduler(db, hooks, load_entry_points=False)
+    alice = User(id="alice")
+    with scheduler.session("acme", alice, claims={"level": 3, "tags": ["a"]}) as session:
+        ctx = session.workspaces._ctx  # pyright: ignore[reportPrivateUsage]
+        with ctx.read() as s:
+            assert ctx.allowed("tenant.admin", None)
+            assert not ctx.allowed_as(s, User(id="bob"), "tenant.admin", None)
+        assert "level" not in repr(ctx)
+    with scheduler.session("acme", alice) as session:
+        ctx = session.workspaces._ctx  # pyright: ignore[reportPrivateUsage]
+        with ctx.read():
+            assert not ctx.allowed("tenant.admin", None)
+    assert [dict(check.claims) for check in checks] == [{"level": 3, "tags": ("a",)}, {}, {}]
+
+
+class BrokenClaims(JwtHooks):
+    def request_claims(self, request: Request) -> Claims:
+        raise RuntimeError("the host's bug")
+
+
+def test_a_failing_request_claims_fails_the_request(db: Database, keys: Keys) -> None:
+    """Never an empty mapping instead: a host's rule may refuse on a claim."""
+    with TestClient(create_app(db, BrokenClaims(settings(), keys=Counting(keys))), raise_server_exceptions=False) as c:
+        assert c.get("/v1/me", headers={"Authorization": f"Bearer {token(keys)}"}).status_code == 500

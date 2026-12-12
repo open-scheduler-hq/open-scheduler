@@ -3324,6 +3324,50 @@ These optional hook methods are found by their names, so any host may add them:
 | `get_users(tenant_id, user_ids) -> Mapping[str, User]` | naming many people in one call | one `get_user` per person |
 | `forget_user(tenant_id, user_id) -> bool` | `DELETE /v1/users` | it answers 404 `user.not_found` |
 | `bind_scheduler(scheduler) -> None` | binding a `RoleMap`, or anything that needs the plugins | nothing |
+| `request_claims(request) -> Mapping[str, object]` | what `authorize` reads as `check.claims` (experimental) | `check.claims` is empty |
+
+**A rule on a claim** (experimental: it may change in any 0.x release). `JwtHooks` gives `authorize` the checked
+token's claims as `check.claims`, so a subclass can decide on one that no setting maps:
+
+```python
+from open_scheduler.hooks import AuthCheck
+
+
+class StrictHooks(JwtHooks):
+    """Administering the tenant takes a sign-in with a second factor, as the provider's `acr` claim says."""
+
+    def authorize(self, check: AuthCheck) -> bool:
+        if check.action == "tenant.admin" and check.claims.get("acr") != "mfa":
+            return False
+        return super().authorize(check)
+
+
+strict_hooks = StrictHooks(
+    JwtSettings(issuer="https://app.example.com", audience=("open-scheduler",), secret=SIGNING_SECRET),
+    roles=RoleMap({"scheduler-admins": "owner"}),
+)
+strict = TestClient(create_app("sqlite:///scheduler.db", strict_hooks))
+
+
+def administers(**more: str) -> bool:
+    claims = jwt.decode(token_for("dana", "scheduler-admins"), options={"verify_signature": False})
+    bearer = jwt.encode(claims | more, SIGNING_SECRET, algorithm="HS256")
+    return strict.get("/v1/me", headers={"Authorization": f"Bearer {bearer}"}).json()["tenant_admin"]
+
+
+print(administers())  # False
+print(administers(acr="mfa"))  # True
+```
+
+The claims are read-only (a list is a tuple, and `claim_value(check.claims, "realm_access.roles")` reads a nested one),
+and only ever those of a token that passed, never a refused one's; the token itself isn't among them. The library shows
+them in no log, repr or answer: keep them out of yours, since they may be personal data. **`check.claims` is empty**
+when the library asks without a request (who gets a notice, a calendar feed, a job) and when it asks about someone
+other than the caller (whom a substitute stands in for). So allow on a claim, as above, and never refuse on one
+("refuse contractors"), or the rule lets those checks through; and a rule on `booking.view` keeps bookings out of
+people's notices and calendar feeds.
+
+The other hooks, without tokens:
 
 ```python
 from open_scheduler.hooks import AuthCheck, User

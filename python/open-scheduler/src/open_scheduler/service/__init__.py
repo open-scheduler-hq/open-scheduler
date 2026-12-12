@@ -22,7 +22,7 @@ from sqlalchemy import Engine
 from ..engine.utilization import UtilizationStep
 from ..errors import NotFound
 from ..files import FileStore
-from ..hooks import ACTIONS, SYSTEM_USER_ID, Hooks, User, UserRecords, reserved_user_id
+from ..hooks import ACTIONS, SYSTEM_USER_ID, Claims, Hooks, User, UserRecords, reserved_user_id
 from ..i18n import pick
 from ..plugins import Plugins, Schedule, UiModule
 from ..schemas import (
@@ -395,9 +395,13 @@ class Scheduler:
         return lookup_user(self.hooks, tenant_id, user_id)
 
     @contextmanager
-    def session(self, tenant_id: str, user: User) -> Generator[SchedulerSession]:
+    def session(
+        self, tenant_id: str, user: User, *, claims: Mapping[str, object] | None = None
+    ) -> Generator[SchedulerSession]:
         """The operations for one tenant and one user. `ValueError` for a tenant id that isn't 1 to 64 characters, and
-        for a user id of the library's own (`open-scheduler`, `plugin:…`; `hooks.reserved_user_id`)."""
+        for a user id of the library's own (`open-scheduler`, `plugin:…`; `hooks.reserved_user_id`). `claims`
+        (experimental): what the user's credentials say of them, checked, for the host's `authorize`
+        (`AuthCheck.claims`)."""
         self.db.session(tenant_id).close()  # validates the tenant id
         if reserved_user_id(user.id):
             raise ValueError(f"the user id {user.id!r} is reserved for the library")
@@ -413,6 +417,7 @@ class Scheduler:
             locale=self.locale,
             files=self.files,
             unnamed_file_limit=self.unnamed_file_limit,
+            claims=Claims(claims),
         )
         yield SchedulerSession(ctx, self.hub)
 

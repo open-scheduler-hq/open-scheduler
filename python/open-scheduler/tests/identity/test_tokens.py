@@ -14,7 +14,7 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from jwt.algorithms import RSAAlgorithm
 
-from open_scheduler.identity import JwtSettings, KeyCandidate, SecretKey, StaticKeys
+from open_scheduler.identity import JwtSettings, KeyCandidate, SecretKey, StaticKeys, claim_value
 from open_scheduler.identity.tokens import Checked, Refusal, TokenChecker
 
 from .conftest import Keys, pem
@@ -394,3 +394,33 @@ def test_a_control_character_in_the_name_becomes_a_space(checker: TokenChecker, 
     found = checker.check(bearer(token(keys.rsa, name="Ann\tLee\r\nJr\x7f")))
     assert isinstance(found, Checked)
     assert found.user.display_name == "Ann Lee  Jr "
+
+
+# --- the verified claims (experimental) -------------------------------------------------------------------------------
+
+
+def test_a_checked_token_carries_its_claims_read_only(checker: TokenChecker, keys: Keys) -> None:
+    """Every claim as the provider signed it, nested ones too, and nothing a hook could change for the next one."""
+    given: dict[str, Any] = {"cost_center": "R&D", "scopes": ["book"], "realm_access": {"roles": ["lead"]}}
+    found = checker.check(bearer(token(keys.rsa, **given)))
+    assert isinstance(found, Checked)
+    assert set(found.claims) == {"iss", "aud", "sub", "iat", "exp", *given}
+    assert (found.claims["cost_center"], found.claims["scopes"]) == ("R&D", ("book",))  # a list, as a tuple
+    assert claim_value(found.claims, "realm_access.roles") == ("lead",)
+    with pytest.raises(TypeError):
+        found.claims["cost_center"] = "Sales"  # pyright: ignore[reportIndexIssue]
+    with pytest.raises(TypeError):
+        found.claims["realm_access"]["roles"] = ()  # pyright: ignore
+
+
+def test_the_claims_stay_out_of_reprs_and_comparisons(checker: TokenChecker, keys: Keys) -> None:
+    """A repr ends in logs and error trackers; a claim may hold an email address."""
+    value = token(keys.rsa, email="alice@example.com", nested={"salary_band": "E7"})
+    found = checker.check(bearer(value))
+    assert isinstance(found, Checked)
+    for text in (repr(found), repr(found.claims), str(found.claims), f"{found.claims['nested']}"):
+        assert not any(secret in text for secret in ("alice@example.com", "salary_band", "E7", "email", value))
+    assert value not in found.claims.values()
+    with pytest.raises(TypeError):
+        json.dumps(found.claims)  # no answer carries them by accident
+    assert found == Checked(found.user, found.tenant_id, found.expires_at, found.issued_at)

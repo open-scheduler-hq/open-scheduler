@@ -16,7 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from ..engine.fields import FieldDef, FieldType, Issue
 from ..errors import ExternalIdTaken, Forbidden, NotFound, ValidationFailed
 from ..files import FileStore
-from ..hooks import ACTIONS, AuthCheck, BookingFacts, Hooks, User, UserLookup
+from ..hooks import ACTIONS, AuthCheck, BookingFacts, Claims, Hooks, User, UserLookup
 from ..plugins import Plugins
 from ..schemas import BookingDraft, BookingOut, Page, SeriesOut, WorkspaceOut
 from ..storage import Database, OSSession
@@ -148,6 +148,8 @@ class Context:
     """Where pictures are kept (M8 spec §6.1); None: the host keeps none, and the files routes answer 501."""
     unnamed_file_limit: int = 200
     """The most files of a day that no field names, per tenant (part E plan decision 7); tests lower it."""
+    claims: Claims = field(default_factory=Claims, repr=False)
+    """What the caller's credentials say of them (`AuthCheck.claims`); empty without a request."""
     _prepared: dict[str, User | None] = field(default_factory=dict[str, User | None], init=False, compare=False)
     """The users the caller stands in for, as `get_user` answered before an operation (`prepare_stages`): None for
     one the host doesn't know. Never copied by `dataclasses.replace`, which makes a context of another user."""
@@ -345,6 +347,7 @@ class Context:
             booking=booking,
             permissions=access.permissions_from(self._assignments(s), workspace_id),
             plugin_rule=rule,
+            claims=self.claims,
         )
         if self.hooks.authorize(check):
             return True
@@ -366,7 +369,7 @@ class Context:
         """Ask the host's `authorize` hook as `user`, in this operation (M8 part B plan, decision 11): a substitute's
         check of what the user they stand in for may do, and whether a substitute may view a workspace. `user`'s
         role assignments are read once per operation; `booking`, their facts, is given whole (never derived, never
-        substituted)."""
+        substituted). The check has no claims: the caller's say nothing of `user`."""
         if self.hooks is None:
             return True
         known: dict[tuple[str, tuple[str, ...]], access.Assignments] = s.info.setdefault(_OTHERS_ASSIGNMENTS, {})

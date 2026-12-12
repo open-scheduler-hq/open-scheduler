@@ -1,10 +1,10 @@
 """The contract a host implements: who is calling, for which tenant, and what they may do (spec §4.7, M3 spec §3)."""
 
 import uuid
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import datetime
-from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Literal, Protocol, cast, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.requests import Request
@@ -20,6 +20,8 @@ __all__ = [
     "BindScheduler",
     "BookingFacts",
     "Challenge",
+    "Claims",
+    "ClaimsHook",
     "Credential",
     "CredentialHook",
     "CredentialsExpiry",
@@ -135,6 +137,37 @@ class BookingFacts:
     handover_self: bool = False
 
 
+class Claims(Mapping[str, object]):
+    """What a request's credentials say of its user, checked, such as the claims of an accepted JWT, for a host's own
+    rules (`AuthCheck.claims`). Read-only to the last level: an object in it is `Claims` too, and a list a tuple. Its
+    repr names no claim and no value, since a claim may be personal data and a repr ends in logs. Experimental."""
+
+    __slots__ = ("_given",)
+
+    def __init__(self, given: Mapping[str, object] | None = None) -> None:
+        self._given = {name: _read_only(value) for name, value in (given or {}).items()}
+
+    def __getitem__(self, name: str) -> object:
+        return self._given[name]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._given)
+
+    def __len__(self) -> int:
+        return len(self._given)
+
+    def __repr__(self) -> str:
+        return f"<{len(self)} claims, not shown>"
+
+
+def _read_only(value: object) -> object:
+    if isinstance(value, Mapping):
+        return Claims(cast(Mapping[str, object], value))
+    if isinstance(value, list | tuple):
+        return tuple(_read_only(entry) for entry in cast(Iterable[object], value))
+    return value
+
+
 @dataclass(frozen=True, slots=True)
 class AuthCheck:
     """One permission question. Later milestones add fields; hosts should read only what they need.
@@ -146,7 +179,10 @@ class AuthCheck:
     (only `stage_approver` counts there, M8 spec §3.2). `permissions`: the
     user's permissions in that workspace from their role assignments (tenant-wide ones only when `workspace_id` is
     None), computed for each operation (M3 spec §3). `plugin_rule`: on a plugin's action, the plugin's rule, with which
-    `permissions.decide()` answers it (M4 spec §5.3); None on the core's.
+    `permissions.decide()` answers it (M4 spec §5.3); None on the core's. `claims` (experimental): what the caller's
+    credentials say of them, checked, from the hooks' `request_claims`; empty when the check is about someone else (the
+    user a substitute stands in for) and where there's no request (jobs, notices, calendar feeds), so a rule should
+    allow on a claim, never refuse on one.
     """
 
     tenant_id: str
@@ -157,6 +193,7 @@ class AuthCheck:
     booking: BookingFacts | None = None
     permissions: frozenset[str] = frozenset()
     plugin_rule: "Callable[[AuthCheck], bool] | None" = None
+    claims: Mapping[str, object] = field(default_factory=Claims, repr=False, compare=False)
 
 
 @runtime_checkable
@@ -210,6 +247,16 @@ class CredentialHook(Protocol):
     only for reading. (Named `request_credential`, not `credential`: protocol checks match by name.)"""
 
     def request_credential(self, request: Request) -> Credential: ...
+
+
+@runtime_checkable
+class ClaimsHook(Protocol):
+    """An optional host method (experimental): what the request's credentials say of its user, checked, by name; it
+    comes back on each of the request's checks as `AuthCheck.claims`. Asked once for each request that opens a session,
+    after `get_current_user` and `get_tenant_id`. Give only what was verified, never the credentials themselves. What
+    it raises fails the request, since a rule may depend on the claims."""
+
+    def request_claims(self, request: Request) -> Mapping[str, object]: ...
 
 
 @runtime_checkable
