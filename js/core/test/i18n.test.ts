@@ -289,6 +289,7 @@ const UI = [
   'ui.form.unsaved_dropped',
   'ui.form.changed_elsewhere',
   'ui.form.read_only',
+  'ui.form.series_read_only',
   'ui.form.no_types',
   'ui.form.series_date',
   'ui.form.series_day',

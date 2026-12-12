@@ -48,6 +48,7 @@ interface FormProperties {
   registry: Registry;
   context: FormContext;
   draft: FormDraft | null;
+  titled: (title: string) => void;
 }
 
 export function openBookingForm(options: OpenFormOptions): OpenForm {
@@ -60,9 +61,10 @@ export function openBookingForm(options: OpenFormOptions): OpenForm {
   form.registry = options.registry;
   form.context = options.context;
   if ('draft' in request) form.draft = request.draft;
-  // Named as the form titles itself, in the view's language.
+  // Named as the form titles itself, in the view's language; the form says when that changes ("Edit the series").
   const title = createTranslator(options.locale).t('bookingId' in request ? 'ui.form.edit_title' : 'ui.form.new_title');
   const sheet = openSheet(host, form, options.cover, title);
+  form.titled = sheet.rename;
   const on = <K extends keyof OsBookingFormEventMap>(type: K, then: (detail: OsBookingFormEventMap[K]) => void) => {
     form.addEventListener(type, (event) => {
       event.stopPropagation();

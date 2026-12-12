@@ -80,6 +80,12 @@ describe('openBookingForm', () => {
     expect(root.querySelector('dialog.os-sheet')?.getAttribute('aria-label')).toBe('Buchung bearbeiten');
   });
 
+  it('keeps the sheet named as the form titles itself: a series after "Edit the series"', () => {
+    const { opened } = open({ bookingId: 'b1' });
+    (opened.form as unknown as { titled(title: string): void }).titled('Serie bearbeiten');
+    expect(root.querySelector('dialog.os-sheet')?.getAttribute('aria-label')).toBe('Serie bearbeiten');
+  });
+
   it('opens a new booking from a draft', () => {
     const draft = {
       booking_type_id: 't',

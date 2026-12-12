@@ -324,6 +324,7 @@ describe('a series (spec §7.3)', () => {
     const dana = seriesForm(() => undefined, { [S1]: [] });
     await dana.model.load();
     expect([dana.model.readOnly, dana.model.seriesActions]).toEqual([true, []]);
+    expect(dana.model.readOnlyNote).toBe('ui.form.series_read_only');
     const canceller = seriesForm(() => undefined, { [S1]: ['cancel'] });
     await canceller.model.load();
     expect([canceller.model.readOnly, canceller.model.seriesActions]).toEqual([true, ['cancel']]);

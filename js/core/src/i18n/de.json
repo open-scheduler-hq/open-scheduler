@@ -299,6 +299,7 @@
   "ui.form.schedule_note": "Beim Speichern endet diese Serie vor ihrem nächsten Termin, und dort beginnt eine neue Serie mit dem neuen Zeitplan.",
   "ui.form.series_begun": "Diese Serie hat schon begonnen. Geänderte Zeiten brauchen einen Beginn in der Zukunft: Termine, die schon begonnen haben, bleiben, wie sie sind.",
   "ui.form.series_title": "Serie bearbeiten",
+  "ui.form.series_read_only": "Sie können diese Serie nicht ändern.",
   "ui.form.occurrence_note": "Teil einer Serie. Eine Änderung hier gilt nur für diesen Termin.",
   "ui.form.edit_series": "Serie bearbeiten",
   "ui.form.cancel_series": "Serie stornieren",

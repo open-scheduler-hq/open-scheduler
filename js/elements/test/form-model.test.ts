@@ -110,20 +110,20 @@ describe('loading', () => {
     await model.load();
     expect(model.stored?.status).toBe('declined');
     expect(model.readOnly).toBe(true);
-    expect(model.readOnlyNote).toBe(true);
+    expect(model.readOnlyNote).toBe('ui.form.read_only');
   });
 
   it('says why a stored booking is read-only, and says nothing for one the user may change or a new one', async () => {
     const edit = new FormModel({ controller: serving().controller, timeline: formRead(), init: { bookingId: B1 } });
     await edit.load();
-    expect([edit.readOnly, edit.readOnlyNote]).toEqual([false, false]);
+    expect([edit.readOnly, edit.readOnlyNote]).toEqual([false, undefined]);
     const view = formRead({ actions: [], allowed: { [B1]: ['cancel'] } });
     const fresh = new FormModel({ controller: serving().controller, timeline: view, init: {}, now: NOW });
     await fresh.load();
-    expect([fresh.readOnly, fresh.readOnlyNote]).toEqual([true, false]);
+    expect([fresh.readOnly, fresh.readOnlyNote]).toEqual([true, undefined]);
     const shown = new FormModel({ controller: serving().controller, timeline: view, init: { bookingId: B1 } });
     await shown.load();
-    expect([shown.readOnly, shown.readOnlyNote]).toEqual([true, true]);
+    expect([shown.readOnly, shown.readOnlyNote]).toEqual([true, 'ui.form.read_only']);
   });
 
   it('shows the private fields the server sent with a booking the read leaves out, and hides those it left out', async () => {

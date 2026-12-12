@@ -89,6 +89,8 @@ export interface Sheet {
   readonly closed: Promise<void>;
   /** Closes it; once it's closed, does nothing. */
   close(): void;
+  /** Another name for assistive technology: what it shows has changed. */
+  rename(label: string): void;
 }
 
 /**
@@ -133,7 +135,7 @@ export function openSheet(
     const stop = followBox(dialog, cover);
     void closed.then(stop);
   }
-  return { closed, close };
+  return { closed, close, rename: (name) => dialog.setAttribute('aria-label', name) };
 }
 
 /**

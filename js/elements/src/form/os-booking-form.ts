@@ -115,6 +115,8 @@ export class OsBookingForm extends HTMLElement {
   #warned = false;
   /** The controls, once the form has loaded. */
   #view: FormView | undefined;
+  /** @internal Hears the form's title as it changes: a view names the sheet around the form after it. */
+  titled: ((title: string) => void) | undefined;
 
   constructor() {
     super();
@@ -325,6 +327,7 @@ export class OsBookingForm extends HTMLElement {
       locale,
       host: this.#root,
       close: () => this.#close(),
+      titled: (title) => this.titled?.(title),
       acted: (result) => {
         if (result.ok) emit(this, 'os-booking-saved', { booking: result.booking, warnings: [], created: false });
       },
@@ -396,6 +399,8 @@ interface ViewOptions {
   /** Where the dialogs open: the element's shadow root. */
   readonly host: ShadowRoot;
   readonly close: () => void;
+  /** The form's title changed. */
+  readonly titled: (title: string) => void;
   /** A status change's answer. */
   readonly acted: (result: StatusResult) => void;
   readonly removed: (result: RemoveResult) => void;
@@ -635,7 +640,6 @@ class FormView {
     this.#repeat = new RepeatSection(model, { translator, locale: view.locale, document: this.#document });
     this.#waiting = this.#el('p', 'osf-note osf-waiting');
     this.#readOnlyNote = this.#el('p', 'osf-note osf-read-only');
-    this.#readOnlyNote.textContent = t('ui.form.read_only');
     this.#occurrence = this.#el('div', 'osf-occurrence');
     const occurrenceText = this.#el('p', 'osf-note');
     occurrenceText.textContent = t('ui.form.occurrence_note');
@@ -804,13 +808,19 @@ class FormView {
     const type = model.type;
     const readOnly = model.readOnly;
     this.#swatch.style.setProperty('--osf-type-color', type?.color ?? 'transparent');
-    this.#title.textContent = this.#t(
+    const title = this.#t(
       model.isSeries ? 'ui.form.series_title' : model.stored ? 'ui.form.edit_title' : 'ui.form.new_title',
     );
+    if (this.#title.textContent !== title) {
+      this.#title.textContent = title;
+      this.#view.titled(title);
+    }
     this.#occurrence.hidden = model.occurrenceOf === undefined || model.saving;
     this.#waiting.textContent = waitingText(model.waiting, (code, params) => this.#t(code, params));
     this.#waiting.hidden = model.waiting === null;
-    this.#readOnlyNote.hidden = !model.readOnlyNote;
+    const readOnlyNote = model.readOnlyNote;
+    this.#readOnlyNote.hidden = readOnlyNote === undefined;
+    this.#readOnlyNote.textContent = readOnlyNote ? this.#t(readOnlyNote) : '';
     this.#type.value = draft.bookingTypeId;
     this.#type.disabled = readOnly || model.isSeries; // a series keeps its type (spec §7.3)
     this.#search.disabled = readOnly;

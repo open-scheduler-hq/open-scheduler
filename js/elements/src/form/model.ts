@@ -482,9 +482,11 @@ export class FormModel {
     return !this.#inRead || !this.allowed.includes('update');
   }
 
-  /** Whether the form says the user can't change the stored booking (or series) it shows, greyed out: not once deleted. */
-  get readOnlyNote(): boolean {
-    return this.readOnly && !this.deleted && (this.stored !== undefined || this.storedSeries !== undefined);
+  /** The note that the user can't change the stored booking or series the form shows, greyed out: none once deleted. */
+  get readOnlyNote(): 'ui.form.read_only' | 'ui.form.series_read_only' | undefined {
+    if (!this.readOnly || this.deleted) return undefined;
+    if (this.isSeries) return 'ui.form.series_read_only';
+    return this.stored ? 'ui.form.read_only' : undefined;
   }
 
   /**

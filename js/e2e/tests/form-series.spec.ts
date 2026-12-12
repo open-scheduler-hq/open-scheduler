@@ -227,6 +227,7 @@ test('an occurrence opens on its own with a note; "Edit the series" changes ever
 
     await formField(form, 'edit-series').click();
     await expect(form.locator('h2')).toHaveText('Edit the series');
+    await expect(sheet(page)).toHaveAttribute('aria-label', 'Edit the series');
     await expect(form.locator('.osf-occurrence')).toBeHidden();
     await expect(formField(form, 'type')).toBeDisabled();
     await expect(repeat(form).kind).toHaveValue('weekly');
