@@ -201,7 +201,7 @@ describe('a cancel proposal', () => {
     await waitFor(() => expect(deleted(requests)).toEqual(['p-1']));
     expect(requests.some((request) => request.method === 'POST' && request.params.booking_id === 'b-1')).toBe(true);
     expect(await screen.findByText('The booking is cancelled.')).toBeTruthy();
-    expect(app.location()).toBe('/o/a/w/w-1');
+    await waitFor(() => expect(app.location()).toBe('/o/a/w/w-1')); // the router moves in a transition
   });
 
   it('“Keep it” deletes only the proposal', async () => {

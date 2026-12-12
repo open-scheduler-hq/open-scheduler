@@ -467,7 +467,7 @@ describe('messages', () => {
     expect(messages.en['substitute.no_view']).not.toMatch(/\byou\b/i);
     expect(messages.de['substitute.no_view']).not.toMatch(/\bSie\b/);
     for (const text of Object.values(messages.de)) {
-      expect(text).not.toMatch(/Anträge|Buchungen dieses Typs/);
+      expect(text).not.toMatch(/Anträge|Buchungen dieses Typs|Buchungstyps/);
     }
   });
 

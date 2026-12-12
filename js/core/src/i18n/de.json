@@ -85,7 +85,7 @@
   "booking.blocked": "„{name}“ sperrt Buchungen von {start, date, medium} {start, time, short} bis {end, date, medium} {end, time, short}.",
   "rule.unknown_kind": "„{name}“ ist keine Regelart, die dieser Server kennt.",
   "rule.unavailable": "Die Regel „{name}“ kann auf diesem Server nicht geprüft werden.",
-  "rule.read_limit": "Eine Regel dieses Buchungstyps müsste mehr als {limit, number} Buchungen lesen, um zu entscheiden, deshalb kann sie diese Buchung nicht prüfen. Eine Administratorin oder ein Administrator kann die Regel zu einer Warnung machen.",
+  "rule.read_limit": "Eine Regel dieser Buchungsart müsste mehr als {limit, number} Buchungen lesen, um zu entscheiden, deshalb kann sie diese Buchung nicht prüfen. Eine Administratorin oder ein Administrator kann die Regel zu einer Warnung machen.",
   "network.error": "Der Server ist nicht erreichbar. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
   "http.error": "Der Server hat mit einem Fehler geantwortet ({status}).",
   "unknown": "Etwas ist schiefgelaufen.",
