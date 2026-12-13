@@ -359,3 +359,20 @@ test('in New York, Today is New York’s day, though the workspace keeps Berlin 
   await control(page, 'today').click();
   await expect(title(page)).toHaveText('Wednesday, December 16, 2026');
 });
+
+test('a slow answer isn’t asked for twice: the view settles inside the load on its way', async ({ page }) => {
+  await open(page, 'locale=en&view=week&date=2026-12-14');
+  for (const view of ['week', 'month', 'year']) {
+    const asked: string[] = [];
+    await page.route(/\/timeline\?/, async (route) => {
+      asked.push(new URL(route.request().url()).search);
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await route.continue();
+    });
+    await page.goto(`/?locale=en&view=${view}&date=2026-12-14`);
+    await expect(page.locator('os-timeline .b-sch-event').first()).toBeVisible();
+    await page.waitForTimeout(1000); // past the range's debounce: nothing more is asked
+    expect(asked, view).toHaveLength(1);
+    await page.unroute(/\/timeline\?/);
+  }
+});

@@ -7,7 +7,7 @@ from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
 from fractions import Fraction
 
-from sqlalchemy import select
+from sqlalchemy import SQLColumnExpression, func, select
 
 from ..engine import ACTIVE_STATUSES, Blocks
 from ..engine.calendars import working_time
@@ -57,6 +57,11 @@ def build_utilization(
         order += [r.id for r in sorted(resources.values(), key=lambda r: (r.name, str(r.id))) if r.id not in reached]
 
         active = [status.value for status in ACTIVE_STATUSES]
+        in_this_tree: SQLColumnExpression[uuid.UUID] = BookingResource.resource_id
+        if s.get_bind().dialect.name == "sqlite":
+            # Hidden from SQLite's planner, which has no statistics: it would look up every resource of the tree for
+            # every booking of the window in the index on (booking, resource), seconds for hundreds of people.
+            in_this_tree = func.coalesce(BookingResource.resource_id, BookingResource.resource_id)
         rows = s.execute(
             select(
                 BookingResource.resource_id,
@@ -71,7 +76,7 @@ def build_utilization(
             .join(Booking, Booking.id == BookingResource.booking_id)
             .join(BookingType, BookingType.id == Booking.booking_type_id)
             .where(
-                BookingResource.resource_id.in_(order),
+                in_this_tree.in_(order),
                 Booking.status.in_(active),
                 BookingType.blocks.in_([Blocks.EVERYWHERE.value, Blocks.SHARED.value]),
                 Booking.start_at < end,

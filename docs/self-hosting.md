@@ -163,18 +163,30 @@ docker compose run --rm -T --no-deps --entrypoint sh app \
 docker compose start app
 ```
 
-With PostgreSQL, restore the volume the same way (it holds the key), then the database, with the app stopped:
+With PostgreSQL, restore the volume the same way (it holds the key), then the database, with the app stopped
+(and a worker you run apart from it):
 
 ```sh
 docker compose -f compose.yaml -f compose.postgres.yaml stop app
 docker compose -f compose.yaml -f compose.postgres.yaml exec -T db \
-  pg_restore -U open_scheduler -d open_scheduler --clean --if-exists --no-owner < open-scheduler.dump
+  sh -c 'dropdb -U open_scheduler --force open_scheduler && createdb -U open_scheduler open_scheduler \
+  && pg_restore -U open_scheduler -d open_scheduler --no-owner --exit-on-error' < open-scheduler.dump
 docker compose -f compose.yaml -f compose.postgres.yaml start app
 ```
 
+That makes the database anew first, so nothing of the old one stays. Don't restore over it with `pg_restore --clean`
+instead: that removes only the tables the backup knows, so after an upgrade the newer version's tables stay, part of
+the restore fails, and the next upgrade stops at a table that already exists.
+
 **Upgrades.** Back up, then `git pull` and `docker compose up -d --build` (or a newer `image:` tag and `docker compose
-up -d`). The app migrates the database as it starts. There's no going back: an older app refuses a database a newer
-one migrated ("the database is newer than this engine"), so restore the backup instead.
+up -d`). The app migrates the database as it starts. An older app refuses a database a newer one migrated ("the
+database is newer than this engine"), so to go back to the version you had, restore the backup you made before:
+
+1. Check out that version (`git checkout <commit>`), or set its `image:` tag.
+2. Restore as above, but leave out every `start app`: it would start the newer version, which would migrate the
+   restored database again.
+3. Run `docker compose up -d --build`, or `docker compose up -d` with an image tag (with PostgreSQL, with both `-f`
+   options).
 
 ## SQLite's files
 
@@ -231,9 +243,10 @@ log.
 - **Settings:** `env` takes any other setting by name, `extraEnv` whole entries. The pods read secrets from files,
   never from `env` values.
 - **Upgrades:** back up, then `helm upgrade` with the new chart and image. With SQLite the old pod stops before the
-  new one starts. There's no going back to an older version.
+  new one starts. An older version refuses the migrated database: going back means restoring the backup too.
 - **Backups:** the database (the claim, with the pod scaled to 0, or `pg_dump`) and the Secret holding the key: one
-  without the other can't be restored.
+  without the other can't be restored. Restore a dump into a new, empty database, never over the old one with
+  `pg_restore --clean` (see [Restoring](#docker-compose) under Docker Compose).
 - **PgBouncer** in transaction mode breaks the migration's advisory lock and the live updates' `LISTEN`/`NOTIFY`:
   connect the app to PostgreSQL directly, or through PgBouncer in session mode.
 - **Pictures:** `files.kind` is `local` (in `/data/files`), `s3` or `"off"`. With SQLite they're in the data claim.

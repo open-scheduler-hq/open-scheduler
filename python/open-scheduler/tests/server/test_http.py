@@ -285,3 +285,35 @@ def test_the_probes_answer_under_the_public_path(minimal: dict[str, str]) -> Non
     with TestClient(engine(minimal, PUBLIC_URL="https://scheduler.example.com/api")) as client:
         assert client.get("/api/healthz").status_code == 200
         assert client.get("/healthz").status_code == 200
+
+
+# --- compression ------------------------------------------------------------------------------------------------------
+
+GZIP = {"Accept-Encoding": "gzip"}
+
+
+def test_reads_are_compressed_for_clients_that_take_it(minimal: dict[str, str], keys: Keys) -> None:
+    with TestClient(engine(minimal, ROLE_MAP='{"admins": "owner"}')) as client:
+        headers = bearer(keys.rsa, "alice", "admins")
+        for n in range(20):
+            made = client.post("/v1/workspaces", json={"name": f"Team {n}", "time_zone": "UTC"}, headers=headers)
+            assert made.status_code == 201, made.text
+        zipped = client.get("/v1/workspaces", headers=headers | GZIP)
+        plain = client.get("/v1/workspaces", headers=headers | {"Accept-Encoding": "identity"})
+        small = client.get("/v1/me", headers=headers | GZIP)
+        document = client.get("/openapi.json", headers=GZIP)
+    assert zipped.headers["content-encoding"] == "gzip"
+    assert "accept-encoding" in listed(zipped.headers["vary"])
+    assert int(zipped.headers["content-length"]) < len(plain.content) / 3
+    assert "content-encoding" not in plain.headers
+    assert zipped.json() == plain.json()
+    assert len(small.content) < 1024 and "content-encoding" not in small.headers
+    assert document.headers["content-encoding"] == "gzip"
+
+
+def test_an_answer_to_a_write_isnt_compressed(minimal: dict[str, str], keys: Keys) -> None:
+    body = {"name": "Team", "time_zone": "UTC", "description": "a" * 2000}
+    with TestClient(engine(minimal, ROLE_MAP='{"admins": "owner"}')) as client:
+        made = client.post("/v1/workspaces", json=body, headers=bearer(keys.rsa, "alice", "admins") | GZIP)
+    assert made.status_code == 201, made.text
+    assert len(made.content) > 1024 and "content-encoding" not in made.headers

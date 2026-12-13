@@ -11,6 +11,10 @@ Everything below will be the first release, 0.1.0: the v1 roadmap ([docs/roadmap
 
 ### Changed
 
+- **The app and the engine compress the API's answers to reads** (GZip, 1 KB and more; not the event stream), and an
+  app with a server of its own can with `open_scheduler.server.CompressedReads`.
+- **`<os-balances>` shows four cards, then "Show all"** (`limit`), the person's own before the workspace's, and reads
+  only those: the budgets of many projects no longer push a workspace's timeline off the screen.
 - **The library works with SQLAlchemy 2.0** as well as 2.1, so it installs beside apps still on 2.0. The Python tests
   also run on the lowest versions the packages allow (`just test-lowest`, and in CI).
 - **SQLite files use a write-ahead log** (WAL) once a `Database` made from a URL has opened them: readers and the
@@ -32,6 +36,12 @@ Everything below will be the first release, 0.1.0: the v1 roadmap ([docs/roadmap
 
 ### Fixed
 
+- **Going back to an older version with PostgreSQL:** the documented restore, `pg_restore --clean`, failed when the
+  newer version had added tables, and the next upgrade then stopped. [docs/self-hosting.md](docs/self-hosting.md) now
+  restores into a new database, and says how to go back.
+- **A year of utilization for hundreds of people** took SQLite seconds per request; it takes about a tenth of that.
+  Saving a booking that counts against a big project budget is faster too.
+- **The timeline asks once when it opens:** on a connection slower than a fifth of a second it loaded everything twice.
 - An AI setup whose parameter's default names people on a resource is refused, as one that names them directly is.
 - An AI answer nested too deeply to read is a bad answer (`ai.bad_answer`), not an internal error.
 - Exporting a workspace as a template from Python refuses a locale the template format doesn't take, as the API does.

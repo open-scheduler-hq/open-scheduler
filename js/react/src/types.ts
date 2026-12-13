@@ -121,5 +121,7 @@ export type BalancesProps = CommonProps &
     credentials?: RequestCredentials;
     live?: Flag;
     bridgeDays?: Flag;
+    /** The cards shown before "Show all"; default: 4. */
+    limit?: number | string;
     getHeaders?: HeaderSource;
   };

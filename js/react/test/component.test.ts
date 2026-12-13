@@ -72,6 +72,7 @@ describe('component() (M5 spec §17)', () => {
         credentials: 'include',
         live: false,
         bridgeDays: 'off',
+        limit: 6,
         getHeaders: headers,
       }),
     );
@@ -87,6 +88,7 @@ describe('component() (M5 spec §17)', () => {
       credentials: 'include',
       live: 'false',
       'bridge-days': 'off',
+      limit: '6',
     });
     expect(typeof (element as unknown as { getHeaders: unknown }).getHeaders).toBe('function');
   });

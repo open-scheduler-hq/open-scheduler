@@ -31,7 +31,16 @@ from ..hooks import Hooks
 from ..plugins import PluginError, Plugins
 from ..service import Scheduler
 from ..storage import Database
-from .blocks import BodyLimit, GetOnlyRoute, PublicUrl, ReadinessProbe, cors_middleware, files_limit, worker_lifespan
+from .blocks import (
+    BodyLimit,
+    CompressedReads,
+    GetOnlyRoute,
+    PublicUrl,
+    ReadinessProbe,
+    cors_middleware,
+    files_limit,
+    worker_lifespan,
+)
 from .database import database_problems, prepare_database
 from .settings import PREFIX, EngineSettings
 
@@ -188,8 +197,8 @@ def create_server(
 
     routes: list[BaseRoute] = [Route("/healthz", GetOnlyRoute(healthz)), Route("/readyz", GetOnlyRoute(readyz))]
     if settings.serve_openapi:
-        routes.append(Route("/openapi.json", GetOnlyRoute(openapi)))
-    routes.append(Mount("/", app=api))  # every other path is the API's, with its 404 problem
+        routes.append(Route("/openapi.json", CompressedReads(GetOnlyRoute(openapi))))
+    routes.append(Mount("/", app=CompressedReads(api)))  # every other path is the API's, with its 404 problem
 
     middleware: list[Middleware] = []
     if settings.public_url is not None:  # first, so that everything after sees the public address

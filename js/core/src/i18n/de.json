@@ -143,6 +143,8 @@
   "ui.balances.used": "Genommen: {amount}",
   "ui.balances.requested": "Beantragt: {amount}",
   "ui.balances.expires": "{amount} verfallen am {date}",
+  "ui.balances.show_all": "Alle anzeigen",
+  "ui.balances.show_fewer": "Weniger anzeigen",
   "ui.balances.bridges": "Brückentage",
   "ui.balances.bridge": "{take, plural, one {# Tag} other {# Tage}} frei für {off, plural, one {# Tag} other {# Tage}} am Stück",
   "ui.balances.bridge_take": "{dates} nehmen",

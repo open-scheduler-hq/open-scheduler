@@ -113,6 +113,21 @@ def test_the_library_answers_signed_in_members(
     assert client.get("/api/v1/plugins/nothing/ui.js").status_code == 404  # public: no organization needed
 
 
+def test_the_librarys_reads_are_compressed_and_the_session_isnt(
+    client: TestClient, database: Database, clock: FakeClock
+) -> None:
+    """The session's answer holds the token writes carry, so its length must say nothing about it."""
+    settings = app_state(client.app).settings  # type: ignore[arg-type]
+    alice = make_user(database, clock, "alice@x.example", "Alice")
+    organizations = [make_organization(database, clock, f"Acme {n}", alice).id for n in range(12)]
+    signed_in_client(client, database, settings, clock, alice, organizations[0])
+    gzip = {"Accept-Encoding": "gzip"}
+    assert client.get("/api/v1/openapi.json", headers=gzip).headers["content-encoding"] == "gzip"
+    session = client.get("/api/app/v1/session", headers=gzip)
+    assert session.status_code == 200 and session.json()["csrf_token"]
+    assert len(session.content) > 1024 and "content-encoding" not in session.headers
+
+
 def test_the_apps_api_is_its_own(client: TestClient) -> None:
     status = client.get("/api/app/v1/status")
     assert status.status_code == 200

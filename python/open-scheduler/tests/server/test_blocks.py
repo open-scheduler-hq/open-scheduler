@@ -15,14 +15,16 @@ from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse, PlainTextResponse, Response
-from starlette.routing import Route
+from starlette.routing import Mount, Route
 from starlette.testclient import TestClient
+from starlette.types import Message, Receive, Scope, Send
 
 import open_scheduler.server as server
 from open_scheduler.plugins import Plugins
 from open_scheduler.server import (
     MIGRATION_LOCK,
     BodyLimit,
+    CompressedReads,
     GetOnlyRoute,
     MigrationHistory,
     PublicUrl,
@@ -48,6 +50,7 @@ def anyio_backend() -> str:
 
 NAMES = {
     "BodyLimit",
+    "CompressedReads",
     "GetOnlyRoute",
     "MIGRATION_LOCK",
     "MigrationHistory",
@@ -65,6 +68,44 @@ NAMES = {
 def test_the_package_lists_its_blocks() -> None:
     assert set(server.__all__) >= NAMES
     assert isinstance(MIGRATION_LOCK, int)
+
+
+@pytest.mark.parametrize("kind", ["text/event-stream; charset=utf-8", "image/png"])
+async def test_a_stream_or_a_picture_passes_as_it_comes(kind: str) -> None:
+    """The stream's headers too, before its first event: a client is connected when it has them."""
+    sent: list[Message] = []
+    before_the_first_part: list[int] = []
+    start = {"type": "http.response.start", "status": 200, "headers": [(b"content-type", kind.encode())]}
+    parts = [
+        {"type": "http.response.body", "body": b"x" * 2000, "more_body": True},
+        {"type": "http.response.body", "body": b"y", "more_body": False},
+    ]
+
+    async def app(scope: Scope, receive: Receive, send: Send) -> None:
+        await send(start)
+        before_the_first_part.append(len(sent))
+        for part in parts:
+            await send(part)
+
+    async def receive() -> Message:
+        raise AssertionError("nothing is read")
+
+    async def send(message: Message) -> None:
+        sent.append(message)
+
+    scope = {"type": "http", "method": "GET", "path": "/", "headers": [(b"accept-encoding", b"gzip")]}
+    await CompressedReads(app)(scope, receive, send)
+    assert before_the_first_part == [1]
+    assert sent == [start, *parts]
+
+
+def test_a_mounted_apps_routes_are_still_found_by_name() -> None:
+    async def address(request: Request) -> Response:
+        return PlainTextResponse(str(request.url_for("named", id="7")))
+
+    inner = Starlette(routes=[Route("/address", address), Route("/things/{id}", address, name="named")])
+    with TestClient(Starlette(routes=[Mount("/api", app=CompressedReads(inner))])) as client:
+        assert client.get("/api/address").text == "http://testserver/api/things/7"
 
 
 # --- the HTTP blocks -----------------------------------------------------------------------------------------------

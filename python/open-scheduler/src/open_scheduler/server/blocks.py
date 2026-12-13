@@ -1,6 +1,7 @@
 """The engine's building blocks (M7 spec §3.4), public for an app that builds its own server on the library, as the
-engine does in `app.py`: a body limit, a public URL, CORS that answers listed origins only, `/readyz`'s probe, routes
-that answer GET and HEAD, and a lifespan that runs a scheduler's worker. They need Starlette, not uvicorn."""
+engine does in `app.py`: a body limit, a public URL, CORS that answers listed origins only, compressed reads,
+`/readyz`'s probe, routes that answer GET and HEAD, and a lifespan that runs a scheduler's worker. They need
+Starlette, not uvicorn."""
 
 import asyncio
 import contextlib
@@ -13,8 +14,10 @@ import anyio.to_thread
 from starlette.datastructures import Headers
 from starlette.middleware import Middleware
 from starlette.middleware.cors import CORSMiddleware
+from starlette.middleware.gzip import GZipMiddleware
 from starlette.requests import Request
 from starlette.responses import Response
+from starlette.routing import BaseRoute
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from ..api.problems import problem_response
@@ -29,6 +32,7 @@ __all__ = [
     "CORS_HEADERS",
     "CORS_METHODS",
     "BodyLimit",
+    "CompressedReads",
     "GetOnlyRoute",
     "PublicUrl",
     "ReadinessProbe",
@@ -40,6 +44,7 @@ __all__ = [
 _log = logging.getLogger(__name__)
 
 _ALLOW: Final = "GET, HEAD"
+_GZIP_LEVEL: Final = 4  # of 9: nearly as small for JSON, for a fraction of the processor time
 CORS_METHODS: Final = ("GET", "POST", "PUT", "PATCH", "DELETE")
 CORS_HEADERS: Final = ("Authorization", "Content-Type", "If-Match", "Last-Event-ID")  # spec §3.4, the stream's included
 CORS_EXPOSED: Final = ("ETag", "Content-Disposition", "WWW-Authenticate", "Retry-After", "Location")
@@ -97,6 +102,43 @@ class ReadinessProbe:
 
 
 # --- CORS, the body limit and the public URL (spec §3.4; decisions 5, 6) ------------------------------------------
+
+
+class CompressedReads:
+    """GZip for the answers to GET that are 1 KB and more, when the client takes it: a year of a large workspace is
+    many megabytes of JSON, a small fraction of that compressed. The event stream is left as it is, so each event
+    still arrives at once, and so are pictures, which are compressed already. So are the answers to writes: theirs are
+    small, and they show the whole secrets (a new webhook's, a feed's address), which a compressed length could give
+    away."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    @property
+    def routes(self) -> list[BaseRoute]:
+        """The app's own: a mount finds a route by its name through them (`url_for`, for a feed's address)."""
+        return getattr(self.app, "routes", [])
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or scope["method"] != "GET":
+            await self.app(scope, receive, send)
+            return
+
+        async def answer(scope: Scope, receive: Receive, compressed: Send) -> None:
+            chosen = compressed
+
+            async def choose(message: Message) -> None:
+                nonlocal chosen
+                if message["type"] == "http.response.start":
+                    kind = Headers(raw=message.get("headers", [])).get("content-type", "")
+                    # Around GZip, not through it: before Starlette 1.8 it held the stream's headers until an event.
+                    if kind.startswith(("text/event-stream", "image/")):
+                        chosen = send
+                await chosen(message)
+
+            await self.app(scope, receive, choose)
+
+        await GZipMiddleware(answer, minimum_size=1024, compresslevel=_GZIP_LEVEL)(scope, receive, send)
 
 
 class StrictCors(CORSMiddleware):

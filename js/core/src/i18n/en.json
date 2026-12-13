@@ -143,6 +143,8 @@
   "ui.balances.used": "Used: {amount}",
   "ui.balances.requested": "Requested: {amount}",
   "ui.balances.expires": "{amount} expire on {date}",
+  "ui.balances.show_all": "Show all",
+  "ui.balances.show_fewer": "Show fewer",
   "ui.balances.bridges": "Bridge days",
   "ui.balances.bridge": "{take, plural, one {# day} other {# days}} off for {off, plural, one {# day} other {# days}} away",
   "ui.balances.bridge_take": "Take {dates}",

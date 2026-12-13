@@ -40,6 +40,11 @@ function json(body: unknown, status = 200): Response {
 interface Server {
   quotas: unknown[];
   reads: number;
+  /** The quotas whose balance was asked for, in order; those in `refused` answer 403. */
+  asked: string[];
+  refused: string[];
+  /** Balances answer 500. */
+  broken?: boolean;
   streams: Request[];
   push?: (text: string) => void;
 }
@@ -52,7 +57,13 @@ function serve(server: Server) {
       server.reads += 1;
       return json({ items: server.quotas });
     }
-    if (path === '/v1/quotas/q-leave/balances') return json({ items: [balance] });
+    const asked = /^\/v1\/quotas\/([^/]+)\/balances$/.exec(path)?.[1];
+    if (asked) {
+      server.asked.push(asked);
+      if (server.broken) return json({ status: 500, title: 'Internal Server Error', code: 'internal' }, 500);
+      if (server.refused.includes(asked)) return json({ status: 403, title: 'Forbidden', code: 'forbidden' }, 403);
+      return json({ items: [balance] });
+    }
     if (path === `/v1/workspaces/${WS}/bridge-days`) return json({ items: [] });
     if (path === `/v1/workspaces/${WS}/stream`) {
       server.streams.push(request);
@@ -89,7 +100,7 @@ describe('<os-balances>', () => {
   let server: Server;
 
   beforeEach(() => {
-    server = { quotas: [quota], reads: 0, streams: [] };
+    server = { quotas: [quota], reads: 0, asked: [], refused: [], streams: [] };
     vi.stubGlobal('fetch', serve(server));
   });
 
@@ -126,6 +137,104 @@ describe('<os-balances>', () => {
     const balances = make({ live: 'off' });
     await settle();
     expect(balances.hidden).toBe(true);
+  });
+
+  describe('with many quotas', () => {
+    const budgets = Array.from({ length: 60 }, (_, n) => ({
+      ...quota,
+      id: `q-budget-${n}`,
+      name: `Budget ${n}`,
+      per: 'workspace',
+    }));
+    const names = (balances: OsBalances) =>
+      [...(balances.shadowRoot?.querySelectorAll('.osb-row h3') ?? [])].map((h) => h.textContent);
+    const toggle = (balances: OsBalances) => balances.shadowRoot?.querySelector<HTMLButtonElement>('.osb-toggle');
+
+    beforeEach(() => {
+      server.quotas = [...budgets, quota];
+    });
+
+    it('shows and reads the first four, the person’s own before the workspace’s', async () => {
+      const balances = make({ live: 'off' });
+      await settle();
+      expect(names(balances)).toEqual(['Annual leave', 'Budget 0', 'Budget 1', 'Budget 2']);
+      expect(server.asked).toHaveLength(5); // one more, to know whether there are more
+      expect(toggle(balances)?.textContent).toBe('Show all');
+    });
+
+    it('shows all and fewer again, keeping the focus on the button', async () => {
+      const balances = make({ live: 'off' });
+      await settle();
+      toggle(balances)?.focus();
+      toggle(balances)?.click();
+      toggle(balances)?.click(); // while it reads: nothing more
+      expect(toggle(balances)?.getAttribute('aria-busy')).toBe('true');
+      await settle();
+      expect(toggle(balances)?.hasAttribute('aria-busy')).toBe(false);
+      expect(names(balances)).toHaveLength(61);
+      expect(toggle(balances)?.textContent).toBe('Show fewer');
+      expect(balances.shadowRoot?.activeElement).toBe(toggle(balances));
+      toggle(balances)?.click();
+      await settle();
+      expect(names(balances)).toHaveLength(4);
+    });
+
+    it('starts with the first few again for another person', async () => {
+      const balances = make({ live: 'off' });
+      await settle();
+      toggle(balances)?.click();
+      await settle();
+      balances.setAttribute('resource', 'res-bob');
+      await settle();
+      expect(names(balances)).toHaveLength(4);
+    });
+
+    it('takes the limit it is given', async () => {
+      const balances = make({ live: 'off', limit: '2' });
+      await settle();
+      expect(names(balances)).toEqual(['Annual leave', 'Budget 0']);
+    });
+
+    it('reads on past the ones the reader may not see', async () => {
+      server.refused = budgets.slice(0, 10).map((budget) => budget.id);
+      const balances = make({ live: 'off' });
+      await settle();
+      expect(names(balances)).toEqual(['Annual leave', 'Budget 10', 'Budget 11', 'Budget 12']);
+    });
+
+    it('has no button when the reader may not see the rest', async () => {
+      server.quotas = budgets.slice(0, 6);
+      server.refused = ['q-budget-4', 'q-budget-5'];
+      const balances = make({ live: 'off' });
+      await settle();
+      expect(names(balances)).toHaveLength(4);
+      expect(toggle(balances)).toBeNull();
+    });
+
+    it('keeps the cards and the button when showing all fails', async () => {
+      const balances = make({ live: 'off' });
+      const errors: Event[] = [];
+      balances.addEventListener('os-error', (event) => errors.push(event));
+      await settle();
+      server.broken = true;
+      toggle(balances)?.click();
+      await settle();
+      expect(errors).toHaveLength(1);
+      expect(names(balances)).toHaveLength(4);
+      expect(toggle(balances)?.textContent).toBe('Show all');
+      server.broken = false;
+      toggle(balances)?.click();
+      await settle();
+      expect(names(balances)).toHaveLength(61);
+    });
+
+    it('has no button when all fit', async () => {
+      server.quotas = budgets.slice(0, 4);
+      const balances = make({ live: 'off' });
+      await settle();
+      expect(names(balances)).toHaveLength(4);
+      expect(toggle(balances)).toBeNull();
+    });
   });
 
   it('lays the rows out in one column under 600 px', async () => {

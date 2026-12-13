@@ -17,7 +17,7 @@ from decimal import Decimal
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import Select, delete, select
+from sqlalchemy import Select, delete, func, select
 from sqlalchemy.orm import selectinload
 
 from ..engine import ACTIVE_STATUSES, Allocation, Blocks, BookingSpec, BookingStatus, OnConflict
@@ -248,16 +248,18 @@ def quota_checks(s: OSSession, quotas: Sequence[QuotaSpec], booking_id: uuid.UUI
 def _others(
     s: OSSession, quota_id: uuid.UUID, subjects: Sequence[str], booking_id: uuid.UUID
 ) -> dict[str, dict[date, Decimal]]:
-    """The subjects' usage from every other booking, per date."""
+    """The subjects' usage from every other booking, per date. The database counts the equal amounts of a date, so a
+    project's budget with thousands of bookings reads a few rows a day: multiplied here, they stay exact, which a
+    `sum()` over SQLite's text isn't."""
     found: dict[str, dict[date, Decimal]] = {}
     rows = s.execute(
-        select(QuotaUsage.subject, QuotaUsage.date, QuotaUsage.amount).where(
-            QuotaUsage.quota_id == quota_id, QuotaUsage.subject.in_(subjects), QuotaUsage.booking_id != booking_id
-        )
+        select(QuotaUsage.subject, QuotaUsage.date, QuotaUsage.amount, func.count())
+        .where(QuotaUsage.quota_id == quota_id, QuotaUsage.subject.in_(subjects), QuotaUsage.booking_id != booking_id)
+        .group_by(QuotaUsage.subject, QuotaUsage.date, QuotaUsage.amount)
     )
-    for subject, day, amount in rows:
+    for subject, day, amount, times in rows:
         days = found.setdefault(subject, {})
-        days[day] = days.get(day, Decimal(0)) + amount
+        days[day] = days.get(day, Decimal(0)) + amount * times
     return found
 
 
@@ -391,13 +393,14 @@ def subject_balances(s: OSSession, quota: Quota, day: date, subjects: Sequence[s
     booked: dict[str, dict[date, Decimal]] = {subject: {} for subject in subjects}
     requested: dict[str, dict[date, Decimal]] = {subject: {} for subject in subjects}
     rows = s.execute(
-        select(QuotaUsage.subject, QuotaUsage.date, QuotaUsage.amount, Booking.status)
+        select(QuotaUsage.subject, QuotaUsage.date, QuotaUsage.amount, Booking.status, func.count())
         .join(Booking, Booking.id == QuotaUsage.booking_id)
         .where(QuotaUsage.quota_id == quota.id, QuotaUsage.subject.in_(subjects), Booking.status.in_(active))
+        .group_by(QuotaUsage.subject, QuotaUsage.date, QuotaUsage.amount, Booking.status)  # as in `_others`
     )
-    for subject, when, amount, status in rows:
+    for subject, when, amount, status, times in rows:
         for totals in (booked, requested) if status == BookingStatus.REQUESTED.value else (booked,):
-            totals[subject][when] = totals[subject].get(when, Decimal(0)) + amount
+            totals[subject][when] = totals[subject].get(when, Decimal(0)) + amount * times
     grants = grant_specs(s, quota.id, subjects)
     allowances = allowance_specs(s, quota.id, subjects)
     employed = employments(s, spec, subjects)

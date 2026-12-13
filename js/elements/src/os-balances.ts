@@ -32,7 +32,11 @@ export const BALANCES_ATTRIBUTES = [
   'credentials',
   'live',
   'bridge-days',
+  'limit',
 ] as const;
+
+/** The cards shown before "Show all": a row of them on a wide page. */
+export const DEFAULT_LIMIT = 4;
 
 /** Milliseconds a burst of live changes waits before the balances are read again (decision 28). */
 export const REFRESH_MS = 500;
@@ -48,6 +52,7 @@ interface BalancesOptions {
   credentials: RequestCredentials;
   live: boolean;
   bridgeDays: boolean;
+  limit: number;
 }
 
 function off(value: string | null): boolean {
@@ -67,6 +72,7 @@ function readBalancesOptions(read: (name: string) => string | null): BalancesOpt
     credentials: text('credentials') === 'include' ? 'include' : 'same-origin',
     live: !off(read('live')),
     bridgeDays: !off(read('bridge-days')),
+    limit: /^[1-9]\d*$/.test(text('limit')) ? Number(text('limit')) : DEFAULT_LIMIT,
   };
 }
 
@@ -102,6 +108,9 @@ export class OsBalances extends HTMLElement {
   #liveKey = '';
   #refresh: ReturnType<typeof setTimeout> | undefined;
   #shown: Balances | undefined;
+  /** "Show all" was pressed, for this workspace and resource. */
+  #all = false;
+  readonly #toggle: HTMLButtonElement;
   #failed = false;
 
   constructor() {
@@ -110,6 +119,16 @@ export class OsBalances extends HTMLElement {
     this.#root.adoptedStyleSheets = sheets(parseTheme(this.getAttribute('theme')));
     this.#frame = element('section', 'osb');
     this.#root.append(this.#frame);
+    this.#toggle = element('button', 'os-toolbar-button osb-toggle');
+    this.#toggle.type = 'button';
+    this.#toggle.addEventListener('click', () => {
+      if (this.#toggle.hasAttribute('aria-busy')) return; // a hundred budgets take a moment
+      this.#all = !this.#all;
+      this.#toggle.setAttribute('aria-busy', 'true');
+      void this.#load().finally(() => {
+        this.#toggle.removeAttribute('aria-busy');
+      });
+    });
   }
 
   /** Extra request headers, e.g. `() => ({ Authorization: 'Bearer …' })`. Never put tokens in attributes. */
@@ -179,7 +198,9 @@ export class OsBalances extends HTMLElement {
 
   #apply(): void {
     const options = readBalancesOptions((name) => this.getAttribute(name));
+    const before = this.#options;
     this.#options = options;
+    if (before?.workspace !== options?.workspace || before?.resource !== options?.resource) this.#all = false;
     if (!options) {
       this.#stopLive();
       return;
@@ -238,6 +259,7 @@ export class OsBalances extends HTMLElement {
         resource: options.resource,
         date: options.date,
         bridgeDays: options.bridgeDays,
+        limit: this.#all ? undefined : options.limit,
         locale: options.locale,
       });
       if (token !== this.#loadToken) return;
@@ -248,7 +270,9 @@ export class OsBalances extends HTMLElement {
       if (token !== this.#loadToken) return;
       const problem: Problem = isProblem(error) ? error : networkProblem(error);
       this.#failed = true;
-      this.#renderFailure();
+      // "Show all" that failed: the cards stay as they were, and the button works again. `os-error` says why.
+      if (this.#toggle.hasAttribute('aria-busy')) this.#all = !this.#all;
+      else this.#renderFailure();
       emit(this, 'os-error', { problem, message: this.#t.formatProblem(problem) });
     }
   }
@@ -305,12 +329,18 @@ export class OsBalances extends HTMLElement {
   }
 
   #render(found: Balances): void {
+    const focused = this.#root.activeElement === this.#toggle;
     this.hidden = found.rows.length === 0;
     const t = this.#t;
-    const heading = element('h2', '', t.t('ui.balances.title'));
+    const heading = element('div', 'osb-heading');
+    heading.append(element('h2', '', t.t('ui.balances.title')));
     const list = element('ul', 'osb-rows');
     for (const row of found.rows) list.append(this.#row(row));
     const parts: HTMLElement[] = [heading, list];
+    if (found.more || (this.#all && found.rows.length > (this.#options?.limit ?? DEFAULT_LIMIT))) {
+      this.#toggle.textContent = t.t(this.#all ? 'ui.balances.show_fewer' : 'ui.balances.show_all');
+      heading.append(this.#toggle);
+    }
     if (found.bridges.length) {
       const title = element('h3', '', t.t('ui.balances.bridges'));
       const bridges = element('ul', 'osb-bridges');
@@ -318,6 +348,7 @@ export class OsBalances extends HTMLElement {
       parts.push(title, bridges);
     }
     this.#frame.replaceChildren(...parts);
+    if (focused && this.#toggle.isConnected) this.#toggle.focus(); // it left the page for a moment
   }
 
   #row({ quota, balance, prorated }: BalanceRow): HTMLElement {

@@ -262,6 +262,8 @@ export class OsTimeline extends HTMLElement {
   #images: ImageCache | undefined;
   /** The window the stores hold, and the latest range Bryntum showed. */
   #loaded: Range | undefined;
+  /** The load on its way, and its window: a range inside it waits for it instead of asking again. */
+  #loading: { window: Range; done: Promise<boolean> } | undefined;
   #visible: Range | undefined;
   #loadToken = 0;
   /** Counts the moves to a period, so only the latest one scrolls again (`#scrollTo`). */
@@ -556,6 +558,7 @@ export class OsTimeline extends HTMLElement {
     for (const dialog of this.#root.querySelectorAll('dialog')) dialog.close();
     this.#toolbar.render([], this.#t('ui.toolbar'), this.#t('ui.toolbar.more'));
     this.#loadToken++;
+    this.#loading = undefined;
     this.#stopLive();
     clearTimeout(this.#rangeTimer);
     clearTimeout(this.#viewTimer);
@@ -633,7 +636,7 @@ export class OsTimeline extends HTMLElement {
     this.#checkZone(options.timeZone);
     if (before?.locale !== options.locale) {
       this.#applyLocale(options.locale);
-      if (before) this.#loaded = undefined; // holiday names come in the page's language: load them again
+      if (before) this.#loaded = this.#loading = undefined; // holiday names come in the page's language: load them again
     }
     if (this.#rebuildClient || !this.#controller) {
       this.#rebuildClient = false;
@@ -650,7 +653,7 @@ export class OsTimeline extends HTMLElement {
       });
       this.#images?.dispose();
       this.#images = new ImageCache(client);
-      this.#loaded = undefined;
+      this.#loaded = this.#loading = undefined;
       void this.#plugins.load(options.locale);
     } else if (before?.locale !== options.locale) {
       void this.#plugins.load(options.locale); // their texts in the new language
@@ -1051,7 +1054,16 @@ export class OsTimeline extends HTMLElement {
       this.#syncUtilization(); // reads only if its step or week start changed
       return true;
     }
-    return this.#load(loadWindow(this.#view, visible)); // the view shown, which the user may have picked
+    // The view settles while its first load is on its way, which a slow answer turned into a second load of it all.
+    if (kind === 'range' && this.#loading && covers(this.#loading.window, visible)) return this.#loading.done;
+    const window = loadWindow(this.#view, visible); // the view shown, which the user may have picked
+    const loading = { window, done: this.#load(window) };
+    this.#loading = loading;
+    try {
+      return await loading.done;
+    } finally {
+      if (this.#loading === loading) this.#loading = undefined;
+    }
   }
 
   /** Whether the stores hold the window now: false when the load failed, or a newer load or a teardown won. */

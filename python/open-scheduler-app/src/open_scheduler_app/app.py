@@ -33,7 +33,15 @@ from open_scheduler.api import scheduler_of
 from open_scheduler.api.plugin_routes import PublicRoute
 from open_scheduler.api.problems import problem_response
 from open_scheduler.identity import default_fetch
-from open_scheduler.server import BodyLimit, GetOnlyRoute, PublicUrl, ReadinessProbe, cors_middleware, files_limit
+from open_scheduler.server import (
+    BodyLimit,
+    CompressedReads,
+    GetOnlyRoute,
+    PublicUrl,
+    ReadinessProbe,
+    cors_middleware,
+    files_limit,
+)
 
 from .ai import attach_ai
 from .api import create_app_api
@@ -188,9 +196,9 @@ def create_app(
     routes: list[BaseRoute] = [
         Route("/healthz", GetOnlyRoute(healthz)),
         Route("/readyz", GetOnlyRoute(readyz)),
-        Route(LIBRARY_DOCUMENT, GetOnlyRoute(library_document)),
-        Mount("/api/app", app=create_app_api(state)),
-        Mount("/api", app=api),
+        Route(LIBRARY_DOCUMENT, CompressedReads(GetOnlyRoute(library_document))),
+        Mount("/api/app", app=create_app_api(state)),  # not compressed: its answers hold sessions' secrets
+        Mount("/api", app=CompressedReads(api)),
         Route("/{path:path}", web_app(web_dist or WEB_DIST)),  # last: every other path is the web app's
     ]
     middleware: list[Middleware] = [Middleware(_AskedAt)]

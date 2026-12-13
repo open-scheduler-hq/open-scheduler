@@ -367,6 +367,8 @@ const UI = [
   'ui.balances.used',
   'ui.balances.requested',
   'ui.balances.expires',
+  'ui.balances.show_all',
+  'ui.balances.show_fewer',
   'ui.balances.bridges',
   'ui.balances.bridge',
   'ui.balances.bridge_take',

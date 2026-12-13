@@ -81,7 +81,7 @@ describe('loadBalances', () => {
   it('asks for no `me` without a per-user quota, and has nothing without quotas', async () => {
     const { client, asked } = server({ '/v1/quotas': () => json({ items: [] }) });
     const found = await loadBalances(client, { workspace: WS, resource: ALICE, bridgeDays: true });
-    expect(found).toEqual({ rows: [], bridges: [] });
+    expect(found).toEqual({ rows: [], bridges: [], more: false });
     expect(asked.map((url) => url.pathname)).toEqual(['/v1/quotas']);
   });
 

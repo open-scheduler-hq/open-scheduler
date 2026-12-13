@@ -2996,6 +2996,8 @@ next twelve months, leaving out those already booked.
 - **Whose:** `resource` names a resource for `per: "resource"` quotas; quotas `per: "user"` show the signed-in user's
   own (`GET /v1/me`), and `per: "workspace"` ones the workspace's. A quota the reader may not see (`balances: "own"`,
   a private type) is left out, and with nothing to show the element is `hidden`.
+- **`limit`** (default 4) is how many cards show before **Show all**; only those are read until then. The subject's own
+  come first, then the workspace's, so a hundred project budgets don't push a page's timeline off the screen.
 - **`date`** (`YYYY-MM-DD`, default today) picks the period and starts the bridge days' year.
 - **`live`** (on unless `false` or `off`) reads again 500 ms after the last of a burst of quota or booking changes from
   the server's stream (section 11), which it lets go while its tab is hidden and follows again, after one read, when it
@@ -3923,6 +3925,7 @@ that builds its own server. None of it needs uvicorn.
 | `BodyLimit(app, limit)` | at most `limit` bytes of body: 413 `request.too_large`, before the app reads a `Content-Length` over it |
 | `PublicUrl(app, url)` | every request as if it came to `url`: its scheme, host and root path, from which absolute URLs are built; put it first |
 | `cors_middleware(origins, extra_headers=())` | `StrictCors` as the engine sets it up: an origin that isn't listed gets no CORS header at all; put it before `BodyLimit`, so that a 413 carries them too |
+| `CompressedReads(app)` | GZip for the answers to GET of 1 KB and more, except the event stream and pictures; put it around the API: `Mount("/scheduler", app=CompressedReads(api))` |
 | `GetOnlyRoute(endpoint)` | a route that answers GET and HEAD, and 405 with `Allow: GET, HEAD` otherwise |
 | `ReadinessProbe(database, plugins, extra=())` | `/readyz`'s check, awaited: None when the database answers and no migration history is behind, otherwise why; one check at a time, in a thread |
 | `worker_lifespan(scheduler, *, run_jobs=True)` | a lifespan that runs the scheduler's worker while the app does, and ends its streams and stops it at the end |

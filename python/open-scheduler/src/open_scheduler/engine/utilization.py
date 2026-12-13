@@ -20,6 +20,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
 from fractions import Fraction
+from math import lcm
 from zoneinfo import ZoneInfo
 
 from .intervals import Interval, normalize
@@ -35,7 +36,8 @@ __all__ = [
     "utilization_buckets",
 ]
 
-_HOUR = timedelta(hours=1)
+_MICROSECOND = timedelta(microseconds=1)
+_MICROSECONDS = timedelta(hours=1) // _MICROSECOND  # in an hour
 _ZERO = Fraction(0)
 
 
@@ -116,16 +118,21 @@ def utilization_buckets(
 
 
 def measure(loads: ResourceLoads, buckets: Sequence[Interval]) -> list[Measure]:
-    """Each bucket's numbers for one resource."""
-    capacity = Fraction(loads.capacity)
-    times, away, booked, held = _steps(loads.away, loads.booked)
+    """Each bucket's numbers for one resource.
+
+    Counted in whole numbers, microseconds times amounts in units of 1/`scale`, and made fractions once per bucket: as
+    exact as fractions at every step, at a fraction of their cost (a year in weeks for hundreds of people)."""
+    scale = lcm(*(Fraction(amount).denominator for amount in _amounts(loads)))
+    capacity = _scaled(loads.capacity, scale)
+    times, away, booked, held = _steps(loads.away, loads.booked, scale)
     working = normalize(loads.working)
     ends = [last for _, last in working]
+    whole = capacity * _MICROSECONDS  # an hour of the whole capacity
     found: list[Measure] = []
     for start, end in buckets:
         pieces = _inside(working, ends, start, end)
-        present = available = used = maybe = _ZERO
-        peak: Fraction | None = None
+        present = available = used = maybe = 0
+        peak: int | None = None
         for first, last in pieces:
             for begin, finish, away_now, booked_now, held_now in _segments(first, last, times, away, booked, held):
                 if begin < finish:
@@ -133,14 +140,36 @@ def measure(loads: ResourceLoads, buckets: Sequence[Interval]) -> list[Measure]:
                 left = capacity - away_now
                 if left <= 0:
                     continue
-                hours = Fraction((finish - begin) // timedelta(microseconds=1), _HOUR // timedelta(microseconds=1))
-                present += hours
-                available += hours * left / capacity
-                used += hours * booked_now / capacity
-                maybe += hours * held_now / capacity
-        state = State.OFF if not pieces else State.AWAY if present == 0 else State.WORKING
-        found.append(Measure(state, present, available, used, peak, maybe))
+                length = (finish - begin) // _MICROSECOND
+                present += length
+                available += length * left
+                used += length * booked_now
+                maybe += length * held_now
+        if present == 0:
+            state = State.AWAY if pieces else State.OFF
+            found.append(Measure(state, _ZERO, _ZERO, _ZERO, None if peak is None else Fraction(peak, scale)))
+            continue
+        found.append(
+            Measure(
+                State.WORKING,
+                Fraction(present, _MICROSECONDS),
+                Fraction(available, whole),
+                Fraction(used, whole),
+                None if peak is None else Fraction(peak, scale),
+                Fraction(maybe, whole),
+            )
+        )
     return found
+
+
+def _amounts(loads: ResourceLoads) -> list[Decimal]:
+    return [loads.capacity, *(load.amount for load in (*loads.away, *loads.booked))]
+
+
+def _scaled(amount: Decimal, scale: int) -> int:
+    """`amount` in units of 1/`scale`, a multiple of its denominator."""
+    exact = Fraction(amount)
+    return exact.numerator * (scale // exact.denominator)
 
 
 def _inside(working: list[Interval], ends: list[datetime], start: datetime, end: datetime) -> list[Interval]:
@@ -171,27 +200,27 @@ def _next(day: date, step: UtilizationStep) -> date:
     return day + timedelta(days=1)
 
 
-Steps = tuple[list[datetime], list[Fraction], list[Fraction], list[Fraction]]
-Segment = tuple[datetime, datetime, Fraction, Fraction, Fraction]
+Steps = tuple[list[datetime], list[int], list[int], list[int]]
+Segment = tuple[datetime, datetime, int, int, int]
 
 
-def _steps(away: Sequence[Load], booked: Sequence[Load]) -> Steps:
+def _steps(away: Sequence[Load], booked: Sequence[Load], scale: int) -> Steps:
     """Away, booked and its tentative part as step functions: from `times[i]` on, until the next time, they're
-    `away[i]`, `booked[i]` and `tentative[i]`."""
-    changes: dict[datetime, list[Fraction]] = {}
+    `away[i]`, `booked[i]` and `tentative[i]`, in units of 1/`scale`."""
+    changes: dict[datetime, list[int]] = {}
     for loads, which in ((away, 0), (booked, 1)):
         for load in loads:
             if load.start >= load.end:
                 continue
-            amount = Fraction(load.amount)
+            amount = _scaled(load.amount, scale)
             for moment, sign in ((load.start, 1), (load.end, -1)):
-                now = changes.setdefault(moment, [_ZERO, _ZERO, _ZERO])
+                now = changes.setdefault(moment, [0, 0, 0])
                 now[which] += sign * amount
                 if which == 1 and load.tentative:
                     now[2] += sign * amount
     times = sorted(changes)
-    steps: tuple[list[Fraction], list[Fraction], list[Fraction]] = ([], [], [])
-    running = [_ZERO, _ZERO, _ZERO]
+    steps: tuple[list[int], list[int], list[int]] = ([], [], [])
+    running = [0, 0, 0]
     for moment in times:
         for which in range(3):
             running[which] += changes[moment][which]
@@ -203,9 +232,9 @@ def _segments(
     start: datetime,
     end: datetime,
     times: list[datetime],
-    away: list[Fraction],
-    booked: list[Fraction],
-    tentative: list[Fraction],
+    away: list[int],
+    booked: list[int],
+    tentative: list[int],
 ) -> list[Segment]:
     """`[start, end)` cut where away or booked changes, each part with its away, booked and tentative."""
     index = bisect_right(times, start) - 1
@@ -217,7 +246,7 @@ def _segments(
         if index >= 0:
             found.append((moment, finish, away[index], booked[index], tentative[index]))
         else:
-            found.append((moment, finish, _ZERO, _ZERO, _ZERO))
+            found.append((moment, finish, 0, 0, 0))
         moment = finish
         index += 1
     return found

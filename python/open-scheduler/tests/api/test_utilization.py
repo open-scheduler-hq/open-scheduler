@@ -7,8 +7,10 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import event
 
 from open_scheduler.api import render_openapi
+from open_scheduler.storage import Database
 
 from .build import call, create, error_items, problem
 from .conftest import HeaderHooks
@@ -324,3 +326,27 @@ def test_the_step_has_a_name_of_its_own_in_the_openapi_document() -> None:
     schemas = json.loads(render_openapi())["components"]["schemas"]
     assert "UtilizationStep" in schemas
     assert "Step" not in schemas
+
+
+def test_sqlite_doesnt_look_up_every_resource_for_every_booking(client: TestClient, db: Database) -> None:
+    """Without statistics SQLite took the index on (booking, resource) and tried each of the tree's resources for each
+    booking of the window: seconds for a year of hundreds of people."""
+    if db.dialect_name != "sqlite":
+        pytest.skip("SQLite's planner")
+    t = team(client)
+    book(client, t.allocation, t.alice, berlin(11), berlin(16), 60)
+    asked: list[tuple[str, Any]] = []
+
+    def keep(*args: Any) -> None:  # (connection, cursor, statement, parameters, ...)
+        asked.append((args[2], args[3]))
+
+    event.listen(db.engine, "before_cursor_execute", keep)
+    try:
+        read(client, t.workspace)
+    finally:
+        event.remove(db.engine, "before_cursor_execute", keep)
+    [(statement, parameters)] = [(s, p) for s, p in asked if "FROM os_booking_resource JOIN os_booking" in s]
+    with db.engine.connect() as connection:
+        plan = [row[3] for row in connection.exec_driver_sql(f"EXPLAIN QUERY PLAN {statement}", parameters)]
+    assert any("os_booking_resource" in step for step in plan)
+    assert not any("booking_id=? AND resource_id=?" in step for step in plan), plan

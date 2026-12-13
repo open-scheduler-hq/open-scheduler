@@ -17,6 +17,8 @@ export interface BalanceRow {
 export interface Balances {
   readonly rows: readonly BalanceRow[];
   readonly bridges: readonly Bridge[];
+  /** The reader may see more rows than the query's `limit`. */
+  readonly more: boolean;
 }
 
 export interface BalancesQuery {
@@ -26,6 +28,8 @@ export interface BalancesQuery {
   /** The day whose period shows (`YYYY-MM-DD`); default: today in the workspace's zone, as the server takes it. */
   readonly date?: string | undefined;
   readonly bridgeDays: boolean;
+  /** The most rows to read; default: all. */
+  readonly limit?: number | undefined;
   readonly locale?: string | undefined;
   /** The zone bookings' days and today are read in, for the bridge days; default: the workspace's. */
   readonly timeZone?: string | undefined;
@@ -161,40 +165,66 @@ async function zoneOf(client: ApiClient, workspace: string): Promise<string | un
   return data?.time_zone;
 }
 
+/** A balance to read: a quota, and its subject unless it's the workspace's. */
+type Candidate = readonly [quota: Quota, subject: string | undefined];
+
+/**
+ * The balances the reader may see, at most `limit`, in the candidates' order, and whether there are more.
+ * Some answers may be refusals, so it reads on, in growing steps, until it has one past the limit.
+ */
+async function readRows(
+  client: ApiClient,
+  candidates: readonly Candidate[],
+  date: string | undefined,
+  limit: number,
+): Promise<{ rows: BalanceRow[]; more: boolean }> {
+  const rows: BalanceRow[] = [];
+  let next = 0;
+  for (let step = limit + 1; next < candidates.length && rows.length <= limit; step *= 2) {
+    const read = await Promise.all(
+      candidates.slice(next, next + step).map(async ([quota, subject]): Promise<BalanceRow | undefined> => {
+        const balance = await balanceOf(client, quota, subject, date);
+        if (!balance) return undefined;
+        const full = balance.allowance_full;
+        const prorated =
+          balance.allowance !== null && full !== null && full !== undefined && balance.allowance !== full;
+        return { quota, balance, prorated };
+      }),
+    );
+    rows.push(...read.filter((row): row is BalanceRow => row !== undefined));
+    next += step;
+  }
+  return { rows: rows.slice(0, limit), more: rows.length > limit };
+}
+
 /**
  * The rows and bridge days for `query`. Network failures and unexpected answers reject, except the bridge days': a
  * failing bridge-days answer only leaves the suggestions out.
  */
 export async function loadBalances(client: ApiClient, query: BalancesQuery): Promise<Balances> {
   const quotas = await quotasOf(client, query.workspace);
-  if (!quotas.length) return { rows: [], bridges: [] };
+  if (!quotas.length) return { rows: [], bridges: [], more: false };
   let me: string | undefined;
   if (quotas.some((quota) => quota.per === 'user')) {
     const { data } = await client.GET('/v1/me');
     me = data?.user.id;
   }
-  const subjects = quotas.map((quota): [Quota, string | undefined] | undefined => {
-    if (quota.per === 'resource') return query.resource ? [quota, query.resource] : undefined;
-    if (quota.per === 'user') return me ? [quota, me] : undefined;
-    return [quota, undefined];
-  });
-  const read = await Promise.all(
-    subjects.map(async (entry) => {
-      if (!entry) return undefined;
-      const [quota, subject] = entry;
-      const balance = await balanceOf(client, quota, subject, query.date);
-      if (!balance) return undefined;
-      const full = balance.allowance_full;
-      const prorated = balance.allowance !== null && full !== null && full !== undefined && balance.allowance !== full;
-      return { quota, balance, prorated };
-    }),
-  );
-  const rows = read.filter((row): row is BalanceRow => row !== undefined);
   const { resource } = query;
+  const own: Candidate[] = [];
+  const shared: Candidate[] = []; // the workspace's, such as project budgets: after the subject's own
+  for (const quota of quotas) {
+    if (quota.per === 'resource') {
+      if (resource) own.push([quota, resource]);
+    } else if (quota.per === 'user') {
+      if (me) own.push([quota, me]);
+    } else shared.push([quota, undefined]);
+  }
+  const limit = query.limit ?? Number.POSITIVE_INFINITY;
+  const { rows, more } = await readRows(client, [...own, ...shared], query.date, limit);
   let bridges: Bridge[] = [];
   if (query.bridgeDays && resource && rows.length) {
     const timeZone = query.timeZone ?? (await zoneOf(client, query.workspace));
     bridges = await bridgesOf(client, { ...query, resource, timeZone }, query.date ?? today(timeZone));
   }
-  return { rows, bridges };
+  return { rows, bridges, more };
 }
