@@ -45,6 +45,46 @@
   min-height: 0;
 }
 
+/* The timeline's bars and names get the room there is: "Training" fits two days of a month, and a thing two groups
+   deep fits the name column. */
+.b-scheduler .b-sch-event {
+  --b-sch-event-padding-inline: 0.35em;
+  --b-sch-event-font-size: 0.85em;
+}
+
+.b-scheduler .b-sch-event-content {
+  container-type: inline-size;
+}
+
+/* A bar too narrow for a letter and an ellipsis shows its color alone, as in a year; its tooltip names it. */
+@container (width < 2em) {
+  .os-bar-name {
+    opacity: 0;
+  }
+}
+
+.b-scheduler .b-tree-cell {
+  --b-tree-indent-size: 1.1em;
+}
+
+/* Narrow, the name column is 120 px: the names take it, with small steps for the tree and no bullets. A bullet leaves
+   its room, so a thing's name never starts before its group's. */
+.os-toolbar-narrow ~ .os-root .b-tree-cell {
+  --b-tree-indent-size: 0.4em;
+  --b-tree-cell-gap: 0.25em;
+  --b-tree-icon-width: 0.9em;
+  --b-grid-cell-padding-inline: 0.5em;
+}
+
+.os-toolbar-narrow ~ .os-root .b-icon-tree-leaf {
+  visibility: hidden;
+}
+
+/* On touch screens too, where Bryntum draws the arrows larger than their room. */
+.os-toolbar-narrow ~ .os-root :is(.b-icon-tree-expand, .b-icon-tree-collapse)::before {
+  font-size: 0.9em;
+}
+
 /* Busy blocks: load from other workspaces, never details. Grey and hatched, so they don't read as bookings. */
 .b-sch-event-wrap.os-busy .b-sch-event,
 .b-sch-event.os-busy {
@@ -276,8 +316,6 @@
 .os-dialog-body button {
   min-height: 32px;
   padding: 4px 14px;
-  font: inherit;
-  cursor: pointer;
 }
 
 .os-comment-buttons,
@@ -292,8 +330,6 @@
 .os-dialog-buttons button {
   min-height: 32px;
   padding: 4px 14px;
-  font: inherit;
-  cursor: pointer;
 }
 
 /* Behind each row's bookings (M2 spec §10.3): a layer in the row's time-axis cell (docs/bryntum.md). Hosts can
@@ -503,11 +539,70 @@
   display: none;
 }
 
-.os-toolbar-button {
-  min-height: 28px;
-  padding: 2px 12px;
+/* Our buttons and pickers, in the toolbar and the dialogs: one look, rather than each browser's own. */
+.os-toolbar-button,
+.os-controls select,
+.os-comment-buttons button,
+.os-dialog-buttons button,
+.os-dialog-body button {
+  border: 1px solid var(--os-line);
+  border-radius: 6px;
   font: inherit;
+  color: var(--os-text);
+  background-color: var(--os-surface);
   cursor: pointer;
+}
+
+.os-toolbar-button {
+  min-height: 32px;
+  padding: 2px 12px;
+}
+
+.os-controls select {
+  min-height: 32px;
+  padding: 2px 6px;
+}
+
+.os-toolbar-button:hover:enabled,
+.os-controls select:hover:enabled,
+.os-comment-buttons button:hover:enabled,
+.os-dialog-buttons button:hover:enabled,
+.os-dialog-body button:hover:enabled,
+.os-toolbar-button[aria-expanded="true"] {
+  background-color: var(--os-surface-hover);
+}
+
+/* A toggle that is on (Utilization). */
+.os-toolbar-button[aria-pressed="true"] {
+  border-color: var(--os-text-muted);
+  background-color: var(--os-surface-hover);
+  box-shadow: inset 0 0 0 1px var(--os-text-muted);
+}
+
+/* The system's colors drop the shadow: a wider border says it there. */
+@media (forced-colors: active) {
+  .os-toolbar-button[aria-pressed="true"] {
+    border-width: 3px;
+  }
+}
+
+/* A dialog's main action, in the booking form's color. */
+.os-dialog-buttons .os-dialog-primary,
+.os-dialog-buttons .os-dialog-primary:hover:enabled {
+  border-color: var(--os-form-accent, #1f6feb);
+  color: #fff;
+  background-color: var(--os-form-accent, #1f6feb);
+}
+
+:is(
+  .os-toolbar-button,
+  .os-controls select,
+  .os-comment-buttons button,
+  .os-dialog-buttons button,
+  .os-dialog-body button
+):disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 
 /* The toolbar's two parts (M5 spec §10): our controls, then the plugins' buttons. */
@@ -543,11 +638,6 @@
 .os-period {
   min-width: 10em;
   font-weight: 600;
-}
-
-.os-controls select {
-  min-height: 28px;
-  font: inherit;
 }
 
 .os-grouping label {

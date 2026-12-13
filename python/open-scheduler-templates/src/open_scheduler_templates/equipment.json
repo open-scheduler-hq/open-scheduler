@@ -57,6 +57,10 @@
       "en": "Equipment booking",
       "de": "Gerätebuchung"
     },
+    "description": {
+      "en": "Book instruments, and borrow laptops and projectors.",
+      "de": "Geräte buchen, Laptops und Beamer ausleihen."
+    },
     "time_zone": {
       "$param": "time_zone"
     },
@@ -464,6 +468,84 @@
     }
   ],
   "bookings": [
+    {
+      "type": {
+        "$ref": "loan"
+      },
+      "resources": [
+        {
+          "resource": {
+            "$ref": "laptops"
+          },
+          "amount": 2
+        }
+      ],
+      "start": {
+        "$relative": {
+          "anchor": "week",
+          "days": 3,
+          "time": "09:00"
+        }
+      },
+      "end": {
+        "$relative": {
+          "anchor": "week",
+          "days": 4,
+          "time": "17:00"
+        }
+      },
+      "status": "confirmed"
+    },
+    {
+      "type": {
+        "$ref": "loan"
+      },
+      "resources": [
+        {
+          "$ref": "projectors"
+        }
+      ],
+      "start": {
+        "$relative": {
+          "anchor": "week",
+          "days": 3,
+          "time": "13:00"
+        }
+      },
+      "end": {
+        "$relative": {
+          "anchor": "week",
+          "days": 4,
+          "time": "12:00"
+        }
+      },
+      "status": "confirmed"
+    },
+    {
+      "type": {
+        "$ref": "maintenance"
+      },
+      "resources": [
+        {
+          "$ref": "spectrometer"
+        }
+      ],
+      "start": {
+        "$relative": {
+          "anchor": "week",
+          "days": 3,
+          "time": "08:00"
+        }
+      },
+      "end": {
+        "$relative": {
+          "anchor": "week",
+          "days": 4,
+          "time": "18:00"
+        }
+      },
+      "status": "confirmed"
+    },
     {
       "type": {
         "$ref": "booking"

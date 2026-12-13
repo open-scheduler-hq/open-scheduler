@@ -156,8 +156,8 @@ const RANGE_DEBOUNCE_MS = 200;
 const CLOCK_MS = 60_000;
 /** Live changes that ask for it load the timeline again, at most once a second (M3 spec §6.6). */
 const RELOAD_EVERY_MS = 1000;
-/** Plugins' items in the booking menu come after the core's: Bryntum's Delete sits at 500 (docs/bryntum.md). */
-const NAME_COLUMN_WIDTH = 220;
+/** The name column's width: a name two groups deep fits. */
+const NAME_COLUMN_WIDTH = 260;
 /** The name column's width while the element is narrow (M5 spec §16.1). */
 const NARROW_NAME_COLUMN_WIDTH = 120;
 /** The id of our filter on the stores (M5 spec §8.1). */
@@ -835,6 +835,7 @@ export class OsTimeline extends HTMLElement {
           eventRecord.get('seriesId'),
           StringHelper.encodeHtml,
           this.#barExtra(eventRecord),
+          true,
         ),
       features: {
         tree: true,

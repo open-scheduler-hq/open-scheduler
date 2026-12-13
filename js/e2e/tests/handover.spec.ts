@@ -28,7 +28,16 @@ test.afterEach(closeWindows);
 
 /** Today's week as the demo's address writes it: the loans by the clock lie around it. */
 function thisWeek(): string {
-  return `locale=en&view=week&date=${new Date().toISOString().slice(0, 10)}`;
+  return weekOf(Date.now());
+}
+
+/** The week that holds yesterday, where the late loan ended: on a Sunday, not today's week, which starts with it. */
+function yesterdaysWeek(): string {
+  return weekOf(Date.now() - 86_400_000);
+}
+
+function weekOf(time: number): string {
+  return `locale=en&view=week&date=${new Date(time).toISOString().slice(0, 10)}`;
 }
 
 /** A loan by its description, from a window around now (the seed lends by the clock). */
@@ -74,7 +83,7 @@ test('Bob checks a tablet out from the menu, and takes it back', async ({ page }
 });
 
 test('the overdue tablet shows its tail up to now, and the list’s Overdue finds it', async ({ page }) => {
-  await open(page, thisWeek(), 'Alice');
+  await open(page, yesterdaysWeek(), 'Alice');
   await showWorkspace(page, 'Loans', LOANS_ROWS);
   const talk = await loan(page, 'Conference talk');
   expect(talk.overdue).toBe(true);

@@ -78,6 +78,10 @@
       "en": "Project staffing",
       "de": "Projektplanung"
     },
+    "description": {
+      "en": "Plan who works on which project, and see who is overbooked.",
+      "de": "Planen, wer an welchem Projekt arbeitet, und sehen, wer überbucht ist."
+    },
     "time_zone": {
       "$param": "time_zone"
     },

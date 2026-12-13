@@ -35,7 +35,10 @@ export function WorkspacesPage() {
             {items.map((workspace) => (
               <li key={workspace.id} className="card">
                 <h2>
-                  <Link to={`/o/${encodeURIComponent(org)}/w/${encodeURIComponent(workspace.id)}`}>
+                  <Link
+                    className="card-link"
+                    to={`/o/${encodeURIComponent(org)}/w/${encodeURIComponent(workspace.id)}`}
+                  >
                     {workspace.name}
                   </Link>
                 </h2>

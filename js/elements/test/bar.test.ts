@@ -22,6 +22,11 @@ describe('a booking bar', () => {
     );
     expect(barHtml('Session', null, encode, '')).toBe('Session');
   });
+
+  it('on one line, puts the name in a box that can cut it off with an ellipsis', () => {
+    expect(barHtml('Sick <leave>', null, encode, '', true)).toBe('<div class="os-bar-name">Sick &lt;leave></div>');
+    expect(barHtml('Session', 's1', encode, '<i>x</i>', true)).toBe(barHtml('Session', 's1', encode, '<i>x</i>'));
+  });
 });
 
 describe('the tooltip’s marker lines', () => {

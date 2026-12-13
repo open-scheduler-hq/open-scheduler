@@ -13,12 +13,21 @@ function isOccurrence(seriesId: unknown): boolean {
 /**
  * The bar's HTML: the name, encoded, after a repeat marker for an occurrence; and under it `line`, a plugin's second
  * line (M4 spec §10.2), already HTML. Bryntum lays the bar's content out in a row, so the two go in a column of their
- * own.
+ * own. With `oneLine` (the timeline's bars) a name too long for its bar ends in an ellipsis, which the row alone
+ * wouldn't give it; without, it may wrap (the calendar's).
  */
-export function barHtml(name: string, seriesId: unknown, encode: (text: string) => string, line = ''): string {
+export function barHtml(
+  name: string,
+  seriesId: unknown,
+  encode: (text: string) => string,
+  line = '',
+  oneLine = false,
+): string {
   const text = encode(name);
   const named = isOccurrence(seriesId) ? `<span class="os-repeat" aria-hidden="true">${REPEAT}</span>${text}` : text;
-  return line === '' ? named : `<div class="os-bar-lines"><div class="os-bar-name">${named}</div>${line}</div>`;
+  const cut = `<div class="os-bar-name">${named}</div>`;
+  if (line !== '') return `<div class="os-bar-lines">${cut}${line}</div>`;
+  return oneLine ? cut : named;
 }
 
 /**

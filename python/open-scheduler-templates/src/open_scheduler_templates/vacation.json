@@ -104,6 +104,10 @@
       "en": "Vacation and absence",
       "de": "Urlaub und Abwesenheit"
     },
+    "description": {
+      "en": "Request time off and see who is away.",
+      "de": "Urlaub beantragen und sehen, wer abwesend ist."
+    },
     "time_zone": {
       "$param": "time_zone"
     },

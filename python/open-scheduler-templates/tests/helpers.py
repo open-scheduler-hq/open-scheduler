@@ -26,7 +26,7 @@ CLOCKS: Final = (
     datetime(2027, 12, 31, 8, tzinfo=UTC),
     datetime(2028, 2, 29, 8, tzinfo=UTC),
 )
-LOCALES: Final = ("en", "de", "en-GB", "ar-EG")  # weeks from Monday, Monday, Monday and Saturday
+LOCALES: Final = ("en", "de", "en-GB", "ar-EG")  # weeks from Sunday, Monday, Monday and Saturday
 NOW: Final = datetime(2027, 3, 10, 8, tzinfo=UTC)  # a Wednesday
 
 

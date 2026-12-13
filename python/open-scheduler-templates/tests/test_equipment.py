@@ -137,8 +137,25 @@ def _weeks_left(client: TestClient, made: dict[str, Any], clock: datetime) -> li
 def test_no_sample_is_left_out(db: Database, clock: datetime, locale: str) -> None:
     with client_at(db, clock) as client:
         made = apply(client, "equipment", locale=locale)
-        assert len(bookings(client, made["workspace"]["id"], clock)) == 12
+        assert len(bookings(client, made["workspace"]["id"], clock)) == 15
         assert min(_weeks_left(client, made, clock)) >= 14
+
+
+@pytest.mark.parametrize("locale", [*LOCALES, "en-US"])
+@pytest.mark.parametrize("clock", CLOCKS, ids=lambda c: f"{c:%a-%Y-%m-%d}")
+def test_the_week_it_opens_on_has_samples(db: Database, clock: datetime, locale: str) -> None:
+    """The workspace opens on the current week, which the samples leave neither empty nor without an instrument."""
+    first = {"en": 6, "en-US": 6, "ar-EG": 5}.get(locale, 0)  # the week's first day, as `date.weekday()` counts
+    start = clock.date() - timedelta(days=(clock.weekday() - first) % 7)
+    with client_at(db, clock) as client:
+        made = apply(client, "equipment", locale=locale)
+        params = {"from": f"{start}T00:00:00Z", "to": f"{start + timedelta(days=7)}T00:00:00Z", "limit": 100}
+        shown = call(
+            client, "GET", "/bookings", status=200, params={**params, "workspace_id": made["workspace"]["id"]}
+        )["items"]
+        types = [booking["booking_type_id"] for booking in shown]
+        assert types.count(made["refs"]["loan"]) == 2
+        assert types.count(made["refs"]["maintenance"]) == 1
 
 
 def test_an_export_applies_back_and_exports_the_same(db: Database) -> None:

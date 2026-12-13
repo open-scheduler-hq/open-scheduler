@@ -86,8 +86,9 @@ test('only the qualified book the microscope; its responsible approves; it is ch
     await flora.library('POST', `/bookings/${stale.id}/cancel`, {}, org);
   }
 
-  // A Tuesday morning two to seven weeks out: within the notice rule's 1 to 60 days, inside opening hours.
-  const monday = await freeWeek(alice, seed, { project: info.project.name, resources: [microscope], from: 2, to: 7 });
+  // A Tuesday morning two to eight weeks out: within the notice rule's 1 to 60 days (at most 57), inside opening hours.
+  // In December, holidays and the samples leave few of these weeks free, and each project takes one.
+  const monday = await freeWeek(alice, seed, { project: info.project.name, resources: [microscope], from: 2, to: 8 });
   const tuesday = new Date(Date.parse(`${monday}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
   const slot = {
     booking_type_id: booking,
