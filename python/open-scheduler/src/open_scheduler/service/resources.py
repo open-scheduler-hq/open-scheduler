@@ -1,11 +1,12 @@
 """Resource operations (spec §2.2, §2.3). Resources belong to the tenant; workspaces place them in their trees."""
 
 import uuid
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from typing import Any
 
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import InstrumentedAttribute
 
 from ..engine.fields import FieldDef, Issue, kept_values, validate_values, visible_values
 from ..errors import InUse, UserIdTaken
@@ -42,6 +43,8 @@ from .nodes import record_moves, tree_outs
 from .visibility import Visibility
 
 __all__ = ["Resources", "remove_node_keep_children"]
+
+_BATCH = 500  # ids per IN list
 
 
 def _like_escape(text: str) -> str:
@@ -140,6 +143,25 @@ class Resources:
         """Private fields show only to users allowed `resource.view_private` (M3 spec §4.1)."""
         with self._ctx.read() as s:
             return _shown(Visibility(self._ctx, s), get_or_404(s, Resource, id))
+
+    def get_many(self, ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, ResourceOut]:
+        """The resources among `ids`, each as `get` gives it, read together; one that doesn't exist is left out."""
+        return {r.id: r for r in self._among(Resource.id, set(ids))}
+
+    def of_users(self, user_ids: Iterable[str]) -> dict[str, ResourceOut]:
+        """By user id, the resource that is that user (M3 spec §2.1), read together; a user without one is left out."""
+        known = {id for id in user_ids if "\x00" not in id}  # no user has one, and PostgreSQL can't take it
+        return {r.user_id: r for r in self._among(Resource.user_id, known) if r.user_id is not None}
+
+    def _among(self, column: InstrumentedAttribute[Any], values: Collection[object]) -> Sequence[ResourceOut]:
+        wanted = list(values)
+        found: list[ResourceOut] = []  # pyright: ignore[reportInvalidTypeForm]
+        with self._ctx.read() as s:
+            visibility = Visibility(self._ctx, s)
+            for first in range(0, len(wanted), _BATCH):
+                batch = select(Resource).where(column.in_(wanted[first : first + _BATCH]))
+                found += [_shown(visibility, r) for r in s.scalars(batch)]
+        return found
 
     def create(self, data: ResourceIn) -> ResourceOut:
         with self._ctx.write() as s:

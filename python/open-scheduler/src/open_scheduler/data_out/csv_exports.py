@@ -2,10 +2,12 @@
 a file holds what list reads give the user: the bookings, resources and quota subjects they may see, without the
 private values they may not."""
 
+import contextlib
+import itertools
 import json
 import re
 import uuid
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, tzinfo
 from decimal import ROUND_HALF_UP, Decimal
@@ -142,13 +144,17 @@ def _counted(items: Iterator[T], max_rows: int) -> Iterator[T]:
         yield item
 
 
-def _pages(read: Callable[[str | None], Page[T]]) -> Iterator[T]:
+def _page_lists(read: Callable[[str | None], Page[T]]) -> Iterator[Sequence[T]]:
     cursor: str | None = None
     while True:
         page = read(cursor)
-        yield from page.items
+        yield page.items
         if (cursor := page.next_cursor) is None:
             return
+
+
+def _pages(read: Callable[[str | None], Page[T]]) -> Iterator[T]:
+    return itertools.chain.from_iterable(_page_lists(read))
 
 
 class Records:
@@ -162,6 +168,18 @@ class Records:
         self._calendars: dict[uuid.UUID, str | None] = {}
         self._people: dict[str, str] = {}
         self._workspaces: dict[uuid.UUID, WorkspaceOut] = {}
+
+    def read_resources(self, ids: Iterable[uuid.UUID]) -> None:
+        """Reads those of the resources that aren't known yet together, before `resource` is asked for each."""
+        missing = {id for id in ids if id not in self._resources}
+        found = self._session.resources.get_many(missing)
+        self._resources.update({id: found.get(id) for id in missing})
+
+    def read_people(self, user_ids: Iterable[str]) -> None:
+        """The same for `person`."""
+        missing = {id for id in user_ids if id not in self._people}
+        found = self._session.resources.of_users(missing)
+        self._people.update({id: found[id].name if id in found else id for id in missing})
 
     def resource(self, id: uuid.UUID) -> ResourceOut | None:
         if id not in self._resources:
@@ -304,20 +322,26 @@ def bookings_export(
     by_id = {t.id: t for t in types}
     columns = field_columns(types)
     zone = options.zone(workspace)
-    found = _pages(
+    found = _page_lists(
         lambda cursor: session.bookings.list(
             workspace_id, start=start, end=end, statuses=statuses, limit=PAGE, cursor=cursor
         )
     )
 
     def rows() -> Iterator[list[Cell]]:
-        for booking in found:
-            if booking_type_id is not None and booking.booking_type_id != booking_type_id:
-                continue
-            kind = by_id.get(booking.booking_type_id)
-            for allocation in booking.resources:
-                if resource_ids is None or allocation.resource_id in resource_ids:
-                    yield _booking_row(booking, allocation.resource_id, allocation.amount, kind)
+        for page in found:
+            bookings = [b for b in page if booking_type_id is None or b.booking_type_id == booking_type_id]
+            kept = [
+                (booking, allocation)
+                for booking in bookings
+                for allocation in booking.resources
+                if resource_ids is None or allocation.resource_id in resource_ids
+            ]
+            records.read_resources(allocation.resource_id for _, allocation in kept)
+            records.read_people(booking.booked_for for booking, _ in kept if booking.booked_for is not None)
+            for booking, allocation in kept:
+                kind = by_id.get(booking.booking_type_id)
+                yield _booking_row(booking, allocation.resource_id, allocation.amount, kind)
 
     def _booking_row(
         booking: BookingOut, resource_id: uuid.UUID, amount: Decimal | None, kind: BookingTypeOut | None
@@ -386,7 +410,9 @@ def resources_export(
         name = options.text("file.all_resources")
     else:
         workspace = records.workspace(workspace_id)
-        for node, ancestors in _counted(iter(tree_order(session.nodes.list(workspace_id))), max_rows):
+        nodes = list(_counted(iter(tree_order(session.nodes.list(workspace_id))), max_rows))
+        records.read_resources(node.resource_id for node, _ in nodes if node.resource_id is not None)
+        for node, ancestors in nodes:
             resource = records.resource(node.resource_id) if node.resource_id is not None else None
             if resource is not None:
                 entries.append((resource, " / ".join(_node_name(a, records) for a in ancestors)))
@@ -465,7 +491,12 @@ def balances_export(
     read = _pages(
         lambda cursor: session.quotas.balances(quota_id, day=day, subjects=subjects, limit=PAGE, cursor=cursor)
     )
-    named = [(subject_name(b.subject), b) for b in _counted(read, max_rows)]
+    balances = list(_counted(read, max_rows))
+    if quota.per == "resource":
+        records.read_resources(_uuids(b.subject for b in balances))
+    elif quota.per == "user":
+        records.read_people(b.subject for b in balances)
+    named = [(subject_name(b.subject), b) for b in balances]
     named.sort(key=lambda entry: (entry[0].casefold(), entry[0], entry[1].subject))
     unit = options.text(f"unit.{quota.unit}") if options.csv.labels else quota.unit
     rows = [_balance_row(name, balance, unit) for name, balance in named]
@@ -476,6 +507,12 @@ def balances_export(
     else:
         name = options.text("file.balances_undated", quota=quota.name)
     return Export(name, options.header("balances", BALANCE_KEYS, ()), rows)
+
+
+def _uuids(subjects: Iterable[str]) -> Iterator[uuid.UUID]:
+    for subject in subjects:
+        with contextlib.suppress(ValueError):
+            yield uuid.UUID(subject)
 
 
 def _balance_row(name: str, balance: BalanceOut, unit: str) -> list[Cell]:

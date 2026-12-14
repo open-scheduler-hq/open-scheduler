@@ -546,7 +546,8 @@ class Bookings:
             types = select(BookingType)
             if (clause := scope.where(BookingType)) is not None:
                 types = types.where(clause)
-            defs = {t.id: field_defs(t.field_defs) for t in s.scalars(types)}
+            kinds = {t.id: t for t in s.scalars(types)}  # kept, or each page's bookings read their types one by one
+            defs = {id: field_defs(t.field_defs) for id, t in kinds.items()}
             visibility = Visibility(self._ctx, s)
 
             def may_approve(booking: BookingOut) -> bool:

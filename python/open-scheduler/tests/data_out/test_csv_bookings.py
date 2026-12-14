@@ -2,16 +2,19 @@
 gives the user, titled in their language or by stable keys, refused past the row limit before anything is sent."""
 
 import uuid
+from collections.abc import Callable
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import event
 
 from open_scheduler.api import create_app
 from open_scheduler.data_out.csv_plugin import CsvPlugin
 from open_scheduler.hooks import AuthCheck
 from open_scheduler.storage import Database
 
-from ..api.build import at, create, error_items, problem
+from ..api.build import at, call, create, error_items, problem
 from .build import WEEK, export, minute, records, table, week
 from .conftest import HeaderHooks
 
@@ -359,3 +362,70 @@ def test_another_tenant_s_workspace_is_not_found(client: TestClient) -> None:
     w = week(client)
     globex = TestClient(client.app, headers={"X-User": "alice", "X-Tenant": "globex"})
     problem(export(globex, w), 404, "not_found")
+
+
+def queries(db: Database, read: Callable[[], object]) -> int:
+    """How many statements `read` runs."""
+    count = 0
+
+    def add(*_: object) -> None:
+        nonlocal count
+        count += 1
+
+    event.listen(db.engine, "before_cursor_execute", add)
+    try:
+        read()
+    finally:
+        event.remove(db.engine, "before_cursor_execute", add)
+    return count
+
+
+def test_an_export_of_many_people_and_types_asks_no_more_often(client: TestClient, db: Database) -> None:
+    """Names and types are read together: one at a time, a year of hundreds of people took thousands of queries."""
+    place = create(client, "/workspaces", {"name": "Team"})["id"]
+    person = create(client, "/resource-types", {"name": "Person"})["id"]
+
+    def grow(first: int, last: int) -> None:
+        for n in range(first, last):
+            who = {"resource_type_id": person, "name": f"Person {n}", "user_id": f"user-{n}"}
+            resource = create(client, "/resources", who)["id"]
+            create(client, f"/workspaces/{place}/nodes", {"resource_id": resource})
+            kind = create(client, "/booking-types", {"workspace_id": place, "name": f"Project {n}"})["id"]
+            create(
+                client,
+                "/bookings",
+                {
+                    "booking_type_id": kind,
+                    "start": at(9),
+                    "end": at(10),
+                    "resources": [{"resource_id": resource}],
+                    "booked_for": f"user-{n}",
+                },
+            )
+
+    def rows(path: str, **params: Any) -> list[dict[str, str]]:
+        return records(client.get(f"/v1/plugins/csv/{path}", params={"workspace_id": place, **params}))
+
+    grow(0, 2)
+    quota = {"workspace_id": place, "name": "Days", "unit": "days", "per": "resource", "period": "year"}
+    types = [
+        t["id"] for t in call(client, "GET", "/booking-types", status=200, params={"workspace_id": place})["items"]
+    ]
+    days = create(client, "/quotas", {**quota, "booking_type_ids": types, "allowance": 5})["id"]
+    mine = create(client, "/quotas", {**quota, "per": "user", "booking_type_ids": types, "allowance": 5})["id"]
+    reads: list[Callable[[], object]] = [
+        lambda: rows("bookings", **WEEK),
+        lambda: rows("resources"),
+        lambda: rows("balances", quota_id=days),
+        lambda: rows("balances", quota_id=mine, **{"subject": [f"user-{n}" for n in range(people)]}),
+        lambda: call(client, "GET", "/bookings", status=200, params={"workspace_id": place, **WEEK}),
+    ]
+    people = 2
+    few = [queries(db, read) for read in reads]
+    grow(2, 12)
+    people = 12
+    assert [queries(db, read) for read in reads] == few
+    assert {(row["Resource"], row["Booked for"]) for row in rows("bookings", **WEEK)} == {
+        (f"Person {n}", f"Person {n}") for n in range(12)
+    }
+    assert [row["Name"] for row in rows("resources")] == [f"Person {n}" for n in range(12)]

@@ -41,6 +41,10 @@ Everything below will be the first release, 0.1.0: the v1 roadmap ([docs/roadmap
   restores into a new database, and says how to go back.
 - **A year of utilization for hundreds of people** took SQLite seconds per request; it takes about a tenth of that.
   Saving a booking that counts against a big project budget is faster too.
+- **CSV exports of a large organization** read people, resources and booking types together instead of one at a time: a
+  year of 18,000 rows took 3,172 queries, now 240. `Resources.get_many` and `of_users` do the same for plugins.
+- **Reading one booking no longer reads the whole organization's** on SQLite: it found a booking's resources by going
+  through every booking's, so each read, save and page got slower with every booking made.
 - **The timeline asks once when it opens:** on a connection slower than a fifth of a second it loaded everything twice.
 - An AI setup whose parameter's default names people on a resource is refused, as one that names them directly is.
 - An AI answer nested too deeply to read is a bad answer (`ai.bad_answer`), not an internal error.

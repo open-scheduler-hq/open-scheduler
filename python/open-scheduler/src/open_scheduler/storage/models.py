@@ -11,6 +11,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    ColumnElement,
     Date,
     ForeignKeyConstraint,
     Index,
@@ -20,6 +21,7 @@ from sqlalchemy import (
     UniqueConstraint,
     Uuid,
     false,
+    func,
     text,
     true,
 )
@@ -60,6 +62,12 @@ __all__ = [
 
 _STATUSES = "status IN ('requested', 'confirmed', 'declined', 'cancelled')"
 _OUT = "checked_out_at IS NOT NULL AND returned_at IS NULL"
+
+
+def _in_order(id: Mapped[uuid.UUID]) -> ColumnElement[uuid.UUID]:
+    """By id, for a relationship's rows, hidden from SQLite's planner: to have them sorted it would read the whole
+    tenant's by the index on (tenant, id), instead of finding the few by their parent and sorting those."""
+    return func.coalesce(id, id)
 
 
 def _tenant_fk(column: str, target: str) -> ForeignKeyConstraint:
@@ -260,7 +268,7 @@ class BookingSeries(MainEntity, Base):
         back_populates="series",
         cascade="all, delete-orphan",
         lazy="selectin",
-        order_by="BookingSeriesResource.id",
+        order_by=lambda: _in_order(BookingSeriesResource.id),
     )
     booking_type: Mapped[BookingType] = relationship(
         primaryjoin="BookingType.id == foreign(BookingSeries.booking_type_id)", lazy="select", viewonly=True
@@ -347,7 +355,7 @@ class Booking(MainEntity, Base):
         back_populates="booking",
         cascade="all, delete-orphan",
         lazy="selectin",
-        order_by="BookingResource.id",
+        order_by=lambda: _in_order(BookingResource.id),
     )
     booking_type: Mapped[BookingType] = relationship(
         primaryjoin="BookingType.id == foreign(Booking.booking_type_id)", lazy="select", viewonly=True
