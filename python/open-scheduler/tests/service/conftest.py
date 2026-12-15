@@ -9,6 +9,11 @@ from open_scheduler.storage import Database
 ALICE = User(id="alice", display_name="Alice")
 
 
+@pytest.fixture(autouse=True)
+def _before_the_bookings(before_the_bookings: None) -> None:
+    """The process runs from 2026-12-01 (../conftest.py)."""
+
+
 @pytest.fixture
 def scheduler(db: Database) -> Scheduler:
     return Scheduler(db, load_entry_points=False)

@@ -25,6 +25,11 @@ PrivateKey = rsa.RSAPrivateKey | ec.EllipticCurvePrivateKey | ed25519.Ed25519Pri
 PublicKey = rsa.RSAPublicKey | ec.EllipticCurvePublicKey | ed25519.Ed25519PublicKey
 
 
+@pytest.fixture(autouse=True)
+def _before_the_bookings(before_the_bookings: None) -> None:
+    """The process runs from 2026-12-01 (../conftest.py)."""
+
+
 @dataclass(frozen=True)
 class Keys:
     rsa: RSAPrivateKey

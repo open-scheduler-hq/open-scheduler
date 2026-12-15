@@ -6,11 +6,13 @@ import os
 import shutil
 import uuid
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from importlib.metadata import EntryPoints
 from pathlib import Path
 from typing import Any
 
 import pytest
+import time_machine
 from sqlalchemy import Engine, create_engine, inspect, text
 from sqlalchemy.engine import make_url
 
@@ -37,6 +39,17 @@ def _the_library_alone(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(importlib.metadata, "entry_points", library_entry_points)
     monkeypatch.setattr(manager, "entry_points", library_entry_points)
+
+
+@pytest.fixture
+def before_the_bookings() -> Iterator[None]:
+    """Every clock of the process runs from 2026-12-01 12:00 UTC (the 1st in every time zone), before the bookings
+    most tests make (2026-12-14): a series can't start in the past, and its occurrences there are left alone, so those
+    tests would fail once that day was over. The scheduler's clock, rows' timestamps and the tests' own `datetime.now()`
+    move together; `time.monotonic` stays real. On for every test of `api`, `identity` and `service`; the command line
+    and the server start processes of their own, so they run on the real clock."""
+    with time_machine.travel(datetime(2026, 12, 1, 12, tzinfo=UTC), tick=True):
+        yield
 
 
 def migrate_for_tests(engine: Engine) -> None:

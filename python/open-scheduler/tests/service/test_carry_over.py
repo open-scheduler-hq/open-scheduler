@@ -354,6 +354,8 @@ def test_the_year_ends_at_the_workspaces_own_midnight(
     place(s, ws, person)
     vacation = booking_type(s, ws, "Vacation", blocks=Blocks.EVERYWHERE)
     quota = leave(s, ws.id, vacation.id)
+    for model, id in ((Quota, quota.id), (Resource, person.id)):
+        created(s, model, id, datetime(2026, 6, 1, tzinfo=UTC))  # there in the year carried, whatever the clock
     at(clock, before)  # 23:30 on 31 December, there: still 2027, so 2026 is carried
     scheduler.run_due_jobs()
     assert [g.carried_from for g in grants_of(s, quota, person)] == [date(2026, 1, 1)]

@@ -11,6 +11,11 @@ from open_scheduler.hooks import AuthCheck, User
 from open_scheduler.storage import Database
 
 
+@pytest.fixture(autouse=True)
+def _before_the_bookings(before_the_bookings: None) -> None:
+    """The process runs from 2026-12-01 (../conftest.py)."""
+
+
 class HeaderHooks:
     """Test hooks: tenant from `X-Tenant` (default "acme"), user from `X-User`; actions in `deny` are refused. With
     `get_user` (`UserLookup`), as a host's of M4 has: any user, as `get_current_user` gives them, but those in

@@ -42,6 +42,9 @@ dev = [
     "types-pyyaml>=6.0.12",
     # The AI plugin's MCP tests talk to its route through the reference MCP client (M9 part D). MIT; tests only.
     "mcp>=2.3,<3",
+    # Tests of fixed dates run the process's clock from 2026-12-01 (tests/conftest.py). MIT. From 3.0 it leaves
+    # time.monotonic alone, which asyncio and the worker's waits use.
+    "time-machine>=3.0",
 ]
 
 [tool.ruff]
