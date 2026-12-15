@@ -78,6 +78,13 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     PIP_ROOT_USER_ACTION=ignore
+# tini is process 1: it hands the stop signal on and reaps children (-s: also when it isn't, as under
+# `docker run --init`). Process 1 itself ignores a SIGTERM it has no handler for, so without tini a stop in the first
+# second, before the server has one, waited out the whole grace period.
+# hadolint ignore=DL3008
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends tini \
+ && rm -rf /var/lib/apt/lists/*
 COPY --from=build /install /usr/local
 RUN useradd --system --uid 10001 --user-group --home-dir /data --no-create-home --shell /usr/sbin/nologin open-scheduler \
  && mkdir /data \
@@ -96,5 +103,5 @@ EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=300s --start-interval=5s --retries=3 \
     CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/readyz', timeout=4)"]
 STOPSIGNAL SIGTERM
-ENTRYPOINT ["open-scheduler"]
+ENTRYPOINT ["tini", "-s", "--", "open-scheduler"]
 CMD ["app", "serve"]

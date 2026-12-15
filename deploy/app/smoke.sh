@@ -73,6 +73,13 @@ app() {
         -X "$method" -H "Origin: http://localhost:$port" "$@" "http://localhost:$port$path"
 }
 
+# stop CONTAINER: `docker stop`, waiting up to 75 seconds as compose does; prints how many seconds it took.
+stop() {
+    local began=$SECONDS
+    docker stop -t 75 "$1" >/dev/null
+    echo $((SECONDS - began))
+}
+
 json() { python3 -c 'import json, sys; print(json.dumps(dict(zip(sys.argv[1::2], sys.argv[2::2]))))' "$@"; }
 
 docker image inspect "$image" >/dev/null 2>&1 || fail "there is no image $image: build it with just app-image"
@@ -178,7 +185,7 @@ container=$(start "$port") || fail "the image didn't start again"
 containers+=("$container")
 ready "$port" || fail "/readyz didn't answer 200 on the kept volume"
 sign_in "$port" || fail "sign-in failed on the kept volume: $(cat "$work/body")"
-if docker logs "$container" 2>&1 | grep -q 'setup code'; then fail "a set-up installation logged a setup code"; fi
+if grep -q 'setup code' <<<"$(docker logs "$container" 2>&1)"; then fail "a set-up installation logged a setup code"; fi
 pass "a new container on the same volume keeps the data and the key"
 
 for _ in $(seq 60); do
@@ -192,6 +199,19 @@ if docker exec "$container" python -c 'import psycopg' >/dev/null 2>&1; then
     fail "psycopg is in the image (LGPL-3.0: only with --build-arg EXTRAS=postgres)"
 fi
 pass "no psycopg"
+
+# --- (c2) stopping: a ready app finishes and exits 0; one stopped as it starts ends at once, not after 75 seconds ---
+took=$(stop "$container")
+code=$(docker inspect -f '{{.State.ExitCode}}' "$container")
+[[ $code == 0 ]] || fail "a stopped app exited $code"
+((took < 15)) || fail "a ready app took $took seconds to stop"
+pass "a ready app stops in $took s and exits 0"
+port=$(free_port)
+container=$(start "$port") || fail "the image didn't start again"
+containers+=("$container")
+took=$(stop "$container")
+((took < 10)) || fail "a stop right after the start took $took seconds: the signal didn't reach the app"
+pass "a stop right after the start takes $took s"
 
 # --- (d) a misspelt setting ---
 out=$(refused "a misspelt setting" -e OPEN_SCHEDULER_PUBLIC_URL=http://localhost:8080 -e OPEN_SCHEDULER_SMTP_HSOT=x)

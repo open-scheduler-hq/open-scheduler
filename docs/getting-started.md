@@ -3567,11 +3567,11 @@ engine; then the engine waits up to 30 seconds for the other requests and up to 
 exits 0. Give it that long: `stop_grace_period: 75s` in compose, `terminationGracePeriodSeconds: 75` in Kubernetes
 (`docker stop` waits 10 seconds unless told `-t 75`).
 
-**The image,** `deploy/engine/Dockerfile` (its README covers running it): `ENTRYPOINT ["open-scheduler"]` and
-`CMD ["serve"]`, so `worker`, `db upgrade` and `roles bootstrap` run from it too; uid 10001; SQLite in `/data` unless
-`OPEN_SCHEDULER_DATABASE_URL` says otherwise; port 8080 on every address. It has no PostgreSQL driver: psycopg is
-LGPL-3.0, and the project never bundles it. Build with `--build-arg EXTRAS=jwt,server,postgres`, or install it in an
-image of your own, with your plugins:
+**The image,** `deploy/engine/Dockerfile` (its README covers running it): `ENTRYPOINT ["tini", "-s", "--",
+"open-scheduler"]` and `CMD ["serve"]`, so `worker`, `db upgrade` and `roles bootstrap` run from it too; uid 10001;
+SQLite in `/data` unless `OPEN_SCHEDULER_DATABASE_URL` says otherwise; port 8080 on every address. It has no PostgreSQL
+driver: psycopg is LGPL-3.0, and the project never bundles it. Build with `--build-arg EXTRAS=jwt,server,postgres`, or
+install it in an image of your own, with your plugins:
 
 ```dockerfile
 FROM ghcr.io/open-scheduler-hq/open-scheduler-engine:<version>  # or your build of it: open-scheduler-engine:dev

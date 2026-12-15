@@ -55,6 +55,17 @@ ready() {
     return 1
 }
 
+# stop CONTAINER: `docker stop`, waiting up to 75 seconds as compose does; prints how many seconds it took and the exit
+# code (the containers are started with --rm, so `docker wait` reads it as they end).
+stop() {
+    local began=$SECONDS waiter
+    docker wait "$1" >"$work/code" &
+    waiter=$!
+    docker stop -t 75 "$1" >/dev/null
+    wait "$waiter" || true
+    echo "$((SECONDS - began)) $(cat "$work/code")"
+}
+
 status() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
 
 docker image inspect "$image" >/dev/null 2>&1 || fail "there is no image $image: build it with just engine-image"
@@ -121,6 +132,18 @@ pass "$((size / 1000000)) MB unpacked"
 
 docker exec "$container" test -f /data/open-scheduler.db || fail "the default database isn't /data/open-scheduler.db"
 pass "the default database in /data"
+
+# --- stopping: at once also right after the start, when the server has no handler yet (tini hands the signal on) ---
+read -r took code <<<"$(stop "$container")"
+[[ $code == 0 ]] || fail "a stopped engine exited ${code:-with no code}"
+((took < 15)) || fail "a ready engine took $took seconds to stop"
+pass "a ready engine stops in $took s and exits 0"
+port=$(free_port)
+container=$(start "$port") || fail "the image didn't start again"
+containers+=("$container")
+read -r took code <<<"$(stop "$container")"
+((took < 10)) || fail "a stop right after the start took $took seconds: the signal didn't reach the engine"
+pass "a stop right after the start takes $took s"
 
 # --- the database URL from a file (a Docker or Kubernetes secret) ---
 mkdir -p "$work/secrets"
