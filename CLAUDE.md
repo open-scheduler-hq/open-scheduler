@@ -1,6 +1,6 @@
 # Open Scheduler: project context
 
-> **Status: the v1 roadmap (M1–M9) is done; not yet released** (0.1.0 is being prepared:
+> **Status: M1–M9 are done; M10 (products) is specified; not yet released** (0.1.0 follows M10:
 > [`CHANGELOG.md`](CHANGELOG.md)). This file is the agreed technical design. v1 was built in milestones, each with
 > its own spec; the milestones are in [`docs/roadmap.md`](docs/roadmap.md), each milestone's spec in
 > [`docs/specs/`](docs/specs/).
