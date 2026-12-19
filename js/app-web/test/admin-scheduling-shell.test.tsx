@@ -1,4 +1,4 @@
-/** The admin area's navigation in three groups and part H1's sections. */
+/** The admin area's navigation in four groups (M10 spec §2.5: Advanced holds the scheduling screens) and its sections. */
 import { screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { adminApi } from './admin';
@@ -6,23 +6,24 @@ import { json } from './fake-api';
 import { apiFor, renderApp, sessionOut } from './render';
 
 const GROUPS: [string, string[]][] = [
+  ['Products', ['Products']],
   ['People', ['Organization', 'Members', 'Groups', 'Roles', 'Assignments']],
-  ['Scheduling', ['Workspaces', 'Resource types', 'Resources', 'Calendars']],
+  ['Advanced', ['Workspaces', 'Resource types', 'Resources', 'Calendars']],
   ['Integrations', ['Webhooks', 'AI', 'Plugins', 'Data']],
 ];
 
 const SECTIONS: [string, string][] = [
-  ['workspaces', 'Workspaces'],
-  ['resource-types', 'Resource types'],
-  ['resources', 'Resources'],
-  ['calendars', 'Calendars'],
+  ['advanced/workspaces', 'Workspaces'],
+  ['advanced/resource-types', 'Resource types'],
+  ['advanced/resources', 'Resources'],
+  ['advanced/calendars', 'Calendars'],
   ['webhooks', 'Webhooks'],
   ['plugins', 'Plugins'],
   ['data', 'Data'],
 ];
 
 describe('the organization’s administration', () => {
-  it('groups its sections under three headings, in order', async () => {
+  it('groups its sections under four headings, in order', async () => {
     renderApp('/o/a/admin/organization', adminApi({ 'GET /api/app/v1/organization': () => json({}) }));
     const nav = await screen.findByRole('navigation', { name: 'Administration' });
     expect(
@@ -51,7 +52,7 @@ describe('the organization’s administration', () => {
   it('shows the new sections only to the organization’s administrators', async () => {
     // Who administers a workspace is read from its actions; here, nobody.
     renderApp(
-      '/o/a/admin/resources',
+      '/o/a/admin/advanced/resources',
       apiFor(sessionOut(), undefined, {
         'GET /api/v1/workspaces': () => json({ items: [], next_cursor: null, actions: {} }),
       }),

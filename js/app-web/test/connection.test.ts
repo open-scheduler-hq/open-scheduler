@@ -43,6 +43,8 @@ describe('the headers', () => {
       '/api/app/v1/me/notifications',
       '/api/app/v1/qr.svg',
       '/api/app/v1/qr-sheet.svg',
+      '/api/app/v1/products', // an organization's products (M10)
+      '/api/app/v1/products/shelf.desks/wizard',
     ]) {
       expect(connection.headers(path), path).toEqual(both);
     }
@@ -54,6 +56,8 @@ describe('the headers', () => {
       '/api/app/v1/me/tokens',
       '/api/app/v1/organizations',
       '/api/app/v1/qr.svgx',
+      '/api/app/v1/productsx',
+      '/api/app/v1/sample-organization', // the instance's, not an organization's
     ]) {
       expect(connection.headers(path), path).toEqual({ [CSRF]: 'token-1' });
     }

@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CALENDAR_VIEWS } from '../../elements/src/calendar-options';
 import { VIEWS } from '../../elements/src/options';
@@ -74,9 +74,9 @@ describe('the scales', () => {
 describe('the workspaces page', () => {
   it('lists the workspaces, each linking to its page', async () => {
     renderApp('/o/a', api());
-    const link = await screen.findByRole('link', { name: 'Team' });
+    expect(await screen.findByText('Who is away when')).toBeTruthy();
+    const link = within(screen.getByRole('main')).getByRole('link', { name: 'Team' });
     expect(link.getAttribute('href')).toBe('/o/a/w/w-1');
-    expect(screen.getByText('Who is away when')).toBeTruthy();
   });
 
   it('says who creates workspaces when there are none', async () => {

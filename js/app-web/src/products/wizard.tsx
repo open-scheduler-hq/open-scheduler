@@ -1,0 +1,140 @@
+/**
+ * A product's wizard (M10 spec §2.1, §8.1): its questions as fields named `answers.<key>` (so the server's 422 at
+ * `answers.<key>` shows at the field), their defaults the organization's. Each kind has its control: a text, a
+ * number, a choice (buttons for up to four, else a list), a time, a date, a month (by name), a list (one entry per
+ * line). Adding sends the answers; the server takes the organization's basics itself.
+ */
+import { useMemo } from 'react';
+import { unwrap } from '../api/problems';
+import type { ProductStateOut, WizardQuestionOut } from '../api/types';
+import { useApi } from '../api/use-api';
+import { useI18n } from '../i18n/provider';
+import { keyOrText } from '../plugins/load';
+import { useClients } from '../session/session';
+import { Field, FieldGroup, SelectField, TextAreaField } from '../ui/field';
+import { Form } from '../ui/form';
+import { Loaded } from '../ui/loaded';
+
+/** Up to this many choices show as buttons. */
+const RADIO_CHOICES = 4;
+
+/** The answers the form holds: an empty field is left out (its default applies), a list is its non-empty lines. */
+export function readAnswers(questions: readonly WizardQuestionOut[], data: FormData): Record<string, unknown> {
+  const answers: Record<string, unknown> = {};
+  for (const question of questions) {
+    const raw = data.get(`answers.${question.key}`);
+    const text = typeof raw === 'string' ? raw : '';
+    if (question.kind === 'list') {
+      answers[question.key] = text
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((line) => line !== '');
+      continue;
+    }
+    if (text.trim() === '') continue;
+    if (question.kind === 'number') answers[question.key] = Number(text);
+    else if (question.kind === 'month') answers[question.key] = Number(text);
+    else answers[question.key] = question.kind === 'text' ? text.trim() : text;
+  }
+  return answers;
+}
+
+function defaultText(question: WizardQuestionOut): string {
+  const value: unknown = question.default;
+  if (value === null || value === undefined) return '';
+  if (Array.isArray(value)) return value.map(String).join('\n');
+  return String(value);
+}
+
+function QuestionField(props: { question: WizardQuestionOut }) {
+  const { t, tag } = useI18n();
+  const { question } = props;
+  const name = `answers.${question.key}`;
+  const label = keyOrText(t, question.label);
+  const hint = question.help ? keyOrText(t, question.help) : undefined;
+  const value = defaultText(question);
+  const months = useMemo(() => {
+    const format = new Intl.DateTimeFormat(tag, { month: 'long', timeZone: 'UTC' });
+    return Array.from({ length: 12 }, (_, index) => ({
+      value: String(index + 1),
+      label: format.format(new Date(Date.UTC(2026, index, 1))),
+    }));
+  }, [tag]);
+  switch (question.kind) {
+    case 'number':
+      return <Field name={name} label={label} hint={hint} type="number" step="any" defaultValue={value} />;
+    case 'time':
+      return (
+        <Field name={name} label={label} hint={hint} type="time" defaultValue={value} required={question.required} />
+      );
+    case 'date':
+      return (
+        <Field name={name} label={label} hint={hint} type="date" defaultValue={value} required={question.required} />
+      );
+    case 'month':
+      return <SelectField name={name} label={label} hint={hint} options={months} defaultValue={value || '1'} />;
+    case 'list':
+      return (
+        <TextAreaField name={name} label={label} hint={hint ?? t('app.wizard.oneEach')} defaultValue={value} rows={4} />
+      );
+    case 'choice': {
+      const options = question.options.map((option) => ({ value: option.value, label: keyOrText(t, option.label) }));
+      if (options.length > RADIO_CHOICES) {
+        return <SelectField name={name} label={label} hint={hint} options={options} defaultValue={value} />;
+      }
+      return (
+        <FieldGroup name={name} legend={label} hint={hint}>
+          {options.map((option) => (
+            <label key={option.value} className="choice">
+              <input type="radio" name={name} value={option.value} defaultChecked={option.value === value} />{' '}
+              {option.label}
+            </label>
+          ))}
+        </FieldGroup>
+      );
+    }
+    default:
+      return (
+        <Field
+          name={name}
+          label={label}
+          hint={hint}
+          defaultValue={value}
+          required={question.required}
+          maxLength={200}
+        />
+      );
+  }
+}
+
+/** The wizard of `product`; `onAdded` once the organization has it. */
+export function ProductWizard(props: {
+  product: ProductStateOut;
+  submit?: string;
+  onAdded(product: ProductStateOut): void;
+}) {
+  const { t } = useI18n();
+  const { app } = useClients();
+  const { product } = props;
+  const questions = useApi(
+    (signal) =>
+      unwrap(app.GET('/v1/products/{product_id}/wizard', { params: { path: { product_id: product.id } }, signal })),
+    [app, product.id],
+  );
+  const add = async (data: FormData) => {
+    const answers = readAnswers(questions.data ?? [], data);
+    const added = await unwrap(
+      app.POST('/v1/products/{product_id}', { params: { path: { product_id: product.id } }, body: { answers } }),
+    );
+    props.onAdded(added);
+  };
+  return (
+    <Loaded loading={questions.loading} problem={questions.problem} reload={questions.reload}>
+      <Form onSubmit={add} submit={props.submit ?? t('app.products.add')} label={keyOrText(t, product.name)}>
+        {(questions.data ?? []).map((question) => (
+          <QuestionField key={question.key} question={question} />
+        ))}
+      </Form>
+    </Loaded>
+  );
+}

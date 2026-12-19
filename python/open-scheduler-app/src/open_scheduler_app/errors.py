@@ -15,6 +15,7 @@ CODES: Final[Mapping[str, str]] = {
     "csrf.failed": "The request lacks this session's CSRF token: reload the page and try again.",
     "cursor.invalid": "The cursor isn't one this list gave.",
     "domain.invalid": "This isn't a domain name, like example.com.",
+    "country.unknown": "There's no such country, or this server knows no public holidays for it.",
     "email.invalid": "This isn't an email address.",
     "email.taken": "An account with this email exists.",
     "email.unverified": "Verify your email address first.",
@@ -72,6 +73,9 @@ CODES: Final[Mapping[str, str]] = {
     "qr.too_many": "A sheet holds at most {max} codes: print a part of the tree at a time.",
     "reauth.needs_provider": "This account signs in through a provider: confirm it's you there.",
     "reauth.required": "Confirm it's you first: give your password again.",
+    "region.unknown": "There's no such region in this country.",
+    "sample.exists": "The sample organization is there already: ask its admins to add you.",
+    "sample.no_products": "This installation offers no products, so there's no sample data to try.",
     "second_factor.expired": "This sign-in waited too long or changed meanwhile: sign in again.",
     "second_factor.invalid": "This code is wrong, or it was used already.",
     "second_factor.required": "Give the code your authenticator app shows, or one of your recovery codes.",
@@ -110,6 +114,7 @@ CODES: Final[Mapping[str, str]] = {
     "value.fixed": "This can't change once made.",
     "value.required": "This field can't be null.",
     "verification.sign_in_required": "Sign in to this account, then open the link again.",
+    "zone.unknown": "This isn't a time zone this server knows, such as Europe/Berlin.",
 }
 
 

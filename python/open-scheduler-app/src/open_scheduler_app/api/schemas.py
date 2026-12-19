@@ -127,6 +127,9 @@ QueryText = Annotated[str, StringConstraints(max_length=100), NoNul]  # a query'
 Description = Annotated[str, StringConstraints(max_length=500), NoNul]
 Require2fa = Literal["off", "admins", "everyone"]
 Language = Literal["en", "de"]  # the languages of the app's emails
+CountryCode = Annotated[str, Field(min_length=2, max_length=2), NoNul]  # as the holiday library lists them: `DE`
+RegionCode = Annotated[str, Field(min_length=1, max_length=10), NoNul]  # one of the country's: `BY`
+ZoneText = Annotated[str, Field(min_length=1, max_length=64), NoNul]  # an IANA time zone: `Europe/Berlin`
 
 
 class _In(BaseModel):
@@ -185,13 +188,18 @@ class StatusOut(_Out):
 
 
 class SetupIn(_In):
-    """`POST /v1/setup`: the setup code, the instance admin's name, email and password, the first organization."""
+    """`POST /v1/setup`: the setup code, the instance admin's name, email and password, the first organization and,
+    optionally, its basics (M10 spec §8.1): country and region (public holidays), time zone, its emails' language."""
 
     code: Code
     name: DisplayName
     email: Email
     password: Password
     organization: DisplayName
+    country: CountryCode | None = None
+    region: RegionCode | None = None
+    time_zone: ZoneText | None = None
+    language: Language | None = None
 
 
 class LoginIn(_In):
@@ -491,11 +499,16 @@ class OrganizationAdminOut(_Out):
     invitation_days: int  # how long an invitation lasts
     token_max_days: int | None  # the longest an API token may last; None: no limit
     language: Language | None  # its emails' language for people who chose none; None: English
+    country: str | None  # the basics (M10 spec §8.1): the public holidays' country and region, the time zone
+    region: str | None
+    time_zone: str | None
 
 
 class OrganizationPatchIn(_In):
     """Any of the organization's settings; a field left out stays, `token_max_days` null clears the limit and
-    `language` null leaves emails in English for people who chose no language."""
+    `language` null leaves emails in English for people who chose no language. The basics: `country`, `region` (one
+    of the country's; a new country without one drops a region it doesn't have) and `time_zone`, each null to clear;
+    no country, no region."""
 
     name: DisplayName | None = None
     require_2fa: Require2fa | None = None
@@ -503,6 +516,9 @@ class OrganizationPatchIn(_In):
     invitation_days: Annotated[StrictInt, Field(ge=1, le=30)] | None = None
     token_max_days: Annotated[StrictInt, Field(ge=1, le=3650)] | None = None
     language: Language | None = None
+    country: CountryCode | None = None
+    region: RegionCode | None = None
+    time_zone: ZoneText | None = None
 
 
 class MemberOut(_Out):
@@ -846,11 +862,29 @@ class ProductStateOut(_Out):
 
 
 class ProductAddIn(_In):
-    """The wizard's `answers`, by question key; `parameters`: the organization's basics for the product's template
-    (`country`, `time_zone`, …), which answers of the same key replace."""
+    """The wizard's `answers`, by question key. The product's template also takes the organization's basics
+    (`country`, `region`, `time_zone`), which answers of the same key replace."""
 
     answers: dict[str, Any] = Field(default_factory=dict[str, Any])
-    parameters: dict[str, Any] = Field(default_factory=dict[str, Any])
+
+
+class SampleOrganizationIn(_In):
+    """`POST /sample-organization`: the language its name is in ("Sample company", "Beispielfirma")."""
+
+    language: Language
+
+
+class SampleOrganizationOut(_Out):
+    """`GET /sample-organization`: `id` only for its members; `admins`, by name, only for someone who may create
+    organizations and isn't its member, to ask them to join; `may_create`; `offered`: whether any product is;
+    `incomplete`, for its members: it has no owner or lacks an offered product, and `POST` again finishes it."""
+
+    id: uuid.UUID | None
+    member: bool
+    admins: list[str]
+    may_create: bool
+    offered: bool
+    incomplete: bool
 
 
 class ProductPatchIn(_In):

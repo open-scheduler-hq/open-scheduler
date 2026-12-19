@@ -167,7 +167,7 @@ test('only the qualified book the microscope; its responsible approves; it is ch
   const picture = page.getByRole('img', { name: MICROSCOPE, exact: true });
   await expect(picture).toBeVisible();
   await expect.poll(() => picture.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1);
-  await page.goto(`/o/${org}/admin/workspaces/${workspace}/qr`);
+  await page.goto(`/o/${org}/admin/advanced/workspaces/${workspace}/qr`);
   await expect(heading(page)).toHaveText(t('app.workspaceAdmin.qr'));
   const code = page.locator('.qr-sheet figure').filter({ has: page.locator('.qr-name', { hasText: MICROSCOPE }) });
   const address = (await code.locator('.qr-link').textContent())?.trim() ?? '';

@@ -166,7 +166,7 @@ function dragOnto(from: HTMLElement, target: string) {
   fireEvent.dragEnd(from, { dataTransfer: transfer });
 }
 
-const PATH = '/o/a/admin/workspaces/w-lab/tree';
+const PATH = '/o/a/admin/advanced/workspaces/w-lab/tree';
 
 /** The tree's status line (the resource search has one of its own). */
 function statusLine(): HTMLElement {

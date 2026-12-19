@@ -1,5 +1,5 @@
 /**
- * "Print QR codes" (`/o/:org/admin/workspaces/:ws/qr`; M8 spec §6.2): a code per resource of
+ * "Print QR codes" (`/o/:org/admin/advanced/workspaces/:ws/qr`; M8 spec §6.2): a code per resource of
  * the workspace's tree, or of a group of it, each with its name and the address it holds, laid out for A4 or Letter.
  *
  * The codes come from `GET /api/app/v1/qr-sheet.svg` through the app's client (an `<img>` would send no organization

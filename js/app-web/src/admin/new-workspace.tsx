@@ -1,5 +1,5 @@
 /**
- * A new workspace (`/o/<id>/admin/workspaces/new`): it starts empty (name,
+ * A new workspace (`/o/<id>/admin/advanced/workspaces/new`): it starts empty (name,
  * time zone, description), from an installed template, or from a template file read in the browser and described by
  * the server in the UI's language. A template's parameters are custom fields under `parameters`; its sample bookings
  * come too unless unticked. "Check" applies it as a dry run and shows what would be made and each warning; "Create"
@@ -49,7 +49,7 @@ function EmptyWorkspace() {
         body: { name: text('name'), time_zone: text('time_zone'), description: text('description') || null },
       }),
     );
-    navigate(`/o/${org}/admin/workspaces/${workspace.id}`);
+    navigate(`/o/${org}/admin/advanced/workspaces/${workspace.id}`);
   };
 
   return (
@@ -322,7 +322,7 @@ function TemplateWorkspace(props: {
       return;
     }
     props.onCreated?.();
-    navigate(`/o/${org}/admin/workspaces/${answer.workspace.id}`);
+    navigate(`/o/${org}/admin/advanced/workspaces/${answer.workspace.id}`);
   };
 
   return (
@@ -411,7 +411,7 @@ export function NewWorkspacePage() {
   return (
     <Page title={t('app.adminWorkspaces.new')}>
       <p>
-        <Link to={`/o/${org}/admin/workspaces`}>{t('app.adminWorkspaces.all')}</Link>
+        <Link to={`/o/${org}/admin/advanced/workspaces`}>{t('app.adminWorkspaces.all')}</Link>
       </p>
       <fieldset className="field field-group">
         <legend>{t('app.adminWorkspaces.startFrom')}</legend>

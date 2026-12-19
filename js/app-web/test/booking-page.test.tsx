@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { booking, page, ROOM, series, VACATION, WORKSPACE } from './bookings';
 import { type FakeRequest, json, refused } from './fake-api';
@@ -45,7 +45,7 @@ describe("a booking's page", () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Vacation' })).toBeTruthy();
     expect(await screen.findByText('Enjoy')).toBeTruthy();
     expect(screen.getByText('Requested', { selector: '.booking-status' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Team' }).getAttribute('href')).toBe(
+    expect(within(screen.getByRole('main')).getByRole('link', { name: 'Team' }).getAttribute('href')).toBe(
       '/o/a/w/w-1?view=timeline&date=2026-12-21',
     );
     expect(screen.getByRole('button', { name: 'Approve' })).toBeTruthy();

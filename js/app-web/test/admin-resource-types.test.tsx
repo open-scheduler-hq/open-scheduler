@@ -70,16 +70,16 @@ async function deleteRow(name: string) {
 
 describe('the resource types', () => {
   it('lists each with its unit, default capacity, calendar and fields', async () => {
-    renderApp('/o/a/admin/resource-types', api());
+    renderApp('/o/a/admin/advanced/resource-types', api());
     await table();
     expect(cells(rowOf('Person'))).toEqual(['Person', 'hours', '8', 'Office hours', '0 fields']);
     expect(cells(rowOf('Device'))).toEqual(['Device', 'units', '1', 'A calendar that’s gone', '1 field']);
     expect(cells(rowOf('Room'))).toEqual(['Room', 'seats', '10', 'None', '0 fields']);
     expect(screen.getByRole('link', { name: 'Device' }).getAttribute('href')).toBe(
-      '/o/a/admin/resource-types/rt-device',
+      '/o/a/admin/advanced/resource-types/rt-device',
     );
     expect(screen.getByRole('link', { name: 'New resource type' }).getAttribute('href')).toBe(
-      '/o/a/admin/resource-types/new',
+      '/o/a/admin/advanced/resource-types/new',
     );
   });
 
@@ -88,7 +88,7 @@ describe('the resource types', () => {
     const type = resourceTypeOut({ id: 'rt-room', name: 'Room', capacity_unit: 'seats', capacity_unit_texts: units });
     const routes = apiRoutes({ 'GET /api/v1/resource-types': () => page([type]) });
     const german = sessionOut({ user: { ...sessionOut().user, locale: 'de' } });
-    renderApp('/o/a/admin/resource-types', adminApi(routes, { session: german }));
+    renderApp('/o/a/admin/advanced/resource-types', adminApi(routes, { session: german }));
     await screen.findByRole('table', { name: 'Ressourcentypen' });
     expect(cells(rowOf('Room'))[1]).toBe('Plätze');
   });
@@ -100,7 +100,7 @@ describe('the resource types', () => {
       'GET /api/v1/resource-types/{resource_type_id}': () =>
         json(resourceTypeOut({ id: 'rt-new', name: 'Microscope' })),
     });
-    const app = renderApp('/o/a/admin/resource-types/new', fake);
+    const app = renderApp('/o/a/admin/advanced/resource-types/new', fake);
     fireEvent.change(await screen.findByLabelText('Name'), { target: { value: ' Microscope ' } });
     expect(unitValues()).toEqual(['units', 'unit', 'Stück', '']);
     setUnit('English', 'slots');
@@ -108,7 +108,7 @@ describe('the resource types', () => {
     setUnit('German', 'Termine');
     fireEvent.change(screen.getByLabelText('Default capacity'), { target: { value: '2.5' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create resource type' }));
-    await waitFor(() => expect(app.location()).toBe('/o/a/admin/resource-types/rt-new'));
+    await waitFor(() => expect(app.location()).toBe('/o/a/admin/advanced/resource-types/rt-new'));
     expect(sent(fake.requests, 'POST', '/api/v1/resource-types')[0]?.body).toEqual({
       name: 'Microscope',
       capacity_unit: { en: { one: 'slot', other: 'slots' }, de: 'Termine' },
@@ -121,7 +121,7 @@ describe('the resource types', () => {
 
   it('starts a new one with the same unit in both languages for a German reader', async () => {
     const german = sessionOut({ user: { ...sessionOut().user, locale: 'de' } });
-    renderApp('/o/a/admin/resource-types/new', adminApi(apiRoutes(), { session: german }));
+    renderApp('/o/a/admin/advanced/resource-types/new', adminApi(apiRoutes(), { session: german }));
     await screen.findByRole('group', { name: 'Kapazitätseinheit' });
     expect(unitValues('Kapazitätseinheit')).toEqual(['units', 'unit', 'Stück', '']);
   });
@@ -131,7 +131,7 @@ describe('the resource types', () => {
       'PATCH /api/v1/resource-types/{resource_type_id}': (request) =>
         json({ ...TYPES[2], ...(request.body as { name?: string }) }),
     });
-    renderApp('/o/a/admin/resource-types/rt-room', fake);
+    renderApp('/o/a/admin/advanced/resource-types/rt-room', fake);
     fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Hall' } });
     expect(unitValues()).toEqual(['seats', '', '', '']);
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -157,7 +157,7 @@ describe('the resource types', () => {
       'GET /api/v1/resource-types/{resource_type_id}': () => json(type),
       'PATCH /api/v1/resource-types/{resource_type_id}': () => json(type),
     });
-    renderApp('/o/a/admin/resource-types/rt-room', fake);
+    renderApp('/o/a/admin/advanced/resource-types/rt-room', fake);
     await screen.findByLabelText('Name');
     setUnit('English, for exactly 1', '');
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -178,7 +178,7 @@ describe('the resource types', () => {
           422,
         ),
     });
-    renderApp('/o/a/admin/resource-types/new', fake);
+    renderApp('/o/a/admin/advanced/resource-types/new', fake);
     await screen.findByLabelText('Name');
     setUnit('German', '');
     setUnit('German, for exactly 1', 'Stück');
@@ -205,7 +205,7 @@ describe('the resource types', () => {
         return json(stored);
       },
     });
-    renderApp('/o/a/admin/resource-types/rt-person', fake);
+    renderApp('/o/a/admin/advanced/resource-types/rt-person', fake);
     fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'People' } });
     fireEvent.change(screen.getByLabelText('Calendar'), { target: { value: 'c-lab' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -225,7 +225,7 @@ describe('the resource types', () => {
       'PATCH /api/v1/resource-types/{resource_type_id}': (request) =>
         json({ ...TYPES[1], ...(request.body as object) }),
     });
-    renderApp('/o/a/admin/resource-types/rt-device', fake);
+    renderApp('/o/a/admin/advanced/resource-types/rt-device', fake);
     const description = await screen.findByLabelText('Description', { selector: 'textarea[name="description"]' });
     fireEvent.change(description, { target: { value: 'Things' } });
     const required = within(screen.getByRole('group', { name: 'Field 1' })).getByLabelText('Required');
@@ -244,7 +244,7 @@ describe('the resource types', () => {
 
   it('says when nothing changed', async () => {
     const fake = api();
-    renderApp('/o/a/admin/resource-types/rt-person', fake);
+    renderApp('/o/a/admin/advanced/resource-types/rt-person', fake);
     await screen.findByLabelText('Name');
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Nothing changed.')).toBeTruthy();
@@ -263,7 +263,7 @@ describe('the resource types', () => {
           422,
         ),
     });
-    renderApp('/o/a/admin/resource-types/rt-device', fake);
+    renderApp('/o/a/admin/advanced/resource-types/rt-device', fake);
     const label = within(await screen.findByRole('group', { name: 'Field 1' })).getByLabelText('Label');
     fireEvent.change(label, { target: { value: 'Rooms' } });
     fireEvent.input(label, { target: { value: 'Rooms' } });
@@ -299,7 +299,7 @@ describe('the resource types', () => {
           422,
         ),
     });
-    renderApp('/o/a/admin/resource-types/rt-device', fake);
+    renderApp('/o/a/admin/advanced/resource-types/rt-device', fake);
     fireEvent.click(await screen.findByRole('button', { name: 'Add a field' }));
     fireEvent.input(within(screen.getByRole('group', { name: 'Field 2' })).getByLabelText('Label'), {
       target: { value: 'Room' },
@@ -316,7 +316,7 @@ describe('the resource types', () => {
     const fake = api({
       'DELETE /api/v1/resource-types/{resource_type_id}': () => refused(409, 'resource_type.in_use'),
     });
-    renderApp('/o/a/admin/resource-types', fake);
+    renderApp('/o/a/admin/advanced/resource-types', fake);
     await table();
     await deleteRow('Person');
     expect(
@@ -326,7 +326,7 @@ describe('the resource types', () => {
 
   it('moves the focus to the next row once one is deleted, and to the status line after the last', async () => {
     const fake = api({ 'DELETE /api/v1/resource-types/{resource_type_id}': () => new Response(null, { status: 204 }) });
-    renderApp('/o/a/admin/resource-types', fake);
+    renderApp('/o/a/admin/advanced/resource-types', fake);
     await table();
     await deleteRow('Device');
     await waitFor(() => expect(screen.queryByRole('link', { name: 'Device' })).toBeNull());
@@ -340,16 +340,16 @@ describe('the resource types', () => {
   });
 
   it('says a type that’s gone is gone', async () => {
-    renderApp('/o/a/admin/resource-types/rt-nope', api());
+    renderApp('/o/a/admin/advanced/resource-types/rt-nope', api());
     expect(await screen.findByText('This resource type is gone.')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'All resource types' }).getAttribute('href')).toBe(
-      '/o/a/admin/resource-types',
+      '/o/a/admin/advanced/resource-types',
     );
   });
 
   it('shows a refusal in core’s words, without the line about giving roles', async () => {
     const fake = api({ 'PATCH /api/v1/resource-types/{resource_type_id}': () => refused(403, 'forbidden') });
-    renderApp('/o/a/admin/resource-types/rt-person', fake);
+    renderApp('/o/a/admin/advanced/resource-types/rt-person', fake);
     fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'People' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('You don’t have permission to do that.')).toBeTruthy();

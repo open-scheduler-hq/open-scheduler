@@ -1,5 +1,5 @@
 /**
- * The resources (`/o/<id>/admin/resources`): read a page at a time, searched
+ * The resources (`/o/<id>/admin/advanced/resources`): read a page at a time, searched
  * (`q`) and filtered by type (`resource_type_id`) on the server; each with its type, capacity in the type's unit,
  * calendar and person, deleted from its row (one with bookings is kept, and its row says why). A new one (`…/new`)
  * and one's own page (`…/<id>`) share a form: type (changing it rebuilds the custom fields, keeping the values of the
@@ -239,7 +239,7 @@ export function ResourcesPage() {
             ...types.map((type) => ({ value: type.id, label: type.name })),
           ]}
         />
-        <Link className="button primary" to={`/o/${org}/admin/resources/new`}>
+        <Link className="button primary" to={`/o/${org}/admin/advanced/resources/new`}>
           {t('app.resources.new')}
         </Link>
       </div>
@@ -255,7 +255,9 @@ export function ResourcesPage() {
               {
                 key: 'name',
                 label: t('app.resources.name'),
-                cell: (resource) => <Link to={`/o/${org}/admin/resources/${resource.id}`}>{resource.name}</Link>,
+                cell: (resource) => (
+                  <Link to={`/o/${org}/admin/advanced/resources/${resource.id}`}>{resource.name}</Link>
+                ),
               },
               {
                 key: 'type',
@@ -319,7 +321,7 @@ export function NewResourcePage() {
   useRereadOnForbidden(catalog.problem);
   const all = (
     <p>
-      <Link to={`/o/${org}/admin/resources`}>{t('app.resources.all')}</Link>
+      <Link to={`/o/${org}/admin/advanced/resources`}>{t('app.resources.all')}</Link>
     </p>
   );
 
@@ -339,7 +341,7 @@ export function NewResourcePage() {
           },
         }),
       );
-      navigate(`/o/${org}/admin/resources/${resource.id}`);
+      navigate(`/o/${org}/admin/advanced/resources/${resource.id}`);
     } catch (error) {
       throw linkRefusal(error, values.user_id !== null);
     }
@@ -353,7 +355,7 @@ export function NewResourcePage() {
           (catalog.data.resourceTypes.length === 0 ? (
             <p>
               {t('app.resources.typeFirst')}{' '}
-              <Link to={`/o/${org}/admin/resource-types/new`}>{t('app.resourceTypes.new')}</Link>
+              <Link to={`/o/${org}/admin/advanced/resource-types/new`}>{t('app.resourceTypes.new')}</Link>
             </p>
           ) : (
             <ResourceForm
@@ -388,7 +390,7 @@ export function ResourcePage() {
   const resource = saved?.id === id ? saved : read.data;
   const all = (
     <p>
-      <Link to={`/o/${org}/admin/resources`}>{t('app.resources.all')}</Link>
+      <Link to={`/o/${org}/admin/advanced/resources`}>{t('app.resources.all')}</Link>
     </p>
   );
 

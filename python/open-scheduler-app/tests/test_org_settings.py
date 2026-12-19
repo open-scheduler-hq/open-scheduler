@@ -49,7 +49,14 @@ def test_an_odd_value_reads_as_its_default(stored: dict[str, Any]) -> None:
 def test_settings_round_trip() -> None:
     group = uuid.uuid4()
     wanted = OrganizationSettings(
-        require_2fa="admins", default_groups=(group,), invitation_days=30, token_max_days=90, language="de"
+        require_2fa="admins",
+        default_groups=(group,),
+        invitation_days=30,
+        token_max_days=90,
+        language="de",
+        country="DE",
+        region="BY",
+        time_zone="Europe/Berlin",
     )
     found = row({})
     store_settings(found, wanted)
@@ -59,7 +66,25 @@ def test_settings_round_trip() -> None:
         "invitation_days": 30,
         "token_max_days": 90,
         "language": "de",
+        "country": "DE",
+        "region": "BY",
+        "time_zone": "Europe/Berlin",
     }
     assert organization_settings(found) == wanted
     store_settings(found, OrganizationSettings())
     assert organization_settings(found) == OrganizationSettings()
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        {"country": "XX", "region": "BY", "time_zone": "Mars/Base"},
+        {"country": 7, "region": ["BY"], "time_zone": None},
+        {"region": "BY"},  # no country, no region
+        {"country": "AT", "region": "BY"},  # not Austria's
+    ],
+)
+def test_odd_basics_read_as_none(stored: dict[str, object]) -> None:
+    found = organization_settings(row(stored))
+    assert (found.region, found.time_zone) == (None, None)
+    assert found.country in (None, "AT")

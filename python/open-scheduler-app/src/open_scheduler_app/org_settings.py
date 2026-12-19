@@ -5,6 +5,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Final, Literal, cast
 
+from .basics import known_country, known_region, known_zone
 from .storage import OrganizationRow
 
 __all__ = [
@@ -35,6 +36,14 @@ class OrganizationSettings:
     invitation_days: int = 7
     token_max_days: int | None = None
     language: Language | None = None
+    country: str | None = None  # the basics (M10 spec §8.1): the holidays' country and region, the time zone
+    region: str | None = None
+    time_zone: str | None = None
+
+    def basics(self) -> dict[str, str]:
+        """The basics it has, by the products' parameter names: a product's wizard and template take them."""
+        found = {"country": self.country, "region": self.region, "time_zone": self.time_zone}
+        return {key: value for key, value in found.items() if value is not None}
 
 
 def accepted_language(header: str | None) -> Language | None:
@@ -85,12 +94,16 @@ def organization_settings(row: OrganizationRow) -> OrganizationSettings:
     invitation_days = _days(value.get("invitation_days"), MAX_INVITATION_DAYS)
     token_days = _days(value.get("token_max_days"), MAX_TOKEN_DAYS)
     language = value.get("language")
+    country = known_country(value.get("country"))
     return OrganizationSettings(
         require_2fa=require if require in REQUIRE_2FA else defaults.require_2fa,
         default_groups=groups if groups is not None else defaults.default_groups,
         invitation_days=invitation_days if invitation_days is not None else defaults.invitation_days,
         token_max_days=token_days,
         language=language if language in LANGUAGES else None,
+        country=country,
+        region=known_region(country, value.get("region")),
+        time_zone=known_zone(value.get("time_zone")),
     )
 
 
@@ -101,4 +114,7 @@ def store_settings(row: OrganizationRow, settings: OrganizationSettings) -> None
         "invitation_days": settings.invitation_days,
         "token_max_days": settings.token_max_days,
         "language": settings.language,
+        "country": settings.country,
+        "region": settings.region,
+        "time_zone": settings.time_zone,
     }

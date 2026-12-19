@@ -132,7 +132,7 @@ test('a tentative allocation is the lighter share, a second one goes over, and t
   expect(used).toBeGreaterThanOrEqual(4);
   const number = new Intl.NumberFormat(language === 'de' ? 'de-DE' : 'en-US', { maximumFractionDigits: 2 });
   await signIn(page, PEOPLE.alice, t);
-  await page.goto(`/o/${org}/admin/workspaces/${workspace}/booking-types/${ids.website}`);
+  await page.goto(`/o/${org}/admin/advanced/workspaces/${workspace}/booking-types/${ids.website}`);
   await expect(heading(page)).toHaveText(PROJECTS[language].website);
   await expect(page.getByRole('region', { name: t('app.budget.title') })).toContainText(
     t('app.budget.use', {

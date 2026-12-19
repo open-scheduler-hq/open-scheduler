@@ -4,7 +4,7 @@ on. A retry after the row's write failed writes only the row."""
 
 import logging
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +15,7 @@ from open_scheduler.hooks import User
 from open_scheduler.plugins import ProductPage
 from open_scheduler.storage import Database
 from open_scheduler_app import products
+from open_scheduler_app.org_settings import OrganizationSettings, store_settings
 from open_scheduler_app.storage import MembershipRow, OrganizationRow, ProductRow, UserRow, reading, writing
 
 from ..conftest import FakeClock, Secrets
@@ -90,10 +91,34 @@ def test_an_admin_adds_a_product(acme: Org) -> None:
 
 
 def test_the_wizard_comes_with_its_defaults(acme: Org) -> None:
-    response = acme.call("GET", f"/{DESK}/wizard?country=DE&time_zone=Europe/Berlin")
+    response = acme.call("GET", f"/{DESK}/wizard")
     assert response.status_code == 200, response.text
     assert [(q["key"], q["kind"], q["default"]) for q in response.json()] == [("rows", "list", ["North"])]
     problem(acme.call("GET", "/shelf.nothing/wizard"), 404, "product.not_found")
+
+
+def by_country(basics: Mapping[str, Any]) -> dict[str, Any]:
+    return {"rows": [f"{basics.get('country', '-')} {basics.get('time_zone', '-')}"]}
+
+
+def test_the_wizard_and_the_product_take_the_organizations_basics(
+    database: Database, clock: FakeClock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, secrets: Secrets
+) -> None:
+    """M10 spec §8.1: the defaults come from the basics the organization keeps, not from the request."""
+    plugin = Shelf(desk(defaults=by_country))
+    with make_world(database, clock, tmp_path / "data", monkeypatch, secrets, plugins=[plugin]) as world:
+        acme = Org(world, "Acme", "alice@x.example")
+        with writing(world.database) as s:
+            row = s.get(OrganizationRow, acme.id)
+            assert row is not None
+            store_settings(row, OrganizationSettings(country="DE", time_zone="Europe/Berlin"))
+        wizard = acme.call("GET", f"/{DESK}/wizard?country=FR")
+        assert [q["default"] for q in wizard.json()] == [["DE Europe/Berlin"]]
+        assert acme.call("POST", f"/{DESK}", {}).status_code == 201
+        with world.state.scheduler.session(str(acme.id), User(id=str(acme.admin.id))) as ss:
+            names = {resource.name for resource in ss.resources.list().items}
+        assert "Desk DE Europe/Berlin" in names
+        problem(acme.call("POST", f"/{DESK}", {"parameters": {"country": "FR"}}), 422, "validation_failed")
 
 
 def test_a_member_sees_the_list_but_cant_add(acme: Org) -> None:
@@ -197,3 +222,35 @@ def test_the_routes_need_an_organization(acme: Org) -> None:
     session = acme.world.sign_in(acme.admin, acme.id)
     response = acme.world.call("GET", f"{APP}/products", session=session, organization=other)
     assert response.status_code == 403
+
+
+def test_a_member_who_cant_view_the_workspace_isnt_told_its_id(acme: Org) -> None:
+    """M10 spec §2.3: the product is listed; its workspace's id only for those who may view it."""
+    bob = acme.member("bob@x.example")
+    assert acme.call("POST", f"/{DESK}", {}).status_code == 201
+    assert acme.listed()[DESK]["workspace_id"] is not None
+    assert acme.listed(bob)[DESK]["workspace_id"] is None
+    assert acme.listed(bob)[DESK]["added"] is True
+
+
+def test_an_admin_deletes_a_products_data(acme: Org) -> None:
+    """M10 spec §2.2: a product's workspace goes only by deleting the product's data."""
+    bob = acme.member("bob@x.example")
+    problem(acme.call("DELETE", f"/{DESK}"), 404, "product.not_added")
+    assert acme.call("POST", f"/{DESK}", {}).status_code == 201
+    assert acme.call("DELETE", f"/{DESK}", user=bob).status_code == 403
+    deleted = acme.call("DELETE", f"/{DESK}")
+    assert deleted.status_code == 204, deleted.text
+    assert acme.workspaces() == []
+    assert acme.listed()[DESK]["added"] is False
+    with reading(acme.world.database) as s:
+        assert s.scalars(select(ProductRow)).all() == []
+    assert acme.call("POST", f"/{DESK}", {}).status_code == 201  # it can be added again
+
+
+def test_deleting_a_product_whose_row_is_missing_deletes_its_workspace(acme: Org) -> None:
+    assert acme.call("POST", f"/{DESK}", {}).status_code == 201
+    with writing(acme.world.database) as s:
+        s.delete(s.get(ProductRow, (acme.id, DESK)))
+    assert acme.call("DELETE", f"/{DESK}").status_code == 204
+    assert acme.workspaces() == []

@@ -166,19 +166,19 @@ async function save() {
 
 describe('the resources', () => {
   it('list each with its type, capacity in its unit, calendar and person, a page at a time', async () => {
-    renderApp('/o/a/admin/resources', api());
+    renderApp('/o/a/admin/advanced/resources', api());
     await screen.findByRole('link', { name: 'Microscope 1' });
     await waitFor(() => expect(cells(rowOf('Ana'))).toEqual(['Ana', 'Person', '8 hours', 'The type’s', 'Ana']));
     expect(cells(rowOf('Microscope 1'))).toEqual(['Microscope 1', 'Device', '1 units', 'Lab', '']);
     fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
     await screen.findByRole('link', { name: 'Old' });
     expect(cells(rowOf('Old'))).toEqual(['Old', 'A type that’s gone', '2', 'The type’s', 'Former member']);
-    expect(screen.getByRole('link', { name: 'Ana' }).getAttribute('href')).toBe('/o/a/admin/resources/r-ana');
+    expect(screen.getByRole('link', { name: 'Ana' }).getAttribute('href')).toBe('/o/a/admin/advanced/resources/r-ana');
   });
 
   it('are searched and filtered by type on the server', async () => {
     const fake = api();
-    renderApp('/o/a/admin/resources', fake);
+    renderApp('/o/a/admin/advanced/resources', fake);
     await screen.findByRole('link', { name: 'Ana' });
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search resources' }), { target: { value: 'micro' } });
     await waitFor(() => expect(screen.queryByRole('link', { name: 'Ana' })).toBeNull());
@@ -200,7 +200,7 @@ describe('the resources', () => {
       'GET /api/v1/resources/{resource_id}': () =>
         json(resourceOut({ id: 'r-new', name: 'Bob', resource_type_id: 'rt-person' })),
     });
-    const app = renderApp('/o/a/admin/resources/new', fake);
+    const app = renderApp('/o/a/admin/advanced/resources/new', fake);
     expect(((await screen.findByLabelText('Capacity')) as HTMLInputElement).placeholder).toBe('8');
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Bob' } });
     fireEvent.input(await screen.findByLabelText('Team'), { target: { value: 'Core' } });
@@ -208,7 +208,7 @@ describe('the resources', () => {
     fireEvent.click(await screen.findByRole('option', { name: 'Bob' }));
     expect(await person().findByText('Bob')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Create resource' }));
-    await waitFor(() => expect(app.location()).toBe('/o/a/admin/resources/r-new'));
+    await waitFor(() => expect(app.location()).toBe('/o/a/admin/advanced/resources/r-new'));
     expect(sent(fake.requests, 'POST', '/api/v1/resources')[0]?.body).toEqual({
       resource_type_id: 'rt-person',
       name: 'Bob',
@@ -220,7 +220,7 @@ describe('the resources', () => {
   });
 
   it('keeps the values of the keys both types have when a new resource’s type changes', async () => {
-    renderApp('/o/a/admin/resources/new', api(), { plugins: plugins() });
+    renderApp('/o/a/admin/advanced/resources/new', api(), { plugins: plugins() });
     const type = await screen.findByLabelText('Type');
     fireEvent.change(type, { target: { value: 'rt-device' } });
     const serial = (await screen.findByLabelText('Serial')) as HTMLInputElement;
@@ -236,7 +236,7 @@ describe('the resources', () => {
     const fake = api({
       'PATCH /api/v1/resources/{resource_id}': (request) => json({ ...RESOURCES[1], ...(request.body as object) }),
     });
-    renderApp('/o/a/admin/resources/r-scope', fake, { plugins: plugins() });
+    renderApp('/o/a/admin/advanced/resources/r-scope', fake, { plugins: plugins() });
     await screen.findByLabelText('Serial');
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Microscope A' } });
     await save();
@@ -263,7 +263,7 @@ describe('the resources', () => {
         new Response(new Uint8Array([137, 80, 78, 71]), { headers: { 'content-type': 'image/png' } }),
       'PATCH /api/v1/resources/{resource_id}': (request) => json({ ...RESOURCES[1], ...(request.body as object) }),
     });
-    renderApp('/o/a/admin/resources/r-scope', fake, { plugins: plugins(), strict });
+    renderApp('/o/a/admin/advanced/resources/r-scope', fake, { plugins: plugins(), strict });
     const input = (await screen.findByLabelText('Choose a picture')) as HTMLInputElement;
     const file = new File([new Uint8Array([137, 80, 78, 71])], 'scope.png', { type: 'image/png' });
     fireEvent.change(input, { target: { files: [file] } });
@@ -281,7 +281,7 @@ describe('the resources', () => {
     const fake = api({
       'PATCH /api/v1/resources/{resource_id}': (request) => json({ ...RESOURCES[1], ...(request.body as object) }),
     });
-    renderApp('/o/a/admin/resources/r-scope', fake, { plugins: plugins() });
+    renderApp('/o/a/admin/advanced/resources/r-scope', fake, { plugins: plugins() });
     const serial = (await screen.findByLabelText('Serial')) as HTMLInputElement;
     expect(serial.value).toBe('S-1');
     expect((screen.getByLabelText('Ticket') as HTMLInputElement).value).toBe('APO-7');
@@ -299,7 +299,7 @@ describe('the resources', () => {
       'GET /api/v1/resources/{resource_id}': () => json(stale),
       'PATCH /api/v1/resources/{resource_id}': (request) => json({ ...stale, ...(request.body as object) }),
     });
-    renderApp('/o/a/admin/resources/r-stale', fake, { plugins: plugins() });
+    renderApp('/o/a/admin/advanced/resources/r-stale', fake, { plugins: plugins() });
     await screen.findByLabelText('Serial');
     const room = screen.getByLabelText('Room');
     const note = document.getElementById(room.getAttribute('aria-describedby')?.split(' ').at(-1) ?? '');
@@ -316,7 +316,7 @@ describe('the resources', () => {
       'GET /api/v1/resources/{resource_id}': () => json(stale),
       'PATCH /api/v1/resources/{resource_id}': (request) => json({ ...stale, ...(request.body as object) }),
     });
-    renderApp('/o/a/admin/resources/r-stale', fake, { plugins: plugins() });
+    renderApp('/o/a/admin/advanced/resources/r-stale', fake, { plugins: plugins() });
     fireEvent.input(await screen.findByLabelText('Serial'), { target: { value: 'S-2' } });
     await save();
     await screen.findByText('Saved.');
@@ -333,7 +333,7 @@ describe('the resources', () => {
           422,
         ),
     });
-    renderApp('/o/a/admin/resources/r-scope', fake, { plugins: plugins() });
+    renderApp('/o/a/admin/advanced/resources/r-scope', fake, { plugins: plugins() });
     const serial = await screen.findByLabelText('Serial');
     fireEvent.input(serial, { target: { value: 'S-2' } });
     await save();
@@ -347,7 +347,7 @@ describe('the resources', () => {
     const fake = api({
       'PATCH /api/v1/resources/{resource_id}': (request) => json({ ...RESOURCES[0], ...(request.body as object) }),
     });
-    renderApp('/o/a/admin/resources/r-ana', fake);
+    renderApp('/o/a/admin/advanced/resources/r-ana', fake);
     expect(await (await personOnceShown()).findByText('Ana')).toBeTruthy();
     fireEvent.click(person().getByRole('button', { name: 'Remove' }));
     await save();
@@ -356,7 +356,7 @@ describe('the resources', () => {
   });
 
   it("says a capacity is in the type's unit, promising the type's default only for a new one", async () => {
-    renderApp('/o/a/admin/resources/r-ana', api());
+    renderApp('/o/a/admin/advanced/resources/r-ana', api());
     const capacity = (await screen.findByLabelText('Capacity')) as HTMLInputElement;
     await waitFor(() => expect(capacity.value).toBe('8'));
     const hint = document.getElementById(capacity.getAttribute('aria-describedby')?.split(' ')[0] ?? '');
@@ -366,7 +366,7 @@ describe('the resources', () => {
 
   it('refuses an emptied capacity before sending', async () => {
     const fake = api();
-    renderApp('/o/a/admin/resources/r-ana', fake);
+    renderApp('/o/a/admin/advanced/resources/r-ana', fake);
     const capacity = await screen.findByLabelText('Capacity');
     fireEvent.change(capacity, { target: { value: '' } });
     await save();
@@ -380,7 +380,7 @@ describe('the resources', () => {
     ['forbidden', 403, 'Linking a person needs permission to see private details across the organization.'],
   ])('shows %s at the person', async (code, status, text) => {
     const fake = api({ 'PATCH /api/v1/resources/{resource_id}': () => refused(status, code) });
-    renderApp('/o/a/admin/resources/r-scope', fake);
+    renderApp('/o/a/admin/advanced/resources/r-scope', fake);
     fireEvent.change((await personOnceShown()).getByRole('combobox', { name: 'Find a member' }), {
       target: { value: 'bo' },
     });
@@ -393,7 +393,7 @@ describe('the resources', () => {
 
   it('shows forbidden in core’s words when no person was linked', async () => {
     const fake = api({ 'PATCH /api/v1/resources/{resource_id}': () => refused(403, 'forbidden') });
-    renderApp('/o/a/admin/resources/r-ana', fake);
+    renderApp('/o/a/admin/advanced/resources/r-ana', fake);
     fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Ana B.' } });
     await save();
     expect(await screen.findByText('You don’t have permission to do that.')).toBeTruthy();
@@ -401,7 +401,7 @@ describe('the resources', () => {
 
   it('keeps a resource that has bookings, saying why in its row', async () => {
     renderApp(
-      '/o/a/admin/resources',
+      '/o/a/admin/advanced/resources',
       api({ 'DELETE /api/v1/resources/{resource_id}': () => refused(409, 'resource.in_use') }),
     );
     await screen.findByRole('link', { name: 'Ana' });
@@ -414,7 +414,7 @@ describe('the resources', () => {
 
   it('deletes one, moving the focus to the next row', async () => {
     renderApp(
-      '/o/a/admin/resources',
+      '/o/a/admin/advanced/resources',
       api({ 'DELETE /api/v1/resources/{resource_id}': () => new Response(null, { status: 204 }) }),
     );
     await screen.findByRole('link', { name: 'Ana' });
@@ -425,8 +425,10 @@ describe('the resources', () => {
   });
 
   it('says a resource that’s gone is gone', async () => {
-    renderApp('/o/a/admin/resources/r-nope', api());
+    renderApp('/o/a/admin/advanced/resources/r-nope', api());
     expect(await screen.findByText('This resource is gone.')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'All resources' }).getAttribute('href')).toBe('/o/a/admin/resources');
+    expect(screen.getByRole('link', { name: 'All resources' }).getAttribute('href')).toBe(
+      '/o/a/admin/advanced/resources',
+    );
   });
 });

@@ -1,5 +1,5 @@
 /**
- * The resource types (`/o/<id>/admin/resource-types`): each with its capacity unit, default
+ * The resource types (`/o/<id>/admin/advanced/resource-types`): each with its capacity unit, default
  * capacity, calendar and how many custom fields it has, deleted from its row (a type resources still use is kept, and
  * its row says why); a new one (`…/new`) and one's own page (`…/<id>`) share a form: name, capacity unit (in English
  * and German, each with its singular), default capacity, calendar, description and the custom field definitions.
@@ -214,7 +214,7 @@ export function ResourceTypesPage() {
         {note}
       </p>
       <div className="admin-toolbar">
-        <Link className="button primary" to={`/o/${org}/admin/resource-types/new`}>
+        <Link className="button primary" to={`/o/${org}/admin/advanced/resource-types/new`}>
           {t('app.resourceTypes.new')}
         </Link>
       </div>
@@ -230,7 +230,7 @@ export function ResourceTypesPage() {
               {
                 key: 'name',
                 label: t('app.resourceTypes.name'),
-                cell: (type) => <Link to={`/o/${org}/admin/resource-types/${type.id}`}>{type.name}</Link>,
+                cell: (type) => <Link to={`/o/${org}/admin/advanced/resource-types/${type.id}`}>{type.name}</Link>,
               },
               { key: 'unit', label: t('app.resourceTypes.unit'), cell: (type) => unitLabel(type, tag) },
               {
@@ -282,13 +282,13 @@ export function NewResourceTypePage() {
   const create = async (data: FormData) => {
     const body: TypeValues = { ...valuesOf(data, []), capacity_unit: unitOf(data, NEW_UNIT, language).input };
     const type = await unwrap(library.POST('/v1/resource-types', { body }));
-    navigate(`/o/${org}/admin/resource-types/${type.id}`);
+    navigate(`/o/${org}/admin/advanced/resource-types/${type.id}`);
   };
 
   return (
     <Page title={t('app.resourceTypes.new')}>
       <p>
-        <Link to={`/o/${org}/admin/resource-types`}>{t('app.resourceTypes.all')}</Link>
+        <Link to={`/o/${org}/admin/advanced/resource-types`}>{t('app.resourceTypes.all')}</Link>
       </p>
       <Loaded loading={catalog.loading && !catalog.data} problem={catalog.problem} reload={catalog.reload}>
         <Form onSubmit={create} submit={t('app.resourceTypes.create')}>
@@ -321,7 +321,7 @@ export function ResourceTypePage() {
   const type = saved?.id === id ? saved : read.data;
   const all = (
     <p>
-      <Link to={`/o/${org}/admin/resource-types`}>{t('app.resourceTypes.all')}</Link>
+      <Link to={`/o/${org}/admin/advanced/resource-types`}>{t('app.resourceTypes.all')}</Link>
     </p>
   );
 

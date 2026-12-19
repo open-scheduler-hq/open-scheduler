@@ -61,6 +61,8 @@ export function apiFor(
     'GET /api/app/v1/status': () => json(status),
     'GET /api/app/v1/session': () => (session ? json(session) : refused(401, 'auth.required')),
     'GET /api/v1/plugins': () => json([]),
+    // The organization's products (M10): none, unless a test says otherwise.
+    'GET /api/app/v1/products': () => json([]),
     // The library's "who am I": no organization's admin, unless a test says otherwise (part G). Never a 401: a test
     // that answers the session itself may pass no `session` here.
     'GET /api/v1/me': () =>

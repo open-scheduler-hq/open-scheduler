@@ -278,6 +278,33 @@ def _delete_organization(two: Two) -> None:
     assert two.bob.id in two.globex_members()
 
 
+@probe(
+    "GET",
+    "/v1/sample-organization",
+    not_scoped="the installation's one sample organization: its id for its members, its admins' names for those who "
+    "may create organizations (M10 spec §8.3)",
+)
+def _sample_organization(two: Two) -> None:
+    two.world.settings("sample_organization", {"organization_id": str(two.globex)})  # Globex as the sample
+    answer = two.call("GET", "/v1/sample-organization")
+    assert answer.status_code == 200, answer.text
+    assert answer.json() == {
+        "id": None,
+        "member": False,
+        "admins": [],
+        "may_create": False,
+        "offered": False,
+        "incomplete": False,
+    }
+
+
+@probe("POST", "/v1/sample-organization", not_scoped="makes the installation's one sample organization")
+def _make_sample_organization(two: Two) -> None:
+    two.world.settings("sample_organization", {"organization_id": str(two.globex)})
+    problem(two.call("POST", "/v1/sample-organization", {"language": "en"}), 403, "organization.creation_refused")
+    assert two.alice.id not in two.globex_members()
+
+
 @probe("POST", "/v1/auth/confirm/oidc/{slug}", not_scoped="re-authenticates the caller's own session at a provider")
 def _confirm_at_provider(two: Two) -> None:
     not_member(two, "POST", "/v1/auth/confirm/oidc/corp", {})
@@ -520,6 +547,15 @@ def _patch_product(two: Two) -> None:
     problem(two.call("PATCH", f"/v1/products/{product}", {"enabled": False}), 404, "product.not_found")
     with reading(two.world.database) as s:
         assert [row.enabled for row in s.scalars(select(ProductRow))] == [True]
+
+
+@probe("DELETE", "/v1/products/{product_id}")
+def _delete_product(two: Two) -> None:
+    product = globex_product(two)
+    not_member(two, "DELETE", f"/v1/products/{product}")
+    problem(two.call("DELETE", f"/v1/products/{product}"), 404, "product.not_added")  # Acme has none
+    with reading(two.world.database) as s:
+        assert [row.organization_id for row in s.scalars(select(ProductRow))] == [two.globex]
 
 
 # --- the organization's admin (part D) -----------------------------------------------------------------------------

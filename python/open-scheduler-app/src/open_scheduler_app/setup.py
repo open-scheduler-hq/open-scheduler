@@ -20,9 +20,11 @@ from open_scheduler.storage import Database
 
 from .accounts import check_email, check_name, check_new_password, create_user, new_password
 from .api.schemas import SetupIn
+from .basics import check_country, check_region, check_zone
 from .clock import Clock
 from .errors import AppError, field_error
 from .instance import setup_step
+from .org_settings import OrganizationSettings, store_settings
 from .organizations import create_organization
 from .settings import AppSettings, normalize_setup_code
 from .storage import SettingRow, reading, writing
@@ -160,6 +162,12 @@ def run_setup(
         organization = check_name(body.organization)
     except AppError:
         raise field_error("name.invalid", "organization", max=100) from None
+    basics = OrganizationSettings(
+        language=body.language,
+        country=check_country(body.country),
+        region=check_region(body.country, body.region),
+        time_zone=check_zone(body.time_zone),
+    )
     password = new_password(body.password, email)  # hashed before the write: SQLite has one writer
 
     with writing(database) as s:  # step 1: the user, the organization, the membership
@@ -171,7 +179,8 @@ def run_setup(
                 s, email=email, name=name, password=password, instance_admin=True, email_verified=True, clock=clock
             )
             organization_id = uuid.uuid4()
-            create_organization(s, organization_id=organization_id, name=organization, owner=user, clock=clock)
+            made = create_organization(s, organization_id=organization_id, name=organization, owner=user, clock=clock)
+            store_settings(made, basics)  # in the same write: a retry finds them
             record = {"step": "user", "user_id": str(user.id), "organization_id": str(organization_id)}
             _record(s, record)
     user_id = uuid.UUID(str(record["user_id"]))

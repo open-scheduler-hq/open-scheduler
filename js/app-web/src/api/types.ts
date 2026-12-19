@@ -78,3 +78,9 @@ export type AiProposeOut = Ai['ProposeOut'];
 // An assistant's proposals (M9 part D).
 export type AiProposalOut = Ai['ProposalOut'];
 export type AiProposalSummary = Ai['ProposalSummary'];
+
+// The products' (M10 spec §2.3, §8).
+export type ProductStateOut = Schemas['ProductStateOut'];
+export type ProductPageOut = Schemas['ProductPageOut'];
+export type WizardQuestionOut = Schemas['WizardQuestionOut'];
+export type SampleOrganizationOut = Schemas['SampleOrganizationOut'];

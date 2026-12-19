@@ -574,6 +574,7 @@ def delete_organization(
     library's tenant goes; if that fails, the organization is gone for the app all the same, and housekeeping deletes
     the tenant (`delete_pending_tenants`)."""
     from .oidc.registry import delete_provider  # the registry imports this module (`MANUAL`)
+    from .samples import clear_sample  # it imports this module (`create_organization`)
 
     with reading(state.database) as s:
         row = s.get(OrganizationRow, organization_id)
@@ -598,6 +599,7 @@ def delete_organization(
         setting, entries = _pending(s)
         entries.append({"tenant_id": tenant_id, "deleted_at": state.clock.now().isoformat(), "done_at": None})
         setting.value = entries
+        clear_sample(s, organization_id)
         s.delete(found)
     _log.info("organization %s deleted; deleting its tenant", organization_id)
     _delete_tenant(state, tenant_id)

@@ -40,13 +40,21 @@ def test_signed_in_with_the_app_s_login_the_api_knows_the_user(client: FlaskClie
     sign_in(client, "bob", "bob-password")
     answer = client.get("/scheduler/v1/me")
     assert answer.status_code == 200, answer.text
-    assert answer.json == {"user": {"id": "bob", "display_name": "Bob Member", "groups": []}, "tenant_admin": False}
+    assert answer.json == {
+        "user": {"id": "bob", "display_name": "Bob Member", "groups": []},
+        "tenant_admin": False,
+        "permissions": None,
+    }
 
 
 def test_an_admin_is_the_tenant_s_owner(client: FlaskClient) -> None:
     sign_in(client, "alice", "alice-password")
     me = client.get("/scheduler/v1/me").json
-    assert me == {"user": {"id": "alice", "display_name": "Alice Admin", "groups": [ADMINS]}, "tenant_admin": True}
+    assert me == {
+        "user": {"id": "alice", "display_name": "Alice Admin", "groups": [ADMINS]},
+        "tenant_admin": True,
+        "permissions": None,
+    }
     assert client.post("/scheduler/v1/workspaces", json={"name": "Rooms"}).status_code == 201
 
 

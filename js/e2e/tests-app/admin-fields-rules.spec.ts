@@ -101,7 +101,7 @@ test('Alice lists who may use a microscope; Bob is refused and told why', async 
   );
 
   // "Listed people only" on Qualified, added on the type's page.
-  await page.goto(`/o/${org}/admin/workspaces/${team.workspace.id}/booking-types/${instrumentTime.id}`);
+  await page.goto(`/o/${org}/admin/advanced/workspaces/${team.workspace.id}/booking-types/${instrumentTime.id}`);
   await expect(heading(page)).toHaveText(instrumentTime.name);
   await page.getByLabel(t('app.rules.newRule'), { exact: true }).selectOption('allowed_users');
   await page.getByRole('button', { name: t('app.rules.add'), exact: true }).click();
@@ -118,7 +118,8 @@ test('Alice lists who may use a microscope; Bob is refused and told why', async 
     org,
   );
   expect(stored.rules).toEqual([
-    { kind: 'allowed_users', field: 'qualified', if_empty: 'anyone', on_violation: 'reject' },
+    // `resource_ids` empty: the type's own rule, for every resource it books (M10 spec §3.7).
+    { kind: 'allowed_users', field: 'qualified', if_empty: 'anyone', on_violation: 'reject', resource_ids: [] },
   ]);
 
   // Alice is listed: she books it.

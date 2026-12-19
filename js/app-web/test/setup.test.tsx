@@ -31,7 +31,7 @@ function fill() {
 }
 
 describe('the setup screen', () => {
-  it('sends every field, then opens the new organization', async () => {
+  it('sends every field, then goes on at the organization’s start page', async () => {
     const run = settingUp(() => {
       run.state.done = true;
       return json({ status: 'signed_in', csrf_token: 'token-1' });
@@ -39,9 +39,8 @@ describe('the setup screen', () => {
     const app = renderApp('/setup', run.api);
     await screen.findByRole('heading', { level: 1, name: 'Set up Open Scheduler' });
     fill();
-    // Then the sample workspaces (M8 part G): none listed here, so "Continue" opens the organization.
-    fireEvent.click(await screen.findByRole('button', { name: 'Continue' }));
-    await waitFor(() => expect(app.location()).toBe('/o/o-acme'));
+    // The first run goes on at the organization's start page (M10 spec §8.1), where a reload resumes.
+    await waitFor(() => expect(app.location()).toBe('/o/o-acme/start'));
     expect(run.api.requests.find((request) => request.path === '/api/app/v1/setup')?.body).toEqual({
       code: 'DEV0-DEV0-DEV0-DEV0',
       name: 'Alice',

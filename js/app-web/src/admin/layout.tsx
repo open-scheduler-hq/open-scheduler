@@ -15,9 +15,9 @@ import { Page } from '../ui/page';
 import { type AdminScope, useAdminScope } from './use-me';
 
 /** The navigation's groups, in order: twelve links in one list are hard to scan. */
-export type SectionGroup = 'people' | 'scheduling' | 'integrations';
+export type SectionGroup = 'products' | 'people' | 'advanced' | 'integrations';
 
-const GROUPS: readonly SectionGroup[] = ['people', 'scheduling', 'integrations'];
+const GROUPS: readonly SectionGroup[] = ['products', 'people', 'advanced', 'integrations'];
 
 export interface AdminSection {
   path: string;
@@ -29,15 +29,17 @@ export interface AdminSection {
 
 /** The organization's sections, by their path under `/o/<id>/admin/`, in their groups' order. */
 export const ORGANIZATION_SECTIONS: readonly AdminSection[] = [
+  { path: 'products', label: 'app.admin.products', needs: 'tenant.admin', group: 'products' },
   { path: 'organization', label: 'app.admin.organization', needs: 'tenant.admin', group: 'people' },
   { path: 'members', label: 'app.admin.members', needs: 'tenant.admin', group: 'people' },
   { path: 'groups', label: 'app.admin.groups', needs: 'tenant.admin', group: 'people' },
   { path: 'roles', label: 'app.admin.roles', needs: 'tenant.admin', group: 'people' },
   { path: 'assignments', label: 'app.admin.assignments', needs: 'tenant.admin', group: 'people' },
-  { path: 'workspaces', label: 'app.admin.workspaces', needs: 'workspace.admin', group: 'scheduling' },
-  { path: 'resource-types', label: 'app.admin.resourceTypes', needs: 'tenant.admin', group: 'scheduling' },
-  { path: 'resources', label: 'app.admin.resources', needs: 'tenant.admin', group: 'scheduling' },
-  { path: 'calendars', label: 'app.admin.calendars', needs: 'tenant.admin', group: 'scheduling' },
+  // Advanced (M10 spec §2.5): the screens a product's own pages are built on.
+  { path: 'advanced/workspaces', label: 'app.admin.workspaces', needs: 'workspace.admin', group: 'advanced' },
+  { path: 'advanced/resource-types', label: 'app.admin.resourceTypes', needs: 'tenant.admin', group: 'advanced' },
+  { path: 'advanced/resources', label: 'app.admin.resources', needs: 'tenant.admin', group: 'advanced' },
+  { path: 'advanced/calendars', label: 'app.admin.calendars', needs: 'tenant.admin', group: 'advanced' },
   { path: 'webhooks', label: 'app.admin.webhooks', needs: 'tenant.admin', group: 'integrations' },
   { path: 'ai', label: 'app.admin.ai', needs: 'tenant.admin', group: 'integrations' },
   { path: 'plugins', label: 'app.admin.plugins', needs: 'tenant.admin', group: 'integrations' },
@@ -90,7 +92,7 @@ export function TenantOnly(props: { children: ReactNode }) {
 /** The area's first section that the person may open. */
 export function AdminIndex() {
   const { scope } = useAdminAccess();
-  return <Navigate to={scope.tenant ? 'organization' : 'workspaces'} replace />;
+  return <Navigate to={scope.tenant ? 'organization' : 'advanced/workspaces'} replace />;
 }
 
 export function OrganizationAdminLayout() {

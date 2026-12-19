@@ -39,9 +39,15 @@ export const API_BASE = '/api';
 type Refused = CustomEvent<{ problem: Problem; message: string }>;
 type ViewChanged = CustomEvent<{ view: string; date: string }>;
 
-export function WorkspacePage() {
+/**
+ * `/o/<org>/w/<workspace>`, or a product's generic page (M10 spec §2.4): `workspace` its product's workspace, `view` the
+ * one view it shows (no switch), `title` its heading.
+ */
+export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView; title?: string } = {}) {
   const { t, tag, translator } = useI18n();
-  const { workspace: id = '', org = '' } = useParams();
+  const params = useParams();
+  const id = props.workspace ?? params.workspace ?? '';
+  const org = params.org ?? '';
   const navigate = useNavigate();
   const { library, ai, connection } = useClients();
   const { session } = useSession();
@@ -71,9 +77,9 @@ export function WorkspacePage() {
     [library, id],
   );
   const views = state.data?.views;
-  const offered = offeredViews(views?.host?.today === true);
+  const offered = props.view ? [props.view] : offeredViews(views?.host?.today === true);
   const remembered = readRememberedView(browserStorage(), user, id, offered);
-  const url = readWorkspaceUrl(search, narrow, views?.default ?? null, offered, remembered);
+  const url = readWorkspaceUrl(search, narrow, props.view ?? views?.default ?? null, offered, remembered);
   const askedView = search.get('view');
   const today = useWorkspaceToday(state.data?.time_zone ?? null);
 
@@ -161,13 +167,13 @@ export function WorkspacePage() {
   };
   return (
     <Page
-      title={workspace?.name ?? (state.problem ? t('app.workspace.title') : t('app.loading'))}
+      title={props.title ?? workspace?.name ?? (state.problem ? t('app.workspace.title') : t('app.loading'))}
       className="workspace-page"
     >
       <Loaded loading={state.loading} problem={state.problem} reload={state.reload}>
         {workspace?.description && <p className="workspace-description">{workspace.description}</p>}
         <div className="workspace-toolbar">
-          <fieldset className="view-switch">
+          <fieldset className="view-switch" hidden={props.view !== undefined}>
             <legend className="visually-hidden">{t('app.workspace.views')}</legend>
             {offered.map((view) => (
               <button

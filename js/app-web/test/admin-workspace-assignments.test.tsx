@@ -13,7 +13,7 @@ import { renderApp } from './render';
 
 type Assignment = Schemas['RoleAssignmentOut'];
 const LAB = workspaceOut('w-lab', 'Lab');
-const BASE = '/o/a/admin/workspaces/w-lab/assignments';
+const BASE = '/o/a/admin/advanced/workspaces/w-lab/assignments';
 
 function assignment(id: string, roleId: string, principal: Assignment['principal']): Assignment {
   return {

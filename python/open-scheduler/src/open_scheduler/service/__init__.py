@@ -20,7 +20,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import Engine, select
 
 from ..engine.utilization import UtilizationStep
-from ..errors import NotFound
+from ..errors import Forbidden, NotFound
 from ..files import FileStore
 from ..hooks import ACTIONS, SYSTEM_USER_ID, Claims, Hooks, User, UserRecords, reserved_user_id
 from ..i18n import pick
@@ -134,15 +134,25 @@ class SchedulerSession:
     def user(self) -> User:
         return self._ctx.user
 
-    def me(self) -> MeOut:
+    def me(self, workspace_id: uuid.UUID | None = None) -> MeOut:
         """Who the user is, as the host's `get_current_user` gave them, and whether the hook allows them
-        `tenant.admin` (M5 spec §3.1)."""
+        `tenant.admin` (M5 spec §3.1); with `workspace_id`, their permissions there from their role assignments, a
+        UI's hint (M10 spec §2.4). 404 for a workspace they may not view."""
         user = self._ctx.user
+        permissions: list[str] | None = None
+        if workspace_id is not None:
+            try:
+                self.workspaces.get(workspace_id)
+            except Forbidden:
+                raise NotFound("There's no such workspace.") from None
+            with self._ctx.read() as s:
+                permissions = sorted(self._ctx.permissions_in(s, workspace_id))
         with self._ctx.read():
             tenant_admin = self._ctx.allowed("tenant.admin", None)
         return MeOut(
             user=CurrentUserOut(id=user.id, display_name=user.display_name, groups=list(user.groups)),
             tenant_admin=tenant_admin,
+            permissions=permissions,
         )
 
     def purge_user(self, user_id: str) -> PurgeReport:

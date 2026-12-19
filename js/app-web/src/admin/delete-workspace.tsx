@@ -4,10 +4,11 @@
  * sentence, no secret).
  */
 import { useId, useState } from 'react';
-import { useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams } from 'react-router';
 import { problemOf, unwrap } from '../api/problems';
 import type { WorkspaceOut } from '../api/types';
 import { useI18n } from '../i18n/provider';
+import { productName, useShell } from '../products/shell-data';
 import { useClients } from '../session/session';
 import { Dialog } from '../ui/dialog';
 import { useAdminAccess } from './layout';
@@ -29,6 +30,7 @@ export function DeleteWorkspace(props: { workspace: WorkspaceOut; disabled?: boo
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const { workspace } = props;
+  const product = productName(t, useShell(), workspace);
 
   const remove = async () => {
     setBusy(true);
@@ -49,8 +51,22 @@ export function DeleteWorkspace(props: { workspace: WorkspaceOut; disabled?: boo
     const state: DeletedState = { deleted: workspace.name };
     // Whom the person administers may have changed with it.
     access.reread();
-    navigate(`/o/${org}/admin/workspaces`, { state });
+    navigate(`/o/${org}/admin/advanced/workspaces`, { state });
   };
+
+  if (product !== null) {
+    // A product's workspace goes with the product's data (M10 spec §2.5): deleting it alone would leave the product
+    // added without its workspace.
+    return (
+      <section className="admin-section" aria-labelledby={`${id}-heading`}>
+        <h2 id={`${id}-heading`}>{t('app.adminWorkspaces.deleteHeading')}</h2>
+        <p>
+          {t('app.adminWorkspaces.productHolds', { name: product })}{' '}
+          <Link to={`/o/${encodeURIComponent(org)}/admin/products`}>{t('app.adminWorkspaces.productWhere')}</Link>
+        </p>
+      </section>
+    );
+  }
 
   return (
     <section className="admin-section danger-zone" aria-labelledby={`${id}-heading`}>

@@ -252,12 +252,23 @@ def test_reading_and_changing_the_settings(acme: Acme) -> None:
         "invitation_days": 7,
         "token_max_days": None,
         "language": None,
+        "country": None,
+        "region": None,
+        "time_zone": None,
     }
     lab = acme.group("Lab", role=acme.viewer_role)
     body = {"name": "Acme Inc", "default_groups": [str(lab)], "invitation_days": 30, "token_max_days": 3650}
     changed = acme.call(acme.bob, "PATCH", "/organization", body)
     assert changed.status_code == 200, changed.text
-    assert changed.json() == {"id": str(acme.id), "require_2fa": "off", "language": None, **body}
+    assert changed.json() == {
+        "id": str(acme.id),
+        "require_2fa": "off",
+        "language": None,
+        "country": None,
+        "region": None,
+        "time_zone": None,
+        **body,
+    }
     cleared = acme.call(acme.alice, "PATCH", "/organization", {"token_max_days": None, "default_groups": []})
     assert cleared.json()["token_max_days"] is None and cleared.json()["default_groups"] == []
     assert cleared.json()["invitation_days"] == 30
@@ -276,6 +287,38 @@ def test_the_organizations_language(acme: Acme) -> None:
     assert kept.json()["language"] == "de"
     cleared = acme.call(acme.bob, "PATCH", "/organization", {"language": None})
     assert cleared.status_code == 200 and cleared.json()["language"] is None
+
+
+def test_the_organizations_basics(acme: Acme) -> None:
+    """M10 spec §8.1: its country, region and time zone, the products' defaults."""
+    body = {"country": "DE", "region": "BY", "time_zone": "Europe/Berlin"}
+    changed = acme.call(acme.bob, "PATCH", "/organization", body)
+    assert changed.status_code == 200, changed.text
+    assert {key: changed.json()[key] for key in body} == body
+    kept = acme.call(acme.bob, "PATCH", "/organization", {"region": "BE"})
+    assert kept.json()["country"] == "DE" and kept.json()["region"] == "BE"
+    moved = acme.call(acme.bob, "PATCH", "/organization", {"country": "AT"})  # Berlin isn't a region of Austria
+    assert (moved.json()["country"], moved.json()["region"], moved.json()["time_zone"]) == ("AT", None, "Europe/Berlin")
+    cleared = acme.call(acme.bob, "PATCH", "/organization", {"country": None, "time_zone": None})
+    assert (cleared.json()["country"], cleared.json()["region"], cleared.json()["time_zone"]) == (None, None, None)
+
+
+@pytest.mark.parametrize(
+    ("body", "field", "code"),
+    [
+        ({"country": "XX"}, "country", "country.unknown"),
+        ({"country": "de"}, "country", "country.unknown"),
+        ({"country": "DE", "region": "ZZ"}, "region", "region.unknown"),
+        ({"region": "BY"}, "region", "region.unknown"),  # no country
+        ({"time_zone": "Mars/Base"}, "time_zone", "zone.unknown"),
+        ({"time_zone": "europe/berlin"}, "time_zone", "zone.unknown"),
+    ],
+)
+def test_the_basics_are_checked(acme: Acme, body: dict[str, Any], field: str, code: str) -> None:
+    before = snapshot(acme)
+    answer = problem(acme.call(acme.alice, "PATCH", "/organization", body), 422, "validation_failed")
+    assert [(error["code"], error["path"]) for error in answer["errors"]] == [(code, ["body", field])]
+    nothing_changed(acme, before)
 
 
 @pytest.mark.parametrize(

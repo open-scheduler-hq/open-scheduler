@@ -108,14 +108,14 @@ test('a laptop loan is checked out and returned on its page, and an overdue one 
 
   // Alice sets the type's handover in its editor, and the strip to the units left in the workspace's settings.
   await signIn(page, PEOPLE.alice, t);
-  await page.goto(`/o/${org}/admin/workspaces/${workspace.id}/booking-types/${type.id}`);
+  await page.goto(`/o/${org}/admin/advanced/workspaces/${workspace.id}/booking-types/${type.id}`);
   await expect(heading(page)).toHaveText('Loan');
   await page.getByLabel(t('app.bookingTypes.handover'), { exact: true }).selectOption('staff');
   await page.getByRole('button', { name: t('app.save'), exact: true }).click();
   await expect(page.getByText(t('app.admin.saved'))).toBeVisible();
   const stored = await alice.library<{ handover: string }>('GET', `/booking-types/${type.id}`, undefined, org);
   expect(stored.handover).toBe('staff');
-  await page.goto(`/o/${org}/admin/workspaces/${workspace.id}`);
+  await page.goto(`/o/${org}/admin/advanced/workspaces/${workspace.id}`);
   const views = page.getByRole('region', { name: t('app.adminWorkspaces.views') });
   await views.getByLabel(t('app.adminWorkspaces.utilization'), { exact: true }).selectOption('left');
   await views.getByRole('button', { name: t('app.adminWorkspaces.saveViews'), exact: true }).click();

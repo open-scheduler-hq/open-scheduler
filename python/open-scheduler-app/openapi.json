@@ -2743,7 +2743,7 @@
           "products"
         ],
         "summary": "List Products",
-        "description": "Every product the installation offers, by id, and the organization's: added, on, and its workspace.",
+        "description": "Every product the installation offers, by id, and the organization's: added, on, and its workspace (null for\nsomeone who may not view it).",
         "operationId": "list_products",
         "responses": {
           "200": {
@@ -2769,7 +2769,7 @@
           "products"
         ],
         "summary": "Product Wizard",
-        "description": "The product's wizard questions, their defaults those of the organization's `country` and `time_zone` where the\nproduct gives some. 404 `product.not_found` for a product the installation doesn't offer.",
+        "description": "The product's wizard questions, their defaults those of the organization's basics (country, region, time zone)\nwhere the product gives some. 404 `product.not_found` for a product the installation doesn't offer.",
         "operationId": "product_wizard",
         "parameters": [
           {
@@ -2779,40 +2779,6 @@
             "schema": {
               "type": "string",
               "title": "Product Id"
-            }
-          },
-          {
-            "name": "country",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "maxLength": 2
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Country"
-            }
-          },
-          {
-            "name": "time_zone",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "maxLength": 64
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Time Zone"
             }
           }
         ],
@@ -2850,7 +2816,7 @@
           "products"
         ],
         "summary": "Add Product",
-        "description": "Add the product with the wizard's answers: the library makes its workspace, roles and records. 404\n`product.not_found`; 409 `product.active` when the organization has it; the library's 422 at `answers.<key>`.",
+        "description": "Add the product with the wizard's answers and the organization's basics: the library makes its workspace,\nroles and records. 404\n`product.not_found`; 409 `product.active` when the organization has it; the library's 422 at `answers.<key>`.",
         "operationId": "add_product",
         "parameters": [
           {
@@ -2931,6 +2897,102 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProductStateOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Delete Product",
+        "description": "Delete the product's data (M10 spec §2.2): its workspace with everything in it, after the product's teardown,\nand the organization's row of it; its roles stay. It can be added again. 404 `product.not_added` when the\norganization has neither. Works for a product the installation no longer offers.",
+        "operationId": "delete_product",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Product Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sample-organization": {
+      "get": {
+        "tags": [
+          "samples"
+        ],
+        "summary": "Get Sample Organization",
+        "description": "The sample organization as the caller may see it: `id` only for its members; `admins`, its owners' names, only\nfor someone who may create organizations and isn't its member; `may_create`; `offered`: whether any product is.",
+        "operationId": "get_sample_organization",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SampleOrganizationOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "samples"
+        ],
+        "summary": "Make Sample Organization",
+        "description": "Make the sample organization, named in `language`, its basics those of the caller's organization now, and\nswitch this session to it (201); for its admin, add what it lacks instead (200). 403\n`organization.creation_refused`, 409 `sample.no_products`, 409 `sample.exists` (someone else's).",
+        "operationId": "make_sample_organization",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SampleOrganizationIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SampleOrganizationOut"
                 }
               }
             }
@@ -5287,6 +5349,39 @@
               }
             ],
             "title": "Language"
+          },
+          "country": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Country"
+          },
+          "region": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region"
+          },
+          "time_zone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Zone"
           }
         },
         "type": "object",
@@ -5297,7 +5392,10 @@
           "default_groups",
           "invitation_days",
           "token_max_days",
-          "language"
+          "language",
+          "country",
+          "region",
+          "time_zone"
         ],
         "title": "OrganizationAdminOut",
         "description": "`GET /v1/organization`: the organization's name and settings."
@@ -5423,12 +5521,51 @@
               }
             ],
             "title": "Language"
+          },
+          "country": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2,
+                "minLength": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Country"
+          },
+          "region": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 10,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region"
+          },
+          "time_zone": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Zone"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "title": "OrganizationPatchIn",
-        "description": "Any of the organization's settings; a field left out stays, `token_max_days` null clears the limit and\n`language` null leaves emails in English for people who chose no language."
+        "description": "Any of the organization's settings; a field left out stays, `token_max_days` null clears the limit and\n`language` null leaves emails in English for people who chose no language. The basics: `country`, `region` (one\nof the country's; a new country without one drops a region it doesn't have) and `time_zone`, each null to clear;\nno country, no region."
       },
       "OwnerIn": {
         "properties": {
@@ -5627,17 +5764,12 @@
             "additionalProperties": true,
             "type": "object",
             "title": "Answers"
-          },
-          "parameters": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Parameters"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "title": "ProductAddIn",
-        "description": "The wizard's `answers`, by question key; `parameters`: the organization's basics for the product's template\n(`country`, `time_zone`, …), which answers of the same key replace."
+        "description": "The wizard's `answers`, by question key. The product's template also takes the organization's basics\n(`country`, `region`, `time_zone`), which answers of the same key replace."
       },
       "ProductPageOut": {
         "properties": {
@@ -6246,6 +6378,75 @@
         ],
         "title": "RoleGrantOut"
       },
+      "SampleOrganizationIn": {
+        "properties": {
+          "language": {
+            "type": "string",
+            "enum": [
+              "en",
+              "de"
+            ],
+            "title": "Language"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "language"
+        ],
+        "title": "SampleOrganizationIn",
+        "description": "`POST /sample-organization`: the language its name is in (\"Sample company\", \"Beispielfirma\")."
+      },
+      "SampleOrganizationOut": {
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "member": {
+            "type": "boolean",
+            "title": "Member"
+          },
+          "admins": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Admins"
+          },
+          "may_create": {
+            "type": "boolean",
+            "title": "May Create"
+          },
+          "offered": {
+            "type": "boolean",
+            "title": "Offered"
+          },
+          "incomplete": {
+            "type": "boolean",
+            "title": "Incomplete"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "member",
+          "admins",
+          "may_create",
+          "offered",
+          "incomplete"
+        ],
+        "title": "SampleOrganizationOut",
+        "description": "`GET /sample-organization`: `id` only for its members; `admins`, by name, only for someone who may create\norganizations and isn't its member, to ask them to join; `may_create`; `offered`: whether any product is;\n`incomplete`, for its members: it has no owner or lacks an offered product, and `POST` again finishes it."
+      },
       "SecondFactorIn": {
         "properties": {
           "code": {
@@ -6430,6 +6631,60 @@
             "type": "string",
             "maxLength": 200,
             "title": "Organization"
+          },
+          "country": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2,
+                "minLength": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Country"
+          },
+          "region": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 10,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region"
+          },
+          "time_zone": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Zone"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "en",
+                  "de"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
           }
         },
         "additionalProperties": false,
@@ -6442,7 +6697,7 @@
           "organization"
         ],
         "title": "SetupIn",
-        "description": "`POST /v1/setup`: the setup code, the instance admin's name, email and password, the first organization."
+        "description": "`POST /v1/setup`: the setup code, the instance admin's name, email and password, the first organization and,\noptionally, its basics (M10 spec §8.1): country and region (public holidays), time zone, its emails' language."
       },
       "SignUpIn": {
         "properties": {

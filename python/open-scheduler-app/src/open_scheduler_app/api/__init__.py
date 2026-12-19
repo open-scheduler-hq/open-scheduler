@@ -20,6 +20,7 @@ from .routes_organization import organization_routes
 from .routes_products import product_routes
 from .routes_public import public
 from .routes_qr import qr_routes
+from .routes_samples import sample_routes
 from .routes_session import signed_in_routes
 
 __all__ = ["create_app_api", "render_app_openapi"]
@@ -58,6 +59,7 @@ def create_app_api(state: AppState | None) -> FastAPI:
     app.include_router(instance_ai_routes)
     app.include_router(notification_routes)
     app.include_router(product_routes)
+    app.include_router(sample_routes)
     app.include_router(oidc_routes)
     return app
 

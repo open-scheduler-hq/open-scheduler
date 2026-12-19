@@ -66,6 +66,14 @@ Everything below will be the first release, 0.1.0: the v1 roadmap ([docs/roadmap
   which product it belongs to, and the `product:` external ids are reserved for them. A product's roles are given
   only in their scope (422 `role.scope`), and its bookings' notices use its own texts. The app lists, adds and
   switches products (`/api/app/v1/products`). Writing one: [docs/developers/products.md](docs/developers/products.md).
+- **The app is its products** (M10 spec §2.4, §2.5, §8): an organization's pages are its products' pages, in a sidebar
+  (on a phone, a bar at the bottom) with a switcher in the header; a page shows to the people whose roles hold any of
+  its permissions (`GET /v1/me?workspace_id=` answers them, as a hint for UIs). Admin → Products adds a product through
+  its wizard, switches it off and on and deletes its data (`DELETE /api/app/v1/products/{id}`). The scheduling screens
+  moved under Advanced (`/o/<org>/admin/advanced/…`). After setup, the start page asks for the company (country, region,
+  time zone and language, the products' defaults, now organization settings), the products and people, and resumes after
+  a reload; "Try it with sample data" makes a separate "Sample company" with every product
+  (`/api/app/v1/sample-organization`), in place of the setup's sample workspaces.
 - **Plugins can widen a decision** (M10 spec §3.2): `widen(check, held, read)` may allow the actions in `WIDENABLE`
   that `decide()` refused, for the plugin's own users; the host's hook keeps the last word. A widened writer never
   reaches private fields: sending a private field of a resource they may not see is 422 `field.private`, and making a

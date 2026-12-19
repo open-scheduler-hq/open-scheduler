@@ -10,7 +10,7 @@ import { type Handler, json } from './fake-api';
 import { renderApp } from './render';
 
 const LAB = workspaceOut('w-lab', 'Lab');
-const BASE = '/o/a/admin/workspaces/w-lab';
+const BASE = '/o/a/admin/advanced/workspaces/w-lab';
 
 function host() {
   const mounted: { context: SettingsPanelContext; cleaned: boolean }[] = [];

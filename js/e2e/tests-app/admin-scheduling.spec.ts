@@ -235,16 +235,16 @@ test('the new forms show each checkbox and radio beside its label, and style the
     expect(await unstyledButtons(page), where).toEqual([]);
   };
 
-  await page.goto(`/o/${organization}/admin/workspaces/new`);
+  await page.goto(`/o/${organization}/admin/advanced/workspaces/new`);
   await expect(heading(page)).toHaveText(t('app.adminWorkspaces.new'));
   await laidOut('a new workspace');
 
-  await page.goto(`/o/${organization}/admin/resource-types/new`);
+  await page.goto(`/o/${organization}/admin/advanced/resource-types/new`);
   await expect(heading(page)).toHaveText(t('app.resourceTypes.new'));
   await page.getByRole('button', { name: t('app.fieldDefs.add'), exact: true }).click();
   await laidOut('a new resource type with a field');
 
-  await page.goto(`/o/${organization}/admin/calendars/new`);
+  await page.goto(`/o/${organization}/admin/advanced/calendars/new`);
   await expect(heading(page)).toHaveText(t('app.calendars.new'));
   await page.getByRole('button', { name: t('app.calendars.addHolidays'), exact: true }).click();
   await page

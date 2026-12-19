@@ -64,7 +64,7 @@ function rowOf(name: string): HTMLElement {
 }
 
 async function newCalendar(fake: ReturnType<typeof api>) {
-  const app = renderApp('/o/a/admin/calendars/new', fake);
+  const app = renderApp('/o/a/admin/advanced/calendars/new', fake);
   fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Office 2' } });
   return app;
 }
@@ -80,12 +80,14 @@ afterEach(() => vi.restoreAllMocks());
 
 describe('the calendars', () => {
   it('lists each with its parent and time zone', async () => {
-    renderApp('/o/a/admin/calendars', api());
+    renderApp('/o/a/admin/advanced/calendars', api());
     await screen.findByRole('link', { name: 'Office' });
     expect(cells(rowOf('Office'))).toEqual(['Office', 'None', 'Europe/Berlin']);
     expect(cells(rowOf('Lab'))).toEqual(['Lab', 'Office', 'Inherited']);
     expect(cells(rowOf('Night shift'))).toEqual(['Night shift', 'A calendar that’s gone', 'UTC']);
-    expect(screen.getByRole('link', { name: 'New calendar' }).getAttribute('href')).toBe('/o/a/admin/calendars/new');
+    expect(screen.getByRole('link', { name: 'New calendar' }).getAttribute('href')).toBe(
+      '/o/a/admin/advanced/calendars/new',
+    );
   });
 
   it('starts a new one with its own weeks, Monday to Friday 9 to 5, in the browser’s zone, and opens it', async () => {
@@ -95,7 +97,7 @@ describe('the calendars', () => {
     expect((screen.getByLabelText('Time zone') as HTMLSelectElement).value).toBe('Europe/Berlin');
     expect(pattern('Always').queryByLabelText('From')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Create calendar' }));
-    await waitFor(() => expect(app.location()).toBe('/o/a/admin/calendars/c-new'));
+    await waitFor(() => expect(app.location()).toBe('/o/a/admin/advanced/calendars/c-new'));
     expect(created(fake)).toEqual({
       name: 'Office 2',
       description: null,
@@ -179,7 +181,7 @@ describe('the calendars', () => {
     const fake = api({
       'PATCH /api/v1/calendars/{calendar_id}': (request) => json({ ...NIGHT, ...(request.body as object) }),
     });
-    renderApp('/o/a/admin/calendars/c-night', fake);
+    renderApp('/o/a/admin/advanced/calendars/c-night', fake);
     const monday = day(within(await screen.findByRole('group', { name: 'Always' })), 'Monday');
     expect((monday.getByLabelText('End') as HTMLInputElement).value).toBe('00:00');
     fireEvent.change(monday.getByLabelText('Start'), { target: { value: '21:00' } });
@@ -198,7 +200,7 @@ describe('the calendars', () => {
       'GET /api/v1/calendars/{calendar_id}': () => json(swapped),
       'PATCH /api/v1/calendars/{calendar_id}': (request) => json({ ...swapped, ...(request.body as object) }),
     });
-    renderApp('/o/a/admin/calendars/c-swapped', fake);
+    renderApp('/o/a/admin/advanced/calendars/c-swapped', fake);
     const always = day(within(await screen.findByRole('group', { name: 'Always' })), 'Monday');
     expect((always.getByLabelText('Start') as HTMLInputElement).value).toBe('09:00');
     const later = within(screen.getByRole('group', { name: 'From a date' }));
@@ -213,7 +215,7 @@ describe('the calendars', () => {
   });
 
   it('never offers a calendar as its own parent', async () => {
-    renderApp('/o/a/admin/calendars/c-office', api());
+    renderApp('/o/a/admin/advanced/calendars/c-office', api());
     const parent = (await screen.findByLabelText('Parent')) as HTMLSelectElement;
     expect([...parent.options].map((option) => option.text)).toEqual(['None', 'Lab', 'Night shift']);
   });
@@ -227,7 +229,7 @@ describe('the calendars', () => {
         return json(stored);
       },
     });
-    renderApp('/o/a/admin/calendars/c-office', fake);
+    renderApp('/o/a/admin/advanced/calendars/c-office', fake);
     fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Office hours' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     const saved = await screen.findByText('Saved.');
@@ -261,7 +263,7 @@ describe('the calendars', () => {
     const fake = api({
       'PATCH /api/v1/calendars/{calendar_id}': () => json(problem(422, 'validation_failed', { errors: [error] }), 422),
     });
-    renderApp('/o/a/admin/calendars/c-office', fake);
+    renderApp('/o/a/admin/advanced/calendars/c-office', fake);
     fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Office 3' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText(text)).toBeTruthy();
@@ -283,7 +285,7 @@ describe('the calendars', () => {
           422,
         ),
     });
-    renderApp('/o/a/admin/calendars/c-office', fake);
+    renderApp('/o/a/admin/advanced/calendars/c-office', fake);
     await screen.findByRole('group', { name: 'Always' });
     fireEvent.click(screen.getByRole('button', { name: 'Add a pattern from a date' }));
     fireEvent.change(pattern('From a date').getByLabelText('From'), { target: { value: '2027-01-04' } });
@@ -301,7 +303,7 @@ describe('the calendars', () => {
 
   it('keeps a calendar that’s in use, saying what uses it', async () => {
     renderApp(
-      '/o/a/admin/calendars',
+      '/o/a/admin/advanced/calendars',
       api({
         'DELETE /api/v1/calendars/{calendar_id}': () =>
           refused(409, 'calendar.in_use', { params: { used_by: 'resource_type' } }),
@@ -316,8 +318,10 @@ describe('the calendars', () => {
   });
 
   it('says a calendar that’s gone is gone', async () => {
-    renderApp('/o/a/admin/calendars/c-nope', api());
+    renderApp('/o/a/admin/advanced/calendars/c-nope', api());
     expect(await screen.findByText('This calendar is gone.')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'All calendars' }).getAttribute('href')).toBe('/o/a/admin/calendars');
+    expect(screen.getByRole('link', { name: 'All calendars' }).getAttribute('href')).toBe(
+      '/o/a/admin/advanced/calendars',
+    );
   });
 });

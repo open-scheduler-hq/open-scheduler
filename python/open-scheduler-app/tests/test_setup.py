@@ -17,6 +17,7 @@ from open_scheduler_app import create_app, read_app_settings, setup
 from open_scheduler_app.api.schemas import SetupIn
 from open_scheduler_app.errors import AppError
 from open_scheduler_app.instance import setup_step
+from open_scheduler_app.org_settings import organization_settings
 from open_scheduler_app.settings import normalize_setup_code
 from open_scheduler_app.state import AppState, app_state
 from open_scheduler_app.storage import OrganizationRow, SettingRow, UserRow, reading
@@ -149,10 +150,35 @@ def test_setup_makes_the_admin_and_the_organization_once(database: Database, clo
     assert counts(database) == (1, 1) and step(database) == "done"
 
 
+def test_setup_keeps_the_organizations_basics(database: Database, clock: FakeClock, tmp_path: Path) -> None:
+    """M10 spec §8.1 step 2: the company's country, region, time zone and language."""
+    state = state_for(database, tmp_path, clock, SETUP_CODE=GIVEN)
+    setup.prepare_setup(database, state.settings, clock)
+    run(state, GIVEN, country="DE", region="BY", time_zone="Europe/Berlin", language="de")
+    with reading(database) as s:
+        organization = s.scalar(select(OrganizationRow))
+        assert organization is not None
+        settings = organization_settings(organization)
+    assert (settings.country, settings.region, settings.time_zone, settings.language) == (
+        "DE",
+        "BY",
+        "Europe/Berlin",
+        "de",
+    )
+
+
 def test_the_body_is_checked_before_anything_is_made(database: Database, clock: FakeClock, tmp_path: Path) -> None:
     state = state_for(database, tmp_path, clock, SETUP_CODE=GIVEN)
     setup.prepare_setup(database, state.settings, clock)
-    for bad in ({"password": "short"}, {"email": "not-an-email"}, {"name": " "}, {"organization": " "}):
+    for bad in (
+        {"password": "short"},
+        {"email": "not-an-email"},
+        {"name": " "},
+        {"organization": " "},
+        {"country": "XX"},
+        {"country": "DE", "region": "ZZ"},
+        {"time_zone": "Mars/Base"},
+    ):
         with pytest.raises(AppError) as refused:
             run(state, GIVEN, **bad)
         assert refused.value.status == 422

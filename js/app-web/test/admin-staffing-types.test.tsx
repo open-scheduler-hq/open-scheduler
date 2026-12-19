@@ -11,7 +11,7 @@ import { json, refused } from './fake-api';
 import { renderApp } from './render';
 
 const LAB = workspaceOut('w-lab', 'Lab');
-const BASE = '/o/a/admin/workspaces/w-lab/booking-types';
+const BASE = '/o/a/admin/advanced/workspaces/w-lab/booking-types';
 
 const OLD = bookingTypeOut({ id: 'bt-old', name: 'Apollo', archived: true, category: 'Acme' });
 const NEW = bookingTypeOut({ id: 'bt-new-p', name: 'Zephyr', tentative: true, category: 'Beta Corp' });

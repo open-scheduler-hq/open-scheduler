@@ -5,7 +5,7 @@
  */
 import { addDays, approvable, mondayIn, PEOPLE, readSeed, seedWorkspace, signedIn, unread } from './api';
 import { expect, problems, test, watch } from './fixtures';
-import { navigation, signIn } from './session';
+import { signIn } from './session';
 import { type Language, textsOf } from './texts';
 import { barOf, drawDays, treeRows } from './timeline';
 
@@ -108,7 +108,8 @@ test('Alice asks for vacation, Bob approves it, and Alice sees it confirmed', as
   const bob = await bobs.newPage();
   await watch(bob);
   await signIn(bob, PEOPLE.bob, t);
-  const approvals = (await navigation(bob, t)).getByRole('link', {
+  // Beside the bell, outside the menu (M10 spec §2.4).
+  const approvals = bob.getByRole('banner').getByRole('link', {
     name: t('app.shell.approvalsWaiting', { count: waitingBefore + 1 }),
   });
   await expect(approvals).toBeVisible();

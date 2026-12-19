@@ -70,7 +70,7 @@ function api(routes: Record<string, Handler> = {}, on = true) {
 }
 
 async function describeIt(fake: ReturnType<typeof api>) {
-  const app = renderApp('/o/a/admin/workspaces/new', fake);
+  const app = renderApp('/o/a/admin/advanced/workspaces/new', fake);
   fireEvent.click(await screen.findByLabelText('Describe it'));
   return app;
 }
@@ -106,7 +106,7 @@ afterEach(() => {
 
 describe('Describe it', () => {
   it('is offered only when the AI plugin says setup is on', async () => {
-    renderApp('/o/a/admin/workspaces/new', api({}, false));
+    renderApp('/o/a/admin/advanced/workspaces/new', api({}, false));
     await screen.findByLabelText('An installed template');
     await waitFor(() => expect(screen.queryByLabelText('Describe it')).toBeNull());
   });
@@ -153,7 +153,7 @@ describe('Describe it', () => {
     await tick();
     expect(gets(fake.requests)).toHaveLength(4); // done: no more polling
     fireEvent.click(screen.getByRole('button', { name: 'Create workspace' }));
-    await waitFor(() => expect(app.location()).toBe('/o/a/admin/workspaces/w-new'));
+    await waitFor(() => expect(app.location()).toBe('/o/a/admin/advanced/workspaces/w-new'));
     expect(sent(fake.requests, 'POST', '/api/v1/templates/apply').map((request) => request.body)).toEqual([
       { template: DOCUMENT, parameters: {}, samples: true, locale: 'de', dry_run: false },
     ]);
@@ -253,7 +253,7 @@ describe('Describe it', () => {
       JSON.stringify({ id: 's-1', description: 'Three microscopes', locale: 'en', samples: false }),
     );
     const fake = api({ 'GET /api/v1/plugins/ai/setup/{setup_id}': polled([setup('writing'), DONE]) });
-    renderApp('/o/a/admin/workspaces/new', fake);
+    renderApp('/o/a/admin/advanced/workspaces/new', fake);
     expect(await screen.findByText('The AI is writing the template…')).toBeTruthy();
     expect((screen.getByLabelText('Describe it') as HTMLInputElement).checked).toBe(true);
     await tick();
@@ -266,7 +266,7 @@ describe('Describe it', () => {
       JSON.stringify({ id: 's-1', description: 'Bob’s lab', locale: 'en', samples: false }),
     );
     const fake = api();
-    renderApp('/o/a/admin/workspaces/new', fake);
+    renderApp('/o/a/admin/advanced/workspaces/new', fake);
     const choice = (await screen.findByLabelText('Describe it')) as HTMLInputElement;
     await tick();
     expect(choice.checked).toBe(false);
@@ -287,7 +287,7 @@ describe('Describe it', () => {
         return reads === 1 ? refused(503, 'server.unavailable') : json(DONE);
       },
     });
-    renderApp('/o/a/admin/workspaces/new', fake);
+    renderApp('/o/a/admin/advanced/workspaces/new', fake);
     expect(await screen.findByRole('alert')).toBeTruthy(); // the failing server, while it's tried again
     expect(screen.getByText('Waiting for the AI…')).toBeTruthy();
     await tick();
@@ -300,7 +300,7 @@ describe('Describe it', () => {
       JSON.stringify({ id: 's-1', description: 'Three microscopes', locale: 'en', samples: false }),
     );
     renderApp(
-      '/o/a/admin/workspaces/new',
+      '/o/a/admin/advanced/workspaces/new',
       api({ 'GET /api/v1/plugins/ai/setup/{setup_id}': () => refused(403, 'forbidden') }),
     );
     expect(await screen.findByRole('alert')).toBeTruthy();
@@ -316,7 +316,7 @@ describe('Describe it', () => {
       JSON.stringify({ id: 's-1', description: 'Three microscopes', locale: 'de', samples: true }),
     );
     renderApp(
-      '/o/a/admin/workspaces/new',
+      '/o/a/admin/advanced/workspaces/new',
       api({ 'GET /api/v1/plugins/ai/setup/{setup_id}': () => refused(404, 'ai.setup_not_found') }),
     );
     expect(await screen.findByText("This setup doesn't exist, or it expired.")).toBeTruthy();

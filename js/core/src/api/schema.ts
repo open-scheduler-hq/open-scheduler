@@ -14,7 +14,9 @@ export interface paths {
         /**
          * Get Me
          * @description Who the user is, as the host gives them, and whether they may administer the tenant (`tenant.admin`). What they
-         *     may do in each workspace is in `GET /v1/workspaces?include=actions`.
+         *     may do in each workspace is in `GET /v1/workspaces?include=actions`. With `workspace_id`, `permissions` lists their
+         *     permissions there from their roles, a hint for what to show (the host's hook decides each request); 404 for a
+         *     workspace they may not view.
          */
         get: operations["get_me"];
         put?: never;
@@ -3905,12 +3907,16 @@ export interface components {
         };
         /**
          * MeOut
-         * @description `GET /v1/me`: who the user is, and whether the host's hook allows them `tenant.admin`.
+         * @description `GET /v1/me`: who the user is, and whether the host's hook allows them `tenant.admin`. With `workspace_id`,
+         *     `permissions` are the user's in that workspace from their role assignments (the tenant-wide ones too): a hint for a
+         *     UI choosing what to show, since the host's hook decides each request; null without it.
          */
         MeOut: {
             user: components["schemas"]["CurrentUserOut"];
             /** Tenant Admin */
             tenant_admin: boolean;
+            /** Permissions */
+            permissions?: string[] | null;
         };
         /**
          * NamedPrincipalOut
@@ -6685,7 +6691,9 @@ export type $defs = Record<string, never>;
 export interface operations {
     get_me: {
         parameters: {
-            query?: never;
+            query?: {
+                workspace_id?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;

@@ -1,6 +1,7 @@
 /**
- * `/setup`: the first account, an instance admin and the owner of the first organization (M7 spec §5.1), then the
- * sample workspaces (M8 spec §8.4). Once set up, a signed-in person who opens it goes to their organization.
+ * `/setup`: the first account, an instance admin and the owner of the first organization (M7 spec §5.1); then the
+ * first run goes on at `/o/<org>/start` (M10 spec §8.1: the company, the products, people), where a reload resumes.
+ * Once set up, a signed-in person who opens it goes to their organization.
  */
 import { useState } from 'react';
 import { Link, Navigate } from 'react-router';
@@ -10,17 +11,19 @@ import { useClients, useSession } from '../session/session';
 import { Field } from '../ui/field';
 import { Form } from '../ui/form';
 import { Page } from '../ui/page';
-import { SetupSamples } from './setup-samples';
 
 export function Setup() {
   const { t } = useI18n();
   const { status, session, signedIn } = useSession();
   const { app } = useClients();
-  const [step, setStep] = useState<'account' | 'samples'>('account');
+  // Whether this page set the installation up: the first run then goes on at the organization's start page, which
+  // the session names once it arrives (the status says "set up" by then).
+  const [started, setStarted] = useState(false);
 
-  // The step's own state: the status says "set up" by then.
-  if (step === 'samples' && session) return <SetupSamples />;
-
+  if (started && session) {
+    const organization = session.current_organization;
+    return <Navigate to={organization ? `/o/${encodeURIComponent(organization)}/start` : '/'} replace />;
+  }
   if (!status.setup_required) {
     if (session) return <Navigate to="/" replace />;
     return (
@@ -46,8 +49,8 @@ export function Setup() {
         },
       }),
     );
+    setStarted(true);
     await signedIn(answer);
-    setStep('samples');
   }
 
   return (

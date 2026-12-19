@@ -211,8 +211,12 @@ def test_the_page_explains_the_admin_screens() -> None:
 
 
 PART_H1 = (
-    "Its sections come in three groups",
-    "**Scheduling**",
+    "Its sections come in four groups",
+    "**Products**",
+    "Delete the product’s data",
+    "Switch off",
+    "**Advanced**",
+    "holds the product",
     "**Workspaces**",
     "New workspace",
     "A template file",
@@ -234,7 +238,7 @@ PART_H1 = (
 
 
 def test_the_page_explains_the_scheduling_and_integration_screens() -> None:
-    """An organization's screens name the Scheduling and Integrations groups and what each of
+    """An organization's screens name the Products, Advanced and Integrations groups (M10 spec §2.5) and what each of
     their sections does, with the labels the screens show."""
     page = PAGE.read_text(encoding="utf-8")
     section = page.split("\n## Administering an organization\n", 1)[1].split("\n## ", 1)[0]
@@ -423,17 +427,23 @@ def test_moving_to_an_existing_secret_keeps_the_key(page: Path) -> None:
     assert "jsonpath='{.data.secretKey}'" in text, page
 
 
-def test_the_page_explains_the_sample_workspaces() -> None:
-    """M8 spec §12: the setup's sample workspaces, starting empty, and the engine image
-    with the packs added in a `FROM` of one's own."""
+def test_the_page_explains_the_start_page_and_the_sample_company() -> None:
+    """M10 spec §8: after setup, the start page (the company, the products, people) resumed after a reload; the sample
+    company apart from one's own; the templates under Advanced; and the engine image with the packs added in a `FROM`
+    of one's own (M8 spec §12)."""
     page = PAGE.read_text(encoding="utf-8")
-    section = page.split("\n## Sample workspaces\n", 1)[1].split("\n## ", 1)[0]
+    section = page.split("\n## Products and sample data\n", 1)[1].split("\n## ", 1)[0]
     words = " ".join(section.split())
     for phrase in (
-        "Start with the sample workspaces",
-        "Skip",
-        "starts empty",
+        "Set up your organization",
+        "time zone",
+        "Later",
+        "a reload",
+        "Try it with sample data",
+        "Sample company",
+        "Admin → Products",
         "New workspace",
+        "Include sample bookings",
         "FROM ghcr.io/open-scheduler-hq/open-scheduler-engine",
         "pip install open-scheduler-products",
         "docs/developers/templates.md",

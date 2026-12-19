@@ -10,7 +10,7 @@ import { type Handler, json, refused } from './fake-api';
 import { renderApp } from './render';
 
 const LAB = workspaceOut('w-lab', 'Lab');
-const PAGE = '/o/a/admin/workspaces/w-lab/booking-types/bt-apollo';
+const PAGE = '/o/a/admin/advanced/workspaces/w-lab/booking-types/bt-apollo';
 const APOLLO = bookingTypeOut({ id: 'bt-apollo', name: 'Apollo' });
 
 function budget(id: string, allowance: number, created: string, extra: Partial<Schemas['QuotaOut']> = {}) {
@@ -97,9 +97,9 @@ describe('a booking type’s budget', () => {
     expect(await area.findByText('Booked 40 h of 100 h, 60 h left.')).toBeTruthy();
     expect(((await area.findByLabelText('Hours')) as HTMLInputElement).value).toBe('100');
     const several = area.getByText(/More than one quota/);
-    expect(several.querySelector('a')?.getAttribute('href')).toBe('/o/a/admin/workspaces/w-lab/quotas');
+    expect(several.querySelector('a')?.getAttribute('href')).toBe('/o/a/admin/advanced/workspaces/w-lab/quotas');
     expect(area.getByRole('link', { name: 'Open the quota' }).getAttribute('href')).toBe(
-      '/o/a/admin/workspaces/w-lab/quotas/q-old',
+      '/o/a/admin/advanced/workspaces/w-lab/quotas/q-old',
     );
     fireEvent.change(area.getByLabelText('Hours'), { target: { value: '120' } });
     fireEvent.click(area.getByRole('button', { name: 'Save budget' }));
@@ -155,7 +155,7 @@ describe('deleting a booking type', () => {
     const fake = api([budget('q-old', 100, '2026-01-01T00:00:00Z'), other], balanceOut('w-lab'), {
       'DELETE /api/v1/booking-types/{booking_type_id}': () => new Response(null, { status: 204 }),
     });
-    renderApp('/o/a/admin/workspaces/w-lab/booking-types', fake);
+    renderApp('/o/a/admin/advanced/workspaces/w-lab/booking-types', fake);
     const row = (await screen.findByRole('link', { name: 'Apollo' })).closest('tr') as HTMLElement;
     fireEvent.click(within(row).getByRole('button', { name: 'Delete' }));
     fireEvent.click(within(row).getByRole('button', { name: 'Delete this booking type' }));
@@ -169,7 +169,7 @@ describe('deleting a booking type', () => {
       'DELETE /api/v1/booking-types/{booking_type_id}': () => new Response(null, { status: 204 }),
       'DELETE /api/v1/quotas/{quota_id}': () => json({ detail: 'down' }, 503),
     });
-    renderApp('/o/a/admin/workspaces/w-lab/booking-types', fake);
+    renderApp('/o/a/admin/advanced/workspaces/w-lab/booking-types', fake);
     const row = (await screen.findByRole('link', { name: 'Apollo' })).closest('tr') as HTMLElement;
     fireEvent.click(within(row).getByRole('button', { name: 'Delete' }));
     fireEvent.click(within(row).getByRole('button', { name: 'Delete this booking type' }));

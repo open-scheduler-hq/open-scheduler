@@ -1,0 +1,141 @@
+/**
+ * What the organization's shell shows (M10 spec §2.4), read once per organization: the products it added, those the
+ * person sees (switched on, with a workspace they may view) with the pages they may use, the other workspaces, and
+ * what the person may do (approve, administer). The header, the sidebar, the phone bar and the product pages read it.
+ *
+ * A page shows when the person holds any of its `permissions` in the product's workspace (none listed: everyone who
+ * may view it), from `GET /v1/me?workspace_id=`: a hint, since the server decides each request. A read that fails
+ * shows no products: the workspaces stay reachable.
+ */
+
+import type { Workspace } from '@open-scheduler/core';
+import { createContext, type ReactNode, useContext, useMemo } from 'react';
+import { useTenantAdmin } from '../admin/use-me';
+import { unwrap } from '../api/problems';
+import type { ProductPageOut, ProductStateOut } from '../api/types';
+import { useApi } from '../api/use-api';
+import { keyOrText } from '../plugins/load';
+import { useClients } from '../session/session';
+
+export interface ShownProduct {
+  readonly product: ProductStateOut;
+  /** Its workspace's id. */
+  readonly workspace: string;
+  /** The pages the person may use, in the product's order. */
+  readonly pages: readonly ProductPageOut[];
+}
+
+export interface Shell {
+  readonly organization: string;
+  /** Whether the first reads are still running. */
+  readonly loading: boolean;
+  /** Every product the installation offers, and whether the organization added it. */
+  readonly products: readonly ProductStateOut[];
+  /** The products the person sees, with at least one page. */
+  readonly shown: readonly ShownProduct[];
+  /** The workspaces without a product that the person may view ("Other workspaces"). */
+  readonly others: readonly Workspace[];
+  readonly approver: boolean;
+  readonly workspaceAdmin: boolean;
+  readonly tenantAdmin: boolean;
+  reload(): void;
+}
+
+/** The pages of `pages` that `held` opens: any of a page's permissions, or none listed. */
+export function visiblePages(pages: readonly ProductPageOut[], held: ReadonlySet<string>): ProductPageOut[] {
+  return pages.filter((page) => page.permissions.length === 0 || page.permissions.some((name) => held.has(name)));
+}
+
+const ShellContext = createContext<Shell | null>(null);
+
+/**
+ * The name of the product a workspace holds (M10 spec §2.5), in `t`'s language (the server sends a message key), or
+ * null for a workspace of its own.
+ */
+export function productName(
+  t: (code: string) => string,
+  shell: Shell | null,
+  workspace: { product?: string | null },
+): string | null {
+  if (!workspace.product) return null;
+  const found = shell?.products.find((product) => product.id === workspace.product);
+  return found ? keyOrText(t, found.name) : workspace.product;
+}
+
+/** The shell's data, inside an organization's pages; null elsewhere (the account pages). */
+export function useShell(): Shell | null {
+  return useContext(ShellContext);
+}
+
+export function ShellProvider(props: { organization: string; children: ReactNode }) {
+  const shell = useShellData(props.organization);
+  return <ShellContext.Provider value={shell}>{props.children}</ShellContext.Provider>;
+}
+
+function useShellData(organization: string): Shell {
+  const { app, library } = useClients();
+  const admin = useTenantAdmin(organization);
+  const tenantAdmin = admin.admin === true;
+  // Still asked: a page that sends non-admins away waits (a failed question counts as no).
+  const asking = admin.admin === null && admin.problem === null;
+  const listed = useApi((signal) => unwrap(app.GET('/v1/products', { signal })), [app, organization]);
+  const workspaces = useApi(
+    (signal) =>
+      unwrap(library.GET('/v1/workspaces', { params: { query: { include: 'actions', limit: 200 } }, signal })),
+    [library, organization],
+  );
+  // The server names a product's workspace only to those who may view it: no need to find it among the workspaces
+  // read here, which are a first page.
+  const candidates = useMemo(
+    () => (listed.data ?? []).filter((product) => product.added && product.enabled === true && product.workspace_id),
+    [listed.data],
+  );
+  const held = useApi(
+    async (signal) => {
+      const found = new Map<string, ReadonlySet<string>>();
+      await Promise.all(
+        candidates.map(async (product) => {
+          const workspace = product.workspace_id ?? '';
+          try {
+            const me = await unwrap(library.GET('/v1/me', { params: { query: { workspace_id: workspace } }, signal }));
+            found.set(product.id, new Set(me.permissions ?? []));
+          } catch {
+            found.set(product.id, new Set()); // shows the pages everyone with the product has
+          }
+        }),
+      );
+      return found;
+    },
+    [library, candidates],
+  );
+  return useMemo<Shell>(() => {
+    const permissions = held.data ?? new Map<string, ReadonlySet<string>>();
+    const shown = candidates
+      .map((product) => ({
+        product,
+        workspace: product.workspace_id ?? '',
+        pages: visiblePages(product.pages, permissions.get(product.id) ?? new Set()),
+      }))
+      .filter((item) => item.pages.length > 0);
+    const allowed = Object.values(workspaces.data?.actions ?? {});
+    return {
+      organization,
+      // Until every product's permissions are in: the pages a product shows decide where a page goes.
+      loading:
+        asking ||
+        listed.loading ||
+        workspaces.loading ||
+        candidates.some((product) => held.data?.has(product.id) !== true),
+      products: listed.data ?? [],
+      shown,
+      others: (workspaces.data?.items ?? []).filter((workspace) => !workspace.product),
+      approver: allowed.some((actions) => actions.includes('approve')),
+      workspaceAdmin: allowed.some((actions) => actions.includes('admin')),
+      tenantAdmin,
+      reload: () => {
+        listed.reload();
+        workspaces.reload();
+      },
+    };
+  }, [organization, candidates, held, listed, workspaces, tenantAdmin, asking]);
+}

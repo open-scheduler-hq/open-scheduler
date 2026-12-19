@@ -1,5 +1,5 @@
 /**
- * The workspaces in the admin area (`/o/<id>/admin/workspaces`): those the admin may
+ * The workspaces in the admin area (`/o/<id>/admin/advanced/workspaces`): those the admin may
  * view (the library's rule, so an empty list says whose show), each with its time zone and description, linked to its
  * own area (`workspace-layout.tsx`, part H2). "New workspace" is for the organization's admins.
  */
@@ -8,6 +8,7 @@ import { Link, useLocation, useParams } from 'react-router';
 import type { WorkspaceOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
+import { productName, useShell } from '../products/shell-data';
 import { useClients } from '../session/session';
 import { Loaded } from '../ui/loaded';
 import { Page } from '../ui/page';
@@ -25,6 +26,7 @@ export function fileName(name: string, extension: string): string {
 }
 
 export function AdminWorkspacesPage() {
+  const shell = useShell();
   const { t } = useI18n();
   const { library } = useClients();
   const { org = '' } = useParams();
@@ -46,7 +48,7 @@ export function AdminWorkspacesPage() {
       </p>
       {scope.tenant && (
         <div className="admin-toolbar">
-          <Link className="button primary" to={`/o/${org}/admin/workspaces/new`}>
+          <Link className="button primary" to={`/o/${org}/admin/advanced/workspaces/new`}>
             {t('app.adminWorkspaces.new')}
           </Link>
         </div>
@@ -62,7 +64,15 @@ export function AdminWorkspacesPage() {
             {
               key: 'name',
               label: t('app.adminWorkspaces.name'),
-              cell: (workspace) => <Link to={`/o/${org}/admin/workspaces/${workspace.id}`}>{workspace.name}</Link>,
+              cell: (workspace) => {
+                const product = productName(t, shell, workspace);
+                return (
+                  <>
+                    <Link to={`/o/${org}/admin/advanced/workspaces/${workspace.id}`}>{workspace.name}</Link>
+                    {product && <span className="tag">{product}</span>}
+                  </>
+                );
+              },
             },
             { key: 'zone', label: t('app.adminWorkspaces.timeZone'), cell: (workspace) => workspace.time_zone },
             {

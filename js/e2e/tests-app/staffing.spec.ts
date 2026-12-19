@@ -74,7 +74,7 @@ test('a tentative allocation is hatched, counted apart and fed as tentative; an 
 
   // Alice makes the project type in its editor: a category, "May be tentative", whole days at 50 %.
   await signIn(page, PEOPLE.alice, t);
-  await page.goto(`/o/${org}/admin/workspaces/${workspace.id}/booking-types/new`);
+  await page.goto(`/o/${org}/admin/advanced/workspaces/${workspace.id}/booking-types/new`);
   await page.getByLabel(t('app.bookingTypes.name'), { exact: true }).fill(typeName);
   await page.getByLabel(t('app.bookingTypes.tentative'), { exact: true }).check();
   await page.getByLabel(t('app.bookingTypes.category'), { exact: true }).fill('Client work');

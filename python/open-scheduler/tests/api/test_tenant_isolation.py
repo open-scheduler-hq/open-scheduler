@@ -289,6 +289,7 @@ def _(b: TestClient, a: Seed) -> None:
 @check("GET", "/me")
 def _(b: TestClient, a: Seed) -> None:
     assert call(b, "GET", "/me", status=200)["user"]["id"] == "bob"  # the caller, nothing of acme's
+    problem(b.get("/v1/me", params={"workspace_id": a.workspace}), 404, "not_found")
 
 
 @check("GET", "/notices")

@@ -577,10 +577,13 @@ class CurrentUserOut(_Out):
 
 
 class MeOut(_Out):
-    """`GET /v1/me`: who the user is, and whether the host's hook allows them `tenant.admin`."""
+    """`GET /v1/me`: who the user is, and whether the host's hook allows them `tenant.admin`. With `workspace_id`,
+    `permissions` are the user's in that workspace from their role assignments (the tenant-wide ones too): a hint for a
+    UI choosing what to show, since the host's hook decides each request; null without it."""
 
     user: CurrentUserOut
     tenant_admin: bool
+    permissions: list[str] | None = None
 
 
 # --- workspaces ---------------------------------------------------------------------------------------------------

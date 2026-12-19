@@ -22,6 +22,9 @@ export function organizationOut(overrides: Partial<OrganizationAdminOut> = {}): 
     invitation_days: 7,
     token_max_days: null,
     language: null,
+    country: null,
+    region: null,
+    time_zone: null,
     ...overrides,
   };
 }

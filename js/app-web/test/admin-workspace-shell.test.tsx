@@ -52,21 +52,22 @@ describe('admins of only some workspaces (decision 3)', () => {
 
   it('opens the admin area on Workspaces, with that link alone and no "New workspace"', async () => {
     const app = renderApp('/o/a/admin', only());
-    await waitFor(() => expect(app.location()).toBe('/o/a/admin/workspaces'));
+    await waitFor(() => expect(app.location()).toBe('/o/a/admin/advanced/workspaces'));
     const nav = await screen.findByRole('navigation', { name: 'Administration' });
     expect(
       within(nav)
         .getAllByRole('link')
         .map((link) => link.textContent),
     ).toEqual(['Workspaces']);
-    expect(await screen.findByRole('link', { name: 'Team' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Lab' })).toBeTruthy();
+    const list = await screen.findByRole('main');
+    expect(await within(list).findByRole('link', { name: 'Team' })).toBeTruthy();
+    expect(within(list).getByRole('link', { name: 'Lab' })).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'New workspace' })).toBeNull();
   });
 
   it.each([
     ['members', '/api/app/v1/organization/members'],
-    ['workspaces/new', '/api/v1/templates'],
+    ['advanced/workspaces/new', '/api/v1/templates'],
   ])('says /o/a/admin/%s is for the organization’s administrators, without asking the API', async (path, read) => {
     const fake = only();
     renderApp(`/o/a/admin/${path}`, fake);
@@ -81,13 +82,13 @@ describe('admins of only some workspaces (decision 3)', () => {
   });
 
   it('opens their workspace’s sections', async () => {
-    renderApp('/o/a/admin/workspaces/w-team/tree', only());
+    renderApp('/o/a/admin/advanced/workspaces/w-team/tree', only());
     expect(await screen.findByRole('heading', { level: 1, name: 'Tree' })).toBeTruthy();
     expect(screen.getByRole('navigation', { name: 'Team' })).toBeTruthy();
   });
 
   it('says what to do about a workspace they can’t view, without a link they can’t open', async () => {
-    renderApp('/o/a/admin/workspaces/w-shut', only());
+    renderApp('/o/a/admin/advanced/workspaces/w-shut', only());
     expect(await screen.findByText(/Your roles don’t let you view this workspace/)).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Assignments' })).toBeNull();
   });
@@ -95,7 +96,7 @@ describe('admins of only some workspaces (decision 3)', () => {
   it('reads who they administer again after they delete a workspace', async () => {
     const fake = only();
     fake.route('DELETE /api/v1/workspaces/{workspace_id}', () => new Response(null, { status: 204 }));
-    const app = renderApp('/o/a/admin/workspaces/w-team', fake);
+    const app = renderApp('/o/a/admin/advanced/workspaces/w-team', fake);
     const open = await screen.findByRole('button', { name: 'Delete this workspace' });
     await waitFor(() => expect((open as HTMLButtonElement).disabled).toBe(false));
     const before = sent(fake.requests, 'GET', '/api/v1/me').length;
@@ -103,25 +104,25 @@ describe('admins of only some workspaces (decision 3)', () => {
     const dialog = within(await screen.findByRole('dialog', { name: 'Delete the workspace Team?' }));
     fireEvent.change(dialog.getByLabelText('Type the workspace’s name: Team'), { target: { value: 'Team' } });
     fireEvent.click(dialog.getByRole('button', { name: 'Delete' }));
-    await waitFor(() => expect(app.location()).toBe('/o/a/admin/workspaces'));
+    await waitFor(() => expect(app.location()).toBe('/o/a/admin/advanced/workspaces'));
     await waitFor(() => expect(sent(fake.requests, 'GET', '/api/v1/me').length).toBeGreaterThan(before));
   });
 });
 
 describe('who may open the admin area', () => {
   it('tells someone who administers nothing who may open it', async () => {
-    renderApp('/o/a/admin/workspaces', api({ tenantAdmin: false, admin: [] }));
+    renderApp('/o/a/admin/advanced/workspaces', api({ tenantAdmin: false, admin: [] }));
     expect(
       await screen.findByText("Only the organization's administrators and a workspace's administrators can open this."),
     ).toBeTruthy();
     expect(screen.queryByRole('navigation', { name: 'Administration' })).toBeNull();
   });
 
-  it('reads no workspaces for the organization’s admins beyond the header’s own read', async () => {
+  it('reads no workspaces for the organization’s admins beyond the shell’s own read', async () => {
     const fake = api({ tenantAdmin: true });
     renderApp('/o/a/admin/organization', fake);
     const nav = await screen.findByRole('navigation', { name: 'Administration' });
-    expect(within(nav).getAllByRole('link')).toHaveLength(13);
+    expect(within(nav).getAllByRole('link')).toHaveLength(14);
     await waitFor(() => expect(sent(fake.requests, 'GET', '/api/v1/workspaces').length).toBeGreaterThan(0));
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(sent(fake.requests, 'GET', '/api/v1/workspaces')).toHaveLength(1);
@@ -130,9 +131,11 @@ describe('who may open the admin area', () => {
 
 describe('a workspace’s own sections (decisions 1 and 2)', () => {
   it('has a back link and a navigation headed by its name, with its settings first and its panels last', async () => {
-    renderApp('/o/a/admin/workspaces/w-team', api(), { plugins: panelHost() });
+    renderApp('/o/a/admin/advanced/workspaces/w-team', api(), { plugins: panelHost() });
     expect(await screen.findByRole('heading', { level: 1, name: 'Team' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'All workspaces' }).getAttribute('href')).toBe('/o/a/admin/workspaces');
+    expect(screen.getByRole('link', { name: 'All workspaces' }).getAttribute('href')).toBe(
+      '/o/a/admin/advanced/workspaces',
+    );
     const nav = screen.getByRole('navigation', { name: 'Team' });
     expect(within(nav).getByRole('heading', { level: 2, name: 'Team' })).toBeTruthy();
     await waitFor(() =>
@@ -152,7 +155,7 @@ describe('a workspace’s own sections (decisions 1 and 2)', () => {
         'Demo per workspace',
       ]),
     );
-    const base = '/o/a/admin/workspaces/w-team';
+    const base = '/o/a/admin/advanced/workspaces/w-team';
     expect(within(nav).getByRole('link', { name: 'Settings' }).getAttribute('href')).toBe(base);
     expect(within(nav).getByRole('link', { name: 'Booking types' }).getAttribute('href')).toBe(`${base}/booking-types`);
     expect(within(nav).getByRole('link', { name: 'Demo per workspace' }).getAttribute('href')).toBe(
@@ -162,7 +165,7 @@ describe('a workspace’s own sections (decisions 1 and 2)', () => {
   });
 
   it('marks only the open section, and names the workspace in the tab’s title', async () => {
-    renderApp('/o/a/admin/workspaces/w-team/quotas', api());
+    renderApp('/o/a/admin/advanced/workspaces/w-team/quotas', api());
     expect(await screen.findByRole('heading', { level: 1, name: 'Quotas' })).toBeTruthy();
     const nav = screen.getByRole('navigation', { name: 'Team' });
     expect(within(nav).getByRole('link', { name: 'Quotas' }).getAttribute('aria-current')).toBe('page');
@@ -171,16 +174,16 @@ describe('a workspace’s own sections (decisions 1 and 2)', () => {
   });
 
   it('says a workspace is gone, with the way back', async () => {
-    renderApp('/o/a/admin/workspaces/w-none/tree', api());
+    renderApp('/o/a/admin/advanced/workspaces/w-none/tree', api());
     expect(await screen.findByText('This workspace is gone.')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'All workspaces' })).toBeTruthy();
     expect(screen.queryByRole('heading', { level: 1, name: 'Tree' })).toBeNull();
   });
 
   it('starts afresh for another workspace', async () => {
-    const app = renderApp('/o/a/admin/workspaces/w-team', api());
+    const app = renderApp('/o/a/admin/advanced/workspaces/w-team', api());
     expect(((await screen.findByLabelText('Name')) as HTMLInputElement).value).toBe('Team');
-    await app.go('/o/a/admin/workspaces/w-lab');
+    await app.go('/o/a/admin/advanced/workspaces/w-lab');
     expect(await screen.findByRole('navigation', { name: 'Lab' })).toBeTruthy();
     await waitFor(() => expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Lab'));
   });

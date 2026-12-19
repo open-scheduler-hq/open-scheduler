@@ -139,7 +139,7 @@ test('a picture is uploaded on the admin form, shows in the tooltip and on the p
   await expect(page.getByRole('dialog', { name: t('app.workspace.newBooking') })).toBeVisible();
 
   // The QR page has a code per resource of the tree, each with its name.
-  await page.goto(`/o/${org}/admin/workspaces/${workspace.id}/qr`);
+  await page.goto(`/o/${org}/admin/advanced/workspaces/${workspace.id}/qr`);
   await expect(heading(page)).toHaveText(t('app.workspaceAdmin.qr'));
   const codes = page.locator('.qr-sheet figure');
   await expect(codes).toHaveCount(2);

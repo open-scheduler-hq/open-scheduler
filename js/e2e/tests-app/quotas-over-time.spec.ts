@@ -93,7 +93,7 @@ test('a pro-rated allowance and last year’s carry-over reach the person’s ba
 
   // Alice turns carry-over (no expiry) and pro-rating on, on the quota's page.
   await signIn(page, PEOPLE.alice, t);
-  await page.goto(`/o/${org}/admin/workspaces/${team.workspace.id}/quotas/${quota.id}`);
+  await page.goto(`/o/${org}/admin/advanced/workspaces/${team.workspace.id}/quotas/${quota.id}`);
   await expect(heading(page)).toHaveText(`Leave ${project} ${run}`);
   await page.getByLabel(t('app.quotas.carryOver.on'), { exact: true }).check();
   await page.getByLabel(t('app.quotas.proRate.on'), { exact: true }).check();

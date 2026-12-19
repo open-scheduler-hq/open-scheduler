@@ -23,6 +23,7 @@ def test_signed_in_with_django_s_login_the_api_knows_the_user(client: TestClient
     assert body(answer) == {
         "user": {"id": "bob", "display_name": "Bob Member", "groups": []},
         "tenant_admin": False,
+        "permissions": None,
     }
 
 

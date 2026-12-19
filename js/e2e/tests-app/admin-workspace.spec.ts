@@ -140,7 +140,7 @@ test('Alice sets a workspace up on its sections, Mia books in it, and the quota 
   }
 
   // The tree: two desks and a group at the top, the second desk added into the group, the first dragged before it.
-  await page.goto(`/o/${organization}/admin/workspaces/${workspaceId}`);
+  await page.goto(`/o/${organization}/admin/advanced/workspaces/${workspaceId}`);
   await expect(heading(page)).toHaveText(workspaceName);
   await openWorkspaceSection(page, workspaceName, 'app.workspaceAdmin.tree');
   const addResource = async (name: string) => {
@@ -270,7 +270,7 @@ test('Alice sets a workspace up on its sections, Mia books in it, and the quota 
   );
   const requested = balances.items.find((balance) => balance.subject === idOf(miaDesk))?.requested;
   expect(requested).toBeDefined();
-  await page.goto(`/o/${organization}/admin/workspaces/${workspaceId}/quotas/${quotaId}`);
+  await page.goto(`/o/${organization}/admin/advanced/workspaces/${workspaceId}/quotas/${quotaId}`);
   await expect(heading(page)).toHaveText(quotaName);
   await expect(page.getByLabel(t('app.quotas.on'), { exact: true })).toHaveValue(today);
   // Every header of the balances on one line, never broken inside a word, and the numbers right-aligned.
@@ -353,7 +353,7 @@ test('an administrator of one workspace sees only Workspaces, that workspace’s
   await expect(heading(page)).toHaveText(t('app.admin.workspaces'));
   const area = page.getByRole('navigation', { name: t(AREA), exact: true });
   await expect(area.getByRole('link')).toHaveText([t('app.admin.workspaces')]);
-  await page.getByRole('link', { name: workspace.name, exact: true }).click();
+  await page.getByRole('main').getByRole('link', { name: workspace.name, exact: true }).click();
   await expect(heading(page)).toHaveText(workspace.name);
   for (const label of [
     'app.workspaceAdmin.tree',

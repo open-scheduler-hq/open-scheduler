@@ -97,7 +97,7 @@ describe('the header', () => {
 
   it('shows the approvals only to approvers, counting past 99 as 99+', async () => {
     const first = renderApp('/o/a', shellApi());
-    await screen.findByRole('link', { name: 'My bookings' });
+    await screen.findAllByRole('link', { name: 'Team' });
     await waitFor(() => expect(screen.queryByRole('link', { name: /^Approvals/ })).toBeNull());
     first.unmount();
     const api = shellApi({
@@ -115,6 +115,7 @@ describe('the header', () => {
   it("links into the session's current organization on an account page, and reads that organization", async () => {
     const api = shellApi({}, sessionOut({ current_organization: 'b' }));
     renderApp('/settings/profile', api);
+    fireEvent.click(await screen.findByRole('button', { name: 'Alice' })); // the user menu holds them (M10 spec §2.4)
     expect((await screen.findByRole('link', { name: 'My bookings' })).getAttribute('href')).toBe('/o/b/my');
     // Another tab may have moved the server's current organization: the requests name the one this header shows.
     await waitFor(() => expect(api.requests.some((request) => request.path === '/api/v1/notices/count')).toBe(true));
@@ -155,7 +156,7 @@ describe('the header', () => {
   it('has no menu button on a wide screen', async () => {
     narrowScreen(false);
     renderApp('/o/a', shellApi());
-    await screen.findByRole('link', { name: 'My bookings' });
+    await screen.findByRole('button', { name: 'Alice' });
     expect(screen.queryByRole('button', { name: 'Menu' })).toBeNull();
   });
 
@@ -168,12 +169,12 @@ describe('the header', () => {
     expect(api.requests.some((request) => request.path === '/api/app/v1/auth/logout')).toBe(true);
   });
 
-  it('lists the workspaces in a menu', async () => {
+  it('lists the workspaces in the sidebar, and all the bookings in the user menu', async () => {
     renderApp('/o/a', shellApi());
-    const button = await screen.findByRole('button', { name: 'Workspaces' });
-    fireEvent.click(button);
-    const menu = document.getElementById(button.getAttribute('aria-controls') ?? '') as HTMLElement;
-    expect((await within(menu).findByRole('link', { name: 'Team' })).getAttribute('href')).toBe('/o/a/w/w-1');
+    const nav = await screen.findByRole('navigation', { name: 'Navigation' });
+    expect((await within(nav).findByRole('link', { name: 'Team' })).getAttribute('href')).toBe('/o/a/w/w-1');
+    fireEvent.click(screen.getByRole('button', { name: 'Alice' }));
+    expect(screen.getByRole('link', { name: 'My bookings' }).getAttribute('href')).toBe('/o/a/my');
   });
 });
 
@@ -238,7 +239,7 @@ describe('a menu', () => {
 describe('a new version (vite:preloadError)', () => {
   it('offers a reload when a part of the old version can no longer be loaded', async () => {
     renderApp('/o/a', shellApi());
-    await screen.findByRole('link', { name: 'Team' });
+    await screen.findAllByRole('link', { name: 'Team' });
     const reload = vi.fn();
     vi.spyOn(window, 'location', 'get').mockReturnValue({ ...window.location, reload });
     expect(screen.queryByText(/A new version/)).toBeNull();

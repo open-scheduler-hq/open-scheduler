@@ -4820,6 +4820,20 @@
           "tenant_admin": {
             "type": "boolean",
             "title": "Tenant Admin"
+          },
+          "permissions": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Permissions"
           }
         },
         "type": "object",
@@ -4828,7 +4842,7 @@
           "tenant_admin"
         ],
         "title": "MeOut",
-        "description": "`GET /v1/me`: who the user is, and whether the host's hook allows them `tenant.admin`."
+        "description": "`GET /v1/me`: who the user is, and whether the host's hook allows them `tenant.admin`. With `workspace_id`,\n`permissions` are the user's in that workspace from their role assignments (the tenant-wide ones too): a hint for a\nUI choosing what to show, since the host's hook decides each request; null without it."
       },
       "NamedPrincipalOut": {
         "properties": {
@@ -12013,8 +12027,27 @@
           "users"
         ],
         "summary": "Get Me",
-        "description": "Who the user is, as the host gives them, and whether they may administer the tenant (`tenant.admin`). What they\nmay do in each workspace is in `GET /v1/workspaces?include=actions`.",
+        "description": "Who the user is, as the host gives them, and whether they may administer the tenant (`tenant.admin`). What they\nmay do in each workspace is in `GET /v1/workspaces?include=actions`. With `workspace_id`, `permissions` lists their\npermissions there from their roles, a hint for what to show (the host's hook decides each request); 404 for a\nworkspace they may not view.",
         "operationId": "get_me",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Workspace Id"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",

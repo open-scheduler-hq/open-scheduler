@@ -11,7 +11,7 @@ import { type Handler, json, problem, refused } from './fake-api';
 import { renderApp, sessionOut } from './render';
 
 const LAB = { ...workspaceOut('w-lab', 'Lab'), time_zone: 'America/New_York' };
-const BASE = '/o/a/admin/workspaces/w-lab/quotas';
+const BASE = '/o/a/admin/advanced/workspaces/w-lab/quotas';
 
 const VACATION = bookingTypeOut({ id: 'bt-vac', name: 'Vacation' });
 const SICK = bookingTypeOut({ id: 'bt-sick', name: 'Sick leave', privacy: 'private' });

@@ -1,5 +1,6 @@
 /**
- * The person's menu: account settings, notification settings (in an organization), the organization's administration
+ * The person's menu: account settings, all their bookings and notification settings (in an organization), the
+ * organization's administration
  * (for its admins and for a workspace's admins) and the instance's
  * (for instance admins), and signing out.
  */
@@ -23,6 +24,11 @@ export function UserMenu(props: { organization: string | null; admin?: boolean }
         <li>
           <Link to="/settings/profile">{t('app.shell.account')}</Link>
         </li>
+        {props.organization && (
+          <li>
+            <Link to={`/o/${encodeURIComponent(props.organization)}/my`}>{t('app.shell.myBookings')}</Link>
+          </li>
+        )}
         {props.organization && (
           <li>
             <Link to={`/o/${encodeURIComponent(props.organization)}/settings/notifications`}>

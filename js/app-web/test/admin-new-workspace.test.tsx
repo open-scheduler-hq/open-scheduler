@@ -48,7 +48,7 @@ function api(routes: Record<string, Handler> = {}, session = sessionOut()) {
 }
 
 async function installed(fake: ReturnType<typeof api>) {
-  const app = renderApp('/o/a/admin/workspaces/new', fake);
+  const app = renderApp('/o/a/admin/advanced/workspaces/new', fake);
   const choice = (await screen.findByLabelText('An installed template')) as HTMLInputElement;
   await waitFor(() => expect(choice.disabled).toBe(false));
   fireEvent.click(choice);
@@ -121,7 +121,7 @@ describe('a workspace from an installed template', () => {
   });
 
   it('says none are installed and offers no such choice', async () => {
-    renderApp('/o/a/admin/workspaces/new', api({ 'GET /api/v1/templates': () => json([]) }));
+    renderApp('/o/a/admin/advanced/workspaces/new', api({ 'GET /api/v1/templates': () => json([]) }));
     expect(await screen.findByText('No templates are installed.')).toBeTruthy();
     expect((screen.getByLabelText('An installed template') as HTMLInputElement).disabled).toBe(true);
   });
@@ -150,7 +150,7 @@ describe('a workspace from an installed template', () => {
     fireEvent.click(check);
     expect(await screen.findByText('This creates the workspace Ops leave.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Create workspace' }));
-    await waitFor(() => expect(app.location()).toBe('/o/a/admin/workspaces/w-new'));
+    await waitFor(() => expect(app.location()).toBe('/o/a/admin/advanced/workspaces/w-new'));
     expect(applies(fake).map((body) => (body as { dry_run: boolean }).dry_run)).toEqual([true, false]);
   });
 
@@ -160,7 +160,7 @@ describe('a workspace from an installed template', () => {
     fireEvent.change(await screen.findByLabelText('Team name'), { target: { value: 'Ops' } });
     fireEvent.click(screen.getByLabelText('Add the template’s sample bookings'));
     fireEvent.click(screen.getByRole('button', { name: 'Create workspace' }));
-    await waitFor(() => expect(app.location()).toBe('/o/a/admin/workspaces/w-new'));
+    await waitFor(() => expect(app.location()).toBe('/o/a/admin/advanced/workspaces/w-new'));
     expect(applies(fake)).toEqual([
       { template: 'vacation.team', parameters: { team: 'Ops' }, samples: false, locale: 'en', dry_run: false },
     ]);
@@ -168,7 +168,7 @@ describe('a workspace from an installed template', () => {
 
   it('asks in German under German', async () => {
     const fake = api({}, sessionOut({ user: { ...sessionOut().user, locale: 'de-DE' } }));
-    renderApp('/o/a/admin/workspaces/new', fake);
+    renderApp('/o/a/admin/advanced/workspaces/new', fake);
     const choice = (await screen.findByLabelText('Einer installierten Vorlage')) as HTMLInputElement;
     await waitFor(() => expect(choice.disabled).toBe(false));
     fireEvent.click(choice);
@@ -230,7 +230,7 @@ describe('a workspace from a template file', () => {
   const DOCUMENT = { format: 'open-scheduler.template/1', workspace: { name: 'Rooms' } };
 
   async function fromFile(fake: ReturnType<typeof api>) {
-    const app = renderApp('/o/a/admin/workspaces/new', fake);
+    const app = renderApp('/o/a/admin/advanced/workspaces/new', fake);
     fireEvent.click(await screen.findByLabelText('A template file'));
     return app;
   }
@@ -247,7 +247,7 @@ describe('a workspace from a template file', () => {
     });
     fireEvent.change(screen.getByLabelText('Team name'), { target: { value: 'Ops' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create workspace' }));
-    await waitFor(() => expect(app.location()).toBe('/o/a/admin/workspaces/w-new'));
+    await waitFor(() => expect(app.location()).toBe('/o/a/admin/advanced/workspaces/w-new'));
     expect(applies(fake)).toEqual([
       { template: DOCUMENT, parameters: { team: 'Ops' }, samples: true, locale: 'en', dry_run: false },
     ]);
@@ -349,7 +349,7 @@ describe('the preview of what a template makes (M9 spec §3.5)', () => {
 
   it('shows a file’s once it’s described', async () => {
     const fake = api({ 'POST /api/v1/templates/describe': described });
-    renderApp('/o/a/admin/workspaces/new', fake);
+    renderApp('/o/a/admin/advanced/workspaces/new', fake);
     fireEvent.click(await screen.findByLabelText('A template file'));
     pick(JSON.stringify({ format: 'open-scheduler.template/1', workspace: { name: 'Rooms' } }));
     const region = await screen.findByRole('region', { name: 'What it makes' });

@@ -28,7 +28,7 @@ function api(routes: Record<string, Handler> = {}) {
 }
 
 function rowOf(name: string): HTMLElement {
-  const row = screen.getByRole('link', { name }).closest('tr');
+  const row = within(screen.getByRole('main')).getByRole('link', { name }).closest('tr');
   if (!row) throw new Error(`no row for ${name}`);
   return row;
 }
@@ -57,13 +57,17 @@ afterEach(() => vi.restoreAllMocks());
 describe('the workspaces in the admin area', () => {
   it('lists every page’s workspaces with their time zone and description', async () => {
     const fake = api();
-    renderApp('/o/a/admin/workspaces', fake);
+    renderApp('/o/a/admin/advanced/workspaces', fake);
     await screen.findByRole('link', { name: 'Lab' });
     const cells = (name: string) => [...rowOf(name).querySelectorAll('td')].slice(0, 3).map((cell) => cell.textContent);
     expect(cells('Team')).toEqual(['Team', 'Europe/Berlin', 'The whole team']);
     expect(cells('Lab')).toEqual(['Lab', 'UTC', '']);
-    expect(screen.getByRole('link', { name: 'Team' }).getAttribute('href')).toBe('/o/a/admin/workspaces/w-team');
-    expect(screen.getByRole('link', { name: 'New workspace' }).getAttribute('href')).toBe('/o/a/admin/workspaces/new');
+    expect(within(screen.getByRole('main')).getByRole('link', { name: 'Team' }).getAttribute('href')).toBe(
+      '/o/a/admin/advanced/workspaces/w-team',
+    );
+    expect(screen.getByRole('link', { name: 'New workspace' }).getAttribute('href')).toBe(
+      '/o/a/admin/advanced/workspaces/new',
+    );
     const reads = sent(fake.requests, 'GET', '/api/v1/workspaces').filter(
       (request) => request.query.get('limit') === '200',
     );
@@ -72,7 +76,7 @@ describe('the workspaces in the admin area', () => {
 
   it('says whose workspaces show when there are none', async () => {
     renderApp(
-      '/o/a/admin/workspaces',
+      '/o/a/admin/advanced/workspaces',
       api({ 'GET /api/v1/workspaces': () => json({ items: [], next_cursor: null, actions: {} }) }),
     );
     expect(await screen.findByText('You see the workspaces your roles let you view.')).toBeTruthy();
@@ -84,12 +88,12 @@ describe('the workspaces in the admin area', () => {
         json({ ...workspaceOut('w-new', 'Rooms'), ...(request.body as object) }, 201),
       'GET /api/v1/workspaces/{workspace_id}': () => json(workspaceOut('w-new', 'Rooms')),
     });
-    const app = renderApp('/o/a/admin/workspaces/new', fake);
+    const app = renderApp('/o/a/admin/advanced/workspaces/new', fake);
     expect(((await screen.findByLabelText('Empty')) as HTMLInputElement).checked).toBe(true);
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: ' Rooms ' } });
     expect((screen.getByLabelText('Time zone') as HTMLSelectElement).value).toBe('Europe/Berlin');
     fireEvent.click(screen.getByRole('button', { name: 'Create workspace' }));
-    await waitFor(() => expect(app.location()).toBe('/o/a/admin/workspaces/w-new'));
+    await waitFor(() => expect(app.location()).toBe('/o/a/admin/advanced/workspaces/w-new'));
     expect(sent(fake.requests, 'POST', '/api/v1/workspaces')[0]?.body).toEqual({
       name: 'Rooms',
       time_zone: 'Europe/Berlin',
@@ -106,7 +110,7 @@ describe('the workspaces in the admin area', () => {
         return json(stored);
       },
     });
-    renderApp('/o/a/admin/workspaces/w-team', fake);
+    renderApp('/o/a/admin/advanced/workspaces/w-team', fake);
     fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Crew' } });
     fireEvent.change(screen.getByLabelText('Time zone'), { target: { value: 'UTC' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -131,7 +135,7 @@ describe('the workspaces in the admin area', () => {
         return json(stored);
       },
     });
-    renderApp('/o/a/admin/workspaces/w-team', fake);
+    renderApp('/o/a/admin/advanced/workspaces/w-team', fake);
     const views = await screen.findByRole('region', { name: 'Views' });
     expect((within(views).getByLabelText('Range') as HTMLSelectElement).value).toBe('month');
     expect((within(views).getByLabelText('Group by') as HTMLInputElement).value).toBe('department');
@@ -147,7 +151,7 @@ describe('the workspaces in the admin area', () => {
   });
 
   it('lets only the workspace’s administrators change it', async () => {
-    renderApp('/o/a/admin/workspaces/w-lab', api());
+    renderApp('/o/a/admin/advanced/workspaces/w-lab', api());
     expect(await screen.findByText('Only this workspace’s administrators can change it.')).toBeTruthy();
     for (const label of ['Name', 'Time zone', 'Description', 'Include the tree’s resources']) {
       expect((screen.getByLabelText(label) as HTMLInputElement).disabled).toBe(true);
@@ -162,7 +166,7 @@ describe('the workspaces in the admin area', () => {
       'GET /api/v1/workspaces/{workspace_id}/template': (request) =>
         json({ name: request.params.workspace_id, resources: request.query.get('resources') }),
     });
-    renderApp('/o/a/admin/workspaces/w-odd', fake);
+    renderApp('/o/a/admin/advanced/workspaces/w-odd', fake);
     fireEvent.click(await screen.findByLabelText('Include the tree’s resources'));
     await waitFor(() =>
       expect((screen.getByRole('button', { name: 'Download template' }) as HTMLButtonElement).disabled).toBe(false),
@@ -178,7 +182,7 @@ describe('the workspaces in the admin area', () => {
 
   it('deletes it only once its name is typed, and says so on the list', async () => {
     const fake = api({ 'DELETE /api/v1/workspaces/{workspace_id}': () => new Response(null, { status: 204 }) });
-    const app = renderApp('/o/a/admin/workspaces/w-team', fake);
+    const app = renderApp('/o/a/admin/advanced/workspaces/w-team', fake);
     const open = await screen.findByRole('button', { name: 'Delete this workspace' });
     await waitFor(() => expect((open as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(open);
@@ -195,20 +199,65 @@ describe('the workspaces in the admin area', () => {
     const again = within(await screen.findByRole('dialog', { name: 'Delete the workspace Team?' }));
     fireEvent.change(again.getByLabelText('Type the workspace’s name: Team'), { target: { value: 'Team' } });
     fireEvent.click(again.getByRole('button', { name: 'Delete' }));
-    await waitFor(() => expect(app.location()).toBe('/o/a/admin/workspaces'));
+    await waitFor(() => expect(app.location()).toBe('/o/a/admin/advanced/workspaces'));
     const status = await screen.findByText('Workspace Team deleted.');
     await waitFor(() => expect(document.activeElement).toBe(status));
   });
 
+  describe('a product’s workspace (M10 spec §2.5)', () => {
+    const DESKS = { ...workspaceOut('w-desks', 'Desk board'), product: 'shelf.desks' };
+    const product = {
+      id: 'shelf.desks',
+      plugin: 'shelf',
+      // A message key, as the server sends it; one of the app's own stands for the plugin's text here.
+      name: 'app.nav.products',
+      description: '',
+      pages: [],
+      home: null,
+      added: true,
+      enabled: true,
+      workspace_id: 'w-desks',
+    };
+    const withProduct = (routes: Record<string, Handler> = {}) =>
+      api({
+        'GET /api/app/v1/products': () => json([product]),
+        'GET /api/v1/workspaces': () =>
+          json({
+            items: [TEAM, DESKS],
+            next_cursor: null,
+            actions: { 'w-team': ['view', 'admin'], 'w-desks': ['view', 'admin'] },
+          }),
+        'GET /api/v1/workspaces/{workspace_id}': () => json(DESKS),
+        ...routes,
+      });
+
+    it('is marked with its product on the list', async () => {
+      renderApp('/o/a/admin/advanced/workspaces', withProduct());
+      const row = await waitFor(() => rowOf('Desk board'));
+      expect(within(row).getByText('Products')).toBeTruthy();
+      expect(within(rowOf('Team')).queryByText('Products')).toBeNull();
+    });
+
+    it('is deleted with its product’s data, under Admin → Products, not here', async () => {
+      renderApp('/o/a/admin/advanced/workspaces/w-desks', withProduct());
+      const where = await screen.findByRole('link', { name: 'Admin → Products' });
+      expect(where.getAttribute('href')).toBe('/o/a/admin/products');
+      expect(screen.getByText(/holds the product Products:/)).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Delete this workspace' })).toBeNull();
+    });
+  });
+
   it('says a workspace that’s gone is gone', async () => {
-    renderApp('/o/a/admin/workspaces/w-nope', api());
+    renderApp('/o/a/admin/advanced/workspaces/w-nope', api());
     expect(await screen.findByText('This workspace is gone.')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'All workspaces' }).getAttribute('href')).toBe('/o/a/admin/workspaces');
+    expect(screen.getByRole('link', { name: 'All workspaces' }).getAttribute('href')).toBe(
+      '/o/a/admin/advanced/workspaces',
+    );
   });
 
   it('says how to see a workspace the admin’s roles don’t let them view', async () => {
     renderApp(
-      '/o/a/admin/workspaces/w-hidden',
+      '/o/a/admin/advanced/workspaces/w-hidden',
       api({ 'GET /api/v1/workspaces/{workspace_id}': () => refused(403, 'forbidden') }),
     );
     const sentence = 'Your roles don’t let you view this workspace: give yourself a role in it under Assignments.';

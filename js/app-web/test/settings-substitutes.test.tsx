@@ -246,7 +246,8 @@ describe('the substitutes', () => {
 
   it('is a section of the organization’s settings', async () => {
     renderApp('/o/a/settings/substitutes', api());
-    expect(await screen.findByRole('link', { name: 'Substitutes' })).toBeTruthy();
-    expect(await screen.findByRole('heading', { level: 1, name: 'Substitutes' })).toBeTruthy();
+    // M10 spec §2.4: renamed "Stand-ins while I’m away".
+    expect(await screen.findByRole('link', { name: 'Stand-ins while I’m away' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Stand-ins while I’m away' })).toBeTruthy();
   });
 });

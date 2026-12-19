@@ -84,7 +84,7 @@ test('a request passes the lead, then HR; a substitute approves for the lead', a
 
   // Alice gives Vacation its two stages in the type's editor.
   await signIn(page, PEOPLE.alice, t);
-  await page.goto(`/o/${org}/admin/workspaces/${team.workspace.id}/booking-types/${team.vacation}`);
+  await page.goto(`/o/${org}/admin/advanced/workspaces/${team.workspace.id}/booking-types/${team.vacation}`);
   await expect(heading(page)).toHaveText('Vacation');
   await page.getByRole('button', { name: t('app.stages.add'), exact: true }).click();
   const first = page.getByRole('group', { name: t('app.stages.stage', { index: 1 }) });

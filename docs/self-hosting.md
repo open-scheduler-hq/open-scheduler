@@ -348,14 +348,25 @@ logged. One way to make one:
 python -c "import secrets; print(secrets.token_hex(10).upper())"
 ```
 
-## Sample workspaces
+## Products and sample data
 
-The app installs the `open-scheduler-products` package: three ready-made workspaces, vacation and absence, equipment
-booking and project staffing, each with sample people, things and bookings ([docs/developers/templates.md](developers/templates.md)). Right
-after setup, the screen "Start with the sample workspaces" lists them, all ticked, with "Include sample bookings".
-"Start" makes them one after another in the setup's language, in your browser's time zone, and with your language's
-country's public holidays, and says how each went; one that fails leaves the others. "Skip" and the organization
-starts empty. Either way, an organization's admin makes more later on "New workspace", from a template or empty.
+Right after setup, "Set up your organization" asks three things in turn. **Your company**: its country and region
+(their public holidays), its time zone and the language of emails to people who chose none; the products start from
+them. **Products**: the products the installation offers, each added with "Add" and its few questions, or "Later".
+**People**: invite the people who use it, now or later. The steps are worked out from what's stored (the company
+step shows while the organization has no time zone), so a reload, or coming back the next day at
+`/o/<organization>/start`, resumes where it was. Later, Admin → Products adds, switches off and on, and deletes a
+product's data.
+
+"Try it with sample data", under Admin → Products and in the getting-started list, makes a separate organization,
+"Sample company", with every product the installation offers and their sample data, so your own stays clean; you're
+its owner, and you delete it like any organization. It's the installation's one: whoever comes later is pointed to
+its admins. Without products, it isn't offered.
+
+The app installs the `open-scheduler-products` package, whose templates are three ready-made workspaces, vacation and
+absence, equipment booking and project staffing, each with sample people, things and bookings
+([docs/developers/templates.md](developers/templates.md)). An organization's admin makes one under Advanced →
+Workspaces → "New workspace", from a template (with "Include sample bookings") or empty.
 
 The engine image (service mode) has no templates. To offer them there, install the package in an image of your own; the
 engine finds its plugin by the package's entry point ([deploy/engine/README.md](../deploy/engine/README.md)):
@@ -378,6 +389,12 @@ list), approvals, the person's bookings, notifications and the account's setting
 person's choice, else the browser's languages) and works on a phone. It ships inside the app's wheel; in a checkout,
 `just app-web` builds it (`js/app-web`, with Vite) into the package's `web_dist` folder, which git ignores. Rebuild it
 after changing `js/`.
+
+An organization's pages are its products' (M10): the header's switcher picks the product, when there's more than one,
+and the sidebar lists its pages, those the person's roles show, then Products, Advanced and Organization admin for
+its admins, and the organization's other workspaces. On a phone the sidebar is a bar at the bottom with four pages,
+or three and "More". `/o/<organization>` opens the product used last, else the first; without products it lists the
+workspaces. Beside the bell, approvers find "Approvals" with its count; the user menu has "My bookings".
 
 Each page names its organization in its address (`/o/<organization>/…`), and its requests say so too, so two tabs can
 show two organizations at once. A page reads the session when it opens and the counts in the header (notifications,
@@ -608,7 +625,11 @@ under way.
 The web app has the same, at `/o/<organization>/admin`: the user menu's "Administration" link, shown to whoever holds
 `tenant.admin` in the organization (the library's `GET /api/v1/me` says so) or `workspace.admin` in one of its
 workspaces (the workspaces' `actions` say where). Anyone else who opens the address reads that only the admins can.
-Its sections come in three groups. **People**:
+Its sections come in four groups. **Products** (the organization's admins only): each product the installation
+offers, with its description and whether the organization has it. "Add" asks the product's questions and opens it;
+"Switch off" hides its pages from everyone, after asking, while its data stays, and "Switch on" brings them back.
+"Delete the product’s data" deletes its workspace with everything booked in it once the product's name is typed;
+its roles stay, and it can be added again. **People**:
 
 - **Organization**: the settings above. Default groups offer only groups set here: a group a provider syncs is
   shown, but can't be chosen.
@@ -628,14 +649,15 @@ Its sections come in three groups. **People**:
 - **Assignments**: every role given, to whom and where, filtered by where on the page; "Add an assignment" gives a
   role to a member, a group or everyone.
 
-**Scheduling**:
+**Advanced**, the scheduling screens under the products (their addresses are `/o/<organization>/admin/advanced/…`):
 
-- **Workspaces**: each workspace with its time zone. "New workspace" makes one empty, from an installed template or
-  from "A template file" (one exported here, say); the template's parameters show with it, and "Check" tries it
-  first, naming what it would leave out. A workspace's page changes its name, time zone and description, and
-  "Download template" exports it as a file, with the tree's resources if asked, to make another from. Deleting a
-  workspace takes everything in it, its bookings too, so it asks for typing its name first. Only the workspace's own
-  admins change it. A workspace's page has its own sections, beside them:
+- **Workspaces**: each workspace with its time zone, a product's marked with its product. "New workspace" makes one
+  empty, from an installed template or from "A template file" (one exported here, say); the template's parameters
+  show with it, and "Check" tries it first, naming what it would leave out. A workspace's page changes its name, time
+  zone and description, and "Download template" exports it as a file, with the tree's resources if asked, to make
+  another from. Deleting a workspace takes everything in it, its bookings too, so it asks for typing its name first.
+  The page of a product's workspace says it holds the product instead: it goes only with the product's data, under
+  Admin → Products. Only the workspace's own admins change it. A workspace's page has its own sections, beside them:
   - **Settings**: the name, time zone and description, the template download and the deletion above.
   - **Tree**: its entries, resources and groups, as the server keeps them (any entry can hold others: site → lab →
     instrument). Each entry's actions rename a group, "Move up", "Move down", "Move into the entry above", "Move out"

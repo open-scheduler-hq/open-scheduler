@@ -10,7 +10,7 @@ import { type FakeRequest, type Handler, json, refused } from './fake-api';
 import { renderApp } from './render';
 
 const LAB = workspaceOut('w-lab', 'Lab');
-const PAGE = '/o/a/admin/workspaces/w-lab/qr';
+const PAGE = '/o/a/admin/advanced/workspaces/w-lab/qr';
 
 function symbol(id: string, name: string, link: string) {
   return (

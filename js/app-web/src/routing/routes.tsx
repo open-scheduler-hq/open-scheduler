@@ -1,4 +1,5 @@
 /** The app's routes (M7 spec §9.2). */
+
 import { Fragment, type ReactNode } from 'react';
 import { Navigate, Route, Routes, useParams } from 'react-router';
 import { AssignmentsPage } from '../admin/assignments';
@@ -20,6 +21,7 @@ import { NewWorkspacePage } from '../admin/new-workspace';
 import { OrganizationPage } from '../admin/organization';
 import { OrganizationAiPage } from '../admin/organization-ai';
 import { AdminPluginsPage, TenantPanelPage } from '../admin/plugins';
+import { AdminProductsPage } from '../admin/products';
 import { QrSheetPage } from '../admin/qr-sheet';
 import { NewQuotaPage, QuotaPage, QuotasPage } from '../admin/quotas';
 import { NewResourceTypePage, ResourceTypePage, ResourceTypesPage } from '../admin/resource-types';
@@ -51,8 +53,9 @@ import { SignIn } from '../pages/sign-in';
 import { CheckEmail, SignUp } from '../pages/sign-up';
 import { VerifyEmail } from '../pages/verify-email';
 import { Welcome } from '../pages/welcome';
-import { WorkspacePage } from '../pages/workspace';
 import { WorkspacesPage } from '../pages/workspaces';
+import { BUILTIN_BASES } from '../products/addresses';
+import { Landing, ProductRoute, WorkspaceRoute } from '../products/product-page';
 import { SettingsLayout } from '../settings/layout';
 import { NotificationsPage } from '../settings/notifications';
 import { PanelPage } from '../settings/panel';
@@ -63,6 +66,7 @@ import { SessionsPage } from '../settings/sessions';
 import { SignInMethodsPage } from '../settings/sign-in';
 import { SubstitutesPage } from '../settings/substitutes';
 import { TokensPage } from '../settings/tokens';
+import { StartPage } from '../setup/start';
 import { AccountLayout, Home, OrganizationLayout, RequireSession, RequireStatus, SignedOutOnly } from './guards';
 
 /** An organization section, for the organization's admins only. */
@@ -121,8 +125,14 @@ export function AppRoutes() {
             </Route>
           </Route>
           <Route path="/o/:org" element={<OrganizationLayout />}>
-            <Route index element={<WorkspacesPage />} />
-            <Route path="w/:workspace" element={<WorkspacePage />} />
+            <Route index element={<Landing />} />
+            <Route path="workspaces" element={<WorkspacesPage />} />
+            <Route path="w/:workspace" element={<WorkspaceRoute />} />
+            <Route path="p/:product/*" element={<ProductRoute />} />
+            {Object.values(BUILTIN_BASES).map((base) => (
+              <Route key={base} path={`${base}/*`} element={<ProductRoute base={base} />} />
+            ))}
+            <Route path="start" element={<StartPage />} />
             <Route path="approvals" element={<ApprovalsPage />} />
             <Route path="my" element={<MyBookingsPage />} />
             <Route path="inbox" element={<InboxPage />} />
@@ -146,10 +156,12 @@ export function AppRoutes() {
               <Route path="roles" element={tenant(<RolesPage />)} />
               <Route path="roles/:role" element={tenant(<RolePage />)} />
               <Route path="assignments" element={tenant(<AssignmentsPage />)} />
-              <Route path="workspaces" element={<AdminWorkspacesPage />} />
-              <Route path="workspaces/new" element={tenant(<NewWorkspacePage />)} />
+              <Route path="advanced" element={<Navigate to="workspaces" replace />} />
+              <Route path="products" element={tenant(<AdminProductsPage />)} />
+              <Route path="advanced/workspaces" element={<AdminWorkspacesPage />} />
+              <Route path="advanced/workspaces/new" element={tenant(<NewWorkspacePage />)} />
               <Route
-                path="workspaces/:workspace"
+                path="advanced/workspaces/:workspace"
                 element={<PerItem param="workspace" page={<WorkspaceAdminLayout />} />}
               >
                 <Route index element={<WorkspaceSettingsPage />} />
@@ -172,22 +184,22 @@ export function AppRoutes() {
                 <Route path="panels/:panel" element={<PerItem param="panel" page={<WorkspacePanelPage />} />} />
                 <Route path="*" element={<NotFound />} />
               </Route>
-              <Route path="resource-types" element={tenant(<ResourceTypesPage />)} />
-              <Route path="resource-types/new" element={tenant(<NewResourceTypePage />)} />
+              <Route path="advanced/resource-types" element={tenant(<ResourceTypesPage />)} />
+              <Route path="advanced/resource-types/new" element={tenant(<NewResourceTypePage />)} />
               <Route
-                path="resource-types/:type"
+                path="advanced/resource-types/:type"
                 element={tenant(<PerItem param="type" page={<ResourceTypePage />} />)}
               />
-              <Route path="resources" element={tenant(<ResourcesPage />)} />
-              <Route path="resources/new" element={tenant(<NewResourcePage />)} />
+              <Route path="advanced/resources" element={tenant(<ResourcesPage />)} />
+              <Route path="advanced/resources/new" element={tenant(<NewResourcePage />)} />
               <Route
-                path="resources/:resource"
+                path="advanced/resources/:resource"
                 element={tenant(<PerItem param="resource" page={<ResourcePage />} />)}
               />
-              <Route path="calendars" element={tenant(<CalendarsPage />)} />
-              <Route path="calendars/new" element={tenant(<NewCalendarPage />)} />
+              <Route path="advanced/calendars" element={tenant(<CalendarsPage />)} />
+              <Route path="advanced/calendars/new" element={tenant(<NewCalendarPage />)} />
               <Route
-                path="calendars/:calendar"
+                path="advanced/calendars/:calendar"
                 element={tenant(<PerItem param="calendar" page={<CalendarPage />} />)}
               />
               <Route path="webhooks" element={tenant(<WebhooksPage />)} />

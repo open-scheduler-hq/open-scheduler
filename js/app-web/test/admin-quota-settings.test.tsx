@@ -20,7 +20,7 @@ import { type Handler, json, refused } from './fake-api';
 import { renderApp } from './render';
 
 const LAB = workspaceOut('w-lab', 'Lab');
-const BASE = '/o/a/admin/workspaces/w-lab/quotas';
+const BASE = '/o/a/admin/advanced/workspaces/w-lab/quotas';
 const PERSON = resourceTypeOut({
   id: 'rt-person',
   name: 'Person',

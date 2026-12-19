@@ -32,7 +32,8 @@ const ORGANIZATION_PAGE = /^\/o\/([^/]+)/;
  * The app's routes that act in an organization, the QR codes' included (M8 part E: a person in two organizations gets
  * the page's); every other app route must never carry the header (part C, M1).
  */
-const APP_ORGANIZATION_ROUTES = /^\/api\/app\/v1\/(organization|me\/notifications|qr\.svg$|qr-sheet\.svg$)(\/|$)/;
+const APP_ORGANIZATION_ROUTES =
+  /^\/api\/app\/v1\/(organization|products|me\/notifications|qr\.svg$|qr-sheet\.svg$)(\/|$)/;
 const APP_API = /^\/api\/app\//;
 /** The pages that need no session: a 401 there is the page's to show. */
 const PUBLIC_PAGES = /^\/(setup|sign-in|sign-up|forgot-password|reset-password|verify-email|invitation)(\/|$)/;

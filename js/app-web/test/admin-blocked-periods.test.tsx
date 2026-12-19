@@ -15,7 +15,7 @@ import { renderApp } from './render';
 
 const NY = 'America/New_York';
 const LAB = { ...workspaceOut('w-lab', 'Lab'), time_zone: NY };
-const BASE = '/o/a/admin/workspaces/w-lab/blocked-periods';
+const BASE = '/o/a/admin/advanced/workspaces/w-lab/blocked-periods';
 const ZONE = process.env.TZ;
 const NOTE = 'It names 1 entry that no longer exists; saving a change to this list drops it.';
 

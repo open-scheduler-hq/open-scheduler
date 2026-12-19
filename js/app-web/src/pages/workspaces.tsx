@@ -1,9 +1,11 @@
-/** An organization's start page (`/o/:org`): its workspaces as cards, each linking to its page. */
+/** The organization's other workspaces (`/o/:org/workspaces`, and `/o/:org` without products) as cards, each linking to its page. */
+
 import type { Workspace } from '@open-scheduler/core';
 import { Link, useParams } from 'react-router';
 import { unwrap } from '../api/problems';
 import { usePaged } from '../api/use-paged';
 import { useI18n } from '../i18n/provider';
+import { useShell } from '../products/shell-data';
 import { useClients } from '../session/session';
 import { Loaded, ShowMore } from '../ui/loaded';
 import { Page } from '../ui/page';
@@ -24,9 +26,11 @@ export function WorkspacesPage() {
       ),
     [library, org],
   );
-  const items = paged.items ?? [];
+  // A product's workspace is the product's pages' (M10 spec §2.4): this list holds the others.
+  const items = (paged.items ?? []).filter((workspace) => !workspace.product);
+  const products = useShell()?.products.some((product) => product.added) === true;
   return (
-    <Page title={t('app.workspaces.title')}>
+    <Page title={products ? t('app.workspaces.others') : t('app.workspaces.title')}>
       <Loaded loading={paged.loading && !paged.items} problem={paged.problem} reload={paged.reload}>
         {items.length === 0 ? (
           <p>{t('app.workspaces.none')}</p>

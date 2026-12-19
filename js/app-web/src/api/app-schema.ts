@@ -1302,7 +1302,8 @@ export interface paths {
         };
         /**
          * List Products
-         * @description Every product the installation offers, by id, and the organization's: added, on, and its workspace.
+         * @description Every product the installation offers, by id, and the organization's: added, on, and its workspace (null for
+         *     someone who may not view it).
          */
         get: operations["list_products"];
         put?: never;
@@ -1322,8 +1323,8 @@ export interface paths {
         };
         /**
          * Product Wizard
-         * @description The product's wizard questions, their defaults those of the organization's `country` and `time_zone` where the
-         *     product gives some. 404 `product.not_found` for a product the installation doesn't offer.
+         * @description The product's wizard questions, their defaults those of the organization's basics (country, region, time zone)
+         *     where the product gives some. 404 `product.not_found` for a product the installation doesn't offer.
          */
         get: operations["product_wizard"];
         put?: never;
@@ -1345,11 +1346,18 @@ export interface paths {
         put?: never;
         /**
          * Add Product
-         * @description Add the product with the wizard's answers: the library makes its workspace, roles and records. 404
+         * @description Add the product with the wizard's answers and the organization's basics: the library makes its workspace,
+         *     roles and records. 404
          *     `product.not_found`; 409 `product.active` when the organization has it; the library's 422 at `answers.<key>`.
          */
         post: operations["add_product"];
-        delete?: never;
+        /**
+         * Delete Product
+         * @description Delete the product's data (M10 spec §2.2): its workspace with everything in it, after the product's teardown,
+         *     and the organization's row of it; its roles stay. It can be added again. 404 `product.not_added` when the
+         *     organization has neither. Works for a product the installation no longer offers.
+         */
+        delete: operations["delete_product"];
         options?: never;
         head?: never;
         /**
@@ -1358,6 +1366,33 @@ export interface paths {
          *     `product.not_added` before the organization added it.
          */
         patch: operations["patch_product"];
+        trace?: never;
+    };
+    "/v1/sample-organization": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Sample Organization
+         * @description The sample organization as the caller may see it: `id` only for its members; `admins`, its owners' names, only
+         *     for someone who may create organizations and isn't its member; `may_create`; `offered`: whether any product is.
+         */
+        get: operations["get_sample_organization"];
+        put?: never;
+        /**
+         * Make Sample Organization
+         * @description Make the sample organization, named in `language`, its basics those of the caller's organization now, and
+         *     switch this session to it (201); for its admin, add what it lacks instead (200). 403
+         *     `organization.creation_refused`, 409 `sample.no_products`, 409 `sample.exists` (someone else's).
+         */
+        post: operations["make_sample_organization"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/auth/oidc/{slug}/start": {
@@ -2224,6 +2259,12 @@ export interface components {
             token_max_days: number | null;
             /** Language */
             language: ("en" | "de") | null;
+            /** Country */
+            country: string | null;
+            /** Region */
+            region: string | null;
+            /** Time Zone */
+            time_zone: string | null;
         };
         /**
          * OrganizationDeleteIn
@@ -2246,7 +2287,9 @@ export interface components {
         /**
          * OrganizationPatchIn
          * @description Any of the organization's settings; a field left out stays, `token_max_days` null clears the limit and
-         *     `language` null leaves emails in English for people who chose no language.
+         *     `language` null leaves emails in English for people who chose no language. The basics: `country`, `region` (one
+         *     of the country's; a new country without one drops a region it doesn't have) and `time_zone`, each null to clear;
+         *     no country, no region.
          */
         OrganizationPatchIn: {
             /** Name */
@@ -2261,6 +2304,12 @@ export interface components {
             token_max_days?: number | null;
             /** Language */
             language?: ("en" | "de") | null;
+            /** Country */
+            country?: string | null;
+            /** Region */
+            region?: string | null;
+            /** Time Zone */
+            time_zone?: string | null;
         };
         /**
          * OwnerIn
@@ -2327,16 +2376,12 @@ export interface components {
         };
         /**
          * ProductAddIn
-         * @description The wizard's `answers`, by question key; `parameters`: the organization's basics for the product's template
-         *     (`country`, `time_zone`, …), which answers of the same key replace.
+         * @description The wizard's `answers`, by question key. The product's template also takes the organization's basics
+         *     (`country`, `region`, `time_zone`), which answers of the same key replace.
          */
         ProductAddIn: {
             /** Answers */
             answers?: {
-                [key: string]: unknown;
-            };
-            /** Parameters */
-            parameters?: {
                 [key: string]: unknown;
             };
         };
@@ -2545,6 +2590,37 @@ export interface components {
             workspace_id: string | null;
         };
         /**
+         * SampleOrganizationIn
+         * @description `POST /sample-organization`: the language its name is in ("Sample company", "Beispielfirma").
+         */
+        SampleOrganizationIn: {
+            /**
+             * Language
+             * @enum {string}
+             */
+            language: "en" | "de";
+        };
+        /**
+         * SampleOrganizationOut
+         * @description `GET /sample-organization`: `id` only for its members; `admins`, by name, only for someone who may create
+         *     organizations and isn't its member, to ask them to join; `may_create`; `offered`: whether any product is;
+         *     `incomplete`, for its members: it has no owner or lacks an offered product, and `POST` again finishes it.
+         */
+        SampleOrganizationOut: {
+            /** Id */
+            id: string | null;
+            /** Member */
+            member: boolean;
+            /** Admins */
+            admins: string[];
+            /** May Create */
+            may_create: boolean;
+            /** Offered */
+            offered: boolean;
+            /** Incomplete */
+            incomplete: boolean;
+        };
+        /**
          * SecondFactorIn
          * @description `POST /v1/auth/login/second-factor`: the code the authenticator app shows, or a recovery code; exactly one.
          */
@@ -2610,7 +2686,8 @@ export interface components {
         };
         /**
          * SetupIn
-         * @description `POST /v1/setup`: the setup code, the instance admin's name, email and password, the first organization.
+         * @description `POST /v1/setup`: the setup code, the instance admin's name, email and password, the first organization and,
+         *     optionally, its basics (M10 spec §8.1): country and region (public holidays), time zone, its emails' language.
          */
         SetupIn: {
             /** Code */
@@ -2623,6 +2700,14 @@ export interface components {
             password: string;
             /** Organization */
             organization: string;
+            /** Country */
+            country?: string | null;
+            /** Region */
+            region?: string | null;
+            /** Time Zone */
+            time_zone?: string | null;
+            /** Language */
+            language?: ("en" | "de") | null;
         };
         /** SignUpIn */
         SignUpIn: {
@@ -5054,10 +5139,7 @@ export interface operations {
     };
     product_wizard: {
         parameters: {
-            query?: {
-                country?: string | null;
-                time_zone?: string | null;
-            };
+            query?: never;
             header?: never;
             path: {
                 product_id: string;
@@ -5121,6 +5203,35 @@ export interface operations {
             };
         };
     };
+    delete_product: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                product_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     patch_product: {
         parameters: {
             query?: never;
@@ -5143,6 +5254,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProductStateOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_sample_organization: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SampleOrganizationOut"];
+                };
+            };
+        };
+    };
+    make_sample_organization: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SampleOrganizationIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SampleOrganizationOut"];
                 };
             };
             /** @description Validation Error */

@@ -11,7 +11,7 @@ import { type Handler, json, problem, refused } from './fake-api';
 import { renderApp } from './render';
 
 const LAB = workspaceOut('w-lab', 'Lab');
-const BASE = '/o/a/admin/workspaces/w-lab/booking-types';
+const BASE = '/o/a/admin/advanced/workspaces/w-lab/booking-types';
 
 const VACATION = bookingTypeOut({
   id: 'bt-vac',

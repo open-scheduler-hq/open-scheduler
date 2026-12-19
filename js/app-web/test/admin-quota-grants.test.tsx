@@ -12,7 +12,7 @@ import { type Handler, json, problem } from './fake-api';
 import { renderApp } from './render';
 
 const LAB = workspaceOut('w-lab', 'Lab');
-const BASE = '/o/a/admin/workspaces/w-lab/quotas';
+const BASE = '/o/a/admin/advanced/workspaces/w-lab/quotas';
 
 const DAYS = quotaOut({ id: 'q-days', name: 'Vacation days', booking_type_ids: ['bt-vac'], allowance: 25 });
 const HOURS = quotaOut({ id: 'q-hours', name: 'Lab hours', booking_type_ids: ['bt-vac'], per: 'resource' });

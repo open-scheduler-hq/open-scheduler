@@ -82,7 +82,7 @@ export default defineConfig({
     {
       name: 'phone',
       dependencies: ['setup'],
-      testMatch: [MAIN_FLOW, /templates-vacation\.spec\.ts/],
+      testMatch: [MAIN_FLOW, /templates-vacation\.spec\.ts/, /shell\.spec\.ts/],
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 360, height: 740 },
@@ -94,7 +94,7 @@ export default defineConfig({
     {
       name: 'mobile-safari',
       dependencies: ['setup'],
-      testMatch: [MAIN_FLOW, /admin-phone\.spec\.ts/, /feeds-panel\.spec\.ts/],
+      testMatch: [MAIN_FLOW, /admin-phone\.spec\.ts/, /feeds-panel\.spec\.ts/, /shell\.spec\.ts/],
       use: { ...devices['iPhone 15'], locale: 'en-US' },
     },
   ],
@@ -114,6 +114,9 @@ export default defineConfig({
         NO_PROXY: 'localhost,127.0.0.1',
         no_proxy: 'localhost,127.0.0.1',
         OPEN_SCHEDULER_DATA_DIR: process.env.OS_APP_E2E_DATA,
+        // The e2e products (M10): a test plugin from the app's tests, on the path from its folder.
+        OPEN_SCHEDULER_PLUGINS: 'tests.e2e_products:plugin',
+        PYTHONPATH: '.',
         OPEN_SCHEDULER_LOG_LEVEL: 'warning',
         OPEN_SCHEDULER_HOST: '127.0.0.1',
         OPEN_SCHEDULER_PORT: port,

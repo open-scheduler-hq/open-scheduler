@@ -226,7 +226,7 @@ describe('without CSV exports on the server', () => {
 });
 
 describe('a workspace’s data (part H2)', () => {
-  const NY_BASE = '/o/a/admin/workspaces/w-ny/data';
+  const NY_BASE = '/o/a/admin/advanced/workspaces/w-ny/data';
   const one = (routes: Record<string, Handler> = {}) =>
     api({
       'GET /api/v1/workspaces': () =>

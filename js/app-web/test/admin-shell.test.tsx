@@ -56,8 +56,7 @@ describe('the user menu', () => {
     await openUserMenu();
     await screen.findByRole('link', { name: 'Account settings' });
     expect(screen.queryByRole('link', { name: 'Administration' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Workspaces' }));
-    const nav = screen.getByRole('navigation', { name: 'Main' });
+    const nav = screen.getByRole('navigation', { name: 'Navigation' }); // the sidebar lists them (M10 spec §2.4)
     expect(await within(nav).findByRole('link', { name: 'Team' })).toBeTruthy();
   });
 
@@ -80,6 +79,7 @@ describe("the organization's administration", () => {
     const nav = await screen.findByRole('navigation', { name: 'Administration' });
     const links = within(nav).getAllByRole('link');
     expect(links.map((link) => link.textContent)).toEqual([
+      'Products',
       'Organization',
       'Members',
       'Groups',

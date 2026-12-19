@@ -29,7 +29,7 @@ async function aiOn(page: Page, organization: string) {
 }
 
 async function describeIt(page: Page, organization: string) {
-  await page.goto(`/o/${organization}/admin/workspaces/new`);
+  await page.goto(`/o/${organization}/admin/advanced/workspaces/new`);
   await page.getByLabel(t('app.adminWorkspaces.from.describe'), { exact: true }).check();
   await page.getByLabel(t('app.describeIt.description'), { exact: true }).fill(DESCRIPTION);
   await page.getByRole('button', { name: t('app.describeIt.write'), exact: true }).click();
@@ -67,7 +67,7 @@ test('Alice describes a lab, reads what the AI wrote, and creates it', async ({ 
 
   expect((await labs()).length).toBe(before); // the setup and its preview made nothing
   await page.getByRole('button', { name: t('app.adminWorkspaces.create'), exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`/o/${organization}/admin/workspaces/[0-9a-f-]{36}$`));
+  await expect(page).toHaveURL(new RegExp(`/o/${organization}/admin/advanced/workspaces/[0-9a-f-]{36}$`));
   expect((await labs()).length).toBe(before + 1); // "Create" made it, once
 });
 
@@ -92,7 +92,7 @@ test('a setup whose answers keep failing its checks says so, and its draft downl
 test('a template file and an installed template show what they make', async ({ page }) => {
   const organization = readSeed().organization;
   await signIn(page, PEOPLE.alice, t);
-  await page.goto(`/o/${organization}/admin/workspaces/new`);
+  await page.goto(`/o/${organization}/admin/advanced/workspaces/new`);
   await page.getByLabel(t('app.adminWorkspaces.from.file'), { exact: true }).check();
   await page.getByLabel(t('app.adminWorkspaces.file'), { exact: true }).setInputFiles(FIXTURE);
   await expect(preview(page).getByText('Microscope: 3 resources', { exact: true })).toBeVisible();

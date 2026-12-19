@@ -1,5 +1,5 @@
 /**
- * A workspace's admin area (`/o/<id>/admin/workspaces/<workspace>/…`): a way back to
+ * A workspace's admin area (`/o/<id>/admin/advanced/workspaces/<workspace>/…`): a way back to
  * the workspaces, then the workspace's own navigation headed by its name (its settings, tree, booking types, quotas,
  * blocked periods, assignments, data, QR codes, and its plugins' workspace panels), then the open section. The workspace and
  * whether the person administers it are read once here, for every section (`useWorkspaceAdmin`). A workspace that's
@@ -35,7 +35,7 @@ export interface WorkspaceAdmin {
   workspace: WorkspaceOut;
   /** Whether the person has `workspace.admin` in it (its actions say `admin`). */
   admin: boolean;
-  /** The workspace's own path: `/o/<org>/admin/workspaces/<id>`. */
+  /** The workspace's own path: `/o/<org>/admin/advanced/workspaces/<id>`. */
   base: string;
   /** Read the workspace (and what the person may do in it) again. */
   reload(): void;
@@ -98,10 +98,10 @@ export function WorkspaceAdminLayout() {
   useRereadOnForbidden(catalog.problem);
   const [saved, setSaved] = useState<WorkspaceOut | null>(null);
   const workspace = saved?.id === id ? saved : read.data;
-  const base = `/o/${org}/admin/workspaces/${id}`;
+  const base = `/o/${org}/admin/advanced/workspaces/${id}`;
   const all = (
     <p className="back-link">
-      <Link to={`/o/${org}/admin/workspaces`}>{t('app.adminWorkspaces.all')}</Link>
+      <Link to={`/o/${org}/admin/advanced/workspaces`}>{t('app.adminWorkspaces.all')}</Link>
     </p>
   );
 

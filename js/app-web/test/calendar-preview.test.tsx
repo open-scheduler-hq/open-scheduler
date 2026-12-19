@@ -150,7 +150,7 @@ describe('the preview on a calendar’s page', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-03-15T12:00:00Z'));
     const fake = api();
-    renderApp('/o/a/admin/calendars/c-office', fake);
+    renderApp('/o/a/admin/advanced/calendars/c-office', fake);
     const table = await screen.findByRole('table', { name: 'March 2026' });
     const rows = within(table).getAllByRole('row').slice(1);
     expect(rows).toHaveLength(31);

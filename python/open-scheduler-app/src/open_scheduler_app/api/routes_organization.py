@@ -24,6 +24,7 @@ from open_scheduler.service import SchedulerSession
 from .. import invitations
 from ..accounts import check_email, check_name, email_key
 from ..admins import admin_people, admin_principals, keep_an_admin, lock_organization
+from ..basics import check_country, check_region, check_zone, known_region
 from ..codes import link
 from ..errors import AppError
 from ..giving import RoleGrant, check_groups, check_roles, group_assignments, library_user
@@ -100,6 +101,9 @@ def _settings_out(row: OrganizationRow) -> OrganizationAdminOut:
         invitation_days=settings.invitation_days,
         token_max_days=settings.token_max_days,
         language=settings.language,
+        country=settings.country,
+        region=settings.region,
+        time_zone=settings.time_zone,
     )
 
 
@@ -126,6 +130,8 @@ def patch_organization(body: OrganizationPatchIn, state: State, caller: OrgAdmin
                 422, "value.required", errors=[{"code": "value.required", "path": ["body", field], "params": {}}]
             )
     name = check_name(body.name) if body.name is not None else None
+    check_country(body.country)
+    check_zone(body.time_zone)
     added: set[uuid.UUID] = set()
     if body.default_groups is not None:
         with reading(state.database) as s:
@@ -147,6 +153,11 @@ def patch_organization(body: OrganizationPatchIn, state: State, caller: OrgAdmin
             # Only the additions checked above: a group another admin took out meanwhile stays out.
             kept = set(settings.default_groups) | added
             defaults = tuple(group for group in body.default_groups if group in kept)
+        country = body.country if "country" in given else settings.country
+        if "region" in given:
+            region = check_region(country, body.region)
+        else:  # a new country keeps a region it has
+            region = settings.region if known_region(country, settings.region) is not None else None
         store_settings(
             row,
             OrganizationSettings(
@@ -155,6 +166,9 @@ def patch_organization(body: OrganizationPatchIn, state: State, caller: OrgAdmin
                 invitation_days=body.invitation_days if body.invitation_days is not None else settings.invitation_days,
                 token_max_days=body.token_max_days if "token_max_days" in given else settings.token_max_days,
                 language=body.language if "language" in given else settings.language,
+                country=country,
+                region=region,
+                time_zone=body.time_zone if "time_zone" in given else settings.time_zone,
             ),
         )
         if name is not None:

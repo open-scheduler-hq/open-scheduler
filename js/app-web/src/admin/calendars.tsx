@@ -1,5 +1,5 @@
 /**
- * The calendars (`/o/<id>/admin/calendars`): each with its parent and time
+ * The calendars (`/o/<id>/admin/advanced/calendars`): each with its parent and time
  * zone ("Inherited" without one), deleted from its row (one still in use is kept, and its row says what uses it); a
  * new one (`…/new`) and one's own page (`…/<id>`) share `CalendarForm`. A calendar that's gone says so.
  */
@@ -59,7 +59,7 @@ export function CalendarsPage() {
         {note}
       </p>
       <div className="admin-toolbar">
-        <Link className="button primary" to={`/o/${org}/admin/calendars/new`}>
+        <Link className="button primary" to={`/o/${org}/admin/advanced/calendars/new`}>
           {t('app.calendars.new')}
         </Link>
       </div>
@@ -75,7 +75,9 @@ export function CalendarsPage() {
               {
                 key: 'name',
                 label: t('app.calendars.name'),
-                cell: (calendar) => <Link to={`/o/${org}/admin/calendars/${calendar.id}`}>{calendar.name}</Link>,
+                cell: (calendar) => (
+                  <Link to={`/o/${org}/admin/advanced/calendars/${calendar.id}`}>{calendar.name}</Link>
+                ),
               },
               {
                 key: 'parent',
@@ -119,14 +121,14 @@ export function NewCalendarPage() {
 
   const create = async (body: CalendarIn | CalendarPatch) => {
     const calendar = await unwrap(library.POST('/v1/calendars', { body: body as CalendarIn }));
-    navigate(`/o/${org}/admin/calendars/${calendar.id}`);
+    navigate(`/o/${org}/admin/advanced/calendars/${calendar.id}`);
     return calendar;
   };
 
   return (
     <Page title={t('app.calendars.new')}>
       <p>
-        <Link to={`/o/${org}/admin/calendars`}>{t('app.calendars.all')}</Link>
+        <Link to={`/o/${org}/admin/advanced/calendars`}>{t('app.calendars.all')}</Link>
       </p>
       <Loaded loading={catalog.loading && !catalog.data} problem={catalog.problem} reload={catalog.reload}>
         {catalog.data && (
@@ -157,7 +159,7 @@ export function CalendarPage() {
   const calendar = saved?.id === id ? saved : read.data;
   const all = (
     <p>
-      <Link to={`/o/${org}/admin/calendars`}>{t('app.calendars.all')}</Link>
+      <Link to={`/o/${org}/admin/advanced/calendars`}>{t('app.calendars.all')}</Link>
     </p>
   );
 

@@ -219,7 +219,7 @@ for (const viewport of [
       }
       await page.getByLabel(t('app.adminWorkspaces.from.file'), { exact: true }).check();
       await stillFits(page, 'a template file', width);
-      await page.goto(`/o/${organization}/admin/workspaces/${workspace.id}`);
+      await page.goto(`/o/${organization}/admin/advanced/workspaces/${workspace.id}`);
       await fits(page, workspace.name, width);
 
       // Resource types, a new one with a field, and a type's page.
@@ -233,7 +233,7 @@ for (const viewport of [
         .getByLabel(t('app.fieldDefs.type'), { exact: true })
         .selectOption('select');
       await stillFits(page, 'the new resource type form', width);
-      await page.goto(`/o/${organization}/admin/resource-types/${type.id}`);
+      await page.goto(`/o/${organization}/admin/advanced/resource-types/${type.id}`);
       await fits(page, type.name, width);
 
       // Resources, a new one, and a resource's page with its custom fields.
@@ -243,7 +243,7 @@ for (const viewport of [
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('app.resources.new'));
       await expect(page.getByLabel(t('app.resources.type'), { exact: true })).toBeVisible();
       await stillFits(page, 'the new resource form', width);
-      await page.goto(`/o/${organization}/admin/resources/${resource.id}`);
+      await page.goto(`/o/${organization}/admin/advanced/resources/${resource.id}`);
       await fits(page, resource.name, width);
       await expect(page.getByLabel('Seriennummer')).toHaveValue('M-1');
       await stillFits(page, 'a resource with custom fields', width);
@@ -264,7 +264,7 @@ for (const viewport of [
         .getByLabel(t('app.calendars.exception.hours'), { exact: true })
         .check();
       await stillFits(page, 'the new calendar form', width);
-      await page.goto(`/o/${organization}/admin/calendars/${calendar.id}`);
+      await page.goto(`/o/${organization}/admin/advanced/calendars/${calendar.id}`);
       await fits(page, calendar.name, width);
       await expect(page.getByRole('heading', { name: t('app.calendars.preview'), exact: true })).toBeVisible();
       await expect(page.getByRole('table').last()).toBeVisible();
@@ -342,7 +342,7 @@ for (const viewport of [
         },
         organization,
       );
-      const base = `/o/${organization}/admin/workspaces/${workspace.id}`;
+      const base = `/o/${organization}/admin/advanced/workspaces/${workspace.id}`;
       const laidOut = async (where: string) => {
         await stillFits(page, where, width);
         expect(await misplacedChoices(page), where).toEqual([]);

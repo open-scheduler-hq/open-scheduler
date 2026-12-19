@@ -50,7 +50,7 @@ function created(fake: ReturnType<typeof api>) {
 }
 
 async function newCalendar(fake: ReturnType<typeof api>) {
-  renderApp('/o/a/admin/calendars/new', fake);
+  renderApp('/o/a/admin/advanced/calendars/new', fake);
   fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Office 2' } });
 }
 
@@ -73,7 +73,10 @@ describe('a calendar’s public holidays', () => {
   });
 
   it('names them in German under German', async () => {
-    renderApp('/o/a/admin/calendars/new', api({}, sessionOut({ user: { ...sessionOut().user, locale: 'de-DE' } })));
+    renderApp(
+      '/o/a/admin/advanced/calendars/new',
+      api({}, sessionOut({ user: { ...sessionOut().user, locale: 'de-DE' } })),
+    );
     fireEvent.click(await screen.findByRole('button', { name: 'Feiertage hinzufügen' }));
     const country = group('Feiertage 1').getByLabelText('Land') as HTMLSelectElement;
     await waitFor(() => expect(country.options.length).toBe(4));
@@ -140,7 +143,7 @@ describe('a calendar’s public holidays', () => {
           422,
         ),
     });
-    renderApp('/o/a/admin/calendars/c-office', fake);
+    renderApp('/o/a/admin/advanced/calendars/c-office', fake);
     const row = await screen.findByRole('group', { name: 'Holidays 1' });
     await waitFor(() => expect((within(row).getByLabelText('Region') as HTMLSelectElement).value).toBe('BY'));
     fireEvent.click(within(row).getByLabelText('Move to a weekday when it falls on a weekend'));
@@ -186,7 +189,7 @@ describe('a calendar’s exceptions', () => {
     const fake = api({
       'PATCH /api/v1/calendars/{calendar_id}': (request) => json({ ...OFFICE, ...(request.body as object) }),
     });
-    renderApp('/o/a/admin/calendars/c-office', fake);
+    renderApp('/o/a/admin/advanced/calendars/c-office', fake);
     const row = within(await screen.findByRole('group', { name: 'Exception 1' }));
     expect((row.getByLabelText('Counts as') as HTMLInputElement).value).toBe('0.25');
     fireEvent.change(screen.getByLabelText('Name', { selector: 'input[name="name"]' }), {
