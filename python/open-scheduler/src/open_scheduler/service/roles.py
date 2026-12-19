@@ -13,7 +13,7 @@ row against deletion (`FOR KEY SHARE`).
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from sqlalchemy import and_, or_, select, text
 from sqlalchemy.exc import IntegrityError
@@ -21,7 +21,7 @@ from sqlalchemy.exc import IntegrityError
 from ..engine.fields import Issue
 from ..errors import AssignmentExists, InUse, LastAdmin, NotFound, RoleNameTaken
 from ..ids import uuid7
-from ..permissions import PRESET_NAMES, PRESETS, RoleModel, is_kind_scoped
+from ..permissions import PRESET_NAMES, PRESETS, RoleModel, known_permission
 from ..schemas import (
     Page,
     PermissionOut,
@@ -39,6 +39,7 @@ from ..storage.models import Role, RoleAssignment, Workspace
 from ..storage.tenant import TENANT_KEY, OSSession
 from . import events
 from .context import (
+    PRODUCT_PREFIX,
     Context,
     check_filters,
     ensure_external_id_free,
@@ -46,10 +47,22 @@ from .context import (
     lookup_shared,
     paginate,
     raise_issues,
+    refuse_reserved_external_id,
 )
 from .convert import role_assignment_out, role_out, workspace_out
 
-__all__ = ["OwnerBootstrap", "RoleAssignments", "Roles", "bootstrap_owner", "ensure_presets", "remove_user_assignments"]
+if TYPE_CHECKING:
+    from . import SchedulerSession
+
+__all__ = [
+    "OwnerBootstrap",
+    "RoleAssignments",
+    "Roles",
+    "bootstrap_owner",
+    "ensure_presets",
+    "make_role",
+    "remove_user_assignments",
+]
 
 TENANT_ADMIN = "tenant.admin"
 _ATTRIBUTES = {"metadata": "meta"}  # patch property → model attribute, where they differ
@@ -60,14 +73,26 @@ def _permission_issues(permissions: Sequence[str], model: RoleModel) -> list[Iss
     (`value.invalid` at `permissions/<index>`)."""
     issues: list[Issue] = []
     seen: set[str] = set()
-    known = frozenset(model.permissions)
     for index, name in enumerate(permissions):
-        if name not in known and not is_kind_scoped(name):  # `booking_type.manage:<kind>` (M10 spec §3.6)
+        if not known_permission(model, name):
             issues.append(Issue("value.invalid", ("permissions", index), {"allowed": list(model.permissions)}))
         elif name in seen:
             issues.append(Issue("value.invalid", ("permissions", index), {"reason": "duplicate"}))
         seen.add(name)
     return issues
+
+
+def _scope_issues(role: Role, workspace: Workspace | None) -> list[Issue]:
+    """A product's role is given only in its scope (M10 spec §3.2): its workspace part in the product's workspace, its
+    organization-wide part tenant-wide; 422 `role.scope` at `workspace_id` elsewhere."""
+    from .products import role_scope  # products imports this module
+
+    scope = role_scope(role.external_id)
+    if scope is None:
+        return []
+    product, organization = scope
+    fits = workspace is None if organization else workspace is not None and workspace.product == product
+    return [] if fits else [Issue("role.scope", ("workspace_id",), {"product": product})]
 
 
 def _ensure_name_free(s: OSSession, name: str, own_id: uuid.UUID | None = None) -> None:
@@ -237,6 +262,11 @@ class Roles:
             return role_out(get_or_404(s, Role, id))
 
     def create(self, data: RoleIn) -> RoleOut:
+        refuse_reserved_external_id(data.external_id)
+        return self._create(data)
+
+    def _create(self, data: RoleIn) -> RoleOut:
+        """A new role; its external id may be a product's, by activation only (M10 spec §2.3)."""
         with self._ctx.write() as s:
             raise_issues(_permission_issues(data.permissions, self._ctx.plugins.role_model))
             now = utcnow()
@@ -267,6 +297,10 @@ class Roles:
             role = get_or_404(s, Role, id)
             self._ctx.authorize("role.write", role_out(role))
             changes: dict[str, Any] = patch.changes()
+            if "external_id" in changes and changes["external_id"] != role.external_id:
+                if (role.external_id or "").startswith(PRODUCT_PREFIX):
+                    raise InUse("a product's role keeps its external id", code="role.product")
+                refuse_reserved_external_id(changes["external_id"])
             if "permissions" in changes:
                 raise_issues(_permission_issues(changes["permissions"], self._ctx.plugins.role_model))
             roles = _lock_roles(s)
@@ -387,8 +421,9 @@ class RoleAssignments:
         with self._ctx.write() as s:
             issues: list[Issue] = []
             role = lookup_shared(s, Role, data.role_id, ("role_id",), issues)
+            workspace = None
             if data.workspace_id is not None:
-                lookup_shared(s, Workspace, data.workspace_id, ("workspace_id",), issues)
+                workspace = lookup_shared(s, Workspace, data.workspace_id, ("workspace_id",), issues)
             raise_issues(issues)
             assert role is not None
             now = utcnow()
@@ -403,6 +438,7 @@ class RoleAssignments:
             )
             out = role_assignment_out(assignment, role)
             self._ctx.authorize("role.assign", out)
+            raise_issues(_scope_issues(role, workspace))  # after the permission: it names the role's product
             scope = (
                 RoleAssignment.workspace_id.is_(None)
                 if data.workspace_id is None
@@ -540,3 +576,8 @@ def bootstrap_owner(ctx: Context, user_id: str, *, reset_role: bool = False) -> 
         return OwnerBootstrap(
             tuple(created), role_assignment_out(assignment, owner), existing is None, restored, missing
         )
+
+
+def make_role(session: "SchedulerSession", data: RoleIn) -> RoleOut:
+    """A product's role, for activation (M10 spec §2.3): `data.external_id` may be `product:<id>:<role>`."""
+    return session.roles._create(data)  # pyright: ignore[reportPrivateUsage]

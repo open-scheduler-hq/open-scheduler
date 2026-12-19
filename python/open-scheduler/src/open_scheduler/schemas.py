@@ -148,6 +148,10 @@ __all__ = [
     "ProRateBy",
     "ProRateIn",
     "ProRateRound",
+    "ProductActivationOut",
+    "ProductOut",
+    "ProductPageOut",
+    "ProductRoleOut",
     "PurgeReport",
     "QuotaAllowanceIn",
     "QuotaAllowanceOut",
@@ -217,6 +221,8 @@ __all__ = [
     "WebhookPingOut",
     "WebhookSecretOut",
     "WeekPatternIn",
+    "WizardOptionOut",
+    "WizardQuestionOut",
     "WorkingTimeOut",
     "WorkingTimeRuleIn",
     "WorkingTimeUseOut",
@@ -644,6 +650,11 @@ class WorkspaceOut(_Out):
     external_id: str | None
     created_at: datetime
     updated_at: datetime
+    product: str | None = Field(
+        default=None,
+        description="The product whose workspace this is (M10 spec §2.2), set only when the product is activated; "
+        "its external id is then `product:<product>`.",
+    )
 
 
 class WorkspacePage(Page[WorkspaceOut]):
@@ -2839,6 +2850,73 @@ class TemplateAppliedOut(_Out):
     refs: dict[str, uuid.UUID]
     warnings: list[TemplateWarningOut]
     dry_run: bool
+
+
+# --- products (M10 spec §2) -----------------------------------------------------------------------------------------
+
+
+class WizardOptionOut(_Out):
+    value: str
+    label: str
+
+
+class WizardQuestionOut(_Out):
+    """One question of a product's wizard (M10 spec §2.1): `label` and `help` are message keys of the product's
+    plugin; `default`, the organization's when the product gives defaults per country or zone."""
+
+    key: str
+    kind: Literal["text", "number", "choice", "time", "date", "month", "list"]
+    label: str
+    help: str | None
+    default: Any
+    required: bool
+    options: list[WizardOptionOut]
+
+
+class ProductRoleOut(_Out):
+    """A role a product brings (M10 spec §3.2): its permissions in the product's workspace (with its `preset`'s) and
+    across the organization; `name` is a message key."""
+
+    id: str
+    name: str
+    permissions: list[str]
+    organization_permissions: list[str]
+    preset: str | None
+
+
+class ProductPageOut(_Out):
+    """One navigation entry of a product (M10 spec §2.1); `label` is a message key, `delivery` says how it is shown."""
+
+    id: str
+    label: str
+    icon: str
+    delivery: dict[str, str]
+    permissions: list[str]
+
+
+class ProductOut(_Out):
+    """A product an active plugin offers (M10 spec §2.1): `name` and `description` are message keys of `plugin`'s
+    messages; `uses_people`, whether its workspace holds the organization's people."""
+
+    id: str
+    plugin: str
+    name: str
+    description: str
+    template: str
+    samples: str | None
+    uses_people: bool
+    roles: list[ProductRoleOut]
+    pages: list[ProductPageOut]
+    home: str | None
+
+
+class ProductActivationOut(_Out):
+    """An activated product (M10 spec §2.3): its workspace; its roles' ids by role id, the organization-wide part as
+    `<role>:organization`; `created`, false when the product already had its workspace and nothing changed."""
+
+    workspace: WorkspaceOut
+    roles: dict[str, uuid.UUID]
+    created: bool
 
 
 # --- notices (M7 spec §2.6) -------------------------------------------------------------------------------------------

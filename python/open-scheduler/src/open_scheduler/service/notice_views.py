@@ -219,8 +219,33 @@ def seen(ctx: Context, notice: NoticeRef, names: dict[str, str] | None = None) -
         messages, key = ctx.plugins.messages.get(plugin, {}), notice_text_key(plugin, notice.kind)
     else:  # the kind's plugin was removed: the core's general texts (`notice.unknown.*`), not an empty title
         messages, key = {locale: i18n.messages(locale) for locale in i18n.LOCALES}, _UNKNOWN_KIND
+    if sees_workspace and workspace is not None and workspace.product is not None:
+        messages, key = _product_texts(ctx, workspace.product, notice.kind, messages, key)
     texts = partial(render, key, messages, values, when, home_zone=home, whole_days=whole_days)
     return Seen(level, subject, notice.workspace_id, workspace_name, actor_name, comment, texts)
+
+
+def _product_texts(
+    ctx: Context, product: str, kind: str, messages: Mapping[str, Mapping[str, str]], key: str
+) -> tuple[Mapping[str, Mapping[str, str]], str]:
+    """The texts of a booking's notice in a product's workspace (M10 spec §3.12): the product's for the kind, when its
+    plugin is active and gives them; its title alone keeps the generic lines. Each locale the product leaves out
+    takes the product's English."""
+    own = ctx.plugins.product_notice_texts.get(product, {}).get(kind)
+    if own is None:
+        return messages, key
+    theirs = ctx.plugins.messages.get(ctx.plugins.product_plugins[product], {})
+    english = theirs.get("en", {})
+    if f"{own}.line.1" in english:
+        merged = {locale: {**english, **texts} for locale, texts in theirs.items()}
+        return {**{locale: english for locale in messages}, **merged}, own
+    title = f"{key}.title"
+    retitled: dict[str, dict[str, str]] = {}
+    for locale in {*messages, *theirs}:
+        texts = dict(messages.get(locale, {}))
+        texts[title] = theirs.get(locale, {}).get(f"{own}.title") or english[f"{own}.title"]
+        retitled[locale] = texts
+    return retitled, key
 
 
 def _private_block(s: OSSession, row: Booking | BookingSeries, defs: Any) -> PrivateBookingOut | None:

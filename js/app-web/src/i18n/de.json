@@ -1382,6 +1382,8 @@
   "password.too_long": "Ein Passwort hat höchstens 256 Zeichen.",
   "password.too_short": "Ein Passwort hat mindestens 10 Zeichen.",
   "password.wrong": "Ihr aktuelles Passwort ist falsch.",
+  "product.not_added": "Diese Organisation hat dieses Produkt noch nicht hinzugefügt.",
+  "product.not_found": "Diese Installation bietet kein solches Produkt an.",
   "qr.not_found": "Diese Ressource, diesen Arbeitsbereich oder diesen Teil seines Baums gibt es hier nicht.",
   "qr.too_many": "Ein Blatt fasst höchstens {max} Codes. Drucken Sie den Baum in Teilen.",
   "reauth.needs_provider": "Ihr Konto meldet sich über einen Anbieter an. Bestätigen Sie dort, dass Sie es sind.",

@@ -11,9 +11,11 @@ from typing import Any, Final
 from open_scheduler.files import LocalFiles
 from open_scheduler.storage import Database
 from open_scheduler_ai.testing import FakeProvider
-from open_scheduler_templates import TemplatesPlugin
+from open_scheduler_products import ProductsPlugin
 
 from ..helpers import Env, call, client_for, own_key
+
+PACK_IDS: Final = {"vacation": "products.leave", "equipment": "products.equipment", "staffing": "products.planning"}
 
 ANNA: Final = "anna"
 BEN: Final = "ben"  # linked too: a colleague's person resource, never sent for Anna
@@ -36,7 +38,7 @@ def _api(env: Env, method: str, path: str, body: Any = None, *, status: int = 20
 
 
 def apply(env: Env, pack: str) -> dict[str, Any]:
-    body = {"template": f"templates.{pack}", "parameters": {"time_zone": ZONE}, "samples": False}
+    body = {"template": PACK_IDS[pack], "parameters": {"time_zone": ZONE}, "samples": False}
     return _api(env, "POST", "/v1/templates/apply", body, status=201)["workspace"]
 
 
@@ -59,7 +61,7 @@ def world(
     directory = tempfile.TemporaryDirectory()
     with (
         directory,
-        client_for(db, fake=fake, plugins=[TemplatesPlugin(), *plugins], files=LocalFiles(directory.name)) as env,
+        client_for(db, fake=fake, plugins=[ProductsPlugin(), *plugins], files=LocalFiles(directory.name)) as env,
     ):
         call(env.client, "PUT", "/settings", own_key(**settings), status=200)
         made = {pack: apply(env, pack) for pack in ("vacation", "equipment", "staffing")}

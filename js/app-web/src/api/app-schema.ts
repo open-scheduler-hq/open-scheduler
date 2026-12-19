@@ -1293,6 +1293,73 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Products
+         * @description Every product the installation offers, by id, and the organization's: added, on, and its workspace.
+         */
+        get: operations["list_products"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/products/{product_id}/wizard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Product Wizard
+         * @description The product's wizard questions, their defaults those of the organization's `country` and `time_zone` where the
+         *     product gives some. 404 `product.not_found` for a product the installation doesn't offer.
+         */
+        get: operations["product_wizard"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/products/{product_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Product
+         * @description Add the product with the wizard's answers: the library makes its workspace, roles and records. 404
+         *     `product.not_found`; 409 `product.active` when the organization has it; the library's 422 at `answers.<key>`.
+         */
+        post: operations["add_product"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Patch Product
+         * @description Switch the product off (its pages hide from everyone, its data stays) or on. 404 `product.not_found`, or
+         *     `product.not_added` before the organization added it.
+         */
+        patch: operations["patch_product"];
+        trace?: never;
+    };
     "/v1/auth/oidc/{slug}/start": {
         parameters: {
             query?: never;
@@ -2259,6 +2326,70 @@ export interface components {
             kinds: components["schemas"]["KindPreferencesOut"][];
         };
         /**
+         * ProductAddIn
+         * @description The wizard's `answers`, by question key; `parameters`: the organization's basics for the product's template
+         *     (`country`, `time_zone`, …), which answers of the same key replace.
+         */
+        ProductAddIn: {
+            /** Answers */
+            answers?: {
+                [key: string]: unknown;
+            };
+            /** Parameters */
+            parameters?: {
+                [key: string]: unknown;
+            };
+        };
+        /**
+         * ProductPageOut
+         * @description One navigation entry of a product (M10 spec §2.1); `label` is a message key, `delivery` says how it is shown.
+         */
+        ProductPageOut: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Icon */
+            icon: string;
+            /** Delivery */
+            delivery: {
+                [key: string]: string;
+            };
+            /** Permissions */
+            permissions: string[];
+        };
+        /** ProductPatchIn */
+        ProductPatchIn: {
+            /** Enabled */
+            enabled: boolean;
+        };
+        /**
+         * ProductStateOut
+         * @description A product the installation offers, and the organization's: `name` and `description` are message keys of
+         *     `plugin`'s messages (the library's `/plugins/messages` gives them); `added`, whether the organization added it;
+         *     `enabled`, whether its pages show (null until added); `workspace_id`, its workspace while it has one.
+         */
+        ProductStateOut: {
+            /** Id */
+            id: string;
+            /** Plugin */
+            plugin: string;
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            /** Pages */
+            pages: components["schemas"]["ProductPageOut"][];
+            /** Home */
+            home: string | null;
+            /** Added */
+            added: boolean;
+            /** Enabled */
+            enabled: boolean | null;
+            /** Workspace Id */
+            workspace_id: string | null;
+        };
+        /**
          * ProviderIn
          * @description A provider as the API saves it and the environment gives it. `client_secret` is never shown; a public client
          *     (PKCE only) has none. `default_groups` are groups of `organization_id`; `sync_groups` needs a `groups_claim` and an
@@ -2727,6 +2858,37 @@ export interface components {
              * @constant
              */
             status?: "verified";
+        };
+        /** WizardOptionOut */
+        WizardOptionOut: {
+            /** Value */
+            value: string;
+            /** Label */
+            label: string;
+        };
+        /**
+         * WizardQuestionOut
+         * @description One question of a product's wizard (M10 spec §2.1): `label` and `help` are message keys of the product's
+         *     plugin; `default`, the organization's when the product gives defaults per country or zone.
+         */
+        WizardQuestionOut: {
+            /** Key */
+            key: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "text" | "number" | "choice" | "time" | "date" | "month" | "list";
+            /** Label */
+            label: string;
+            /** Help */
+            help: string | null;
+            /** Default */
+            default: unknown;
+            /** Required */
+            required: boolean;
+            /** Options */
+            options: components["schemas"]["WizardOptionOut"][];
         };
     };
     responses: never;
@@ -4857,6 +5019,130 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PreferencesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_products: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductStateOut"][];
+                };
+            };
+        };
+    };
+    product_wizard: {
+        parameters: {
+            query?: {
+                country?: string | null;
+                time_zone?: string | null;
+            };
+            header?: never;
+            path: {
+                product_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WizardQuestionOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_product: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                product_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProductAddIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductStateOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_product: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                product_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProductPatchIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductStateOut"];
                 };
             };
             /** @description Validation Error */

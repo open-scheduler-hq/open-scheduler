@@ -170,9 +170,9 @@ def test_prose_through_a_real_compatible_adapter_is_repaired(db: Database) -> No
 
 def test_ids_in_an_answer_are_repaired_and_never_match_the_organizations_records(db: Database) -> None:
     with_ids = lab()
-    with_ids["resource_types"] = [{**with_ids["resource_types"][0], "external_id": "templates.instrument"}]
+    with_ids["resource_types"] = [{**with_ids["resource_types"][0], "external_id": "products.instrument"}]
     with client_for(db, fake=FakeProvider(replies=[answer(with_ids), answer()])) as env:
-        env.client.post("/v1/resource-types", json={"name": "Microscope", "external_id": "templates.instrument"})
+        env.client.post("/v1/resource-types", json={"name": "Microscope", "external_id": "products.instrument"})
         ready(env)
         setup_id = start(env)
         env.scheduler.run_due_jobs()
@@ -182,7 +182,7 @@ def test_ids_in_an_answer_are_repaired_and_never_match_the_organizations_records
         assert "ai_ids" in repair and '"resource_types", 0, "external_id"' in repair.replace("'", '"')
         assert "external_id" not in json.dumps(found["template"])
         for request in requests(env):
-            assert "templates.instrument" not in request.system
+            assert "products.instrument" not in request.system
 
 
 def test_without_samples_an_answers_bookings_are_dropped(db: Database) -> None:

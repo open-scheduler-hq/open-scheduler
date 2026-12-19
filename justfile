@@ -35,7 +35,7 @@ fmt:
 test:
     cd python && uv run pytest
     cd python && uv run pytest open-scheduler-app/tests
-    cd python && uv run pytest open-scheduler-templates/tests
+    cd python && uv run pytest open-scheduler-products/tests
     cd python && uv run pytest open-scheduler-ai/tests
     cd examples/fastapi && uv run pytest
     cd examples/django && uv run pytest
@@ -61,7 +61,7 @@ test-pg *ARGS:
     if [ -z "{{ARGS}}" ]; then
         uv run pytest  # the library's
         uv run pytest open-scheduler-app/tests  # the app's: a second package named tests, so a run of its own
-        uv run pytest open-scheduler-templates/tests  # the packs' (M8 part G): a third
+        uv run pytest open-scheduler-products/tests  # the packs' (M8 part G): a third
         uv run pytest open-scheduler-ai/tests  # the AI plugin's (M9): a fourth
     else
         uv run pytest {{ARGS}}
@@ -83,7 +83,7 @@ test-lowest:
     uv sync --resolution lowest-direct --python 3.11
     uv run --no-sync pytest --ignore=open-scheduler/tests/test_openapi_drift.py
     uv run --no-sync pytest open-scheduler-app/tests
-    uv run --no-sync pytest open-scheduler-templates/tests
+    uv run --no-sync pytest open-scheduler-products/tests
     uv run --no-sync pytest open-scheduler-ai/tests
 
 # Run the AI smoke cases against the provider in OPEN_SCHEDULER_AI_* (docs/ai.md), for a person to judge:

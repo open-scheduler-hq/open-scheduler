@@ -40,7 +40,7 @@ def keys_of(value: object, found: set[str] | None = None) -> set[str]:
 
 
 def pack(name: str) -> dict[str, Any]:
-    return json.loads(files("open_scheduler_templates").joinpath(f"{name}.json").read_text())
+    return json.loads(files("open_scheduler_products").joinpath(f"{name}.json").read_text())
 
 
 def without_ids(value: object) -> object:
@@ -93,7 +93,7 @@ def test_the_guide_names_every_section_rule_kind_and_field_type() -> None:
 
 def test_every_key_the_packs_use_is_in_the_guide() -> None:
     guide = format_guide(None)
-    for name in ("vacation", "equipment", "staffing"):
+    for name in ("leave", "equipment", "planning"):
         for key in sorted(keys_of(pack(name))):
             assert f"`{key}`" in guide, (name, key)
 

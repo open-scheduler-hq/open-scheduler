@@ -27,6 +27,7 @@
   "notice.unknown.title": "Eine Benachrichtigung zu einer Buchung",
   "quota.carried_over_note": "Übertrag aus {period}",
   "resource.anonymized_name": "Ehemaliges Mitglied {number}",
+  "product.role_organization": "{name} (organisationsweit)",
   "status.cancelled": "Storniert",
   "status.confirmed": "Bestätigt",
   "status.declined": "Abgelehnt",

@@ -538,7 +538,8 @@ def test_the_guide_tells_hosts_what_the_m8_spec_asks_of_part_f() -> None:
         assert words in guide, words
 
 
-TEMPLATES = GUIDE.parent / "templates.md"
+DEVELOPERS = GUIDE.parent / "developers"
+TEMPLATES = DEVELOPERS / "templates.md"
 
 
 def test_the_templates_page_tells_admins_what_the_m8_spec_asks_of_part_g() -> None:
@@ -550,9 +551,9 @@ def test_the_templates_page_tells_admins_what_the_m8_spec_asks_of_part_g() -> No
     assert "Berlin" in first and "Germany" in first
     words = " ".join(page.split())
     for phrase in (
-        "`templates.vacation`",
-        "`templates.equipment`",
-        "`templates.staffing`",
+        "`products.leave`",
+        "`products.equipment`",
+        "`products.planning`",
         "`time_zone` | `Europe/Berlin`",
         "`country` | `DE`",
         "`days` | `30`",
@@ -763,7 +764,7 @@ def test_the_guide_covers_the_m10_engine_features() -> None:
         "can learn whether a value exists",
     ):
         assert words in guide, words
-    templates = " ".join((GUIDE.parent / "templates.md").read_text(encoding="utf-8").split())
+    templates = " ".join(TEMPLATES.read_text(encoding="utf-8").split())
     for words in ("`resource_types`", "`resources`", "a `resource` field"):
         assert words in templates, words
 
@@ -783,3 +784,25 @@ def test_the_guide_covers_the_m10_reads_and_data() -> None:
         "`body_limits`",
     ):
         assert words in guide, words
+
+
+def test_the_developer_guide_covers_products() -> None:
+    """M10 spec §2: a product's declaration, its checks, activation and its retry, roles and their scopes, pages,
+    notice texts; the getting-started guide points to it."""
+    guide = " ".join((DEVELOPERS / "products.md").read_text(encoding="utf-8").split())
+    for words in (
+        "`products()`",
+        "`notice_texts`",
+        "`delivery`",
+        "`workspace.product`",
+        "`product:<id>`",
+        "`created`",
+        "`setup`",
+        "`teardown`",
+        "`role.scope`",
+        "`product.active`",
+        "`uses_people`",
+        "`defaults`",
+    ):
+        assert words in guide, words
+    assert "developers/products.md" in GUIDE.read_text(encoding="utf-8")

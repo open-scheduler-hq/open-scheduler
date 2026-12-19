@@ -27,6 +27,7 @@ from open_scheduler_app.storage import (
     NotificationPrefRow,
     OidcProviderRow,
     OrganizationRow,
+    ProductRow,
     SessionRow,
     SettingRow,
     UserRow,
@@ -266,6 +267,17 @@ def _confirm(two: Two) -> None:
     problem(two.call("POST", "/v1/auth/confirm", {"password": "Bob's password?"}), 401, "auth.invalid")
 
 
+@probe("DELETE", "/v1/organizations/{organization_id}", not_scoped="names the organization it deletes, by id")
+def _delete_organization(two: Two) -> None:
+    assert two.call("POST", "/v1/auth/confirm", {"password": PASSWORD}).status_code == 200  # a fresh confirmation
+    problem(
+        two.call("DELETE", f"/v1/organizations/{two.globex}", {"name": "Globex"}), 403, "organization.delete_refused"
+    )
+    with reading(two.world.database) as s:
+        assert s.get(OrganizationRow, two.globex) is not None
+    assert two.bob.id in two.globex_members()
+
+
 @probe("POST", "/v1/auth/confirm/oidc/{slug}", not_scoped="re-authenticates the caller's own session at a provider")
 def _confirm_at_provider(two: Two) -> None:
     not_member(two, "POST", "/v1/auth/confirm/oidc/corp", {})
@@ -467,6 +479,47 @@ def _notifications_put(two: Two) -> None:
     with reading(two.world.database) as s:
         rows = s.scalars(select(NotificationPrefRow)).all()
     assert [(row.organization_id, row.user_id) for row in rows] == [(two.acme, two.alice.id)]
+
+
+def globex_product(two: Two) -> str:
+    """A product row of Globex's (the products' own test, with a plugin offering one, is in `test_products.py`)."""
+    with writing(two.world.database) as s:
+        s.add(ProductRow(organization_id=two.globex, product_id="shelf.desk", enabled=True,
+                         created_at=two.world.clock.now(), created_by=two.bob.id))  # fmt: skip
+    return "shelf.desk"
+
+
+@probe("GET", "/v1/products")
+def _products(two: Two) -> None:
+    globex_product(two)
+    not_member(two, "GET", "/v1/products")
+    listed = two.call("GET", "/v1/products")
+    assert listed.status_code == 200 and not any(item["added"] for item in listed.json()), listed.text
+
+
+@probe("GET", "/v1/products/{product_id}/wizard")
+def _product_wizard(two: Two) -> None:
+    product = globex_product(two)
+    not_member(two, "GET", f"/v1/products/{product}/wizard")
+    problem(two.call("GET", f"/v1/products/{product}/wizard"), 404, "product.not_found")
+
+
+@probe("POST", "/v1/products/{product_id}")
+def _add_product(two: Two) -> None:
+    product = globex_product(two)
+    not_member(two, "POST", f"/v1/products/{product}", {})
+    problem(two.call("POST", f"/v1/products/{product}", {}), 404, "product.not_found")
+    with reading(two.world.database) as s:
+        assert [row.organization_id for row in s.scalars(select(ProductRow))] == [two.globex]
+
+
+@probe("PATCH", "/v1/products/{product_id}")
+def _patch_product(two: Two) -> None:
+    product = globex_product(two)
+    not_member(two, "PATCH", f"/v1/products/{product}", {"enabled": False})
+    problem(two.call("PATCH", f"/v1/products/{product}", {"enabled": False}), 404, "product.not_found")
+    with reading(two.world.database) as s:
+        assert [row.enabled for row in s.scalars(select(ProductRow))] == [True]
 
 
 # --- the organization's admin (part D) -----------------------------------------------------------------------------

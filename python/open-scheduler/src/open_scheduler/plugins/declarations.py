@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from sqlalchemy import Engine
     from sqlalchemy.orm import Session
 
-    from ..schemas import BookingOut, EventOut, PrivateBookingOut, SeriesOut
+    from ..schemas import BookingOut, EventOut, PrivateBookingOut, SeriesOut, WorkspaceOut
     from ..service import Scheduler, SchedulerSession
     from ..service.jobs import Running
     from .read import WorkspaceRead
@@ -35,10 +35,13 @@ __all__ = [
     "MAX_CHANNEL",
     "MAX_CONTRIBUTION",
     "NAME",
+    "PAGE_VIEWS",
     "RESERVED",
     "THING",
+    "WIZARD_KINDS",
     "Action",
     "CustomFieldType",
+    "DefaultRoles",
     "Delivery",
     "EncryptedColumn",
     "EventHandler",
@@ -51,11 +54,20 @@ __all__ = [
     "Permission",
     "PluginError",
     "PluginRoutes",
+    "Product",
+    "ProductDefaults",
+    "ProductPage",
+    "ProductRole",
+    "ProductSetup",
+    "ProductTeardown",
     "PurgeContext",
     "RenderedTexts",
     "RuleKind",
     "Schedule",
     "Template",
+    "WizardKind",
+    "WizardOption",
+    "WizardQuestion",
     "notice_text_key",
 ]
 
@@ -135,12 +147,13 @@ RESERVED: Final = frozenset(
         "open_scheduler",
         "plugin",
         "plugins",
+        "product",  # not "products": the products' plugin is named so (M10 spec §13)
         "rule",
         "rules",
         "schedule",
         "schedules",
         "system",
-        "template",  # not "templates": the template packs' plugin is named so (M8 spec §8.2)
+        "template",
         "timeline",
         "user",
         "users",
@@ -304,6 +317,112 @@ class Template:
 
     name: str
     document: Mapping[str, Any] | Path
+
+
+# --- products (M10 spec §2.1) ----------------------------------------------------------------------------------------
+
+WizardKind = Literal["text", "number", "choice", "time", "date", "month", "list"]
+"""What a wizard question asks for: a text, a number, one of its options, a time (`HH:MM`), a date, a month (1–12), or
+a list of texts."""
+
+WIZARD_KINDS: Final[frozenset[str]] = frozenset({"text", "number", "choice", "time", "date", "month", "list"})
+
+PAGE_VIEWS: Final[frozenset[str]] = frozenset({"timeline", "list", "calendar"})
+"""The app's generic pages a product's page may be (`{"kind": "generic", "view": …}`)."""
+
+
+@dataclass(frozen=True)
+class WizardOption:
+    """One answer a `choice` question offers: its `value` and its `label`, a message key."""
+
+    value: str
+    label: str
+
+
+@dataclass(frozen=True)
+class WizardQuestion:
+    """One question of a product's wizard (M10 spec §2.1): its `key` in the answers, its `kind`, the message keys of its
+    `label` and `help`, its `default` (the answer when none is given), whether an answer is `required`, and a `choice`
+    question's `options`."""
+
+    key: str
+    kind: WizardKind
+    label: str
+    help: str | None = None
+    default: Any = None
+    required: bool = True
+    options: tuple[WizardOption, ...] = ()
+
+
+@dataclass(frozen=True)
+class ProductRole:
+    """A role a product brings (M10 spec §2.1, §3.2): its `id` within the product, its `name` (a message key), the
+    permissions it holds in the product's workspace (`permissions`, and those of the role model's `preset`, if any)
+    and those it holds across the organization (`organization_permissions`). Activation makes a tenant role for each
+    part that holds any."""
+
+    id: str
+    name: str
+    permissions: tuple[str, ...] = ()
+    organization_permissions: tuple[str, ...] = ()
+    preset: str | None = None
+
+
+@dataclass(frozen=True)
+class DefaultRoles:
+    """The roles, by id, that an invited employee and a self-registered or external account get (M10 spec §2.1)."""
+
+    invited: str | None = None
+    external: str | None = None
+
+
+@dataclass(frozen=True)
+class ProductPage:
+    """One navigation entry of a product (M10 spec §2.1): its `id`, `label` (a message key) and `icon`, how it is
+    `delivery`ed (`{"kind": "builtin", "page": …}`, `{"kind": "generic", "view": "timeline" | "list" | "calendar"}` or
+    `{"kind": "element", "tag": …}`, a web component of the plugin's UI module), and the `permissions`, any of which
+    shows it (none: everyone with the product)."""
+
+    id: str
+    label: str
+    icon: str
+    delivery: Mapping[str, str]
+    permissions: tuple[str, ...] = ()
+
+
+ProductSetup = Callable[["SchedulerSession", "WorkspaceOut", Mapping[str, Any]], None]
+"""Turns a product's wizard answers into records, in the activation's write (M10 spec §2.3)."""
+
+ProductTeardown = Callable[["SchedulerSession", "WorkspaceOut"], None]
+"""Removes what a product keeps in its plugin's own tables before its workspace is deleted."""
+
+ProductDefaults = Callable[[Mapping[str, Any]], Mapping[str, Any]]
+"""The wizard's defaults for an organization's basics (`country`, `time_zone`, …), replacing the questions' own."""
+
+
+@dataclass(frozen=True)
+class Product:
+    """A product a plugin offers (M10 spec §2.1): one workspace per organization, made from `template` (or `samples`
+    in a sample organization) and the wizard's answers through `setup`; its roles, pages and landing page (`home`, a
+    page id); whether its workspace holds the organization's people (`uses_people`); and, per notice kind, the message
+    key under which its bookings' notices find their texts (`notice_texts`). `name` and `description` are message keys
+    of the plugin's messages. The plugin's `requires` covers its products."""
+
+    id: str
+    name: str
+    description: str
+    template: str
+    setup: ProductSetup
+    samples: str | None = None
+    wizard: tuple[WizardQuestion, ...] = ()
+    defaults: ProductDefaults | None = None
+    roles: tuple[ProductRole, ...] = ()
+    default_roles: DefaultRoles = DefaultRoles()
+    uses_people: bool = False
+    pages: tuple[ProductPage, ...] = ()
+    home: str | None = None
+    notice_texts: Mapping[str, str] = field(default_factory=dict[str, str])
+    teardown: ProductTeardown | None = None
 
 
 # --- notifications (M7 spec §2) ---------------------------------------------------------------------------------------

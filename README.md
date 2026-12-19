@@ -13,7 +13,7 @@ or embed the same scheduling engine in your own product.
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-2563eb)](docs/getting-started.md#install)
 [![Status: preparing 0.1.0](https://img.shields.io/badge/status-preparing%200.1.0-f59e0b)](CHANGELOG.md)
 
-[Quick start](#quick-start) · [Templates](docs/templates.md) · [Embed it](#build-it-into-your-product) · [Self-hosting](docs/self-hosting.md) · [Documentation](#documentation)
+[Quick start](#quick-start) · [Templates](docs/developers/templates.md) · [Embed it](#build-it-into-your-product) · [Self-hosting](docs/self-hosting.md) · [Documentation](#documentation)
 
 </div>
 
@@ -71,7 +71,7 @@ upgrades.
 
 **Project staffing**, pictured at the top, adds allocations in hours a day, tentative bookings, hour budgets per project
 and utilization by person and team. A template is only a starting point: change its fields, rules and rows, or
-[write your own](docs/templates.md#write-your-own-pack).
+[write your own](docs/developers/templates.md#write-your-own-pack).
 
 ## Features
 
@@ -145,7 +145,7 @@ To see it running first, run `just setup`, then `just demo`, and open <http://12
 |---|---|
 | [Getting started](docs/getting-started.md) | Embed the library: hooks, rules, permissions, events, plugins and UI |
 | [Self-hosting](docs/self-hosting.md) | Run the app: Docker, Helm, sign-in, email, storage and upgrades |
-| [Templates](docs/templates.md) | The three templates, their settings, and writing your own |
+| [Templates](docs/developers/templates.md) | The three templates, their settings, and writing your own |
 | [AI](docs/ai.md) | Providers, workspace setup, booking from a sentence, MCP, and privacy |
 | [API reference](openapi.json) | The library's REST API as OpenAPI |
 | [Design](CLAUDE.md) and [roadmap](docs/roadmap.md) | How it's built, and what each milestone added |

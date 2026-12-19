@@ -1,4 +1,4 @@
-"""`templates.staffing` (M8 spec §8.3): projects as tentative-capable types with clients as
+"""`products.planning` (M8 spec §8.3): projects as tentative-capable types with clients as
 categories and budgets as part F makes them, open roles, and a person over capacity."""
 
 from datetime import datetime
@@ -63,7 +63,7 @@ def test_it_applies_with_no_parameters(db: Database, locale: str) -> None:
         assert sorted(sum(1 for n in tree if n["parent_id"] == g["id"]) for g in groups) == [2, 4, 4]
         for key in ("open_developer", "open_designer"):
             role = call(client, "GET", f"/resources/{made['refs'][key]}", status=200)
-            assert (role["user_id"], role["external_id"]) == (None, f"templates.staffing.{key}")
+            assert (role["user_id"], role["external_id"]) == (None, f"products.planning.{key}")
         found = bookings(client, workspace["id"])
         assert sum(1 for b in found if b["tentative"]) == 3
 

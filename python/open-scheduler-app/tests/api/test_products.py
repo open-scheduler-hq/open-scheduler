@@ -1,0 +1,199 @@
+"""The organization's products (M10 spec §2.3): the members see which products the installation offers and which the
+organization added; an admin adds one (the library activates it, then the app keeps its row) and switches it off and
+on. A retry after the row's write failed writes only the row."""
+
+import logging
+import uuid
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from sqlalchemy import select
+
+from open_scheduler.hooks import User
+from open_scheduler.plugins import ProductPage
+from open_scheduler.storage import Database
+from open_scheduler_app import products
+from open_scheduler_app.storage import MembershipRow, OrganizationRow, ProductRow, UserRow, reading, writing
+
+from ..conftest import FakeClock, Secrets
+from ..product_plugin import Shelf, desk
+from .conftest import World, make_world, problem
+
+APP = "/api/app/v1"
+DESK = "shelf.desk"
+NOWHERE = ProductPage("home", "shelf.page.home", "grid", {"kind": "builtin", "page": "nowhere"})
+
+
+@pytest.fixture
+def shelf_world(
+    database: Database, clock: FakeClock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, secrets: Secrets
+) -> Iterator[World]:
+    plugin = Shelf(desk(), desk(id="shelf.bench", pages=(NOWHERE,)))
+    with make_world(database, clock, tmp_path / "data", monkeypatch, secrets, plugins=[plugin]) as world:
+        yield world
+
+
+class Org:
+    def __init__(self, world: World, name: str, email: str) -> None:
+        self.world = world
+        self.admin = world.user(email, name)
+        self.id = world.organization(name, self.admin)
+        world.state.scheduler.bootstrap_owner(str(self.id), str(self.admin.id))
+
+    def call(self, method: str, path: str = "", body: Any = None, *, user: UserRow | None = None) -> Any:
+        who = user or self.admin
+        session = self.world.sessions.get(who.id) or self.world.sign_in(who, self.id)
+        return self.world.call(method, f"{APP}/products{path}", body, session=session, organization=self.id)
+
+    def member(self, email: str) -> UserRow:
+        user = self.world.user(email)
+        with writing(self.world.database) as s:
+            s.add(MembershipRow(organization_id=self.id, user_id=user.id, joined_at=self.world.clock.now()))
+        return user
+
+    def listed(self, user: UserRow | None = None) -> dict[str, dict[str, Any]]:
+        response = self.call("GET", user=user)
+        assert response.status_code == 200, response.text
+        return {item["id"]: item for item in response.json()}
+
+    def workspaces(self) -> list[Any]:
+        with self.world.state.scheduler.session(str(self.id), User(id=str(self.admin.id))) as ss:
+            return [w for w in ss.workspaces.list().items if w.product == DESK]
+
+
+@pytest.fixture
+def acme(shelf_world: World) -> Org:
+    return Org(shelf_world, "Acme", "alice@x.example")
+
+
+def test_an_admin_adds_a_product(acme: Org) -> None:
+    assert acme.listed()[DESK] == {
+        "id": DESK, "plugin": "shelf", "name": "shelf.name", "description": "shelf.description",
+        "pages": [{"id": "home", "label": "shelf.page.home", "icon": "grid",
+                   "delivery": {"kind": "generic", "view": "timeline"}, "permissions": []}],
+        "home": "home", "added": False, "enabled": None, "workspace_id": None,
+    }  # fmt: skip
+    made = acme.call("POST", f"/{DESK}", {"answers": {"rows": ["East"]}})
+    assert made.status_code == 201, made.text
+    [workspace] = acme.workspaces()
+    assert made.json() == acme.listed()[DESK]
+    assert (made.json()["added"], made.json()["enabled"], made.json()["workspace_id"]) == (
+        True,
+        True,
+        str(workspace.id),
+    )
+    with reading(acme.world.database) as s:
+        [row] = s.scalars(select(ProductRow)).all()
+    assert (row.organization_id, row.product_id, row.enabled, row.created_by) == (acme.id, DESK, True, acme.admin.id)
+
+
+def test_the_wizard_comes_with_its_defaults(acme: Org) -> None:
+    response = acme.call("GET", f"/{DESK}/wizard?country=DE&time_zone=Europe/Berlin")
+    assert response.status_code == 200, response.text
+    assert [(q["key"], q["kind"], q["default"]) for q in response.json()] == [("rows", "list", ["North"])]
+    problem(acme.call("GET", "/shelf.nothing/wizard"), 404, "product.not_found")
+
+
+def test_a_member_sees_the_list_but_cant_add(acme: Org) -> None:
+    bob = acme.member("bob@x.example")
+    assert set(acme.listed(bob)) == {DESK}
+    assert acme.call("POST", f"/{DESK}", {}, user=bob).status_code == 403
+    assert acme.call("PATCH", f"/{DESK}", {"enabled": False}, user=bob).status_code == 403
+    assert acme.workspaces() == []
+
+
+def test_adding_twice_is_409(acme: Org) -> None:
+    assert acme.call("POST", f"/{DESK}", {}).status_code == 201
+    problem(acme.call("POST", f"/{DESK}", {}), 409, "product.active")
+    assert len(acme.workspaces()) == 1
+
+
+def test_a_retry_after_the_row_failed_writes_only_the_row(acme: Org, monkeypatch: pytest.MonkeyPatch) -> None:
+    keep = products.keep_row
+
+    def broken(*args: Any, **kwargs: Any) -> None:
+        monkeypatch.setattr(products, "keep_row", keep)
+        raise RuntimeError("the row's write failed")
+
+    monkeypatch.setattr(products, "keep_row", broken)
+    with pytest.raises(RuntimeError, match="the row's write failed"):
+        acme.call("POST", f"/{DESK}", {"answers": {"rows": ["East"]}})
+    assert acme.listed()[DESK]["added"] is False
+    again = acme.call("POST", f"/{DESK}", {"answers": {"rows": ["West"]}})
+    assert again.status_code == 201, again.text
+    [workspace] = acme.workspaces()
+    assert again.json()["workspace_id"] == str(workspace.id)
+    with acme.world.state.scheduler.session(str(acme.id), User(id=str(acme.admin.id))) as ss:
+        assert sorted(r.name for r in ss.resources.list().items) == ["Desk A", "Desk East"]
+
+
+def test_a_removed_products_row_is_kept_when_added_again(acme: Org) -> None:
+    assert acme.call("POST", f"/{DESK}", {}).status_code == 201
+    assert acme.call("PATCH", f"/{DESK}", {"enabled": False}).status_code == 200
+    with acme.world.state.scheduler.session(str(acme.id), User(id=str(acme.admin.id))) as ss:
+        ss.products.remove(DESK)
+    assert acme.listed()[DESK]["workspace_id"] is None
+    again = acme.call("POST", f"/{DESK}", {})
+    assert again.status_code == 201, again.text
+    assert (again.json()["added"], again.json()["enabled"]) == (True, False)
+    assert len(acme.workspaces()) == 1
+
+
+def test_switching_off_keeps_the_data(acme: Org) -> None:
+    acme.call("POST", f"/{DESK}", {})
+    switched = acme.call("PATCH", f"/{DESK}", {"enabled": False})
+    assert switched.status_code == 200, switched.text
+    assert switched.json()["enabled"] is False and acme.listed()[DESK]["enabled"] is False
+    assert len(acme.workspaces()) == 1
+    assert acme.call("PATCH", f"/{DESK}", {"enabled": True}).json()["enabled"] is True
+
+
+def test_patch_before_adding_is_404(acme: Org) -> None:
+    problem(acme.call("PATCH", f"/{DESK}", {"enabled": False}), 404, "product.not_added")
+    problem(acme.call("PATCH", "/shelf.nothing", {"enabled": False}), 404, "product.not_found")
+
+
+def test_a_product_naming_an_unknown_builtin_page_is_left_out(acme: Org, caplog: pytest.LogCaptureFixture) -> None:
+    assert "shelf.bench" not in acme.listed()
+    problem(acme.call("POST", "/shelf.bench", {}), 404, "product.not_found")
+    problem(acme.call("GET", "/shelf.bench/wizard"), 404, "product.not_found")
+    logged = [r.getMessage() for r in caplog.get_records("setup") if r.levelno == logging.ERROR]  # at the start
+    assert any("shelf.bench" in line and "nowhere" in line for line in logged), logged
+
+
+def test_answers_errors_pass_through(acme: Org) -> None:
+    body = problem(acme.call("POST", f"/{DESK}", {"answers": {"rows": "East", "zzz": 1}}), 422, "validation_failed")
+    assert sorted((e["code"], tuple(e["path"])) for e in body["errors"]) == [
+        ("value.invalid", ("answers", "rows")),
+        ("value.unknown", ("answers", "zzz")),
+    ]
+    assert acme.listed()[DESK]["added"] is False
+
+
+def test_another_organization_adds_its_own(acme: Org) -> None:
+    globex = Org(acme.world, "Globex", "bob@x.example")
+    assert acme.call("POST", f"/{DESK}", {}).status_code == 201
+    assert globex.listed()[DESK]["added"] is False
+    assert globex.call("POST", f"/{DESK}", {}).status_code == 201
+    assert acme.call("PATCH", f"/{DESK}", {"enabled": False}).status_code == 200
+    assert globex.listed()[DESK]["enabled"] is True
+    assert acme.listed()[DESK]["workspace_id"] != globex.listed()[DESK]["workspace_id"]
+
+
+def test_deleting_the_organization_deletes_its_rows(acme: Org) -> None:
+    acme.call("POST", f"/{DESK}", {})
+    with writing(acme.world.database) as s:
+        found = s.get(OrganizationRow, acme.id)
+        assert found is not None
+        s.delete(found)
+    with reading(acme.world.database) as s:
+        assert s.scalars(select(ProductRow)).all() == []
+
+
+def test_the_routes_need_an_organization(acme: Org) -> None:
+    other = uuid.uuid4()
+    session = acme.world.sign_in(acme.admin, acme.id)
+    response = acme.world.call("GET", f"{APP}/products", session=session, organization=other)
+    assert response.status_code == 403

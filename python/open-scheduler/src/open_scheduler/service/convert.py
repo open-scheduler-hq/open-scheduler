@@ -97,6 +97,7 @@ def workspace_out(w: Workspace) -> WorkspaceOut:
         external_id=w.external_id,
         created_at=w.created_at,
         updated_at=w.updated_at,
+        product=w.product,
     )
 
 

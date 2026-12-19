@@ -74,7 +74,7 @@ def test_the_answers_shape(env: Env, data: dict[str, Any], expected: list[Any]) 
 
 def test_ids_anywhere_an_item_matches_a_record_are_refused(env: Env) -> None:
     document = lab()
-    document["resource_types"][0]["external_id"] = "templates.instrument"
+    document["resource_types"][0]["external_id"] = "products.instrument"
     document["resources"][1]["id"] = "0193b6d0-0000-7000-8000-000000000001"
     document["booking_types"][0]["external_id"] = "x"
     assert paths(check(env, {"template": document, "summary": "s"})) == [

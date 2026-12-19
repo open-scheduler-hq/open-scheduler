@@ -2737,6 +2737,217 @@
         }
       }
     },
+    "/v1/products": {
+      "get": {
+        "tags": [
+          "products"
+        ],
+        "summary": "List Products",
+        "description": "Every product the installation offers, by id, and the organization's: added, on, and its workspace.",
+        "operationId": "list_products",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProductStateOut"
+                  },
+                  "type": "array",
+                  "title": "Response List Products"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/products/{product_id}/wizard": {
+      "get": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Product Wizard",
+        "description": "The product's wizard questions, their defaults those of the organization's `country` and `time_zone` where the\nproduct gives some. 404 `product.not_found` for a product the installation doesn't offer.",
+        "operationId": "product_wizard",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Product Id"
+            }
+          },
+          {
+            "name": "country",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 2
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Country"
+            }
+          },
+          {
+            "name": "time_zone",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Time Zone"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/WizardQuestionOut"
+                  },
+                  "title": "Response Product Wizard"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/products/{product_id}": {
+      "post": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Add Product",
+        "description": "Add the product with the wizard's answers: the library makes its workspace, roles and records. 404\n`product.not_found`; 409 `product.active` when the organization has it; the library's 422 at `answers.<key>`.",
+        "operationId": "add_product",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Product Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductAddIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductStateOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Patch Product",
+        "description": "Switch the product off (its pages hide from everyone, its data stays) or on. 404 `product.not_found`, or\n`product.not_added` before the organization added it.",
+        "operationId": "patch_product",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Product Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductPatchIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductStateOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/auth/oidc/{slug}/start": {
       "get": {
         "tags": [
@@ -5410,6 +5621,157 @@
         ],
         "title": "PreferencesOut"
       },
+      "ProductAddIn": {
+        "properties": {
+          "answers": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Answers"
+          },
+          "parameters": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Parameters"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ProductAddIn",
+        "description": "The wizard's `answers`, by question key; `parameters`: the organization's basics for the product's template\n(`country`, `time_zone`, …), which answers of the same key replace."
+      },
+      "ProductPageOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "icon": {
+            "type": "string",
+            "title": "Icon"
+          },
+          "delivery": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Delivery"
+          },
+          "permissions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Permissions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "label",
+          "icon",
+          "delivery",
+          "permissions"
+        ],
+        "title": "ProductPageOut",
+        "description": "One navigation entry of a product (M10 spec §2.1); `label` is a message key, `delivery` says how it is shown."
+      },
+      "ProductPatchIn": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "title": "ProductPatchIn"
+      },
+      "ProductStateOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "plugin": {
+            "type": "string",
+            "title": "Plugin"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "pages": {
+            "items": {
+              "$ref": "#/components/schemas/ProductPageOut"
+            },
+            "type": "array",
+            "title": "Pages"
+          },
+          "home": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Home"
+          },
+          "added": {
+            "type": "boolean",
+            "title": "Added"
+          },
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "workspace_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "plugin",
+          "name",
+          "description",
+          "pages",
+          "home",
+          "added",
+          "enabled",
+          "workspace_id"
+        ],
+        "title": "ProductStateOut",
+        "description": "A product the installation offers, and the organization's: `name` and `description` are message keys of\n`plugin`'s messages (the library's `/plugins/messages` gives them); `added`, whether the organization added it;\n`enabled`, whether its pages show (null until added); `workspace_id`, its workspace while it has one."
+      },
       "ProviderIn": {
         "properties": {
           "slug": {
@@ -6714,6 +7076,86 @@
         },
         "type": "object",
         "title": "VerifiedOut"
+      },
+      "WizardOptionOut": {
+        "properties": {
+          "value": {
+            "type": "string",
+            "title": "Value"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          }
+        },
+        "type": "object",
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "WizardOptionOut"
+      },
+      "WizardQuestionOut": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "text",
+              "number",
+              "choice",
+              "time",
+              "date",
+              "month",
+              "list"
+            ],
+            "title": "Kind"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "help": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Help"
+          },
+          "default": {
+            "title": "Default"
+          },
+          "required": {
+            "type": "boolean",
+            "title": "Required"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/WizardOptionOut"
+            },
+            "type": "array",
+            "title": "Options"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "kind",
+          "label",
+          "help",
+          "default",
+          "required",
+          "options"
+        ],
+        "title": "WizardQuestionOut",
+        "description": "One question of a product's wizard (M10 spec §2.1): `label` and `help` are message keys of the product's\nplugin; `default`, the organization's when the product gives defaults per country or zone."
       }
     }
   }

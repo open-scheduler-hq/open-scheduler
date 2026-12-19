@@ -55,12 +55,14 @@ from .declarations import (
     Permission,
     PluginError,
     PluginRoutes,
+    Product,
     PurgeContext,
     RuleKind,
     Schedule,
     Template,
     notice_text_key,
 )
+from .products import check_product
 from .spec import PROJECT, BookingCheck, Finding, HookSpec
 
 if TYPE_CHECKING:
@@ -813,10 +815,61 @@ class Plugins:
             if module is not None:
                 self.ui_modules[plugin] = module
 
+        self._collect_products()
+
         active = {plugin.name for plugin in self.active}
         self.widening: bool = any(impl.plugin_name in active for impl in self._caller("widen").get_hookimpls())
         """Whether an active plugin implements `widen` (M10 spec §3.2)."""
         self._odd_widen: set[str] = set()  # plugins already logged for an answer other than a bool or None
+
+    def _collect_products(self) -> None:
+        """The plugins' products (M10 spec §2.1), each checked against the templates, the role model, the plugin's
+        messages and UI module; a notice kind no active plugin declares is left out of its texts, with a warning."""
+        from ..notices.texts import check_texts  # the notices package imports this one
+
+        self.products: dict[str, Product] = {}
+        """The active plugins' products, by id."""
+        self.product_plugins: dict[str, str] = {}
+        """Each product's plugin, whose messages hold its texts."""
+        self.product_notice_texts: dict[str, dict[str, str]] = {}
+        """Per product, the notice kinds it has texts for that an active plugin declares, each with its message key."""
+        for plugin, value in self._results("products"):
+            items = cast(list[object], value) if isinstance(value, (list, tuple)) else None
+            if items is None or not all(isinstance(item, Product) for item in items):
+                raise PluginError(f"plugin {plugin!r}: products() must return a list of Product, not {value!r}")
+            for product in cast(list[Product], items):
+                _check_name(plugin, "product", product.id)
+                if product.id in self.products:
+                    raise PluginError(f"plugin {plugin!r}: the product {product.id!r} comes twice")
+                messages = self.messages.get(plugin, {})
+                check_product(
+                    plugin,
+                    product,
+                    templates=self.templates,
+                    role_model=self.role_model,
+                    messages=messages.get("en", {}),
+                    has_ui_module=plugin in self.ui_modules,
+                )
+                texts: dict[str, str] = {}
+                for kind, key in product.notice_texts.items():
+                    if kind not in self.notice_kinds:
+                        _log.warning(
+                            "plugin %r: product %r has texts for the notice kind %r, which no active plugin declares",
+                            plugin,
+                            product.id,
+                            kind,
+                        )
+                        continue
+                    wrong = check_texts(plugin, kind, key, messages, self.notice_kinds[kind].values)
+                    if wrong is not None:
+                        raise PluginError(
+                            f"plugin {plugin!r}: product {product.id!r}: notice_texts.{kind}: {wrong} (M10 spec §3.12)"
+                        )
+                    texts[kind] = key
+                self.products[product.id] = product
+                self.product_plugins[product.id] = plugin
+                self.product_notice_texts[product.id] = texts if texts else {}
+        self.product_notice_texts = {k: v for k, v in self.product_notice_texts.items() if v}
 
     def widen(self, check: AuthCheck, read: "Session") -> bool:
         """Whether an active plugin widens `check` (M10 spec §3.2): asked in name order; the first `True` allows. A

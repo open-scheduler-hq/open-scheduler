@@ -15,7 +15,7 @@ bookings may do, how to put the elements on a page, and how plugins add to them.
 > - embedding in Django and Flask, and service mode, with a Spring Boot example.
 >
 > The app, the templates and the optional AI are built on it (M7–M9: [self-hosting](self-hosting.md),
-> [templates](templates.md), [AI](ai.md)). Nothing is on PyPI or npm yet, so install from a checkout of this
+> [templates](developers/templates.md), [AI](ai.md)). Nothing is on PyPI or npm yet, so install from a checkout of this
 > repository. Names and APIs may still change before the first release.
 
 ## Try the demo first
@@ -2830,6 +2830,13 @@ with TestClient(templating) as client:
 ```
 
 The week's check falls on Wednesday in English and on Thursday in German; the turn of the year is the same in both.
+
+### Products
+
+A plugin can also offer **products**: complete systems an organization adds in one step, each a template plus a
+wizard, roles, pages and its own notice texts. `session.products.activate(product_id, answers)` makes a product's
+workspace (its `workspace.product` set, its external id `product:<id>`), its roles and its records in one write, and a
+second call changes nothing. Writing one is in [the developer guide](developers/products.md).
 
 ## 16. The elements
 

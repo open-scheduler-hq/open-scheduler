@@ -1,4 +1,4 @@
-"""`templates.vacation` (M8 spec §8.3): applies with no parameters on any clock and in any
+"""`products.leave` (M8 spec §8.3): applies with no parameters on any clock and in any
 locale, with every sample; its approval, rules, privacy and quota work as the spec says."""
 
 import json
@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from open_scheduler.engine.calendars import HolidayRegion
 from open_scheduler.engine.holidays import holiday_names
 from open_scheduler.storage import Database
-from open_scheduler_templates.plugin import HERE
+from open_scheduler_products.plugin import HERE
 
 from .helpers import CLOCKS, LOCALES, apply, bookings, call, client_at, without_ids
 
@@ -64,7 +64,7 @@ def test_a_wrong_or_emptied_country_is_refused_at_the_parameter(db: Database, co
     """The Country parameter fills the holiday calendar's country; an error about that value is
     the parameter's, at `parameters.country`, where the setup wizard shows it, not at the calendar in the document."""
     with client_at(db) as client:
-        body = {"template": "templates.vacation", "parameters": {"country": country}}
+        body = {"template": "products.leave", "parameters": {"country": country}}
         refused = call(client, "POST", "/templates/apply", body, status=422)
         assert refused["errors"] and {tuple(e["path"]) for e in refused["errors"]} == {("parameters", "country")}
 
@@ -172,7 +172,7 @@ def test_every_sample_vacation_has_a_working_day_whatever_the_month() -> None:
     nationwide holidays, the pack's default), or it would be left out."""
     germany = HolidayRegion("DE", None)
     off = {day for year in range(2026, 2042) for day in holiday_names(germany, year, "de")}
-    document = json.loads((HERE / "vacation.json").read_text(encoding="utf-8"))
+    document = json.loads((HERE / "leave.json").read_text(encoding="utf-8"))
 
     def moment(when: dict[str, Any], month: int) -> datetime:
         relative = when["$relative"]

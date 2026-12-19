@@ -60,6 +60,12 @@ Everything below will be the first release, 0.1.0: the v1 roadmap ([docs/roadmap
 
 ### Added
 
+- **Products** (M10 spec §2): a plugin's `products()` hook declares complete systems an organization adds in one step
+  (a template, a wizard, roles, pages, notice texts), checked when plugins load. `session.products.activate()` makes a
+  product's workspace, roles and records in one write, and a second call changes nothing; a workspace's `product` says
+  which product it belongs to, and the `product:` external ids are reserved for them. A product's roles are given
+  only in their scope (422 `role.scope`), and its bookings' notices use its own texts. The app lists, adds and
+  switches products (`/api/app/v1/products`). Writing one: [docs/developers/products.md](docs/developers/products.md).
 - **Plugins can widen a decision** (M10 spec §3.2): `widen(check, held, read)` may allow the actions in `WIDENABLE`
   that `decide()` refused, for the plugin's own users; the host's hook keeps the last word. A widened writer never
   reaches private fields: sending a private field of a resource they may not see is 422 `field.private`, and making a
@@ -131,8 +137,9 @@ Everything below will be the first release, 0.1.0: the v1 roadmap ([docs/roadmap
   is exempt, API tokens included), invitations, API tokens, email over SMTP, notifications, admin screens for people, roles, workspaces,
   resource and booking types, calendars and quotas, and the web app. One container image, Docker Compose files and a
   Helm chart; an admin recovery command.
-- **Templates** (`open-scheduler-templates`): vacation and absence planning, equipment booking and project staffing,
-  offered at setup with sample data. A vacation needs a working day in it: a weekend or a holiday alone is refused.
+- **Templates** (`open-scheduler-products`, the plugin `products`; its templates are `products.leave`,
+  `products.equipment` and `products.planning`): vacation and absence planning, equipment booking and project
+  staffing, offered at setup with sample data. A vacation needs a working day in it: a weekend or a holiday alone is refused.
 - **AI with your own key** (`open-scheduler-ai`), off until an admin adds one: Anthropic, OpenAI or any
   OpenAI-compatible endpoint; setting a workspace up from a description; booking from a sentence; an MCP server
   through which a person's assistant reads their schedule and proposes bookings, never given the values of private

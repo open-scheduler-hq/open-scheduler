@@ -16,14 +16,14 @@ const ZONE_AND_COUNTRY = [
   { key: 'country', label: 'Country', type: 'text', required: false },
 ];
 const VACATION = {
-  id: 'templates.vacation',
+  id: 'products.leave',
   name: 'Vacation and absence',
   description: 'Leave requests',
   parameters: ZONE_AND_COUNTRY,
   defaults: { time_zone: 'Europe/Berlin', country: 'DE' },
 };
 const EQUIPMENT = {
-  id: 'templates.equipment',
+  id: 'products.equipment',
   name: 'Equipment booking',
   description: null,
   parameters: [ZONE_AND_COUNTRY[0]],
@@ -111,12 +111,12 @@ describe('the sample workspaces step', () => {
     expect(screen.getByText('Vacation and absence: done')).toBeTruthy();
     expect(applies(api).map((request) => request.body)).toEqual([
       {
-        template: 'templates.vacation',
+        template: 'products.leave',
         locale: 'en-GB',
         samples: false,
         parameters: { time_zone: 'Europe/London', country: 'GB' },
       },
-      { template: 'templates.equipment', locale: 'en-GB', samples: false, parameters: { time_zone: 'Europe/London' } },
+      { template: 'products.equipment', locale: 'en-GB', samples: false, parameters: { time_zone: 'Europe/London' } },
     ]);
     expect(applies(api).map((request) => request.headers.get(ORGANIZATION_HEADER))).toEqual(['o-acme', 'o-acme']);
     expect(api.requests.find((r) => r.path === '/api/v1/templates')?.query.get('locale')).toBe('en-GB');

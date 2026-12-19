@@ -81,12 +81,14 @@ def _keys(*, main: bool) -> tuple[UniqueConstraint, ...]:
 
 class Workspace(MainEntity, Base):
     __tablename__ = "os_workspace"
-    __table_args__ = _keys(main=True)
+    __table_args__ = (*_keys(main=True), UniqueConstraint("tenant_id", "product"))
 
     name: Mapped[str] = mapped_column(String(200))
     time_zone: Mapped[str] = mapped_column(String(64), default="UTC", server_default="UTC")
     # The defaults its elements start with (M8 spec §5.2): a JSON object of at most 4 KiB.
     views: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict, server_default="{}")
+    # The product whose workspace it is (M10 spec §2.2), set only by activation; one per product and tenant.
+    product: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
 
 class Calendar(MainEntity, Base):

@@ -11,7 +11,7 @@ docker compose logs app              # "… open http://localhost:8080/setup and
 ```
 
 Open `http://localhost:8080/setup`, enter the code, and make the first admin and the organization, then start with the
-sample workspaces or skip them ([templates](../../docs/templates.md)). `just app-compose
+sample workspaces or skip them ([templates](../../docs/developers/templates.md)). `just app-compose
 …` runs `docker compose …` in this folder from anywhere in the checkout.
 
 | File | What it adds |

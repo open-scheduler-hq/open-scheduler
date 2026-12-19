@@ -73,7 +73,7 @@
   "calendars": [
     {
       "ref": "opening_hours",
-      "external_id": "templates.opening_hours",
+      "external_id": "products.opening_hours",
       "name": {
         "en": "Opening hours",
         "de": "Öffnungszeiten"
@@ -142,7 +142,7 @@
   "resource_types": [
     {
       "ref": "instrument",
-      "external_id": "templates.instrument",
+      "external_id": "products.instrument",
       "name": {
         "en": "Instrument",
         "de": "Gerät"
@@ -211,7 +211,7 @@
     },
     {
       "ref": "consumable",
-      "external_id": "templates.consumable",
+      "external_id": "products.consumable",
       "name": {
         "en": "Consumable",
         "de": "Verbrauchsmaterial"
@@ -232,7 +232,7 @@
   "resources": [
     {
       "ref": "microscope",
-      "external_id": "templates.equipment.microscope",
+      "external_id": "products.equipment.microscope",
       "type": {
         "$ref": "instrument"
       },
@@ -247,7 +247,7 @@
     },
     {
       "ref": "spectrometer",
-      "external_id": "templates.equipment.spectrometer",
+      "external_id": "products.equipment.spectrometer",
       "type": {
         "$ref": "instrument"
       },
@@ -262,7 +262,7 @@
     },
     {
       "ref": "cytometer",
-      "external_id": "templates.equipment.cytometer",
+      "external_id": "products.equipment.cytometer",
       "type": {
         "$ref": "instrument"
       },
@@ -277,7 +277,7 @@
     },
     {
       "ref": "printer",
-      "external_id": "templates.equipment.printer",
+      "external_id": "products.equipment.printer",
       "type": {
         "$ref": "instrument"
       },
@@ -292,7 +292,7 @@
     },
     {
       "ref": "laptops",
-      "external_id": "templates.equipment.laptops",
+      "external_id": "products.equipment.laptops",
       "type": {
         "$ref": "consumable"
       },
@@ -304,7 +304,7 @@
     },
     {
       "ref": "projectors",
-      "external_id": "templates.equipment.projectors",
+      "external_id": "products.equipment.projectors",
       "type": {
         "$ref": "consumable"
       },

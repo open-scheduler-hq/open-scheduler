@@ -1,0 +1,164 @@
+# Writing a product plugin
+
+A **product** is a complete system an organization adds in one step: a workspace made from a template, the roles its
+users get, the records its wizard's answers turn into, its pages, and its own words in notices. A plugin declares
+products through the `products()` hook; the library checks each declaration when plugins load and activates one for a
+tenant in one write. The app lists the products the installation offers, runs a product's wizard and adds it for an
+organization.
+
+This page is for plugin authors. Plugins in general (entry points, `OPEN_SCHEDULER_NAME`, messages, templates) are in
+[the guide's §13](../getting-started.md#13-plugins), templates in [§15](../getting-started.md#15-templates) and
+[templates](templates.md).
+
+## The declaration
+
+```python
+from open_scheduler.plugins import Product, ProductPage, ProductRole, Template, WizardQuestion, hookimpl
+from open_scheduler.schemas import ResourceIn
+
+
+def setup(session, workspace, answers):
+    """Turn the wizard's answers into records, through the session's services."""
+    [lane] = [t for t in session.resource_types.list().items if t.external_id == "board.lane_type"]
+    for name in answers["lanes"]:
+        session.resources.create(ResourceIn(resource_type_id=lane.id, name=name))
+
+
+class Board:
+    OPEN_SCHEDULER_NAME = "board"
+    OPEN_SCHEDULER_REQUIRES = ">=0.1,<0.2"
+
+    @hookimpl
+    def templates(self):
+        return [Template("board.lanes", LANES)]  # a template document, as §15 describes
+
+    @hookimpl
+    def messages(self):
+        return {"en": {"board.name": "Lanes", "board.description": "Plan work in lanes", ...}, "de": {...}}
+
+    @hookimpl
+    def products(self):
+        return [
+            Product(
+                id="board.lanes",
+                name="board.name",
+                description="board.description",
+                template="board.lanes",
+                setup=setup,
+                wizard=(WizardQuestion("lanes", "list", "board.q.lanes", default=["First"]),),
+                roles=(
+                    ProductRole("lead", "board.role.lead", preset="admin"),
+                    ProductRole("member", "board.role.member", permissions=("workspace.view", "booking.book_own")),
+                ),
+                pages=(ProductPage("home", "board.page.home", "grid", {"kind": "generic", "view": "timeline"}),),
+                home="home",
+                notice_texts={"booking.requested": "board.notice.requested"},
+            )
+        ]
+```
+
+Every text is a **message key** of the plugin's own messages, with an English text at least.
+
+| Field | What it is |
+|---|---|
+| `id` | the product's id, `<plugin>.<name>`, unique in the installation |
+| `name`, `description` | message keys |
+| `template` | the id of a template a loaded plugin offers: activation applies it |
+| `samples` | another template with sample data, applied instead when a host asks for samples |
+| `setup` | `setup(session, workspace, answers)`: turns the checked answers into records |
+| `wizard` | the questions the wizard asks: `WizardQuestion(key, kind, label, help=None, default=None, required=True, options=())` |
+| `defaults` | `defaults(basics)`: wizard defaults for the organization's basics (`country`, `time_zone`), replacing the questions' own |
+| `roles` | `ProductRole(id, name, permissions=(), organization_permissions=(), preset=None)` |
+| `default_roles` | `DefaultRoles(invited=…, external=…)`: the role an invited member gets, and the role an external account gets |
+| `uses_people` | whether the product's workspace holds the organization's people |
+| `pages` | `ProductPage(id, label, icon, delivery, permissions=())`: its navigation entries |
+| `home` | the id of the page users land on |
+| `notice_texts` | per notice kind, the message key of the product's texts |
+| `teardown` | `teardown(session, workspace)`: called before the product's workspace is deleted, for the plugin's own tables |
+
+A wizard question's `kind` is `text` (1 to 200 characters), `number`, `choice` (one of its `options`' values),
+`time` (`HH:MM`), `date` (`YYYY-MM-DD`), `month` (1 to 12) or `list` (up to 100 texts).
+
+A page's `delivery` says how it's shown:
+- `{"kind": "generic", "view": "timeline"}` (or `"list"`, `"calendar"`): one of the app's generic pages
+- `{"kind": "element", "tag": "x-lane-board"}`: a web component from the plugin's UI module
+- `{"kind": "builtin", "page": "…"}`: a page the app ships
+
+## The checks at load
+
+A wrong declaration stops the plugin's load with an error naming the plugin, the product and the field: an unknown
+template, a role naming an unknown permission or preset, a role without any permission, a message key without an
+English text, a calendar, resource type or resource in the product's template (or its samples) without an
+`external_id`, a wizard default its own question refuses, an unknown delivery kind, an `element` page without a UI
+module, a `home` that isn't one of the pages. A `notice_texts` entry for a notice kind nobody declares is a warning,
+not an error.
+
+The library can't know the app's own pages, so the app checks `builtin` pages at its start: a product naming a page
+the app doesn't ship is left out, with an error in the log.
+
+## Activation
+
+`session.products.activate(product_id, answers, parameters={}, samples=False)` needs `tenant.admin` and is **one
+write**:
+
+1. The answers are checked against the wizard. A missing answer takes its default; every problem comes back at once,
+   in a 422 at `answers.<key>` (`value.required`, `value.invalid`, `value.unknown`).
+2. The product's template is applied. Its workspace gets the external id `product:<id>`, and `workspace.product` holds
+   the product's id. `parameters` are the template's parameters the host gives (the organization's basics); an
+   answer whose key is a template parameter replaces it.
+3. The product's roles are made (see below).
+4. `setup(session, workspace, answers)` runs with the checked answers. Make records through the session's services, so
+   they're checked and their events sent.
+
+If anything fails, nothing is kept. The answer, `ProductActivationOut`, has the `workspace`, the `roles`' ids and
+`created`. **A second activation changes nothing:** it finds the product's workspace and answers with
+`created: false`. That's how a host retries after its own write failed. When two activations run at the same moment,
+the second one finds the first's workspace or gets 409 `product.active`.
+
+A tenant has one workspace per product: `workspace.product` is unique per tenant. Only activation sets it, and it
+can't be changed. The `product:` external id prefix is reserved for products' workspaces and roles. A product's
+workspace keeps its external id and can't be deleted on its own (409 `workspace.product`).
+`session.products.remove(product_id)` deletes it with everything it holds, after `teardown`, for `tenant.admin`. The
+tenant-wide records (calendars, resource types, resources) stay, so a later activation applies the template again and
+finds them by their external ids; that's why the template must give them one. Write `setup` the same way: find
+tenant-wide records by their external ids before making them.
+
+`session.products.declared()` lists the installation's products, `session.products.wizard(product_id, basics)` gives
+a product's questions with the defaults for the basics, `session.products.workspace_of(product_id)` the tenant's
+workspace of it, and `session.products.workspaces(uses_people=True)` the workspaces of the products whose
+`uses_people` is set.
+
+## Roles and their scopes
+
+Each `ProductRole` becomes up to two roles of the tenant:
+- **in the product's workspace**, named `name`, with its `preset`'s permissions (the role model's, with the plugins'
+  additions) and its `permissions`; external id `product:<id>:<role>`
+- **across the organization**, named "*name* (organization-wide)", with its `organization_permissions`; external id
+  `product:<id>:<role>:organization`
+
+A part without permissions isn't made. A name another role holds gets the product's name in brackets. A product's role
+is given only in its scope: the workspace part in the product's workspace, the organization part tenant-wide.
+Anywhere else, `role_assignments.create` answers 422 `role.scope` at `workspace_id`.
+
+## Notice texts
+
+A booking's notice in a product's workspace uses the product's texts for its kind, when `notice_texts` names a key for
+it: `<key>.title`, and `<key>.line.1`, `<key>.line.2`, … with the same `{placeholders}` as the built-in texts. A
+product that gives only a title keeps the generic lines. A language the product leaves out gets the product's English.
+A recipient who can't see the product's workspace gets the generic texts, and so does every recipient once the
+product's plugin is gone.
+
+## In the app
+
+The app keeps one row per organization and product (`osa_product`): whether it's switched on. Its API, under
+`/api/app/v1`:
+
+| Route | Who | What |
+|---|---|---|
+| `GET /products` | members | every product the installation offers, and the organization's: `added`, `enabled`, `workspace_id` |
+| `GET /products/{id}/wizard?country=…&time_zone=…` | members | the wizard's questions, with the defaults for those basics |
+| `POST /products/{id}` | admins | add it: `{"answers": {…}, "parameters": {…}}`; 409 `product.active` when the organization has it |
+| `PATCH /products/{id}` | admins | `{"enabled": false}` hides its pages from everyone and keeps its data |
+
+`POST` activates the product as the caller, then writes the app's row. If that write fails, the next `POST` finds the
+workspace and writes only the row.

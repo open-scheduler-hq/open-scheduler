@@ -335,6 +335,21 @@ class NotificationPrefRow(Base):
     enabled: Mapped[bool] = mapped_column(Boolean)
 
 
+class ProductRow(Base):
+    """A product the organization added (M10 spec §2.3): only what the app needs. The product's records are the
+    library's; `enabled` off hides its pages from everyone and keeps them."""
+
+    __tablename__ = "osa_product"
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("osa_organization.id", ondelete="CASCADE"), primary_key=True
+    )
+    product_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("osa_user.id", ondelete="SET NULL"))
+
+
 class EmailRow(Base):
     """A queued email: the whole message sealed with the secret key, since its links hold
     codes. The `email.send` job names it by id and deletes it once sent or given up."""

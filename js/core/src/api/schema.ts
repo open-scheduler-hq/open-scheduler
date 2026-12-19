@@ -6551,6 +6551,11 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            /**
+             * Product
+             * @description The product whose workspace this is (M10 spec §2.2), set only when the product is activated; its external id is then `product:<product>`.
+             */
+            product?: string | null;
         };
         /**
          * WorkspacePage

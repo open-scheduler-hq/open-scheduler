@@ -54,6 +54,7 @@ from .mail.plugin import EmailPlugin
 from .oidc.fetch import Fetch
 from .outbox import JobOutbox, Outbox
 from .paths import ASKED_AT
+from .products import log_left_out
 from .settings import AppSettings
 from .start import ensure_started, finish_start, load_plugins, migrate_app, migrations
 from .state import STATE_KEY, AppState, app_state
@@ -175,6 +176,7 @@ def create_app(
     email.attach(state)
     hooks.attach(state)
     attach_ai(state)
+    log_left_out(state)
     if isinstance(state.outbox, JobOutbox):
         state.outbox.attach(state)
     probe = ReadinessProbe(database, state.migrations, extra=[APP_HISTORY])

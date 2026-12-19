@@ -129,6 +129,7 @@ BOOKING_CASES: Final = (
     ),
 )
 _PACKS: Final = ("vacation", "equipment", "staffing")
+_PACK_IDS: Final = {"vacation": "products.leave", "equipment": "products.equipment", "staffing": "products.planning"}
 _PERSON: Final = "anna"
 
 
@@ -194,7 +195,7 @@ def _booking_world(scheduler: Scheduler) -> dict[str, uuid.UUID]:
     with scheduler.session("smoke", User(id="smoke")) as admin:
         for pack in _PACKS:
             applied = admin.templates.apply(
-                TemplateApplyIn(template=f"templates.{pack}", parameters={"time_zone": "Europe/Berlin"}, samples=False)
+                TemplateApplyIn(template=_PACK_IDS[pack], parameters={"time_zone": "Europe/Berlin"}, samples=False)
             )
             made[pack] = applied.workspace.id
         room = admin.resource_types.create(ResourceTypeIn(name="Room"))

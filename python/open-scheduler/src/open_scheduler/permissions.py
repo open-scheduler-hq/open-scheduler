@@ -41,6 +41,7 @@ __all__ = [
     "RoleModel",
     "decide",
     "is_kind_scoped",
+    "known_permission",
     "scoped_kinds",
 ]
 
@@ -127,6 +128,12 @@ _QUOTA_COPY_KEYS: Final = frozenset({"booking_type_id", "allowance"})
 def is_kind_scoped(name: str) -> bool:
     """Whether `name` is a kind-scoped permission, `booking_type.manage:<kind>` (M10 spec §3.6)."""
     return name.startswith(KIND_SCOPE) and _KIND.fullmatch(name.removeprefix(KIND_SCOPE)) is not None
+
+
+def known_permission(model: "RoleModel", name: str) -> bool:
+    """Whether a role may hold `name`: one of the model's permissions, the core's or an active plugin's (M4 spec §5.1),
+    or a kind-scoped one, `booking_type.manage:<kind>` (M10 spec §3.6)."""
+    return name in model.permissions or is_kind_scoped(name)
 
 
 def scoped_kinds(held: Iterable[str]) -> frozenset[str]:

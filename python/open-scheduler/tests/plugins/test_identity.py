@@ -143,11 +143,12 @@ def test_names_of_the_form_load(name: str) -> None:
     assert load(plugin(name)).names == [name]
 
 
-def test_the_template_packs_may_be_named_templates() -> None:
-    """The template packs' plugin is named `templates` (M8 spec §8.2); the core's namespace is `template`."""
-    assert load(plugin("templates")).names == ["templates"]
-    with pytest.raises(PluginError, match="reserved"):
-        load(plugin("template"))
+def test_the_products_plugin_may_be_named_products() -> None:
+    """The products' plugin is named `products` (M10 spec §13); the core's namespaces are `product` and `template`."""
+    assert load(plugin("products")).names == ["products"]
+    for name in ("product", "template"):
+        with pytest.raises(PluginError, match="reserved"):
+            load(plugin(name))
 
 
 @pytest.mark.parametrize("name", ["booking", "calendar", "plugin", "webhook", "tenant"])

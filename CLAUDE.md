@@ -53,6 +53,11 @@ Every template needs:
 - a mobile-friendly web UI
 - the MCP server
 
+**Products** (M10, [spec](docs/specs/2026-12-18-m10-products.md)): the three templates grow into products an
+organization adds from the app, each a template plus a wizard, its roles, pages and notice texts. A plugin declares
+them; the library activates one per tenant in one write, and a workspace records its product. Writing one:
+[docs/developers/products.md](docs/developers/products.md).
+
 **Critical-path platform code** (Bryntum Community lacks it): availability blocks, filtering, tree grouping, recurrence
 expanded on the server, and time zones. Staffing also needs a custom utilization row.
 
@@ -204,7 +209,7 @@ open-scheduler/
 ├─ python/                         uv workspace
 │  ├─ open-scheduler/              LIBRARY: engine, storage, mountable API, hooks, events, plugin system
 │  ├─ open-scheduler-ai/           built-in plugin: BYOK providers, AI workspace setup, NL booking, MCP server
-│  ├─ open-scheduler-templates/    built-in plugin: vacation, equipment, staffing template packs
+│  ├─ open-scheduler-products/     built-in plugin: the products (leave, equipment & rooms, planning)
 │  └─ open-scheduler-app/          APP backend: login/OIDC/TOTP, SMTP email, admin, setup wizard, CLI
 ├─ js/                             pnpm workspace
 │  ├─ core/                        @open-scheduler/core

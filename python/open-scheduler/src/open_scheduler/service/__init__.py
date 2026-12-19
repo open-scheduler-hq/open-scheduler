@@ -62,6 +62,7 @@ from .names import Names
 from .nodes import Nodes
 from .notices import DEFAULT_NOTICE_RETENTION
 from .principals import PrincipalDirectory
+from .products import Products
 from .purge import check_user_id, purge_group, purge_user, refuse_user_id
 from .quotas import QuotaAllowances, QuotaGrants, Quotas
 from .resource_types import ResourceTypes
@@ -121,6 +122,7 @@ class SchedulerSession:
         self.webhooks = Webhooks(ctx)
         self.notices = Inbox(ctx)
         self.templates = Templates(ctx, self)
+        self.products = Products(ctx, self)
         self.principal_directory = PrincipalDirectory(ctx)
         self.names = Names(ctx)
 

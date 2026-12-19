@@ -116,7 +116,7 @@ def test_the_bump_moves_every_place_together(copy: Path, capsys: pytest.CaptureF
         assert json.loads((copy / document).read_text("utf-8"))["info"]["version"] == NEW
     pins = "".join(
         (copy / f"python/{name}/pyproject.toml").read_text("utf-8")
-        for name in ("open-scheduler-ai", "open-scheduler-app", "open-scheduler-templates")
+        for name in ("open-scheduler-ai", "open-scheduler-app", "open-scheduler-products")
     )
     assert pins.count(f"=={NEW}") == 6  # ai → core; app → core, templates, ai, and core for postgres; templates → core
     assert json.loads((copy / "js/app-web/package.json").read_text("utf-8"))["version"] == "9.8.7-rc.6"
@@ -145,7 +145,7 @@ def test_a_place_that_moved_stops_it_before_anything_is_written(copy: Path) -> N
 
 
 def test_a_pin_to_another_version_stops_it(copy: Path) -> None:
-    pyproject = copy / "python/open-scheduler-templates/pyproject.toml"
+    pyproject = copy / "python/open-scheduler-products/pyproject.toml"
     pyproject.write_text(
         pyproject.read_text("utf-8").replace(f'"open-scheduler=={current()}"', '"open-scheduler==0.0.1"')
     )

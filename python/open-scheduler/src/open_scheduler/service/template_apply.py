@@ -67,8 +67,9 @@ from ..templates import (
 from ..templates.models import IN_WORKSPACE, RENAMES, AssignmentItem, section_models
 from ..validation import body_issues
 from .access import users_of
-from .context import Context
+from .context import PRODUCT_PREFIX, Context
 from .roles import ensure_presets
+from .workspaces import make_workspace
 
 if TYPE_CHECKING:
     from . import SchedulerSession
@@ -262,8 +263,16 @@ class Loader:
     """One application of a template: `run()` once."""
 
     def __init__(
-        self, session: "SchedulerSession", ctx: Context, document: dict[str, Any], data: TemplateApplyIn
+        self,
+        session: "SchedulerSession",
+        ctx: Context,
+        document: dict[str, Any],
+        data: TemplateApplyIn,
+        *,
+        product: str | None = None,
     ) -> None:
+        """`product`: the product whose workspace this makes (M10 spec §2.3), with the external id `product:<id>`."""
+        self._product = product
         self._session = session
         self._ctx = ctx
         self._document = document
@@ -324,7 +333,11 @@ class Loader:
         path: Path_ = ("template", "workspace")
         data, back = self._made(WorkspaceIn, "workspace", self._mapping(self._document["workspace"], path), path)
         with self._at(path, back):
-            out = self._session.workspaces.create(data)
+            if self._product is None:
+                out = self._session.workspaces.create(data)
+            else:
+                named = data.model_copy(update={"external_id": f"{PRODUCT_PREFIX}{self._product}"})
+                out = make_workspace(self._session, named, product=self._product)
         self._workspace_id = out.id
         here = zone(out.time_zone)
         today = self._ctx.now().astimezone(here).date()
@@ -563,7 +576,7 @@ class Loader:
 
         A sample on a resource that is another user is left out too: packs share their sample people, and once one is
         linked to a member's account, the sample would be that member's booking, use their quota and tell them so. The
-        samples are the applier's (docs/templates.md)."""
+        samples are the applier's (docs/developers/templates.md)."""
         for path, raw in self._items("bookings"):
             if self._skipped(raw):
                 self._left_out(path, [Issue(TIME_SKIPPED, ())])

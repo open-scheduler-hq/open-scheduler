@@ -435,8 +435,8 @@ def test_the_page_explains_the_sample_workspaces() -> None:
         "starts empty",
         "New workspace",
         "FROM ghcr.io/open-scheduler-hq/open-scheduler-engine",
-        "pip install open-scheduler-templates",
-        "docs/templates.md",
+        "pip install open-scheduler-products",
+        "docs/developers/templates.md",
     ):
         assert phrase in words, phrase
 

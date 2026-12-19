@@ -11626,6 +11626,18 @@
             "type": "string",
             "format": "date-time",
             "title": "Updated At"
+          },
+          "product": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product",
+            "description": "The product whose workspace this is (M10 spec §2.2), set only when the product is activated; its external id is then `product:<product>`."
           }
         },
         "type": "object",

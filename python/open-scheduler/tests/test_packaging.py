@@ -22,7 +22,7 @@ import pytest
 REPO = Path(__file__).resolve().parents[3]
 LICENSE = (REPO / "LICENSE").read_bytes()
 NOTICES = "THIRD_PARTY_NOTICES.md"
-PYTHON = ["open-scheduler", "open-scheduler-templates", "open-scheduler-ai", "open-scheduler-app"]
+PYTHON = ["open-scheduler", "open-scheduler-products", "open-scheduler-ai", "open-scheduler-app"]
 NPM = ["core", "elements", "react"]
 GITHUB = "https://github.com/open-scheduler-hq/open-scheduler"
 URLS = {

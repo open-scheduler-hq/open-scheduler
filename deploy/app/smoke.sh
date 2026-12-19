@@ -109,7 +109,7 @@ for name in sys.argv[1:]:
     found = [file for file in files(name) or [] if file.match("*.dist-info/licenses/LICENSE") and file.locate().is_file()]
     if not found: sys.exit(name)
 '
-docker exec "$container" python -c "$licenses" open-scheduler open-scheduler-templates open-scheduler-ai \
+docker exec "$container" python -c "$licenses" open-scheduler open-scheduler-products open-scheduler-ai \
     open-scheduler-app ||
     fail "an installed package has no LICENSE"
 pass "every package of ours carries its LICENSE"
@@ -153,19 +153,19 @@ library() {
         -H "X-Open-Scheduler-Organization: $organization" "$@"
 }
 window=$(python3 -c 'import datetime as d; t = d.date.today(); print(f"from={t - d.timedelta(100)}T00:00:00Z&to={t + d.timedelta(290)}T00:00:00Z")')
-for template in vacation equipment staffing; do
+for template in leave equipment planning; do
     [[ $(library POST /templates/apply -H 'Content-Type: application/json' \
-        -d "{\"template\": \"templates.$template\", \"locale\": \"en\"}") == 201 ]] ||
-        fail "templates.$template didn't apply: $(cat "$work/body")"
+        -d "{\"template\": \"products.$template\", \"locale\": \"en\"}") == 201 ]] ||
+        fail "products.$template didn't apply: $(cat "$work/body")"
     workspace=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["workspace"]["id"])' "$work/body")
     [[ $(library GET "/bookings?workspace_id=$workspace&$window&limit=5") == 200 ]] ||
-        fail "templates.$template: its bookings didn't read: $(cat "$work/body")"
+        fail "products.$template: its bookings didn't read: $(cat "$work/body")"
     python3 -c 'import json, sys; sys.exit(0 if json.load(open(sys.argv[1]))["items"] else 1)' "$work/body" ||
-        fail "templates.$template: no sample bookings"
+        fail "products.$template: no sample bookings"
 done
-[[ $(library GET "/resources?external_id=templates.person.anna") == 200 ]] || fail "the people didn't read"
+[[ $(library GET "/resources?external_id=products.person.anna") == 200 ]] || fail "the people didn't read"
 python3 -c 'import json, sys; sys.exit(0 if len(json.load(open(sys.argv[1]))["items"]) == 1 else 1)' "$work/body" ||
-    fail "vacation and staffing didn't share their people: $(cat "$work/body")"
+    fail "leave and planning didn't share their people: $(cat "$work/body")"
 pass "the three templates apply, with sample bookings and shared people"
 
 # --- (b3) AI, built in and off until an admin adds a key (M9 part A) ---

@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from open_scheduler.templates import TEXT_KEYS
-from open_scheduler_templates.plugin import HERE, NAMES
+from open_scheduler_products.plugin import HERE, NAMES
 
 INFORMAL = re.compile(r"\b(du|dich|dir|dein\w*|euch|euer\w*)\b", re.IGNORECASE)
 

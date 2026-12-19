@@ -577,6 +577,16 @@ def raise_issues(issues: Sequence[Issue]) -> None:
         raise ValidationFailed(issues)
 
 
+PRODUCT_PREFIX: Final = "product:"
+"""External ids starting so are the products' (M10 spec §2.3): only activation gives them."""
+
+
+def refuse_reserved_external_id(external_id: str | None) -> None:
+    """422 `value.invalid` (`reserved`) at `external_id` for one starting `product:`."""
+    if external_id is not None and external_id.startswith(PRODUCT_PREFIX):
+        raise ValidationFailed([Issue("value.invalid", ("external_id",), {"reason": "reserved"})])
+
+
 def ensure_external_id_free(
     s: OSSession, model: type[MainEntity] | type[QuotaGrant], external_id: str | None, own_id: uuid.UUID | None = None
 ) -> None:

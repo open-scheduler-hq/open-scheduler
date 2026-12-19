@@ -95,7 +95,7 @@
   "calendars": [
     {
       "ref": "working_week",
-      "external_id": "templates.working_week",
+      "external_id": "products.working_week",
       "name": {
         "en": "Working week",
         "de": "Arbeitswoche"
@@ -158,7 +158,7 @@
   "resource_types": [
     {
       "ref": "person",
-      "external_id": "templates.person",
+      "external_id": "products.person",
       "name": {
         "en": "Person",
         "de": "Person"
@@ -321,7 +321,7 @@
   "resources": [
     {
       "ref": "anna",
-      "external_id": "templates.person.anna",
+      "external_id": "products.person.anna",
       "type": {
         "$ref": "person"
       },
@@ -340,7 +340,7 @@
     },
     {
       "ref": "ben",
-      "external_id": "templates.person.ben",
+      "external_id": "products.person.ben",
       "type": {
         "$ref": "person"
       },
@@ -358,7 +358,7 @@
     },
     {
       "ref": "chiara",
-      "external_id": "templates.person.chiara",
+      "external_id": "products.person.chiara",
       "type": {
         "$ref": "person"
       },
@@ -377,7 +377,7 @@
     },
     {
       "ref": "david",
-      "external_id": "templates.person.david",
+      "external_id": "products.person.david",
       "type": {
         "$ref": "person"
       },
@@ -396,7 +396,7 @@
     },
     {
       "ref": "elif",
-      "external_id": "templates.person.elif",
+      "external_id": "products.person.elif",
       "type": {
         "$ref": "person"
       },
@@ -414,7 +414,7 @@
     },
     {
       "ref": "felix",
-      "external_id": "templates.person.felix",
+      "external_id": "products.person.felix",
       "type": {
         "$ref": "person"
       },
@@ -433,7 +433,7 @@
     },
     {
       "ref": "grace",
-      "external_id": "templates.person.grace",
+      "external_id": "products.person.grace",
       "type": {
         "$ref": "person"
       },
@@ -451,7 +451,7 @@
     },
     {
       "ref": "hannah",
-      "external_id": "templates.person.hannah",
+      "external_id": "products.person.hannah",
       "type": {
         "$ref": "person"
       },
@@ -469,7 +469,7 @@
     },
     {
       "ref": "open_developer",
-      "external_id": "templates.staffing.open_developer",
+      "external_id": "products.planning.open_developer",
       "type": {
         "$ref": "person"
       },
@@ -490,7 +490,7 @@
     },
     {
       "ref": "open_designer",
-      "external_id": "templates.staffing.open_designer",
+      "external_id": "products.planning.open_designer",
       "type": {
         "$ref": "person"
       },

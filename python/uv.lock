@@ -21,7 +21,7 @@ members = [
     "open-scheduler",
     "open-scheduler-ai",
     "open-scheduler-app",
-    "open-scheduler-templates",
+    "open-scheduler-products",
     "open-scheduler-workspace",
 ]
 
@@ -993,7 +993,7 @@ dependencies = [
     { name = "jinja2" },
     { name = "open-scheduler", extra = ["jwt", "secrets", "server"] },
     { name = "open-scheduler-ai", extra = ["anthropic", "openai"] },
-    { name = "open-scheduler-templates" },
+    { name = "open-scheduler-products" },
     { name = "segno" },
 ]
 
@@ -1010,15 +1010,15 @@ requires-dist = [
     { name = "open-scheduler", extras = ["jwt", "server", "secrets"], editable = "open-scheduler" },
     { name = "open-scheduler", extras = ["postgres"], marker = "extra == 'postgres'", editable = "open-scheduler" },
     { name = "open-scheduler-ai", extras = ["anthropic", "openai"], editable = "open-scheduler-ai" },
-    { name = "open-scheduler-templates", editable = "open-scheduler-templates" },
+    { name = "open-scheduler-products", editable = "open-scheduler-products" },
     { name = "segno", specifier = ">=1.6" },
 ]
 provides-extras = ["postgres"]
 
 [[package]]
-name = "open-scheduler-templates"
+name = "open-scheduler-products"
 version = "0.1.0.dev0"
-source = { editable = "open-scheduler-templates" }
+source = { editable = "open-scheduler-products" }
 dependencies = [
     { name = "open-scheduler" },
 ]
@@ -1034,7 +1034,7 @@ dependencies = [
     { name = "open-scheduler", extra = ["jwt", "postgres", "secrets", "server"] },
     { name = "open-scheduler-ai", extra = ["anthropic", "openai"] },
     { name = "open-scheduler-app" },
-    { name = "open-scheduler-templates" },
+    { name = "open-scheduler-products" },
 ]
 
 [package.dev-dependencies]
@@ -1060,7 +1060,7 @@ requires-dist = [
     { name = "open-scheduler", extras = ["postgres", "jwt", "server", "secrets"], editable = "open-scheduler" },
     { name = "open-scheduler-ai", extras = ["anthropic", "openai"], editable = "open-scheduler-ai" },
     { name = "open-scheduler-app", editable = "open-scheduler-app" },
-    { name = "open-scheduler-templates", editable = "open-scheduler-templates" },
+    { name = "open-scheduler-products", editable = "open-scheduler-products" },
 ]
 
 [package.metadata.requires-dev]

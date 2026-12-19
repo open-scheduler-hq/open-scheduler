@@ -1,4 +1,4 @@
-"""The plugin `templates` (M8 spec §8.2): vacation and absence, equipment booking and project staffing, each a JSON
+"""The plugin `products` (M8 spec §8.2, M10 spec §13): leave, equipment and planning templates, each a JSON
 document in the template format beside this file. Nothing in the library knows a vacation, an instrument or a
 project: these documents switch general features on (spec decision 1)."""
 
@@ -7,19 +7,19 @@ from typing import Final
 
 from open_scheduler.plugins import Template, hookimpl
 
-__all__ = ["NAMES", "TemplatesPlugin", "plugin"]
+__all__ = ["NAMES", "ProductsPlugin", "plugin"]
 
 HERE: Final = Path(__file__).parent
-NAMES: Final = ("vacation", "equipment", "staffing")
+NAMES: Final = ("leave", "equipment", "planning")
 
 
-class TemplatesPlugin:
-    OPEN_SCHEDULER_NAME = "templates"
+class ProductsPlugin:
+    OPEN_SCHEDULER_NAME = "products"
     OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"  # the core versions it works with
 
     @hookimpl
     def templates(self) -> list[Template]:
-        return [Template(f"templates.{name}", HERE / f"{name}.json") for name in NAMES]
+        return [Template(f"products.{name}", HERE / f"{name}.json") for name in NAMES]
 
 
-plugin = TemplatesPlugin()
+plugin = ProductsPlugin()

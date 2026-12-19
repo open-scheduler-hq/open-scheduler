@@ -18,13 +18,13 @@ def shared(client: TestClient, tenant: str = "acme") -> tuple[list[str], list[st
     calendars = call(client, "GET", "/calendars", status=200, params={"limit": 100}, headers=headers)["items"]
     resources = call(client, "GET", "/resources", status=200, params={"limit": 500}, headers=headers)["items"]
     return (
-        [t["external_id"] for t in types if t["external_id"] == "templates.person"],
-        [c["external_id"] for c in calendars if c["external_id"] == "templates.working_week"],
-        sorted(r["external_id"] for r in resources if (r["external_id"] or "").startswith("templates.person.")),
+        [t["external_id"] for t in types if t["external_id"] == "products.person"],
+        [c["external_id"] for c in calendars if c["external_id"] == "products.working_week"],
+        sorted(r["external_id"] for r in resources if (r["external_id"] or "").startswith("products.person.")),
     )
 
 
-EXPECTED = (["templates.person"], ["templates.working_week"], [f"templates.person.{k}" for k in PEOPLE])
+EXPECTED = (["products.person"], ["products.working_week"], [f"products.person.{k}" for k in PEOPLE])
 
 
 @pytest.mark.parametrize("order", [("vacation", "staffing"), ("staffing", "vacation"), ("vacation", "vacation")])
@@ -43,7 +43,7 @@ def test_each_tenant_has_its_own(db: Database) -> None:
             client,
             "POST",
             "/templates/apply",
-            {"template": "templates.staffing"},
+            {"template": "products.planning"},
             status=201,
             headers={"X-Tenant": "globex"},
         )

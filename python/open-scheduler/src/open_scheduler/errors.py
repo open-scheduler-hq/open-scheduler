@@ -17,6 +17,7 @@ __all__ = [
     "Issue",
     "LastAdmin",
     "NotFound",
+    "ProductActive",
     "RoleNameTaken",
     "RuleRejected",
     "SchedulerError",
@@ -118,6 +119,13 @@ class SeriesRejected(SchedulerError):
     def __init__(self, detail: str, occurrences: Sequence[RejectedOccurrence]) -> None:
         super().__init__(detail, params={"count": len(occurrences)})
         self.occurrences = list(occurrences)
+
+
+class ProductActive(SchedulerError):
+    """The organization already has the product's workspace (M10 spec §2.2): one per product and tenant."""
+
+    status = 409
+    default_code = "product.active"
 
 
 class ExternalIdTaken(SchedulerError):

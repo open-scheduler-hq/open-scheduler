@@ -64,7 +64,7 @@ def license_of(name: str) -> str:
 
 
 def unacceptable(names: set[str], licenses: Mapping[str, str]) -> list[str]:
-    ours = {"open-scheduler", "open-scheduler-app", "open-scheduler-templates", "open-scheduler-ai"}
+    ours = {"open-scheduler", "open-scheduler-app", "open-scheduler-products", "open-scheduler-ai"}
     found = names - ours
     return sorted(f"{name}: {licenses[name] or '(none)'}" for name in found if not ALLOWED.search(licenses[name]))
 

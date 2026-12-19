@@ -66,6 +66,8 @@ CODES: Final[Mapping[str, str]] = {
     "password.too_long": "A password has at most 256 characters.",
     "password.too_short": "A password has at least 10 characters.",
     "password.wrong": "The current password is wrong.",
+    "product.not_added": "This organization hasn't added this product yet.",
+    "product.not_found": "This installation doesn't offer such a product.",
     "qr.not_found": "There's no such resource, workspace or part of its tree here.",
     "qr.too_many": "A sheet holds at most {max} codes: print a part of the tree at a time.",
     "reauth.needs_provider": "This account signs in through a provider: confirm it's you there.",

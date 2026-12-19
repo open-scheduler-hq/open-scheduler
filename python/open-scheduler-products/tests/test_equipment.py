@@ -1,4 +1,4 @@
-"""`templates.equipment` (M8 spec §8.3): instruments booked by the qualified, approved by the
+"""`products.equipment` (M8 spec §8.3): instruments booked by the qualified, approved by the
 responsible, inside opening hours; loans by amount; a weekly quota the samples leave room in."""
 
 from datetime import datetime, timedelta
@@ -183,6 +183,6 @@ def test_applied_twice_it_shares_the_things(db: Database) -> None:
 def test_without_a_file_store_it_is_refused_plainly(db: Database) -> None:
     """The instruments' picture field needs a file store (M8 spec §6.1); the app and the engine always have one."""
     with client_at(db, files=False) as client:
-        response = client.post("/v1/templates/apply", json={"template": "templates.equipment"})
+        response = client.post("/v1/templates/apply", json={"template": "products.equipment"})
         assert (response.status_code, response.json()["code"]) == (501, "files.unsupported")
         assert call(client, "GET", "/workspaces", status=200)["items"] == []

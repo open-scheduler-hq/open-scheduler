@@ -28,6 +28,7 @@ from .declarations import (
     NotificationChannel,
     Permission,
     PluginRoutes,
+    Product,
     PurgeContext,
     RuleKind,
     Schedule,
@@ -213,6 +214,11 @@ class HookSpec:
     @hookspec
     def templates(self) -> list[Template]:
         """The plugin's workspace templates, its pack (M4 spec §13.4), each named `<plugin>.<name>`."""
+        raise NotImplementedError
+
+    @hookspec
+    def products(self) -> list[Product]:
+        """The plugin's products (M10 spec §2.1), each named `<plugin>.<name>`, checked when plugins load."""
         raise NotImplementedError
 
     @hookspec

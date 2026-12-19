@@ -2,7 +2,7 @@
 
 import uuid
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     AfterValidator,
@@ -17,7 +17,7 @@ from pydantic import (
     model_validator,
 )
 
-from open_scheduler.schemas import TimeZoneName
+from open_scheduler.schemas import ProductPageOut, TimeZoneName
 
 from ..mail.config import Security
 
@@ -72,6 +72,9 @@ __all__ = [
     "PreferenceIn",
     "PreferencesIn",
     "PreferencesOut",
+    "ProductAddIn",
+    "ProductPatchIn",
+    "ProductStateOut",
     "ProviderOut",
     "QueryText",
     "RecoveryCodesOut",
@@ -427,7 +430,7 @@ class CreateOrganizationIn(_In):
 class OrganizationDeleteIn(_In):
     """The organization's name, typed to confirm the delete (M10 spec §3.14)."""
 
-    name: Annotated[str, StringConstraints(max_length=200)]
+    name: DisplayName
 
 
 class PersonOut(_Out):
@@ -821,3 +824,34 @@ class InstanceUserPatchIn(_In):
     disabled: StrictBool | None = None
     instance_admin: StrictBool | None = None
     email_verified: StrictBool | None = None
+
+
+# --- products (M10 spec §2.3) -----------------------------------------------------------------------------------------
+
+
+class ProductStateOut(_Out):
+    """A product the installation offers, and the organization's: `name` and `description` are message keys of
+    `plugin`'s messages (the library's `/plugins/messages` gives them); `added`, whether the organization added it;
+    `enabled`, whether its pages show (null until added); `workspace_id`, its workspace while it has one."""
+
+    id: str
+    plugin: str
+    name: str
+    description: str
+    pages: list[ProductPageOut]
+    home: str | None
+    added: bool
+    enabled: bool | None
+    workspace_id: uuid.UUID | None
+
+
+class ProductAddIn(_In):
+    """The wizard's `answers`, by question key; `parameters`: the organization's basics for the product's template
+    (`country`, `time_zone`, …), which answers of the same key replace."""
+
+    answers: dict[str, Any] = Field(default_factory=dict[str, Any])
+    parameters: dict[str, Any] = Field(default_factory=dict[str, Any])
+
+
+class ProductPatchIn(_In):
+    enabled: bool

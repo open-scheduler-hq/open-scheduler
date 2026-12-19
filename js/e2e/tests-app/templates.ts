@@ -12,6 +12,12 @@ import type { Language } from './texts';
 
 export type Pack = 'vacation' | 'equipment' | 'staffing';
 export const PACKS: readonly Pack[] = ['vacation', 'equipment', 'staffing'];
+/** The template each pack is (M10 spec §13). */
+export const PACK_IDS: Readonly<Record<Pack, string>> = {
+  vacation: 'products.leave',
+  equipment: 'products.equipment',
+  staffing: 'products.planning',
+};
 
 /** The workspaces' names, as the setup screen lists the templates. */
 export const TEMPLATE_NAMES: Record<Language, readonly string[]> = {
@@ -38,12 +44,12 @@ export type Cast = keyof typeof CAST;
 
 /** The sample rows the cast is linked to, and the things the specs use, by external id. */
 export const ROWS = {
-  yara: 'templates.person.anna',
-  cyrus: 'templates.person.ben',
-  chiara: 'templates.person.chiara',
-  david: 'templates.person.david',
-  hannah: 'templates.person.hannah',
-  microscope: 'templates.equipment.microscope',
+  yara: 'products.person.anna',
+  cyrus: 'products.person.ben',
+  chiara: 'products.person.chiara',
+  david: 'products.person.david',
+  hannah: 'products.person.hannah',
+  microscope: 'products.equipment.microscope',
 } as const;
 
 export interface TemplatesSeed {
@@ -52,7 +58,7 @@ export interface TemplatesSeed {
   readonly users: Record<Cast, string>;
   /** Every resource of the organization with an external id, by it. */
   readonly resources: Record<string, string>;
-  /** The people's working week (`templates.working_week`). */
+  /** The people's working week (`products.working_week`). */
   readonly calendar: string;
 }
 
@@ -90,7 +96,7 @@ export async function templatesSeed(): Promise<TemplatesSeed> {
     const applied = await alice.library<{ workspace: { id: string } }>(
       'POST',
       '/templates/apply',
-      { template: `templates.${pack}`, locale: 'de', samples: true, parameters: { time_zone: 'UTC' } },
+      { template: PACK_IDS[pack], locale: 'de', samples: true, parameters: { time_zone: 'UTC' } },
       organization,
     );
     german[pack] = applied.workspace.id;
@@ -102,9 +108,9 @@ export async function templatesSeed(): Promise<TemplatesSeed> {
       .map((resource) => [resource.external_id, resource.id]),
   ) as Record<string, string>;
   const calendar = (await every<Named>(alice, '/calendars?limit=100', organization)).find(
-    (found) => found.external_id === 'templates.working_week',
+    (found) => found.external_id === 'products.working_week',
   );
-  if (!calendar) throw new Error('no calendar templates.working_week');
+  if (!calendar) throw new Error('no calendar products.working_week');
 
   const users = {} as Record<Cast, string>;
   for (const [key, who] of Object.entries(CAST) as [Cast, Person][])

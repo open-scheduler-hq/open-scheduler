@@ -368,5 +368,5 @@ def write() -> None:
     from importlib.resources import files
 
     (SETUP / "guide.md").write_text(format_guide(None))
-    pack = json.loads(files("open_scheduler_templates").joinpath("equipment.json").read_text())
+    pack = json.loads(files("open_scheduler_products").joinpath("equipment.json").read_text())
     (SETUP / "example.json").write_text(example(pack))

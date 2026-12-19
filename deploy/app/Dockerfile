@@ -56,7 +56,7 @@ RUN set --; \
     # The workspace's members are the wheels; the export is everything else, locked and hashed.
     uv export --frozen --no-dev --package open-scheduler-app --no-emit-workspace "$@" -o /dist/requirements.txt; \
     uv build --package open-scheduler --wheel --out-dir /dist; \
-    uv build --package open-scheduler-templates --wheel --out-dir /dist; \
+    uv build --package open-scheduler-products --wheel --out-dir /dist; \
     uv build --package open-scheduler-ai --wheel --out-dir /dist; \
     uv build --package open-scheduler-app --wheel --out-dir /dist; \
     pip install --no-cache-dir --no-warn-script-location --prefix=/install --require-hashes -r /dist/requirements.txt; \

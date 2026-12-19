@@ -1,14 +1,14 @@
 # Templates
 
-Open Scheduler ships three ready-made workspaces in the `open-scheduler-templates` package: vacation and absence,
+Open Scheduler ships three ready-made workspaces in the `open-scheduler-products` package: vacation and absence,
 equipment booking, and project staffing. Each is a template (a workspace's setup as a JSON document, see
-[the guide's §15](getting-started.md#15-templates)) with sample people, things and bookings, so a new installation has
+[the guide's §15](../getting-started.md#15-templates)) with sample people, things and bookings, so a new installation has
 something to look at and to change. Nothing in the engine knows a vacation, a microscope or a project: the templates
 only switch on general features, and a template of your own can do the same.
 
 ## Where a template's workspace is
 
-A template applied with no parameters, such as `POST /v1/templates/apply {"template": "templates.vacation"}`, makes a
+A template applied with no parameters, such as `POST /v1/templates/apply {"template": "products.leave"}`, makes a
 workspace in **Berlin** (`Europe/Berlin`) with **Germany's** public holidays: those are the parameters' defaults. The
 setup screen and the "New workspace" screen fill in your browser's time zone instead, and, for the templates that take
 a country, the country of your language's region when the holiday library knows it (`en-GB` gives `GB`; a bare `en`
@@ -27,12 +27,12 @@ inside opening and working hours, whatever your week's first day is; vacation's 
 span a weekend. In a country with long runs of holidays, a sample vacation that would fall only on free days is left
 out, and the answer's `warnings` say so.
 
-### Vacation and absence (`templates.vacation`)
+### Vacation and absence (`products.leave`)
 
 Leave requests approved by the person's manager, then HR; an allowance a year with carry-over and pro-rating; sick
 leave that colleagues see only as "Away"; a warning when too many of a team are away.
 
-- **People:** eight sample people (`templates.person.anna` … `templates.person.hannah`) of the type Person, with the
+- **People:** eight sample people (`products.person.anna` … `products.person.hannah`) of the type Person, with the
   fields Manager, Joined, Left, Department, Role and Skills, in two teams, Engineering and Sales. Their calendar is a
   Monday-to-Friday week of eight hours with the country's public holidays.
 - **Booking types:** Vacation (half days, two approval stages: the person's manager, then anyone with Approve; a
@@ -58,7 +58,7 @@ leave that colleagues see only as "Away"; a warning when too many of a team are 
 | `carry_over_expires_after` | `P3M` | when carried-over days expire; `P3M` is the end of March (§ 7 BUrlG); empty: never |
 | `max_away` | `2` | the most of a team away at once before it warns |
 
-### Equipment booking (`templates.equipment`)
+### Equipment booking (`products.equipment`)
 
 Instruments booked by qualified people, approved by the person responsible, checked out and returned; laptops and
 projectors lent by the piece; at most 20 hours a week per person.
@@ -75,7 +75,7 @@ projectors lent by the piece; at most 20 hours a week per person.
 - **Views:** the timeline by week, with the pieces left of each quantity.
 
 The instruments' Picture field needs a file store. The app has one (local disk, or an S3-compatible store, see
-[self-hosting](self-hosting.md#pictures-and-qr-codes)); a host that mounts the library without `files=` gets 501
+[self-hosting](../self-hosting.md#pictures-and-qr-codes)); a host that mounts the library without `files=` gets 501
 `files.unsupported` for this template.
 
 | Parameter | Default | What it sets |
@@ -84,7 +84,7 @@ The instruments' Picture field needs a file store. The app has one (local disk, 
 | `opening` | `08:00` | opening time, Monday to Friday |
 | `closing` | `18:00` | closing time, Monday to Friday |
 
-### Project staffing (`templates.staffing`)
+### Project staffing (`products.planning`)
 
 People allocated to projects in hours a day, tentative or definite; clients as categories; each project's budget in
 hours; utilization by person, with leave from the vacation workspace.
@@ -130,7 +130,7 @@ them; cancelled bookings still hold the sample people, so only deleting them let
 workspace and apply the template again without "Include sample bookings" (`"samples": false`): the people, things and
 calendars are the organization's, so the new workspace uses them again.
 
-The sample people and things are ordinary resources (`templates.person.*`, `templates.equipment.*`): remove the ones you
+The sample people and things are ordinary resources (`products.person.*`, `products.equipment.*`): remove the ones you
 don't need in the organization's admin, or keep them and link them to accounts.
 
 ## Changing a template's workspace
@@ -141,9 +141,9 @@ template, export the workspace (`GET /v1/workspaces/{id}/template`) and apply th
 
 ## Write your own pack
 
-A pack is a plugin whose `templates()` hook returns `Template("<plugin>.<template>", path)`; the `open-scheduler-templates`
-package is one, and its JSON files are a good start. The guide's [§15](getting-started.md#15-templates) has the format,
-and [Anchored dates and parameter defaults](getting-started.md#anchored-dates-and-parameter-defaults) the parts these
+A pack is a plugin whose `templates()` hook returns `Template("<plugin>.<template>", path)`; the `open-scheduler-products`
+package is one, and its JSON files are a good start. The guide's [§15](../getting-started.md#15-templates) has the format,
+and [Anchored dates and parameter defaults](../getting-started.md#anchored-dates-and-parameter-defaults) the parts these
 templates use: `{"$relative": {"anchor": "week", "days": 3}}` for a sample on the current week's fourth day, and
 `"default"` on a parameter. Give the people, calendars and types you want shared an `external_id`, so a second template
 finds them instead of making copies. Install only packs you trust: a plugin runs inside the server.

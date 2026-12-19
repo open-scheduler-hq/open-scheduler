@@ -350,8 +350,8 @@ python -c "import secrets; print(secrets.token_hex(10).upper())"
 
 ## Sample workspaces
 
-The app installs the `open-scheduler-templates` package: three ready-made workspaces, vacation and absence, equipment
-booking and project staffing, each with sample people, things and bookings ([docs/templates.md](templates.md)). Right
+The app installs the `open-scheduler-products` package: three ready-made workspaces, vacation and absence, equipment
+booking and project staffing, each with sample people, things and bookings ([docs/developers/templates.md](developers/templates.md)). Right
 after setup, the screen "Start with the sample workspaces" lists them, all ticked, with "Include sample bookings".
 "Start" makes them one after another in the setup's language, in your browser's time zone, and with your language's
 country's public holidays, and says how each went; one that fails leaves the others. "Skip" and the organization
@@ -363,12 +363,12 @@ engine finds its plugin by the package's entry point ([deploy/engine/README.md](
 ```dockerfile
 FROM ghcr.io/open-scheduler-hq/open-scheduler-engine:<version>
 USER root
-RUN pip install open-scheduler-templates==<version>
+RUN pip install open-scheduler-products==<version>
 USER 10001:10001
 ```
 
 The package's version moves with the engine's: install the same one. It isn't on PyPI yet: until then,
-copy `python/open-scheduler-templates` from a checkout into the build and `pip install` that folder instead.
+copy `python/open-scheduler-products` from a checkout into the build and `pip install` that folder instead.
 
 ## The web app
 

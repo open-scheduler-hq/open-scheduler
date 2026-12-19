@@ -2,10 +2,12 @@
 bookings, with their history, and its quotas with their grants, allowances and usage (M2 spec §9)."""
 
 import uuid
+from typing import TYPE_CHECKING
 
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 
-from ..errors import NotFound
+from ..errors import InUse, NotFound, ProductActive
 from ..schemas import WorkspaceIn, WorkspaceOut, WorkspacePage, WorkspacePatch
 from ..storage.models import (
     ApprovalSubstitute,
@@ -25,11 +27,21 @@ from ..storage.models import (
 )
 from . import events
 from .booking_status import drop_history
-from .context import Context, check_filters, ensure_external_id_free, get_or_404, paginate
+from .context import (
+    Context,
+    check_filters,
+    ensure_external_id_free,
+    get_or_404,
+    paginate,
+    refuse_reserved_external_id,
+)
 from .convert import workspace_out
 from .timeline import workspace_actions
 
-__all__ = ["Workspaces"]
+if TYPE_CHECKING:
+    from . import SchedulerSession
+
+__all__ = ["Workspaces", "delete_product_workspace", "make_workspace"]
 
 
 class Workspaces:
@@ -75,8 +87,17 @@ class Workspaces:
             return out
 
     def create(self, data: WorkspaceIn) -> WorkspaceOut:
+        refuse_reserved_external_id(data.external_id)
+        return self._create(data, None)
+
+    def _create(self, data: WorkspaceIn, product: str | None) -> WorkspaceOut:
+        """A new workspace; `product`, the product it is made for, by activation only (M10 spec §2.2)."""
         with self._ctx.write() as s:
             self._ctx.authorize("tenant.admin", None)
+            if product is not None:  # first: a workspace of the product also holds its external id
+                taken = select(Workspace.id).where(Workspace.product == product)
+                if s.scalar(taken.limit(1)) is not None:
+                    raise ProductActive(f"there's already a workspace of the product {product!r}")
             ensure_external_id_free(s, Workspace, data.external_id)
             workspace = Workspace(
                 name=data.name,
@@ -85,9 +106,15 @@ class Workspaces:
                 views=data.views.model_dump(mode="json", exclude_none=True),
                 meta=data.metadata,
                 external_id=data.external_id,
+                product=product,
             )
             s.add(workspace)
-            s.flush()
+            try:
+                s.flush()
+            except IntegrityError as error:  # another write made it first (the unique constraint)
+                if product is None or "product" not in str(error.orig).lower():
+                    raise
+                raise ProductActive(f"there's already a workspace of the product {product!r}") from error
             out = workspace_out(workspace)
             events.created(s, "workspace", out, workspace_id=workspace.id)
             return out
@@ -99,6 +126,9 @@ class Workspaces:
             self._ctx.authorize("workspace.admin", before)
             changes = patch.changes()
             if "external_id" in changes:
+                if workspace.product is not None and changes["external_id"] != workspace.external_id:
+                    raise InUse("a product's workspace keeps its external id", code="workspace.product")
+                refuse_reserved_external_id(changes["external_id"] if workspace.product is None else None)
                 ensure_external_id_free(s, Workspace, changes["external_id"], workspace.id)
             if "views" in changes:  # stored without the keys left out
                 changes["views"] = patch.views.model_dump(mode="json", exclude_none=True) if patch.views else {}
@@ -110,10 +140,16 @@ class Workspaces:
             return out
 
     def delete(self, id: uuid.UUID) -> None:
+        self._delete(id, product=False)
+
+    def _delete(self, id: uuid.UUID, *, product: bool) -> None:
+        """Delete the workspace and all it holds; `product`: it may be a product's (removing the product)."""
         with self._ctx.write() as s:
             workspace = get_or_404(s, Workspace, id)
             before = workspace_out(workspace)
             self._ctx.authorize("workspace.admin", before)
+            if workspace.product is not None and not product:
+                raise InUse("a product's workspace goes with its product's data", code="workspace.product")
             # Its lock first, as a booking write with a rule takes it before its rows (the lock order): either waits
             # for the other, and no deadlock on PostgreSQL.
             if id not in self._ctx.db.lock_workspaces(s, [id]):
@@ -146,3 +182,14 @@ class Workspaces:
             rows = delete(ApprovalSubstitute).where(ApprovalSubstitute.workspace_id == id)
             s.execute(rows.execution_options(**no_sync))
             s.delete(workspace)
+
+
+def make_workspace(session: "SchedulerSession", data: WorkspaceIn, *, product: str) -> WorkspaceOut:
+    """The workspace of `product`, for activation (M10 spec §2.3): `data.external_id` may be `product:<id>`, and the
+    workspace records its product. 409 `product.active` when the tenant has one."""
+    return session.workspaces._create(data, product)  # pyright: ignore[reportPrivateUsage]
+
+
+def delete_product_workspace(session: "SchedulerSession", workspace_id: uuid.UUID) -> None:
+    """Delete a product's workspace and all it holds, for removing the product (M10 spec §2.2)."""
+    session.workspaces._delete(workspace_id, product=True)  # pyright: ignore[reportPrivateUsage]

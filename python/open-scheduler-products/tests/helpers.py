@@ -18,7 +18,7 @@ from open_scheduler.files import LocalFiles
 from open_scheduler.hooks import AuthCheck, User
 from open_scheduler.permissions import decide
 from open_scheduler.storage import Database
-from open_scheduler_templates import plugin
+from open_scheduler_products import plugin
 
 OWNER: Final = "olivia"  # holds every permission, as an organization's owner does
 CLOCKS: Final = (
@@ -28,6 +28,9 @@ CLOCKS: Final = (
 )
 LOCALES: Final = ("en", "de", "en-GB", "ar-EG")  # weeks from Sunday, Monday, Monday and Saturday
 NOW: Final = datetime(2027, 3, 10, 8, tzinfo=UTC)  # a Wednesday
+
+# The tests name the packs as they were first named; the templates are `products.<name>` (M10 spec §13).
+PACK_IDS = {"vacation": "products.leave", "equipment": "products.equipment", "staffing": "products.planning"}
 
 
 class Hooks:
@@ -76,8 +79,8 @@ def apply(
     parameters: dict[str, Any] | None = None,
     left_out: bool = False,
 ) -> dict[str, Any]:
-    """Applies `templates.<name>` and returns the 201 body; no sample may be left out unless `left_out`."""
-    body = {"template": f"templates.{name}", "locale": locale, "samples": samples, "parameters": parameters or {}}
+    """Applies `products.<name>` and returns the 201 body; no sample may be left out unless `left_out`."""
+    body = {"template": PACK_IDS.get(name, name), "locale": locale, "samples": samples, "parameters": parameters or {}}
     made: dict[str, Any] = call(client, "POST", "/templates/apply", body, status=201)
     if not left_out:
         offenders = [w for w in made["warnings"] if w["left_out"]]

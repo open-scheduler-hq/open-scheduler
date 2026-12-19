@@ -69,7 +69,7 @@ function pick(content: string) {
 }
 
 const DEFAULTED = {
-  id: 'templates.equipment',
+  id: 'products.equipment',
   name: 'Equipment booking',
   description: null,
   parameters: [

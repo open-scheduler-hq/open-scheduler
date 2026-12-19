@@ -92,7 +92,7 @@ jobs:
         working-directory: python
         env:
           OS_TEST_POSTGRES_URL: postgresql+psycopg://postgres:os@127.0.0.1:5432/os_test
-        run: uv run pytest -m postgres open-scheduler-templates/tests
+        run: uv run pytest -m postgres open-scheduler-products/tests
       - name: AI plugin on PostgreSQL ${{ matrix.postgres }}
         working-directory: python
         env:
