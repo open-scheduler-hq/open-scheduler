@@ -85,6 +85,8 @@ def test_the_guide_names_every_section_rule_kind_and_field_type() -> None:
         assert f"`{name}`" in guide, name
     for name in ("text", "number", "select", "principals", "date", "half_day", "booking.approve", "member"):
         assert f"`{name}`" in guide, name
+    for name in ("resource", "resource_types", "resources", "unique"):  # M10 spec §3.4–3.7
+        assert f"`{name}`" in guide, name
     for api_only in ("workspace_id", "parent_id", "resource_id", "booking_type_id", "_ids"):
         assert api_only not in guide, api_only  # the template's keys, not the API's
 

@@ -38,7 +38,7 @@ class BookableResource:
     capacity: float | None  # only where an amount can be chosen (decision 10)
     unit: str | None
     yours: bool
-    not_for: tuple[str, ...]  # the types an `allowed_users` rule refuses it for
+    not_for: tuple[str, ...]  # the types an `allowed_users` or a plugin's rule refuses it for
 
 
 @dataclass(frozen=True)
@@ -102,7 +102,7 @@ def booking_context(
         ]
         refused: dict[str, set[str]] = {}
         for kind in open_types:
-            if not any(rule.kind == "allowed_users" for rule in kind.rules):
+            if not any(rule.kind in ("allowed_users", "plugin") for rule in kind.rules):  # M10 spec §3.8
                 continue
             answer = session.principal_directory.allowed_resources(workspace_id, kind.id)
             for item in answer.refused:

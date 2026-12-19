@@ -142,6 +142,8 @@ class Resource(MainEntity, Base):
     calendar_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     # The user this resource is, for rows that are people (M3 spec §2.1); at most one resource per user.
     user_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # The last day it's active (M10 spec §3.15): the timeline leaves it out after it unless asked; null: no end.
+    active_until: Mapped[dt.date | None] = mapped_column(Date, nullable=True)
 
     resource_type: Mapped[ResourceType] = relationship(
         primaryjoin="ResourceType.id == foreign(Resource.resource_type_id)", lazy="joined", viewonly=True
@@ -219,6 +221,8 @@ class BookingType(MainEntity, Base):
     # What a host or plugin tells its types apart by (M10 spec §3.6), "" for none, and the kind's prototype.
     kind: Mapped[str] = mapped_column(String(40), default="", server_default="")
     prototype: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # The resource types it may book (M10 spec §3.6), as id strings; empty: any.
+    resource_type_ids: Mapped[list[str]] = mapped_column(JSONType, default=list, server_default="[]")
 
 
 class BlockedPeriod(MainEntity, Base):

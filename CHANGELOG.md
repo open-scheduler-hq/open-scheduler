@@ -71,6 +71,24 @@ Everything below will be the first release, 0.1.0: the v1 roadmap ([docs/roadmap
   which takes no bookings; prototype quotas count nothing. `POST /v1/booking-types/{id}/copy` and
   `POST /v1/quotas/{id}/copy` copy them, and a role holding `booking_type.manage:<kind>` lets its holders copy and tune
   one kind's types and quota allowances. Migration 0022 adds the columns.
+- **Unique fields** (M10 spec §3.4): a resource type's `text`, `date`, single `select` or `resource` field may be
+  `unique`, so no two resources of the type share a value (text ignoring case); a repeat is 422 `field.not_unique`,
+  safe under simultaneous writes.
+- **Resource fields** (M10 spec §3.4, §3.5): a field of type `resource` holds another resource's id, limited to the
+  types in its `resource_type_ids`; a field stage of an approval may name one, and the user of that resource approves.
+  `buildField` from `@open-scheduler/elements/fields` edits it as a choice of those resources, given the
+  resources. A plugin's field type may read the write's session (`CustomFieldType.reads`).
+- **What a booking type books** (M10 spec §3.6): `resource_type_ids` limits its bookings to resources of those types
+  (422 `booking.resource_type`); free time refuses the others, and the booking form offers only the type's resources.
+- **Rules for some resources** (M10 spec §3.7): any rule may take `resource_ids`, and then applies to those
+  resources only, in place of the type's rules of its kind there. The app's rule editor keeps them when a rule is
+  edited.
+- **Plugin rules read their own tables and answer refusals** (M10 spec §3.8): `RuleCheck.tables`, the write's session
+  filtered to the tenant, and `RuleKind.refused_resources`, which the allowed-resources read, the booking form and
+  free time ask.
+- **Retired resources** (M10 spec §3.15): a resource's `active_until` leaves it out of the timeline read after that
+  day, unless a booking of the window uses it or the read sets `include_inactive`. Migration 0023 adds
+  `active_until` and the booking types' `resource_type_ids`.
 - **A host's own rule can read the token's claims** (experimental): `AuthCheck.claims`, the verified claims of the
   caller's token, read-only, from `JwtHooks` or any host's `request_claims(request)`.
 - **The scheduling engine** (`open-scheduler`, Python 3.11+): resource types and booking types with custom fields,

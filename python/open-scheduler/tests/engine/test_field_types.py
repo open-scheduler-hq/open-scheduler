@@ -31,8 +31,8 @@ TYPES = {"kinds.code": CODE, "kinds.plain": PLAIN}
 TICKET = FieldDef(key="ticket", label="Ticket", type="kinds.code")
 
 
-def test_the_core_types_are_the_seven() -> None:
-    assert frozenset({"text", "number", "boolean", "date", "select", "principals", "image"}) == CORE_TYPES
+def test_the_core_types_are_the_eight() -> None:
+    assert frozenset({"text", "number", "boolean", "date", "select", "principals", "image", "resource"}) == CORE_TYPES
     choice = FieldDef(key="a", label="A", type=FieldType.SELECT, options=[FieldOption(value="x", label="X")])
     assert choice.type == "select"
 

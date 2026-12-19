@@ -704,6 +704,7 @@ class Plugins:
         _check_unique(self.rule_kind_declarations, "rule kind")
         for plugin, rule_kind in self.rule_kind_declarations:
             _check_callable(plugin, rule_kind, "check")
+            _check_callable(plugin, rule_kind, "refused_resources", optional=True)
             _check_model(plugin, rule_kind, "params", "rule kind")
         self.rule_kinds: dict[str, RuleKind] = {k.name: k for _, k in self.rule_kind_declarations}
         """The active plugins' rule kinds, by name (M4 spec §8)."""

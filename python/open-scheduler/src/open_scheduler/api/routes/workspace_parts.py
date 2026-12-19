@@ -192,11 +192,14 @@ def get_timeline(
     start: TimeFrom,
     end: TimeTo,
     locale: Locale = "en",
+    include_inactive: bool = False,
 ) -> TimelineOut:
     """Everything a timeline view of `[from, to)` needs. `busy` carries only the load other workspaces put on
     resources in this tree: no ids, types or details. `non_working` holds each calendar's non-working time, once per
-    calendar a resource in the tree uses; `blocked_periods` those that overlap the window."""
-    return s.timeline(workspace_id, start=start, end=end, locale=locale)
+    calendar a resource in the tree uses; `blocked_periods` those that overlap the window. A resource whose
+    `active_until` is before the window's first day and that has no booking in it is left out, with its node, unless
+    `include_inactive` (M10 spec §3.15)."""
+    return s.timeline(workspace_id, start=start, end=end, locale=locale, include_inactive=include_inactive)
 
 
 # --- utilization ------------------------------------------------------------------------------------------------------

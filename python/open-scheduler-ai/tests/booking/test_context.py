@@ -8,10 +8,12 @@ from datetime import UTC, datetime
 from typing import Any, cast
 
 import pytest
+from pydantic import BaseModel
 
 from open_scheduler.errors import Forbidden, NotFound
 from open_scheduler.hooks import User
-from open_scheduler.schemas import BookingTypeIn
+from open_scheduler.plugins import RuleKind, RuleViolation, hookimpl
+from open_scheduler.schemas import BookingTypeIn, PluginRuleIn
 from open_scheduler.storage import Database
 from open_scheduler_ai.booking.context import MAX_RESOURCES, booking_context
 from open_scheduler_ai.booking.prompt import ANSWER_SCHEMA, EXAMPLE_ANSWER, booking_request
@@ -67,6 +69,41 @@ def test_a_resource_a_rule_refuses_is_marked_for_that_type(db: Database) -> None
         got = {r.name: r for r in context(w, "equipment").resources}
         assert got["Confocal microscope"].not_for == (w.types["equipment"]["Booking"],)
         assert got["Mass spectrometer"].not_for == ()
+
+
+class NoParams(BaseModel):
+    pass
+
+
+class GatePlugin:
+    """A rule kind that refuses everyone every resource it covers, and says so through `refused_resources`."""
+
+    OPEN_SCHEDULER_NAME = "gate"
+    OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"
+
+    @hookimpl
+    def rule_kinds(self) -> list[RuleKind]:
+        return [
+            RuleKind(
+                "gate.closed",
+                NoParams,
+                lambda check: [RuleViolation("gate.closed")],
+                lambda check: check.resource_ids,
+            )
+        ]
+
+
+def test_a_resource_a_plugin_rule_refuses_is_marked_for_that_type(db: Database) -> None:
+    """A type with a plugin rule and no `allowed_users` rule is asked too (M10 spec §3.8)."""
+    with world(db, plugins=[GatePlugin()]) as w:
+        workspace = uuid.UUID(w.workspaces["equipment"]["id"])
+        spectrometer = uuid.UUID(w.resources["equipment"]["Mass spectrometer"])
+        closed = PluginRuleIn(kind="plugin", name="gate.closed", resource_ids=[spectrometer])
+        with w.env.scheduler.session("acme", User(id=ADMIN)) as s:
+            gated = s.booking_types.create(BookingTypeIn(workspace_id=workspace, name="Gated", rules=[closed]))
+        got = {r.name: r for r in context(w, "equipment").resources}
+        assert str(gated.id) in got["Mass spectrometer"].not_for
+        assert str(gated.id) not in got["Confocal microscope"].not_for
 
 
 def test_staffing_gives_day_types_with_tentative_and_a_default_amount_and_people_with_hours(db: Database) -> None:

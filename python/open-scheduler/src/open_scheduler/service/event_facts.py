@@ -8,10 +8,10 @@ from typing import Any
 
 from sqlalchemy import select
 
-from ..engine.approval import field_principals, named, stages_of
-from ..hooks import BookingFacts
+from ..engine.approval import approver_fields, field_principals, named, referenced_ids, stages_of
+from ..hooks import BookingFacts, reserved_user_id
 from ..schemas import BookingOut, SeriesOut
-from ..storage.models import Booking, BookingSeries, BookingType, Resource, Workspace
+from ..storage.models import Booking, BookingSeries, BookingType, Resource, ResourceType, Workspace
 from ..storage.tenant import OSSession
 from . import access
 from .context import EVENT_FACTS_KEY, field_defs
@@ -59,14 +59,24 @@ def _stages(s: OSSession, booking_type: BookingType, ids: list[uuid.UUID]) -> li
     keys = {stage.field for stage in stages if stage.field is not None}
     fields: dict[uuid.UUID, Mapping[str, Any]] = {}
     if keys and ids:
-        rows = s.execute(select(Resource.id, Resource.fields).where(Resource.id.in_(ids)))
-        fields = {id: values for id, values in rows}
+        rows = s.execute(
+            select(Resource.id, Resource.fields, ResourceType.field_defs)
+            .join(ResourceType, ResourceType.id == Resource.resource_type_id)
+            .where(Resource.id.in_(ids))
+        )
+        fields = {id: approver_fields(values, defs) for id, values, defs in rows}
+    refs = referenced_ids((fields.get(id) or {}).get(key) for id in ids for key in keys)
+    referenced = access.users_of(s, refs)  # a `resource` value approves through its resource's user (M10 spec §3.5)
     found: list[dict[str, Any]] = []
     for stage in stages:
         if stage.field is None:
             found.append({"key": stage.key, "permission": stage.permission})
             continue
-        users, groups = field_principals((fields.get(id) or {}).get(stage.field) for id in ids)
+        values = [(fields.get(id) or {}).get(stage.field) for id in ids]
+        users, groups = field_principals(values)
+        users |= {
+            user for ref in referenced_ids(values) if (user := referenced.get(ref)) and not reserved_user_id(user)
+        }
         found.append({"key": stage.key, "users": sorted(users), "groups": sorted(groups)})
     return found
 

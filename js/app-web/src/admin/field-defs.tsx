@@ -93,6 +93,9 @@ function optionsOf(text: string): { value: string; label: string }[] {
     });
 }
 
+/** The types a field may be `unique` on (the library's `UNIQUE_TYPES`); a choice list only with one value. */
+const UNIQUE_TYPES: ReadonlySet<string> = new Set(['text', 'date', 'select', 'resource']);
+
 function text(data: FormData, name: string): string {
   const value = data.get(name);
   return typeof value === 'string' ? value : '';
@@ -125,6 +128,10 @@ export function fieldDefsOf(data: FormData, name: string, stored: readonly Field
     if (description) def.description = description;
     if (type === 'select' && data.get(`${at}.multiple`) === 'on') def.multiple = true;
     if (type === 'select') def.options = optionsOf(text(data, `${at}.options`));
+    // The editor doesn't show these yet (M10 spec §3.4): an edited row keeps them while its type can hold them, so a
+    // change of its label never quietly lets values repeat, or a resource field name any type.
+    if (read?.unique && UNIQUE_TYPES.has(type) && !def.multiple) def.unique = true;
+    if (read?.resource_type_ids && type === 'resource') def.resource_type_ids = read.resource_type_ids;
     if (!isCore(type)) {
       const settings = text(data, `${at}.settings`).trim();
       if (settings) {

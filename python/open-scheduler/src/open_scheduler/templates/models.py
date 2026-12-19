@@ -29,6 +29,7 @@ RENAMES: Final[Mapping[str, Mapping[str, str]]] = {
     "resource_types": {"calendar": "calendar_id"},
     "resources": {"type": "resource_type_id", "calendar": "calendar_id"},
     "tree": {"resource": "resource_id"},
+    "booking_types": {"resource_types": "resource_type_ids"},
     "quotas": {"booking_types": "booking_type_ids"},
     "blocked_periods": {"booking_types": "booking_type_ids", "nodes": "node_ids"},
     "bookings": {"type": "booking_type_id"},

@@ -405,6 +405,14 @@ def _(b: TestClient, a: Seed) -> None:
         "/v1/resources", json={"resource_type_id": own.resource_type, "name": "Mine", "calendar_id": a.calendar}
     )
     reference_not_found(response, "calendar_id")
+    # a `resource` field's value, and the types it lists, are the tenant's (M10 spec §3.4)
+    lead = {"key": "lead", "label": "Lead", "type": "resource"}
+    listed = {**lead, "resource_type_ids": [a.resource_type]}
+    response = b.post("/v1/resource-types", json={"name": "Mine", "field_defs": [listed]})
+    reference_not_found(response, "field_defs", 0, "resource_type_ids", 0)
+    kind = create(b, "/resource-types", {"name": "Linked", "field_defs": [lead]})["id"]
+    response = b.post("/v1/resources", json={"resource_type_id": kind, "name": "Mine", "fields": {"lead": a.resource}})
+    reference_not_found(response, "fields", "lead")
 
 
 @check("GET", "/resources/{resource_id}")
@@ -474,6 +482,12 @@ def _(b: TestClient, a: Seed) -> None:
     rules = [{"kind": "overlap", "booking_type_ids": [a.booking_type]}]
     response = b.post("/v1/booking-types", json={"workspace_id": own.workspace, "name": "Mine", "rules": rules})
     reference_not_found(response, "rules", 0, "booking_type_ids", 0)
+    # the resource types it books and a rule's resources are the tenant's (M10 spec §3.6, §3.7)
+    body = {"workspace_id": own.workspace, "name": "Mine", "resource_type_ids": [a.resource_type]}
+    reference_not_found(b.post("/v1/booking-types", json=body), "resource_type_ids", 0)
+    limited = [{"kind": "notice", "min": "PT1H", "resource_ids": [a.resource]}]
+    response = b.post("/v1/booking-types", json={"workspace_id": own.workspace, "name": "Mine", "rules": limited})
+    reference_not_found(response, "rules", 0, "resource_ids", 0)
 
 
 @check("GET", "/booking-types/{booking_type_id}")
@@ -488,6 +502,11 @@ def _(b: TestClient, a: Seed) -> None:
     rules = [{"kind": "overlap", "booking_type_ids": [a.booking_type]}]
     response = b.patch(f"/v1/booking-types/{own.booking_type}", json={"rules": rules})
     reference_not_found(response, "rules", 0, "booking_type_ids", 0)
+    response = b.patch(f"/v1/booking-types/{own.booking_type}", json={"resource_type_ids": [a.resource_type]})
+    reference_not_found(response, "resource_type_ids", 0)
+    limited = [{"kind": "notice", "min": "PT1H", "resource_ids": [a.resource]}]
+    response = b.patch(f"/v1/booking-types/{own.booking_type}", json={"rules": limited})
+    reference_not_found(response, "rules", 0, "resource_ids", 0)
 
 
 @check("DELETE", "/booking-types/{booking_type_id}")
@@ -630,9 +649,15 @@ def _(b: TestClient, a: Seed) -> None:
 def _(b: TestClient, a: Seed) -> None:
     not_found(b.get(f"/v1/workspaces/{a.workspace}/timeline", params={"from": at(0), "to": at(23)}))
     not_found(b.get(f"/v1/workspaces/{a.workspace}/timeline", params={"from": at(0), "to": at(23), "locale": "de"}))
+    every = {"from": at(0), "to": at(23), "include_inactive": "true"}  # M10 spec §3.15
+    not_found(b.get(f"/v1/workspaces/{a.workspace}/timeline", params=every))
     own = lab(b, "Globex")  # its own read lists nothing of the other tenant's, `series_allowed` included
     view = b.get(f"/v1/workspaces/{own.workspace}/timeline", params={"from": at(0), "to": at(23)}).json()
     assert (view["bookings"], view["series_allowed"]) == ([], {})
+    view = b.get(
+        f"/v1/workspaces/{own.workspace}/timeline", params={**every, "from": at(0, day=27), "to": at(0, day=28)}
+    ).json()
+    assert {r["id"] for r in view["resources"]} == {own.resource} and view["bookings"] == []
 
 
 @check("GET", "/calendars")

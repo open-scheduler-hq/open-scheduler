@@ -8,7 +8,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import InstrumentedAttribute
 
-from ..engine.fields import FieldDef, Issue, kept_values, validate_values, visible_values
+from ..engine.fields import FieldDef, Issue, canonical_refs, kept_values, validate_values, visible_values
 from ..errors import InUse, UserIdTaken
 from ..hooks import Write
 from ..schemas import ResourceIn, ResourceOut, ResourcePage, ResourcePatch
@@ -32,7 +32,6 @@ from .context import (
     ensure_external_id_free,
     field_defs,
     get_or_404,
-    lookup,
     lookup_shared,
     paginate,
     raise_issues,
@@ -41,6 +40,7 @@ from .convert import resource_out, resource_type_out
 from .files import canonical_pictures, picture_issues
 from .names import name_principals, resources_principal_keys
 from .nodes import record_moves, tree_outs
+from .references import reference_issues, type_for_values, unique_issues
 from .visibility import Visibility
 from .write_targets import changed_keys
 
@@ -170,7 +170,7 @@ class Resources:
             target = Write(op="create", record=None, body=data, changes=frozenset(data.model_fields_set))
             self._ctx.authorize("resource.write", target)  # M10 spec §3.1
             issues: list[Issue] = []
-            resource_type = lookup(s, ResourceType, data.resource_type_id, ("resource_type_id",), issues)
+            resource_type = type_for_values(s, data.resource_type_id, ("resource_type_id",), issues)
             if data.calendar_id is not None:
                 lookup_shared(s, Calendar, data.calendar_id, ("calendar_id",), issues)
             raise_issues(issues)
@@ -178,9 +178,10 @@ class Resources:
             defs = field_defs(resource_type.field_defs)
             types = self._ctx.plugins.field_types
             values, issues = kept_values(defs, types, {}, data.fields)  # M4 spec §7
-            raise_issues([*issues, *validate_values(defs, values, types)])
-            values = canonical_pictures(defs, values)  # stored as one spelling
+            raise_issues([*issues, *validate_values(defs, values, types, read=s)])
+            values = canonical_refs(defs, canonical_pictures(defs, values))  # stored as one spelling
             raise_issues(picture_issues(s, defs, {}, values))  # M8 spec §6.1
+            raise_issues(reference_issues(s, defs, {}, values))  # M10 spec §3.4
             ensure_external_id_free(s, Resource, data.external_id)
             _ensure_user_free(s, data.user_id)
             resource = Resource(
@@ -190,6 +191,7 @@ class Resources:
                 fields=visible_values(defs, values),
                 calendar_id=data.calendar_id,
                 user_id=data.user_id,
+                active_until=data.active_until,
                 description=data.description,
                 meta=data.metadata,
                 external_id=data.external_id,
@@ -202,6 +204,11 @@ class Resources:
             if private and not visibility.resource_fields(out, private):
                 # Private values the writer couldn't read back (M3 spec §4.3, M10 spec §3.2): nothing is kept.
                 raise_issues([Issue("field.private", ("fields", key)) for key in private])
+            # after the private check, so a writer who may not set a private unique field learns nothing from it
+            db = self._ctx.db
+            raise_issues(
+                unique_issues(s, db, resource_type.id, defs, values, own_id=resource.id, before={}, moved=True)
+            )
             events.created(s, "resource", out, workspace_id=None, facts=resource_event_facts(defs))
             return visibility.redacted_resource(out, defs)
 
@@ -225,8 +232,9 @@ class Resources:
                 lookup_shared(s, Calendar, changes["calendar_id"], ("calendar_id",), issues)
             resource_type = resource.resource_type
             type_changed = "resource_type_id" in changes and changes["resource_type_id"] != resource.resource_type_id
-            if type_changed:
-                found = lookup(s, ResourceType, changes["resource_type_id"], ("resource_type_id",), issues)
+            if type_changed or "fields" in changes:  # the values are checked against the type, held (M10 spec §3.4)
+                type_id = changes["resource_type_id"] if type_changed else resource.resource_type_id
+                found = type_for_values(s, type_id, ("resource_type_id",), issues)
                 raise_issues(issues)
                 assert found is not None
                 resource_type = found
@@ -240,9 +248,24 @@ class Resources:
                 sent = written if written is not None else visible_values(defs, resource.fields)
                 types = self._ctx.plugins.field_types
                 values, issues = kept_values(defs, types, resource.fields, sent)  # M4 spec §7
-                raise_issues([*issues, *validate_values(defs, values, types)])
-                values = canonical_pictures(defs, values)  # stored as one spelling
+                raise_issues([*issues, *validate_values(defs, values, types, read=s)])
+                values = canonical_refs(defs, canonical_pictures(defs, values))  # stored as one spelling
                 raise_issues(picture_issues(s, defs, resource.fields, values))  # only the pictures that changed
+                # only the references that changed; on a move, all of them (another type's field may name the key)
+                raise_issues(reference_issues(s, defs, {} if type_changed else resource.fields, values))
+                db = self._ctx.db
+                raise_issues(
+                    unique_issues(
+                        s,
+                        db,
+                        resource_type.id,
+                        defs,
+                        values,
+                        own_id=resource.id,
+                        before=resource.fields,
+                        moved=type_changed,
+                    )
+                )
                 changes["fields"] = visible_values(defs, values)
             if "external_id" in changes:
                 ensure_external_id_free(s, Resource, changes["external_id"], resource.id)

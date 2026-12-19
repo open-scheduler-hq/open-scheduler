@@ -3,7 +3,7 @@ Ben, linked to their person resources (shared by the vacation and staffing works
 provider."""
 
 import tempfile
-from collections.abc import Generator, Mapping
+from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Final
@@ -52,10 +52,15 @@ def link(env: Env, resource_id: str, user: str) -> None:
 
 
 @contextmanager
-def world(db: Database, replies: list[Any] | None = None, **settings: Any) -> Generator[World]:
+def world(
+    db: Database, replies: list[Any] | None = None, *, plugins: Sequence[object] = (), **settings: Any
+) -> Generator[World]:
     fake = FakeProvider(replies=replies or [{"ok": True}])
     directory = tempfile.TemporaryDirectory()
-    with directory, client_for(db, fake=fake, plugins=[TemplatesPlugin()], files=LocalFiles(directory.name)) as env:
+    with (
+        directory,
+        client_for(db, fake=fake, plugins=[TemplatesPlugin(), *plugins], files=LocalFiles(directory.name)) as env,
+    ):
         call(env.client, "PUT", "/settings", own_key(**settings), status=200)
         made = {pack: apply(env, pack) for pack in ("vacation", "equipment", "staffing")}
         resources: dict[str, dict[str, str]] = {}

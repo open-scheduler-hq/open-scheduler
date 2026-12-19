@@ -86,10 +86,10 @@ def test_rules_come_back_with_their_defaults(client: TestClient) -> None:
     )
     assert (saved["granularity"], saved["minute_step"]) == ("minute", 30)
     assert saved["rules"] == [
-        {"kind": "duration", "min": "PT30M", "max": "PT8H", "on_violation": "reject"},
-        {"kind": "notice", "min": "PT1H", "max": None, "on_violation": "warn"},
-        {"kind": "working_time", "scope": "entire", "on_violation": "reject"},
-        {"kind": "overlap", "booking_type_ids": [vacation], "on_violation": "reject"},
+        {"kind": "duration", "min": "PT30M", "max": "PT8H", "on_violation": "reject", "resource_ids": []},
+        {"kind": "notice", "min": "PT1H", "max": None, "on_violation": "warn", "resource_ids": []},
+        {"kind": "working_time", "scope": "entire", "on_violation": "reject", "resource_ids": []},
+        {"kind": "overlap", "booking_type_ids": [vacation], "on_violation": "reject", "resource_ids": []},
     ]
     assert call(client, "GET", f"/booking-types/{saved['id']}", status=200) == saved
     plain = call(client, "GET", f"/booking-types/{vacation}", status=200)

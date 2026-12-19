@@ -14,7 +14,7 @@ from ..engine.durations import Duration, add_duration, parse_duration
 from ..engine.fields import Issue
 from ..engine.free import FreeQuery, ResourceFacts, default_step, free_slots
 from ..engine.localtime import zone
-from ..engine.rules import AllowedUsersRule, Granularity, TypeRules, allowed_users_refusal
+from ..engine.rules import AllowedUsersRule, Granularity, PluginRule, TypeRules, allowed_users_refusal, applicable
 from ..errors import ValidationFailed
 from ..schemas import FreeSlotOut, FreeTimeOut
 from ..storage.models import Booking, BookingResource, BookingType, Resource, Workspace, WorkspaceNode
@@ -24,6 +24,7 @@ from .booking_types import type_rules
 from .calendars import resolved_calendars, resource_calendar_id
 from .context import Context, check_calendar_window, get_or_404, raise_issues
 from .convert import workspace_out
+from .principals import plugin_refusals
 from .rule_read import SessionRead
 
 __all__ = ["MAX_FREE_RESOURCES", "MAX_FREE_WINDOW", "Availability"]
@@ -96,7 +97,8 @@ class Availability:
         """The slots of `[start, end)` (at most 62 days) of `length` in which every resource of `resource_ids` (1–20,
         in the workspace's tree) is free, on the `step` grid in the workspace's zone (decision 3).
         With `booking_type_id`, the type's rules, pools and default amount; and when its `allowed_users` rule refuses
-        the caller a resource, that resource is `refused` and no slot is offered. Needs `workspace.view`."""
+        the caller a resource, or the resource isn't of a type it books (M10 spec §3.6), that resource is `refused` and
+        no slot is offered. Needs `workspace.view`."""
         ctx = self._ctx
         start, end = check_calendar_window(start, end)
         issues: list[Issue] = []
@@ -142,7 +144,10 @@ class Availability:
             )
             rows = {r.id: r for r in s.scalars(select(Resource).where(Resource.id.in_(ids)))}
             if booking_type is not None and rules is not None:
-                refused = self._refused(s, workspace_id, rules, ids)
+                allowed = {uuid.UUID(id) for id in booking_type.resource_type_ids or ()}
+                other = [id for id in ids if allowed and rows[id].resource_type_id not in allowed]  # M10 spec §3.6
+                mine = self._refused(s, workspace_id, booking_type.id, rules, ids)
+                refused = [*other, *(id for id in mine if id not in other)]
                 if refused:
                     return FreeTimeOut(slots=[], cut=False, refused=refused)
             uses = {id: resource_calendar_id(rows[id]) for id in ids}
@@ -186,11 +191,23 @@ class Availability:
         )
 
     def _refused(
-        self, s: OSSession, workspace_id: uuid.UUID, rules: TypeRules, ids: Sequence[uuid.UUID]
+        self,
+        s: OSSession,
+        workspace_id: uuid.UUID,
+        booking_type_id: uuid.UUID,
+        rules: TypeRules,
+        ids: Sequence[uuid.UUID],
     ) -> list[uuid.UUID]:
         """The resources of `ids` the type's `allowed_users` rules refuse the caller, rejecting or warning (decision 2:
-        an offered slot draws no warning), as the booking check decides (`allowed_users_refusal`)."""
-        checked = [rule for rule in rules.rules if isinstance(rule, AllowedUsersRule)]
+        an offered slot draws no warning), as the booking check decides (`allowed_users_refusal`), and those its
+        plugin rules' kinds refuse by `refused_resources` (M10 spec §3.8): each rule only for the resources it covers
+        (§3.7)."""
+        reach = applicable(rules.rules, [str(id) for id in ids])
+        checked = [
+            (index, rule, covered)
+            for index, (rule, covered) in enumerate(zip(rules.rules, reach, strict=True))
+            if isinstance(rule, AllowedUsersRule | PluginRule) and covered
+        ]
         if not checked:
             return []
         read = SessionRead(self._ctx, s, workspace_id)
@@ -198,13 +215,26 @@ class Availability:
         groups = read.user_groups(user)
         resources = read.resources([str(id) for id in ids])
         kinds = read.resource_types()
+        by_plugins: set[str] = set()
+        for index, rule, covered in checked:
+            if isinstance(rule, PluginRule):
+                type_id = str(booking_type_id)
+                by_plugins |= plugin_refusals(self._ctx, rule, read, s, user, groups, type_id, index, covered)
         refused: list[uuid.UUID] = []
         for id in ids:
+            if str(id) in by_plugins:
+                refused.append(id)
+                continue
             resource = resources.get(str(id))
             kind = None if resource is None else kinds.get(resource.resource_type_id)
             if resource is None or kind is None:
                 continue
-            if any(allowed_users_refusal(rule, kind.field_defs, resource.fields, user, groups) for rule in checked):
+            if any(
+                isinstance(rule, AllowedUsersRule)
+                and str(id) in covered
+                and allowed_users_refusal(rule, kind.field_defs, resource.fields, user, groups)
+                for _, rule, covered in checked
+            ):
                 refused.append(id)
         return refused
 

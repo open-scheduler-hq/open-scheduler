@@ -463,6 +463,15 @@ describe('stored rules the editor can’t show', () => {
     expect(rules[0]).toEqual({ kind: 'duration', min: 'P1DT2H', max: 'P2M', on_violation: 'reject' });
   });
 
+  it('keeps a rule’s resources when the row is edited (M10 spec §3.7)', async () => {
+    show([{ kind: 'duration', min: null, max: 'PT2H', on_violation: 'reject', resource_ids: ['r-1'] }]);
+    await screen.findByRole('group', { name: 'Rule 1: Length' });
+    setBound(1, 'Length', 'At most', '3', 'hours');
+    expect(await save()).toEqual([
+      { kind: 'duration', min: null, max: 'PT3H', on_violation: 'reject', resource_ids: ['r-1'] },
+    ]);
+  });
+
   it('refuses an overlap row that dropping its gone types would leave empty', async () => {
     show([{ kind: 'overlap', booking_type_ids: ['bt-gone'] }]);
     await screen.findByRole('group', { name: 'Rule 1: No overlap' });

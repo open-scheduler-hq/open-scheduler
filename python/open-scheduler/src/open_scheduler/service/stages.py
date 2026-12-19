@@ -10,11 +10,19 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import or_, select
 
-from ..engine.approval import ApprovalStage, field_principals, named, stage_at, stages_of
+from ..engine.approval import (
+    ApprovalStage,
+    approver_fields,
+    field_principals,
+    named,
+    referenced_ids,
+    stage_at,
+    stages_of,
+)
 from ..engine.localtime import zone
-from ..hooks import BookingFacts, User
+from ..hooks import BookingFacts, User, reserved_user_id
 from ..schemas import BookingDraft, BookingOut, SeriesOut
-from ..storage.models import ApprovalSubstitute, BookingType, Resource, Workspace, WorkspaceNode
+from ..storage.models import ApprovalSubstitute, BookingType, Resource, ResourceType, Workspace, WorkspaceNode
 from ..storage.tenant import OSSession
 
 if TYPE_CHECKING:
@@ -30,6 +38,7 @@ __all__ = [
     "on_behalf_of",
     "prime_stages",
     "stage_facts",
+    "stage_principals",
     "standing_in_for",
     "stands_in",
     "substitutes_of",
@@ -88,16 +97,24 @@ def workspace_approvers(ctx: "Context", s: OSSession) -> frozenset[uuid.UUID]:
                 permissions.setdefault(workspace_id, set()).add(stage.permission)
     approves = {ws for ws, wanted in permissions.items() if wanted & ctx.permissions_in(s, ws)}
     if fields.keys() - approves:
-        trees = s.execute(
-            select(WorkspaceNode.workspace_id, Resource.fields, Resource.user_id)
-            .join(Resource, Resource.id == WorkspaceNode.resource_id)
-            .where(WorkspaceNode.workspace_id.in_(list(fields.keys() - approves)))
+        trees = [
+            (workspace_id, approver_fields(values, defs), user_id)
+            for workspace_id, values, defs, user_id in s.execute(
+                select(WorkspaceNode.workspace_id, Resource.fields, ResourceType.field_defs, Resource.user_id)
+                .join(Resource, Resource.id == WorkspaceNode.resource_id)
+                .join(ResourceType, ResourceType.id == Resource.resource_type_id)
+                .where(WorkspaceNode.workspace_id.in_(list(fields.keys() - approves)))
+            )
+        ]
+        refs = referenced_ids(
+            (values or {}).get(key) for workspace_id, values, _ in trees for key in fields[workspace_id]
         )
+        referenced = ctx.resource_users(s, sorted(refs))  # M10 spec §3.5: one query for every reference
         for workspace_id, values, row_user in trees:
             if workspace_id in approves or row_user == ctx.user.id:
                 continue
             for key in fields[workspace_id]:
-                users, groups = field_principals([(values or {}).get(key)])
+                users, groups = _principals_of([(values or {}).get(key)], referenced)
                 if named(users, groups, ctx.user.id, ctx.user.groups):
                     approves.add(workspace_id)
                     break
@@ -107,12 +124,37 @@ def workspace_approvers(ctx: "Context", s: OSSession) -> frozenset[uuid.UUID]:
     return found
 
 
-def prime_stages(s: OSSession, resource_ids: Sequence[uuid.UUID], type_ids: Sequence[uuid.UUID]) -> None:
-    """Read the stages of these types, and, when one has a field stage, the fields of these resources, in one query
-    each, before asking about many bookings (a timeline, a list)."""
+def prime_stages(
+    ctx: "Context", s: OSSession, resource_ids: Sequence[uuid.UUID], type_ids: Sequence[uuid.UUID]
+) -> None:
+    """Read the stages of these types, and, when one has a field stage, the fields of these resources and the users of
+    the resources those fields reference, in one query each, before asking about many bookings (a timeline, a list)."""
     stages = _type_stages(s, type_ids)
-    if any(stage.field is not None for id in type_ids for stage in stages.get(id, ())):
-        _resource_fields(s, resource_ids)
+    keys = {stage.field for id in type_ids for stage in stages.get(id, ()) if stage.field is not None}
+    if keys:
+        fields = _resource_fields(s, resource_ids)
+        refs = referenced_ids(fields.get(id, {}).get(key) for id in resource_ids for key in keys)
+        if refs:
+            ctx.resource_users(s, sorted(refs))
+
+
+def stage_principals(
+    ctx: "Context", s: OSSession, key: str, resource_ids: Sequence[uuid.UUID]
+) -> tuple[frozenset[str], frozenset[str]]:
+    """The users and groups a field stage's field `key` names on these resources (M8 spec §3.2): a `principals`
+    value's, and the user of the resource a `resource` value references (M10 spec §3.5). A reference to a resource
+    without a user, or to none any more, names nobody."""
+    fields = _resource_fields(s, resource_ids)
+    values = [fields.get(id, {}).get(key) for id in resource_ids]
+    return _principals_of(values, ctx.resource_users(s, sorted(referenced_ids(values))))
+
+
+def _principals_of(
+    values: Sequence[object], referenced: Mapping[uuid.UUID, str | None]
+) -> tuple[frozenset[str], frozenset[str]]:
+    users, groups = field_principals(values)
+    named_users = {referenced.get(id) for id in referenced_ids(values)}
+    return users | {u for u in named_users if u is not None and not reserved_user_id(u)}, groups
 
 
 # --- reading ----------------------------------------------------------------------------------------------------------
@@ -134,12 +176,16 @@ def _type_stages(s: OSSession, ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, tupl
 
 
 def _resource_fields(s: OSSession, ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, Mapping[str, Any]]:
-    """The custom fields of at least these resources, as stored."""
+    """The custom fields of at least these resources, as a field stage reads them (`approver_fields`)."""
     known: dict[uuid.UUID, Mapping[str, Any]] = s.info.setdefault(STAGE_FIELDS_KEY, {})
     missing = [id for id in dict.fromkeys(ids) if id not in known]
     if missing:
-        rows = s.execute(select(Resource.id, Resource.fields).where(Resource.id.in_(missing)))
-        known.update({id: fields for id, fields in rows})
+        rows = s.execute(
+            select(Resource.id, Resource.fields, ResourceType.field_defs)
+            .join(ResourceType, ResourceType.id == Resource.resource_type_id)
+            .where(Resource.id.in_(missing))
+        )
+        known.update({id: approver_fields(fields, defs) for id, fields, defs in rows})
         for id in missing:
             known.setdefault(id, {})
     return known
@@ -150,8 +196,7 @@ def _current_principals(
 ) -> tuple[frozenset[str], frozenset[str]]:
     """The users and groups the field names on the target's resources, less the users involved in it (decision 10);
     groups always count."""
-    fields = _resource_fields(s, resource_ids)
-    users, groups = field_principals(fields.get(id, {}).get(key) for id in resource_ids)
+    users, groups = stage_principals(ctx, s, key, resource_ids)
     rows = ctx.resource_users(s, resource_ids)
     involved = {target.created_by, target.booked_for, *(rows[id] for id in resource_ids)}
     return users - {user for user in involved if user is not None}, groups

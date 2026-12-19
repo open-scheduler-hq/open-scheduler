@@ -6,7 +6,7 @@ the registry checks them once at startup, and the library keeps them.
 
 import re
 import uuid
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from ..schemas import BookingOut, EventOut, PrivateBookingOut, SeriesOut
     from ..service import Scheduler, SchedulerSession
     from ..service.jobs import Running
+    from .read import WorkspaceRead
     from .spec import RuleCheck, RuleViolation
 
 __all__ = [
@@ -260,11 +261,30 @@ class RuleKind:
     <name>, "params": {...}, "on_violation": "reject" | "warn"}`; `params` is the Pydantic model a rule's params are
     checked against. `check` gets a `RuleCheck` for each booking of the type that's checked, and returns what the
     booking breaks (nothing: it passes). What it finds rejects or warns as the rule's `on_violation` says, and is
-    overridable, like the built-in kinds' findings."""
+    overridable, like the built-in kinds' findings. `refused_resources`, optional, answers which resources the rule
+    would refuse a user (M10 spec §3.8), so the allowed-resources read and the free-time search agree with `check`."""
 
     name: str
     params: type[BaseModel]
     check: "Callable[[RuleCheck], Sequence[RuleViolation]]"
+    refused_resources: "Callable[[RefusalCheck], Collection[str]] | None" = None
+
+
+@dataclass(frozen=True)
+class RefusalCheck:
+    """What a rule kind's `refused_resources` gets (M10 spec §3.8): the workspace, read-only; the write's or read's
+    session for the plugin's own tables, filtered to the tenant, to read with; the user and their groups; the type; the
+    rule's params as the kind's model parsed them and its index; and the resources the rule covers, of which it answers
+    the ones it would refuse the user."""
+
+    read: "WorkspaceRead"
+    tables: "Session"
+    user_id: str
+    groups: tuple[str, ...]
+    booking_type_id: str
+    params: Any
+    index: int
+    resource_ids: frozenset[str]
 
 
 @dataclass(frozen=True)

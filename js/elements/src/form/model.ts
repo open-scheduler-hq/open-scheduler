@@ -227,7 +227,8 @@ export class FormModel {
   #readRefused(): void {
     if (this.state !== 'ready' || this.#draft === undefined) return;
     const type = this.type;
-    const ruled = type?.rules.some((rule) => rule.kind === 'allowed_users') ?? false;
+    // `allowed_users` rules, and plugin rules, whose kinds may answer which resources they refuse (M10 spec §3.8)
+    const ruled = type?.rules.some((rule) => rule.kind === 'allowed_users' || rule.kind === 'plugin') ?? false;
     const user = this.bookedFor ?? this.timeline.user.id;
     const key = ruled && type ? `${type.id}|${user}` : '';
     if (key === this.#refusedKey) return;

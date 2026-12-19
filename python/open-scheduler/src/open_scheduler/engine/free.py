@@ -38,6 +38,7 @@ from .rules import (
     TypeRules,
     WorkingTimeRule,
     _plus,  # pyright: ignore[reportPrivateUsage]: the notice rule's own bound, so the clip matches it
+    applicable,
     check_type_rules,
 )
 from .types import Allocation, Blocks, BookingSpec, OnConflict
@@ -102,12 +103,18 @@ class FreeResult:
     cut: bool
 
 
-def timed(query: FreeQuery) -> bool:
-    """Whether whole-slot working time applies: a query without a type, or for an `any` or `minute` type without a
-    working-time rule of its own (which then decides, as for a booking)."""
+def timed(query: FreeQuery, resource_id: str | None = None) -> bool:
+    """Whether whole-slot working time applies (to `resource_id`, or to every resource): a query without a type, or for
+    an `any` or `minute` type without a working-time rule covering the resource (which then decides, as for a
+    booking; M10 spec §3.7)."""
     if query.rules is None:
         return True
-    own = any(isinstance(rule, WorkingTimeRule) for rule in query.rules.rules)
+    items = query.rules.rules
+    covered = applicable(items, [] if resource_id is None else [resource_id])
+    own = any(
+        isinstance(rule, WorkingTimeRule) and (resource_id is None or reach)
+        for rule, reach in zip(items, covered, strict=True)
+    )
     return query.rules.granularity in (Granularity.ANY, Granularity.MINUTE) and not own
 
 
@@ -177,7 +184,7 @@ def free_slots(
     calendars = {r.id: r.calendar for r in resources}
     working = _working_filter(query, resources, low - _DAY, high + _DAY, holidays)
     found: list[FreeSlot] = []
-    for start, end in candidate_slots(_within_notice(query)):
+    for start, end in candidate_slots(_within_notice(query, [r.id for r in resources])):
         if end <= start or not all(room[r.id].holds(start, end) for r in resources):
             continue
         if working is not None and not working(start, end):
@@ -213,14 +220,15 @@ def free_slots(
     return FreeResult(tuple(found), False)
 
 
-def _within_notice(query: FreeQuery) -> FreeQuery:
-    """The query with its starts clipped to what the type's notice rules allow: a start before
-    `now + min` or after `now + max` is refused whether the rule rejects or warns, so it isn't walked at all."""
+def _within_notice(query: FreeQuery, ids: Sequence[str]) -> FreeQuery:
+    """The query with its starts clipped to what the type's notice rules covering an asked resource allow (M10 spec
+    §3.7): a start before `now + min` or after `now + max` is refused whether the rule rejects or warns, so it isn't
+    walked at all."""
     if query.rules is None:
         return query
     start, end = query.start, query.end
-    for rule in query.rules.rules:
-        if not isinstance(rule, NoticeRule):
+    for rule, reach in zip(query.rules.rules, applicable(query.rules.rules, ids), strict=True):
+        if not isinstance(rule, NoticeRule) or not reach:
             continue
         if rule.min is not None and (bound := _plus(query.now, rule.min, query.tz)) is not None:
             start = max(start, bound)
@@ -239,15 +247,22 @@ def _working_filter(
     `some`, some of it in the slot. The booking check still decides; this only keeps it from slots that can't pass."""
     if query.rules is None:
         return None
-    scopes = {rule.scope for rule in query.rules.rules if isinstance(rule, WorkingTimeRule)}
-    if not scopes:
+    items = query.rules.rules
+    reach = applicable(items, [r.id for r in resources])
+    rooms: list[tuple[_Room, set[Scope]]] = []
+    for r in resources:
+        scopes = {
+            rule.scope
+            for rule, ids in zip(items, reach, strict=True)
+            if isinstance(rule, WorkingTimeRule) and r.id in ids
+        }
+        if scopes and r.calendar is not None:  # only the rules covering the resource (M10 spec §3.7)
+            rooms.append((_Room(normalize(working_time(r.calendar, low, high, holidays))), scopes))
+    if not rooms:
         return None
-    rooms = [
-        _Room(normalize(working_time(r.calendar, low, high, holidays))) for r in resources if r.calendar is not None
-    ]
 
     def passes(start: datetime, end: datetime) -> bool:
-        for room in rooms:
+        for room, scopes in rooms:
             if Scope.ENTIRE in scopes and not room.holds(start, end):
                 return False
             if Scope.ENDPOINTS in scopes and not (room.contains(start) and room.touches(end)):
@@ -311,7 +326,7 @@ def _free_intervals(
 ) -> list[Interval]:
     """Where a slot on this resource may lie: working time (timed queries), minus blocked periods, minus the type's
     overlap rules' bookings, minus where the amount doesn't fit."""
-    if timed(query) and resource.calendar is not None:
+    if timed(query, resource.id) and resource.calendar is not None:
         base = working_time(resource.calendar, low, high, holidays)
     else:
         base = [(low, high)]
@@ -324,8 +339,9 @@ def _free_intervals(
         cuts.append((period.start, period.end))
     active = [b for b in existing if b.active]
     if query.rules is not None:
-        for rule in query.rules.rules:
-            if isinstance(rule, OverlapRule):
+        items = query.rules.rules
+        for rule, reach in zip(items, applicable(items, [resource.id]), strict=True):
+            if isinstance(rule, OverlapRule) and reach:  # the overlap rules covering it (M10 spec §3.7)
                 types = rule.booking_type_ids or frozenset({query.booking_type_id})
                 cuts.extend(
                     (b.start, b.end)

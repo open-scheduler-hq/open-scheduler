@@ -106,6 +106,16 @@
             ],
             "title": "On Violation",
             "default": "reject"
+          },
+          "resource_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Resource Ids",
+            "description": "Only for these resources, replacing the type's rule of this kind for them (M10 spec §3.7); empty: every resource the type's limited rules of this kind don't cover. Two limited rules of a kind (a plugin's: of a name) may not share a resource."
           }
         },
         "additionalProperties": false,
@@ -1675,6 +1685,16 @@
             "description": "The kind's prototype (M10 spec §3.6): takes no bookings and isn't offered in booking forms; managers of the kind create types by copying it. At most one per kind and workspace.",
             "default": false
           },
+          "resource_type_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Resource Type Ids",
+            "description": "The resource types its bookings may book (M10 spec §3.6); empty: any. A booking that adds a resource of another type is refused (`booking.resource_type`); resources a booking already has keep passing."
+          },
           "description": {
             "anyOf": [
               {
@@ -1890,6 +1910,15 @@
             "title": "Prototype",
             "description": "The kind's prototype (M10 spec §3.6): takes no bookings and isn't offered in booking forms; managers of the kind create types by copying it. At most one per kind and workspace.",
             "default": false
+          },
+          "resource_type_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Resource Type Ids",
+            "description": "The resource types its bookings may book (M10 spec §3.6); empty: any. A booking that adds a resource of another type is refused (`booking.resource_type`); resources a booking already has keep passing."
           },
           "description": {
             "anyOf": [
@@ -2243,6 +2272,23 @@
             ],
             "title": "Prototype",
             "description": "The kind's prototype (M10 spec §3.6): takes no bookings and isn't offered in booking forms; managers of the kind create types by copying it. At most one per kind and workspace."
+          },
+          "resource_type_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "type": "array",
+                "maxItems": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resource Type Ids",
+            "description": "The resource types its bookings may book (M10 spec §3.6); empty: any. A booking that adds a resource of another type is refused (`booking.resource_type`); resources a booking already has keep passing."
           },
           "description": {
             "anyOf": [
@@ -3175,6 +3221,16 @@
             ],
             "title": "On Violation",
             "default": "reject"
+          },
+          "resource_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Resource Ids",
+            "description": "Only for these resources, replacing the type's rule of this kind for them (M10 spec §3.7); empty: every resource the type's limited rules of this kind don't cover. Two limited rules of a kind (a plugin's: of a name) may not share a resource."
           }
         },
         "additionalProperties": false,
@@ -3260,6 +3316,16 @@
             ],
             "title": "On Violation",
             "default": "reject"
+          },
+          "resource_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Resource Ids",
+            "description": "Only for these resources, replacing the type's rule of this kind for them (M10 spec §3.7); empty: every resource the type's limited rules of this kind don't cover. Two limited rules of a kind (a plugin's: of a name) may not share a resource."
           }
         },
         "additionalProperties": false,
@@ -3958,7 +4024,7 @@
             "maxLength": 100,
             "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)?$",
             "title": "Type",
-            "description": "A core type (`text`, `number`, `boolean`, `date`, `select`; `principals` on resource types only, M8 spec §2.1) or an active plugin's (`<plugin>.<type>`, listed by `GET /v1/plugins`)."
+            "description": "A core type (`text`, `number`, `boolean`, `date`, `select`; `principals`, `image` and `resource` on resource types only, M8 spec §2.1, §6.1, M10 spec §3.4) or an active plugin's (`<plugin>.<type>`, listed by `GET /v1/plugins`)."
           },
           "required": {
             "type": "boolean",
@@ -3989,6 +4055,29 @@
             "type": "boolean",
             "title": "Private",
             "default": false
+          },
+          "unique": {
+            "type": "boolean",
+            "title": "Unique",
+            "description": "No two resources of the type hold the same value; text compares ignoring case, and empty values don't count (M10 spec §3.4). On resource types, for `text`, `date`, a single `select` and `resource`.",
+            "default": false
+          },
+          "resource_type_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "type": "array",
+                "maxItems": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resource Type Ids",
+            "description": "A `resource` field's allowed resource types (M10 spec §3.4); null or empty: any."
           },
           "settings": {
             "anyOf": [
@@ -4163,7 +4252,7 @@
           "refused"
         ],
         "title": "FreeTimeOut",
-        "description": "The free slots, in time order, at most 50 (`cut` when there were more). `refused`: resources the type's\n`allowed_users` rule refuses the caller; with any, no slot is offered. Nothing about who holds a resource or why."
+        "description": "The free slots, in time order, at most 50 (`cut` when there were more). `refused`: resources the type's\n`allowed_users` rule refuses the caller, or of a resource type it doesn't book (M10 spec §3.6); with any, no slot is\noffered. Nothing about who holds a resource or why."
       },
       "GroupOut": {
         "properties": {
@@ -5140,6 +5229,16 @@
             ],
             "title": "On Violation",
             "default": "reject"
+          },
+          "resource_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Resource Ids",
+            "description": "Only for these resources, replacing the type's rule of this kind for them (M10 spec §3.7); empty: every resource the type's limited rules of this kind don't cover. Two limited rules of a kind (a plugin's: of a name) may not share a resource."
           }
         },
         "additionalProperties": false,
@@ -5356,6 +5455,16 @@
             ],
             "title": "On Violation",
             "default": "reject"
+          },
+          "resource_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Resource Ids",
+            "description": "Only for these resources, replacing the type's rule of this kind for them (M10 spec §3.7); empty: every resource the type's limited rules of this kind don't cover. Two limited rules of a kind (a plugin's: of a name) may not share a resource."
           }
         },
         "additionalProperties": false,
@@ -5934,6 +6043,16 @@
             "type": "object",
             "title": "Params",
             "description": "A JSON object of at most 4 KiB."
+          },
+          "resource_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Resource Ids",
+            "description": "Only for these resources, replacing the type's rule of this kind for them (M10 spec §3.7); empty: every resource the type's limited rules of this kind don't cover. Two limited rules of a kind (a plugin's: of a name) may not share a resource."
           }
         },
         "additionalProperties": false,
@@ -7731,6 +7850,19 @@
             ],
             "title": "User Id"
           },
+          "active_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Until",
+            "description": "The last day it's in use (M10 spec §3.15), in the workspace's zone: a timeline of a window that starts after it leaves the resource out unless it has a booking there; listing and booking it are unchanged. None: always."
+          },
           "description": {
             "anyOf": [
               {
@@ -7824,6 +7956,19 @@
               }
             ],
             "title": "User Id"
+          },
+          "active_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Until",
+            "description": "The last day it's in use (M10 spec §3.15), in the workspace's zone: a timeline of a window that starts after it leaves the resource out unless it has a booking there; listing and booking it are unchanged. None: always."
           },
           "description": {
             "anyOf": [
@@ -8012,6 +8157,19 @@
               }
             ],
             "title": "User Id"
+          },
+          "active_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Until",
+            "description": "The last day it's in use (M10 spec §3.15), in the workspace's zone: a timeline of a window that starts after it leaves the resource out unless it has a booking there; listing and booking it are unchanged. None: always."
           },
           "description": {
             "anyOf": [
@@ -11083,6 +11241,16 @@
             ],
             "title": "On Violation",
             "default": "reject"
+          },
+          "resource_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Resource Ids",
+            "description": "Only for these resources, replacing the type's rule of this kind for them (M10 spec §3.7); empty: every resource the type's limited rules of this kind don't cover. Two limited rules of a kind (a plugin's: of a name) may not share a resource."
           }
         },
         "additionalProperties": false,
@@ -18669,7 +18837,7 @@
           "timeline"
         ],
         "summary": "Get Timeline",
-        "description": "Everything a timeline view of `[from, to)` needs. `busy` carries only the load other workspaces put on\nresources in this tree: no ids, types or details. `non_working` holds each calendar's non-working time, once per\ncalendar a resource in the tree uses; `blocked_periods` those that overlap the window.",
+        "description": "Everything a timeline view of `[from, to)` needs. `busy` carries only the load other workspaces put on\nresources in this tree: no ids, types or details. `non_working` holds each calendar's non-working time, once per\ncalendar a resource in the tree uses; `blocked_periods` those that overlap the window. A resource whose\n`active_until` is before the window's first day and that has no booking in it is left out, with its node, unless\n`include_inactive` (M10 spec §3.15).",
         "operationId": "get_timeline",
         "parameters": [
           {
@@ -18720,6 +18888,16 @@
               "title": "Locale"
             },
             "description": "The language of holiday names, such as `en` or `de-AT`. Where a country's holidays have no names in it, they come in the country's own language."
+          },
+          {
+            "name": "include_inactive",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Inactive"
+            }
           }
         ],
         "responses": {

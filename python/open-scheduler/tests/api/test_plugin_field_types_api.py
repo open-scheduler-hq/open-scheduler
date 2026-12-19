@@ -33,7 +33,16 @@ def test_a_plugin_fields_values_are_checked_with_its_settings(alice: TestClient)
     room = lab(alice, field_defs=[TICKET])
     stored = call(alice, "GET", f"/booking-types/{room.booking_type}", status=200)["field_defs"]
     assert stored == [
-        {**TICKET, "description": None, "required": False, "options": None, "multiple": False, "private": False}
+        {
+            **TICKET,
+            "description": None,
+            "required": False,
+            "options": None,
+            "multiple": False,
+            "private": False,
+            "unique": False,
+            "resource_type_ids": None,
+        }
     ]
     assert book(alice, room, at(9), at(10), fields={"ticket": "OPS-12"})["fields"] == {"ticket": "OPS-12"}
     body = problem(

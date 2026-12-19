@@ -274,6 +274,37 @@ describe('FieldDefsEditor', () => {
   });
 });
 
+describe('unique and resource fields (M10 spec §3.4)', () => {
+  const UNIQUE: FieldDef = { ...SERIAL, unique: true };
+  const LEAD: FieldDef = {
+    key: 'lead',
+    label: 'Lead',
+    type: 'resource',
+    required: false,
+    private: false,
+    resource_type_ids: ['rt-member'],
+  };
+
+  it('keeps a field’s uniqueness and a resource field’s types when the row is edited', async () => {
+    show([UNIQUE, LEAD], { principals: true });
+    await screen.findByRole('group', { name: 'Field 2' });
+    type(row(1).getByLabelText('Label'), 'Serial no.');
+    type(row(2).getByLabelText('Label'), 'Team lead');
+    expect(await save()).toEqual([
+      { ...UNIQUE, label: 'Serial no.' },
+      { ...LEAD, label: 'Team lead' },
+    ]);
+  });
+
+  it('drops them when the row’s type changes to one that can’t hold them', async () => {
+    show([LEAD], { principals: true });
+    await screen.findByRole('group', { name: 'Field 1' });
+    fireEvent.change(row(1).getByLabelText('Type'), { target: { value: 'number' } });
+    const [def] = await save();
+    expect(def).toEqual({ key: 'lead', label: 'Lead', type: 'number', required: false, private: false });
+  });
+});
+
 describe('lists of values (M8 spec §2.1, §2.2)', () => {
   it('offers "People and groups" only where it’s allowed (resource types), without settings', async () => {
     show([], { principals: true });

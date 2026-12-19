@@ -482,7 +482,9 @@ class FormView {
   #days: { readonly zone: string; readonly translator: Translator } | undefined;
   readonly #view: ViewOptions;
   readonly #document: Document;
-  readonly #items: PickerItem[];
+  #items: PickerItem[];
+  /** The type the picker's items are for: they're made again when it changes (M10 spec §3.6). */
+  #itemsType: string;
   readonly #swatch: HTMLSpanElement;
   readonly #title: HTMLHeadingElement;
   readonly #type: HTMLSelectElement;
@@ -549,7 +551,8 @@ class FormView {
     const { translator, close } = view;
     this.#document = frame.ownerDocument;
     const t = (code: string) => translator.t(code);
-    this.#items = pickerItems(model.timeline);
+    this.#itemsType = model.draft.bookingTypeId;
+    this.#items = this.#pickable();
     this.#images = new ImageCache(model.controller.client);
     this.#thumbs = new Thumbnails(this.#images);
 
@@ -794,6 +797,24 @@ class FormView {
     this.#model.setResources([...kept, ...added]);
   }
 
+  /** The picker's items for the draft's type: the resources of the types it books, and those the draft holds. */
+  #pickable(): PickerItem[] {
+    const model = this.#model;
+    const held = model.draft.resources.map((r) => r.resourceId);
+    return pickerItems(model.timeline, model.type?.resource_type_ids ?? [], held);
+  }
+
+  /** The picker's list again, when the type changed. */
+  #relist(): void {
+    if (this.#itemsType === this.#model.draft.bookingTypeId) return;
+    this.#itemsType = this.#model.draft.bookingTypeId;
+    this.#items = this.#pickable();
+    this.#options.clear();
+    this.#refusals.clear();
+    this.#list.replaceChildren(...this.#items.map((item) => this.#option(item)));
+    this.#filter();
+  }
+
   #filter(): void {
     const shown = new Set(matching(this.#items, this.#search.value).map((item) => item.id));
     for (const element of this.#list.children) {
@@ -823,6 +844,7 @@ class FormView {
     this.#readOnlyNote.textContent = readOnlyNote ? this.#t(readOnlyNote) : '';
     this.#type.value = draft.bookingTypeId;
     this.#type.disabled = readOnly || model.isSeries; // a series keeps its type (spec §7.3)
+    this.#relist();
     this.#search.disabled = readOnly;
     const picked = new Set(draft.resources.map((r) => r.resourceId));
     for (const [id, box] of this.#options) {
@@ -1155,6 +1177,7 @@ class FormView {
         initial: model.draft.fields[def.key],
         context,
         document: this.#document,
+        resources: model.timeline.resources,
         builtins: {
           date: (field, { readOnly }, document) =>
             dateEditor(field.label, readOnly, document, weekStartDay(this.#view.locale)),

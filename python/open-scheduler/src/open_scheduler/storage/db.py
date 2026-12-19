@@ -14,7 +14,7 @@ from sqlalchemy import Connection, Engine, create_engine, event, func, select, t
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.orm import Session, sessionmaker
 
-from .models import Booking, BookingSeries, BookingType, Calendar, Quota, Resource, Workspace
+from .models import Booking, BookingSeries, BookingType, Calendar, Quota, Resource, ResourceType, Workspace
 from .tenant import TENANT_KEY, OSSession
 
 __all__ = ["EVENTS_CHANNEL", "Database", "engine_url", "lowercase", "read_notice"]
@@ -289,6 +289,22 @@ class Database:
         read it again: its prototype checks (M10 spec §3.6) must see no booking slip in."""
         statement = select(BookingType).where(BookingType.id == booking_type_id)
         s.execute(statement.with_for_update().execution_options(populate_existing=True)).all()
+
+    def lock_resource_type(self, s: OSSession, resource_type_id: uuid.UUID) -> None:
+        """Lock a resource type's row until the write ends (`FOR UPDATE`; SQLite's write lock already holds it), and
+        read it again: a field made unique (M10 spec §3.4) must see every resource written meanwhile, and resource
+        writes hold the row `FOR KEY SHARE` while they check their values against it."""
+        statement = select(ResourceType).where(ResourceType.id == resource_type_id)
+        s.execute(statement.with_for_update().execution_options(populate_existing=True)).all()
+
+    def lock_unique(self, s: OSSession, resource_type_id: uuid.UUID) -> None:
+        """Make the writes of a resource type's unique values take turns until the transaction ends (M10 spec §3.4):
+        two resources given one value at once can't both pass the check. A PostgreSQL transaction lock of its own; on
+        SQLite, BEGIN IMMEDIATE already serializes writers."""
+        if self.dialect_name != "postgresql":
+            return
+        key = f"open_scheduler.unique:{resource_type_id}"
+        s.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": key})
 
     def lock_quotas(self, s: OSSession, ids: Sequence[uuid.UUID]) -> None:
         """Lock the quotas' rows in id order, so writes that count for the same quota take turns between reading its

@@ -77,6 +77,8 @@ class BookingCheck:
       the allowance and grants it may use (spec §6.4).
     - `read`: the workspace, read-only, for rules that look beyond the booking (M8 spec §2.3); None when the check
       wasn't made by the service, such as in a plugin's own unit test.
+    - `tables`: the write's session, filtered to the tenant, covering the plugins' own tables (M10 spec §3.8), to read
+      with and never to change; None when the check runs outside a write.
     """
 
     candidate: BookingSpec
@@ -91,6 +93,7 @@ class BookingCheck:
     blocked_periods: Sequence[BlockedPeriodSpec] = ()
     quotas: Sequence[QuotaCheck] = ()
     read: WorkspaceRead | None = None
+    tables: Session | None = None
 
 
 @dataclass(frozen=True)
@@ -108,17 +111,26 @@ class RuleViolation:
 class RuleCheck:
     """What a plugin's rule kind checks (M4 spec §8): the booking check (`candidate`, and `stored` on an update, so a
     kind can skip what the change doesn't move, as the built-in kinds do), the rule's `params` as the kind's model
-    parsed them, whether the rule rejects (or only warns), and its index in the type's rules."""
+    parsed them, whether the rule rejects (or only warns), and its index in the type's rules. `resource_ids`: the
+    booking's resources the rule covers (M10 spec §3.7), all of them for a rule without limits; a kind checks these and
+    may read the rest of the booking for context. A finding at another resource is dropped."""
 
     booking: BookingCheck
     params: Any
     rejects: bool
     index: int
+    resource_ids: frozenset[str] = frozenset()
 
     @property
     def read(self) -> WorkspaceRead | None:
         """The booking's workspace, read-only (M8 spec §2.3): `booking.read`."""
         return self.booking.read
+
+    @property
+    def tables(self) -> Session | None:
+        """The write's session, filtered to the tenant, for the plugin's own tables (M10 spec §3.8): `booking.tables`.
+        To read with, never to change."""
+        return self.booking.tables
 
 
 class HookSpec:

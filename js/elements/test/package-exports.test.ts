@@ -92,7 +92,16 @@ describe('the package’s entries', () => {
     expect(manifest.exports['./fields']).toEqual({ types: './dist/fields.d.ts', import: './dist/fields.js' });
     const entry = await import('../src/fields');
     expect(Object.keys(entry).sort()).toEqual(['CORE_FIELD_TYPES', 'buildField']);
-    expect(entry.CORE_FIELD_TYPES).toEqual(['text', 'number', 'boolean', 'date', 'select', 'principals', 'image']);
+    expect(entry.CORE_FIELD_TYPES).toEqual([
+      'text',
+      'number',
+      'boolean',
+      'date',
+      'select',
+      'principals',
+      'image',
+      'resource',
+    ]);
     // The form's own module, so a bundle with both has one of each editor.
     expect(modules.has(resolve(root, 'src/form/fields.ts'))).toBe(true);
   });

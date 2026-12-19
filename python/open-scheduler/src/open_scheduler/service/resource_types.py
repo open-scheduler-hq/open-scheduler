@@ -29,6 +29,7 @@ from .context import (
 )
 from .convert import resource_type_out
 from .files import require_store_for
+from .references import duplicate_issues, listed_type_issues, makes_unique
 from .write_targets import changed_keys
 
 __all__ = ["ResourceTypes"]
@@ -60,6 +61,7 @@ class ResourceTypes:
             self._ctx.authorize("resource_type.write", target)  # M10 spec §3.1
             require_store_for(self._ctx, (), data.field_defs)
             issues = validate_field_defs(data.field_defs, self._ctx.plugins.field_types)
+            issues.extend(listed_type_issues(s, data.field_defs))  # M10 spec §3.4
             if data.calendar_id is not None:
                 lookup_shared(s, Calendar, data.calendar_id, ("calendar_id",), issues)
             raise_issues(issues)
@@ -98,11 +100,17 @@ class ResourceTypes:
                 self._ctx.authorize("tenant.admin", None)
             issues: list[Issue] = []
             if "field_defs" in changes and patch.field_defs is not None:
+                unique = makes_unique(field_defs(resource_type.field_defs), patch.field_defs)
+                if unique:  # resource writes meanwhile either end first or see the field unique (M10 spec §3.4)
+                    self._ctx.db.lock_resource_type(s, resource_type.id)
                 stored = field_defs(resource_type.field_defs)
                 require_store_for(self._ctx, stored, patch.field_defs)
                 issues.extend(validate_field_defs(patch.field_defs, self._ctx.plugins.field_types, stored))
+                issues.extend(listed_type_issues(s, patch.field_defs, stored))
                 held = partial(_resources_hold, s, resource_type.id)
                 issues.extend(field_shape_issues(stored, patch.field_defs, holds_values=held, allow_principals=True))
+                if unique:
+                    issues.extend(duplicate_issues(s, resource_type.id, stored, patch.field_defs))
                 changes["field_defs"] = dump_field_defs(patch.field_defs)
             if changes.get("calendar_id") is not None:
                 lookup_shared(s, Calendar, changes["calendar_id"], ("calendar_id",), issues)

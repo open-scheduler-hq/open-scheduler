@@ -188,12 +188,19 @@ class SchedulerSession:
             raise NotFound(f"no user {user_id!r} is known", code="user.not_found", params={"id": user_id})
 
     def timeline(
-        self, workspace_id: uuid.UUID, *, start: datetime, end: datetime, locale: str | None = None
+        self,
+        workspace_id: uuid.UUID,
+        *,
+        start: datetime,
+        end: datetime,
+        locale: str | None = None,
+        include_inactive: bool = False,
     ) -> TimelineOut:
         """Everything a timeline view of `[start, end)` needs, in one read (spec §5.3, M2 spec §10.1); holiday names
-        in the language that matches `locale` (None: each country's own)."""
+        in the language that matches `locale` (None: each country's own). Resources retired before the window are left
+        out unless `include_inactive` (M10 spec §3.15)."""
         self._ctx.prepare_stages()  # whom a substitute stands in for, before the read
-        return build_timeline(self._ctx, workspace_id, start, end, locale)
+        return build_timeline(self._ctx, workspace_id, start, end, locale, include_inactive=include_inactive)
 
     def utilization(
         self,

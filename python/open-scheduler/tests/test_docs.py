@@ -745,3 +745,24 @@ def test_the_guide_tells_hosts_and_plugin_authors_what_the_m10_spec_asks_of_perm
         "If your hook refuses actions it doesn't know",
     ):
         assert words in guide, words
+
+
+def test_the_guide_covers_the_m10_engine_features() -> None:
+    """Unique and `resource` fields (M10 spec §3.4), what a booking type books (§3.6), rules for some resources (§3.7),
+    the plugin's tables and refusals (§3.8), retired resources (§3.15), and the template places that name them."""
+    guide = " ".join(GUIDE.read_text(encoding="utf-8").split())
+    for words in (
+        "`unique`",
+        '`"resource"`',
+        "`resource_type_ids`",
+        "`resource_ids`",
+        "`refused_resources`",
+        "`check.tables`",
+        "`active_until`",
+        "`include_inactive`",
+        "can learn whether a value exists",
+    ):
+        assert words in guide, words
+    templates = " ".join((GUIDE.parent / "templates.md").read_text(encoding="utf-8").split())
+    for words in ("`resource_types`", "`resources`", "a `resource` field"):
+        assert words in templates, words

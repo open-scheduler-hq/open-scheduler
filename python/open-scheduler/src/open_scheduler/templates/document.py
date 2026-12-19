@@ -18,7 +18,15 @@ import re
 from collections.abc import Iterator, Mapping, Sequence
 from typing import Any, Final, cast
 
-from ..engine.fields import CustomFieldType, FieldDef, Issue, model_issues, validate_field_defs, validate_values
+from ..engine.fields import (
+    CustomFieldType,
+    FieldDef,
+    FieldType,
+    Issue,
+    model_issues,
+    validate_field_defs,
+    validate_values,
+)
 from ..engine.texts import TEXT_LOCALE_PATTERN, best_tag
 
 __all__ = [
@@ -108,10 +116,17 @@ Refs = dict[str, tuple[str, Path]]
 # Where a `$ref` names a known kind: section → (the path inside the item, `_ANY` for an index) → kind (spec §13.1).
 _REF_PLACES: Final[Mapping[str, tuple[tuple[Path, str], ...]]] = {
     "calendars": ((("parent",), "calendar"),),
-    "resource_types": ((("calendar",), "calendar"),),
+    "resource_types": (
+        (("calendar",), "calendar"),
+        (("field_defs", _ANY, "resource_types", _ANY), "resource_type"),  # a `resource` field's (M10 spec §3.4)
+    ),
     "resources": ((("type",), "resource_type"), (("calendar",), "calendar")),
     "tree": ((("resource",), "resource"),),
-    "booking_types": ((("rules", _ANY, "booking_types", _ANY), "booking_type"),),
+    "booking_types": (
+        (("rules", _ANY, "booking_types", _ANY), "booking_type"),
+        (("resource_types", _ANY), "resource_type"),  # M10 spec §3.6
+        (("rules", _ANY, "resources", _ANY), "resource"),  # M10 spec §3.7
+    ),
     "quotas": ((("booking_types", _ANY), "booking_type"), (("allowances", _ANY, "subject"), "resource")),
     "blocked_periods": ((("booking_types", _ANY), "booking_type"), (("nodes", _ANY), "node")),
     "bookings": (
@@ -384,7 +399,14 @@ class _Checker:
             if problems:
                 self.issues.extend(problems)
                 continue
-            defs.append(FieldDef.model_validate(plain))
+            parameter = FieldDef.model_validate(plain)
+            if parameter.unique:  # a parameter is one value: nothing to be unique among (M10 spec §3.4)
+                self.issues.append(_issue((*at, "unique"), "unique_on_resource_types"))
+                continue
+            if parameter.type == FieldType.RESOURCE:  # no resource exists while a template is read
+                self.issues.append(_issue((*at, "type"), "type_not_allowed"))
+                continue
+            defs.append(parameter)
             places.append(index)
         before = len(self.issues)
         for issue in validate_field_defs(defs, self.field_types):
@@ -502,10 +524,30 @@ class _Checker:
             return
         kind, target = found
         expected = None if in_values else expected_kind(section, inner)
+        in_fields = section == "resources" and len(inner) == 2 and inner[0] == "fields"
+        if in_fields and index is not None and self._resource_field(index, inner[1]):
+            expected = "resource"  # a `resource` field's value names a resource (M10 spec §3.4)
         if expected is not None and kind != expected:
             self.issues.append(_issue(at, "ref_kind", expected=expected))
         elif section == "calendars" and inner == ("parent",) and index is not None and cast(int, target[2]) >= index:
             self.issues.append(_issue(at, "ref_order"))
+
+    def _resource_field(self, index: int, key: str | int) -> bool:
+        """Whether `key` is a `resource` field of the type the document's resource `index` names by `$ref`."""
+        item = _cast_list(self.document.get("resources"))[index]
+        kind = cast(dict[str, object], item).get("type") if isinstance(item, dict) else None
+        ref = cast(dict[str, object], kind).get("$ref") if isinstance(kind, dict) else None
+        found = self.refs.get(ref) if isinstance(ref, str) else None
+        if found is None or found[0] != "resource_type":
+            return False
+        type_item = _cast_list(self.document.get("resource_types"))[cast(int, found[1][2])]
+        defs = cast(dict[str, object], type_item).get("field_defs") if isinstance(type_item, dict) else None
+        found_defs = [cast(dict[str, object], d) for d in _cast_list(defs) if isinstance(d, dict)]
+        return any(d.get("key") == key and d.get("type") == FieldType.RESOURCE.value for d in found_defs)
+
+
+def _cast_list(value: object) -> list[object]:
+    return cast(list[object], value) if isinstance(value, list) else []
 
 
 def check_document(document: object, *, field_types: Mapping[str, CustomFieldType] | None = None) -> list[Issue]:

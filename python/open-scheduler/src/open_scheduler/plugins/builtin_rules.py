@@ -59,10 +59,10 @@ class TypeRulesCheck:
 
     @hookimpl(tryfirst=True)
     def validate_booking(self, check: BookingCheck) -> list[Finding]:
-        def plugin_rule(index: int, rule: PluginRule) -> list[Violation]:
-            return self._plugin_rule(check, index, rule)
+        def plugin_rule(index: int, rule: PluginRule, covered: frozenset[str]) -> list[Violation]:
+            return self._plugin_rule(check, index, rule, covered)
 
-        def context_rule(index: int, rule: ContextRule) -> list[Violation]:
+        def context_rule(index: int, rule: ContextRule, covered: frozenset[str]) -> list[Violation]:  # pyright: ignore[reportUnusedParameter]
             try:
                 if isinstance(rule, AllowedUsersRule):
                     return allowed_users_violations(check, index, rule)
@@ -94,7 +94,9 @@ class TypeRulesCheck:
             for v in violations
         ]
 
-    def _plugin_rule(self, check: BookingCheck, index: int, rule: PluginRule) -> list[Violation]:
+    def _plugin_rule(
+        self, check: BookingCheck, index: int, rule: PluginRule, covered: frozenset[str]
+    ) -> list[Violation]:
         """The kind's violations, overridable; `rule.unavailable` if no active plugin has the kind, or its model now
         refuses the stored params."""
         kind = self.kinds.get(rule.name)
@@ -106,7 +108,7 @@ class TypeRulesCheck:
             return unavailable_rule(rule, check.candidate, check.stored)
         reject = rule.on_violation is OnViolation.REJECT
         try:
-            found = kind.check(RuleCheck(check, params, reject, index))
+            found = kind.check(RuleCheck(check, params, reject, index, covered))
         except ReadLimitExceeded as error:
             return [read_limit(rule.name, index, reject, error)]
         return [Violation(v.code, reject, dict(v.params), tuple(v.path), overridable=True) for v in found]

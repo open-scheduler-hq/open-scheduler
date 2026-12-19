@@ -16,7 +16,7 @@ HOUR = timedelta(hours=1)
 def test_plugin_rules_run_in_list_order_with_the_built_in_kinds() -> None:
     calls: list[tuple[int, PluginRule]] = []
 
-    def plugin_rule(index: int, rule: PluginRule) -> Sequence[Violation]:
+    def plugin_rule(index: int, rule: PluginRule, covered: frozenset[str]) -> Sequence[Violation]:
         calls.append((index, rule))
         return [Violation("x.a.bad", True, {"index": index}, ("start",), overridable=True)]
 
@@ -31,7 +31,7 @@ def test_a_plugin_rule_runs_on_every_check_and_skips_what_it_decides() -> None:
     """The engine doesn't guess what a plugin rule looks at: it runs even on an update that moves nothing."""
     calls: list[int] = []
 
-    def plugin_rule(index: int, rule: PluginRule) -> Sequence[Violation]:  # pyright: ignore[reportUnusedParameter]
+    def plugin_rule(index: int, rule: PluginRule, covered: frozenset[str]) -> Sequence[Violation]:  # pyright: ignore[reportUnusedParameter]
         calls.append(index)
         return []
 

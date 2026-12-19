@@ -22,12 +22,21 @@ function byPosition(a: TreeNode, b: TreeNode): number {
   return a.position - b.position || a.id.localeCompare(b.id);
 }
 
-/** The tree in order, as the timeline shows it: a node whose resource isn't in the read is left out with what's under it. */
+/**
+ * The tree in order, as the timeline shows it: a node whose resource isn't in the read is left out with what's under it.
+ * With `types` (a booking type's `resource_type_ids`, M10 spec §3.6), a resource of another type is left out unless the
+ * booking holds it (`held`); one with something under it stays as a heading, by its node's id, so it can't be picked;
+ * a heading left with nothing to pick under it goes. Without `types`, or with none, everything is listed.
+ */
 export function pickerItems(
   read: Pick<Timeline, 'nodes' | 'resources'> & Partial<Pick<Timeline, 'resource_types'>>,
+  types: readonly string[] = [],
+  held: readonly string[] = [],
 ): PickerItem[] {
-  const types = read.resource_types ?? [];
+  const pictures = read.resource_types ?? [];
   const resources = new Map(read.resources.map((resource) => [resource.id, resource]));
+  const wanted = new Set(types);
+  const kept = new Set(held);
   const children = new Map<string | null, TreeNode[]>();
   for (const node of read.nodes) {
     const siblings = children.get(node.parent_id) ?? [];
@@ -43,22 +52,28 @@ export function pickerItems(
       } else {
         const resource = resources.get(node.resource_id);
         if (!resource) continue;
-        const image = resourcePicture(resource, types);
-        item = {
-          id: resource.id,
-          kind: 'resource',
-          name: resource.name,
-          depth: path.length,
-          path,
-          ...(image ? { image } : {}),
-        };
+        if (wanted.size > 0 && !wanted.has(resource.resource_type_id) && !kept.has(resource.id)) {
+          item = { id: node.id, kind: 'group', name: resource.name, depth: path.length, path };
+        } else {
+          const image = resourcePicture(resource, pictures);
+          item = {
+            id: resource.id,
+            kind: 'resource',
+            name: resource.name,
+            depth: path.length,
+            path,
+            ...(image ? { image } : {}),
+          };
+        }
       }
       items.push(item);
       walk(node.id, [...path, item.id]);
     }
   };
   walk(null, []);
-  return items;
+  if (wanted.size === 0) return items;
+  const under = new Set(items.filter((item) => item.kind === 'resource').flatMap((item) => item.path));
+  return items.filter((item) => item.kind === 'resource' || under.has(item.id));
 }
 
 /** Lower case without accents, so "ben" finds "Bén". */

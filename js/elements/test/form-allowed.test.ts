@@ -1,7 +1,7 @@
 /**
- * The form marks the resources a type's `allowed_users` rules would refuse the booking's user (M8 spec §2.5): it reads
- * `allowed-resources` for the chosen type and user, again when either changes, never disables a resource, and marks
- * nothing when the read fails.
+ * The form marks the resources a type's `allowed_users` rules, and plugin rules (M10 spec §3.8), would refuse the
+ * booking's user (M8 spec §2.5): it reads `allowed-resources` for the chosen type and user, again when either changes,
+ * never disables a resource, and marks nothing when the read fails.
  */
 import { describe, expect, it } from 'vitest';
 import { FormModel } from '../src/form/model';
@@ -89,6 +89,33 @@ describe('the form’s allowed resources', () => {
     await model.load();
     await flush();
     expect(model.refused.get(SCOPE)).toBe(true);
+  });
+
+  it('reads them for a type whose only rule is a plugin’s (M10 spec §3.8)', async () => {
+    const base = read();
+    const timeline = {
+      ...base,
+      booking_types: base.booking_types.map((type) =>
+        type.id === LAB
+          ? {
+              ...type,
+              rules: [
+                {
+                  kind: 'plugin' as const,
+                  name: 'passes.needs_pass',
+                  params: {},
+                  on_violation: 'reject' as const,
+                },
+              ],
+            }
+          : type,
+      ),
+    };
+    const { controller } = serving(refusing(true));
+    const model = new FormModel({ controller, timeline, init: { bookingTypeId: LAB }, now: NOW });
+    await model.load();
+    await flush();
+    expect([...model.refused]).toEqual([[SCOPE, true]]);
   });
 
   it('marks nothing when the read fails', async () => {

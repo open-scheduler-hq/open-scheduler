@@ -6,7 +6,7 @@ it adds. A booking that already breaks a rule can still be edited, as long as th
 """
 
 from collections.abc import Callable, Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import cast
@@ -39,9 +39,11 @@ __all__ = [
     "WorkingTimeRule",
     "added_time",
     "allowed_users_refusal",
+    "applicable",
     "check_blocked",
     "check_type_rules",
     "on_grid",
+    "rule_kind",
     "unavailable_rule",
 ]
 
@@ -80,6 +82,7 @@ class DurationRule:
     min: Duration | None
     max: Duration | None
     on_violation: OnViolation = OnViolation.REJECT
+    resource_ids: frozenset[str] = frozenset()  # only for these resources, replacing the type's rule (M10 spec §3.7)
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,6 +92,7 @@ class NoticeRule:
     min: Duration | None
     max: Duration | None
     on_violation: OnViolation = OnViolation.REJECT
+    resource_ids: frozenset[str] = frozenset()  # only for these resources, replacing the type's rule (M10 spec §3.7)
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,6 +101,7 @@ class WorkingTimeRule:
 
     scope: Scope = Scope.ENTIRE
     on_violation: OnViolation = OnViolation.REJECT
+    resource_ids: frozenset[str] = frozenset()  # only for these resources, replacing the type's rule (M10 spec §3.7)
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,6 +110,7 @@ class OverlapRule:
 
     booking_type_ids: frozenset[str] = frozenset()
     on_violation: OnViolation = OnViolation.REJECT
+    resource_ids: frozenset[str] = frozenset()  # only for these resources, replacing the type's rule (M10 spec §3.7)
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,6 +121,7 @@ class PluginRule:
     name: str
     params: Mapping[str, object]
     on_violation: OnViolation = OnViolation.REJECT
+    resource_ids: frozenset[str] = frozenset()  # only for these resources, replacing the type's rule (M10 spec §3.7)
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,6 +135,7 @@ class ConcurrentRule:
     field: str | None = None
     booking_type_ids: frozenset[str] = frozenset()
     on_violation: OnViolation = OnViolation.REJECT
+    resource_ids: frozenset[str] = frozenset()  # only for these resources, replacing the type's rule (M10 spec §3.7)
 
 
 @dataclass(frozen=True, slots=True)
@@ -138,6 +146,7 @@ class AllowedUsersRule:
     field: str
     if_empty: str = "anyone"
     on_violation: OnViolation = OnViolation.REJECT
+    resource_ids: frozenset[str] = frozenset()  # only for these resources, replacing the type's rule (M10 spec §3.7)
 
 
 ContextRule = ConcurrentRule | AllowedUsersRule  # the kinds checked through the workspace's read view (M8 spec §2.3)
@@ -162,6 +171,39 @@ def allowed_users_refusal(
         return rule.if_empty == "no_one"
     named = {principal_key(cast(Mapping[str, object], entry)) for entry in entries}
     return not ({f"user:{user_id}"} | {f"group:{group}" for group in groups}) & named
+
+
+def rule_kind(rule: Rule) -> str:
+    """What a rule limited to resources replaces (M10 spec §3.7): its kind, and a plugin rule's name."""
+    match rule:
+        case DurationRule():
+            return "duration"
+        case NoticeRule():
+            return "notice"
+        case WorkingTimeRule():
+            return "working_time"
+        case OverlapRule():
+            return "overlap"
+        case ConcurrentRule():
+            return "concurrent"
+        case AllowedUsersRule():
+            return "allowed_users"
+        case PluginRule():
+            return f"plugin:{rule.name}"
+
+
+def applicable(rules: Sequence[Rule], resource_ids: Collection[str]) -> list[frozenset[str]]:
+    """For each rule, the resources among `resource_ids` it covers (M10 spec §3.7): a limited rule its own, a rule
+    without limits those no limited rule of its kind covers. Whether a rule covers a resource depends only on the
+    rules, never on the booking's other resources."""
+    limited: dict[str, set[str]] = {}
+    for rule in rules:
+        if rule.resource_ids:
+            limited.setdefault(rule_kind(rule), set()).update(rule.resource_ids)
+    ids = frozenset(resource_ids)
+    return [
+        ids & rule.resource_ids if rule.resource_ids else ids - limited.get(rule_kind(rule), set()) for rule in rules
+    ]
 
 
 @dataclass(frozen=True, slots=True)
@@ -293,12 +335,18 @@ def check_type_rules(
     calendars: Mapping[str, Calendar | None],
     existing: Sequence[BookingSpec],
     holidays: HolidayLookup = holiday_names,
-    plugin_rule: Callable[[int, PluginRule], Sequence[Violation]] | None = None,
-    context_rule: Callable[[int, ContextRule], Sequence[Violation]] | None = None,
+    plugin_rule: Callable[[int, PluginRule, frozenset[str]], Sequence[Violation]] | None = None,
+    context_rule: Callable[[int, ContextRule, frozenset[str]], Sequence[Violation]] | None = None,
 ) -> list[Violation]:
     """The type's granularity and rules, for what the change moves or adds (spec §4.1–4.3), in the type's list order.
-    `plugin_rule(index, rule)` gives a plugin rule's violations (M4 spec §8), `context_rule(index, rule)` those of a
-    rule that reads the workspace (M8 spec §2.3); without them, such rules are unavailable."""
+    `plugin_rule(index, rule, covered)` gives a plugin rule's violations (M4 spec §8), `context_rule(index, rule,
+    covered)` those of a rule that reads the workspace (M8 spec §2.3); without them, such rules are unavailable.
+
+    Each rule applies to the booking's resources it covers (`applicable`, M10 spec §3.7): a rule covering none of them
+    is skipped. The kinds checked here run on the booking narrowed to those resources, the stored booking narrowed to
+    the resources the rule covered then (none: to the rule, the booking is new); the kinds that look across the
+    booking (`concurrent`, `allowed_users`, plugins') get all of it and `covered`, and their findings at another
+    resource are dropped. Findings keep the booking's own positions."""
     fresh = stored is None or stored.booking_type_id != candidate.booking_type_id
     start_moved = fresh or stored is None or candidate.start != stored.start
     end_moved = fresh or stored is None or candidate.end != stored.end
@@ -307,48 +355,119 @@ def check_type_rules(
     for name, moved, moment in (("start", start_moved, candidate.start), ("end", end_moved, candidate.end)):
         if moved and not on_grid(moment, rules.granularity, rules.minute_step, tz):
             found.append(Violation("booking.misaligned", True, dict(grid), (name,)))
-    added = added_time(candidate, stored)
-    known: set[str] = set() if fresh or stored is None else {a.resource_id for a in stored.allocations}
+    ids = [a.resource_id for a in candidate.allocations]
+    held = [] if stored is None or fresh else [a.resource_id for a in stored.allocations]
+    reach, was = applicable(rules.rules, ids), applicable(rules.rules, held)
+    context = _Context(tz, now, calendars, existing, holidays, plugin_rule, context_rule)
     for index, rule in enumerate(rules.rules):
-        reject = rule.on_violation is OnViolation.REJECT
-        match rule:
-            case DurationRule():
-                if start_moved or end_moved:
-                    found.extend(_duration(rule, candidate, tz, reject))
-            case NoticeRule():
-                if stored is None or candidate.start != stored.start:
-                    found.extend(_notice(rule, candidate, now, tz, reject))
-            case WorkingTimeRule():
-                for index, allocation in enumerate(candidate.allocations):
-                    calendar = calendars.get(allocation.resource_id)
-                    if calendar is None:
-                        continue
-                    new = allocation.resource_id not in known
-                    if rule.scope is Scope.ENTIRE:
-                        stretch = _outside(calendar, added.get(allocation.resource_id, []), holidays)
-                    elif rule.scope is Scope.SOME:
-                        before = None if new or stored is None else (stored.start, stored.end)
-                        grows = bool(added.get(allocation.resource_id))
-                        stretch = _without_work(calendar, (candidate.start, candidate.end), before, grows, holidays)
-                    else:
-                        stretch = _closed_endpoint(calendar, candidate, new or start_moved, new or end_moved, holidays)
-                    if stretch is not None:
-                        params = {"resource_id": allocation.resource_id, "scope": rule.scope.value}
-                        params |= {"start": stretch[0], "end": stretch[1]}
-                        found.append(Violation("booking.outside_working_time", reject, params, ("resources", index)))
-            case OverlapRule():
-                found.extend(_overlap(rule, candidate, added, existing, reject))
-            case ConcurrentRule() | AllowedUsersRule():
-                if context_rule is not None:
-                    found.extend(context_rule(index, rule))
-                else:
-                    found.extend(unavailable_rule(rule, candidate, stored))
-            case PluginRule():
-                if plugin_rule is not None:
-                    found.extend(plugin_rule(index, rule))
-                else:
-                    found.extend(unavailable_rule(rule, candidate, stored))
+        covered = reach[index]
+        if not ids:  # a booking without resources (refused before): the rules without limits, as before
+            if not rule.resource_ids:
+                found.extend(_rule_violations(index, rule, candidate, stored, covered, context))
+            continue
+        if not covered:
+            continue
+        if isinstance(rule, DurationRule | NoticeRule | WorkingTimeRule | OverlapRule):
+            whole = covered == frozenset(ids) and (fresh or was[index] == frozenset(held))
+            if whole:
+                found.extend(_rule_violations(index, rule, candidate, stored, covered, context))
+                continue
+            narrowed = _narrowed(candidate, covered)
+            assert narrowed is not None
+            before = stored if fresh else _narrowed(stored, was[index])
+            positions = [i for i, resource_id in enumerate(ids) if resource_id in covered]
+            for violation in _rule_violations(index, rule, narrowed, before, covered, context):
+                found.append(_at(violation, positions))
+        else:
+            outside = {i for i, resource_id in enumerate(ids) if resource_id not in covered}
+            for violation in _rule_violations(index, rule, candidate, stored, covered, context):
+                if not _names(violation, outside):
+                    found.append(violation)
     return found
+
+
+@dataclass(frozen=True, slots=True)
+class _Context:
+    tz: ZoneInfo
+    now: datetime
+    calendars: Mapping[str, Calendar | None]
+    existing: Sequence[BookingSpec]
+    holidays: HolidayLookup
+    plugin_rule: Callable[[int, PluginRule, frozenset[str]], Sequence[Violation]] | None
+    context_rule: Callable[[int, ContextRule, frozenset[str]], Sequence[Violation]] | None
+
+
+def _rule_violations(
+    index: int, rule: Rule, candidate: BookingSpec, stored: BookingSpec | None, covered: frozenset[str], c: _Context
+) -> list[Violation]:
+    """One rule's violations for what the change moves or adds of `candidate` against `stored` (spec §4.3)."""
+    fresh = stored is None or stored.booking_type_id != candidate.booking_type_id
+    start_moved = fresh or stored is None or candidate.start != stored.start
+    end_moved = fresh or stored is None or candidate.end != stored.end
+    reject = rule.on_violation is OnViolation.REJECT
+    found: list[Violation] = []
+    match rule:
+        case DurationRule():
+            if start_moved or end_moved:
+                found.extend(_duration(rule, candidate, c.tz, reject))
+        case NoticeRule():
+            if stored is None or candidate.start != stored.start:
+                found.extend(_notice(rule, candidate, c.now, c.tz, reject))
+        case WorkingTimeRule():
+            added = added_time(candidate, stored)
+            known: set[str] = set() if fresh or stored is None else {a.resource_id for a in stored.allocations}
+            for position, allocation in enumerate(candidate.allocations):
+                calendar = c.calendars.get(allocation.resource_id)
+                if calendar is None:
+                    continue
+                new = allocation.resource_id not in known
+                if rule.scope is Scope.ENTIRE:
+                    stretch = _outside(calendar, added.get(allocation.resource_id, []), c.holidays)
+                elif rule.scope is Scope.SOME:
+                    before = None if new or stored is None else (stored.start, stored.end)
+                    grows = bool(added.get(allocation.resource_id))
+                    stretch = _without_work(calendar, (candidate.start, candidate.end), before, grows, c.holidays)
+                else:
+                    stretch = _closed_endpoint(calendar, candidate, new or start_moved, new or end_moved, c.holidays)
+                if stretch is not None:
+                    params = {"resource_id": allocation.resource_id, "scope": rule.scope.value}
+                    params |= {"start": stretch[0], "end": stretch[1]}
+                    found.append(Violation("booking.outside_working_time", reject, params, ("resources", position)))
+        case OverlapRule():
+            found.extend(_overlap(rule, candidate, added_time(candidate, stored), c.existing, reject))
+        case ConcurrentRule() | AllowedUsersRule():
+            if c.context_rule is not None:
+                found.extend(c.context_rule(index, rule, covered))
+            else:
+                found.extend(unavailable_rule(rule, candidate, stored))
+        case PluginRule():
+            if c.plugin_rule is not None:
+                found.extend(c.plugin_rule(index, rule, covered))
+            else:
+                found.extend(unavailable_rule(rule, candidate, stored))
+    return found
+
+
+def _narrowed(booking: BookingSpec | None, keep: frozenset[str]) -> BookingSpec | None:
+    """The booking on `keep`'s resources only; None when none of its resources is left (to a rule, a new booking)."""
+    if booking is None:
+        return None
+    allocations = tuple(a for a in booking.allocations if a.resource_id in keep)
+    return replace(booking, allocations=allocations) if allocations else None
+
+
+def _at(violation: Violation, positions: Sequence[int]) -> Violation:
+    """A finding on a narrowed booking at the original booking's position."""
+    path = violation.path
+    if len(path) >= 2 and path[0] == "resources" and isinstance(path[1], int):
+        return replace(violation, path=("resources", positions[path[1]], *path[2:]))
+    return violation
+
+
+def _names(violation: Violation, positions: Collection[int]) -> bool:
+    """Whether the finding is at one of these positions of the booking's resources."""
+    path = violation.path
+    return len(path) >= 2 and path[0] == "resources" and path[1] in positions
 
 
 def unavailable_rule(

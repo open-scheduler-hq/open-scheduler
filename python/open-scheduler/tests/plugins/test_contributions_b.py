@@ -100,6 +100,10 @@ def test_without_plugins_there_are_none() -> None:
             r"plugin 'kit': check of 'kit\.days' must be a function",
         ),
         (
+            Contributes(rule_kinds=[RuleKind("kit.days", Settings, finds_nothing, "nope")]),  # pyright: ignore[reportArgumentType]
+            r"plugin 'kit': refused_resources of 'kit\.days' must be a function",
+        ),
+        (
             Contributes(rule_kinds=[RuleKind("kit.days", None, finds_nothing)]),  # pyright: ignore[reportArgumentType]
             r"plugin 'kit': the rule kind 'kit\.days' needs a Pydantic model as params",
         ),
@@ -119,6 +123,7 @@ def test_without_plugins_there_are_none() -> None:
         "type-settings",
         "type-not-a-declaration",
         "kind-check",
+        "kind-refused",
         "kind-params",
         "kind-twice",
         "kind-form",

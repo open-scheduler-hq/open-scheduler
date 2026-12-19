@@ -752,6 +752,12 @@ class ResourceTypeOut(_Out):
 # --- resources ----------------------------------------------------------------------------------------------------
 
 
+_ACTIVE_UNTIL_DOC = (
+    "The last day it's in use (M10 spec §3.15), in the workspace's zone: a timeline of a window that starts after it "
+    "leaves the resource out unless it has a booking there; listing and booking it are unchanged. None: always."
+)
+
+
 class ResourceIn(_In):
     resource_type_id: uuid.UUID
     name: Name
@@ -759,6 +765,7 @@ class ResourceIn(_In):
     fields: Fields = Field(default_factory=dict)
     calendar_id: uuid.UUID | None = None  # None: the type's calendar, if it has one (M2 spec §3.4)
     user_id: UserId | None = None  # the user this resource is, for people (M3 spec §2.1)
+    active_until: date | None = Field(default=None, description=_ACTIVE_UNTIL_DOC)
     description: Description | None = None
     metadata: Metadata = Field(default_factory=dict)
     external_id: ExternalId | None = None
@@ -773,6 +780,7 @@ class ResourcePatch(_Patch):
     fields: Fields | None = None
     calendar_id: uuid.UUID | None = None
     user_id: UserId | None = None
+    active_until: date | None = Field(default=None, description=_ACTIVE_UNTIL_DOC)
     description: Description | None = None
     metadata: Metadata | None = None
     external_id: ExternalId | None = None
@@ -788,6 +796,7 @@ class ResourceOut(_Out):
     fields: dict[str, Any]
     calendar_id: uuid.UUID | None  # its own; without one it uses its type's
     user_id: str | None  # the user this resource is, if it's a person (M3 spec §2.1)
+    active_until: date | None = Field(default=None, description=_ACTIVE_UNTIL_DOC)
     description: str | None
     metadata: dict[str, Any]
     external_id: str | None
@@ -996,6 +1005,18 @@ class NodeOut(_Out):
 # --- booking types ------------------------------------------------------------------------------------------------
 
 
+_RULE_RESOURCES_DOC = (
+    "Only for these resources, replacing the type's rule of this kind for them (M10 spec §3.7); empty: every resource "
+    "the type's limited rules of this kind don't cover. Two limited rules of a kind (a plugin's: of a name) may not "
+    "share a resource."
+)
+RuleResources = Annotated[list[uuid.UUID], Field(max_length=100)]
+
+
+def _rule_resources() -> Any:
+    return Field(default_factory=list[uuid.UUID], description=_RULE_RESOURCES_DOC)
+
+
 class DurationRuleIn(_In):
     """A booking lasts at least `min` and at most `max` (at least one of them), added in the workspace's zone."""
 
@@ -1003,6 +1024,7 @@ class DurationRuleIn(_In):
     min: IsoDuration | None = None
     max: IsoDuration | None = None
     on_violation: OnViolation = "reject"
+    resource_ids: RuleResources = _rule_resources()
 
 
 class NoticeRuleIn(_In):
@@ -1012,6 +1034,7 @@ class NoticeRuleIn(_In):
     min: IsoDuration | None = None
     max: IsoDuration | None = None
     on_violation: OnViolation = "reject"
+    resource_ids: RuleResources = _rule_resources()
 
 
 class WorkingTimeRuleIn(_In):
@@ -1021,6 +1044,7 @@ class WorkingTimeRuleIn(_In):
     kind: Literal["working_time"]
     scope: Literal["entire", "endpoints", "some"] = "entire"
     on_violation: OnViolation = "reject"
+    resource_ids: RuleResources = _rule_resources()
 
 
 class OverlapRuleIn(_In):
@@ -1029,6 +1053,7 @@ class OverlapRuleIn(_In):
     kind: Literal["overlap"]
     booking_type_ids: list[uuid.UUID] = Field(default_factory=list[uuid.UUID], max_length=100)
     on_violation: OnViolation = "reject"
+    resource_ids: RuleResources = _rule_resources()
 
 
 class FieldScope(_In):
@@ -1049,6 +1074,7 @@ class ConcurrentRuleIn(_In):
     scope: Literal["workspace", "group"] | FieldScope = "group"
     booking_type_ids: list[uuid.UUID] = Field(default_factory=list[uuid.UUID], max_length=100)
     on_violation: OnViolation = "reject"
+    resource_ids: RuleResources = _rule_resources()
 
 
 class AllowedUsersRuleIn(_In):
@@ -1060,6 +1086,7 @@ class AllowedUsersRuleIn(_In):
     field: str = Field(min_length=1, max_length=100)
     if_empty: Literal["anyone", "no_one"] = "anyone"
     on_violation: OnViolation = "reject"
+    resource_ids: RuleResources = _rule_resources()
 
 
 class PluginRuleIn(_In):
@@ -1074,6 +1101,7 @@ class PluginRuleIn(_In):
     params: Annotated[dict[str, Any], AfterValidator(json_object_check("params"))] = Field(
         default_factory=dict[str, Any], description="A JSON object of at most 4 KiB."
     )
+    resource_ids: RuleResources = _rule_resources()
 
 
 RuleIn = Annotated[
@@ -1145,6 +1173,11 @@ _PROTOTYPE_DOC = (
     "The kind's prototype (M10 spec §3.6): takes no bookings and isn't offered in booking forms; managers of the kind "
     "create types by copying it. At most one per kind and workspace."
 )
+_RESOURCE_TYPE_IDS_DOC = (
+    "The resource types its bookings may book (M10 spec §3.6); empty: any. A booking that adds a resource of another "
+    "type is refused (`booking.resource_type`); resources a booking already has keep passing."
+)
+ResourceTypeIds = Annotated[list[uuid.UUID], Field(max_length=100)]
 _QUOTA_PROTOTYPE_DOC = (
     "The prototype of its booking type's kind (M10 spec §3.6): counts exactly one prototype booking type, counts no "
     "bookings and shows no balances; managers of the kind copy it."
@@ -1172,6 +1205,7 @@ class BookingTypeIn(_In):
     archived: bool = Field(default=False, description=_ARCHIVED_DOC)
     kind: Kind = Field(default="", description=_KIND_DOC)
     prototype: bool = Field(default=False, description=_PROTOTYPE_DOC)
+    resource_type_ids: ResourceTypeIds = Field(default_factory=list[uuid.UUID], description=_RESOURCE_TYPE_IDS_DOC)
     description: Description | None = None
     metadata: Metadata = Field(default_factory=dict)
     external_id: ExternalId | None = None
@@ -1197,6 +1231,7 @@ class BookingTypePatch(_Patch):
     archived: bool | None = Field(default=None, description=_ARCHIVED_DOC)
     kind: Kind | None = Field(default=None, description=_KIND_DOC)
     prototype: bool | None = Field(default=None, description=_PROTOTYPE_DOC)
+    resource_type_ids: ResourceTypeIds | None = Field(default=None, description=_RESOURCE_TYPE_IDS_DOC)
     description: Description | None = None
     metadata: Metadata | None = None
     external_id: ExternalId | None = None
@@ -1219,6 +1254,7 @@ class BookingTypePatch(_Patch):
         "archived",
         "kind",
         "prototype",
+        "resource_type_ids",
         "metadata",
     )(_refuse_null)
 
@@ -1259,6 +1295,7 @@ class BookingTypeOut(_Out):
     archived: bool = Field(default=False, description=_ARCHIVED_DOC)
     kind: str = Field(default="", description=_KIND_DOC)
     prototype: bool = Field(default=False, description=_PROTOTYPE_DOC)
+    resource_type_ids: list[uuid.UUID] = Field(default_factory=list[uuid.UUID], description=_RESOURCE_TYPE_IDS_DOC)
     description: str | None
     metadata: dict[str, Any]
     external_id: str | None
@@ -2237,7 +2274,8 @@ class FreeSlotOut(_Out):
 
 class FreeTimeOut(_Out):
     """The free slots, in time order, at most 50 (`cut` when there were more). `refused`: resources the type's
-    `allowed_users` rule refuses the caller; with any, no slot is offered. Nothing about who holds a resource or why."""
+    `allowed_users` rule refuses the caller, or of a resource type it doesn't book (M10 spec §3.6); with any, no slot is
+    offered. Nothing about who holds a resource or why."""
 
     slots: list[FreeSlotOut]
     cut: bool

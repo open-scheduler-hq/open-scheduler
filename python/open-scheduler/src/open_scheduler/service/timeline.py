@@ -34,11 +34,13 @@ from sqlalchemy import and_, false, or_, select
 from ..engine import ACTIVE_STATUSES, Blocks
 from ..engine.calendars import localized, non_working
 from ..engine.fields import FieldDef
+from ..engine.localtime import zone
 from ..hooks import BookingFacts
 from ..schemas import (
     BookingAction,
     BookingOut,
     BusyBlock,
+    NodeOut,
     NonWorkingOut,
     OtherBookingTypeOut,
     OtherWorkspaceOut,
@@ -188,9 +190,17 @@ def busy_blocks(
 
 
 def build_timeline(
-    ctx: Context, workspace_id: uuid.UUID, start: datetime | None, end: datetime | None, locale: str | None = None
+    ctx: Context,
+    workspace_id: uuid.UUID,
+    start: datetime | None,
+    end: datetime | None,
+    locale: str | None = None,
+    *,
+    include_inactive: bool = False,
 ) -> TimelineOut:
-    """`locale` picks the language of holiday names (None: each country's own)."""
+    """`locale` picks the language of holiday names (None: each country's own). A resource whose `active_until` is
+    before the window's first day, in the workspace's zone, and that has no booking in the window is left out with its
+    node, its children moving up to the nearest node kept, unless `include_inactive` (M10 spec §3.15)."""
     with ctx.read() as s:
         last_seq = events.position(s, ctx.tenant_id)[0]  # first: the timeline holds at least the events up to it
         workspace = get_or_404(s, Workspace, workspace_id)
@@ -260,6 +270,9 @@ def build_timeline(
             for t in s.scalars(select(BookingType).where(BookingType.id.in_({o.booking_type_id for o in others})))
         }
         other_defs = {id: field_defs(t.field_defs) for id, t in other_types.items()}
+        shown_nodes = [node_out(n) for n in nodes]
+        if not include_inactive:
+            shown_nodes, resources = _active(nodes, resources, [*bookings, *others], start, workspace.time_zone)
 
         # Who sees what (M3 spec §4.7): every check reads the users of the bookings' rows from one query.
         found = [booking_out(b, booking_defs[b.booking_type_id], now=now) for b in bookings]
@@ -327,7 +340,7 @@ def build_timeline(
         answer = TimelineOut(
             workspace=workspace_view,
             user=UserOut(id=ctx.user.id, display_name=ctx.user.display_name),
-            nodes=[node_out(n) for n in nodes],
+            nodes=shown_nodes,
             resources=[_shown_resource(visibility, r, resource_defs[r.resource_type_id]) for r in resources],
             resource_types=[resource_type_out(t) for t in resource_types],
             booking_types=[booking_type_out(t) for t in booking_types],
@@ -365,6 +378,37 @@ def build_timeline(
     users, groups = split_keys(keys)
     named = name_users(ctx.hooks, ctx.tenant_id, people | set(users))
     return answer.model_copy(update={"users": named, "groups": name_groups(ctx.hooks, ctx.tenant_id, groups)})
+
+
+def _active(
+    nodes: Sequence[WorkspaceNode],
+    resources: Sequence[Resource],
+    bookings: Sequence[Booking],
+    start: datetime,
+    time_zone: str,
+) -> tuple[list[NodeOut], list[Resource]]:
+    """The tree's nodes and resources without those retired before the window (M10 spec §3.15): `active_until` before
+    the window's first day in the workspace's zone, and no booking of the window. A dropped node's children take the
+    nearest kept ancestor as their parent, keeping their own positions."""
+    first_day = start.astimezone(zone(time_zone)).date()
+    used = {a.resource_id for b in bookings for a in b.allocations}
+    retired = {
+        r.id for r in resources if r.active_until is not None and r.active_until < first_day and r.id not in used
+    }
+    if not retired:
+        return [node_out(n) for n in nodes], list(resources)
+    parents = {n.id: n.parent_id for n in nodes}
+    dropped = {n.id for n in nodes if n.resource_id in retired}
+
+    def kept_parent(parent: uuid.UUID | None) -> uuid.UUID | None:
+        while parent is not None and parent in dropped:
+            parent = parents.get(parent)
+        return parent
+
+    shown = [
+        node_out(n).model_copy(update={"parent_id": kept_parent(n.parent_id)}) for n in nodes if n.id not in dropped
+    ]
+    return shown, [r for r in resources if r.id not in retired]
 
 
 def _listed_series(s: OSSession, listed: Sequence[BookingOut]) -> Sequence[BookingSeries]:

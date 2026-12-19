@@ -3,7 +3,7 @@
 import contextlib
 import copy as deep
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from functools import partial
 from typing import Any, cast
 
@@ -51,7 +51,7 @@ from ..schemas import (
     PluginRuleIn,
     RuleIn,
 )
-from ..storage.models import Booking, BookingSeries, BookingType, Quota, ResourceType, Workspace
+from ..storage.models import Booking, BookingSeries, BookingType, Quota, Resource, ResourceType, Workspace
 from ..storage.tenant import OSSession
 from . import events
 from .booking_status import series_stages
@@ -121,6 +121,7 @@ class BookingTypes:
                     *_rule_issues(s, workspace.id, data.rules, self._ctx.plugins.rule_kinds),
                     *_stage_issues(s, data.approval_stages, self._ctx.plugins.role_model),
                     *_prototype_issues(s, workspace.id, data.kind, data.prototype, None),
+                    *_resource_type_issues(s, data.resource_type_ids),
                 ]
             )
             ensure_external_id_free(s, BookingType, data.external_id)
@@ -145,6 +146,7 @@ class BookingTypes:
                 archived=data.archived,
                 kind=data.kind,
                 prototype=data.prototype,
+                resource_type_ids=[str(id) for id in dict.fromkeys(data.resource_type_ids)],
                 description=data.description,
                 meta=data.metadata,
                 external_id=data.external_id,
@@ -189,6 +191,10 @@ class BookingTypes:
                 model = self._ctx.plugins.role_model
                 issues.extend(_stage_issues(s, patch.approval_stages, model, booking_type.approval_stages))
                 changes["approval_stages"] = _dump_stages(patch.approval_stages)
+            if patch.resource_type_ids is not None:
+                stored_ids = {uuid.UUID(id) for id in booking_type.resource_type_ids or ()}
+                issues.extend(_resource_type_issues(s, patch.resource_type_ids, stored_ids))
+                changes["resource_type_ids"] = [str(id) for id in dict.fromkeys(patch.resource_type_ids)]
             if changes.keys() & {"kind", "prototype"}:
                 if changes.get("prototype") is True and not booking_type.prototype:
                     # Booking writes hold the type FOR KEY SHARE from when they read it, so this waits for those
@@ -368,26 +374,29 @@ def type_rules(booking_type: BookingType) -> TypeRules:
 
 def _rule(item: Mapping[str, Any]) -> Rule | None:
     on_violation = OnViolation(item.get("on_violation", "reject"))
+    limit = frozenset(str(id) for id in item.get("resource_ids") or ())  # M10 spec §3.7
     match item.get("kind"):
         case "duration":
-            return DurationRule(_duration(item.get("min")), _duration(item.get("max")), on_violation)
+            return DurationRule(_duration(item.get("min")), _duration(item.get("max")), on_violation, limit)
         case "notice":
-            return NoticeRule(_duration(item.get("min")), _duration(item.get("max")), on_violation)
+            return NoticeRule(_duration(item.get("min")), _duration(item.get("max")), on_violation, limit)
         case "working_time":
-            return WorkingTimeRule(Scope(item.get("scope", "entire")), on_violation)
+            return WorkingTimeRule(Scope(item.get("scope", "entire")), on_violation, limit)
         case "overlap":
-            return OverlapRule(frozenset(str(id) for id in item.get("booking_type_ids") or ()), on_violation)
+            return OverlapRule(frozenset(str(id) for id in item.get("booking_type_ids") or ()), on_violation, limit)
         case "concurrent":
             scope: object = item.get("scope", "group")
             by_field = cast(Mapping[str, object], scope) if isinstance(scope, dict) else None
             field = None if by_field is None else str(by_field.get("field"))
             counted = frozenset(str(id) for id in item.get("booking_type_ids") or ())
             where = "field" if by_field is not None else str(cast(str, scope))
-            return ConcurrentRule(int(item.get("max", 0)), where, field, counted, on_violation)
+            return ConcurrentRule(int(item.get("max", 0)), where, field, counted, on_violation, limit)
         case "allowed_users":
-            return AllowedUsersRule(str(item.get("field", "")), str(item.get("if_empty", "anyone")), on_violation)
+            return AllowedUsersRule(
+                str(item.get("field", "")), str(item.get("if_empty", "anyone")), on_violation, limit
+            )
         case "plugin":
-            return PluginRule(str(item.get("name", "")), item.get("params") or {}, on_violation)
+            return PluginRule(str(item.get("name", "")), item.get("params") or {}, on_violation, limit)
         case _:
             return None
 
@@ -400,10 +409,19 @@ def _dump_rules(rules: Sequence[RuleIn], kinds: Mapping[str, RuleKind]) -> list[
     return [_dump_rule(rule, kinds) for rule in rules]
 
 
+def _stored_rule(rule: RuleIn) -> dict[str, Any]:
+    """The rule as JSON, as stored: `resource_ids` only when it limits the rule (M10 spec §3.7), so a type without
+    limits stores its rules as before and compares equal to them."""
+    item = rule.model_dump(mode="json")
+    if not item.get("resource_ids"):
+        item.pop("resource_ids", None)
+    return item
+
+
 def _dump_rule(rule: RuleIn, kinds: Mapping[str, RuleKind]) -> dict[str, Any]:
     """The rule as stored: a plugin rule's params as its kind's model gives them (M4 spec §8). Without the kind, or with
     params it now refuses, the rule was sent back as stored (`_rule_issues`) and stays as it is."""
-    item = rule.model_dump(mode="json")
+    item = _stored_rule(rule)
     kind = kinds.get(rule.name) if isinstance(rule, PluginRuleIn) else None
     if kind is not None:
         with contextlib.suppress(ValidationError):
@@ -459,7 +477,7 @@ def _rule_issues(
                 issues.append(Issue("value.invalid", ("rules", index, "max"), {"reason": "shorter_than_min"}))
         elif isinstance(rule, OverlapRuleIn | ConcurrentRuleIn):
             scope = rule.scope if isinstance(rule, ConcurrentRuleIn) else None
-            sent_back = rule.model_dump(mode="json") in stored
+            sent_back = _stored_rule(rule) in stored
             if isinstance(scope, FieldScope) and not sent_back and not _scope_field_exists(s, scope.field):
                 path = ("rules", index, "scope", "field")
                 issues.append(Issue("value.invalid", path, {"reason": "scope_field_type"}))
@@ -469,11 +487,37 @@ def _rule_issues(
                 if id not in found
             )
         elif isinstance(rule, AllowedUsersRuleIn):
-            if rule.model_dump(mode="json") not in stored and not _principals_field_exists(s, rule.field):
+            if _stored_rule(rule) not in stored and not _principals_field_exists(s, rule.field):
                 path = ("rules", index, "field")
                 issues.append(Issue("value.invalid", path, {"reason": "not_a_principals_field"}))
-        elif isinstance(rule, PluginRuleIn) and rule.model_dump(mode="json") not in stored:
+        elif isinstance(rule, PluginRuleIn) and _stored_rule(rule) not in stored:
             issues.extend(_plugin_rule_issues(rule, index, kinds))
+    return [*issues, *_limit_issues(s, rules, stored)]
+
+
+def _limit_issues(s: OSSession, rules: Sequence[RuleIn], stored: Sequence[Mapping[str, Any]]) -> list[Issue]:
+    """Rules limited to resources (M10 spec §3.7): each named resource the tenant has, unless a stored rule already
+    named it (one deleted since still saves); no two limited rules of a kind (a plugin's: of a name) sharing a
+    resource, reported at the later one."""
+    issues: list[Issue] = []
+    known = {str(id) for item in stored for id in item.get("resource_ids") or ()}
+    named = {id for rule in rules for id in rule.resource_ids if str(id) not in known}
+    found = set(s.scalars(select(Resource.id).where(Resource.id.in_(named)))) if named else set[uuid.UUID]()
+    for index, rule in enumerate(rules):
+        issues.extend(
+            Issue("reference.not_found", ("rules", index, "resource_ids", position), {"id": str(id)})
+            for position, id in enumerate(rule.resource_ids)
+            if id in named and id not in found
+        )
+    seen: dict[tuple[str, uuid.UUID], int] = {}
+    for index, rule in enumerate(rules):
+        kind = f"plugin:{rule.name}" if isinstance(rule, PluginRuleIn) else rule.kind
+        earlier = next((seen[(kind, id)] for id in rule.resource_ids if (kind, id) in seen), None)
+        if earlier is not None:
+            params = {"reason": "overlapping_resources", "rule": earlier}
+            issues.append(Issue("value.invalid", ("rules", index, "resource_ids"), params))
+        for id in rule.resource_ids:
+            seen.setdefault((kind, id), index)
     return issues
 
 
@@ -498,11 +542,35 @@ def _stage_issues(
             continue
         path = ("approval_stages", index, "approvers")
         if isinstance(stage.approvers, FieldApprovers):
-            if not _principals_field_exists(s, stage.approvers.field):
+            if not _approver_field_exists(s, stage.approvers.field):
                 issues.append(Issue("value.invalid", (*path, "field"), {"reason": "stage_field_type"}))
         elif stage.approvers.permission not in known:
             issues.append(Issue("value.invalid", (*path, "permission"), {"reason": "unknown_permission"}))
     return issues
+
+
+def _resource_type_issues(s: OSSession, ids: Sequence[uuid.UUID], stored: Collection[uuid.UUID] = ()) -> list[Issue]:
+    """`reference.not_found` at `resource_type_ids.<i>` for each listed resource type the tenant doesn't have (M10 spec
+    §3.6). Ids the type already lists aren't checked again, so a type deleted since doesn't stop other changes."""
+    wanted = {index: id for index, id in enumerate(ids) if id not in stored}
+    if not wanted:
+        return []
+    found = set(s.scalars(select(ResourceType.id).where(ResourceType.id.in_(set(wanted.values())))))
+    return [
+        Issue("reference.not_found", ("resource_type_ids", index), {"id": str(id)})
+        for index, id in wanted.items()
+        if id not in found
+    ]
+
+
+def _approver_field_exists(s: OSSession, key: str) -> bool:
+    """Whether some resource type of the tenant has a `principals` or a `resource` field `key`: what a field stage may
+    name (M8 spec §3.2, M10 spec §3.5)."""
+    wanted = (FieldType.PRINCIPALS, FieldType.RESOURCE)
+    for kind in s.scalars(select(ResourceType)):
+        if any(d.key == key and d.type in wanted for d in field_defs(kind.field_defs)):
+            return True
+    return False
 
 
 def _principals_field_exists(s: OSSession, key: str) -> bool:

@@ -490,7 +490,9 @@ class Series:
             [
                 *steps.type_issues(template, (series.booking_type_id, series.tentative)),
                 *issues,
-                *steps.business_issues(s, series.workspace_id, template, resources, kept=kept),
+                *steps.business_issues(
+                    s, series.workspace_id, template, resources, kept=kept, held={r for r, _ in kept}
+                ),
             ]
         )
         external_id = changes.get("external_id", series.external_id)
@@ -509,7 +511,8 @@ class Series:
             try:
                 if retyped and plan.booking_type.id != series.booking_type_id:
                     kept = set(held_now)
-                    raise_issues(steps.business_issues(s, series.workspace_id, plan, resources, kept=kept))
+                    held = {r for r, _ in kept}  # its own type's resources, as it holds them (M10 spec §3.6)
+                    raise_issues(steps.business_issues(s, series.workspace_id, plan, resources, kept=kept, held=held))
                 if plan.allocations != held_now or plan.booked_for != booking.booked_for:
                     warnings, usage = steps.check(
                         self._ctx, s, booking.id, series.workspace_id, plan, resources, quotas, booking, read

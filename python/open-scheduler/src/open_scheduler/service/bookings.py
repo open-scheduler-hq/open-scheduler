@@ -270,7 +270,14 @@ class Bookings:
                 *steps.type_issues(plan, (booking.booking_type_id, booking.tentative)),
                 *private_issues,
                 *field_issues,
-                *steps.business_issues(s, booking.workspace_id, plan, resources, kept=set(stored)),
+                *steps.business_issues(
+                    s,
+                    booking.workspace_id,
+                    plan,
+                    resources,
+                    kept=set(stored),
+                    held=() if type_changed else {r for r, _ in stored},  # M10 spec §3.6
+                ),
             ]
             if booking_type.workspace_id != booking.workspace_id:
                 issues.insert(0, Issue("booking.type_other_workspace", ("booking_type_id",)))

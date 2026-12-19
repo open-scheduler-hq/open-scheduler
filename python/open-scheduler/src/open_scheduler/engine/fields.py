@@ -27,17 +27,21 @@ __all__ = [
     "MAX_TEXT_LENGTH",
     "MAX_VALUE_BYTES",
     "PURGED_PRINCIPAL",
+    "UNIQUE_TYPES",
     "CustomFieldType",
     "FieldDef",
     "FieldOption",
     "FieldType",
     "Issue",
+    "canonical_refs",
     "is_file_id",
     "is_principal",
+    "is_resource_ref",
     "json_object_check",
     "kept_values",
     "model_issues",
     "principal_key",
+    "unique_key",
     "validate_field_defs",
     "validate_values",
     "visible_values",
@@ -65,9 +69,12 @@ class FieldType(StrEnum):
     SELECT = "select"
     PRINCIPALS = "principals"  # users and groups, by the host's ids (M8 spec §2.1)
     IMAGE = "image"  # a picture: the id of one of the tenant's files, on resource types only (M8 spec §6.1)
+    RESOURCE = "resource"  # one of the tenant's resources, by id, on resource types only (M10 spec §3.4)
 
 
 CORE_TYPES: Final = frozenset(t.value for t in FieldType)
+UNIQUE_TYPES: Final = frozenset({FieldType.TEXT, FieldType.DATE, FieldType.SELECT, FieldType.RESOURCE})
+"""The types a field may be `unique` on (M10 spec §3.4); a `select` only without `multiple`."""
 
 
 @dataclass(frozen=True)
@@ -76,11 +83,16 @@ class CustomFieldType:
     Pydantic model that a field definition's `settings` are checked against. `check(value, settings)` gets a value that
     isn't None and the definition's settings as the model parsed them (None for a type without a model), and returns
     None, or `(code, params)`: an error code in the plugin's namespace (or a core `field.*` code) and values for its
-    message. A value is stored as given."""
+    message. A value is stored as given.
+
+    `reads`: the check takes a third argument, `read`: the operation's session, filtered to its tenant, covering the
+    core's tables and the plugin's own (M10 spec §3.4); to read with, never to change. Such a value is checked where a
+    write has a session (every resource and booking write); template parameters, which have none, skip the check."""
 
     name: str
-    check: Callable[[object, Any], tuple[str, Mapping[str, object]] | None]
+    check: Callable[..., tuple[str, Mapping[str, object]] | None]
     settings: type[BaseModel] | None = None
+    reads: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,8 +147,9 @@ class FieldDef(BaseModel):
     type: str = Field(
         pattern=r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)?$",
         max_length=100,
-        description="A core type (`text`, `number`, `boolean`, `date`, `select`; `principals` on resource types only, "
-        "M8 spec §2.1) or an active plugin's (`<plugin>.<type>`, listed by `GET /v1/plugins`).",
+        description="A core type (`text`, `number`, `boolean`, `date`, `select`; `principals`, `image` and `resource` "
+        "on resource types only, M8 spec §2.1, §6.1, M10 spec §3.4) or an active plugin's (`<plugin>.<type>`, listed "
+        "by `GET /v1/plugins`).",
     )
     required: bool = False
     options: list[FieldOption] | None = None
@@ -145,6 +158,16 @@ class FieldDef(BaseModel):
         description="A `select` whose value is a list of its options' values, without duplicates (M8 spec §2.2).",
     )
     private: bool = False  # shown only to users allowed to see private data (M3 spec §4.1)
+    unique: bool = Field(
+        default=False,
+        description="No two resources of the type hold the same value; text compares ignoring case, and empty values "
+        "don't count (M10 spec §3.4). On resource types, for `text`, `date`, a single `select` and `resource`.",
+    )
+    resource_type_ids: list[uuid.UUID] | None = Field(
+        default=None,
+        max_length=100,
+        description="A `resource` field's allowed resource types (M10 spec §3.4); null or empty: any.",
+    )
     settings: Annotated[dict[str, Any], AfterValidator(json_object_check("settings"))] | None = Field(
         default=None,
         description="The type's own settings, for a plugin's type that takes some: a JSON object of at most 4 KiB.",
@@ -228,6 +251,13 @@ def validate_field_defs(
         if definition.multiple and definition.type != FieldType.SELECT:
             multiple = ("field_defs", index, "multiple")
             issues.append(Issue("value.invalid", multiple, {"reason": "multiple_only_for_select"}))
+        if definition.unique and (
+            definition.type not in UNIQUE_TYPES or (definition.type == FieldType.SELECT and definition.multiple)
+        ):
+            issues.append(Issue("value.invalid", ("field_defs", index, "unique"), {"reason": "unique_type"}))
+        if definition.resource_type_ids is not None and definition.type != FieldType.RESOURCE:
+            where = ("field_defs", index, "resource_type_ids")
+            issues.append(Issue("value.invalid", where, {"reason": "resource_types_only_for_resource"}))
         if definition.type == FieldType.IMAGE and definition.required:
             # a resource can't be made before its picture is uploaded, and a picture may go
             issues.append(Issue("field.image_required", ("field_defs", index, "required"), {"key": definition.key}))
@@ -301,6 +331,9 @@ def _check_value(definition: FieldDef, value: object) -> Issue | None:
         case FieldType.IMAGE:
             if not is_file_id(value):
                 return Issue("field.invalid_type", path, {"expected": "image"})
+        case FieldType.RESOURCE:
+            if not is_resource_ref(value):
+                return Issue("field.invalid_type", path, {"expected": "resource"})
         case _:  # a plugin's type: its check decides
             pass
     return None
@@ -328,6 +361,26 @@ def is_file_id(value: object) -> bool:
     except ValueError:
         return False
     return True
+
+
+def is_resource_ref(value: object) -> bool:
+    """Whether `value` is a `resource` field's value: a resource's id, a UUID as text (M10 spec §3.4). Whether the
+    tenant has that resource is the service's check (`reference.not_found`)."""
+    return is_file_id(value)
+
+
+def canonical_refs(defs: Sequence[FieldDef], values: Mapping[str, object]) -> dict[str, object]:
+    """`values` with each `resource` reference spelled as `str(UUID)`, so equal references compare equal when stored."""
+    refs = {d.key for d in defs if d.type == FieldType.RESOURCE}
+    return {
+        key: str(uuid.UUID(value)) if key in refs and isinstance(value, str) and is_resource_ref(value) else value
+        for key, value in values.items()
+    }
+
+
+def unique_key(definition: FieldDef, value: object) -> str:
+    """How a `unique` field's values compare (M10 spec §3.4): text ignoring case, the rest as stored."""
+    return str(value).lower() if definition.type == FieldType.TEXT else str(value)
 
 
 def is_principal(value: object) -> bool:
@@ -367,11 +420,16 @@ def _no_value(definition: FieldDef, value: object) -> bool:
 
 
 def validate_values(
-    defs: Sequence[FieldDef], values: Mapping[str, object], types: Mapping[str, CustomFieldType] | None = None
+    defs: Sequence[FieldDef],
+    values: Mapping[str, object],
+    types: Mapping[str, CustomFieldType] | None = None,
+    *,
+    read: object | None = None,
 ) -> list[Issue]:
     """Check `fields` against `field_defs`. `None` and a missing key both mean "no value". A plugin type's value is
     JSON of at most `MAX_VALUE_BYTES`, then goes to its check; an unavailable field is neither required nor checked
-    (`kept_values` keeps its value)."""
+    (`kept_values` keeps its value). A type that `reads` gets `read`, the write's session; without one its check is
+    skipped (M10 spec §3.4)."""
     active = types or {}
     issues: list[Issue] = []
     defined = {d.key for d in defs}
@@ -388,9 +446,13 @@ def validate_values(
             issue = _check_value(definition, value)
         else:
             issue = _plugin_value_issue(definition.key, value)
+            field_type, settings = custom
+            if issue is None and field_type.reads and read is None:
+                continue
             if issue is None:
-                field_type, settings = custom
-                found = field_type.check(value, settings)
+                found = (
+                    field_type.check(value, settings, read) if field_type.reads else field_type.check(value, settings)
+                )
                 issue = None if found is None else Issue(found[0], ("fields", definition.key), dict(found[1]))
         if issue is not None:
             issues.append(issue)

@@ -844,7 +844,9 @@ export interface paths {
          * Get Timeline
          * @description Everything a timeline view of `[from, to)` needs. `busy` carries only the load other workspaces put on
          *     resources in this tree: no ids, types or details. `non_working` holds each calendar's non-working time, once per
-         *     calendar a resource in the tree uses; `blocked_periods` those that overlap the window.
+         *     calendar a resource in the tree uses; `blocked_periods` those that overlap the window. A resource whose
+         *     `active_until` is before the window's first day and that has no booking in it is left out, with its node, unless
+         *     `include_inactive` (M10 spec §3.15).
          */
         get: operations["get_timeline"];
         put?: never;
@@ -2026,6 +2028,11 @@ export interface components {
              * @enum {string}
              */
             on_violation?: "reject" | "warn";
+            /**
+             * Resource Ids
+             * @description Only for these resources, replacing the type's rule of this kind for them (M10 spec §3.7); empty: every resource the type's limited rules of this kind don't cover. Two limited rules of a kind (a plugin's: of a name) may not share a resource.
+             */
+            resource_ids?: string[];
         };
         /**
          * ApprovalStageIn
@@ -2595,6 +2602,11 @@ export interface components {
              * @default false
              */
             prototype?: boolean;
+            /**
+             * Resource Type Ids
+             * @description The resource types its bookings may book (M10 spec §3.6); empty: any. A booking that adds a resource of another type is refused (`booking.resource_type`); resources a booking already has keep passing.
+             */
+            resource_type_ids?: string[];
             /** Description */
             description?: string | null;
             /** Metadata */
@@ -2688,6 +2700,11 @@ export interface components {
              * @default false
              */
             prototype?: boolean;
+            /**
+             * Resource Type Ids
+             * @description The resource types its bookings may book (M10 spec §3.6); empty: any. A booking that adds a resource of another type is refused (`booking.resource_type`); resources a booking already has keep passing.
+             */
+            resource_type_ids?: string[];
             /** Description */
             description: string | null;
             /** Metadata */
@@ -2766,6 +2783,11 @@ export interface components {
              * @description The kind's prototype (M10 spec §3.6): takes no bookings and isn't offered in booking forms; managers of the kind create types by copying it. At most one per kind and workspace.
              */
             prototype?: boolean | null;
+            /**
+             * Resource Type Ids
+             * @description The resource types its bookings may book (M10 spec §3.6); empty: any. A booking that adds a resource of another type is refused (`booking.resource_type`); resources a booking already has keep passing.
+             */
+            resource_type_ids?: string[] | null;
             /** Description */
             description?: string | null;
             /** Metadata */
@@ -3135,6 +3157,11 @@ export interface components {
              * @enum {string}
              */
             on_violation?: "reject" | "warn";
+            /**
+             * Resource Ids
+             * @description Only for these resources, replacing the type's rule of this kind for them (M10 spec §3.7); empty: every resource the type's limited rules of this kind don't cover. Two limited rules of a kind (a plugin's: of a name) may not share a resource.
+             */
+            resource_ids?: string[];
         };
         /**
          * CurrentUserOut
@@ -3168,6 +3195,11 @@ export interface components {
              * @enum {string}
              */
             on_violation?: "reject" | "warn";
+            /**
+             * Resource Ids
+             * @description Only for these resources, replacing the type's rule of this kind for them (M10 spec §3.7); empty: every resource the type's limited rules of this kind don't cover. Two limited rules of a kind (a plugin's: of a name) may not share a resource.
+             */
+            resource_ids?: string[];
         };
         /**
          * EventOut
@@ -3439,7 +3471,7 @@ export interface components {
             description?: string | null;
             /**
              * Type
-             * @description A core type (`text`, `number`, `boolean`, `date`, `select`; `principals` on resource types only, M8 spec §2.1) or an active plugin's (`<plugin>.<type>`, listed by `GET /v1/plugins`).
+             * @description A core type (`text`, `number`, `boolean`, `date`, `select`; `principals`, `image` and `resource` on resource types only, M8 spec §2.1, §6.1, M10 spec §3.4) or an active plugin's (`<plugin>.<type>`, listed by `GET /v1/plugins`).
              */
             type: string;
             /**
@@ -3460,6 +3492,17 @@ export interface components {
              * @default false
              */
             private?: boolean;
+            /**
+             * Unique
+             * @description No two resources of the type hold the same value; text compares ignoring case, and empty values don't count (M10 spec §3.4). On resource types, for `text`, `date`, a single `select` and `resource`.
+             * @default false
+             */
+            unique?: boolean;
+            /**
+             * Resource Type Ids
+             * @description A `resource` field's allowed resource types (M10 spec §3.4); null or empty: any.
+             */
+            resource_type_ids?: string[] | null;
             /**
              * Settings
              * @description The type's own settings, for a plugin's type that takes some: a JSON object of at most 4 KiB.
@@ -3534,7 +3577,8 @@ export interface components {
         /**
          * FreeTimeOut
          * @description The free slots, in time order, at most 50 (`cut` when there were more). `refused`: resources the type's
-         *     `allowed_users` rule refuses the caller; with any, no slot is offered. Nothing about who holds a resource or why.
+         *     `allowed_users` rule refuses the caller, or of a resource type it doesn't book (M10 spec §3.6); with any, no slot is
+         *     offered. Nothing about who holds a resource or why.
          */
         FreeTimeOut: {
             /** Slots */
@@ -3976,6 +4020,11 @@ export interface components {
              * @enum {string}
              */
             on_violation?: "reject" | "warn";
+            /**
+             * Resource Ids
+             * @description Only for these resources, replacing the type's rule of this kind for them (M10 spec §3.7); empty: every resource the type's limited rules of this kind don't cover. Two limited rules of a kind (a plugin's: of a name) may not share a resource.
+             */
+            resource_ids?: string[];
         };
         /**
          * NoticesReadIn
@@ -4092,6 +4141,11 @@ export interface components {
              * @enum {string}
              */
             on_violation?: "reject" | "warn";
+            /**
+             * Resource Ids
+             * @description Only for these resources, replacing the type's rule of this kind for them (M10 spec §3.7); empty: every resource the type's limited rules of this kind don't cover. Two limited rules of a kind (a plugin's: of a name) may not share a resource.
+             */
+            resource_ids?: string[];
         };
         /** Page[BalanceOut] */
         Page_BalanceOut_: {
@@ -4281,6 +4335,11 @@ export interface components {
             params?: {
                 [key: string]: unknown;
             };
+            /**
+             * Resource Ids
+             * @description Only for these resources, replacing the type's rule of this kind for them (M10 spec §3.7); empty: every resource the type's limited rules of this kind don't cover. Two limited rules of a kind (a plugin's: of a name) may not share a resource.
+             */
+            resource_ids?: string[];
         };
         /**
          * PresetRoleOut
@@ -4967,6 +5026,11 @@ export interface components {
             calendar_id?: string | null;
             /** User Id */
             user_id?: string | null;
+            /**
+             * Active Until
+             * @description The last day it's in use (M10 spec §3.15), in the workspace's zone: a timeline of a window that starts after it leaves the resource out unless it has a booking there; listing and booking it are unchanged. None: always.
+             */
+            active_until?: string | null;
             /** Description */
             description?: string | null;
             /** Metadata */
@@ -5000,6 +5064,11 @@ export interface components {
             calendar_id: string | null;
             /** User Id */
             user_id: string | null;
+            /**
+             * Active Until
+             * @description The last day it's in use (M10 spec §3.15), in the workspace's zone: a timeline of a window that starts after it leaves the resource out unless it has a booking there; listing and booking it are unchanged. None: always.
+             */
+            active_until?: string | null;
             /** Description */
             description: string | null;
             /** Metadata */
@@ -5050,6 +5119,11 @@ export interface components {
             calendar_id?: string | null;
             /** User Id */
             user_id?: string | null;
+            /**
+             * Active Until
+             * @description The last day it's in use (M10 spec §3.15), in the workspace's zone: a timeline of a window that starts after it leaves the resource out unless it has a booking there; listing and booking it are unchanged. None: always.
+             */
+            active_until?: string | null;
             /** Description */
             description?: string | null;
             /** Metadata */
@@ -6262,6 +6336,11 @@ export interface components {
              * @enum {string}
              */
             on_violation?: "reject" | "warn";
+            /**
+             * Resource Ids
+             * @description Only for these resources, replacing the type's rule of this kind for them (M10 spec §3.7); empty: every resource the type's limited rules of this kind don't cover. Two limited rules of a kind (a plugin's: of a name) may not share a resource.
+             */
+            resource_ids?: string[];
         };
         /** WorkspaceIn */
         WorkspaceIn: {
@@ -11385,6 +11464,7 @@ export interface operations {
                 to: string;
                 /** @description The language of holiday names, such as `en` or `de-AT`. Where a country's holidays have no names in it, they come in the country's own language. */
                 locale?: string;
+                include_inactive?: boolean;
             };
             header?: never;
             path: {

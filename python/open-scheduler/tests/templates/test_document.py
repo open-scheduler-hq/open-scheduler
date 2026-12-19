@@ -305,6 +305,20 @@ def test_parameters_are_field_definitions() -> None:
     ]
 
 
+def test_a_parameter_is_neither_unique_nor_a_resource_reference() -> None:
+    bad = example(
+        parameters=[
+            {"key": "seats", "label": "Seats", "type": "number"},
+            {"key": "code", "label": "Code", "type": "text", "unique": True},
+            {"key": "lead", "label": "Lead", "type": "resource"},
+        ]
+    )
+    assert found(bad) == [
+        ("template.parameters.1.unique", "unique_on_resource_types"),
+        ("template.parameters.2.type", "type_not_allowed"),
+    ]
+
+
 def test_several_mistakes_come_back_together() -> None:
     document = example(format=2, colour="red", resources=[{"ref": "room_a", "type": {"$ref": "rom"}, "name": "A"}])
     assert found(document) == [

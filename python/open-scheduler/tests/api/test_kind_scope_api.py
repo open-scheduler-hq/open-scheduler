@@ -100,6 +100,14 @@ def test_a_manager_tunes_a_copy_and_nothing_else(client: TestClient, studio: Stu
     forbidden(as_mia(client, "POST", "/booking-types", {"workspace_id": studio.ws, "name": "New", "kind": "course"}))
 
 
+def test_a_manager_cannot_change_which_resource_types_a_copy_books(client: TestClient, studio: Studio) -> None:
+    """What a type may book is the admin's (M10 spec §3.6): not among the keys a kind's manager tunes."""
+    spanish, _ = copied(client, studio)
+    rooms = create(client, "/resource-types", {"name": "Room"})["id"]
+    forbidden(as_mia(client, "PATCH", f"/booking-types/{spanish}", {"resource_type_ids": [rooms]}))
+    call(client, "PATCH", f"/booking-types/{spanish}", {"resource_type_ids": [rooms]}, status=200)  # Alice may
+
+
 def test_a_manager_sets_a_quota_copys_allowance(client: TestClient, studio: Studio) -> None:
     _, quota = copied(client, studio)
     response = as_mia(client, "PATCH", f"/quotas/{quota}", {"allowance": 30})

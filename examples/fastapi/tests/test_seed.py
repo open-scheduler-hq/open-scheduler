@@ -138,11 +138,39 @@ def test_booking_types_and_their_rules(scheduler: Scheduler, report: SeedReport)
             ]
             for w in s.workspaces.list().items
         }
-    duration = {"kind": "duration", "min": "PT30M", "max": "PT8H", "on_violation": "reject"}
-    working_time = {"kind": "working_time", "scope": "entire", "on_violation": "reject"}
-    overlap = {"kind": "overlap", "booking_type_ids": [], "on_violation": "reject"}
-    weekends = {"kind": "plugin", "name": "demo.weekdays", "on_violation": "reject", "params": {"days": ["sat", "sun"]}}
-    at_most_4_hours = {"kind": "duration", "min": None, "max": "PT4H", "on_violation": "reject"}
+    duration: dict[str, object] = {
+        "kind": "duration",
+        "min": "PT30M",
+        "max": "PT8H",
+        "on_violation": "reject",
+        "resource_ids": [],
+    }
+    working_time: dict[str, object] = {
+        "kind": "working_time",
+        "scope": "entire",
+        "on_violation": "reject",
+        "resource_ids": [],
+    }
+    overlap: dict[str, object] = {
+        "kind": "overlap",
+        "booking_type_ids": [],
+        "on_violation": "reject",
+        "resource_ids": [],
+    }
+    weekends: dict[str, object] = {
+        "kind": "plugin",
+        "name": "demo.weekdays",
+        "on_violation": "reject",
+        "params": {"days": ["sat", "sun"]},
+        "resource_ids": [],
+    }
+    at_most_4_hours: dict[str, object] = {
+        "kind": "duration",
+        "min": None,
+        "max": "PT4H",
+        "on_violation": "reject",
+        "resource_ids": [],
+    }
     assert types == {
         "Lab equipment": [
             ("Booking", "shared", "reject", Decimal(1), "minute", 30, [duration, working_time]),

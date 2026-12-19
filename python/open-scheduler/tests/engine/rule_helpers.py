@@ -51,7 +51,7 @@ def check(
     now: datetime | None = None,
     calendars: Mapping[str, Calendar | None] | None = None,
     existing: Sequence[BookingSpec] = (),
-    plugin_rule: Callable[[int, PluginRule], Sequence[Violation]] | None = None,
+    plugin_rule: Callable[[int, PluginRule, frozenset[str]], Sequence[Violation]] | None = None,
 ) -> list[Violation]:
     return check_type_rules(
         candidate,

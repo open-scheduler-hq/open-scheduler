@@ -148,5 +148,14 @@ templates use: `{"$relative": {"anchor": "week", "days": 3}}` for a sample on th
 `"default"` on a parameter. Give the people, calendars and types you want shared an `external_id`, so a second template
 finds them instead of making copies. Install only packs you trust: a plugin runs inside the server.
 
+A document names resource types and resources by ref in three more places: a booking type's `resource_types` (the
+types it books), a rule's `resources` (the resources it's limited to), and a `resource` field definition's
+`resource_types`. A resource's value for a `resource` field is `{"$ref": "<another resource>"}`. It may name a
+resource later in `resources`, or the resource itself, but a required field must name one that comes earlier: an
+item is made before what it names otherwise, and it can't be made without its required value. Exporting writes them
+as refs when the export holds what they name, and lists a resource before those that name it. A booking type's
+`resource_types` keeps the listed types the export holds; an export without resources drops the rules limited to
+some of them.
+
 The two screens fill in only the parameters named exactly `time_zone` and `country` from the browser; name yours so if
 they should follow it. Any other parameter keeps its default.

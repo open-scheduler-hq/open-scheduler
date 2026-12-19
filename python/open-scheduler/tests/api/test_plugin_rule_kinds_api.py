@@ -26,7 +26,9 @@ def alice(db: Database, hooks: HeaderHooks) -> Iterator[TestClient]:
 
 def test_a_plugin_rule_refuses_a_tuesday_unless_overridden(alice: TestClient) -> None:
     pager = lab(alice, rules=[WEEKENDS])
-    assert call(alice, "GET", f"/booking-types/{pager.booking_type}", status=200)["rules"] == [WEEKENDS]
+    assert call(alice, "GET", f"/booking-types/{pager.booking_type}", status=200)["rules"] == [
+        {**WEEKENDS, "resource_ids": []}
+    ]
     assert book(alice, pager, at(9, day=SATURDAY), at(17, day=SATURDAY))["warnings"] == []
     tuesday = booking_body(pager, at(9, day=TUESDAY), at(17, day=TUESDAY))
     assert problem(alice.post("/v1/bookings", json=tuesday), 422, "validation_failed")["errors"] == [

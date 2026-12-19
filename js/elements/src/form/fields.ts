@@ -21,7 +21,7 @@ import { type ImageFiles, imageEditor } from './image-editor';
 import { multiSelectEditor, principalsEditor } from './lists';
 
 /** The types every server has (M4 spec §7); any other type is a server plugin's. */
-export const CORE_TYPES = ['text', 'number', 'boolean', 'date', 'select', 'principals', 'image'] as const;
+export const CORE_TYPES = ['text', 'number', 'boolean', 'date', 'select', 'principals', 'image', 'resource'] as const;
 export type CoreType = (typeof CORE_TYPES)[number];
 
 export type BuiltinEditor = (field: FieldDef, context: FieldEditorContext, document: Document) => FieldEditor;
@@ -43,6 +43,15 @@ export interface FieldOptions {
   readonly principals?: PrincipalSource;
   /** How an `image` field's editor shows and uploads pictures (M8 spec §6.1); without it, the picture is read-only. */
   readonly files?: ImageFiles;
+  /** The resources a `resource` field's editor offers (M10 spec §3.4); without them, the stored id, read-only. */
+  readonly resources?: readonly ResourceChoice[];
+}
+
+/** A resource as a `resource` field's editor offers it. */
+export interface ResourceChoice {
+  readonly id: string;
+  readonly name: string;
+  readonly resource_type_id: string;
 }
 
 /** A field's editor in the form. */
@@ -192,6 +201,19 @@ const BUILTINS: Record<CoreType, BuiltinEditor> = {
   principals: (_, context, document) => principalsEditor(context, document, undefined),
   // likewise, an image field's editor needs the form's files, which `buildField` gives it
   image: (_, context, document) => imageEditor(context, document, undefined),
+  // a resource field's editor needs the form's resources, which `buildField` gives it; without them, the id, read-only
+  resource: (_, _context, document) => {
+    const element = input(document, 'text');
+    return control(
+      element,
+      'input',
+      () => (element.value === '' ? null : element.value),
+      (value) => {
+        element.value = typeof value === 'string' ? value : '';
+      },
+      true,
+    );
+  },
   select: (field, context, document) => {
     const element = document.createElement('select');
     for (const { value, label } of [{ value: '', label: '' }, ...(field.options ?? [])]) {
@@ -211,6 +233,41 @@ const BUILTINS: Record<CoreType, BuiltinEditor> = {
     );
   },
 };
+
+/**
+ * A `resource` field's editor (M10 spec §3.4): the resources of the field's types (any type when it lists none), and an
+ * empty choice; a stored resource the list doesn't hold is kept as a choice by its id.
+ */
+function resourceEditor(
+  field: FieldDef,
+  context: FieldEditorContext,
+  document: Document,
+  resources: readonly ResourceChoice[],
+): FieldEditor {
+  const types = new Set(field.resource_type_ids ?? []);
+  const element = document.createElement('select');
+  const add = (value: string, label: string) => {
+    const option = document.createElement('option');
+    option.value = value;
+    option.textContent = label;
+    element.append(option);
+  };
+  add('', '');
+  for (const resource of resources) {
+    if (types.size === 0 || types.has(resource.resource_type_id)) add(resource.id, resource.name);
+  }
+  return control(
+    element,
+    'change',
+    () => (element.value === '' ? null : element.value),
+    (value) => {
+      const id = typeof value === 'string' ? value : '';
+      if (id !== '' && ![...element.options].some((option) => option.value === id)) add(id, id);
+      element.value = id;
+    },
+    context.readOnly,
+  );
+}
 
 /** The fallback (spec §5.2): the value as JSON; unchanged text sends the value it started with. */
 function fallback(initial: unknown, context: FieldEditorContext, document: Document): FieldEditor {
@@ -257,7 +314,9 @@ export function buildField(def: FieldDef, options: FieldOptions): FieldSlot {
           ? (_, context, document) => principalsEditor(context, document, options.principals)
           : def.type === 'image' && !options.builtins?.image
             ? (_, context, document) => imageEditor(context, document, options.files)
-            : (options.builtins?.[def.type] ?? BUILTINS[def.type]);
+            : def.type === 'resource' && options.resources && !options.builtins?.resource
+              ? (field, context, document) => resourceEditor(field, context, document, options.resources ?? [])
+              : (options.builtins?.[def.type] ?? BUILTINS[def.type]);
     editor = build(def, context, document);
     if (initial !== undefined) editor.value = initial;
     source = 'core';

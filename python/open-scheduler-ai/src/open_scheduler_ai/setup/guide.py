@@ -37,6 +37,8 @@ MAX_PLUGIN_PART: Final = 20_000
 
 _TEMPLATE_KEYS: Final[Mapping[str, str]] = {
     "booking_type_ids": "booking_types",
+    "resource_type_ids": "resource_types",
+    "resource_ids": "resources",
     "node_ids": "nodes",
     "calendar_id": "calendar",
     "resource_id": "resource",
@@ -45,7 +47,8 @@ _TEMPLATE_KEYS: Final[Mapping[str, str]] = {
     "parent_id": "parent",
 }
 """The API's id keys as a template writes them: a `$ref` (or a list of them) under the name the loader translates
-(`RENAMES`, a rule's `booking_types`, a sample's `resources`)."""
+(`RENAMES`, a rule's `booking_types` and `resources`, a field definition's `resource_types`, a sample's
+`resources`)."""
 
 _LEFT_OUT: Final = frozenset({"workspace_id", "external_id"})
 """Keys a template doesn't write: the workspace's id is added when applying; an `external_id` (like a shared item's
@@ -63,6 +66,9 @@ _FIELD_TYPES: Final[Mapping[FieldType, str]] = {
     FieldType.SELECT: "one of its `options`' values (with `multiple`: a list of them)",
     FieldType.PRINCIPALS: "users and groups by the host's ids; resource types only; leave the values out",
     FieldType.IMAGE: "a picture the person uploads later; resource types only; leave the values out",
+    FieldType.RESOURCE: (
+        'another resource, as `{"$ref": …}`; resource types only; `resource_types` (refs) limits which types'
+    ),
 }
 
 

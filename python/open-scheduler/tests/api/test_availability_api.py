@@ -150,6 +150,25 @@ def test_the_callers_allowed_users_refusal(client: TestClient) -> None:
     assert bobs["slots"] and bobs["refused"] == []
 
 
+def test_an_allowed_users_rule_limited_to_one_resource_refuses_only_that_one(client: TestClient) -> None:
+    lab = make_lab(client)
+    instrument = create(client, "/resource-types", {"name": "Instrument", "field_defs": [QUALIFIED]})["id"]
+    bobs_only = {"qualified": [{"kind": "user", "id": "bob"}]}
+    ids = [
+        create(client, "/resources", {"resource_type_id": instrument, "name": name, "fields": bobs_only})["id"]
+        for name in ("Confocal", "Widefield")
+    ]
+    for id in ids:
+        create(client, f"/workspaces/{lab.workspace}/nodes", {"resource_id": id})
+    limited = {"kind": "allowed_users", "field": "qualified", "resource_ids": [ids[0]]}  # M10 spec §3.7
+    kind = booking_type(client, lab, "Use", rules=[limited])
+    query = {"workspace_id": lab.workspace, "length": "PT2H", **WEEK, "booking_type_id": kind}
+    both = call(client, "GET", "/availability/free", params={**query, "resource_id": ids}, status=200)
+    assert both["refused"] == [ids[0]] and both["slots"] == []
+    other = call(client, "GET", "/availability/free", params={**query, "resource_id": [ids[1]]}, status=200)
+    assert other["refused"] == [] and other["slots"]
+
+
 def test_the_answer_is_cut_at_fifty(client: TestClient) -> None:
     lab = make_lab(client)
     answer = free(client, lab, length="PT30M", step="PT15M")

@@ -39,6 +39,7 @@ An approval stage's `{"permission": name}` takes one of: `tenant.admin`, `worksp
 - `select`: one of its `options`' values (with `multiple`: a list of them).
 - `principals`: users and groups by the host's ids; resource types only; leave the values out.
 - `image`: a picture the person uploads later; resource types only; leave the values out.
+- `resource`: another resource, as `{"$ref": …}`; resource types only; `resource_types` (refs) limits which types.
 
 ## Sections
 
@@ -93,6 +94,7 @@ A shared record: applying makes a new one for each item.
 - `fields`: JSON object.
 - `calendar`: `{"$ref": …}` or null.
 - `user_id`: string or null; at least 1 character; at most 255 characters.
+- `active_until`: a date, `YYYY-MM-DD` or null. The last day it's in use, in the workspace's zone: a timeline of a window that starts after it leaves the resource out unless it has a booking there; listing and booking it are unchanged. None: always.
 - `description`: string or null; at most 10000 characters.
 - `metadata`: JSON object.
 
@@ -128,6 +130,7 @@ What can be booked, its color, its rules and its approval.
 - `archived`: boolean; default `false`. Closed to new bookings, series and moves to it; what's stored stays. Hidden from the booking form and, by default, the filter.
 - `kind`: string; at most 40 characters; matching `^(?:[a-z][a-z0-9_-]*)?$`; default `""`. What a host or plugin tells its booking types apart by, such as `course`: lowercase letters, digits, `_` and `-`; empty for none. Roles may hold `booking_type.manage:<kind>`.
 - `prototype`: boolean; default `false`. The kind's prototype: takes no bookings and isn't offered in booking forms; managers of the kind create types by copying it. At most one per kind and workspace.
+- `resource_types`: list of `{"$ref": …}`; at most 100 items. The resource types its bookings may book; empty: any. A booking that adds a resource of another type is refused (`booking.resource_type`); resources a booking already has keep passing.
 - `description`: string or null; at most 10000 characters.
 - `metadata`: JSON object.
 
@@ -205,6 +208,7 @@ The booking's user (whom it's for, else its creator) must be named, as a user or
 - `field`: string; required; at least 1 character; at most 100 characters.
 - `if_empty`: one of `anyone`, `no_one`; default `"anyone"`.
 - `on_violation`: one of `reject`, `warn`; default `"reject"`.
+- `resources`: list of `{"$ref": …}`; at most 100 items. Only for these resources, replacing the type's rule of this kind for them; empty: every resource the type's limited rules of this kind don't cover. Two limited rules of a kind (a plugin's: of a name) may not share a resource.
 
 ### `ApprovalStageIn`
 
@@ -246,6 +250,7 @@ At most `max` resources of a scope busy at once with bookings of the counted typ
 - `scope`: one of `workspace`, `group` or `FieldScope`; default `"group"`.
 - `booking_types`: list of `{"$ref": …}`; at most 100 items.
 - `on_violation`: one of `reject`, `warn`; default `"reject"`.
+- `resources`: list of `{"$ref": …}`; at most 100 items. Only for these resources, replacing the type's rule of this kind for them; empty: every resource the type's limited rules of this kind don't cover. Two limited rules of a kind (a plugin's: of a name) may not share a resource.
 
 ### `DurationRuleIn`
 
@@ -255,6 +260,7 @@ A booking lasts at least `min` and at most `max` (at least one of them), added i
 - `min`: string or null; at most 64 characters.
 - `max`: string or null; at most 64 characters.
 - `on_violation`: one of `reject`, `warn`; default `"reject"`.
+- `resources`: list of `{"$ref": …}`; at most 100 items. Only for these resources, replacing the type's rule of this kind for them; empty: every resource the type's limited rules of this kind don't cover. Two limited rules of a kind (a plugin's: of a name) may not share a resource.
 
 ### `FieldApprovers`
 
@@ -267,11 +273,13 @@ A stage approved by the users and groups the `principals` field `field` names on
 - `key`: string; required; matching `^[a-z][a-z0-9_]{0,63}$`.
 - `label`: string; required; at least 1 character; at most 200 characters.
 - `description`: string or null; at most 2000 characters.
-- `type`: string; required; at most 100 characters; matching `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)?$`. A core type (`text`, `number`, `boolean`, `date`, `select`; `principals` on resource types only) or an active plugin's (`<plugin>.<type>`, listed by `GET /v1/plugins`).
+- `type`: string; required; at most 100 characters; matching `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)?$`. A core type (`text`, `number`, `boolean`, `date`, `select`; `principals`, `image` and `resource` on resource types only, §6.1) or an active plugin's (`<plugin>.<type>`, listed by `GET /v1/plugins`).
 - `required`: boolean; default `false`.
 - `options`: list of `FieldOption` or null.
 - `multiple`: boolean; default `false`. A `select` whose value is a list of its options' values, without duplicates.
 - `private`: boolean; default `false`.
+- `unique`: boolean; default `false`. No two resources of the type hold the same value; text compares ignoring case, and empty values don't count. On resource types, for `text`, `date`, a single `select` and `resource`.
+- `resource_types`: list of `{"$ref": …}` or null; at most 100 items. A `resource` field's allowed resource types; null or empty: any.
 - `settings`: JSON object or null. The type's own settings, for a plugin's type that takes some: a JSON object of at most 4 KiB.
 
 ### `FieldOption`
@@ -309,6 +317,7 @@ A booking starts at least `min` and at most `max` (at least one of them) after t
 - `min`: string or null; at most 64 characters.
 - `max`: string or null; at most 64 characters.
 - `on_violation`: one of `reject`, `warn`; default `"reject"`.
+- `resources`: list of `{"$ref": …}`; at most 100 items. Only for these resources, replacing the type's rule of this kind for them; empty: every resource the type's limited rules of this kind don't cover. Two limited rules of a kind (a plugin's: of a name) may not share a resource.
 
 ### `OnConflict`
 
@@ -323,6 +332,7 @@ None of the booking's resources has another booking of these types (empty: this 
 - `kind`: `overlap`; required.
 - `booking_types`: list of `{"$ref": …}`; at most 100 items.
 - `on_violation`: one of `reject`, `warn`; default `"reject"`.
+- `resources`: list of `{"$ref": …}`; at most 100 items. Only for these resources, replacing the type's rule of this kind for them; empty: every resource the type's limited rules of this kind don't cover. Two limited rules of a kind (a plugin's: of a name) may not share a resource.
 
 ### `PermissionApprovers`
 
@@ -338,6 +348,7 @@ A rule of an active plugin's kind. `name`: the kind's, `<plugin>.<kind>`, as `GE
 - `name`: string; required; at most 64 characters; matching `^[a-z][a-z0-9]{1,31}\.[a-z][a-z0-9_]*$`.
 - `on_violation`: one of `reject`, `warn`; default `"reject"`.
 - `params`: JSON object. A JSON object of at most 4 KiB.
+- `resources`: list of `{"$ref": …}`; at most 100 items. Only for these resources, replacing the type's rule of this kind for them; empty: every resource the type's limited rules of this kind don't cover. Two limited rules of a kind (a plugin's: of a name) may not share a resource.
 
 ### `Principal`
 
@@ -386,6 +397,7 @@ Weekly working hours in force from `from` (null: before every other pattern). A 
 - `kind`: `working_time`; required.
 - `scope`: one of `entire`, `endpoints`, `some`; default `"entire"`.
 - `on_violation`: one of `reject`, `warn`; default `"reject"`.
+- `resources`: list of `{"$ref": …}`; at most 100 items. Only for these resources, replacing the type's rule of this kind for them; empty: every resource the type's limited rules of this kind don't cover. Two limited rules of a kind (a plugin's: of a name) may not share a resource.
 
 ### `WorkspaceViews`
 

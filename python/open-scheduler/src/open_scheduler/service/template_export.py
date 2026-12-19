@@ -19,10 +19,11 @@ import re
 import unicodedata
 import uuid
 from collections.abc import Callable, Iterable, Sequence
-from typing import TYPE_CHECKING, Any, Final, TypeVar
+from typing import TYPE_CHECKING, Any, Final, TypeVar, cast
 
 from pydantic import BaseModel
 
+from ..engine.fields import FieldType
 from ..schemas import (
     BlockedPeriodIn,
     BlockedPeriodOut,
@@ -139,6 +140,8 @@ class Exporter:
         self._locale = locale
         self._refs: dict[uuid.UUID, str] = {}
         self._taken: set[str] = set()
+        self._kinds: dict[uuid.UUID, str] = {}  # each ref'd id's kind, so a ref names only what its place takes
+        self._resource_types: dict[uuid.UUID, ResourceTypeOut] = {}
 
     def run(self) -> dict[str, Any]:
         s = self._session
@@ -152,7 +155,7 @@ class Exporter:
             order = _pre_order(nodes)
             placed = [s.resources.get(n.resource_id) for n in order if n.resource_id is not None]
             types = [s.resource_types.get(id) for id in _first_seen(r.resource_type_id for r in placed)]
-            exported = placed if self._resources else []
+            exported = _referenced_first(placed, types) if self._resources else []
             calendars = self._calendars([t.calendar_id for t in types] + [r.calendar_id for r in exported])
             document = self._document(workspace, calendars, types, exported, order, booking_types, quotas, periods)
         if self._locale is not None:
@@ -218,6 +221,7 @@ class Exporter:
             self._ref(resource_type.id, resource_type.name, "resource_type")
         for resource in resources:
             self._ref(resource.id, resource.name, "resource")
+        self._resource_types = {t.id: t for t in types}
         heading = {"name": workspace.name, **({"description": workspace.description} if workspace.description else {})}
         return {
             "format": FORMAT,
@@ -225,7 +229,7 @@ class Exporter:
             "parameters": [],
             "workspace": _as_input(WorkspaceIn, workspace, drop=("external_id",)),
             "calendars": [self._calendar(c) for c in calendars],
-            "resource_types": [self._resource_type(t) for t in types],
+            "resource_types": [self._resource_type(t) for t in types],  # after every ref is made
             "resources": [self._resource(r) for r in resources],
             "tree": self._tree(order),
             "booking_types": [self._booking_type(t, type_ids) for t in booking_types],
@@ -237,6 +241,20 @@ class Exporter:
 
     def _ref(self, id: uuid.UUID, name: str, kind: str) -> None:
         self._refs[id] = ref_for(name, kind, self._taken)
+        self._kinds[id] = kind
+
+    def _refs_to(self, ids: Iterable[object], kind: str) -> list[dict[str, str]] | None:
+        """`ids` as refs, if every one names an exported item of `kind`; None if any doesn't."""
+        refs: list[dict[str, str]] = []
+        for value in ids:
+            try:
+                id = uuid.UUID(str(value))
+            except ValueError:
+                return None
+            if self._kinds.get(id) != kind:
+                return None
+            refs.append(self._to(id))
+        return refs
 
     def _to(self, id: uuid.UUID) -> dict[str, str]:
         return {"$ref": self._refs[id]}
@@ -261,6 +279,16 @@ class Exporter:
         unit = _unit_input(resource_type)
         if unit != _DEFAULT_UNIT:
             item["capacity_unit"] = unit
+        for definition in item.get("field_defs", []):
+            # A `resource` field's types as refs (M10 spec §3.4): those the export holds; none left, any type.
+            listed = cast(list[str] | None, definition.pop("resource_type_ids", None))
+            kept = [
+                {"$ref": self._refs[uuid.UUID(id)]}
+                for id in listed or []
+                if self._kinds.get(uuid.UUID(id)) == "resource_type"
+            ]
+            if kept:
+                definition["resource_types"] = kept
         if resource_type.calendar_id is not None:
             item["calendar"] = self._to(resource_type.calendar_id)
         return item
@@ -268,6 +296,18 @@ class Exporter:
     def _resource(self, resource: ResourceOut) -> dict[str, Any]:
         """A resource with the fields its reader may see, and never its user."""
         own = _as_input(ResourceIn, resource, drop=("resource_type_id", "calendar_id", "user_id"))
+        kind = self._resource_types.get(resource.resource_type_id)
+        fields = own.get("fields")
+        if kind is not None and isinstance(fields, dict):
+            for definition in kind.field_defs:  # a `resource` value as a ref; one not exported, left out (§3.4)
+                if definition.type == FieldType.RESOURCE and definition.key in fields:
+                    ref = self._refs_to([cast(object, fields[definition.key])], "resource")
+                    if ref:
+                        fields[definition.key] = ref[0]
+                    else:
+                        del fields[definition.key]
+            if not fields:
+                del own["fields"]
         item = {**self._named(resource.id, shared=True), "type": self._to(resource.resource_type_id), **own}
         if resource.calendar_id is not None:
             item["calendar"] = self._to(resource.calendar_id)
@@ -300,8 +340,15 @@ class Exporter:
     def _booking_type(self, booking_type: BookingTypeOut, type_ids: set[uuid.UUID]) -> dict[str, Any]:
         item = {
             **self._named(booking_type.id),
-            **_as_input(BookingTypeIn, booking_type, drop=("workspace_id", "external_id", "rules")),
+            **_as_input(
+                BookingTypeIn, booking_type, drop=("workspace_id", "external_id", "rules", "resource_type_ids")
+            ),
         }
+        # What it books (M10 spec §3.6): the listed types the export holds, with or without resources; with none of
+        # them held, it's left out (the types aren't in the document)
+        listed = [self._to(id) for id in booking_type.resource_type_ids if self._kinds.get(id) == "resource_type"]
+        if listed:
+            item["resource_types"] = listed
         rules: list[dict[str, Any]] = []
         for rule, dumped in zip(
             booking_type.rules, _as_input(BookingTypeIn, booking_type).get("rules", []), strict=True
@@ -314,6 +361,12 @@ class Exporter:
                 dumped.pop("booking_type_ids", None)
                 if kept:
                     dumped["booking_types"] = [self._to(id) for id in kept]
+            limited = dumped.pop("resource_ids", None)
+            if limited:  # a rule limited to resources (M10 spec §3.7): kept only with all of them
+                resources = self._refs_to(limited, "resource")
+                if not resources:
+                    continue
+                dumped["resources"] = resources
             rules.append(dumped)
         if rules:
             item["rules"] = rules
@@ -359,3 +412,26 @@ def _pre_order(nodes: list[NodeOut]) -> list[NodeOut]:
 
 def _first_seen(ids: Iterable[uuid.UUID]) -> list[uuid.UUID]:
     return list(dict.fromkeys(ids))
+
+
+def _referenced_first(resources: Sequence[ResourceOut], types: Sequence[ResourceTypeOut]) -> list[ResourceOut]:
+    """`resources` in tree order, except that a resource a `resource` field names comes before the resource naming it
+    (M10 spec §3.4), so applying gives that reference at once and a required one is met. In a cycle, tree order."""
+    keys = {t.id: [d.key for d in t.field_defs if d.type == FieldType.RESOURCE] for t in types}
+    by_id = {str(r.id): r for r in resources}
+    ordered: list[ResourceOut] = []
+    seen: set[str] = set()
+
+    def visit(resource: ResourceOut) -> None:
+        if str(resource.id) in seen:
+            return
+        seen.add(str(resource.id))
+        for key in keys.get(resource.resource_type_id, []):
+            named = by_id.get(str(resource.fields.get(key, "")).lower())
+            if named is not None:
+                visit(named)
+        ordered.append(resource)
+
+    for resource in resources:
+        visit(resource)
+    return ordered

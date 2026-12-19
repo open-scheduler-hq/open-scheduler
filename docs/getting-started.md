@@ -399,6 +399,28 @@ definition's `multiple` or `type`: turning `multiple` on or off, or changing the
 type changes stay allowed, so the readers tolerate a value of the wrong shape: the timeline and the CSV show it as it
 is, and the rules and the filter treat it as no value.
 
+### Unique values and links to resources
+
+A resource type's field with `unique` on holds a value no two resources of the type share: a `text` (compared
+ignoring case), a `date`, a `select` without `multiple`, or a `resource`. Empty values don't count. A write that would
+repeat a value answers 422 `field.not_unique` at `fields.<key>`, and two writes at once can't both pass. Turning
+`unique` on while two resources share a value answers `field.not_unique` at the definition's `unique`. Only resource
+types take it (`value.invalid`, reason `unique_on_resource_types`, elsewhere). The check comes after the private-field
+check, so a writer who may not set a private field gets `field.private` whatever the value; but anyone who may write a
+unique private field can learn whether a value exists, since the write is refused.
+
+A field of type `"resource"` holds the id of another resource of the tenant, such as a member's household or a
+device's room. `resource_type_ids` lists the types it may name (none: any). A value naming no resource of the tenant
+answers `reference.not_found`, one of another type `field.resource_type`, both at `fields.<key>`; a value that doesn't
+change isn't checked again, so deleting the resource it names doesn't stop other edits. Only resource types take it,
+the API returns the id as stored, and `buildField` (section 16) edits it as a choice of the resources of the listed
+types, when its options give it `resources`. A field stage of an approval may name a `resource` field: the user of the
+resource it names approves. Only a `resource` field references: a text field holding a resource's id names no one.
+
+A plugin's field type may read too: `CustomFieldType(..., reads=True)` makes the check `check(value, settings, read)`,
+with `read` the write's session, filtered to the tenant, over the core's tables and the plugin's own. Read with it;
+never change anything through it. Template parameters have no session, so their values of such a type aren't checked.
+
 ### Rules that look across resources
 
 Two rules look beyond the booking itself. `concurrent` allows at most `max` resources busy at once with bookings of the
@@ -478,7 +500,7 @@ print(sorted(r.reject for r in refused))  # [True, True, True]
 `GET /v1/workspaces/{id}/allowed-resources?booking_type_id=…&user=…` answers the same as `allowed_resources`: the
 tree's resources the type's `allowed_users` rules would refuse the user (the caller without `user`; another user needs
 the action `workspace.book_others`), each with whether the rule rejects. The rule and the read call one function, so they can't
-disagree. `<os-booking-form>` reads it when the type or the person changes and marks those resources "not allowed for
+disagree. A plugin's rule kind joins in when it answers `refused_resources` (section 13). `<os-booking-form>` reads it when the type or the person changes and marks those resources "not allowed for
 this person" (or "will warn"), never turning them off, so someone who may override the rules can still pick one.
 
 **The lock.** A write of a booking whose old or new type has a rejecting `concurrent` rule first locks the workspace,
@@ -494,6 +516,24 @@ one view, shared by a series' occurrences, which keeps what it has read. Past `S
 raises `ReadLimitExceeded`; a kind that doesn't catch it gets the finding `rule.read_limit`, which rejects when the rule
 does. In a very big workspace, keep such rules on very long bookings to warnings. A `RuleCheck` made without a view
 (your own unit test) has `read` None, and the two built-in kinds above answer `rule.unavailable`.
+
+### What a type books, and rules for some resources
+
+A booking type's `resource_type_ids` lists the resource types its bookings may use; empty (the default), any. A booking
+on a resource of another type answers 422 `booking.resource_type` at `resources.<i>.resource_id`. An update keeps the
+resources the booking already holds, so narrowing a type's list doesn't stop edits of its bookings; moving a booking to
+another type checks them all. The free-time search lists such resources under `refused`, and `<os-booking-form>` offers
+only the type's resources, and those the booking holds.
+
+Every rule may take `resource_ids`: the rule then applies to those resources only, and replaces the type's rules of
+the same kind there (for a plugin rule, the same `name`). So a type may ask a week's notice everywhere and a day's on
+one resource. Two rules of one kind limited to a shared resource answer `value.invalid`, reason
+`overlapping_resources`. The ids must be the tenant's resources (`reference.not_found` at
+`rules.<i>.resource_ids.<j>`), checked only when they aren't already on the type, so a resource deleted since doesn't
+stop other changes. Rules that look at one resource (`duration`, `notice`, `working_time`, `overlap`) check only the
+resources they cover; the others read the whole booking and report findings only at the resources they cover. Free
+time, the allowed-resources read and the booking form apply each rule only where it applies. Templates name a type's
+resource types under `resource_types` and a rule's resources under `resources`.
 
 ### Free time
 
@@ -646,7 +686,7 @@ for it and are counted.
 A type that needs approval may list `approval_stages`, in order, at most five. Each has a `key`, a `label` that UIs
 show ("Waiting for: Team lead (1 of 2)"), and its approvers: everyone allowed a permission in the workspace
 (`{"permission": "booking.approve"}`, or a plugin's permission), or the people and groups a `principals` field names on
-the booking's resources (`{"field": "manager"}`). A request stays `requested` through its stages, and every read says
+the booking's resources (`{"field": "manager"}`), or the user of the resource a `resource` field names there. A request stays `requested` through its stages, and every read says
 which one it waits at in `approval_stage` (null once it isn't requested). Approving approves the current stage: the last
 one confirms it. Declining declines it at any stage. A change that needs approval again starts again at the first
 stage, and a type's stages are kept while `approval` is off. Without stages, a type has one implicit stage,
@@ -1051,6 +1091,15 @@ one type of its kind (`booking_type_id`), named after that type, with the protot
 send, if you send one; it counts the type's bookings at once. Copying a quota that isn't a prototype is 422
 `not_a_prototype`, onto a type of another kind `other_kind`. A role can let someone manage one kind's types without
 the rest of the workspace (section 9).
+
+### Retired resources
+
+A resource's `active_until` (a date, optional) retires it after that day. The workspace's timeline read, which the
+timeline, the calendar and the list all use, leaves it out once the window starts after that day in the workspace's
+zone, unless a booking of the window uses it or the read sets `include_inactive`
+(`GET /v1/workspaces/{id}/timeline?…&include_inactive=true`). What sat under it in the tree moves up to its parent.
+`GET /v1/resources` lists every resource with its `active_until`, so an admin finds a retired one to bring it back by
+clearing the date. Retiring changes nothing else: its bookings stay, and a booking may still be made on it.
 
 ## 7. Series
 
@@ -2003,6 +2052,15 @@ of the status, runs no rule; nor do approving, declining and cancelling. As the 
 only at what the change moves, so a booking made before the rule, or saved with `override_rules`, stays editable. Its
 findings are rule findings: they reject or warn as the rule says, and `override_rules` can override them.
 
+A rule limited to some resources (section 5) gives its kind `RuleCheck.resource_ids`: the booking's resources it
+covers, all of them for a rule without limits. Check those; a finding at another resource is dropped. A kind that keeps
+rows of its own reads them through `check.tables`: the write's session, filtered to the tenant, inside the write's
+transaction (None in your own unit test without one). Only read with it. A kind may also give
+`RuleKind(..., refused_resources=...)`: given a `RefusalCheck` (the workspace read, `tables`, the user and their groups,
+the booking type, the parsed params, the rule's index and the `resource_ids` it covers), it answers the ids of those
+resources the rule would refuse the user. The allowed-resources read, the booking form's marks and the free-time search
+then cover the kind; a kind that fails there is logged and skipped, and the booking check still applies the rule.
+
 A finding's params reach the person booking as they are, except for names the core reads: `booking_ids`, a list of
 booking ids, is cut to the bookings that person may see, with the others counted in `private` and `other_workspaces`;
 `resource_id`, one of the booking's resources, gains its `resource_name`; and a finding that names a `quota_id` with a
@@ -2525,7 +2583,8 @@ makes a workspace from one in one request, and any workspace exports back into o
 the API's inputs: `workspace` (required), `calendars`, `resource_types`, `resources`, `tree`, `booking_types`, `quotas`
 (each with optional `allowances`), `blocked_periods`, `assignments` (a preset role for a principal in the new
 workspace) and `bookings`. Items name what they point at where the API takes ids (`type`, `calendar`, `parent`,
-`booking_types`, `nodes`), and workspace-scoped items take no `workspace_id`. In place of a value, an item may have:
+`booking_types`, `nodes`, and a booking type's and a `resource` field's `resource_types`, a rule's `resources`), and
+workspace-scoped items take no `workspace_id`. A resource's `resource` field holds a `$ref` to another resource. In place of a value, an item may have:
 
 - `{"$ref": "<ref>"}`: the id of another item of the document, which has that `ref`. Refs are unique in the document,
   and an item comes after what it names, but a booking type's overlap rule may name any type, itself included.
@@ -2858,8 +2917,10 @@ defaultRegistry.use({
 or an element, for a screen that edits custom field values elsewhere, such as an admin's resource:
 `buildField(field, { registry, serverPlugins, initial, context, document })` gives the field's `editor` (a plugin's from
 the registry, else the core type's, else the JSON fallback), its `source`, a `note` for a missing editor or a plugin
-that's off (then the editor is read-only), `read()` and `destroy()`. `CORE_FIELD_TYPES` lists the core types. The
-Open Scheduler app's admin screens use it.
+that's off (then the editor is read-only), `read()` and `destroy()`. `CORE_FIELD_TYPES` lists the core types. A
+`resource` field's editor is a choice of the resources its options' `resources` lists (each `{id, name,
+resource_type_id}`) of the field's types; without them it shows the stored id, read-only. The Open Scheduler app's
+admin screens use it.
 
 **What the user may do.** `GET /v1/me` answers the user, as your `get_current_user` hook gives them, and whether they
 are a tenant admin: `{"user": {"id": "bob", "display_name": "Bob", "groups": ["staff"]}, "tenant_admin": false}`, or 401

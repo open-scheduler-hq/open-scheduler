@@ -11,11 +11,13 @@ from typing import Literal, cast
 from sqlalchemy import select
 
 from ..engine.fields import Issue
-from ..engine.rules import AllowedUsersRule, OnViolation, allowed_users_refusal
+from ..engine.rules import AllowedUsersRule, OnViolation, PluginRule, allowed_users_refusal, applicable
 from ..errors import Forbidden, Unsupported, ValidationFailed
 from ..hooks import FoundPrincipal, PrincipalSearch
+from ..plugins import RefusalCheck
 from ..schemas import AllowedResourcesOut, NamedPrincipalOut, RefusedResource
 from ..storage.models import BookingType, Workspace
+from ..storage.tenant import OSSession
 from .booking_types import type_rules
 from .context import Context, get_or_404
 from .convert import workspace_out
@@ -111,9 +113,11 @@ class PrincipalDirectory:
     def allowed_resources(
         self, workspace_id: uuid.UUID, booking_type_id: uuid.UUID, user_id: str | None = None
     ) -> AllowedResourcesOut:
-        """The tree's resources that the type's `allowed_users` rules would refuse `user_id` (default: the caller), from
-        the check bookings get, so the two agree. Needs `workspace.view`, and
-        `workspace.book_others` for another user; a type of another workspace is `reference.not_found`."""
+        """The tree's resources that the type's `allowed_users` rules, and its plugin rules whose kind answers
+        `refused_resources` (M10 spec §3.8), would refuse `user_id` (default: the caller), from the check bookings get,
+        so the two agree; each rule only for the resources it covers (§3.7). In tree order, then rule order. Needs
+        `workspace.view`, and `workspace.book_others` for another user; a type of another workspace is
+        `reference.not_found`."""
         caller = self._ctx.user.id
         user = caller if user_id is None else user_id
         with self._ctx.read() as s:
@@ -125,30 +129,62 @@ class PrincipalDirectory:
             if booking_type is None or booking_type.workspace_id != workspace_id:
                 params = {"id": str(booking_type_id)}
                 raise ValidationFailed([Issue("reference.not_found", ("booking_type_id",), params)])
-            rules = [
-                (index, rule)
-                for index, rule in enumerate(type_rules(booking_type).rules)
-                if isinstance(rule, AllowedUsersRule)
-            ]
-            if not rules:
+            every = type_rules(booking_type).rules
+            if not any(isinstance(rule, AllowedUsersRule | PluginRule) for rule in every):
                 return AllowedResourcesOut(refused=[])
             read = SessionRead(self._ctx, s, workspace_id)
             groups = read.user_groups(user)
             placed = [n.resource_id for n in read.nodes() if n.resource_id is not None]
+            reach = applicable(every, placed)
+            found: set[tuple[str, int]] = set()
             resources = read.resources(placed)
             kinds = read.resource_types()
-            refused: list[RefusedResource] = []
-            for id in placed:
-                resource = resources.get(id)
-                kind = None if resource is None else kinds.get(resource.resource_type_id)
-                if resource is None or kind is None:
-                    continue
-                for index, rule in rules:
-                    if allowed_users_refusal(rule, kind.field_defs, resource.fields, user, groups):
-                        reject = rule.on_violation is OnViolation.REJECT
-                        refused.append(
-                            RefusedResource(
-                                resource_id=uuid.UUID(id), rule_index=index, reject=reject, overridable=True
-                            )
-                        )
+            for index, rule in enumerate(every):
+                if isinstance(rule, AllowedUsersRule):
+                    for id in reach[index]:
+                        resource = resources.get(id)
+                        kind = None if resource is None else kinds.get(resource.resource_type_id)
+                        if resource is None or kind is None:
+                            continue
+                        if allowed_users_refusal(rule, kind.field_defs, resource.fields, user, groups):
+                            found.add((id, index))
+                elif isinstance(rule, PluginRule) and reach[index]:
+                    check = (read, s, user, tuple(groups), str(booking_type.id), index, reach[index])
+                    found.update((id, index) for id in plugin_refusals(self._ctx, rule, *check))
+            order = {id: position for position, id in enumerate(placed)}
+            refused = [
+                RefusedResource(
+                    resource_id=uuid.UUID(id),
+                    rule_index=index,
+                    reject=every[index].on_violation is OnViolation.REJECT,
+                    overridable=True,
+                )
+                for id, index in sorted(found, key=lambda item: (order[item[0]], item[1]))
+            ]
             return AllowedResourcesOut(refused=refused)
+
+
+def plugin_refusals(
+    ctx: Context,
+    rule: PluginRule,
+    read: SessionRead,
+    s: OSSession,
+    user: str,
+    groups: tuple[str, ...],
+    booking_type_id: str,
+    index: int,
+    covered: frozenset[str],
+) -> set[str]:
+    """The covered resources a plugin rule would refuse the user, by its kind's `refused_resources` (M10 spec
+    §3.8): none when the kind is gone, has no such answer, refuses the stored params, or fails (logged; the
+    booking check still applies the rule). The allowed-resources read and the free-time search both ask it."""
+    kind = ctx.plugins.rule_kinds.get(rule.name)
+    if kind is None or kind.refused_resources is None:
+        return set()
+    try:
+        params = kind.params.model_validate(rule.params)
+        answer = kind.refused_resources(RefusalCheck(read, s, user, groups, booking_type_id, params, index, covered))
+    except Exception:  # a plugin's failure leaves the read as the core rules answer it
+        _log.exception("the rule kind %s failed to answer refused_resources", rule.name)
+        return set()
+    return {str(id) for id in answer} & covered

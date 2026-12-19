@@ -80,6 +80,8 @@ def test_templates_are_summarized_in_english_by_id(alice: TestClient) -> None:
                     "options": None,
                     "multiple": False,
                     "private": False,
+                    "unique": False,
+                    "resource_type_ids": None,
                     "settings": None,
                 },
                 {
@@ -91,6 +93,8 @@ def test_templates_are_summarized_in_english_by_id(alice: TestClient) -> None:
                     "options": [{"value": "small", "label": "Small"}],
                     "multiple": False,
                     "private": False,
+                    "unique": False,
+                    "resource_type_ids": None,
                     "settings": None,
                 },
             ],

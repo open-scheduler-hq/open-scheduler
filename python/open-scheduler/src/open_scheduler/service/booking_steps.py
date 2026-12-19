@@ -4,7 +4,7 @@ every occurrence of a series in one transaction.
 """
 
 import uuid
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import Decimal
@@ -207,8 +207,12 @@ def business_issues(
     plan: Plan,
     resources: dict[uuid.UUID, Resource],
     kept: set[tuple[uuid.UUID, Decimal | None]] | None = None,
+    *,
+    held: Collection[uuid.UUID] = (),
 ) -> list[Issue]:
-    """The rules besides the capacity check. `kept`: on an update, the stored (resource, amount) pairs."""
+    """The rules besides the capacity check. `kept`: on an update, the stored (resource, amount) pairs; `held`: the
+    resources the stored booking, of the same type, already has, which the type's resource types don't refuse again
+    (M10 spec §3.6)."""
     issues: list[Issue] = []
     if plan.end <= plan.start:
         issues.append(Issue("booking.end_before_start", ("end",)))
@@ -229,9 +233,16 @@ def business_issues(
         elif resource_id not in placed:
             issues.append(Issue("booking.resource_not_in_workspace", ("resources", index, "resource_id")))
         seen.add(resource_id)
+    allowed = {uuid.UUID(id) for id in plan.booking_type.resource_type_ids or ()}
+    if allowed:  # M10 spec §3.6
+        for index, resource_id in enumerate(ids):
+            resource = resources.get(resource_id)
+            if resource is not None and resource_id not in held and resource.resource_type_id not in allowed:
+                params = {"resource_id": str(resource_id), "resource_type_id": str(resource.resource_type_id)}
+                issues.append(Issue("booking.resource_type", ("resources", index, "resource_id"), params))
     if plan.check_fields:
         unseen = {("fields", key) for key in plan.unseen}
-        found = validate_values(plan.defs, plan.fields, plan.types)
+        found = validate_values(plan.defs, plan.fields, plan.types, read=s)
         issues.extend(i for i in found if i.code != "field.required" or i.path not in unseen)
     if plan.booking_type.on_conflict == OnConflict.REJECT:
         for index, (resource_id, amount) in enumerate(plan.allocations):
@@ -389,6 +400,7 @@ def check(
         blocked_periods=covering_periods(s, workspace_id, plan.start, plan.end),
         quotas=quota_checks(s, specs, booking_id, usage) if specs else (),
         read=read if read is not None else SessionRead(ctx, s, workspace_id),
+        tables=s,  # the plugins' own tables, filtered to the tenant (M10 spec §3.8)
     )
     visibility = Visibility(ctx, s)
     findings = _quota_shown(visibility, quotas, ctx.plugins.validate_booking(booking_check))

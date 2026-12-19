@@ -10,7 +10,7 @@ errors, and the service's, are mapped back to the item's keys and put at the ite
 
 import dataclasses
 import uuid
-from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Generator, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import date
 from typing import TYPE_CHECKING, Any, Final, TypeVar, cast
@@ -43,8 +43,10 @@ from ..schemas import (
     QuotaIn,
     ResourceIn,
     ResourceOut,
+    ResourcePatch,
     ResourceTypeIn,
     ResourceTypeOut,
+    ResourceTypePatch,
     RoleAssignmentIn,
     TemplateAppliedOut,
     TemplateApplyIn,
@@ -79,6 +81,8 @@ Back = Callable[[Path_], Path_]
 M = TypeVar("M", bound=BaseModel)
 
 _UTC: Final = ZoneInfo("UTC")
+_PATCHES: Final = (BookingTypePatch, ResourceTypePatch, ResourcePatch)
+"""The models a second pass updates an item with, after the section's model made it."""
 _Shared = CalendarOut | ResourceTypeOut | ResourceOut
 
 
@@ -138,30 +142,80 @@ def _has_ref(value: object) -> bool:
     return False
 
 
-def _rules_back(path: Path_, kept: Sequence[int] | None = None) -> Path_:
-    """A path into a type's API rules, back to its template rules: an overlap rule's `booking_type_ids` was its
-    `booking_types`; `kept` maps the index of a rule among those made first to its index in the template."""
-    if len(path) < 2 or path[0] != "rules" or not isinstance(path[1], int):
+_RULE_RENAMES: Final = {"booking_types": "booking_type_ids", "resources": "resource_ids"}
+"""A rule's template keys where the API takes ids (M10 spec §3.7 adds `resources`)."""
+_DEF_RENAMES: Final = {"resource_types": "resource_type_ids"}
+"""A field definition's template keys where the API takes ids (M10 spec §3.4)."""
+
+
+def _renamed_items(items: object, renames: Mapping[str, str]) -> object:
+    """A list of objects (rules, field definitions) with their keys under the API's names."""
+    if not isinstance(items, list):
+        return items
+    return [
+        {renames.get(key, key): v for key, v in cast(dict[str, object], item).items()}
+        if isinstance(item, dict)
+        else item
+        for item in cast(list[object], items)
+    ]
+
+
+def _items_back(path: Path_, key: str, renames: Mapping[str, str], kept: Sequence[int] | None = None) -> Path_:
+    """A path into an item's API list `key` (rules, field definitions), back to the template's: each renamed key under
+    its template name; `kept` maps the index of an entry among those made first to its index in the template."""
+    if len(path) < 2 or path[0] != key or not isinstance(path[1], int):
         return path
     index = kept[path[1]] if kept is not None and path[1] < len(kept) else path[1]
+    reverse = {new: old for old, new in renames.items()}
     rest = path[2:]
-    if rest and rest[0] == "booking_type_ids":
-        rest = ("booking_types", *rest[1:])
-    return ("rules", index, *rest)
+    if rest and isinstance(rest[0], str) and rest[0] in reverse:
+        rest = (reverse[rest[0]], *rest[1:])
+    return (key, index, *rest)
+
+
+def _rules_back(path: Path_, kept: Sequence[int] | None = None) -> Path_:
+    """A path into a type's API rules, back to its template rules: a rule's `booking_type_ids` was its
+    `booking_types`, its `resource_ids` its `resources`; `kept` maps the index of a rule among those made first to its
+    index in the template."""
+    return _items_back(path, "rules", _RULE_RENAMES, kept)
 
 
 def _api_rules(rules: object) -> object:
-    """A type's rules with each rule's `booking_types` under the API's name, `booking_type_ids`."""
-    if not isinstance(rules, list):
-        return rules
-    renamed: list[object] = []
-    for rule in cast(list[object], rules):
-        fields = cast(dict[str, object], rule) if isinstance(rule, dict) else None
-        if fields is not None and "booking_types" in fields:
-            renamed.append({("booking_type_ids" if key == "booking_types" else key): v for key, v in fields.items()})
-        else:
-            renamed.append(cast(object, rule))
-    return renamed
+    """A type's rules with each rule's `booking_types` and `resources` under the API's names."""
+    return _renamed_items(rules, _RULE_RENAMES)
+
+
+def _without_refs(defs: object) -> object:
+    """Field definitions without the `resource_types` that hold a `$ref`, for a type made before the types it names."""
+    if not isinstance(defs, list):
+        return defs
+    return [
+        {k: v for k, v in cast(dict[str, object], d).items() if not (k == "resource_types" and _has_ref(v))}
+        if isinstance(d, dict)
+        else d
+        for d in cast(list[object], defs)
+    ]
+
+
+def _ref_fields(raw: Mapping[str, object], made: Collection[str] = ()) -> tuple[dict[str, object], dict[str, object]]:
+    """A resource item's `fields` split in two: the values that are a `$ref` (another resource, M10 spec §3.4) to an
+    item not in `made` yet (later in the section, or the item itself), and the rest, which can be given at once."""
+    fields = raw.get("fields")
+    if not isinstance(fields, dict):
+        return {}, {}
+    values = cast(dict[str, object], fields)
+
+    def later(value: object) -> bool:
+        if not isinstance(value, dict):
+            return False
+        ref = cast(dict[str, object], value).get("$ref", _NO_REF)
+        return ref is not _NO_REF and ref not in made
+
+    refs: dict[str, object] = {k: v for k, v in values.items() if later(v)}
+    return refs, {k: v for k, v in values.items() if k not in refs}
+
+
+_NO_REF: Final = object()
 
 
 def _api_allocations(entries: object) -> tuple[object, frozenset[int]]:
@@ -279,12 +333,42 @@ class Loader:
 
     def _shared(self, section: str) -> None:
         """Calendars, resource types and resources: the tenant's records (spec §13.2). An item that names one of the
-        tenant's records by `id` or `external_id` uses it as it is; without a match, it's made with a new id."""
+        tenant's records by `id` or `external_id` uses it as it is; without a match, it's made with a new id.
+
+        A resource type whose field definitions name types by `$ref`, and a resource whose fields name resources (M10
+        spec §3.4), may name items made after them, or themselves: each is made first without those, then, once every
+        item of the section is made, updated with them. A resource's reference to one made before it is given at once,
+        so a required `resource` field can name an earlier resource."""
+        later: list[tuple[Path_, uuid.UUID, dict[str, object]]] = []
         for path, raw in self._items(section):
             matched = self._match(section, raw, path)
             if matched is not None and section == "calendars":
                 self._warn_if_kept(raw, path, matched)
-            self._remember(raw, matched if matched is not None else self._make_shared(section, raw, path))
+            if matched is not None:
+                self._remember(raw, matched)
+                continue
+            first = raw
+            if section == "resource_types" and _has_ref(raw.get("field_defs")):
+                first = {**raw, "field_defs": _without_refs(raw.get("field_defs"))}
+                later.append((path, uuid.UUID(int=0), raw))
+            elif section == "resources" and _ref_fields(raw, self._refs)[0]:
+                first = {**raw, "fields": _ref_fields(raw, self._refs)[1]}
+                later.append((path, uuid.UUID(int=0), raw))
+            made = self._make_shared(section, first, path)
+            if later and later[-1][0] == path:
+                later[-1] = (path, made, raw)
+            self._remember(raw, made)
+        for path, id, raw in later:
+            if section == "resource_types":
+                patch, back = self._made(ResourceTypePatch, section, {"field_defs": raw["field_defs"]}, path)
+                with self._at(path, back):
+                    self._session.resource_types.update(id, patch)
+            else:
+                refs, _ = _ref_fields(raw)  # every item is made now: all of them
+                stored = dict(self._session.resources.get(id).fields)
+                given, back = self._made(ResourcePatch, section, {"fields": {**stored, **refs}}, path)
+                with self._at(path, back):
+                    self._session.resources.update(id, given)
 
     def _warn_if_kept(self, raw: Mapping[str, object], path: Path_, matched: uuid.UUID) -> None:
         """A `template.shared_kept` warning when the matched calendar, used as it is, has another time zone or other
@@ -565,7 +649,7 @@ class Loader:
         booking type made first, which of its template rules it has. `workspace`: whether to add the workspace's id,
         in a section whose model takes one. `extra`: what the loader adds itself, such as a node's parent."""
         # The section's model is the format's (`section_models()`), which describes it elsewhere: they can't drift.
-        if model is not section_models().get(section, model) and model is not BookingTypePatch:
+        if model is not section_models().get(section, model) and model not in _PATCHES:
             raise TypeError(f"the {section} section is applied with {model.__name__}, not its section model")
         made, shrunk = self._sub.item_kept(raw, path)
         renames = RENAMES.get(section, {})
@@ -578,6 +662,8 @@ class Loader:
             api[renames.get(key, key)] = value
         if section == "booking_types" and "rules" in api:
             api["rules"] = _api_rules(api["rules"])
+        if section == "resource_types" and "field_defs" in api:
+            api["field_defs"] = _renamed_items(api["field_defs"], _DEF_RENAMES)
         bare: frozenset[int] = frozenset()
         if section == "bookings" and "resources" in api:
             api["resources"], bare = _api_allocations(api["resources"])
@@ -592,6 +678,8 @@ class Loader:
             if section == "bookings":
                 return kept_back(_allocations_back(where, bare), shrunk)
             where = kept_back(where, shrunk)  # an index into the copy, to the template's, before `kept`
+            if section == "resource_types":
+                return _items_back(where, "field_defs", _DEF_RENAMES)
             return _rules_back(where, kept) if section == "booking_types" else where
 
         try:

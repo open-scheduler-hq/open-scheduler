@@ -486,7 +486,7 @@ class Context:
             self._resource_users(s, resource_ids)
             self.private_types(s, type_ids)
             self.self_handover_types(s, type_ids)
-            stages.prime_stages(s, resource_ids, type_ids)
+            stages.prime_stages(self, s, resource_ids, type_ids)
 
     def resource_users(self, s: OSSession, ids: Sequence[uuid.UUID]) -> Mapping[uuid.UUID, str | None]:
         """The user each resource is, or None, for at least `ids`, read once per operation."""
@@ -594,12 +594,14 @@ def field_defs(stored: Sequence[dict[str, Any]]) -> list[FieldDef]:
 
 
 def _shape(definition: FieldDef) -> str:
-    """The shape of a field's values: a list of principals, a list of options, a file's id, or one value (M8 spec
-    §2.2, §6.1)."""
+    """The shape of a field's values: a list of principals, a list of options, a file's id, a resource's id, or one
+    value (M8 spec §2.2, §6.1, M10 spec §3.4)."""
     if definition.type == FieldType.PRINCIPALS:
         return "principals"
     if definition.type == FieldType.IMAGE:
         return "image"
+    if definition.type == FieldType.RESOURCE:
+        return "resource"
     return "list" if definition.type == FieldType.SELECT and definition.multiple else "one"
 
 
@@ -610,17 +612,22 @@ def field_shape_issues(
     holds_values: Callable[[Sequence[str]], bool],
     allow_principals: bool,
 ) -> list[Issue]:
-    """What a change of field definitions may not do (M8 spec §2.1, §2.2, §6.1): a `principals` or `image` field where
-    it isn't allowed, which is anywhere but a resource type (`allow_principals`; `field.type_not_allowed`), and a change
-    of a key's value shape (one value, a list of options, principals, a file's id) while
+    """What a change of field definitions may not do (M8 spec §2.1, §2.2, §6.1, M10 spec §3.4): a `principals`,
+    `image` or `resource` field, or a `unique` one, where it isn't allowed, which is anywhere but a resource type
+    (`allow_principals`; `field.type_not_allowed`, `value.invalid`), and a change of a key's value shape (one value, a
+    list of options, principals, a file's id, a resource's id) while
     values are stored under it (`field.shape_change`). A key removed and added back, in the same write or later, is
     compared with what it held: added back as a list while values are stored, it's refused. Other type changes stay
     allowed, so readers tolerate values of the wrong shape."""
     issues: list[Issue] = []
     before = {d.key: d for d in stored}
     for index, definition in enumerate(new):
-        if definition.type in (FieldType.PRINCIPALS, FieldType.IMAGE) and not allow_principals:
+        if definition.type in (FieldType.PRINCIPALS, FieldType.IMAGE, FieldType.RESOURCE) and not allow_principals:
             issues.append(Issue("field.type_not_allowed", ("field_defs", index, "type"), {"key": definition.key}))
+            continue
+        if definition.unique and not allow_principals:
+            where = ("field_defs", index, "unique")
+            issues.append(Issue("value.invalid", where, {"reason": "unique_on_resource_types"}))
             continue
         old = before.get(definition.key)
         shape = _shape(definition)
@@ -635,11 +642,13 @@ def field_shape_issues(
 
 
 def dump_field_defs(defs: Sequence[FieldDef]) -> list[dict[str, Any]]:
-    """Definitions as stored: `multiple` only when true (M8), so definitions made before it don't change."""
+    """Definitions as stored: `multiple` and `unique` only when true (M8, M10), so definitions made before them don't
+    change."""
     dumped = [d.model_dump(mode="json", exclude_none=True) for d in defs]
     for definition in dumped:
-        if not definition.get("multiple"):
-            definition.pop("multiple", None)
+        for key in ("multiple", "unique"):
+            if not definition.get(key):
+                definition.pop(key, None)
     return dumped
 
 

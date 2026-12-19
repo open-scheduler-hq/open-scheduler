@@ -474,6 +474,7 @@ export function rulesOf(
     const kind = text(`${at}.kind`) as Kind;
     const edited = text(`${at}.edited`) === '1';
     const onViolation = (text(`${at}.on_violation`) || 'reject') as 'reject' | 'warn';
+    const count = rules.length;
     try {
       if (read && !edited) {
         if ((read.kind === 'overlap' || read.kind === 'concurrent') && read.booking_type_ids?.length) {
@@ -560,6 +561,13 @@ export function rulesOf(
         continue;
       }
       throw error;
+    } finally {
+      // A rule limited to resources (M10 spec §3.7) keeps them when its row is edited; the editor doesn't show them.
+      const made = rules[count];
+      if (edited && made && read && read.kind === made.kind && read.resource_ids?.length) {
+        const sameName = !('name' in made) || ('name' in read && read.name === made.name); // a plugin's: its kind
+        if (sameName) rules[count] = { ...made, resource_ids: read.resource_ids };
+      }
     }
   }
   if (problems.length > 0) throw formProblem(problems);
