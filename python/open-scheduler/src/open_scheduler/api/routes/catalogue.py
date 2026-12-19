@@ -169,3 +169,12 @@ def delete_resource(s: Session, resource_id: uuid.UUID) -> Response:
     """Removes the resource from every workspace tree. 409 `resource.in_use` while bookings use it."""
     s.resources.delete(resource_id)
     return no_content()
+
+
+@resources.post("/resources/{resource_id}/anonymize", responses=problems())
+def anonymize_resource(s: Session, resource_id: uuid.UUID) -> ResourceOut:
+    """Keep the resource and its bookings, and clear what identifies it (M10 spec §3.11): the name becomes "Former
+    member" and a six-digit number; its fields, user, description, metadata and external id are cleared; its calendar
+    is unset, and deleted when nothing else uses it. Other balances and reports don't change, and the event log keeps
+    what earlier events recorded. For a resource that bookings use, which can't be deleted (`resource.in_use`)."""
+    return s.resources.anonymize(resource_id)

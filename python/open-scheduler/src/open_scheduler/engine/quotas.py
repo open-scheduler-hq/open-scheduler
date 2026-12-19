@@ -146,11 +146,13 @@ class AllowanceSpec:
 @dataclass(frozen=True, slots=True)
 class GrantSpec:
     """Extra amount usable from `valid_from` to `valid_until` (both included; None never ends). A negative amount is
-    a deduction: it uses its amount on `valid_from`, the way a booking would."""
+    a deduction: it uses its amount on `valid_from`, the way a booking would. `carried`: it carries what was left of
+    the period before (M8 spec §4.2)."""
 
     amount: Decimal
     valid_from: date
     valid_until: date | None = None
+    carried: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -366,7 +368,9 @@ def check_quota(check: QuotaCheck) -> list[QuotaViolation]:
 @dataclass(frozen=True, slots=True)
 class Balance:
     """A subject's balance for the period that contains a date. `expiring`: (amount, last date) of what's left in
-    buckets that run out before the period ends."""
+    buckets that run out before the period ends. `carried_over`: the part of `granted` carried from the period
+    before; `used_past` and `used_future`: the confirmed part of `used` (`used − requested`), by whether its booking
+    had ended (M10 spec §3.10)."""
 
     period: Period | None
     allowance: Decimal | None
@@ -377,6 +381,9 @@ class Balance:
     requested: Decimal
     remaining: Decimal
     expiring: tuple[tuple[Decimal, date], ...]
+    carried_over: Decimal = Decimal(0)
+    used_past: Decimal = Decimal(0)
+    used_future: Decimal = Decimal(0)
 
 
 def balance(
@@ -387,8 +394,10 @@ def balance(
     allowances: Sequence[AllowanceSpec],
     grants: Sequence[GrantSpec],
     employment: Employment | None = None,
+    ended: Mapping[date, Decimal] | None = None,
 ) -> Balance:
-    """`booked`: the usage of the subject's bookings, `requested` the part of it still waiting for a decision.
+    """`booked`: the usage of the subject's bookings, `requested` the part of it still waiting for a decision, `ended`
+    the part of the confirmed rest whose bookings have ended.
 
     `remaining` is what the buckets valid on `day` still hold after all usage up to the period's end, minus what's
     over quota in the period.
@@ -408,14 +417,22 @@ def balance(
         and (period is None or last < period[1])
         and allocated.left[index] > 0
     )
+    used = sum((amount for when, amount in booked.items() if _in(when, period)), Decimal(0))
+    waiting = sum((amount for when, amount in requested.items() if _in(when, period)), Decimal(0))
+    past = sum((amount for when, amount in (ended or {}).items() if _in(when, period)), Decimal(0))
     return Balance(
         period=period,
         allowance=allowance_for(quota, allowances, period, employment),
         allowance_full=full_allowance_for(quota, allowances, period),
         granted=sum((g.amount for g in grants if g.amount > 0 and _in(g.valid_from, period)), Decimal(0)),
         deducted=sum((-g.amount for g in grants if g.amount < 0 and _in(g.valid_from, period)), Decimal(0)),
-        used=sum((amount for when, amount in booked.items() if _in(when, period)), Decimal(0)),
-        requested=sum((amount for when, amount in requested.items() if _in(when, period)), Decimal(0)),
+        used=used,
+        requested=waiting,
         remaining=sum((allocated.left[index] for index in valid), Decimal(0)) - over,
         expiring=tuple(sorted(expiring, key=lambda item: item[1])),
+        carried_over=sum(
+            (g.amount for g in grants if g.carried and g.amount > 0 and _in(g.valid_from, period)), Decimal(0)
+        ),
+        used_past=past,
+        used_future=used - waiting - past,
     )

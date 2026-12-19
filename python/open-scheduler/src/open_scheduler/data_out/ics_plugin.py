@@ -58,6 +58,19 @@ class IcsPlugin:
         s.execute(delete(IcsFeed).where(*owned).execution_options(synchronize_session=False))
         return count
 
+    @hookimpl
+    def purge_tenant(self, context: PurgeContext, tenant_id: str) -> int:
+        """The tenant's feeds go, with their secrets (M10 spec §3.14)."""
+        s = context.session
+        secrets = cast(CursorResult[Any], s.execute(delete(IcsSecret).where(IcsSecret.tenant_id == tenant_id)))
+        feeds = cast(
+            CursorResult[Any],
+            s.execute(
+                delete(IcsFeed).where(IcsFeed.tenant_id == tenant_id).execution_options(synchronize_session=False)
+            ),
+        )
+        return secrets.rowcount + feeds.rowcount
+
     def revoke_addresses(self, s: Session, user_id: str, tenant_id: str | None = None) -> int:
         """Ends the addresses of every feed `user_id` owns, in the host's own write transaction `s` on the library's
         database; the feeds stay, and their owner gets new addresses by rotating them. In every tenant, or in

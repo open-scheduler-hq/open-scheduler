@@ -9,10 +9,33 @@ __all__ = ["MESSAGES", "TEXTS", "texts"]
 MESSAGES: Mapping[str, Mapping[str, str]] = {
     "en": {
         "csv.too_many_rows": "The export has more than {max, number} rows. Choose a shorter time range or add filters.",
+        "csv.too_large": "The file is longer than {limit, number} characters. Split it into several files.",
+        "csv.malformed": "The file can't be read as CSV. Check its quotes and save it as CSV text.",
+        "csv.duplicate_column": "The column {column} appears twice.",
+        "csv.unknown_column": "The column {column} isn't one the import knows.",
+        "csv.missing_column": "The file needs a column {column}.",
+        "csv.row_length": "This row has {found, number} cells; the header has {expected, number}.",
+        "csv.missing_key": "This row has no value to match it by.",
+        "csv.duplicate_key": "Another row of the file has the same key {key}.",
+        "csv.other_type": "The key {key} belongs to a resource of another type.",
+        "csv.reference_cycle": "This row's required references go round in a circle.",
+        "csv.reference_failed": "A row this one refers to couldn't be imported.",
     },
     "de": {
         "csv.too_many_rows": "Der Export hat mehr als {max, number} Zeilen. Wählen Sie einen kürzeren Zeitraum oder "
         "setzen Sie Filter.",
+        "csv.too_large": "Die Datei ist länger als {limit, number} Zeichen. Teilen Sie sie in mehrere Dateien auf.",
+        "csv.malformed": "Die Datei lässt sich nicht als CSV lesen. Prüfen Sie die Anführungszeichen und speichern Sie "
+        "sie als CSV-Text.",
+        "csv.duplicate_column": "Die Spalte {column} kommt zweimal vor.",
+        "csv.unknown_column": "Die Spalte {column} kennt der Import nicht.",
+        "csv.missing_column": "Die Datei braucht eine Spalte {column}.",
+        "csv.row_length": "Diese Zeile hat {found, number} Zellen, die Kopfzeile {expected, number}.",
+        "csv.missing_key": "Diese Zeile hat keinen Wert, über den sie zugeordnet wird.",
+        "csv.duplicate_key": "Eine andere Zeile der Datei hat denselben Schlüssel {key}.",
+        "csv.other_type": "Der Schlüssel {key} gehört zu einer Ressource eines anderen Typs.",
+        "csv.reference_cycle": "Die Pflichtverweise dieser Zeile drehen sich im Kreis.",
+        "csv.reference_failed": "Eine Zeile, auf die diese verweist, ließ sich nicht importieren.",
     },
 }
 
@@ -56,6 +79,9 @@ TEXTS: Mapping[str, Mapping[str, str]] = {
         "balances.deducted": "Deducted",
         "balances.used": "Used",
         "balances.requested": "Requested",
+        "balances.carried_over": "Carried over",
+        "balances.used_past": "Used (past)",
+        "balances.used_future": "Used (future)",
         "balances.remaining": "Remaining",
         "balances.unit": "Unit",
         "status.requested": "Requested",
@@ -111,6 +137,9 @@ TEXTS: Mapping[str, Mapping[str, str]] = {
         "balances.deducted": "Abgezogen",
         "balances.used": "Verbraucht",
         "balances.requested": "Angefragt",
+        "balances.carried_over": "Übertrag",
+        "balances.used_past": "Genommen (vergangen)",
+        "balances.used_future": "Geplant (künftig)",
         "balances.remaining": "Verbleibend",
         "balances.unit": "Einheit",
         "status.requested": "Angefragt",

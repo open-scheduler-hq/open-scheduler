@@ -1648,5 +1648,8 @@
   "ai.mcp_read_only": "This token can only read: create a token that may write to propose bookings.",
   "ai.proposal_private": "Bookings of this type can't be proposed by an assistant: book it in Open Scheduler.",
   "ai.proposal_not_own": "Only the person's own bookings can be proposed for cancellation.",
-  "ai.proposal_unclear": "These arguments can't be a booking here ({reason}): take the ids from describe_workspace and give times as 2026-12-23 or 2026-12-23T09:00."
+  "ai.proposal_unclear": "These arguments can't be a booking here ({reason}): take the ids from describe_workspace and give times as 2026-12-23 or 2026-12-23T09:00.",
+  "organization.delete_refused": "Only an administrator of this installation or the organization's owner can delete it.",
+  "organization.name_mismatch": "Type the organization's name exactly to delete it.",
+  "organization.only": "This is the installation's only organization, so it can't be deleted."
 }

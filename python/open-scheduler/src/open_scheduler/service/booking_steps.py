@@ -18,6 +18,7 @@ from ..engine.fields import CustomFieldType, FieldDef, Issue, validate_values, v
 from ..engine.localtime import local_date, zone
 from ..engine.quotas import QuotaSpec
 from ..engine.rules import ConcurrentRule, Granularity, OnViolation
+from ..engine.usage import working_time_used
 from ..errors import Conflict, NotFound, RuleRejected, Stale
 from ..plugins import BookingCheck, Finding
 from ..plugins.read import WorkspaceRead
@@ -28,6 +29,7 @@ from ..schemas import (
     BookingWrite,
     UsageOut,
     WarningOut,
+    WorkingTimeUseOut,
     to_json_value,
 )
 from ..storage.models import Booking, BookingResource, BookingType, Quota, Resource, Workspace, WorkspaceNode
@@ -38,7 +40,16 @@ from .booking_types import type_rules
 from .calendars import resolved_calendars, resource_calendar_id
 from .context import Context, calendar_range_issues, get_or_404, raise_issues
 from .convert import booking_out, quota_out
-from .quota_usage import Usage, quota_checks, quota_spec, subject_balances, usage_of, usage_out, write_usage
+from .quota_usage import (
+    Usage,
+    quota_checks,
+    quota_spec,
+    resource_calendars,
+    subject_balances,
+    usage_of,
+    usage_out,
+    write_usage,
+)
 from .rule_read import SessionRead
 from .visibility import SplitIds, Visibility
 
@@ -471,7 +482,7 @@ def shown_usage(
         day = local_date(ctx.now(), zones[quota.workspace_id])
         if period is not None:
             day = min(max(day, period[0]), period[1])
-        return subject_balances(s, quota, day, [subject])[0].remaining
+        return subject_balances(s, quota, day, [subject], now=ctx.now())[0].remaining
 
     return visibility.usage([quota_out(quota) for quota in quotas], usage_out(quota_specs(quotas), usage, remaining))
 
@@ -637,6 +648,23 @@ def answer(
     warnings: list[WarningOut],
     usage: list[UsageOut] | None,
     now: datetime | None = None,
+    working_time: list[WorkingTimeUseOut] | None = None,
 ) -> BookingWrite:
-    """`usage` only on dry runs (M2 spec §8.5). `now`: the write's clock, so that `overdue` is as a read says."""
-    return BookingWrite(**booking_out(booking, defs, now=now).model_dump(), warnings=warnings, usage=usage)
+    """`usage` and `working_time` only on dry runs (M2 spec §8.5, M10 spec §3.9). `now`: the write's clock, so that
+    `overdue` is as a read says."""
+    return BookingWrite(
+        **booking_out(booking, defs, now=now).model_dump(), warnings=warnings, usage=usage, working_time=working_time
+    )
+
+
+def working_time(s: OSSession, workspace_id: uuid.UUID, plan: Plan) -> list[WorkingTimeUseOut]:
+    """A dry run's `working_time` (M10 spec §3.9): each of the booking's resources once, in its order, on its calendar
+    in the workspace's zone, as a `days` and a `working_hours` quota would count it."""
+    ids = list(dict.fromkeys(resource_id for resource_id, _ in plan.allocations))
+    calendars = resource_calendars(s, set(ids))
+    tz = zone(get_or_404(s, Workspace, workspace_id).time_zone)
+    found: list[WorkingTimeUseOut] = []
+    for id in ids:
+        used = working_time_used(plan.start, plan.end, calendars.get(str(id)), tz)
+        found.append(WorkingTimeUseOut(resource_id=id, days=used.days, hours=used.hours))
+    return found

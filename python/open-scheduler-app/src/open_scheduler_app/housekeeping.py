@@ -11,6 +11,7 @@ from typing import Final
 from sqlalchemy import delete, or_
 
 from .errors import StartError
+from .organizations import delete_pending_tenants
 from .setup import log_setup_code, setup_required
 from .start import finish_start
 from .state import AppState
@@ -66,6 +67,7 @@ def housekeeping(state: AppState) -> bool:
             .execution_options(synchronize_session=False)
         )
     state.throttle.prune()
+    delete_pending_tenants(state)  # deleted organizations' tenants (M10 spec §3.14)
     return True
 
 

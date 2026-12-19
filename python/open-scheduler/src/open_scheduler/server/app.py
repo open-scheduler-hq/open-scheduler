@@ -39,6 +39,7 @@ from .blocks import (
     ReadinessProbe,
     cors_middleware,
     files_limit,
+    plugin_limits,
     worker_lifespan,
 )
 from .database import database_problems, prepare_database
@@ -205,7 +206,8 @@ def create_server(
         middleware.append(Middleware(PublicUrl, url=settings.public_url))
     if settings.cors_origins:  # before the body limit, so that a 413 carries the CORS headers too
         middleware.append(cors_middleware(settings.cors_origins, settings.cors_headers))
-    overrides = [files_limit(settings.files.max_file_bytes)]  # spec §6.1: the upload's limit replaces the general one
+    # M8 spec §6.1: the upload's limit replaces the general one; so do plugins' own (M10 spec §3.13)
+    overrides = [files_limit(settings.files.max_file_bytes), *plugin_limits(scheduler)]
     middleware.append(Middleware(BodyLimit, limit=settings.max_body_bytes, overrides=overrides))
 
     @contextlib.asynccontextmanager

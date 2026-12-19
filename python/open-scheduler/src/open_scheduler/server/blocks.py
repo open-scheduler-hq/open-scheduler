@@ -197,6 +197,24 @@ def files_limit(limit: int) -> BodyOverride:
     return BodyOverride(_files_upload, limit, "files.too_large")
 
 
+def _plugin_route(name: str, method: str, path: str) -> Callable[[Scope], bool]:
+    suffix = f"/v1/plugins/{name}{path}".rstrip("/")
+
+    def applies(scope: Scope) -> bool:
+        return scope.get("method") == method and str(scope.get("path", "")).rstrip("/").endswith(suffix)
+
+    return applies
+
+
+def plugin_limits(scheduler: Scheduler) -> list[BodyOverride]:
+    """The active plugins' own body limits (`PluginRoutes.body_limits`, M10 spec §3.13), for `BodyLimit`'s
+    `overrides`: each replaces the general limit on its method and route, wherever the API is mounted."""
+    return [
+        BodyOverride(_plugin_route(name, method, path), limit)
+        for name, method, path, limit in scheduler.plugins.body_limits()
+    ]
+
+
 class BodyLimit:
     """At most `limit` bytes of body: a `Content-Length` over it answers 413 before the app
     runs; a body that streams past it makes `receive` raise `RequestTooLarge`, and whatever answer the app then

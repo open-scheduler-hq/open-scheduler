@@ -15,7 +15,7 @@ from .build import alloc, at, book, booking_type, issue_codes
 from .conftest import ALICE
 from .test_statuses import Team, make_team
 
-VOLATILE = {"id", "created_at", "updated_at", "usage"}
+VOLATILE = {"id", "created_at", "updated_at", "usage", "working_time"}  # dry runs only
 
 
 @pytest.fixture

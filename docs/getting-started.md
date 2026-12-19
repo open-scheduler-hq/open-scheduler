@@ -673,6 +673,12 @@ counts it too: 34 days in total against 28 available. Amounts are Decimals in Py
 34 days in total, 28 days available." Over HTTP the quota is `POST /v1/quotas`, its grants
 `POST /v1/quotas/{id}/grants`, and the balance `GET /v1/quotas/{id}/balances?date=&subject=`. A dry run,
 `POST /v1/bookings?dry_run=true`, checks a booking without saving it and answers what it would use of each quota.
+It also answers `working_time`: per resource, the working `days` and `hours` the booking covers by that resource's
+calendar and holidays, quota or not, as a form shows "2 working days" before anyone books, measured as a `days` and a
+`working_hours` quota would count it. On a resource without a calendar, where every hour is working time, a booking
+from 00:00 to 12:00 is 0.5 days and 12 hours. A saved booking, and a series' dry run, answer `null`. A balance has its parts too: `carried_over` (the part of `granted` brought over from the period
+before), and `used_past` and `used_future`, the used amount split by whether a booking has ended by now, so a card
+reads "6 used, 4 planned".
 
 Usage is stored when a booking is written, by the calendars of that moment. After someone's calendar or the
 workspace's zone changes, recompute their usage from a date on: `s.quotas.recompute(...)`, or
@@ -1100,6 +1106,18 @@ zone, unless a booking of the window uses it or the read sets `include_inactive`
 (`GET /v1/workspaces/{id}/timeline?…&include_inactive=true`). What sat under it in the tree moves up to its parent.
 `GET /v1/resources` lists every resource with its `active_until`, so an admin finds a retired one to bring it back by
 clearing the date. Retiring changes nothing else: its bookings stay, and a booking may still be made on it.
+
+### Anonymizing a resource
+
+When someone leaves and must not be named any more, `POST /v1/resources/{id}/anonymize` (`s.resources.anonymize(id)`)
+keeps the resource and its bookings, so quotas, usage and history still add up, and clears what identifies it: its
+name becomes "Former member 123456" (a number from its id, in the tenant's language), and its fields, `user_id`,
+`description`, `metadata` and `external_id` are emptied. What its balances count by stays, so they don't change: the
+date fields a pro-rating quota reads (`start_field`, `end_field`), and its calendar, which takes the new name when no
+other resource, type or calendar uses it. Its `resource.updated` event names what changed without the values before;
+earlier events keep what they hold. It needs `resource.write`, asked as a targeted write with `op: "anonymize"` and
+every cleared key in `changes`, and running it again changes nothing. A picture an `image` field named loses its last
+reference and goes at the next hourly clean-up of files.
 
 ## 7. Series
 
@@ -1897,6 +1915,12 @@ in your namespace. `public_router()` makes
 routes without a user, a tenant or any of your hooks, for what a request proves by itself, such as a secret in its
 URL. They take `Public`, and read with `scheduler.system_read()`, which has no tenant.
 
+**Bigger bodies.** Requests are limited to 1 MiB of body (`MAX_BODY_BYTES` in service mode). A route that takes more,
+such as an upload, says so in its routes' `body_limits`,
+`PluginRoutes(body_limits={("POST", "/import"): 6 * 1024 * 1024})`: the method and the
+path under the plugin's prefix, without `{…}` parameters, up to 20 MiB. The engine and the app apply them; a host
+mounting the API itself adds `open_scheduler.server.plugin_limits(scheduler)` to its `BodyLimit` overrides.
+
 **How a request signed in.** A host's hooks may have `request_credential`, which answers a request with
 `Credential(kind, read_only)`, from `open_scheduler.hooks`: `kind` is `bearer` (an API token or a checked JWT),
 `cookie` (a browser's session) or `other`. A plugin route reads it with `credential_of(request)`, from
@@ -2438,6 +2462,35 @@ with TestClient(exporting) as client:
 ```
 
 Dana, a viewer of Team, doesn't get Bob's sick day: she may not view it.
+
+**Importing resources.** `POST /v1/plugins/csv/resources/import` takes back the resource export's file exported with
+`headers=keys` (the import reads column keys, not titles), or any CSV of those columns, and creates and updates one type's resources:
+
+- `csv`: the file as text (comma or semicolon; an Excel `sep=;` first line is understood), at most 5,000,000
+  characters and 5,000 rows; the request's body may be up to 6 MiB, so a file mostly in non-Latin scripts reaches that
+  first
+- `resource_type_id`, and `match`: how a row finds its resource, `external_id` or the key of a `unique` field of the
+  type (text compared ignoring case)
+- `columns`: your file's headers mapped to the import's (`{"Number": "external_id", "Full name": "name"}`)
+- `workspace_id`: the `path` column then places each resource in that workspace's tree, under the groups the path
+  names (`Engineering / Backend`), making those it lacks; an empty path leaves a placed resource where it is
+- `dry_run`: check every row and keep nothing
+
+The columns are `external_id`, `name` (required), `path`, `capacity`, `description` and `field.<key>`; the export's
+others (`resource_id`, `type`, `unit`, `calendar`, `user_id`) are read and left alone, as are `principals` and `image`
+fields. Headers are trimmed and the fixed ones match ignoring case. Numbers take `.` or `,`, dates `2027-03-01` or
+`01.03.2027`, booleans `true`/`false`, `yes`/`no`, `ja`/`nein` or `1`/`0`, selects an option's value or label (several
+joined by `;`), and a `resource` field another row's key, an existing resource's, or an id. An empty cell clears its
+value; a column the file doesn't have keeps what's stored; a cell the export guarded (`'=…`) loses the `'`.
+
+Every row is checked as the caller, with `resource.write` (and `node.write` to place it), in one transaction: either
+every row is kept, or none, when any row has an error. The answer is 200 either way: `applied`, and per row its number
+(`row`, from 1 among the data rows), its `outcome` (`create`, `update`, `unchanged` or `error`), the `resource_id`, and
+its `errors`, each a `code` such as `csv.duplicate_key`, `csv.row_length`, `csv.other_type` or a field's own, with the
+`column` it's in. A resource whose matching value the caller may not read, such as a private field, counts as not
+there, so the import tells nothing a create wouldn't. A file that can't be read, has too many rows or columns that
+don't fit is 422 before any row. In a plugin, `open_scheduler.data_out.csv_import.import_resources(session, …)` does
+the same inside your own write.
 
 **Calendar feeds.** A feed is a user's bookings as a calendar at a secret address, which Google Calendar, Outlook or
 Apple Calendar subscribe to. Nobody signs in when they fetch it, so the address is the key. Its secret is shown once,
@@ -4189,6 +4242,18 @@ When your app deletes a group, `Scheduler.purge_group(tenant_id, group_id)` take
 that matches no one, as a purged user's does. Without it, a field stage would wait for a group nobody is in instead of
 falling back to the holders of `booking.approve`. It's for embedded hosts only for now: the REST API has no route for
 it, so in service mode a group your directory deletes stays in those fields until someone edits the resources.
+
+**Deleting a tenant.** `Scheduler.delete_tenant(tenant_id)` deletes every row of the tenant: each running plugin's
+first (the hook `purge_tenant(context, tenant_id)`), then every library table's, in one write, and after it commits
+the bytes of the tenant's files. A file the store fails to delete gets a `files.delete` job that tries again. It asks
+no hook: deciding who may is yours (the Open Scheduler app lets an instance admin or the organization's owner, who
+types its name to confirm). It answers a `TenantDeleteReport`: per table how many `rows` went, `files` and
+`files_failed`, each plugin's count in `plugins`, and in `skipped` the plugins that would purge but are switched off,
+whose rows stay. A plugin that raises rolls the whole delete back. Running it again finds nothing; a job of the tenant
+that was running meanwhile finishes without writing anything back. `Scheduler.owner_ids(tenant_id)` gives the users
+given the tenant's preset `owner` role tenant-wide, directly. A plugin's `purge_tenant` gets the same `PurgeContext`
+as `purge_user`, and filters on `tenant_id` in each of its statements itself: the tenant filter covers ORM reads of
+tenant models, not `delete(...)` statements nor `SystemTable` models.
 
 **Who is given a permission.** `Scheduler.principals(tenant_id, permission, workspace_id=None)` answers the
 principals (`users`, `groups`, and whether `everyone`) of the assignments of roles holding `permission`: tenant-wide

@@ -89,6 +89,18 @@ Everything below will be the first release, 0.1.0: the v1 roadmap ([docs/roadmap
 - **Retired resources** (M10 spec §3.15): a resource's `active_until` leaves it out of the timeline read after that
   day, unless a booking of the window uses it or the read sets `include_inactive`. Migration 0023 adds
   `active_until` and the booking types' `resource_type_ids`.
+- **A dry run says the working time** (M10 spec §3.9): `working_time`, per resource the working days and hours a
+  booking covers by that resource's calendar, quota or not.
+- **A balance has its parts** (M10 spec §3.10): `carried_over`, and `used_past` and `used_future` (used by bookings
+  that have ended, or not yet), in the balances read and their CSV export.
+- **Anonymizing a resource** (M10 spec §3.11): `POST /v1/resources/{id}/anonymize` keeps it and its bookings and
+  clears what identifies it.
+- **Importing resources from CSV** (M10 spec §3.13): `POST /v1/plugins/csv/resources/import`, the resource export's
+  columns back in, matched by external id or a unique field, placed in a workspace's tree by `path`, all rows or none,
+  with a dry run. Plugins can allow their routes bigger bodies (`PluginRoutes.body_limits`, up to 20 MiB).
+- **Deleting a tenant** (M10 spec §3.14): `Scheduler.delete_tenant` removes every row of a tenant, the plugins' too
+  through the hook `purge_tenant`, and its files. The app deletes an organization with it:
+  `DELETE /api/app/v1/organizations/{id}`, by an instance admin or the organization's owner, who types its name.
 - **A host's own rule can read the token's claims** (experimental): `AuthCheck.claims`, the verified claims of the
   caller's token, read-only, from `JwtHooks` or any host's `request_claims(request)`.
 - **The scheduling engine** (`open-scheduler`, Python 3.11+): resource types and booking types with custom fields,

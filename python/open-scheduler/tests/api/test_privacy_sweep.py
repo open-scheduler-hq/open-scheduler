@@ -571,6 +571,11 @@ def _(frank: TestClient, s: Seed) -> None:
     ask(frank, "DELETE", f"/resources/{s.bob}", status=403)
 
 
+@probe("POST", "/resources/{resource_id}/anonymize")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "POST", f"/resources/{s.bob}/anonymize", status=403)
+
+
 @probe("GET", "/calendars")
 def _(frank: TestClient, s: Seed) -> None:
     ask(frank, "GET", "/calendars", status=200)
@@ -1214,6 +1219,14 @@ def _(frank: TestClient, s: Seed) -> None:
     exported = ask(frank, "GET", "/plugins/csv/balances", status=200, params={"quota_id": s.sick_days})
     assert exported.count("\r\n") == 1, exported  # the titles only: no subject's numbers
     ask(frank, "GET", "/plugins/csv/balances", status=403, params={"quota_id": s.sick_days, "subject": "bob"})
+
+
+@probe("POST", "/plugins/csv/resources/import")
+def _(frank: TestClient, s: Seed) -> None:
+    file = {"csv": "external_id,name\nnew-1,Dora\n", "resource_type_id": s.person, "match": "external_id"}
+    for dry_run in (True, False):
+        answer = ask(frank, "POST", "/plugins/csv/resources/import", {**file, "dry_run": dry_run}, status=200)
+        assert answer["applied"] is False and answer["rows"][0]["errors"][0]["code"] == "forbidden", answer
 
 
 FEEDS = "/plugins/ics/feeds"

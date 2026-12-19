@@ -11,6 +11,7 @@ from sqlalchemy.orm import InstrumentedAttribute
 from ..engine.fields import FieldDef, Issue, canonical_refs, kept_values, validate_values, visible_values
 from ..errors import InUse, UserIdTaken
 from ..hooks import Write
+from ..i18n import text
 from ..schemas import ResourceIn, ResourceOut, ResourcePage, ResourcePatch
 from ..storage.db import lowercase
 from ..storage.models import (
@@ -26,6 +27,7 @@ from ..storage.models import (
 )
 from ..storage.tenant import OSSession
 from . import events
+from .carry_over import note_locale
 from .context import (
     Context,
     check_filters,
@@ -36,7 +38,7 @@ from .context import (
     paginate,
     raise_issues,
 )
-from .convert import resource_out, resource_type_out
+from .convert import calendar_out, resource_out, resource_type_out
 from .files import canonical_pictures, picture_issues
 from .names import name_principals, resources_principal_keys
 from .nodes import record_moves, tree_outs
@@ -154,6 +156,12 @@ class Resources:
         """By user id, the resource that is that user (M3 spec §2.1), read together; a user without one is left out."""
         known = {id for id in user_ids if "\x00" not in id}  # no user has one, and PostgreSQL can't take it
         return {r.user_id: r for r in self._among(Resource.user_id, known) if r.user_id is not None}
+
+    def of_external_ids(self, external_ids: Iterable[str]) -> dict[str, ResourceOut]:
+        """By external id, the resources among `external_ids`, each as `get` gives it, read together (a plugin's
+        import, M10 spec §3.13); one that doesn't exist is left out."""
+        known = {id for id in external_ids if "\x00" not in id}  # none has one, and PostgreSQL can't take it
+        return {r.external_id: r for r in self._among(Resource.external_id, known) if r.external_id is not None}
 
     def _among(self, column: InstrumentedAttribute[Any], values: Collection[object]) -> Sequence[ResourceOut]:
         wanted = list(values)
@@ -316,6 +324,70 @@ class Resources:
             events.deleted(s, "resource", before, workspace_id=None, facts=resource_event_facts(stored_defs))
             for workspace_id, tree in outs.items():
                 record_moves(s, workspace_id, tree, skip={n.id for n in held})
+
+    def anonymize(self, id: uuid.UUID) -> ResourceOut:
+        """Keep the row and its bookings, and clear what identifies it (M10 spec §3.11): the name becomes "Former
+        member" and a six-digit number in the tenant's language; its fields, `user_id`, description, metadata and
+        external id are cleared. What its quotas count by stays, so its balances don't change: the date fields a
+        pro-rating quota reads, and its calendar, which takes the new name when only it uses it. The events it records
+        name what changed without the values before; earlier events and bookings' `booked_for` keep what they hold."""
+        with self._ctx.write() as s:
+            resource = get_or_404(s, Resource, id)
+            defs = field_defs(resource.resource_type.field_defs)
+            visibility = Visibility(self._ctx, s)
+            seen = visibility.redacted_resource(resource_out(resource, defs), defs)
+            self._ctx.authorize("resource.write", Write(op="anonymize", record=seen, changes=ANONYMIZED))
+            # Calendars before resources, as a calendar's rename locks them.
+            self._ctx.db.lock_calendars(s)
+            self._ctx.db.lock_resources(s, [id])
+            s.refresh(resource)
+            before = resource_out(resource, defs)
+            locale = note_locale(self._ctx.hooks, self._ctx.tenant_id, self._ctx.locale)
+            name = text("resource.anonymized_name", locale, number=f"{id.int % 1_000_000:06d}")
+            kept = _pro_rate_keys(s)
+            resource.name = name
+            resource.fields = {key: value for key, value in resource.fields.items() if key in kept}
+            resource.user_id, resource.description, resource.meta, resource.external_id = None, None, {}, None
+            s.flush()
+            if resource.calendar_id is not None:
+                _rename_if_own(s, resource.calendar_id, id, name)
+            out = resource_out(resource, defs)
+            facts = resource_event_facts(defs)
+            events.updated(s, "resource", before, out, workspace_id=None, facts=facts, forget_before=True)
+            return visibility.redacted_resource(out, defs)
+
+
+ANONYMIZED = frozenset({"name", "fields", "user_id", "description", "metadata", "external_id"})
+
+
+def _pro_rate_keys(s: OSSession) -> set[str]:
+    """The date fields the tenant's pro-rating quotas read (M8 spec §4.3): an anonymized resource keeps them."""
+    keys: set[str] = set()
+    for rule in s.scalars(select(Quota.pro_rate).where(Quota.pro_rate.is_not(None))):
+        for name in ("start_field", "end_field"):
+            value = (rule or {}).get(name)
+            if isinstance(value, str):
+                keys.add(value)
+    return keys
+
+
+def _rename_if_own(s: OSSession, calendar_id: uuid.UUID, resource_id: uuid.UUID, name: str) -> None:
+    """Give an anonymized resource's calendar its new name when nothing else uses it (no other resource, no resource
+    type, no calendar under it): its old name may name someone. Under the calendars' lock."""
+    for statement in (
+        select(Resource.id).where(Resource.calendar_id == calendar_id, Resource.id != resource_id),
+        select(ResourceType.id).where(ResourceType.calendar_id == calendar_id),
+        select(Calendar.id).where(Calendar.parent_id == calendar_id),
+    ):
+        if s.scalar(statement.limit(1)) is not None:
+            return
+    row = s.get(Calendar, calendar_id, populate_existing=True)
+    if row is None or row.name == name:
+        return
+    before = calendar_out(row)
+    row.name = name
+    s.flush()
+    events.updated(s, "calendar", before, calendar_out(row), workspace_id=None, forget_before=True)
 
 
 def _shown(visibility: Visibility, resource: Resource) -> ResourceOut:

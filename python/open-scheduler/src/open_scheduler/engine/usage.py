@@ -5,6 +5,7 @@ the past.
 """
 
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from zoneinfo import ZoneInfo
@@ -16,7 +17,7 @@ from .localtime import MINUTES_PER_DAY, at, local_date
 from .quotas import QUANTUM, QuotaPer, QuotaSpec, QuotaUnit
 from .types import BookingSpec
 
-__all__ = ["booking_usage"]
+__all__ = ["WorkingTimeUse", "booking_usage", "working_time_used"]
 
 _DAY = timedelta(days=1)
 _INSTANT = timedelta(microseconds=1)
@@ -84,6 +85,24 @@ def booking_usage(
         if amounts := _measure(quota.unit, booking.start, booking.end, group, tz, holidays):
             result[subject] = amounts
     return result
+
+
+@dataclass(frozen=True, slots=True)
+class WorkingTimeUse:
+    """The working days and hours a booking covers on one calendar (M10 spec §3.9)."""
+
+    days: Decimal
+    hours: Decimal
+
+
+def working_time_used(
+    start: datetime, end: datetime, calendar: Calendar | None, tz: ZoneInfo, holidays: HolidayLookup = holiday_names
+) -> WorkingTimeUse:
+    """What a `days` and a `working_hours` quota would count of `[start, end)` on `calendar` (None: always working),
+    day by day in `tz`; a booking that counts against no quota is measured the same way."""
+    days = _measure(QuotaUnit.DAYS, start, end, [calendar], tz, holidays)
+    hours = _measure(QuotaUnit.WORKING_HOURS, start, end, [calendar], tz, holidays)
+    return WorkingTimeUse(sum(days.values(), Decimal(0)), sum(hours.values(), Decimal(0)))
 
 
 def _shares(booking: BookingSpec, capacities: Mapping[str, Decimal]) -> dict[str, Decimal]:

@@ -169,10 +169,19 @@ class EncryptedColumn:
 class PluginRoutes:
     """What `api_routes()` returns (M4 spec §3): two FastAPI routers, either of them None, served under
     `/v1/plugins/<name>/`. `router` must come from `open_scheduler.plugins.router()` (signed in, as the core's routes);
-    `public` from `public_router()` (no user, no tenant, no host hook)."""
+    `public` from `public_router()` (no user, no tenant, no host hook).
+
+    `body_limits`: routes that take more (or less) than the host's general body limit (M10 spec §3.13), as
+    `(method, path) → bytes`; the path as the route declares it, below the plugin's prefix (`("POST", "/import")`),
+    without path parameters, and at most `MAX_PLUGIN_BODY_BYTES`. A host that applies the library's `BodyLimit` gives
+    them through `server.plugin_limits`."""
 
     router: APIRouter | None = None
     public: APIRouter | None = None
+    body_limits: Mapping[tuple[str, str], int] = field(default_factory=dict[tuple[str, str], int])
+
+
+MAX_PLUGIN_BODY_BYTES: Final = 20 * 1024 * 1024  # as the largest file upload a host may allow
 
 
 @dataclass(frozen=True)
@@ -349,8 +358,10 @@ class NoticeContext:
 
 @dataclass(frozen=True)
 class PurgeContext:
-    """What a plugin's `purge_user` gets (M7 spec §3.6): the tenant, the purge's write `session` (the tenant filter is
-    on; flush, never commit: the purge commits once, all or nothing), and `now`."""
+    """What a plugin's `purge_user` (M7 spec §3.6) and `purge_tenant` (M10 spec §3.14) get: the tenant, the write
+    `session` (flush, never commit: the purge commits once, all or nothing), and `now`. The session's tenant filter
+    covers ORM reads of the plugin's tenant models only, not Core statements (`delete(...)`, `update(...)`) nor
+    `SystemTable` models: a purge filters on `tenant_id` in each statement itself."""
 
     tenant_id: str
     session: "Session"

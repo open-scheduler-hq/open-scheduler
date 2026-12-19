@@ -192,3 +192,12 @@ def test_pro_rating_is_returned_with_its_defaults(s: SchedulerSession, office: O
         "part_time_days": None,
         "round": "half_or_more_up",
     }
+
+
+def test_anonymizing_keeps_a_pro_rated_allowance(s: SchedulerSession, staff: Staff) -> None:
+    """The dates and the week a pro-rating reads stay when a resource is anonymized (M10 spec §3.11)."""
+    before = balance_of(s, staff.quota, staff.carol, AUGUST)
+    s.resources.anonymize(staff.carol.id)
+    after = balance_of(s, staff.quota, staff.carol, AUGUST)
+    assert (after.allowance, after.remaining) == (before.allowance, before.remaining) == (9, 9)
+    assert s.resources.get(staff.carol.id).fields == {"joined": "2027-07-01"}

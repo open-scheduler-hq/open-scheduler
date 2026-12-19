@@ -1648,5 +1648,8 @@
   "ai.mcp_read_only": "Dieses Token kann nur lesen: Erstellen Sie ein Token mit Schreibrecht, um Buchungen vorzuschlagen.",
   "ai.proposal_private": "Buchungen dieser Art kann ein Assistent nicht vorschlagen: Buchen Sie sie in Open Scheduler.",
   "ai.proposal_not_own": "Nur eigene Buchungen können zur Stornierung vorgeschlagen werden.",
-  "ai.proposal_unclear": "Diese Angaben ergeben hier keine Buchung ({reason}): Nehmen Sie die IDs aus describe_workspace und geben Sie Zeiten als 2026-12-23 oder 2026-12-23T09:00 an."
+  "ai.proposal_unclear": "Diese Angaben ergeben hier keine Buchung ({reason}): Nehmen Sie die IDs aus describe_workspace und geben Sie Zeiten als 2026-12-23 oder 2026-12-23T09:00 an.",
+  "organization.delete_refused": "Nur Administratoren dieser Installation oder die Inhaberin bzw. der Inhaber der Organisation können sie löschen.",
+  "organization.name_mismatch": "Geben Sie den Namen der Organisation genau ein, um sie zu löschen.",
+  "organization.only": "Dies ist die einzige Organisation der Installation; sie lässt sich nicht löschen."
 }

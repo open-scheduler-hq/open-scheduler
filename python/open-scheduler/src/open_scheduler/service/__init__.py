@@ -17,7 +17,7 @@ from collections.abc import Callable, Collection, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import Engine
+from sqlalchemy import Engine, select
 
 from ..engine.utilization import UtilizationStep
 from ..errors import NotFound
@@ -32,11 +32,13 @@ from ..schemas import (
     PluginOut,
     PurgeReport,
     ScheduleRunOut,
+    TenantDeleteReport,
     TimelineOut,
     UtilizationOut,
 )
 from ..secrets import SecretStore
 from ..storage import Database, OSSession
+from ..storage.models import Role, RoleAssignment
 from . import carry_over as carry_over  # registers its job kinds and schedule, as delivery does
 from . import events, holders, jobs, notices
 from . import overdue as overdue  # the same: the `bookings.overdue` schedule (M8 spec §5.1)
@@ -70,6 +72,7 @@ from .series import Series
 from .stream import DEFAULT_MAX_AGE, Hub, LiveStream
 from .substitutes import ApprovalSubstitutes
 from .templates import Templates
+from .tenant_delete import delete_tenant
 from .timeline import build_timeline
 from .users import lookup_user, users_known
 from .utilization import build_utilization
@@ -628,6 +631,30 @@ class Scheduler:
             raise ValueError(f"the user id {user_id!r} can't be purged ({reason})")
         ctx = Context(self.db, tenant_id, User(id=SYSTEM_USER_ID), None, self.plugins, self.clock)
         return purge_user(ctx, user_id)
+
+    def owner_ids(self, tenant_id: str) -> set[str]:
+        """The tenant's owners: the users given its preset `owner` role tenant-wide, directly, not through a group
+        (M10 spec §3.14), for a host deciding who may delete it. Raises `ValueError` for a tenant id that isn't 1 to
+        64 characters."""
+        with self.db.session(tenant_id) as s:
+            found = s.scalars(
+                select(RoleAssignment.principal_id)
+                .join(Role, Role.id == RoleAssignment.role_id)
+                .where(
+                    Role.preset == "owner",
+                    RoleAssignment.principal_kind == "user",
+                    RoleAssignment.workspace_id.is_(None),
+                )
+            )
+            return set(found)
+
+    def delete_tenant(self, tenant_id: str) -> TenantDeleteReport:
+        """Delete every row of the tenant, the library's and each active plugin's (`purge_tenant`), in one write, then
+        its files' bytes (M10 spec §3.14), asking no hook: for the host, which decides who may (the app: an instance
+        admin or the organization's owner). Rows the host keeps itself are the host's to delete. Running it again on a
+        deleted tenant finds nothing. Raises `ValueError` for a tenant id that isn't 1 to 64 characters."""
+        self.db.session(tenant_id).close()  # validates the tenant id
+        return delete_tenant(self, tenant_id)
 
     def purge_group(self, tenant_id: str, group_id: str) -> int:
         """Take a group the host deleted out of every resource's `principals` fields of the tenant, as the library

@@ -86,6 +86,9 @@ BALANCE_KEYS = (
     "deducted",
     "used",
     "requested",
+    "carried_over",
+    "used_past",
+    "used_future",
     "remaining",
     "unit",
 )
@@ -527,6 +530,9 @@ def _balance_row(name: str, balance: BalanceOut, unit: str) -> list[Cell]:
         plain(balance.deducted),
         plain(balance.used),
         plain(balance.requested),
+        plain(balance.carried_over),
+        plain(balance.used_past),
+        plain(balance.used_future),
         plain(balance.remaining),
         unit,
     ]

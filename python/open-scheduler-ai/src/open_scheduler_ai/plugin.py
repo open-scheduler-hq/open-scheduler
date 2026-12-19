@@ -101,6 +101,23 @@ class AiPlugin:
         return MESSAGES
 
     @hookimpl
+    def purge_tenant(self, context: PurgeContext, tenant_id: str) -> int:
+        """Every row of the tenant in the plugin's tables: its settings, setups, proposals, throttle counts and usage
+        (M10 spec §3.14). The instance's settings stay."""
+        from typing import Any, cast
+
+        from sqlalchemy import CursorResult, delete
+
+        from .models import AiProposal, AiSetting, AiSetup, AiThrottle, AiUsage
+
+        s = context.session
+        gone = 0
+        for model in (AiProposal, AiSetup, AiSetting, AiThrottle, AiUsage):
+            statement = delete(model).where(model.tenant_id == tenant_id).execution_options(synchronize_session=False)
+            gone += cast(CursorResult[Any], s.execute(statement)).rowcount
+        return gone
+
+    @hookimpl
     def purge_user(self, context: PurgeContext, user_id: str) -> int:
         """The person's throttle counts go, their name on the organization's settings, their setups and their
         proposals (M9 spec §2.8)."""

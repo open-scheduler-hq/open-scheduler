@@ -32,7 +32,7 @@ from pydantic import (
 from pydantic_core import PydanticCustomError
 
 from .engine.durations import parse_duration
-from .engine.fields import FieldDef, FieldOption, json_object_check
+from .engine.fields import FieldDef, FieldOption, FieldType, json_object_check
 from .engine.localtime import MAX_ZONE_LENGTH, UnknownZone, zone
 from .engine.texts import TEXT_LOCALE_PATTERN, best_tag
 from .engine.types import Blocks, OnConflict
@@ -40,6 +40,7 @@ from .engine.types import Blocks, OnConflict
 __all__ = [
     "EARLIEST_DATE",
     "EVENT_ACTIONS",
+    "IMPORT_MAX_CHARS",
     "LATEST_DATE",
     "LOCALE_PATTERN",
     "MAX_METADATA_BYTES",
@@ -91,6 +92,7 @@ __all__ = [
     "FieldDef",
     "FieldOption",
     "FieldScope",
+    "FieldType",
     "FreeSlotOut",
     "FreeTimeOut",
     "GroupOut",
@@ -99,6 +101,8 @@ __all__ = [
     "HolidayRegionIn",
     "HolidayRegionOut",
     "HoursIn",
+    "ImportIssueOut",
+    "ImportOutcome",
     "IntervalOut",
     "IsoDuration",
     "Kind",
@@ -165,6 +169,9 @@ __all__ = [
     "QuotaWeightName",
     "RefusedResource",
     "RejectedOccurrence",
+    "ResourceImportIn",
+    "ResourceImportOut",
+    "ResourceImportRowOut",
     "ResourceIn",
     "ResourceOut",
     "ResourcePage",
@@ -194,6 +201,7 @@ __all__ = [
     "TemplateName",
     "TemplateSummaryOut",
     "TemplateWarningOut",
+    "TenantDeleteReport",
     "TimeZoneName",
     "TimelineOut",
     "UnitText",
@@ -211,6 +219,7 @@ __all__ = [
     "WeekPatternIn",
     "WorkingTimeOut",
     "WorkingTimeRuleIn",
+    "WorkingTimeUseOut",
     "WorkspaceAction",
     "WorkspaceIn",
     "WorkspaceOut",
@@ -1545,7 +1554,9 @@ class ExpiringOut(_Out):
 
 
 class BalanceOut(_Out):
-    """A subject's balance for the period that contains the requested date (M2 spec §6.5)."""
+    """A subject's balance for the period that contains the requested date (M2 spec §6.5). `carried_over` is the part
+    of `granted` carried from the period before; `used_past` and `used_future` split the confirmed part of `used`
+    (`used − requested`) by whether its booking had ended at the time of the read (M10 spec §3.10)."""
 
     subject: str
     period_start: date | None
@@ -1558,6 +1569,9 @@ class BalanceOut(_Out):
     requested: Number
     remaining: Number
     expiring: list[ExpiringOut]
+    carried_over: Number = Decimal(0)
+    used_past: Number = Decimal(0)
+    used_future: Number = Decimal(0)
 
 
 class QuotaRecomputeIn(_In):
@@ -1762,12 +1776,69 @@ class UsageOut(_Out):
     remaining: Number  # what the subject has left in the period after the write, as the balances say (M5 spec §3.5)
 
 
+# --- the resource import (M10 spec §3.13) ---------------------------------------------------------------------------
+
+IMPORT_MAX_CHARS: Final = 5_000_000
+ImportOutcome = Literal["create", "update", "unchanged", "error"]
+
+
+class ResourceImportIn(_In):
+    """A resource import (M10 spec §3.13). `csv`: the file as text, comma or semicolon, up to 5,000,000 characters and
+    5,000 rows. `match`: how rows find their resource, `external_id` or the key of a `unique` field of the type.
+    `workspace_id`: with it, the `path` column places each resource in that workspace's tree, making groups as needed.
+    `columns`: the file's own headers mapped to the import's columns. `dry_run`: check everything, keep nothing."""
+
+    csv: str = Field(max_length=IMPORT_MAX_CHARS)
+    resource_type_id: uuid.UUID
+    match: str = Field(min_length=1, max_length=100)
+    workspace_id: uuid.UUID | None = None
+    columns: dict[str, str] | None = Field(default=None, max_length=500)
+    dry_run: bool = False
+
+
+class ImportIssueOut(_Out):
+    """One problem of a row: its code, the column it's in (None: the row as a whole) and values for the message."""
+
+    code: str
+    column: str | None
+    params: dict[str, Any]
+
+
+class ResourceImportRowOut(_Out):
+    """A row's outcome. `row`: its number among the file's data rows, from 1. `resource_id`: the resource it created or
+    matched, when the caller may see it."""
+
+    row: int
+    outcome: ImportOutcome
+    resource_id: uuid.UUID | None
+    errors: list[ImportIssueOut]
+
+
+class ResourceImportOut(_Out):
+    """`applied`: whether the rows were kept, which is never on a dry run nor when any row has an error."""
+
+    applied: bool
+    rows: list[ResourceImportRowOut]
+
+
+class WorkingTimeUseOut(_Out):
+    """The working days and hours a booking covers on one of its resources, on that resource's calendar in the
+    workspace's zone, as a `days` and a `working_hours` quota count them (M10 spec §3.9)."""
+
+    resource_id: uuid.UUID
+    days: Number
+    hours: Number
+
+
 class BookingWrite(BookingOut):
     """The response to a create or update: the booking plus its warnings (e.g. `booking.over_capacity`). A dry run
-    adds `usage`: what the booking would use of each quota (M2 spec §8.5)."""
+    adds `usage`, what the booking would use of each quota (M2 spec §8.5), and `working_time`, the working days and
+    hours it covers on each resource, whether or not a quota counts it (M10 spec §3.9). A series' dry run answers no
+    `working_time`."""
 
     warnings: list[WarningOut] = Field(default_factory=list[WarningOut])
     usage: list[UsageOut] | None = None
+    working_time: list[WorkingTimeUseOut] | None = None
 
 
 class StatusChangeIn(_In):
@@ -2093,6 +2164,20 @@ class ApprovalSubstitutePage(Page[ApprovalSubstituteOut]):
     """A page of substitute rows, with `users` naming both sides of each, as the host's `get_user` does."""
 
     users: dict[str, str] = Field(default_factory=dict[str, str])
+
+
+class TenantDeleteReport(_Out):
+    """What deleting a tenant removed (M10 spec §3.14). `rows`: per library table, how many rows went. `files`: how
+    many files' bytes were deleted; `files_failed`: how many the store failed to delete, each left to a `files.delete`
+    job that tries again. `plugins`: each active plugin's count (its `purge_tenant`). `skipped`: the plugins that purge
+    but don't run (switched off or left out), whose rows of the tenant stay."""
+
+    tenant_id: str
+    rows: dict[str, int]
+    files: int
+    files_failed: int
+    plugins: dict[str, int]
+    skipped: list[str] = Field(default_factory=list[str])
 
 
 class PurgeReport(_Out):

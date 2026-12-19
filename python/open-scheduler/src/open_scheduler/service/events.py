@@ -118,12 +118,17 @@ def updated(
     facts: Mapping[str, Any] | None = None,
     comment: str | None = None,
     overridden: Iterable[str] = (),
+    forget_before: bool = False,
 ) -> bool:
-    """Record `<kind>.updated`, unless no property changed (§5.2). Returns whether it recorded."""
+    """Record `<kind>.updated`, unless no property changed (§5.2). Returns whether it recorded. `forget_before`: the
+    changed properties are named without their values before, for a change that removes what identifies someone
+    (M10 spec §3.11)."""
     old, new = _dump(before), _dump(after)
     changed = changes(old, new)
     if not changed:
         return False
+    if forget_before:
+        changed = dict.fromkeys(changed)
     _record(s, f"{kind}.updated", kind, after, workspace_id, data=new, changed=changed, comment=comment,
             overridden=overridden, facts=facts)  # fmt: skip
     return True

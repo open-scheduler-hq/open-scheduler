@@ -359,6 +359,9 @@ def test_one_subjects_balance(s: SchedulerSession, office: Office) -> None:
         "requested": 0,
         "remaining": 25,  # 2 carried over + 23 of the year's 25 after the deduction
         "expiring": [{"amount": 2, "on": "2027-03-31"}],
+        "carried_over": 0,  # the grant of 3 is a grant, not carried over
+        "used_past": 0,
+        "used_future": 1,  # the day off is ahead of the clock
     }
 
 

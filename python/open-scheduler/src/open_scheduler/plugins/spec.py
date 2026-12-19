@@ -239,6 +239,14 @@ class HookSpec:
         raise NotImplementedError
 
     @hookspec
+    def purge_tenant(self, context: PurgeContext, tenant_id: str) -> int | None:
+        """Remove every row the plugin keeps of the tenant `tenant_id` (M10 spec §3.14), with `context.session`, the
+        delete's write: the tenant is being deleted. Filter on `tenant_id` in each statement yourself: the tenant
+        filter doesn't cover Core statements or `SystemTable` models. Return how many rows went (None counts as 0).
+        Raising rolls the whole delete back, and the error reaches the caller."""
+        raise NotImplementedError
+
+    @hookspec
     def ui_module(self) -> Path | None:
         """The plugin's UI module (M7 spec §3.1): one self-contained `.js` or `.mjs` file of at most 1 MiB inside the
         plugin's package, whose default export is `{name, register(registry, context)}`. It is read once at startup

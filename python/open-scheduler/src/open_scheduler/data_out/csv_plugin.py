@@ -1,5 +1,6 @@
 """The built-in `csv` plugin (M4 spec §11): bookings, resources and quota balances as CSV files, with the rows a list
-read gives the user. The exports are in `csv_exports`, their words in `csv_texts`, the format in `csv_format`."""
+read gives the user, and resources back in (M10 spec §3.13). The exports are in `csv_exports`, the import in
+`csv_import`, their words in `csv_texts`, the format in `csv_format`."""
 
 import uuid
 from typing import Annotated, Any, Literal
@@ -8,9 +9,17 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
 
 from ..plugins import PluginRoutes, Session, hookimpl, router
-from ..schemas import BookingStatusName, LocalDate, TimeZoneName, UtcDateTime
+from ..schemas import (
+    BookingStatusName,
+    LocalDate,
+    ResourceImportIn,
+    ResourceImportOut,
+    TimeZoneName,
+    UtcDateTime,
+)
 from .csv_exports import Export, ExportOptions, balances_export, bookings_export, resources_export
 from .csv_format import attachment, csv_options, encode_rows
+from .csv_import import import_resources
 from .csv_texts import MESSAGES, texts
 
 __all__ = ["CsvFile", "CsvPlugin", "export_options"]
@@ -146,7 +155,29 @@ def _routes(max_rows: int) -> APIRouter:
         export = balances_export(session, options, quota_id=quota_id, day=day, subjects=subjects, max_rows=max_rows)
         return _file(export, options)
 
+    @routes.post("/resources/import")
+    def import_resources_route(session: Session, body: ResourceImportIn) -> ResourceImportOut:
+        """Create and update resources of one type from a CSV file with the resource export's column keys, as it
+        writes them with `headers=keys` (M10 spec §3.13): `external_id`, `name`, `path`, `capacity`, `description`,
+        `field.<key>`; the export's other columns are left alone. Rows match by `match` (`external_id` or a unique
+        field); `columns` maps the file's headers. Each row is checked as the caller, with `resource.write`, and
+        `node.write` when `workspace_id` places it. All rows are kept in one transaction, or none when any row has an
+        error (`applied: false`, each row's `errors`); `dry_run` checks and keeps nothing. 422 before any row for a
+        file that can't be read, has more than 5,000 rows, or whose columns don't fit."""
+        return import_resources(
+            session,
+            csv=body.csv,
+            resource_type_id=body.resource_type_id,
+            match=body.match,
+            workspace_id=body.workspace_id,
+            columns=body.columns,
+            dry_run=body.dry_run,
+        )
+
     return routes
+
+
+IMPORT_BODY_LIMIT = 6 * 1024 * 1024  # the file's 5 MB and the JSON around it (M10 spec §3.13)
 
 
 # --- the plugin ----------------------------------------------------------------------------------------------------
@@ -166,7 +197,9 @@ class CsvPlugin:
 
     @hookimpl
     def api_routes(self) -> PluginRoutes:
-        return PluginRoutes(router=_routes(self.max_rows))
+        return PluginRoutes(
+            router=_routes(self.max_rows), body_limits={("POST", "/resources/import"): IMPORT_BODY_LIMIT}
+        )
 
     @hookimpl
     def messages(self) -> dict[str, dict[str, str]]:

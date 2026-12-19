@@ -605,7 +605,7 @@ class Quotas(_QuotaAccess):
                 names = every_subject(s, quota)
             ordered = sorted(name for name in names if after is None or name > after)
             page, more = _first_shown(visibility, shown, ordered, limit)
-            items = subject_balances(s, quota, day, page)
+            items = subject_balances(s, quota, day, page, now=self._ctx.now())
             return Page[BalanceOut](items=items, next_cursor=encode_text_cursor(page[-1]) if more else None)
 
     # `list` comes last: as a class attribute it would shadow the builtin in the signatures above.

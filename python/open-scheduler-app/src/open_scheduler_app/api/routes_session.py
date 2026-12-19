@@ -24,7 +24,7 @@ from ..errors import AppError, field_error
 from ..instance import instance
 from ..oidc.linking import sign_in_ways
 from ..org_settings import accepted_language, organization_settings
-from ..organizations import create_organization, member, member_by_email, memberships, people
+from ..organizations import create_organization, delete_organization, member, member_by_email, memberships, people
 from ..outbox import OutgoingEmail, outgoing
 from ..passwords import verify_password
 from ..second_factor import Proof, begin, check, claim, disable, finish, has_second_factor, regenerate
@@ -56,6 +56,7 @@ from .schemas import (
     MemberLookupOut,
     MeOut,
     MePatchIn,
+    OrganizationDeleteIn,
     OrganizationOut,
     PasswordChangeIn,
     PeopleOut,
@@ -479,6 +480,17 @@ def create_my_organization(body: CreateOrganizationIn, state: State, caller: Sig
         organization = create_organization(s, organization_id=organization_id, name=name, owner=user, clock=state.clock)
         _session_row(s, caller).organization_id = organization.id
         return OrganizationOut(id=organization.id, name=organization.name)
+
+
+@signed_in_routes.delete("/organizations/{organization_id}", status_code=204)
+def delete_an_organization(
+    organization_id: uuid.UUID, body: OrganizationDeleteIn, state: State, caller: Reauthenticated
+) -> None:
+    """Delete an organization with everything in it, its library tenant included (M10 spec §3.14), naming it in
+    `name` to confirm. An instance admin may delete any; the organization's owner (given its `owner` role directly)
+    their own. 403 `organization.delete_refused` for anyone else, 422 `organization.name_mismatch` for another name,
+    409 `organization.only` for the installation's only organization. Its members' sessions in it have none after."""
+    delete_organization(state, user_id(caller), caller.instance_admin, organization_id, body.name)
 
 
 @signed_in_routes.post("/organization/member-lookup")

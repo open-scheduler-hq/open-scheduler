@@ -41,6 +41,7 @@ from open_scheduler.server import (
     ReadinessProbe,
     cors_middleware,
     files_limit,
+    plugin_limits,
 )
 
 from .ai import attach_ai
@@ -208,7 +209,11 @@ def create_app(
     if engine.cors_origins:  # never with credentials: cookies don't cross origins (spec §5.2)
         middleware.append(cors_middleware(engine.cors_origins))
     middleware += [
-        Middleware(BodyLimit, limit=engine.max_body_bytes, overrides=[files_limit(engine.files.max_file_bytes)]),
+        Middleware(
+            BodyLimit,
+            limit=engine.max_body_bytes,
+            overrides=[files_limit(engine.files.max_file_bytes), *plugin_limits(scheduler_of(api))],
+        ),
         Middleware(_Ready, state=state, probe=probe),
         Middleware(
             Identify,

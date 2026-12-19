@@ -552,6 +552,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/organizations/{organization_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete An Organization
+         * @description Delete an organization with everything in it, its library tenant included (M10 spec §3.14), naming it in
+         *     `name` to confirm. An instance admin may delete any; the organization's owner (given its `owner` role directly)
+         *     their own. 403 `organization.delete_refused` for anyone else, 422 `organization.name_mismatch` for another name,
+         *     409 `organization.only` for the installation's only organization. Its members' sessions in it have none after.
+         */
+        delete: operations["delete_an_organization"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/organization/member-lookup": {
         parameters: {
             query?: never;
@@ -2135,6 +2158,14 @@ export interface components {
             /** Language */
             language: ("en" | "de") | null;
         };
+        /**
+         * OrganizationDeleteIn
+         * @description The organization's name, typed to confirm the delete (M10 spec §3.14).
+         */
+        OrganizationDeleteIn: {
+            /** Name */
+            name: string;
+        };
         /** OrganizationOut */
         OrganizationOut: {
             /**
@@ -3501,6 +3532,39 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["OrganizationOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_an_organization: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrganizationDeleteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

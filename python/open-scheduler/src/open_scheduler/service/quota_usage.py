@@ -12,12 +12,12 @@ the workspace's quota counting shared, and a quota write that adds a type to a q
 
 import uuid
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import Select, delete, func, select
+from sqlalchemy import Select, case, delete, func, select
 from sqlalchemy.orm import selectinload
 
 from ..engine import ACTIVE_STATUSES, Allocation, Blocks, BookingSpec, BookingStatus, OnConflict
@@ -60,6 +60,7 @@ __all__ = [
     "quota_spec",
     "quotas_of",
     "recount",
+    "resource_calendars",
     "stored_usage",
     "subject_balances",
     "usage_of",
@@ -159,7 +160,7 @@ def employments(s: OSSession, quota: QuotaSpec, subjects: Sequence[str]) -> dict
     )
     wanted = {rule.start_field, rule.end_field} - {None}
     kept = [r for r in resources if wanted & {d.get("key") for d in r.resource_type.field_defs}]
-    calendars = _calendars(s, {r.id for r in kept})
+    calendars = resource_calendars(s, {r.id for r in kept})
     found: dict[str, Employment] = {}
     for resource in kept:
         calendar = calendars.get(str(resource.id))
@@ -205,7 +206,9 @@ def grant_specs(s: OSSession, quota_id: uuid.UUID, subjects: Sequence[str]) -> d
         .order_by(QuotaGrant.id)
     )
     for grant in rows:
-        found[grant.subject].append(GrantSpec(grant.amount, grant.valid_from, grant.valid_until))
+        found[grant.subject].append(
+            GrantSpec(grant.amount, grant.valid_from, grant.valid_until, carried=grant.carried_from is not None)
+        )
     return found
 
 
@@ -335,7 +338,7 @@ def recount(
             .options(selectinload(Booking.allocations))
         ).all()
         held = {a.resource_id for booking, _ in rows for a in booking.allocations}
-        calendars = _calendars(s, held)
+        calendars = resource_calendars(s, held)
         capacities = _capacities(s, held) if spec.weight == "share" else None
         stale = delete(QuotaUsage).where(QuotaUsage.quota_id == quota.id, QuotaUsage.booking_id.in_(batch))
         if subject is not None:
@@ -354,7 +357,7 @@ def recount(
     return len(ids)
 
 
-def _calendars(s: OSSession, resource_ids: set[uuid.UUID]) -> dict[str, Calendar | None]:
+def resource_calendars(s: OSSession, resource_ids: set[uuid.UUID]) -> dict[str, Calendar | None]:
     resources = list(
         s.scalars(select(Resource).where(Resource.id.in_(resource_ids)).options(selectinload(Resource.resource_type)))
     )
@@ -384,23 +387,32 @@ def _booking_spec(booking: Booking, booking_type: BookingType) -> BookingSpec:
     )
 
 
-def subject_balances(s: OSSession, quota: Quota, day: date, subjects: Sequence[str]) -> list[BalanceOut]:
+def subject_balances(
+    s: OSSession, quota: Quota, day: date, subjects: Sequence[str], *, now: datetime
+) -> list[BalanceOut]:
     """The balances of `subjects` for the period that contains `day`, from the stored usage of active bookings
-    (M2 spec §6.5); inside a write, they count its changes."""
+    (M2 spec §6.5); inside a write, they count its changes. Confirmed use counts as past once its booking has ended
+    at `now` (M10 spec §3.10)."""
     if not subjects:
         return []
     spec = quota_spec(quota)
     active = [status.value for status in ACTIVE_STATUSES]
     booked: dict[str, dict[date, Decimal]] = {subject: {} for subject in subjects}
     requested: dict[str, dict[date, Decimal]] = {subject: {} for subject in subjects}
+    ended: dict[str, dict[date, Decimal]] = {subject: {} for subject in subjects}
+    over = case((Booking.end_at <= now, True), else_=False).label("ended")
     rows = s.execute(
-        select(QuotaUsage.subject, QuotaUsage.date, QuotaUsage.amount, Booking.status, func.count())
+        select(QuotaUsage.subject, QuotaUsage.date, QuotaUsage.amount, Booking.status, over, func.count())
         .join(Booking, Booking.id == QuotaUsage.booking_id)
         .where(QuotaUsage.quota_id == quota.id, QuotaUsage.subject.in_(subjects), Booking.status.in_(active))
-        .group_by(QuotaUsage.subject, QuotaUsage.date, QuotaUsage.amount, Booking.status)  # as in `_others`
+        .group_by(QuotaUsage.subject, QuotaUsage.date, QuotaUsage.amount, Booking.status, over)  # as in `_others`
     )
-    for subject, when, amount, status, times in rows:
-        for totals in (booked, requested) if status == BookingStatus.REQUESTED.value else (booked,):
+    for subject, when, amount, status, done, times in rows:
+        if status == BookingStatus.REQUESTED.value:
+            parts = (booked, requested)
+        else:
+            parts = (booked, ended) if done else (booked,)
+        for totals in parts:
             totals[subject][when] = totals[subject].get(when, Decimal(0)) + amount * times
     grants = grant_specs(s, quota.id, subjects)
     allowances = allowance_specs(s, quota.id, subjects)
@@ -415,6 +427,7 @@ def subject_balances(s: OSSession, quota: Quota, day: date, subjects: Sequence[s
             allowances[subject],
             grants[subject],
             employment=employed.get(subject),
+            ended=ended[subject],
         )
         found.append(
             BalanceOut(
@@ -429,6 +442,9 @@ def subject_balances(s: OSSession, quota: Quota, day: date, subjects: Sequence[s
                 requested=result.requested,
                 remaining=result.remaining,
                 expiring=[ExpiringOut(amount=amount, on=on) for amount, on in result.expiring],
+                carried_over=result.carried_over,
+                used_past=result.used_past,
+                used_future=result.used_future,
             )
         )
     return found

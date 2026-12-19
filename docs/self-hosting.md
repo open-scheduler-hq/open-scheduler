@@ -594,6 +594,15 @@ group that makes them one) answers 409 `member.last_admin`. If an organization s
 accounts disabled, say), an instance admin gives it one: `POST /api/app/v1/instance/organizations/{id}/owner` with a
 `user_id` or an `email` (an owner invitation). Without an instance admin, `open-scheduler admin create` makes one first.
 
+**Deleting an organization.** `DELETE /api/app/v1/organizations/{id}` with `{"name": "<its name>"}` deletes it with
+everything in it: its members' places in it, groups, invitations, tokens, a sign-in provider bound to it, and all its
+workspaces, resources, bookings, quotas and pictures. An instance admin may delete any organization, its owner (given
+its `owner` role directly) their own; it needs a recent confirmation, and the name typed exactly (422
+`organization.name_mismatch`). The installation's only organization can't be deleted (409 `organization.only`).
+Accounts stay, as members of their other organizations. There's no undo: back up first. If deleting the scheduling
+data stops half way, the hourly housekeeping finishes it, and runs it again for a day after, for writes that were
+under way.
+
 ### The screens
 
 The web app has the same, at `/o/<organization>/admin`: the user menu's "Administration" link, shown to whoever holds

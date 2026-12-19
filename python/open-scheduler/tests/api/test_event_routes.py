@@ -192,6 +192,25 @@ def _(c: TestClient, a: Seed) -> Act:
     return remove(c, f"/resources/{scope}")
 
 
+@route("POST", "/resources/{resource_id}/anonymize", "resource.updated")
+def _(c: TestClient, a: Seed) -> Act:
+    return post(c, f"/resources/{a.resource}/anonymize", status=200)
+
+
+@route("POST", "/plugins/csv/resources/import", "resource.created", "resource.updated")
+def _(c: TestClient, a: Seed) -> Act:
+    device = call(c, "GET", f"/resources/{a.resource}", status=200)["resource_type_id"]
+    body = {"csv": "external_id,name\nscope-1,Scope\n", "resource_type_id": device, "match": "external_id"}
+    renamed = {**body, "csv": "external_id,name\nscope-1,Scope 2\n"}
+    call(c, "POST", "/plugins/csv/resources/import", {**body, "dry_run": True}, status=200)  # a dry run: none
+
+    def act() -> Any:
+        call(c, "POST", "/plugins/csv/resources/import", body, status=200)
+        return call(c, "POST", "/plugins/csv/resources/import", renamed, status=200)
+
+    return act
+
+
 @route("POST", "/calendars", "calendar.created")
 def _(c: TestClient, a: Seed) -> Act:
     return post(c, "/calendars", OFFICE)

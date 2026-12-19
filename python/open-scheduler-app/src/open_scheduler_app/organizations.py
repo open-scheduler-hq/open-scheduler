@@ -6,10 +6,10 @@ with the library first and counts the admins (`admins`)."""
 import logging
 import re
 import uuid
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
-from typing import TYPE_CHECKING, Final
+from datetime import datetime, timedelta
+from typing import TYPE_CHECKING, Any, Final, cast
 
 from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
@@ -22,7 +22,18 @@ from .clock import Clock
 from .errors import AppError
 from .org_settings import organization_settings
 from .second_factor import has_second_factor
-from .storage import GroupMemberRow, GroupRow, MembershipRow, OrganizationRow, SessionRow, UserRow, reading, writing
+from .storage import (
+    GroupMemberRow,
+    GroupRow,
+    MembershipRow,
+    OidcProviderRow,
+    OrganizationRow,
+    SessionRow,
+    SettingRow,
+    UserRow,
+    reading,
+    writing,
+)
 
 if TYPE_CHECKING:
     from .state import AppState
@@ -30,6 +41,8 @@ if TYPE_CHECKING:
 __all__ = [
     "MANUAL",
     "MAX_DOMAINS",
+    "PENDING_DELETES",
+    "TENANT_KEPT",
     "Member",
     "Person",
     "active_members",
@@ -43,6 +56,8 @@ __all__ = [
     "claimed_by",
     "claiming",
     "create_organization",
+    "delete_organization",
+    "delete_pending_tenants",
     "email_domain",
     "find_group",
     "forget_leftovers",
@@ -61,6 +76,11 @@ __all__ = [
 ]
 
 MANUAL: Final = "manual"
+PENDING_DELETES: Final = "tenants_to_delete"
+"""The setting that lists the deleted organizations whose library tenant housekeeping deletes (again): each entry
+`{tenant_id, deleted_at, done_at}`, `done_at` None until a delete of the tenant has succeeded."""
+TENANT_KEPT: Final = timedelta(hours=24)
+"""How long an entry stays after its tenant's delete succeeded: rows a request still running then committed go too."""
 MAX_DOMAINS: Final = 50
 
 _log: Final = logging.getLogger("open_scheduler_app")
@@ -520,3 +540,119 @@ def auto_join(state: "AppState", user_id: uuid.UUID) -> list[uuid.UUID]:
             joined.append(organization_id)
         s.flush()
     return joined
+
+
+# --- deleting an organization (M10 spec §3.14) ------------------------------------------------------------------------
+
+
+def _pending(s: Session) -> tuple[SettingRow, list[dict[str, Any]]]:
+    """The pending list's row, locked (created empty if missing), and its entries."""
+    row = s.get(SettingRow, PENDING_DELETES, with_for_update=True)
+    if row is None:
+        row = SettingRow(key=PENDING_DELETES, value=[])
+        s.add(row)
+    return row, _entries(row.value)
+
+
+def _entries(stored: object) -> list[dict[str, Any]]:
+    """The pending list's entries, as stored (anything else in it left out)."""
+    if not isinstance(stored, list):
+        return []
+    return [dict(cast("dict[str, Any]", entry)) for entry in cast("list[object]", stored) if isinstance(entry, dict)]
+
+
+def delete_organization(
+    state: "AppState", user_id: uuid.UUID, instance_admin: bool, organization_id: uuid.UUID, name: str
+) -> None:
+    """Delete an organization and its library tenant (M10 spec §3.14). Checks, in order: it exists (404
+    `organization.not_found`), the caller may (an instance admin, or a member the tenant's `owner` role is given to
+    directly and tenant-wide; 403 `organization.delete_refused`), `name` is its name after trimming (422
+    `organization.name_mismatch`), and it isn't the installation's only organization (409 `organization.only`).
+
+    The app's row goes first, with every row that hangs on it and the sign-in providers bound to it, in one write
+    that locks the organizations (two deletes can't leave none) and lists the tenant in `PENDING_DELETES`. Then the
+    library's tenant goes; if that fails, the organization is gone for the app all the same, and housekeeping deletes
+    the tenant (`delete_pending_tenants`)."""
+    from .oidc.registry import delete_provider  # the registry imports this module (`MANUAL`)
+
+    with reading(state.database) as s:
+        row = s.get(OrganizationRow, organization_id)
+        if row is None:
+            raise AppError(404, "organization.not_found")
+        is_member = member(s, organization_id, user_id) is not None
+    tenant_id = str(organization_id)
+    if not instance_admin and not (is_member and str(user_id) in state.scheduler.owner_ids(tenant_id)):
+        raise AppError(403, "organization.delete_refused")
+    if name.strip() != row.name.strip():
+        raise AppError(422, "organization.name_mismatch")
+    with writing(state.database) as s:
+        # Every one, in id order so two deletes can't deadlock: the count holds until this write ends.
+        organizations = s.scalars(select(OrganizationRow).order_by(OrganizationRow.id).with_for_update()).all()
+        found = next((o for o in organizations if o.id == organization_id), None)
+        if found is None:
+            raise AppError(404, "organization.not_found")
+        if len(organizations) == 1:
+            raise AppError(409, "organization.only")
+        for provider in s.scalars(select(OidcProviderRow.id).where(OidcProviderRow.organization_id == organization_id)):
+            delete_provider(s, state, str(provider))
+        setting, entries = _pending(s)
+        entries.append({"tenant_id": tenant_id, "deleted_at": state.clock.now().isoformat(), "done_at": None})
+        setting.value = entries
+        s.delete(found)
+    _log.info("organization %s deleted; deleting its tenant", organization_id)
+    _delete_tenant(state, tenant_id)
+
+
+def _delete_tenant(state: "AppState", tenant_id: str) -> bool:
+    """Delete the library's tenant, then note it done in the pending list; False, logged, when the delete fails."""
+    try:
+        report = state.scheduler.delete_tenant(tenant_id)
+    except Exception:
+        _log.exception("deleting the tenant of organization %s failed; housekeeping tries again", tenant_id)
+        return False
+    if report.skipped:
+        _log.warning("plugins %s are switched off: what they keep of organization %s stays", report.skipped, tenant_id)
+    if report.files_failed:
+        _log.warning("%d files of organization %s are left to the file store's retries", report.files_failed, tenant_id)
+    with writing(state.database) as s:
+        setting, entries = _pending(s)
+        for entry in entries:
+            if entry.get("tenant_id") == tenant_id and entry.get("done_at") is None:
+                entry["done_at"] = state.clock.now().isoformat()
+        setting.value = entries
+    return True
+
+
+def _finished(entry: Mapping[str, Any], now: datetime) -> bool:
+    """Whether an entry can go: its tenant was deleted over `TENANT_KEPT` ago, or it can't be read (no tenant id, or a
+    time that isn't one), which this round's delete has tried once more."""
+    if not isinstance(entry.get("tenant_id"), str):
+        return True
+    done = entry.get("done_at")
+    if done is None:
+        return False
+    try:
+        return now - datetime.fromisoformat(str(done)) > TENANT_KEPT
+    except (TypeError, ValueError):
+        return True
+
+
+def delete_pending_tenants(state: "AppState") -> int:
+    """Housekeeping's part (M10 spec §3.14): delete again the tenant of every deleted organization in the pending
+    list, and drop the entries whose tenant was deleted more than `TENANT_KEPT` ago. How many tenants it deleted."""
+    with reading(state.database) as s:
+        row = s.get(SettingRow, PENDING_DELETES)
+        stored: object = row.value if row is not None else None
+    entries = _entries(stored)
+    now = state.clock.now()
+    done = 0
+    for entry in entries:
+        tenant_id = entry.get("tenant_id")
+        if isinstance(tenant_id, str) and _delete_tenant(state, tenant_id):
+            done += 1
+    with writing(state.database) as s:
+        setting, current = _pending(s)
+        kept = [entry for entry in current if not _finished(entry, now)]
+        if kept != current or setting.value != kept:
+            setting.value = kept
+    return done

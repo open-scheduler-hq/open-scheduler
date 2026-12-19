@@ -41,3 +41,43 @@ def test_purging_a_person_removes_their_setups(db: Database) -> None:
         with env.scheduler.db.engine.connect() as connection:  # every tenant's
             kept = {str(found) for found in connection.scalars(select(AiSetup.__table__.c.id))}
         assert kept == {mine[("acme", "carol")], mine[("globex", "bob")]}
+
+
+def test_deleting_an_organization_removes_every_row_of_it_and_keeps_the_others(db: Database) -> None:
+    """M10 spec §3.14: the same people and settings in two organizations; deleting one leaves the other's whole, and
+    the instance's settings."""
+    from sqlalchemy import func
+
+    from open_scheduler_ai.models import AiInstance, AiProposal, AiUsage
+
+    tables = (AiSetting, AiSetup, AiThrottle, AiProposal, AiUsage)
+
+    def rows(tenant: str) -> dict[str, int]:
+        with db.engine.connect() as connection:
+            return {
+                model.__tablename__: connection.scalar(
+                    select(func.count()).select_from(model).where(model.tenant_id == tenant)
+                )
+                or 0
+                for model in tables
+            }
+
+    with client_for(
+        db, fake=FakeProvider(replies=[{"template": {}, "summary": "s"}, {"template": {}, "summary": "s"}])
+    ) as env:
+        env.hooks.admins |= {"bob"}
+        for tenant in ("acme", "globex"):
+            headers = {"X-Tenant": tenant, "X-User": "bob"}
+            call(env.client, "PUT", "/settings", own_key(), status=200, headers=headers)
+            call(env.client, "POST", "/setup", {"description": "A lab"}, status=202, headers=headers)
+            check_limits(env.scheduler, tenant, "bob", "booking", throttle=20, ceiling=2_000_000)
+        before = rows("globex")
+        with db.engine.connect() as connection:
+            instance = connection.scalar(select(func.count()).select_from(AiInstance))
+        assert all(rows("acme")[name] for name in ("osp_ai_setting", "osp_ai_setup", "osp_ai_throttle"))
+        report = env.scheduler.delete_tenant("acme")
+        assert rows("acme") == dict.fromkeys(rows("acme"), 0)
+        assert rows("globex") == before
+        assert report.plugins["ai"] >= 3
+        with db.engine.connect() as connection:  # the instance's settings are of no tenant
+            assert connection.scalar(select(func.count()).select_from(AiInstance)) == instance

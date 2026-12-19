@@ -56,3 +56,11 @@ def test_the_core_schedule_runs_for_the_callers_tenant(client: TestClient) -> No
     response = client.post("/v1/schedules/quotas.carry_over/run")
     assert response.status_code == 202, response.text
     assert response.json()["name"] == "quotas.carry_over"
+
+
+def test_the_next_years_balance_shows_what_was_carried_over(client: TestClient) -> None:
+    team = office(client)
+    quota = annual_leave(client, team, carry_over={"max": 5}, allowance=25)
+    call(client, "POST", f"/quotas/{quota['id']}/carry-over", {"period": "2027-06-01"}, status=200)
+    balance = call(client, "GET", f"/quotas/{quota['id']}/balances?date=2028-01-10", status=200)["items"][0]
+    assert (balance["granted"], balance["carried_over"]) == (5, 5)  # M10 spec §3.10

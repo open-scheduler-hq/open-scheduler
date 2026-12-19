@@ -15,6 +15,7 @@ from .blocks import (
     StrictCors,
     cors_middleware,
     files_limit,
+    plugin_limits,
     worker_lifespan,
 )
 from .database import (
@@ -51,6 +52,7 @@ __all__ = [
     "files_limit",
     "masked_url",
     "origin_of",
+    "plugin_limits",
     "prepare_database",
     "read_settings",
     "readiness",

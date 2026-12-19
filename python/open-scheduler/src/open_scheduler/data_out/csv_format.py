@@ -12,7 +12,17 @@ from decimal import Decimal
 from typing import Literal, TypeAlias
 from urllib.parse import quote
 
-__all__ = ["CHUNK_ROWS", "Cell", "CsvOptions", "attachment", "cell_text", "csv_options", "encode_rows", "guarded"]
+__all__ = [
+    "CHUNK_ROWS",
+    "Cell",
+    "CsvOptions",
+    "attachment",
+    "cell_text",
+    "csv_options",
+    "encode_rows",
+    "guarded",
+    "parse_csv",
+]
 
 Cell: TypeAlias = str | bool | int | Decimal | date | datetime | None
 """A cell: text, a number, a date, a time (already in the zone it's shown in), or nothing."""
@@ -99,6 +109,46 @@ def attachment(filename: str) -> str:
     name = _NOT_IN_NAMES.sub("_", filename)
     ascii_name = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
     return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(name, safe='')}"
+
+
+_SEP_LINE = re.compile(r"^sep=([,;])\r?\n")
+
+
+def parse_csv(text: str) -> tuple[list[str], list[list[str]]]:
+    """A file to import (M10 spec §3.13): its header and its rows, as text. The delimiter is the one Excel's `sep=`
+    first line names, else whichever of `,` and `;` the header has more of outside quotes (`,` on a tie). A
+    byte-order mark and blank rows at the end are dropped. `ValueError("csv.malformed")` for an empty file, an
+    unclosed quote or a NUL."""
+    text = text.removeprefix("\ufeff")
+    if "\x00" in text:
+        raise ValueError("csv.malformed")
+    delimiter = ","
+    if found := _SEP_LINE.match(text):
+        delimiter, text = found.group(1), text[found.end() :]
+    else:
+        delimiter = ";" if _outside_quotes(text, ";") > _outside_quotes(text, ",") else ","
+    try:
+        rows = list(csv.reader(io.StringIO(text, newline=""), delimiter=delimiter, strict=True))
+    except csv.Error:
+        raise ValueError("csv.malformed") from None
+    while rows and not any(cell.strip() for cell in rows[-1]):
+        rows.pop()
+    if not rows:
+        raise ValueError("csv.malformed")
+    return rows[0], rows[1:]
+
+
+def _outside_quotes(text: str, mark: str) -> int:
+    """How often `mark` appears in the first record of `text`, outside double quotes."""
+    count, quoted = 0, False
+    for character in text:
+        if character == '"':
+            quoted = not quoted
+        elif not quoted and character in "\r\n":
+            break
+        elif not quoted and character == mark:
+            count += 1
+    return count
 
 
 def _take(buffer: io.StringIO) -> bytes:

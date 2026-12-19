@@ -41,6 +41,7 @@ from . import builtin, builtin_blocked, builtin_capacity, builtin_quotas, builti
 from .declarations import (
     MAX_CHANNEL,
     MAX_CONTRIBUTION,
+    MAX_PLUGIN_BODY_BYTES,
     NAME,
     RESERVED,
     THING,
@@ -87,6 +88,7 @@ NAME_ATTRIBUTE = "OPEN_SCHEDULER_NAME"
 REQUIRES_ATTRIBUTE = "OPEN_SCHEDULER_REQUIRES"
 VERSION_ATTRIBUTE = "OPEN_SCHEDULER_VERSION"
 
+_PURGES = ("purge_user", "purge_tenant")
 _log = logging.getLogger(__name__)
 
 D = TypeVar(
@@ -224,6 +226,25 @@ def _check_unique(declarations: Sequence[tuple[str, _Named]], what: str) -> None
         if declaration.name in seen:
             raise PluginError(f"plugin {plugin!r}: the {what} name {declaration.name!r} comes twice")
         seen.add(declaration.name)
+
+
+_METHOD = re.compile(r"^[A-Z]+$")
+_LIMITED_PATH = re.compile(r"^/[^{}\s]*$")
+
+
+def _check_body_limits(plugin: str, routes: PluginRoutes) -> None:
+    """`body_limits` names routes by an upper-case method and a path below the plugin's prefix, without parameters,
+    each with 1 byte to `MAX_PLUGIN_BODY_BYTES` (M10 spec §3.13)."""
+    for key, limit in routes.body_limits.items():
+        method, path = key if isinstance(key, tuple) and len(key) == 2 else ("", "")  # pyright: ignore[reportUnnecessaryIsInstance]
+        if not (_METHOD.match(method) and _LIMITED_PATH.match(path)):
+            raise PluginError(
+                f'plugin {plugin!r}: body_limits names {key!r}: give ("POST", "/path") without parameters'
+            )
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= MAX_PLUGIN_BODY_BYTES:  # pyright: ignore[reportUnnecessaryIsInstance]
+            raise PluginError(
+                f"plugin {plugin!r}: body_limits gives {key!r} {limit!r} bytes, not 1 to {MAX_PLUGIN_BODY_BYTES}"
+            )
 
 
 def _check_callable(plugin: str, declaration: object, attribute: str, *, optional: bool = False) -> None:
@@ -508,12 +529,12 @@ class Plugins:
         installed = list(entry_points(group=ENTRY_POINT_GROUP))
         found: list[_Found] = []
         known = set(replaced) | {entry_point.name for entry_point in installed}
-        self._purging_off: set[str] = set()  # switched off, though they purge a user's data (`purge_skipped`)
+        self._purging_off: dict[str, set[str]] = {hook: set() for hook in _PURGES}  # switched off, though they purge
         for cls in builtin.BUILTIN_PLUGINS:
             name = _name(cls, repr(cls.__name__))
             known.add(name)
-            if name in switched_off and name not in replaced and hasattr(cls, "purge_user"):
-                self._purging_off.add(name)
+            if name in switched_off and name not in replaced:
+                self._purging_off_add(name, cls)
             if name not in switched_off and name not in replaced:
                 found.append(_Found(name, cls(), __version__, True, f"the built-in plugin {name!r}"))
         for name in sorted(switched_off - known):  # a typo (`icss`) would leave the plugin it meant on
@@ -537,13 +558,17 @@ class Plugins:
                 found.append(_Found(name, plugin, version, False, f"the entry point {entry_point.name!r}"))
         for name, plugin in given:
             if name in switched_off:
-                if hasattr(plugin, "purge_user"):
-                    self._purging_off.add(name)
+                self._purging_off_add(name, plugin)
                 continue
             is_builtin = type(plugin) in builtin.BUILTIN_PLUGINS  # the built-in's own class, not a subclass of it
             version = _own_version(plugin, name) or (__version__ if is_builtin else None)
             found.append(_Found(name, plugin, version, is_builtin, f"the plugin {_label(plugin)!r} given in code"))
         return found
+
+    def _purging_off_add(self, name: str, plugin: object) -> None:
+        for hook in _PURGES:
+            if hasattr(plugin, hook):
+                self._purging_off[hook].add(name)
 
     def _leave_out_unavailable(self, by_name: dict[str, _Found], hooks: Hooks) -> None:
         for impl in self._caller("unavailable").get_hookimpls():
@@ -619,6 +644,7 @@ class Plugins:
                 continue
             if not isinstance(value, PluginRoutes):
                 raise PluginError(f"plugin {plugin!r}: api_routes() must return PluginRoutes or None, not {value!r}")
+            _check_body_limits(plugin, value)
             self.routes[plugin] = value
 
         self.job_kind_declarations: tuple[tuple[str, JobKind], ...] = tuple(
@@ -820,27 +846,48 @@ class Plugins:
         """The plugins that implement `purge_user` but don't run, by name: switched off (`disabled`), or left out
         (`unavailable`). A purge leaves what they keep, such as `ics`'s feeds. An installed plugin that is switched off
         is never imported, so it isn't known here."""
+        return self._skipped("purge_user")
+
+    @property
+    def purge_tenant_skipped(self) -> list[str]:
+        """As `purge_skipped`, for `purge_tenant` (M10 spec §3.14): a deleted tenant's rows they keep stay."""
+        return self._skipped("purge_tenant")
+
+    def _skipped(self, hook: str) -> list[str]:
         active = {plugin.name for plugin in self.active}
-        left_out = {impl.plugin_name for impl in self._caller("purge_user").get_hookimpls()} - active
-        return sorted(self._purging_off | left_out)
+        left_out = {impl.plugin_name for impl in self._caller(hook).get_hookimpls()} - active
+        return sorted(self._purging_off[hook] | left_out)
+
+    def body_limits(self) -> list[tuple[str, str, str, int]]:
+        """The active plugins' own body limits (M10 spec §3.13): `(plugin, method, path, bytes)`."""
+        return [
+            (plugin, method, path, limit)
+            for plugin, routes in sorted(self.routes.items())
+            for (method, path), limit in routes.body_limits.items()
+        ]
 
     def purge_user(self, context: PurgeContext, user_id: str) -> dict[str, int]:
         """Each active plugin's `purge_user`, in name order, inside the purge's write (M7 spec §3.6): how many rows each
         removed. An error propagates, so the purge rolls back."""
+        return self._purge("purge_user", {"context": context, "user_id": user_id})
+
+    def purge_tenant(self, context: PurgeContext, tenant_id: str) -> dict[str, int]:
+        """Each active plugin's `purge_tenant`, in name order, inside the delete's write (M10 spec §3.14): how many
+        rows each removed. An error propagates, so the delete rolls back."""
+        return self._purge("purge_tenant", {"context": context, "tenant_id": tenant_id})
+
+    def _purge(self, hook: str, given: dict[str, object]) -> dict[str, int]:
         active = {plugin.name for plugin in self.active}
-        impls = sorted(self._caller("purge_user").get_hookimpls(), key=lambda impl: impl.plugin_name)
+        impls = sorted(self._caller(hook).get_hookimpls(), key=lambda impl: impl.plugin_name)
         counts: dict[str, int] = {}
         for impl in impls:
             if impl.plugin_name not in active:
                 continue
-            given = {"context": context, "user_id": user_id}
             value = impl.function(**{name: given[name] for name in impl.argnames})  # a subset, as pluggy allows
             if value is None:
                 value = 0
             if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-                raise PluginError(
-                    f"plugin {impl.plugin_name!r}: purge_user() must return a count or None, not {value!r}"
-                )
+                raise PluginError(f"plugin {impl.plugin_name!r}: {hook}() must return a count or None, not {value!r}")
             counts[impl.plugin_name] = value
         return counts
 

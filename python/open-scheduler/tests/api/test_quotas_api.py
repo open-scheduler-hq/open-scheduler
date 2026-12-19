@@ -143,6 +143,9 @@ def test_balances_and_recompute(client: TestClient) -> None:
             "requested": 0,
             "remaining": 20,
             "expiring": [],
+            "carried_over": 0,
+            "used_past": 0,
+            "used_future": 5,  # the booking is still ahead
         }
     ]
     params = {"subject": [team.resource], "date": "2027-02-01", "limit": 1}

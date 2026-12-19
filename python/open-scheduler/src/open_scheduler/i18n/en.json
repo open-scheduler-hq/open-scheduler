@@ -26,6 +26,7 @@
   "notice.unknown.line.3": "Where: {workspace}",
   "notice.unknown.title": "A notification about a booking",
   "quota.carried_over_note": "Carried over from {period}",
+  "resource.anonymized_name": "Former member {number}",
   "status.cancelled": "Cancelled",
   "status.confirmed": "Confirmed",
   "status.declined": "Declined",

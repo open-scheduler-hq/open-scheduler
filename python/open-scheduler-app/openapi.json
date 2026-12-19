@@ -888,6 +888,50 @@
         }
       }
     },
+    "/v1/organizations/{organization_id}": {
+      "delete": {
+        "summary": "Delete An Organization",
+        "description": "Delete an organization with everything in it, its library tenant included (M10 spec §3.14), naming it in\n`name` to confirm. An instance admin may delete any; the organization's owner (given its `owner` role directly)\ntheir own. 403 `organization.delete_refused` for anyone else, 422 `organization.name_mismatch` for another name,\n409 `organization.only` for the installation's only organization. Its members' sessions in it have none after.",
+        "operationId": "delete_an_organization",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Organization Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrganizationDeleteIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/organization/member-lookup": {
       "post": {
         "summary": "Member Lookup",
@@ -5046,6 +5090,22 @@
         ],
         "title": "OrganizationAdminOut",
         "description": "`GET /v1/organization`: the organization's name and settings."
+      },
+      "OrganizationDeleteIn": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "OrganizationDeleteIn",
+        "description": "The organization's name, typed to confirm the delete (M10 spec §3.14)."
       },
       "OrganizationOut": {
         "properties": {

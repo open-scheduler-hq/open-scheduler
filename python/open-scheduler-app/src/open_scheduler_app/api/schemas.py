@@ -61,6 +61,7 @@ __all__ = [
     "OidcProviderOut",
     "OidcProvidersOut",
     "OrganizationAdminOut",
+    "OrganizationDeleteIn",
     "OrganizationOut",
     "OrganizationPatchIn",
     "OwnerIn",
@@ -421,6 +422,12 @@ class SessionsOut(_Out):
 
 class CreateOrganizationIn(_In):
     name: DisplayName
+
+
+class OrganizationDeleteIn(_In):
+    """The organization's name, typed to confirm the delete (M10 spec §3.14)."""
+
+    name: Annotated[str, StringConstraints(max_length=200)]
 
 
 class PersonOut(_Out):

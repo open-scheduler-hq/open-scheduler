@@ -452,3 +452,21 @@ def test_files_off_answer_501_and_a_directory_that_cant_be_written_is_a_problem(
     blocked.write_text("")
     said = check_server(settings_of(minimal, FILES="local", FILES_DIR=str(blocked / "files")))
     assert len(said) == 1 and said[0].startswith(f"{P}FILES_DIR")
+
+
+def test_the_resource_import_takes_a_file_past_the_general_body_limit(minimal: dict[str, str], keys: Keys) -> None:
+    """The csv plugin's import sets its own 6 MiB limit (M10 spec §3.13); every other route keeps 1 MiB."""
+    app = engine(minimal, ROLE_MAP='{"admins": "owner"}')
+    admin = bearer(keys.rsa, "alice", "admins")
+    with TestClient(app) as client:
+        kind = client.post("/v1/resource-types", json={"name": "Member"}, headers=admin).json()["id"]
+        rows = "".join(f"x{i},Row {i:0>23}\n" for i in range(55_000))  # about 2 MB
+        body = {"csv": "external_id,name\n" + rows[: 2 * 1024 * 1024], "resource_type_id": kind, "dry_run": True}
+        body["match"] = "external_id"
+        passed = client.post("/v1/plugins/csv/resources/import", json=body, headers=admin)
+        huge = client.post(
+            "/v1/plugins/csv/resources/import", content=b"{" + b" " * (7 * 1024 * 1024) + b"}", headers=admin
+        )
+    assert passed.status_code == 422, passed.text  # read whole, then refused for its rows, not its size
+    assert passed.json()["errors"][0]["code"] in ("csv.too_many_rows", "csv.malformed")
+    problem(huge, 413, "request.too_large")

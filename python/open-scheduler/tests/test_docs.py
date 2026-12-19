@@ -766,3 +766,20 @@ def test_the_guide_covers_the_m10_engine_features() -> None:
     templates = " ".join((GUIDE.parent / "templates.md").read_text(encoding="utf-8").split())
     for words in ("`resource_types`", "`resources`", "a `resource` field"):
         assert words in templates, words
+
+
+def test_the_guide_covers_the_m10_reads_and_data() -> None:
+    """A dry run's working time (M10 spec §3.9), the balance's parts (§3.10), anonymizing (§3.11), the resource
+    import (§3.13), deleting a tenant (§3.14) and plugins' own body limits."""
+    guide = " ".join(GUIDE.read_text(encoding="utf-8").split())
+    for words in (
+        "`working_time`",
+        "`used_past`",
+        "`carried_over`",
+        "/anonymize",
+        "/v1/plugins/csv/resources/import",
+        "`Scheduler.delete_tenant(tenant_id)`",
+        "`purge_tenant`",
+        "`body_limits`",
+    ):
+        assert words in guide, words

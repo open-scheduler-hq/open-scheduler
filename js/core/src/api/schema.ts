@@ -206,6 +206,29 @@ export interface paths {
         patch: operations["update_resource"];
         trace?: never;
     };
+    "/v1/resources/{resource_id}/anonymize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Anonymize Resource
+         * @description Keep the resource and its bookings, and clear what identifies it (M10 spec §3.11): the name becomes "Former
+         *     member" and a six-digit number; its fields, user, description, metadata and external id are cleared; its calendar
+         *     is unset, and deleted when nothing else uses it. Other balances and reports don't change, and the event log keeps
+         *     what earlier events recorded. For a resource that bookings use, which can't be deleted (`resource.in_use`).
+         */
+        post: operations["anonymize_resource"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/calendars": {
         parameters: {
             query?: never;
@@ -1863,6 +1886,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/plugins/csv/resources/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Resources Route
+         * @description Create and update resources of one type from a CSV file with the resource export's column keys, as it
+         *     writes them with `headers=keys` (M10 spec §3.13): `external_id`, `name`, `path`, `capacity`, `description`,
+         *     `field.<key>`; the export's other columns are left alone. Rows match by `match` (`external_id` or a unique
+         *     field); `columns` maps the file's headers. Each row is checked as the caller, with `resource.write`, and
+         *     `node.write` when `workspace_id` places it. All rows are kept in one transaction, or none when any row has an
+         *     error (`applied: false`, each row's `errors`); `dry_run` checks and keeps nothing. 422 before any row for a
+         *     file that can't be read, has more than 5,000 rows, or whose columns don't fit.
+         */
+        post: operations["csv_import_resources_route"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/plugins/ics/feeds": {
         parameters: {
             query?: never;
@@ -2122,7 +2171,9 @@ export interface components {
         };
         /**
          * BalanceOut
-         * @description A subject's balance for the period that contains the requested date (M2 spec §6.5).
+         * @description A subject's balance for the period that contains the requested date (M2 spec §6.5). `carried_over` is the part
+         *     of `granted` carried from the period before; `used_past` and `used_future` split the confirmed part of `used`
+         *     (`used − requested`) by whether its booking had ended at the time of the read (M10 spec §3.10).
          */
         BalanceOut: {
             /** Subject */
@@ -2147,6 +2198,21 @@ export interface components {
             remaining: number;
             /** Expiring */
             expiring: components["schemas"]["ExpiringOut"][];
+            /**
+             * Carried Over
+             * @default 0
+             */
+            carried_over?: number;
+            /**
+             * Used Past
+             * @default 0
+             */
+            used_past?: number;
+            /**
+             * Used Future
+             * @default 0
+             */
+            used_future?: number;
         };
         /**
          * BlockedPeriodIn
@@ -2800,7 +2866,9 @@ export interface components {
         /**
          * BookingWrite
          * @description The response to a create or update: the booking plus its warnings (e.g. `booking.over_capacity`). A dry run
-         *     adds `usage`: what the booking would use of each quota (M2 spec §8.5).
+         *     adds `usage`, what the booking would use of each quota (M2 spec §8.5), and `working_time`, the working days and
+         *     hours it covers on each resource, whether or not a quota counts it (M10 spec §3.9). A series' dry run answers no
+         *     `working_time`.
          */
         BookingWrite: {
             /**
@@ -2915,6 +2983,8 @@ export interface components {
             warnings?: components["schemas"]["WarningOut"][];
             /** Usage */
             usage?: components["schemas"]["UsageOut"][] | null;
+            /** Working Time */
+            working_time?: components["schemas"]["WorkingTimeUseOut"][] | null;
         };
         /** BridgeDaysOut */
         BridgeDaysOut: {
@@ -3692,6 +3762,20 @@ export interface components {
              * @example 24:00
              */
             end: string;
+        };
+        /**
+         * ImportIssueOut
+         * @description One problem of a row: its code, the column it's in (None: the row as a whole) and values for the message.
+         */
+        ImportIssueOut: {
+            /** Code */
+            code: string;
+            /** Column */
+            column: string | null;
+            /** Params */
+            params: {
+                [key: string]: unknown;
+            };
         };
         /** IntervalOut */
         IntervalOut: {
@@ -5006,6 +5090,63 @@ export interface components {
              */
             end: string;
             problem: components["schemas"]["OccurrenceProblem"];
+        };
+        /**
+         * ResourceImportIn
+         * @description A resource import (M10 spec §3.13). `csv`: the file as text, comma or semicolon, up to 5,000,000 characters and
+         *     5,000 rows. `match`: how rows find their resource, `external_id` or the key of a `unique` field of the type.
+         *     `workspace_id`: with it, the `path` column places each resource in that workspace's tree, making groups as needed.
+         *     `columns`: the file's own headers mapped to the import's columns. `dry_run`: check everything, keep nothing.
+         */
+        ResourceImportIn: {
+            /** Csv */
+            csv: string;
+            /**
+             * Resource Type Id
+             * Format: uuid
+             */
+            resource_type_id: string;
+            /** Match */
+            match: string;
+            /** Workspace Id */
+            workspace_id?: string | null;
+            /** Columns */
+            columns?: {
+                [key: string]: string;
+            } | null;
+            /**
+             * Dry Run
+             * @default false
+             */
+            dry_run?: boolean;
+        };
+        /**
+         * ResourceImportOut
+         * @description `applied`: whether the rows were kept, which is never on a dry run nor when any row has an error.
+         */
+        ResourceImportOut: {
+            /** Applied */
+            applied: boolean;
+            /** Rows */
+            rows: components["schemas"]["ResourceImportRowOut"][];
+        };
+        /**
+         * ResourceImportRowOut
+         * @description A row's outcome. `row`: its number among the file's data rows, from 1. `resource_id`: the resource it created or
+         *     matched, when the caller may see it.
+         */
+        ResourceImportRowOut: {
+            /** Row */
+            row: number;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "create" | "update" | "unchanged" | "error";
+            /** Resource Id */
+            resource_id: string | null;
+            /** Errors */
+            errors: components["schemas"]["ImportIssueOut"][];
         };
         /** ResourceIn */
         ResourceIn: {
@@ -6341,6 +6482,22 @@ export interface components {
              * @description Only for these resources, replacing the type's rule of this kind for them (M10 spec §3.7); empty: every resource the type's limited rules of this kind don't cover. Two limited rules of a kind (a plugin's: of a name) may not share a resource.
              */
             resource_ids?: string[];
+        };
+        /**
+         * WorkingTimeUseOut
+         * @description The working days and hours a booking covers on one of its resources, on that resource's calendar in the
+         *     workspace's zone, as a `days` and a `working_hours` quota count them (M10 spec §3.9).
+         */
+        WorkingTimeUseOut: {
+            /**
+             * Resource Id
+             * Format: uuid
+             */
+            resource_id: string;
+            /** Days */
+            days: number;
+            /** Hours */
+            hours: number;
         };
         /** WorkspaceIn */
         WorkspaceIn: {
@@ -7880,6 +8037,73 @@ export interface operations {
             };
             /** @description Unsupported Media Type */
             415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    anonymize_resource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                resource_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResourceOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -16330,6 +16554,75 @@ export interface operations {
                 };
                 content: {
                     "text/csv": string;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    csv_import_resources_route: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResourceImportIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResourceImportOut"];
                 };
             };
             /** @description Unauthorized */

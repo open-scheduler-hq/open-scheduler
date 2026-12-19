@@ -127,14 +127,15 @@ TARGETED_WRITES: Final = frozenset(
 WIDENABLE: Final = frozenset({*TARGETED_WRITES, "principals.search", "resource.view_private"})
 """The actions active plugins may widen (M10 spec §3.2); no other action can be."""
 
-WriteOp = Literal["create", "copy", "update", "delete", "run"]
+WriteOp = Literal["create", "copy", "update", "delete", "run", "anonymize"]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Write:
     """What a targeted write is about (M10 spec §3.1): the `target` of `TARGETED_WRITES`' actions.
 
-    - `op`: `create`, `copy` (a copy of `record`), `update`, `delete`, or `run` (recomputing or carrying over a quota).
+    - `op`: `create`, `copy` (a copy of `record`), `update`, `delete`, `run` (recomputing or carrying over a quota),
+      or `anonymize` (a resource, M10 spec §3.11).
     - `record`: the record as stored, as the API shows it to the user (a resource without the private fields' values
       they may not see); the original for a copy; None for a create.
     - `body`: the request's body (`…In`, `…Patch`, `…CopyIn`, `CarryOverRunIn`, `QuotaRecomputeIn`, `Upload`); None

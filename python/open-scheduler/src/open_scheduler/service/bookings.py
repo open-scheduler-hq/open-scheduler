@@ -163,6 +163,7 @@ class Bookings:
                 warnings,
                 steps.shown_usage(self._ctx, s, visibility, quotas, usage) if dry_run else None,
                 self._ctx.now(),
+                steps.working_time(s, booking_type.workspace_id, plan) if dry_run else None,
             )
             return visibility.redacted(answer, plan.defs)
 
@@ -314,6 +315,7 @@ class Bookings:
                     self._ctx, s, visibility, quotas, stored_usage(s, booking.id) if usage is None else usage
                 ),
                 self._ctx.now(),
+                steps.working_time(s, booking.workspace_id, plan),
             )
             return visibility.redacted(answer, defs)
 

@@ -40,6 +40,7 @@ from .spec import BookingCheck, Finding, RuleCheck, RuleViolation, hookimpl
 if TYPE_CHECKING:
     from ..api.plugin_routes import Public, Session, credential_of, public_router, router
     from ..api.routing import RAW_BODY
+    from ..engine.fields import unique_key
     from ..service.jobs import GiveUp, Retry, Running
     from ..service.plugin_jobs import queue
     from ..service.tree import tree_order
@@ -95,6 +96,7 @@ __all__ = [
     "queue",
     "router",
     "tree_order",
+    "unique_key",
 ]
 
 _LAZY: dict[str, str] = {
@@ -110,6 +112,7 @@ _LAZY: dict[str, str] = {
     "queue": "open_scheduler.service.plugin_jobs",
     "router": "open_scheduler.api.plugin_routes",
     "tree_order": "open_scheduler.service.tree",
+    "unique_key": "open_scheduler.engine.fields",
 }
 
 

@@ -434,6 +434,22 @@ def _(b: TestClient, a: Seed) -> None:
     not_found(b.delete(f"/v1/resources/{a.resource}"))
 
 
+@check("POST", "/plugins/csv/resources/import")
+def _(b: TestClient, a: Seed) -> None:
+    route = "/v1/plugins/csv/resources/import"
+    file = {"csv": "external_id,name\nshared-key,Mine\n", "match": "external_id"}
+    not_found(b.post(route, json={**file, "resource_type_id": a.resource_type}))
+    own = create(b, "/resource-types", {"name": "Globex member"})["id"]
+    not_found(b.post(route, json={**file, "resource_type_id": own, "workspace_id": a.workspace}))
+    made = b.post(route, json={**file, "resource_type_id": own}).json()  # acme's keys name nothing here
+    assert [row["outcome"] for row in made["rows"]] == ["create"], made
+
+
+@check("POST", "/resources/{resource_id}/anonymize")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.post(f"/v1/resources/{a.resource}/anonymize"))
+
+
 @check("GET", "/workspaces/{workspace_id}/nodes")
 def _(b: TestClient, a: Seed) -> None:
     not_found(b.get(f"/v1/workspaces/{a.workspace}/nodes"))
