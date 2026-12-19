@@ -1381,6 +1381,110 @@
         "type": "object",
         "title": "BookingPatch"
       },
+      "BookingTypeCopyIn": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category",
+            "description": "A group the filter panel puts the type under, such as a client (M8 spec §7.2): trimmed, at most 100 characters; blank or null: none."
+          },
+          "archived": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived"
+          },
+          "default_amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 99999999.9999,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Amount"
+          },
+          "tentative": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tentative"
+          },
+          "field_defs": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldDef"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Field Defs"
+          },
+          "external_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "BookingTypeCopyIn",
+        "description": "A copy of a booking type (M10 spec §3.6): every property of the original but these, where given, and\n`prototype` false; its quotas aren't copied. Managers of a kind copy only the kind's prototype."
+      },
       "BookingTypeIn": {
         "properties": {
           "workspace_id": {
@@ -1555,6 +1659,20 @@
             "type": "boolean",
             "title": "Archived",
             "description": "Closed to new bookings, series and moves to it (M8 spec §7.3); what's stored stays. Hidden from the booking form and, by default, the filter.",
+            "default": false
+          },
+          "kind": {
+            "type": "string",
+            "maxLength": 40,
+            "pattern": "^(?:[a-z][a-z0-9_-]*)?$",
+            "title": "Kind",
+            "description": "What a host or plugin tells its booking types apart by, such as `course` (M10 spec §3.6): lowercase letters, digits, `_` and `-`; empty for none. Roles may hold `booking_type.manage:<kind>`.",
+            "default": ""
+          },
+          "prototype": {
+            "type": "boolean",
+            "title": "Prototype",
+            "description": "The kind's prototype (M10 spec §3.6): takes no bookings and isn't offered in booking forms; managers of the kind create types by copying it. At most one per kind and workspace.",
             "default": false
           },
           "description": {
@@ -1759,6 +1877,18 @@
             "type": "boolean",
             "title": "Archived",
             "description": "Closed to new bookings, series and moves to it (M8 spec §7.3); what's stored stays. Hidden from the booking form and, by default, the filter.",
+            "default": false
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind",
+            "description": "What a host or plugin tells its booking types apart by, such as `course` (M10 spec §3.6): lowercase letters, digits, `_` and `-`; empty for none. Roles may hold `booking_type.manage:<kind>`.",
+            "default": ""
+          },
+          "prototype": {
+            "type": "boolean",
+            "title": "Prototype",
+            "description": "The kind's prototype (M10 spec §3.6): takes no bookings and isn't offered in booking forms; managers of the kind create types by copying it. At most one per kind and workspace.",
             "default": false
           },
           "description": {
@@ -2087,6 +2217,32 @@
             ],
             "title": "Archived",
             "description": "Closed to new bookings, series and moves to it (M8 spec §7.3); what's stored stays. Hidden from the booking form and, by default, the filter."
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40,
+                "pattern": "^(?:[a-z][a-z0-9_-]*)?$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind",
+            "description": "What a host or plugin tells its booking types apart by, such as `course` (M10 spec §3.6): lowercase letters, digits, `_` and `-`; empty for none. Roles may hold `booking_type.manage:<kind>`."
+          },
+          "prototype": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prototype",
+            "description": "The kind's prototype (M10 spec §3.6): takes no bookings and isn't offered in booking forms; managers of the kind create types by copying it. At most one per kind and workspace."
           },
           "description": {
             "anyOf": [
@@ -3205,6 +3361,17 @@
               }
             ],
             "title": "Write"
+          },
+          "via": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Via"
           }
         },
         "type": "object",
@@ -3223,7 +3390,7 @@
           "overridden"
         ],
         "title": "EventOut",
-        "description": "One event of the log, as the reader may see it (M3 spec §5.1, §5.3). `type` is `<kind>.<action>`; `data` is\nthe subject's API output after the change (before it, for `deleted`); `changes`, for updates and status actions,\neach changed property with its previous value, null when the reader may not see the subject as it was; `comment`,\nan approval's, a decline's or a cancellation's, as history comments show; `overridden`, the codes of the findings\n`override_rules` let through; `write`, the same for every event of one write, so a series' occurrences changed\nwith it can be told from changes made one by one (null for events logged before it was kept)."
+        "description": "One event of the log, as the reader may see it (M3 spec §5.1, §5.3). `type` is `<kind>.<action>`; `data` is\nthe subject's API output after the change (before it, for `deleted`); `changes`, for updates and status actions,\neach changed property with its previous value, null when the reader may not see the subject as it was; `comment`,\nan approval's, a decline's or a cancellation's, as history comments show; `overridden`, the codes of the findings\n`override_rules` let through; `write`, the same for every event of one write, so a series' occurrences changed\nwith it can be told from changes made one by one (null for events logged before it was kept). `via`: the plugin a\nwrite was made through for the user (`session.as_plugin()`, M10 spec §3.3); null for none."
       },
       "EventPage": {
         "properties": {
@@ -6515,6 +6682,48 @@
         "type": "object",
         "title": "QuotaAllowancePatch"
       },
+      "QuotaCopyIn": {
+        "properties": {
+          "booking_type_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Booking Type Id"
+          },
+          "allowance": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 99999999.9999,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allowance"
+          },
+          "external_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "booking_type_id"
+        ],
+        "title": "QuotaCopyIn",
+        "description": "A copy of a prototype quota counting one booking type of its kind (M10 spec §3.6), named after the type, with\n`allowance` where given, else the prototype's."
+      },
       "QuotaGrantIn": {
         "properties": {
           "subject": {
@@ -6898,6 +7107,12 @@
             "title": "Balances",
             "default": "everyone"
           },
+          "prototype": {
+            "type": "boolean",
+            "title": "Prototype",
+            "description": "The prototype of its booking type's kind (M10 spec §3.6): counts exactly one prototype booking type, counts no bookings and shows no balances; managers of the kind copy it.",
+            "default": false
+          },
           "description": {
             "anyOf": [
               {
@@ -7060,6 +7275,12 @@
             ],
             "title": "Balances",
             "default": "everyone"
+          },
+          "prototype": {
+            "type": "boolean",
+            "title": "Prototype",
+            "description": "The prototype of its booking type's kind (M10 spec §3.6): counts exactly one prototype booking type, counts no bookings and shows no balances; managers of the kind copy it.",
+            "default": false
           },
           "description": {
             "anyOf": [
@@ -7293,6 +7514,18 @@
               }
             ],
             "title": "Balances"
+          },
+          "prototype": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prototype",
+            "description": "The prototype of its booking type's kind (M10 spec §3.6): counts exactly one prototype booking type, counts no bookings and shows no balances; managers of the kind copy it."
           },
           "description": {
             "anyOf": [
@@ -15067,6 +15300,120 @@
         }
       }
     },
+    "/v1/booking-types/{booking_type_id}/copy": {
+      "post": {
+        "tags": [
+          "booking types"
+        ],
+        "summary": "Copy Booking Type",
+        "description": "A new booking type with every property of this one but those given, and `prototype` false (M10 spec §3.6).\nA manager of a kind (`booking_type.manage:<kind>`) copies only the kind's prototype.",
+        "operationId": "copy_booking_type",
+        "parameters": [
+          {
+            "name": "booking_type_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Booking Type Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BookingTypeCopyIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookingTypeOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/blocked-periods": {
       "get": {
         "tags": [
@@ -18905,6 +19252,120 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/QuotaIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuotaOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/quotas/{quota_id}/copy": {
+      "post": {
+        "tags": [
+          "quotas"
+        ],
+        "summary": "Copy Quota",
+        "description": "A copy of a prototype quota counting `booking_type_id`, a type of the prototype's kind, named after it, with\n`allowance` where given (M10 spec §3.6). It counts the type's bookings at once.",
+        "operationId": "copy_quota",
+        "parameters": [
+          {
+            "name": "quota_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Quota Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuotaCopyIn"
               }
             }
           }

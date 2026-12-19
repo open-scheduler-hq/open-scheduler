@@ -237,6 +237,11 @@ def _(c: TestClient, a: Seed) -> Act:
     return patch(c, f"/booking-types/{a.session}", {"color": "#22c55e"})
 
 
+@route("POST", "/booking-types/{booking_type_id}/copy", "booking_type.created")
+def _(c: TestClient, a: Seed) -> Act:
+    return post(c, f"/booking-types/{a.session}/copy", {"name": "Session copy"})
+
+
 @route("DELETE", "/booking-types/{booking_type_id}", "booking_type.deleted")
 def _(c: TestClient, a: Seed) -> Act:
     repair = create(c, "/booking-types", {"workspace_id": a.workspace, "name": "Repair"})["id"]
@@ -378,6 +383,17 @@ def _(c: TestClient, a: Seed) -> Act:
     days = quota(c, a)
     create(c, f"/quotas/{days}/grants", {"subject": a.resource, "amount": 2, "valid_from": "2026-01-01"})  # goes too
     return remove(c, f"/quotas/{days}")
+
+
+@route("POST", "/quotas/{quota_id}/copy", "quota.created")
+def _(c: TestClient, a: Seed) -> Act:
+    pattern = create(
+        c, "/booking-types", {"workspace_id": a.workspace, "name": "Pattern", "kind": "k", "prototype": True}
+    )
+    course = create(c, "/booking-types", {"workspace_id": a.workspace, "name": "Course", "kind": "k"})["id"]
+    body = {"workspace_id": a.workspace, "name": "Days", "booking_type_ids": [pattern["id"]], "allowance": 5}
+    days = create(c, "/quotas", {**body, "unit": "days", "per": "resource", "period": "year", "prototype": True})["id"]
+    return post(c, f"/quotas/{days}/copy", {"booking_type_id": course})
 
 
 @route("POST", "/quotas/{quota_id}/recompute")  # no event (§5.2)

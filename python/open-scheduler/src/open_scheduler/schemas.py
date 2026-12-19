@@ -63,6 +63,7 @@ __all__ = [
     "BookingOut",
     "BookingPatch",
     "BookingStatusName",
+    "BookingTypeCopyIn",
     "BookingTypeIn",
     "BookingTypeOut",
     "BookingTypePatch",
@@ -100,6 +101,7 @@ __all__ = [
     "HoursIn",
     "IntervalOut",
     "IsoDuration",
+    "Kind",
     "LiveBookingOp",
     "LiveBookingRemovedOp",
     "LiveOp",
@@ -147,6 +149,7 @@ __all__ = [
     "QuotaAllowanceOut",
     "QuotaAllowancePatch",
     "QuotaBalancesName",
+    "QuotaCopyIn",
     "QuotaDate",
     "QuotaGrantIn",
     "QuotaGrantOut",
@@ -1133,6 +1136,19 @@ _ARCHIVED_DOC = (
     "Closed to new bookings, series and moves to it (M8 spec §7.3); what's stored stays. Hidden from the booking form "
     "and, by default, the filter."
 )
+Kind = Annotated[str, Field(max_length=40, pattern=r"^(?:[a-z][a-z0-9_-]*)?$")]
+_KIND_DOC = (
+    "What a host or plugin tells its booking types apart by, such as `course` (M10 spec §3.6): lowercase letters, "
+    "digits, `_` and `-`; empty for none. Roles may hold `booking_type.manage:<kind>`."
+)
+_PROTOTYPE_DOC = (
+    "The kind's prototype (M10 spec §3.6): takes no bookings and isn't offered in booking forms; managers of the kind "
+    "create types by copying it. At most one per kind and workspace."
+)
+_QUOTA_PROTOTYPE_DOC = (
+    "The prototype of its booking type's kind (M10 spec §3.6): counts exactly one prototype booking type, counts no "
+    "bookings and shows no balances; managers of the kind copy it."
+)
 
 
 class BookingTypeIn(_In):
@@ -1154,6 +1170,8 @@ class BookingTypeIn(_In):
     tentative: bool = Field(default=False, description=_TENTATIVE_TYPE_DOC)
     category: Category = Field(default=None, description=_CATEGORY_DOC)
     archived: bool = Field(default=False, description=_ARCHIVED_DOC)
+    kind: Kind = Field(default="", description=_KIND_DOC)
+    prototype: bool = Field(default=False, description=_PROTOTYPE_DOC)
     description: Description | None = None
     metadata: Metadata = Field(default_factory=dict)
     external_id: ExternalId | None = None
@@ -1177,6 +1195,8 @@ class BookingTypePatch(_Patch):
     tentative: bool | None = Field(default=None, description=_TENTATIVE_TYPE_DOC)
     category: Category = Field(default=None, description=_CATEGORY_DOC)
     archived: bool | None = Field(default=None, description=_ARCHIVED_DOC)
+    kind: Kind | None = Field(default=None, description=_KIND_DOC)
+    prototype: bool | None = Field(default=None, description=_PROTOTYPE_DOC)
     description: Description | None = None
     metadata: Metadata | None = None
     external_id: ExternalId | None = None
@@ -1197,8 +1217,24 @@ class BookingTypePatch(_Patch):
         "handover",
         "tentative",
         "archived",
+        "kind",
+        "prototype",
         "metadata",
     )(_refuse_null)
+
+
+class BookingTypeCopyIn(_In):
+    """A copy of a booking type (M10 spec §3.6): every property of the original but these, where given, and
+    `prototype` false; its quotas aren't copied. Managers of a kind copy only the kind's prototype."""
+
+    name: Name
+    color: Color | None = None
+    category: Category = Field(default=None, description=_CATEGORY_DOC)
+    archived: bool | None = None
+    default_amount: Amount | None = None
+    tentative: bool | None = None
+    field_defs: list[FieldDef] | None = None
+    external_id: ExternalId | None = None
 
 
 class BookingTypeOut(_Out):
@@ -1221,6 +1257,8 @@ class BookingTypeOut(_Out):
     tentative: bool = Field(default=False, description=_TENTATIVE_TYPE_DOC)
     category: str | None = Field(default=None, description=_CATEGORY_DOC)
     archived: bool = Field(default=False, description=_ARCHIVED_DOC)
+    kind: str = Field(default="", description=_KIND_DOC)
+    prototype: bool = Field(default=False, description=_PROTOTYPE_DOC)
     description: str | None
     metadata: dict[str, Any]
     external_id: str | None
@@ -1321,6 +1359,7 @@ class QuotaIn(_In):
     pro_rate: ProRateIn | None = None
     weight: QuotaWeightName = "time"
     balances: QuotaBalancesName = "everyone"
+    prototype: bool = Field(default=False, description=_QUOTA_PROTOTYPE_DOC)
     description: Description | None = None
     metadata: Metadata = Field(default_factory=dict)
     external_id: ExternalId | None = None
@@ -1341,6 +1380,7 @@ class QuotaPatch(_Patch):
     pro_rate: ProRateIn | None = None
     weight: QuotaWeightName | None = None
     balances: QuotaBalancesName | None = None
+    prototype: bool | None = Field(default=None, description=_QUOTA_PROTOTYPE_DOC)
     description: Description | None = None
     metadata: Metadata | None = None
     external_id: ExternalId | None = None
@@ -1355,8 +1395,18 @@ class QuotaPatch(_Patch):
         "on_exceed",
         "weight",
         "balances",
+        "prototype",
         "metadata",
     )(_refuse_null)
+
+
+class QuotaCopyIn(_In):
+    """A copy of a prototype quota counting one booking type of its kind (M10 spec §3.6), named after the type, with
+    `allowance` where given, else the prototype's."""
+
+    booking_type_id: uuid.UUID
+    allowance: NonNegativeAmount | None = None
+    external_id: ExternalId | None = None
 
 
 class QuotaOut(_Out):
@@ -1374,6 +1424,7 @@ class QuotaOut(_Out):
     pro_rate: ProRateIn | None = None
     weight: QuotaWeightName = "time"
     balances: QuotaBalancesName = "everyone"
+    prototype: bool = Field(default=False, description=_QUOTA_PROTOTYPE_DOC)
     description: str | None
     metadata: dict[str, Any]
     external_id: str | None
@@ -2279,7 +2330,8 @@ class EventOut(_Out):
     each changed property with its previous value, null when the reader may not see the subject as it was; `comment`,
     an approval's, a decline's or a cancellation's, as history comments show; `overridden`, the codes of the findings
     `override_rules` let through; `write`, the same for every event of one write, so a series' occurrences changed
-    with it can be told from changes made one by one (null for events logged before it was kept)."""
+    with it can be told from changes made one by one (null for events logged before it was kept). `via`: the plugin a
+    write was made through for the user (`session.as_plugin()`, M10 spec §3.3); null for none."""
 
     id: uuid.UUID
     seq: int
@@ -2294,6 +2346,7 @@ class EventOut(_Out):
     comment: str | None
     overridden: list[str]
     write: uuid.UUID | None = None
+    via: str | None = None
 
 
 class EventPage(_Out):

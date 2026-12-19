@@ -429,12 +429,12 @@ export class FormModel {
   }
 
   /**
-   * The types the picker offers (M8 spec §7.3): those open to new bookings, and the stored booking's (or series') own
-   * type even when it's archived, so an edit keeps it.
+   * The types the picker offers (M8 spec §7.3, M10 spec §3.6): those open to new bookings, never a kind's prototype,
+   * and the stored booking's (or series') own type even when it's archived, so an edit keeps it.
    */
   get pickableTypes(): readonly BookingType[] {
     const own = this.stored?.booking_type_id ?? this.storedSeries?.booking_type_id;
-    return this.types.filter((type) => type.archived !== true || type.id === own);
+    return this.types.filter((type) => type.prototype !== true && (type.archived !== true || type.id === own));
   }
 
   /** A new booking with no type open to new bookings: the form says so instead of its fields (decision 11a). */
@@ -442,7 +442,10 @@ export class FormModel {
     return !this.stored && !this.storedSeries && this.pickableTypes.length === 0;
   }
 
-  /** What the form says instead of its fields when `noOpenType`: the workspace has no type yet, or all are archived. */
+  /**
+   * What the form says instead of its fields when `noOpenType`: the workspace has no type yet, or none of its types
+   * takes new bookings (each is archived or a kind's prototype).
+   */
   get emptyNote(): 'ui.form.no_types' | 'ui.form.noOpenType' | undefined {
     if (!this.noOpenType) return undefined;
     return this.types.length === 0 ? 'ui.form.no_types' : 'ui.form.noOpenType';

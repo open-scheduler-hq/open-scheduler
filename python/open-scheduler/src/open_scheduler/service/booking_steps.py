@@ -250,6 +250,8 @@ def type_issues(plan: Plan, stored: tuple[uuid.UUID, bool] | None) -> list[Issue
     archived type keeps its bookings editable and a type switched off keeps its tentative ones."""
     issues: list[Issue] = []
     type_ = plan.booking_type
+    if type_.prototype:  # the pattern for its kind's types (M10 spec §3.6)
+        issues.append(Issue("booking_type.prototype", ("booking_type_id",)))
     if type_.archived and (stored is None or stored[0] != type_.id):
         issues.append(Issue("booking_type.archived", ("booking_type_id",)))
     if plan.tentative and not type_.tentative and (stored is None or stored != (type_.id, plan.tentative)):

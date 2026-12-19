@@ -9,6 +9,7 @@ import {
   fallbackValue,
   isComplete,
   newDraft,
+  openTypes,
   privateKeys,
   rebaseDraft,
   saveLabel,
@@ -264,5 +265,20 @@ describe('someone else’s change (412, spec §4.4)', () => {
     const rebased = rebaseDraft(mine, base, storedDraft(theirs));
     expect(rebased.fields).toStrictEqual({ sample: 'S1', extra: 'x' });
     expect([rebased.bookedFor, rebased.confirm]).toEqual(['ben', true]);
+  });
+});
+
+describe('openTypes', () => {
+  it('leaves out archived types and a kind’s prototype, which take no bookings (M10 spec §3.6)', () => {
+    const types = [
+      { id: 'a', archived: false, prototype: false },
+      { id: 'b', archived: true, prototype: false },
+      { id: 'c', archived: false, prototype: true },
+      { id: 'd', archived: false },
+    ];
+    expect(openTypes(types).map((type) => type.id)).toEqual(['a', 'd']);
+    const patterns = timeline().booking_types.map((type) => ({ ...type, kind: 'course', prototype: true }));
+    const init = { start: new Date('2026-12-14T09:00:00Z'), end: new Date('2026-12-14T10:00:00Z') };
+    expect(newDraft(patterns, { ...init, bookingTypeId: TYPE }).bookingTypeId).toBe('');
   });
 });

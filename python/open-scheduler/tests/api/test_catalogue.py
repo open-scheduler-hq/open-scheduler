@@ -61,7 +61,7 @@ def test_the_workspace_list_shows_only_viewable_workspaces(client: TestClient, h
 
 def test_admin_actions_are_refused_without_rights(client: TestClient, hooks: HeaderHooks) -> None:
     workspace = create(client, "/workspaces", {"name": "Lab"})
-    hooks.deny.update({"tenant.admin", "workspace.admin"})
+    hooks.deny.update({"tenant.admin", "workspace.admin", "resource_type.write"})
     problem(client.post("/v1/workspaces", json={"name": "Other"}), 403, "forbidden")
     problem(client.post("/v1/resource-types", json={"name": "Device"}), 403, "forbidden")
     problem(client.patch(f"/v1/workspaces/{workspace['id']}", json={"name": "X"}), 403, "forbidden")

@@ -11,12 +11,14 @@ from sqlalchemy import ColumnElement, delete, func, select
 
 from ..engine.fields import Issue
 from ..errors import InUse, NotFound, ValidationFailed
+from ..hooks import Write
 from ..schemas import NodeIn, NodeOut, NodePatch
 from ..storage.models import Booking, BookingResource, Resource, Workspace, WorkspaceNode
 from ..storage.tenant import OSSession
 from . import events
 from .context import Context, get_or_404, lookup, raise_issues
 from .convert import node_out, workspace_out
+from .write_targets import changed_keys
 
 __all__ = ["Nodes", "record_moves", "tree_outs"]
 
@@ -84,7 +86,10 @@ class Nodes:
     def create(self, workspace_id: uuid.UUID, data: NodeIn) -> NodeOut:
         with self._ctx.write() as s:
             workspace = get_or_404(s, Workspace, workspace_id)
-            self._ctx.authorize("workspace.admin", workspace_out(workspace))
+            target = Write(
+                op="create", record=None, body=data, changes=frozenset(data.model_fields_set), workspace_id=workspace.id
+            )
+            self._ctx.authorize("node.write", target)  # M10 spec §3.1
             self._lock_tree(s, workspace_id)
             if (data.resource_id is None) == (data.label is None):
                 raise ValidationFailed([Issue("node.invalid_kind", (), {"reason": "resource_id_or_label"})])
@@ -129,10 +134,14 @@ class Nodes:
         with self._ctx.write() as s:
             node = get_or_404(s, WorkspaceNode, node_id)
             workspace = get_or_404(s, Workspace, node.workspace_id)
-            self._ctx.authorize("workspace.admin", workspace_out(workspace))
+            stored = node_out(node)
+            changes: dict[str, Any] = patch.changes()
+            target = Write(
+                op="update", record=stored, body=patch, changes=changed_keys(changes, stored), workspace_id=workspace.id
+            )
+            self._ctx.authorize("node.write", target)  # M10 spec §3.1
             node = self._lock_tree_and_reread(s, node)
             tree = tree_outs(s, node.workspace_id)
-            changes: dict[str, Any] = patch.changes()
             issues: list[Issue] = []
             new_parent_id: uuid.UUID | None = changes.get("parent_id", node.parent_id)
             if "parent_id" in changes:
@@ -176,7 +185,8 @@ class Nodes:
         with self._ctx.write() as s:
             node = get_or_404(s, WorkspaceNode, node_id)
             workspace = get_or_404(s, Workspace, node.workspace_id)
-            self._ctx.authorize("workspace.admin", workspace_out(workspace))
+            target = Write(op="delete", record=node_out(node), workspace_id=workspace.id)
+            self._ctx.authorize("node.write", target)  # M10 spec §3.1
             node = self._lock_tree_and_reread(s, node)
             tree = tree_outs(s, node.workspace_id)
             subtree = [node]

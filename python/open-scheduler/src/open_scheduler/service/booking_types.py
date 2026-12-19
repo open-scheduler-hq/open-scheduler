@@ -1,11 +1,13 @@
 """Booking type operations (spec §2.2, M2 spec §4.1-4.2). Changes need `workspace.admin` on the type's workspace."""
 
 import contextlib
+import copy as deep
 import uuid
 from collections.abc import Mapping, Sequence
 from functools import partial
 from typing import Any, cast
 
+import sqlalchemy as sa
 from pydantic import ValidationError
 from sqlalchemy import or_, select
 
@@ -29,11 +31,13 @@ from ..engine.rules import (
     WorkingTimeRule,
 )
 from ..errors import InUse
+from ..hooks import Write
 from ..permissions import RoleModel
 from ..plugins.declarations import RuleKind
 from ..schemas import (
     AllowedUsersRuleIn,
     ApprovalStageIn,
+    BookingTypeCopyIn,
     BookingTypeIn,
     BookingTypeOut,
     BookingTypePatch,
@@ -66,6 +70,7 @@ from .context import (
 from .convert import booking_out, booking_type_out, series_out, workspace_out
 from .event_facts import of_booking, of_series, pair
 from .visibility import Visibility
+from .write_targets import changed_keys
 
 __all__ = ["BookingTypes", "type_rules"]
 
@@ -104,7 +109,10 @@ class BookingTypes:
             workspace = lookup(s, Workspace, data.workspace_id, ("workspace_id",), issues)
             raise_issues(issues)
             assert workspace is not None
-            self._ctx.authorize("workspace.admin", workspace_out(workspace))
+            target = Write(
+                op="create", record=None, body=data, changes=frozenset(data.model_fields_set), workspace_id=workspace.id
+            )
+            self._ctx.authorize("booking_type.write", target)  # M10 spec §3.1
             raise_issues(
                 [
                     *validate_field_defs(data.field_defs, self._ctx.plugins.field_types),
@@ -112,6 +120,7 @@ class BookingTypes:
                     *_step_issues(data.minute_step),
                     *_rule_issues(s, workspace.id, data.rules, self._ctx.plugins.rule_kinds),
                     *_stage_issues(s, data.approval_stages, self._ctx.plugins.role_model),
+                    *_prototype_issues(s, workspace.id, data.kind, data.prototype, None),
                 ]
             )
             ensure_external_id_free(s, BookingType, data.external_id)
@@ -134,6 +143,8 @@ class BookingTypes:
                 tentative=data.tentative,
                 category=data.category,
                 archived=data.archived,
+                kind=data.kind,
+                prototype=data.prototype,
                 description=data.description,
                 meta=data.metadata,
                 external_id=data.external_id,
@@ -148,10 +159,17 @@ class BookingTypes:
         with self._ctx.write() as s:
             booking_type = get_or_404(s, BookingType, id)
             workspace = get_or_404(s, Workspace, booking_type.workspace_id)
-            self._ctx.authorize("workspace.admin", workspace_out(workspace))
+            before = booking_type_out(booking_type)
+            target = Write(
+                op="update",
+                record=before,
+                body=patch,
+                changes=changed_keys(patch.changes(), before),
+                workspace_id=workspace.id,
+            )
+            self._ctx.authorize("booking_type.write", target)  # M10 spec §3.1
             if _publishes(s, booking_type, patch):
                 self._ctx.authorize("workspace.view_private", workspace_out(workspace))
-            before = booking_type_out(booking_type)
             stages_before = stages_of(booking_type.approval_stages, booking_type.approval)
             changes = patch.changes()
             issues: list[Issue] = []
@@ -171,6 +189,14 @@ class BookingTypes:
                 model = self._ctx.plugins.role_model
                 issues.extend(_stage_issues(s, patch.approval_stages, model, booking_type.approval_stages))
                 changes["approval_stages"] = _dump_stages(patch.approval_stages)
+            if changes.keys() & {"kind", "prototype"}:
+                if changes.get("prototype") is True and not booking_type.prototype:
+                    # Booking writes hold the type FOR KEY SHARE from when they read it, so this waits for those
+                    # under way and then sees their bookings; later ones see the prototype (M10 spec §3.6).
+                    self._ctx.db.lock_booking_type(s, booking_type.id)
+                kind = changes.get("kind", booking_type.kind)
+                prototype = changes.get("prototype", booking_type.prototype)
+                issues.extend(_prototype_issues(s, booking_type.workspace_id, kind, prototype, booking_type))
             raise_issues(issues)
             if "external_id" in changes:
                 ensure_external_id_free(s, BookingType, changes["external_id"], booking_type.id)
@@ -234,11 +260,57 @@ class BookingTypes:
                 s, "series", series_before[series.id], after, workspace_id=series.workspace_id, facts=pair(known, known)
             )
 
+    def copy(self, id: uuid.UUID, data: BookingTypeCopyIn) -> BookingTypeOut:
+        """A new booking type with every property of the original but those `data` gives, and `prototype` false
+        (M10 spec §3.6). Its quotas aren't copied."""
+        with self._ctx.write() as s:
+            original = get_or_404(s, BookingType, id)
+            get_or_404(s, Workspace, original.workspace_id)
+            given = data.model_fields_set
+            target = Write(
+                op="copy",
+                record=booking_type_out(original),
+                body=data,
+                changes=frozenset(given),
+                workspace_id=original.workspace_id,
+            )
+            self._ctx.authorize("booking_type.write", target)  # M10 spec §3.1, §3.6
+            if data.field_defs is not None:
+                raise_issues(
+                    [
+                        *validate_field_defs(data.field_defs, self._ctx.plugins.field_types),
+                        *field_shape_issues((), data.field_defs, holds_values=lambda _: False, allow_principals=False),
+                    ]
+                )
+            ensure_external_id_free(s, BookingType, data.external_id)
+            kept = {
+                c.key: deep.deepcopy(getattr(original, c.key))
+                for c in sa.inspect(BookingType).column_attrs
+                if c.key not in _NOT_COPIED
+            }
+            booking_type = BookingType(**kept, prototype=False, external_id=data.external_id)
+            booking_type.name = data.name
+            for name in ("color", "archived", "tentative"):
+                if getattr(data, name) is not None:
+                    setattr(booking_type, name, getattr(data, name))
+            if "category" in given:
+                booking_type.category = data.category
+            if "default_amount" in given:
+                booking_type.default_amount = data.default_amount
+            if data.field_defs is not None:
+                booking_type.field_defs = dump_field_defs(data.field_defs)
+            s.add(booking_type)
+            s.flush()
+            out = booking_type_out(booking_type)
+            events.created(s, "booking_type", out, workspace_id=booking_type.workspace_id)
+            return out
+
     def delete(self, id: uuid.UUID) -> None:
         with self._ctx.write() as s:
             booking_type = get_or_404(s, BookingType, id)
             workspace = get_or_404(s, Workspace, booking_type.workspace_id)
-            self._ctx.authorize("workspace.admin", workspace_out(workspace))
+            target = Write(op="delete", record=booking_type_out(booking_type), workspace_id=workspace.id)
+            self._ctx.authorize("booking_type.write", target)  # M10 spec §3.1
             if _publishes_quotas(Visibility(self._ctx, s), s, booking_type):
                 self._ctx.authorize("workspace.view_private", workspace_out(workspace))
             if s.scalar(select(Booking.id).where(Booking.booking_type_id == id).limit(1)) is not None:
@@ -458,3 +530,36 @@ def _plugin_rule_issues(rule: PluginRuleIn, index: int, kinds: Mapping[str, Rule
     found = model_issues(kind.params, rule.params, ("rules", index, "params"))
     # As stored, the rule must still be one: the model's params as JSON of at most 4 KiB, read back by every response.
     return found or model_issues(PluginRuleIn, _dump_rule(rule, kinds), ("rules", index))
+
+
+def _prototype_issues(
+    s: OSSession, workspace_id: uuid.UUID, kind: str, prototype: bool, own: BookingType | None
+) -> list[Issue]:
+    """A prototype (M10 spec §3.6) has a kind, is the only one of its kind in the workspace, and has no bookings or
+    series; a type a prototype quota counts stays one."""
+    issues: list[Issue] = []
+    at = ("prototype",)
+    if prototype and not kind:
+        issues.append(Issue("value.invalid", at, {"reason": "prototype_kind"}))
+    if prototype and kind:
+        others = select(BookingType.id).where(
+            BookingType.workspace_id == workspace_id, BookingType.kind == kind, BookingType.prototype.is_(True)
+        )
+        if own is not None:
+            others = others.where(BookingType.id != own.id)
+        if s.scalar(others.limit(1)) is not None:
+            issues.append(Issue("value.invalid", at, {"reason": "prototype_taken"}))
+    if own is not None and prototype and not own.prototype:
+        for model in (Booking, BookingSeries):
+            if s.scalar(select(model.id).where(model.booking_type_id == own.id).limit(1)) is not None:
+                issues.append(Issue("value.invalid", at, {"reason": "prototype_in_use"}))
+                break
+    if own is not None and own.prototype and not prototype:
+        counting = s.scalars(select(Quota).where(Quota.workspace_id == workspace_id, Quota.prototype.is_(True)))
+        if any(str(own.id) in q.booking_type_ids for q in counting):
+            issues.append(Issue("value.invalid", at, {"reason": "prototype_quota"}))
+    return issues
+
+
+_NOT_COPIED = frozenset({"id", "tenant_id", "external_id", "prototype", "created_at", "updated_at"})
+"""A copy's own columns (M10 spec §3.6); it takes every other from the original."""

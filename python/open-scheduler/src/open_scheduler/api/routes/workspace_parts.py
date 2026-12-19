@@ -12,6 +12,7 @@ from ...schemas import (
     BlockedPeriodIn,
     BlockedPeriodOut,
     BlockedPeriodPatch,
+    BookingTypeCopyIn,
     BookingTypeIn,
     BookingTypeOut,
     BookingTypePatch,
@@ -125,6 +126,13 @@ def delete_booking_type(s: Session, booking_type_id: uuid.UUID) -> Response:
     """409 `booking_type.in_use` while bookings use the type."""
     s.booking_types.delete(booking_type_id)
     return no_content()
+
+
+@booking_types.post("/booking-types/{booking_type_id}/copy", status_code=201, responses=problems(409, 415))
+def copy_booking_type(s: Session, booking_type_id: uuid.UUID, body: BookingTypeCopyIn) -> BookingTypeOut:
+    """A new booking type with every property of this one but those given, and `prototype` false (M10 spec §3.6).
+    A manager of a kind (`booking_type.manage:<kind>`) copies only the kind's prototype."""
+    return s.booking_types.copy(booking_type_id, body)
 
 
 # --- blocked periods --------------------------------------------------------------------------------------------------

@@ -10,7 +10,7 @@ served open by mistake.
 """
 
 import logging
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Annotated, cast, get_args
 
 from fastapi import APIRouter, Depends, Request
@@ -155,4 +155,15 @@ def include_plugin(v1: APIRouter, name: str, routes: PluginRoutes) -> None:
                 tags=[f"plugin:{name}"],
                 responses=errors,
                 generate_unique_id_function=lambda route: f"{name}_{route.name}",
+                # A signed-in route's session serves the plugin, which `session.as_plugin()` acts as (M10 spec §3.3).
+                dependencies=[Depends(_serving(name))] if found is routes.router else None,
             )
+
+
+def _serving(name: str) -> Callable[[Request], None]:
+    """A dependency that marks the request as served by the plugin `name`, before its session is made."""
+
+    def mark(request: Request) -> None:
+        request.state.open_scheduler_plugin = name
+
+    return mark

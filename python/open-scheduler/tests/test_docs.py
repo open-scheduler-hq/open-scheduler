@@ -17,12 +17,13 @@ def test_the_getting_started_examples_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     blocks = PYTHON_BLOCK.findall(GUIDE.read_text(encoding="utf-8"))
-    assert len(blocks) == 40, (
+    assert len(blocks) == 41, (
         "expected the examples for migrations, mounting, your own engine, calls without HTTP, the engine alone, "
         "calendars, booking rules, rules across resources, approvals, quotas, approval in stages, substitutes, "
         "carry-over and pro-rating, bridge days, handover, files and pictures, staffing, series, the two on "
         "permissions, privacy, the two on events, "
-        "webhooks, the three on plugins, the two on exporting, templates, anchored dates and parameter defaults, "
+        "webhooks, the four on plugins (one widening a decision), the two on exporting, templates, "
+        "anchored dates and parameter defaults, "
         "the four on service mode, the engine "
         "under another server, the workspace's views, and the three on building an app (commands, the server in "
         "pieces, purging)"
@@ -313,7 +314,7 @@ def test_the_guide_tells_engine_operators_what_the_m6_spec_asks_it_to() -> None:
         "`LISTEN`/`NOTIFY`",  # §3.7: scaling
         "**Upgrades,** in this order",  # §3.3
         "`terminationGracePeriodSeconds: 75`",  # §3.1, decision 7
-        "psycopg is\nLGPL-3.0",  # §4.1: never bundled
+        "psycopg is LGPL-3.0",  # §4.1: never bundled
         "--build-arg EXTRAS=jwt,server,postgres",
         "The same plugins and the same plugin settings go to every process",  # M4 spec §2.3
         "readinessProbe:",  # §3.3
@@ -716,5 +717,31 @@ def test_the_guide_tells_hosts_about_free_time_and_the_credential_hook() -> None
         "`request_credential`",
         "`Credential(kind, read_only)`",
         "`credential_of(request)`",
+    ):
+        assert words in guide, words
+
+
+def test_the_guide_tells_hosts_and_plugin_authors_what_the_m10_spec_asks_of_permissions() -> None:
+    """The targeted writes (M10 spec §3.1), widening (§3.2), writing as a plugin (§3.3), and kinds, prototypes and
+    copies (§3.6), with the note for hosts whose hook refuses actions it doesn't know."""
+    guide = " ".join(GUIDE.read_text(encoding="utf-8").split())
+    for words in (
+        "`resource.write`",
+        "`resource_type.write`",
+        "`calendar.write`",
+        "`file.write`",
+        "`node.write`",
+        "`booking_type.write`",
+        "`quota.write`",
+        "`principals.search`",
+        "`widen(check, held, read)`",
+        "`WIDENABLE`",
+        "`field.private`",
+        "`session.as_plugin()`",
+        "`via`",
+        "`booking_type.manage:<kind>`",
+        "`prototype`",
+        "/copy",
+        "If your hook refuses actions it doesn't know",
     ):
         assert words in guide, words

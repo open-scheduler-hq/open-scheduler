@@ -126,6 +126,8 @@ What can be booked, its color, its rules and its approval.
 - `tentative`: boolean; default `false`. Whether its bookings may be saved as tentative.
 - `category`: string or null; at most 100 characters. A group the filter panel puts the type under, such as a client: trimmed, at most 100 characters; blank or null: none.
 - `archived`: boolean; default `false`. Closed to new bookings, series and moves to it; what's stored stays. Hidden from the booking form and, by default, the filter.
+- `kind`: string; at most 40 characters; matching `^(?:[a-z][a-z0-9_-]*)?$`; default `""`. What a host or plugin tells its booking types apart by, such as `course`: lowercase letters, digits, `_` and `-`; empty for none. Roles may hold `booking_type.manage:<kind>`.
+- `prototype`: boolean; default `false`. The kind's prototype: takes no bookings and isn't offered in booking forms; managers of the kind create types by copying it. At most one per kind and workspace.
 - `description`: string or null; at most 10000 characters.
 - `metadata`: JSON object.
 
@@ -145,6 +147,7 @@ Allowances, such as 25 vacation days a year; `allowances` set a resource's own a
 - `pro_rate`: `ProRateIn` or null.
 - `weight`: one of `time`, `share`; default `"time"`.
 - `balances`: one of `everyone`, `own`; default `"everyone"`.
+- `prototype`: boolean; default `false`. The prototype of its booking type's kind: counts exactly one prototype booking type, counts no bookings and shows no balances; managers of the kind copy it.
 - `description`: string or null; at most 10000 characters.
 - `metadata`: JSON object.
 - `allowances`: list of `QuotaAllowance` (below): a resource's own allowance; its `subject` is a `{"$ref": …}` to the resource.

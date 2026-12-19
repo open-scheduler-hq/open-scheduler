@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import Any, Final, TypeVar
 
 from sqlalchemy import Select, select
@@ -16,7 +17,7 @@ from sqlalchemy.exc import IntegrityError
 from ..engine.fields import FieldDef, FieldType, Issue
 from ..errors import ExternalIdTaken, Forbidden, NotFound, ValidationFailed
 from ..files import FileStore
-from ..hooks import ACTIONS, AuthCheck, BookingFacts, Claims, Hooks, User, UserLookup
+from ..hooks import ACTIONS, WIDENABLE, AuthCheck, BookingFacts, Claims, Hooks, User, UserLookup
 from ..plugins import Plugins
 from ..schemas import BookingDraft, BookingOut, Page, SeriesOut, WorkspaceOut
 from ..storage import Database, OSSession
@@ -33,6 +34,7 @@ __all__ = [
     "LATEST_CALENDAR_TIME",
     "MAX_LIMIT",
     "MAX_WINDOW",
+    "PLUGIN_CHECKED_KEY",
     "WRITE_KEY",
     "Context",
     "system_clock",
@@ -54,6 +56,7 @@ Out = TypeVar("Out")
 _operation: ContextVar[OSSession | None] = ContextVar("open_scheduler_operation", default=None)
 CONTEXT_KEY: Final = "open_scheduler.context"  # in an operation's session `info`: the context whose operation it is
 WRITE_KEY: Final = "open_scheduler.write"  # in a write's session `info`: True
+PLUGIN_CHECKED_KEY: Final = "open_scheduler.plugin_checked"  # plugins whose own action was allowed in this write
 _ASSIGNMENTS = "open_scheduler.assignments"
 _RESOURCE_USERS = "open_scheduler.resource_users"
 _PRIVATE_TYPES = "open_scheduler.private_types"
@@ -150,6 +153,8 @@ class Context:
     """The most files of a day that no field names, per tenant; tests lower it."""
     claims: Claims = field(default_factory=Claims, repr=False)
     """What the caller's credentials say of them (`AuthCheck.claims`); empty without a request."""
+    plugin: str | None = None
+    """The plugin whose route this session serves (M10 spec §3.3): `as_plugin()` acts as it. None elsewhere."""
     _prepared: dict[str, User | None] = field(default_factory=dict[str, User | None], init=False, compare=False)
     """The users the caller stands in for, as `get_user` answered before an operation (`prepare_stages`): None for
     one the host doesn't know. Never copied by `dataclasses.replace`, which makes a context of another user."""
@@ -285,6 +290,34 @@ class Context:
             _forget(s)
 
     @contextmanager
+    def as_plugin(self) -> Generator[None]:
+        """Checks inside the block answer yes, as a plugin's job's do (M4 spec §4.1), and its events name the plugin as
+        `via` (M10 spec §3.3). Only inside this context's write, after an allowed `authorize` of one of the plugin's
+        own actions in that write; the block is a savepoint of it, so one that raises leaves nothing. What the
+        operation keeps about permissions is dropped before and after, so no answer crosses the block's edges.
+        `RuntimeError` otherwise."""
+        plugin = self.plugin
+        if plugin is None:
+            raise RuntimeError("as_plugin() is for a session that serves a plugin's route")
+        s = self._own(write=True)
+        if s is None:
+            raise RuntimeError("as_plugin() runs inside this session's write(), in the same thread")
+        if s.info.get(events.AS_PLUGIN_KEY) is not None:
+            raise RuntimeError("as_plugin() doesn't nest")
+        if plugin not in s.info.get(PLUGIN_CHECKED_KEY, ()):
+            raise RuntimeError(
+                f"as_plugin() follows an allowed session.authorize() of one of {plugin!r}'s own actions in this write"
+            )
+        _forget(s)
+        s.info[events.AS_PLUGIN_KEY] = plugin
+        try:
+            with self._savepoint(s, keep=True):
+                yield
+        finally:
+            del s.info[events.AS_PLUGIN_KEY]
+            _forget(s)
+
+    @contextmanager
     def operation(self) -> Generator[OSSession]:
         """The session of this context's operation that is running, or a read of its own: where a plugin's
         `session.authorize` asks (M4 spec §3). Another context's operation is never borrowed: its cached role
@@ -323,6 +356,8 @@ class Context:
         given = booking is not None
         s = _operation.get()
         assert s is not None, "authorization runs inside an operation's session"
+        if s.info.get(events.AS_PLUGIN_KEY) is not None and s.info.get(CONTEXT_KEY) is self:
+            return True  # inside as_plugin(): checked as the plugin, which, like its jobs, has no hooks
         rule = None
         if action not in ACTIONS and (declared := self.plugins.actions.get(action)) is not None:
             rule = declared.decide
@@ -348,6 +383,7 @@ class Context:
             permissions=access.permissions_from(self._assignments(s), workspace_id),
             plugin_rule=rule,
             claims=self.claims,
+            widen=partial(self.plugins.widen, read=s) if action in WIDENABLE and self.plugins.widening else None,
         )
         if self.hooks.authorize(check):
             return True
@@ -372,6 +408,8 @@ class Context:
         substituted). The check has no claims: the caller's say nothing of `user`."""
         if self.hooks is None:
             return True
+        if s.info.get(events.AS_PLUGIN_KEY) is not None and s.info.get(CONTEXT_KEY) is self:
+            return True  # inside as_plugin(): checked as the plugin (M10 spec §3.3)
         known: dict[tuple[str, tuple[str, ...]], access.Assignments] = s.info.setdefault(_OTHERS_ASSIGNMENTS, {})
         key = (user.id, tuple(user.groups))
         if key not in known:

@@ -30,6 +30,7 @@ EVENT_KEYS = {
     "comment",
     "overridden",
     "write",
+    "via",  # M10 spec §3.3
 }
 
 

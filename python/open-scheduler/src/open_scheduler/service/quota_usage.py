@@ -74,10 +74,11 @@ _NO_SYNC = {"synchronize_session": False}
 
 
 def quotas_of(s: OSSession, workspace_id: uuid.UUID, type_ids: Iterable[uuid.UUID]) -> list[Quota]:
-    """The workspace's quotas that count any of `type_ids`, in id order."""
+    """The workspace's quotas that count any of `type_ids`, in id order; never a prototype quota."""
     wanted = {str(id) for id in type_ids}
     rows = s.scalars(select(Quota).where(Quota.workspace_id == workspace_id).order_by(Quota.id))
-    return [quota for quota in rows if wanted.intersection(quota.booking_type_ids)]
+    # A prototype quota counts nothing (M10 spec §3.6).
+    return [quota for quota in rows if not quota.prototype and wanted.intersection(quota.booking_type_ids)]
 
 
 def lock_booking_quotas(

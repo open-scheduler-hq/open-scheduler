@@ -11,6 +11,7 @@ import pytest
 
 from open_scheduler.errors import Forbidden, NotFound
 from open_scheduler.hooks import User
+from open_scheduler.schemas import BookingTypeIn
 from open_scheduler.storage import Database
 from open_scheduler_ai.booking.context import MAX_RESOURCES, booking_context
 from open_scheduler_ai.booking.prompt import ANSWER_SCHEMA, EXAMPLE_ANSWER, booking_request
@@ -173,3 +174,12 @@ def test_a_viewer_and_another_tenants_workspace_are_refused(db: Database) -> Non
         w.env.hooks.denied.clear()
         with pytest.raises(NotFound), w.env.scheduler.session("globex", User(id=ADMIN)) as session:
             booking_context(session, workspace, "", private_types=False, now=NOW)
+
+
+def test_a_prototype_is_never_offered(db: Database) -> None:
+    """A prototype takes no bookings (M10 spec §3.6), so the model isn't told it may propose one."""
+    with world(db) as w:
+        workspace = uuid.UUID(w.workspaces["vacation"]["id"])
+        with w.env.scheduler.session("acme", User(id=ADMIN)) as s:
+            s.booking_types.create(BookingTypeIn(workspace_id=workspace, name="Pattern", kind="leave", prototype=True))
+        assert "Pattern" not in [t.name for t in context(w, "vacation", user=ADMIN, private_types=True).types]

@@ -2,6 +2,7 @@
 names reads give for `principals` values."""
 
 import logging
+import uuid
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
@@ -115,7 +116,7 @@ def test_search_refuses_a_short_or_long_query(s: SchedulerSession, query: str) -
 
 
 def _admin_nowhere(check: AuthCheck) -> bool:
-    return check.action not in ("tenant.admin", "workspace.admin")
+    return check.action != "principals.search"
 
 
 def test_search_needs_an_admin(scheduler: Scheduler, hooks: DirectoryHooks) -> None:
@@ -134,11 +135,30 @@ def test_a_workspace_admin_by_the_hosts_authorize_may_search(scheduler: Schedule
         workspace(admin, "Office")
     # no role assignment at all: the host's authorize alone makes Alice the Lab's admin
     hooks.policy = lambda check: (
-        check.action != "tenant.admin"
-        and (check.action != "workspace.admin" or getattr(check.target, "id", None) == lab.id)
+        check.action != "tenant.admin" and (check.action != "principals.search" or check.workspace_id == lab.id)
     )
     with scheduler.session("acme", ALICE) as session:
         assert [p.id for p in session.principal_directory.search("bob")] == ["u2"]
+
+
+def test_principals_search_is_asked_tenant_wide_then_per_workspace(scheduler: Scheduler, hooks: DirectoryHooks) -> None:
+    """M10 spec §3.1: `principals.search`, with no target, first tenant-wide, then with each workspace."""
+    with scheduler.session("acme", ALICE) as admin:
+        lab = workspace(admin, "Lab")
+        workspace(admin, "Office")
+    asked: list[tuple[str, uuid.UUID | None]] = []
+
+    def policy(check: AuthCheck) -> bool:
+        asked.append((check.action, check.workspace_id))
+        return check.action == "principals.search" and check.workspace_id == lab.id
+
+    hooks.policy = policy
+    with scheduler.session("acme", ALICE) as session:
+        session.principal_directory.search("bob")
+    searches = [a for a in asked if a[0] == "principals.search"]
+    assert searches[0] == ("principals.search", None)
+    assert ("principals.search", lab.id) in searches
+    assert all(action != "workspace.admin" for action, _ in asked)
 
 
 def test_without_the_hook_both_modes_are_unsupported(db: Database) -> None:

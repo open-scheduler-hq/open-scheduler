@@ -69,6 +69,7 @@ const CODES = [
   'booking.type_other_workspace',
   'booking.tentative_off',
   'booking_type.archived',
+  'booking_type.prototype',
   'node.cycle',
   'node.duplicate_resource',
   'node.parent_other_workspace',

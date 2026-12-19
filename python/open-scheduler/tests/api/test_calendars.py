@@ -134,7 +134,7 @@ def test_working_time_windows(client: TestClient) -> None:
 
 def test_writing_calendars_takes_a_tenant_admin(client: TestClient, hooks: HeaderHooks) -> None:
     saved = office(client)
-    hooks.deny.add("tenant.admin")
+    hooks.deny.add("calendar.write")
     problem(client.post("/v1/calendars", json={"name": "Mine"}), 403, "forbidden")
     problem(client.patch(f"/v1/calendars/{saved['id']}", json={"name": "Mine"}), 403, "forbidden")
     problem(client.delete(f"/v1/calendars/{saved['id']}"), 403, "forbidden")

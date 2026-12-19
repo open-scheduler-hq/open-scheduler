@@ -1,6 +1,7 @@
 """Plugins' routes (M4 spec §3), through the test plugin `notes`: signed in like the core's, or public without a user,
 a tenant or a hook; under `/v1/plugins/<name>/`, tagged and named in the document; checked at startup."""
 
+import uuid
 from collections.abc import Callable, Iterator
 from typing import Annotated, Any, cast
 
@@ -12,11 +13,13 @@ from starlette.requests import Request
 from starlette.responses import PlainTextResponse
 
 from open_scheduler.api import create_app
-from open_scheduler.api.routing import SchedulerRoute
+from open_scheduler.api.routing import SchedulerRoute, make_router
 from open_scheduler.hooks import AuthCheck, BookingFacts, Credential, CredentialHook, User
 from open_scheduler.permissions import decide
 from open_scheduler.plugins import (
     RAW_BODY,
+    Action,
+    Permission,
     PluginError,
     PluginRoutes,
     Session,
@@ -25,6 +28,7 @@ from open_scheduler.plugins import (
     public_router,
     router,
 )
+from open_scheduler.schemas import ResourcePatch
 from open_scheduler.storage import Database
 
 from ..plugins.notes import NOTES
@@ -453,3 +457,77 @@ def test_raw_body_comes_from_the_plugin_api() -> None:
     from open_scheduler.api.routing import RAW_BODY as CORE
 
     assert RAW_BODY == CORE
+
+
+# --- a plugin's route writes as the plugin (M10 spec §3.3) -----------------------------------------------------------
+
+
+class Tagging:
+    """The plugin `keeper`: the action `keeper.tag`, and a route that renames a resource as the plugin."""
+
+    OPEN_SCHEDULER_NAME = "keeper"
+    OPEN_SCHEDULER_REQUIRES = ">=0"
+
+    @hookimpl
+    def permissions(self) -> list[Permission]:
+        return [Permission("keeper.tag")]
+
+    @hookimpl
+    def actions(self) -> list[Action]:
+        return [Action("keeper.tag", lambda check: True)]
+
+    @hookimpl
+    def api_routes(self) -> PluginRoutes:
+        tagging = router()
+
+        @tagging.post("/tag/{resource_id}")
+        def tag(resource_id: uuid.UUID, session: Session) -> dict[str, str]:  # pyright: ignore[reportUnusedFunction]
+            return _tag(session, resource_id)
+
+        return PluginRoutes(router=tagging)
+
+
+def _tag(session: Session, resource_id: uuid.UUID) -> dict[str, str]:
+    with session.write():
+        session.authorize("keeper.tag")
+        with session.as_plugin():
+            session.resources.update(resource_id, ResourcePatch(name="Tagged"))
+    return {}
+
+
+def a_resource(client: TestClient) -> str:
+    kind = create(client, "/resource-types", {"name": "Device"})
+    return str(create(client, "/resources", {"resource_type_id": kind["id"], "name": "R"})["id"])
+
+
+def test_a_plugin_route_writes_as_the_plugin(db: Database, hooks: HeaderHooks) -> None:
+    with TestClient(app_with(db, hooks, Tagging()), headers={"X-User": "mia"}) as mia:
+        res = a_resource(mia)
+        hooks.deny.add("resource.write")
+        problem(mia.patch(f"/v1/resources/{res}", json={"name": "Mine"}), 403, "forbidden")
+        assert mia.post(f"/v1/plugins/keeper/tag/{res}").status_code == 200
+        assert call(mia, "GET", f"/resources/{res}", status=200)["name"] == "Tagged"
+        events = call(mia, "GET", "/events?after=0", status=200)["items"]
+        assert [(e["type"], e["actor"], e["via"]) for e in events if e["subject_id"] == res][-1] == (
+            "resource.updated",
+            "mia",
+            "keeper",
+        )
+
+
+def test_a_core_style_route_serves_no_plugin(db: Database, hooks: HeaderHooks) -> None:
+    """Its session serves no plugin, so `as_plugin()` raises: 500, and the server gets the error to log."""
+    app = app_with(db, hooks, Tagging())
+    core_style = make_router("test")
+
+    @core_style.post("/test-tag/{resource_id}")
+    def tag(resource_id: uuid.UUID, session: Session) -> dict[str, str]:  # pyright: ignore[reportUnusedFunction]
+        return _tag(session, resource_id)
+
+    app.include_router(core_style, prefix="/v1")
+    with TestClient(app, headers={"X-User": "mia"}, raise_server_exceptions=False) as mia:
+        res = a_resource(mia)
+        problem(mia.post(f"/v1/test-tag/{res}"), 500, "internal_error")
+        assert call(mia, "GET", f"/resources/{res}", status=200)["name"] == "R"
+    with TestClient(app, headers={"X-User": "mia"}) as raising, pytest.raises(RuntimeError, match="plugin's route"):
+        raising.post(f"/v1/test-tag/{res}")

@@ -10,6 +10,7 @@ from sqlalchemy.orm import InstrumentedAttribute
 
 from ..engine.fields import FieldDef, Issue, kept_values, validate_values, visible_values
 from ..errors import InUse, UserIdTaken
+from ..hooks import Write
 from ..schemas import ResourceIn, ResourceOut, ResourcePage, ResourcePatch
 from ..storage.db import lowercase
 from ..storage.models import (
@@ -41,6 +42,7 @@ from .files import canonical_pictures, picture_issues
 from .names import name_principals, resources_principal_keys
 from .nodes import record_moves, tree_outs
 from .visibility import Visibility
+from .write_targets import changed_keys
 
 __all__ = ["Resources", "remove_node_keep_children"]
 
@@ -165,7 +167,8 @@ class Resources:
 
     def create(self, data: ResourceIn) -> ResourceOut:
         with self._ctx.write() as s:
-            self._ctx.authorize("tenant.admin", None)
+            target = Write(op="create", record=None, body=data, changes=frozenset(data.model_fields_set))
+            self._ctx.authorize("resource.write", target)  # M10 spec §3.1
             issues: list[Issue] = []
             resource_type = lookup(s, ResourceType, data.resource_type_id, ("resource_type_id",), issues)
             if data.calendar_id is not None:
@@ -194,16 +197,24 @@ class Resources:
             s.add(resource)
             _flush(s, data.user_id)
             out = resource_out(resource, defs)
+            visibility = Visibility(self._ctx, s)
+            private = [d.key for d in defs if d.private and d.key in data.fields]
+            if private and not visibility.resource_fields(out, private):
+                # Private values the writer couldn't read back (M3 spec §4.3, M10 spec §3.2): nothing is kept.
+                raise_issues([Issue("field.private", ("fields", key)) for key in private])
             events.created(s, "resource", out, workspace_id=None, facts=resource_event_facts(defs))
-            return Visibility(self._ctx, s).redacted_resource(out, defs)
+            return visibility.redacted_resource(out, defs)
 
     def update(self, id: uuid.UUID, patch: ResourcePatch) -> ResourceOut:
         with self._ctx.write() as s:
             resource = get_or_404(s, Resource, id)
-            self._ctx.authorize("tenant.admin", None)
             stored_defs = field_defs(resource.resource_type.field_defs)
             before = resource_out(resource, stored_defs)
+            visibility = Visibility(self._ctx, s)
+            seen = visibility.redacted_resource(before, stored_defs)  # what the writer may see (M10 spec §3.1)
             changes: dict[str, Any] = patch.changes()
+            target = Write(op="update", record=seen, body=patch, changes=changed_keys(changes, seen))
+            self._ctx.authorize("resource.write", target)
             if changes.get("user_id") is not None and changes["user_id"] != resource.user_id:
                 # A row's user is involved in the bookings on it, private ones too (M3 spec §2.3, §4.1): linking it
                 # shows them that user, which publishes private data (§4.8). Asked tenant-wide, with the resource as
@@ -222,7 +233,11 @@ class Resources:
             raise_issues(issues)
             defs = field_defs(resource_type.field_defs)
             if "fields" in changes or type_changed:
-                sent = changes["fields"] if "fields" in changes else visible_values(defs, resource.fields)
+                written, private_issues = visibility.written_resource_fields(
+                    before, resource.fields, stored_defs, defs, changes.get("fields")
+                )
+                raise_issues(private_issues)  # M3 spec §4.3, M10 spec §3.2
+                sent = written if written is not None else visible_values(defs, resource.fields)
                 types = self._ctx.plugins.field_types
                 values, issues = kept_values(defs, types, resource.fields, sent)  # M4 spec §7
                 raise_issues([*issues, *validate_values(defs, values, types)])
@@ -239,13 +254,14 @@ class Resources:
             s.expire(resource, ["resource_type"])
             out = resource_out(resource, defs)
             events.updated(s, "resource", before, out, workspace_id=None, facts=resource_event_facts(stored_defs, defs))
-            return Visibility(self._ctx, s).redacted_resource(out, defs)
+            return visibility.redacted_resource(out, defs)
 
     def delete(self, id: uuid.UUID) -> None:
         with self._ctx.write() as s:
             resource = get_or_404(s, Resource, id)
-            self._ctx.authorize("tenant.admin", None)
             stored_defs = field_defs(resource.resource_type.field_defs)
+            seen = Visibility(self._ctx, s).redacted_resource(resource_out(resource, stored_defs), stored_defs)
+            self._ctx.authorize("resource.write", Write(op="delete", record=seen))  # M10 spec §3.1
             # The trees it's in, then the resource (the lock order of tree writes). A tree that got the resource
             # between the first read and the resource's lock is locked as well; after that no tree can get it.
             nodes = select(WorkspaceNode).where(WorkspaceNode.resource_id == id)

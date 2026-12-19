@@ -321,7 +321,7 @@ def describe_workspace(session: SchedulerSession, scheduler: Scheduler, args: Wo
             "rules": [_fact(rule, t, types, labels) for rule in t.rules],
         }
         for t in read.booking_types
-        if not t.archived and t.privacy != "private"
+        if not t.archived and not t.prototype and t.privacy != "private"  # a prototype takes no bookings (M10 §3.6)
     ]
     resources = {r.id: r for r in read.resources}
     kinds = {k.id: k for k in read.resource_types}

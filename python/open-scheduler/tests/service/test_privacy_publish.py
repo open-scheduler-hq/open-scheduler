@@ -97,10 +97,11 @@ def test_a_resource_types_fields_still_need_only_tenant_admin(
     setup: SchedulerSession, clinic: Clinic, as_: Users
 ) -> None:
     """Resource types are tenant-wide: their fields need `tenant.admin`, whose holders may see resources' private
-    fields anyway (M3 spec §4.8). Alice owns the tenant; Frank administers a workspace."""
+    fields anyway (M3 spec §4.8). Alice owns the tenant; Frank administers a workspace, so `resource_type.write`
+    (M10 spec §3.1), `tenant.admin` by default, refuses him first."""
     person = setup.resource_types.list().items[0]
     public_salary = SALARY.model_copy(update={"private": False})
-    with pytest.raises(Forbidden, match=r"^tenant\.admin is not allowed"):
+    with pytest.raises(Forbidden, match=r"^resource_type\.write is not allowed"):
         as_("frank").resource_types.update(person.id, ResourceTypePatch(field_defs=[public_salary, TEAM]))
     updated = as_("alice").resource_types.update(person.id, ResourceTypePatch(field_defs=[public_salary, TEAM]))
     assert [(d.key, d.private) for d in updated.field_defs] == [("salary", False), ("team", False)]

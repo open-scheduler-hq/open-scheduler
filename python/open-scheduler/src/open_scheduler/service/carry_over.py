@@ -276,7 +276,8 @@ def _run_tenant(running: jobs.Running) -> None:
     job and the quota, so a retry queues none twice."""
     ctx = running.ctx
     with ctx.read() as s:
-        rows = s.execute(select(Quota.id, Quota.carry_over).where(Quota.period != QuotaPeriod.NONE.value))
+        settled = select(Quota.id, Quota.carry_over).where(Quota.period != QuotaPeriod.NONE.value)
+        rows = s.execute(settled.where(Quota.prototype.is_(False)))  # a prototype quota counts nothing (M10 §3.6)
         ids = sorted(id for id, carry in rows if carry is not None)
     payloads: list[tuple[str, str, dict[str, Any], str | None, str]] = [
         (ctx.tenant_id, CARRY_OVER_QUOTA, {"quota_id": str(id)}, None, f"{CARRY_OVER_QUOTA}:{running.job.id}:{id}")

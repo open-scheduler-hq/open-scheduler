@@ -14,7 +14,7 @@ from sqlalchemy import Connection, Engine, create_engine, event, func, select, t
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.orm import Session, sessionmaker
 
-from .models import Booking, BookingSeries, Calendar, Quota, Resource, Workspace
+from .models import Booking, BookingSeries, BookingType, Calendar, Quota, Resource, Workspace
 from .tenant import TENANT_KEY, OSSession
 
 __all__ = ["EVENTS_CHANNEL", "Database", "engine_url", "lowercase", "read_notice"]
@@ -283,6 +283,12 @@ class Database:
         Lock order: workspaces, a series, bookings, quotas, resources.
         """
         s.execute(select(BookingSeries.id).where(BookingSeries.id == series_id).with_for_update(key_share=True)).all()
+
+    def lock_booking_type(self, s: OSSession, booking_type_id: uuid.UUID) -> None:
+        """Lock a booking type's row until the write ends (`FOR UPDATE`; SQLite's write lock already holds it), and
+        read it again: its prototype checks (M10 spec §3.6) must see no booking slip in."""
+        statement = select(BookingType).where(BookingType.id == booking_type_id)
+        s.execute(statement.with_for_update().execution_options(populate_existing=True)).all()
 
     def lock_quotas(self, s: OSSession, ids: Sequence[uuid.UUID]) -> None:
         """Lock the quotas' rows in id order, so writes that count for the same quota take turns between reading its

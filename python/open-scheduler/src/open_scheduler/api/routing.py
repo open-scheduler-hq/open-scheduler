@@ -151,8 +151,9 @@ def _session(request: Request) -> Iterator[SchedulerSession]:
     scheduler = scheduler_of(request)
     hooks = _hooks(scheduler)
     claims = hooks.request_claims(request) if isinstance(hooks, ClaimsHook) else None
+    plugin: str | None = getattr(request.state, "open_scheduler_plugin", None)  # a plugin's route (M10 spec §3.3)
     with scheduler.session(
-        request.state.open_scheduler_tenant, request.state.open_scheduler_user, claims=claims
+        request.state.open_scheduler_tenant, request.state.open_scheduler_user, claims=claims, plugin=plugin
     ) as session:
         yield session
 

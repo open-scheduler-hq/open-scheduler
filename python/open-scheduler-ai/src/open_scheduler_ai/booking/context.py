@@ -95,7 +95,11 @@ def booking_context(
         except Forbidden:
             others = False
         read = session.timeline(workspace_id, start=now, end=now + timedelta(minutes=1))
-        open_types = [t for t in read.booking_types if not t.archived and (private_types or t.privacy != "private")]
+        open_types = [
+            t
+            for t in read.booking_types
+            if not t.archived and not t.prototype and (private_types or t.privacy != "private")
+        ]
         refused: dict[str, set[str]] = {}
         for kind in open_types:
             if not any(rule.kind == "allowed_users" for rule in kind.rules):

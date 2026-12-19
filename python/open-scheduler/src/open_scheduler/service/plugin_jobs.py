@@ -95,12 +95,14 @@ def queue_handlers(
     """Queue one job per event and handler that hears it, in the write that appends the events (M4 spec §4.2), event
     by event in the log's order; returns how many. A handler hears an event when one of its patterns names the event's
     type; when it has `include_private`, or the event isn't about something private (as for webhooks); and when the
-    write's `actor` isn't its plugin, which doesn't hear its own writes. The events must have their ids."""
+    write's `actor` isn't its plugin, which doesn't hear its own writes, nor the events made through it for a user
+    (`via`, M10 spec §3.3). The events must have their ids."""
     queued = 0
     for row in rows:
         for handler in handlers:
             if (
                 actor != f"plugin:{handler.plugin}"
+                and row.via != handler.plugin
                 and event_patterns_match(handler.events, row.type)
                 and (handler.include_private or not private_subject(row.subject_kind, row.facts))
             ):

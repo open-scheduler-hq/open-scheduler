@@ -15,6 +15,7 @@ from ...schemas import (
     QuotaAllowanceIn,
     QuotaAllowanceOut,
     QuotaAllowancePatch,
+    QuotaCopyIn,
     QuotaGrantIn,
     QuotaGrantOut,
     QuotaGrantPatch,
@@ -52,6 +53,13 @@ def create_quota(s: Session, body: QuotaIn) -> QuotaOut:
     bookings that already exist; from then on, a booking that would go over it is refused (422 `quota.exceeded`) or,
     with `on_exceed: warn`, saved with that warning."""
     return s.quotas.create(body)
+
+
+@quotas.post("/quotas/{quota_id}/copy", status_code=201, responses=problems(409, 415))
+def copy_quota(s: Session, quota_id: uuid.UUID, body: QuotaCopyIn) -> QuotaOut:
+    """A copy of a prototype quota counting `booking_type_id`, a type of the prototype's kind, named after it, with
+    `allowance` where given (M10 spec §3.6). It counts the type's bookings at once."""
+    return s.quotas.copy(quota_id, body)
 
 
 @quotas.get("/quotas/{quota_id}", responses=problems())

@@ -149,7 +149,7 @@ def test_the_limit_is_at_most_twenty_mib(db: Database, hooks: HeaderHooks, store
 
 
 def test_a_member_who_isnt_an_admin_may_not_upload(client: TestClient, hooks: HeaderHooks) -> None:
-    hooks.deny.add("tenant.admin")
+    hooks.deny.add("file.write")
     refused = upload(client, png())
     assert refused.status_code == 403, refused.text
 
@@ -197,7 +197,7 @@ def _asgi_post(app: FastAPI, chunks: list[bytes], headers: dict[str, str]) -> tu
 
 
 def test_a_refused_upload_reads_none_of_the_body(db: Database, hooks: HeaderHooks, store: LocalFiles) -> None:
-    hooks.deny.add("tenant.admin")
+    hooks.deny.add("file.write")
     status, _, asked = _asgi_post(_app(db, hooks, store), [png()], {"X-User": "alice", **OCTETS})
     assert (status, asked) == (403, 0)
 

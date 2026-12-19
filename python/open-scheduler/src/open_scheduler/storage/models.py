@@ -182,7 +182,17 @@ class BookingType(MainEntity, Base):
         CheckConstraint("approval IN ('none', 'required')", name="approval"),
         CheckConstraint("privacy IN ('public', 'private')", name="privacy"),
         CheckConstraint("handover IN ('none', 'staff', 'self')", name="handover"),
+        CheckConstraint("NOT prototype OR kind <> ''", name="prototype_kind"),  # M10 spec §3.6
         Index("ix_os_booking_type_workspace", "tenant_id", "workspace_id"),
+        Index(
+            "uq_os_booking_type_prototype",
+            "tenant_id",
+            "workspace_id",
+            "kind",
+            unique=True,
+            sqlite_where=text("prototype"),
+            postgresql_where=text("prototype"),
+        ),
     )
 
     workspace_id: Mapped[uuid.UUID] = mapped_column(Uuid)
@@ -206,6 +216,9 @@ class BookingType(MainEntity, Base):
     tentative: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     category: Mapped[str | None] = mapped_column(String(100), nullable=True)
     archived: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # What a host or plugin tells its types apart by (M10 spec §3.6), "" for none, and the kind's prototype.
+    kind: Mapped[str] = mapped_column(String(40), default="", server_default="")
+    prototype: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
 
 class BlockedPeriod(MainEntity, Base):
@@ -462,6 +475,7 @@ class Quota(MainEntity, Base):
     pro_rate: Mapped[dict[str, Any] | None] = mapped_column(JSONType, nullable=True)  # M8 spec §4.3
     weight: Mapped[str] = mapped_column(String(16), default="time", server_default="time")  # M8 spec §4.4
     balances: Mapped[str] = mapped_column(String(16), default="everyone", server_default="everyone")  # M8 spec §4.5
+    prototype: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # M10 spec §3.6
 
 
 class QuotaAllowance(Record, Base):
@@ -611,6 +625,8 @@ class Event(TenantScoped, Base):
     overridden: Mapped[list[str]] = mapped_column(JSONType, default=list)
     facts: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
     write_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+    # The plugin the write was made through for the user (`session.as_plugin()`, M10 spec §3.3); null for none.
+    via: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
 
 class EventCounter(Base):

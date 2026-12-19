@@ -10,6 +10,7 @@ from sqlalchemy import or_, select
 from ..engine.fields import FieldDef, FieldType, Issue, validate_field_defs
 from ..engine.texts import best_tag
 from ..errors import InUse
+from ..hooks import Write
 from ..schemas import Page, ResourceTypeIn, ResourceTypeOut, ResourceTypePatch, UnitText
 from ..storage import OSSession
 from ..storage.models import BookingType, Calendar, Resource, ResourceType
@@ -28,6 +29,7 @@ from .context import (
 )
 from .convert import resource_type_out
 from .files import require_store_for
+from .write_targets import changed_keys
 
 __all__ = ["ResourceTypes"]
 
@@ -54,7 +56,8 @@ class ResourceTypes:
 
     def create(self, data: ResourceTypeIn) -> ResourceTypeOut:
         with self._ctx.write() as s:
-            self._ctx.authorize("tenant.admin", None)
+            target = Write(op="create", record=None, body=data, changes=frozenset(data.model_fields_set))
+            self._ctx.authorize("resource_type.write", target)  # M10 spec §3.1
             require_store_for(self._ctx, (), data.field_defs)
             issues = validate_field_defs(data.field_defs, self._ctx.plugins.field_types)
             if data.calendar_id is not None:
@@ -82,9 +85,17 @@ class ResourceTypes:
     def update(self, id: uuid.UUID, patch: ResourceTypePatch) -> ResourceTypeOut:
         with self._ctx.write() as s:
             resource_type = get_or_404(s, ResourceType, id)
-            self._ctx.authorize("tenant.admin", None)
             before = resource_type_out(resource_type)
             changes = patch.changes()
+            target = Write(op="update", record=before, body=patch, changes=changed_keys(changes, before))
+            self._ctx.authorize("resource_type.write", target)  # M10 spec §3.1
+            if patch.field_defs is not None and _publishes_fields(
+                s, resource_type.id, field_defs(resource_type.field_defs), patch.field_defs
+            ):
+                # Making a private field public, or removing one (adding it back public would show the stored values),
+                # or adding a public one where values of a removed field remain, shows private data to more users
+                # (M3 spec §4.8): `tenant.admin` itself, which no plugin widens (M10 spec §3.2).
+                self._ctx.authorize("tenant.admin", None)
             issues: list[Issue] = []
             if "field_defs" in changes and patch.field_defs is not None:
                 stored = field_defs(resource_type.field_defs)
@@ -117,7 +128,8 @@ class ResourceTypes:
     def delete(self, id: uuid.UUID) -> None:
         with self._ctx.write() as s:
             resource_type = get_or_404(s, ResourceType, id)
-            self._ctx.authorize("tenant.admin", None)
+            target = Write(op="delete", record=resource_type_out(resource_type))
+            self._ctx.authorize("resource_type.write", target)  # M10 spec §3.1
             if s.scalar(select(Resource.id).where(Resource.resource_type_id == id).limit(1)) is not None:
                 raise InUse("resources still use this resource type", code="resource_type.in_use")
             events.deleted(s, "resource_type", resource_type_out(resource_type), workspace_id=None)
@@ -160,3 +172,18 @@ def _scope_lost(s: OSSession, resource_type: ResourceType, new: Sequence[FieldDe
                 if isinstance(key, str) and key in lost:
                     return key
     return None
+
+
+def _publishes_fields(s: OSSession, type_id: uuid.UUID, stored: Sequence[FieldDef], new: Sequence[FieldDef]) -> bool:
+    """Whether new field definitions make a stored private field public or remove it, or add a public field under a
+    key that the type's resources still hold values for, from a field removed before (M10 spec §3.2, as booking
+    types do, M3 spec §4.8)."""
+    by_key = {d.key: d for d in new}
+    if any(d.private and (d.key not in by_key or not by_key[d.key].private) for d in stored):
+        return True
+    defined = {d.key for d in stored}
+    added = [d.key for d in new if not d.private and d.key not in defined]
+    if not added:
+        return False
+    held = or_(*(Resource.fields[key].as_string().is_not(None) for key in added))
+    return s.scalar(select(Resource.id).where(Resource.resource_type_id == type_id, held).limit(1)) is not None

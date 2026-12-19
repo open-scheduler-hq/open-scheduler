@@ -8,6 +8,8 @@ from typing import Any
 
 from sqlalchemy import select
 
+from open_scheduler.hooks import User
+from open_scheduler.schemas import BookingTypeIn
 from open_scheduler.storage import Database
 from open_scheduler_ai.mcp.tools import READ_TOOLS
 from open_scheduler_ai.models import AiProposal
@@ -95,6 +97,11 @@ def test_done_when_14_anna_finds_a_slot_and_proposes_it(db: Database) -> None:
         team = ok(w, "describe_workspace", {"workspace_id": w.workspaces["vacation"]["id"]})
         leave = next(t for t in team["booking_types"] if t["id"] == w.types["vacation"]["Vacation"])
         assert "has at least some working time in it" in leave["rules"]
+        with w.env.scheduler.session("acme", User(id=ADMIN)) as s:
+            body = BookingTypeIn(workspace_id=w.workspaces["vacation"]["id"], name="Pattern", kind="k", prototype=True)
+            s.booking_types.create(body)  # takes no bookings (M10 spec §3.6): not offered
+        team = ok(w, "describe_workspace", {"workspace_id": w.workspaces["vacation"]["id"]})
+        assert "Pattern" not in [t["name"] for t in team["booking_types"]]
         found = ok(w, "find_resources", {"workspace_id": equipment, "query": "CONFOCAL"})
         assert [r["id"] for r in found["resources"]] == [scope]
         assert {r["unit"] for r in found["resources"]} == {"units"}  # an assistant has no language: the one string

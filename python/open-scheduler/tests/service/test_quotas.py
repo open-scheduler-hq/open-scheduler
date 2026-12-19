@@ -145,7 +145,7 @@ def test_writes_need_workspace_admin_and_reads_workspace_view(db: Database) -> N
         subject = str(office.alice.id)
         given = grant(s, quota.id, subject, 3, "2027-01-01")
         own = allowance(s, quota.id, subject, 30, "2027-01-01")
-        deny(hooks, "workspace.admin")
+        deny(hooks, "quota.write")
         for attempt in (
             lambda: annual_leave(s, office),
             lambda: s.quotas.update(quota.id, QuotaPatch(name="x")),
@@ -160,7 +160,7 @@ def test_writes_need_workspace_admin_and_reads_workspace_view(db: Database) -> N
         ):
             with pytest.raises(Forbidden):
                 attempt()
-        assert {c.action for c in hooks.checks} == {"workspace.admin"}
+        assert {c.action for c in hooks.checks} == {"quota.write"}  # recompute included (M10 spec §3.1)
         deny(hooks, "workspace.view")
         for read in (
             lambda: s.quotas.get(quota.id),

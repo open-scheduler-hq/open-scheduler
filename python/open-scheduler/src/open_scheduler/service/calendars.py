@@ -30,6 +30,7 @@ from ..engine.calendars import Calendar as ResolvedCalendar
 from ..engine.fields import Issue
 from ..engine.holidays import HolidayRegion, unknown_part
 from ..errors import InUse, NotFound
+from ..hooks import Write
 from ..schemas import (
     CalendarExceptionIn,
     CalendarIn,
@@ -57,6 +58,7 @@ from .context import (
     raise_issues,
 )
 from .convert import calendar_out
+from .write_targets import changed_keys
 
 __all__ = [
     "DAY_NAMES",
@@ -90,7 +92,8 @@ class Calendars:
 
     def create(self, data: CalendarIn) -> CalendarOut:
         with self._ctx.write() as s:
-            self._ctx.authorize("tenant.admin", None)
+            target = Write(op="create", record=None, body=data, changes=frozenset(data.model_fields_set))
+            self._ctx.authorize("calendar.write", target)  # M10 spec §3.1
             issues = [
                 *_week_issues(data.weeks),
                 *_region_issues(data.holidays),
@@ -123,8 +126,10 @@ class Calendars:
     def update(self, id: uuid.UUID, patch: CalendarPatch) -> CalendarOut:
         with self._ctx.write() as s:
             row = get_or_404(s, Calendar, id)
-            self._ctx.authorize("tenant.admin", None)
             changes = patch.changes()
+            stored = calendar_out(row)
+            target = Write(op="update", record=stored, body=patch, changes=changed_keys(changes, stored))
+            self._ctx.authorize("calendar.write", target)  # M10 spec §3.1
             if "parent_id" in changes or "time_zone" in changes:
                 self._ctx.db.lock_calendars(s)  # the zone rule reads the parent, and parents change in turn
                 fresh = s.get(Calendar, id, populate_existing=True)
@@ -159,8 +164,8 @@ class Calendars:
 
     def delete(self, id: uuid.UUID) -> None:
         with self._ctx.write() as s:
-            get_or_404(s, Calendar, id)
-            self._ctx.authorize("tenant.admin", None)
+            stored = calendar_out(get_or_404(s, Calendar, id))
+            self._ctx.authorize("calendar.write", Write(op="delete", record=stored))  # M10 spec §3.1
             self._ctx.db.lock_calendars(s)  # no change of parents, and no new reference to it, runs meanwhile
             for used_by, statement in (
                 ("resource", select(Resource.id).where(Resource.calendar_id == id)),

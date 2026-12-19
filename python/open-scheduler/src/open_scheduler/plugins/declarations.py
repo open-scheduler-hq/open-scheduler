@@ -117,6 +117,7 @@ RESERVED: Final = frozenset(
         # the event log's kinds, and the prefixes of the permissions, actions and job kinds not named above
         "approval_substitute",
         "blocked_period",
+        "file",  # `file.write` (M10 spec §3.1)
         "quota_allowance",
         "quota_grant",
         "quotas",

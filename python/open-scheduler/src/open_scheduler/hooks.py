@@ -4,17 +4,20 @@ import uuid
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import TYPE_CHECKING, Literal, Protocol, cast, runtime_checkable
+from typing import TYPE_CHECKING, Final, Literal, Protocol, cast, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.requests import Request
 
 if TYPE_CHECKING:
+    from .schemas import BookingTypeOut, QuotaOut
     from .service import Scheduler
 
 __all__ = [
     "ACTIONS",
     "SYSTEM_USER_ID",
+    "TARGETED_WRITES",
+    "WIDENABLE",
     "AllowAll",
     "AuthCheck",
     "BindScheduler",
@@ -31,11 +34,14 @@ __all__ = [
     "PermissionHolders",
     "PrincipalSearch",
     "TenantLocale",
+    "Upload",
     "User",
     "UserBatchLookup",
     "UserDirectory",
     "UserLookup",
     "UserRecords",
+    "Write",
+    "WriteOp",
     "reserved_user_id",
 ]
 
@@ -59,9 +65,19 @@ __all__ = [
 # - `quota.view_balance`: a `QuotaSubject`, before showing a subject's numbers of a quota with `balances: "own"`
 #   that counts no private type (M8 spec §4.5).
 # - `resource.view_private`: the `ResourceOut`, before showing its private fields.
+# - `resource.write`, `resource_type.write`, `calendar.write`: a `Write` (M10 spec §3.1): the record as the user may
+#   see it (None for a create), the body, the keys whose value changes. Tenant-wide.
+# - `file.write`: a `Write` with `op="create"`, before a picture's bytes are read (no body) and after (`Upload`).
+# - `node.write`: a `Write` about a tree node (`NodeOut`), with the workspace.
+# - `booking_type.write`: a `Write` about a booking type; `copy` for a copy, the original as `record`.
+# - `quota.write`: a `Write` about a quota, a grant or an allowance, with the quota (`quota`, for a grant or an
+#   allowance) and the booking types it counts as it would be saved (`counted`); `run` for recompute and carry-over.
+# - `principals.search`: None, tenant-wide, then with each workspace until one allows.
+# The actions in `WIDENABLE` may be widened by active plugins (M10 spec §3.2); no other action can be.
 # `open_scheduler.permissions.decide()` answers them from the user's role assignments (M3 spec §3.3).
 # A host whose `authorize` refuses actions it doesn't know must allow the new ones: from M3 part B on, every read of a
-# booking asks `booking.view`.
+# booking asks `booking.view`; from M10 on, the writes of resources, resource types, calendars, pictures, tree nodes,
+# booking types and quotas ask the actions above, and the principals search asks `principals.search`.
 ACTIONS = (
     "tenant.admin",
     "workspace.view",
@@ -86,7 +102,68 @@ ACTIONS = (
     "quota.view_balance",
     "resource.view_private",
     "substitute.manage",
+    "resource.write",
+    "resource_type.write",
+    "calendar.write",
+    "file.write",
+    "node.write",
+    "booking_type.write",
+    "quota.write",
+    "principals.search",
 )
+
+TARGETED_WRITES: Final = frozenset(
+    {
+        "resource.write",
+        "resource_type.write",
+        "calendar.write",
+        "file.write",
+        "node.write",
+        "booking_type.write",
+        "quota.write",
+    }
+)
+"""The writes that ask an action of their own with a `Write` as the target (M10 spec §3.1)."""
+WIDENABLE: Final = frozenset({*TARGETED_WRITES, "principals.search", "resource.view_private"})
+"""The actions active plugins may widen (M10 spec §3.2); no other action can be."""
+
+WriteOp = Literal["create", "copy", "update", "delete", "run"]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Write:
+    """What a targeted write is about (M10 spec §3.1): the `target` of `TARGETED_WRITES`' actions.
+
+    - `op`: `create`, `copy` (a copy of `record`), `update`, `delete`, or `run` (recomputing or carrying over a quota).
+    - `record`: the record as stored, as the API shows it to the user (a resource without the private fields' values
+      they may not see); the original for a copy; None for a create.
+    - `body`: the request's body (`…In`, `…Patch`, `…CopyIn`, `CarryOverRunIn`, `QuotaRecomputeIn`, `Upload`); None
+      for a delete, and for a picture before its bytes are read.
+    - `changes`: the properties whose value the write changes, compared with what the user may see; for a create or a
+      copy, those the body sets.
+    - `workspace_id`: the workspace, for nodes, booking types and quotas; None for tenant-wide records.
+    - On `quota.write`: `quota`, a grant's or an allowance's quota (None for the quota itself); `counted`, the booking
+      types the quota counts as it would be saved (for a copy, the one the copy counts); `source_counted`, for a copy,
+      those the original counts."""
+
+    op: WriteOp
+    record: object | None
+    body: object | None = None
+    changes: frozenset[str] = frozenset()
+    workspace_id: uuid.UUID | None = None
+    quota: "QuotaOut | None" = None
+    counted: "tuple[BookingTypeOut, ...]" = ()
+    source_counted: "tuple[BookingTypeOut, ...]" = ()
+
+
+@dataclass(frozen=True, slots=True)
+class Upload:
+    """A picture being uploaded, as its bytes tell (M8 spec §6.1): the body of `file.write` once they're read."""
+
+    content_type: str
+    size: int
+    width: int
+    height: int
 
 
 SYSTEM_USER_ID = "open-scheduler"  # whom the library's own jobs act as (M3 spec §7.1)
@@ -182,7 +259,9 @@ class AuthCheck:
     `permissions.decide()` answers it (M4 spec §5.3); None on the core's. `claims` (experimental): what the caller's
     credentials say of them, checked, from the hooks' `request_claims`; empty when the check is about someone else (the
     user a substitute stands in for) and where there's no request (jobs, notices, calendar feeds), so a rule should
-    allow on a claim, never refuse on one.
+    allow on a claim, never refuse on one. `widen`: on the actions in `WIDENABLE`, when an active plugin widens
+    decisions (M10 spec §3.2), the service's way to ask them; `permissions.decide()` asks it only after its own rule
+    refused.
     """
 
     tenant_id: str
@@ -194,6 +273,7 @@ class AuthCheck:
     permissions: frozenset[str] = frozenset()
     plugin_rule: "Callable[[AuthCheck], bool] | None" = None
     claims: Mapping[str, object] = field(default_factory=Claims, repr=False, compare=False)
+    widen: "Callable[[AuthCheck], bool] | None" = field(default=None, repr=False, compare=False)
 
 
 @runtime_checkable

@@ -42,13 +42,14 @@ class PrincipalDirectory:
         return hooks
 
     def _require_admin(self) -> None:
-        """`tenant.admin`, or `workspace.admin` in some workspace, each as the host's `authorize` answers."""
+        """`principals.search`, tenant-wide, else in some workspace (M10 spec §3.1), as the host's `authorize`
+        answers."""
         with self._ctx.read() as s:
-            if self._ctx.allowed("tenant.admin", None):
+            if self._ctx.allowed("principals.search", None):
                 return
-            workspaces = s.scalars(select(Workspace).order_by(Workspace.id))
-            if any(self._ctx.allowed("workspace.admin", workspace_out(w)) for w in workspaces):
-                return
+            for workspace_id in s.scalars(select(Workspace.id).order_by(Workspace.id)):
+                if self._ctx.allowed("principals.search", None, workspace_id=workspace_id):
+                    return
         raise Forbidden("only admins may look up users and groups")
 
     def search(self, query: str, *, kinds: Collection[str] = KINDS, limit: int = MAX_FOUND) -> list[NamedPrincipalOut]:

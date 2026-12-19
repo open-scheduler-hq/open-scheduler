@@ -71,7 +71,7 @@ async function quotasOf(client: ApiClient, workspace: string): Promise<Quota[]> 
       params: { query: { workspace_id: workspace, limit: PAGE, ...(cursor ? { cursor } : {}) } },
     });
     if (error || !data) throw error ?? new Error('no quotas');
-    found.push(...data.items);
+    found.push(...data.items.filter((quota) => quota.prototype !== true)); // counts nothing (M10 spec §3.6)
     cursor = data.next_cursor;
   } while (cursor);
   return found;

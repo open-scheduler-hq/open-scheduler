@@ -60,9 +60,14 @@ export interface DraftInit {
   readonly description?: string | null;
 }
 
-/** The types a new booking may take: those that aren't archived (M8 spec §7.3). */
-export function openTypes<T extends Pick<BookingType, 'archived'>>(types: readonly T[]): T[] {
-  return types.filter((type) => type.archived !== true);
+/**
+ * The types a new booking may take: those that aren't archived (M8 spec §7.3) nor a kind's prototype (M10 spec
+ * §3.6).
+ */
+export function openTypes<T extends Pick<BookingType, 'archived'> & { readonly prototype?: boolean }>(
+  types: readonly T[],
+): T[] {
+  return types.filter((type) => type.archived !== true && type.prototype !== true);
 }
 
 /**

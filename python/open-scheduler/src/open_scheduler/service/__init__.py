@@ -46,7 +46,7 @@ from .booking_types import BookingTypes
 from .bookings import Bookings
 from .bridges import Bridges
 from .calendars import Calendars
-from .context import RULE_READ_LIMIT, BookingTarget, Context, check_filters, system_clock
+from .context import PLUGIN_CHECKED_KEY, RULE_READ_LIMIT, BookingTarget, Context, check_filters, system_clock
 from .delivery import DEFAULT_TIMEOUT, MAX_TIMEOUT
 from .event_reads import Events
 from .events import DEFAULT_RETENTION, MIN_RETENTION, PruneResult
@@ -257,8 +257,23 @@ class SchedulerSession:
             raise ValueError(f"unknown action {action!r}: neither the core's nor an active plugin's")
         if action.startswith("booking.") and not isinstance(target, BookingTarget):
             raise ValueError(f"{action} is asked about a booking: pass its BookingOut, a BookingDraft or a SeriesOut")
-        with self._ctx.operation():
+        with self._ctx.operation() as s:
             self._ctx.authorize(action, target, workspace_id=workspace_id)
+            plugin = self._ctx.plugin
+            if plugin is not None and action in self._ctx.plugins.actions and action.partition(".")[0] == plugin:
+                checked: set[str] = s.info.setdefault(PLUGIN_CHECKED_KEY, set())
+                checked.add(plugin)  # `as_plugin()` may follow, in this write (M10 spec §3.3)
+
+    @contextmanager
+    def as_plugin(self) -> Generator[None]:
+        """Inside `write()`, after `authorize()` allowed one of your plugin's own actions in it: write as the plugin
+        (M10 spec §3.3). Checks inside the block answer as for your plugin's jobs, so the services return what they
+        return to your jobs, private values included: don't hand it to the user as it is. Records and events keep the
+        user, and the events name your plugin as `via`, so its event handlers don't hear them. For keeping derived
+        records in step, never for skipping a check the user should face. `RuntimeError` outside a plugin route's
+        session, outside a write of this session, before that authorize, or inside another `as_plugin()`."""
+        with self._ctx.as_plugin():
+            yield
 
     def plugins(self, locale: str = "en") -> list[PluginOut]:
         """The active plugins, in name order, for any signed-in user (M4 spec §2.4), with their messages in `locale`,
@@ -396,15 +411,18 @@ class Scheduler:
 
     @contextmanager
     def session(
-        self, tenant_id: str, user: User, *, claims: Mapping[str, object] | None = None
+        self, tenant_id: str, user: User, *, claims: Mapping[str, object] | None = None, plugin: str | None = None
     ) -> Generator[SchedulerSession]:
-        """The operations for one tenant and one user. `ValueError` for a tenant id that isn't 1 to 64 characters, and
-        for a user id of the library's own (`open-scheduler`, `plugin:…`; `hooks.reserved_user_id`). `claims`
-        (experimental): what the user's credentials say of them, checked, for the host's `authorize`
-        (`AuthCheck.claims`)."""
+        """The operations for one tenant and one user. `ValueError` for a tenant id that isn't 1 to 64 characters, for
+        a user id of the library's own (`open-scheduler`, `plugin:…`; `hooks.reserved_user_id`), and for a `plugin`
+        that isn't active. `claims` (experimental): what the user's credentials say of them, checked, for the host's
+        `authorize` (`AuthCheck.claims`). `plugin`: the plugin whose route the session serves, which
+        `session.as_plugin()` acts as (M10 spec §3.3)."""
         self.db.session(tenant_id).close()  # validates the tenant id
         if reserved_user_id(user.id):
             raise ValueError(f"the user id {user.id!r} is reserved for the library")
+        if plugin is not None and plugin not in self.plugins.names:
+            raise ValueError(f"no active plugin {plugin!r}")
         ctx = Context(
             self.db,
             tenant_id,
@@ -418,6 +436,7 @@ class Scheduler:
             files=self.files,
             unnamed_file_limit=self.unnamed_file_limit,
             claims=Claims(claims),
+            plugin=plugin,
         )
         yield SchedulerSession(ctx, self.hub)
 

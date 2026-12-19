@@ -81,7 +81,7 @@ from .context import (
     ensure_external_id_free,
     field_defs,
     get_or_404,
-    lookup,
+    lookup_shared,
     paginate,
     raise_issues,
 )
@@ -136,7 +136,8 @@ class Series:
         check runs and nothing is kept (M5 spec §7.1)."""
         with self._ctx.write(dry_run=dry_run) as s:
             issues: list[Issue] = []
-            booking_type = lookup(s, BookingType, data.booking_type_id, ("booking_type_id",), issues)
+            # held while it can't become a prototype (M10 spec §3.6)
+            booking_type = lookup_shared(s, BookingType, data.booking_type_id, ("booking_type_id",), issues)
             resources = steps.lookup_resources(s, data.resources, issues)
             raise_issues(issues)
             assert booking_type is not None

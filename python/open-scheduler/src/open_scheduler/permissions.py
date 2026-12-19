@@ -11,17 +11,38 @@ A host that uses the model returns `decide(check)` from its `authorize` hook, or
         return decide(check)
 """
 
-from collections.abc import Iterable, Mapping
+import re
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
-from .hooks import ACTIONS, AuthCheck
-from .schemas import ApprovalSubstituteShared, QuotaSubject, ResourceOut, RoleAssignmentOut, RoleOut
+from .hooks import ACTIONS, WIDENABLE, AuthCheck, Write
+from .schemas import (
+    ApprovalSubstituteShared,
+    BookingTypeOut,
+    QuotaOut,
+    QuotaSubject,
+    ResourceOut,
+    RoleAssignmentOut,
+    RoleOut,
+)
 
 if TYPE_CHECKING:
     from .plugins.declarations import Permission
 
-__all__ = ["CORE_MODEL", "PERMISSIONS", "PRESETS", "PRESET_NAMES", "RoleModel", "decide"]
+__all__ = [
+    "BOOKING_TYPE_SCOPED_KEYS",
+    "CORE_MODEL",
+    "KIND_SCOPE",
+    "PERMISSIONS",
+    "PRESETS",
+    "PRESET_NAMES",
+    "QUOTA_SCOPED_KEYS",
+    "RoleModel",
+    "decide",
+    "is_kind_scoped",
+    "scoped_kinds",
+]
 
 PERMISSIONS: tuple[str, ...] = (
     "tenant.admin",
@@ -92,8 +113,68 @@ CORE_MODEL = RoleModel(PERMISSIONS, PRESETS, {})
 _BOOKING_WRITES = frozenset({"booking.create", "booking.update", "booking.delete", "booking.cancel"})
 
 
+KIND_SCOPE: Final = "booking_type.manage:"
+_KIND: Final = re.compile(r"[a-z][a-z0-9_-]{0,39}")
+BOOKING_TYPE_SCOPED_KEYS: Final = frozenset(
+    {"name", "color", "category", "archived", "default_amount", "tentative", "field_defs"}
+)
+"""What a kind-scoped manager may change of a booking type of their kind, or set on a copy of its prototype."""
+QUOTA_SCOPED_KEYS: Final = frozenset({"allowance"})
+"""What a kind-scoped manager may change of a quota that counts only types of their kind."""
+_QUOTA_COPY_KEYS: Final = frozenset({"booking_type_id", "allowance"})
+
+
+def is_kind_scoped(name: str) -> bool:
+    """Whether `name` is a kind-scoped permission, `booking_type.manage:<kind>` (M10 spec §3.6)."""
+    return name.startswith(KIND_SCOPE) and _KIND.fullmatch(name.removeprefix(KIND_SCOPE)) is not None
+
+
+def scoped_kinds(held: Iterable[str]) -> frozenset[str]:
+    """The kinds whose booking types `held` lets the user manage."""
+    return frozenset(name.removeprefix(KIND_SCOPE) for name in held if is_kind_scoped(name))
+
+
 def _holds(check: AuthCheck, permissions: Iterable[str]) -> bool:
-    return check.permissions.issuperset(permissions)
+    """Every permission held; a kind-scoped one also by `workspace.admin`, which allows all it allows (M10 spec
+    §3.6)."""
+    held = check.permissions
+    return all(p in held or (is_kind_scoped(p) and "workspace.admin" in held) for p in permissions)
+
+
+def _one_kind(types: Sequence[BookingTypeOut], kinds: frozenset[str], *, prototypes: bool) -> bool:
+    """`types` are non-empty, all of one kind the user manages, and all prototypes or none (`prototypes`)."""
+    return (
+        bool(types)
+        and len({t.kind for t in types}) == 1
+        and all(t.kind in kinds and t.prototype is prototypes for t in types)
+    )
+
+
+def _kind_scoped(check: AuthCheck) -> bool:
+    """`booking_type.write` or `quota.write` for a holder of `booking_type.manage:<kind>` (M10 spec §3.6)."""
+    target, kinds = check.target, scoped_kinds(check.permissions)
+    if not kinds or not isinstance(target, Write):
+        return False
+    record = target.record
+    if check.action == "booking_type.write":
+        if not isinstance(record, BookingTypeOut) or record.kind not in kinds:
+            return False
+        if target.op == "update":
+            return not record.prototype and target.changes <= BOOKING_TYPE_SCOPED_KEYS
+        return target.op == "copy" and record.prototype and target.changes <= BOOKING_TYPE_SCOPED_KEYS
+    if not isinstance(record, QuotaOut) or target.quota is not None:
+        return False  # grants and allowance rows, and creates: workspace admins only
+    if not _one_kind(target.counted, kinds, prototypes=False):
+        return False
+    if target.op == "update":
+        return not record.prototype and target.changes <= QUOTA_SCOPED_KEYS
+    return (
+        target.op == "copy"
+        and record.prototype
+        and _one_kind(target.source_counted, kinds, prototypes=True)
+        and {t.kind for t in target.source_counted} == {t.kind for t in target.counted}
+        and target.changes <= _QUOTA_COPY_KEYS
+    )
 
 
 def decide(check: AuthCheck) -> bool:
@@ -125,6 +206,14 @@ def decide(check: AuthCheck) -> bool:
     - `quota.view_balance`: `workspace.view`, and the subject is the user, or `workspace.admin`, or
       `booking.view_private` (M8 spec §4.5).
     - `resource.view_private`: `tenant.admin` (tenant-wide), or the resource is the user.
+    - `resource.write`, `resource_type.write`, `calendar.write`, `file.write` (M10 spec §3.1): `tenant.admin`,
+      tenant-wide.
+    - `node.write`, `booking_type.write`, `quota.write`: `workspace.admin` in the check's workspace.
+    - `booking_type.write` and `quota.write` also for a holder of `booking_type.manage:<kind>` there (M10 spec §3.6):
+      an update of a booking type of the kind, or a copy of its prototype, that changes only
+      `BOOKING_TYPE_SCOPED_KEYS`; an update of the allowance of a quota counting only non-prototype types of the
+      kind; a copy of a prototype quota onto one such type. `workspace.admin` holds every kind-scoped permission.
+    - `principals.search`: `tenant.admin` tenant-wide, or `workspace.admin` in the check's workspace.
     - `substitute.manage`, on an approval substitute row (M8 spec §3.3): the user's own row; another's with
       `workspace.view`, `workspace.admin` and `booking.approve` in its workspace, or `tenant.admin` for a tenant-wide
       one, so one gives only what one holds.
@@ -134,7 +223,17 @@ def decide(check: AuthCheck) -> bool:
 
     A plugin's action, one that isn't in `hooks.ACTIONS`, is answered by the plugin's rule, which the service puts on
     the check (`plugin_rule`, M4 spec §5.3); without one, it's refused. A core action is never answered by a rule.
+
+    An action in `hooks.WIDENABLE` that the rule above refuses is asked of the active plugins through `check.widen`
+    (M10 spec §3.2): one that answers `True` allows it. Nothing is ever narrowed, and no other action is widened.
     """
+    if _core(check):
+        return True
+    return check.widen is not None and check.action in WIDENABLE and check.widen(check) is True
+
+
+def _core(check: AuthCheck) -> bool:
+    """`decide()`'s own rule, before any plugin widens it."""
     if check.plugin_rule is not None and check.action not in ACTIONS:
         return bool(check.plugin_rule(check))
     action = check.action
@@ -166,6 +265,14 @@ def decide(check: AuthCheck) -> bool:
         if target.workspace_id is None:
             return "tenant.admin" in held
         return {"workspace.view", "workspace.admin", "booking.approve"} <= held
+    if action in ("resource.write", "resource_type.write", "calendar.write", "file.write"):
+        return check.workspace_id is None and "tenant.admin" in held
+    if action in ("booking_type.write", "quota.write"):
+        return check.workspace_id is not None and ("workspace.admin" in held or _kind_scoped(check))
+    if action == "node.write":
+        return check.workspace_id is not None and "workspace.admin" in held
+    if action == "principals.search":
+        return "tenant.admin" in held if check.workspace_id is None else "workspace.admin" in held
     if action == "resource.view_private":
         target = check.target
         if isinstance(target, ResourceOut) and target.user_id is not None and target.user_id == check.user.id:

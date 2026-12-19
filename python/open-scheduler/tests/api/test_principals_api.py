@@ -73,7 +73,7 @@ def test_bad_requests_are_422(client: TestClient, params: Any) -> None:
 
 def test_only_admins_may_ask(client: TestClient, hooks: HeaderHooks) -> None:
     create(client, "/workspaces", {"name": "Lab"})
-    hooks.deny = {"tenant.admin", "workspace.admin"}
+    hooks.deny = {"principals.search"}
     problem(client.get("/v1/principals", params={"query": "al"}), 403, "forbidden")
     problem(client.get("/v1/principals", params={"principal": "user:u1"}), 403, "forbidden")
 

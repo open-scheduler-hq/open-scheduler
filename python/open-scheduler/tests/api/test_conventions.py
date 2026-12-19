@@ -105,6 +105,9 @@ def test_hooks_receive_the_user_and_tenant(client: TestClient, hooks: HeaderHook
     create(client, "/workspaces", {"name": "Lab"})
     check = hooks.checks[-1]
     assert (check.tenant_id, check.user.id, check.action, check.target) == ("acme", "alice", "tenant.admin", None)
+    create(client, "/resource-types", {"name": "Device"})
+    check = hooks.checks[-1]
+    assert (check.action, type(check.target).__name__) == ("resource_type.write", "Write")  # M10 spec §3.1
     call(client, "GET", "/workspaces", status=200, headers={"X-Tenant": "globex"})
     assert call(client, "GET", "/workspaces", status=200, headers={"X-Tenant": "globex"})["items"] == []
 

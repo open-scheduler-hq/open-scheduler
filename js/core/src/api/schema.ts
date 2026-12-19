@@ -431,6 +431,27 @@ export interface paths {
         patch: operations["update_booking_type"];
         trace?: never;
     };
+    "/v1/booking-types/{booking_type_id}/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Copy Booking Type
+         * @description A new booking type with every property of this one but those given, and `prototype` false (M10 spec §3.6).
+         *     A manager of a kind (`booking_type.manage:<kind>`) copies only the kind's prototype.
+         */
+        post: operations["copy_booking_type"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/blocked-periods": {
         parameters: {
             query?: never;
@@ -901,6 +922,27 @@ export interface paths {
          *     with `on_exceed: warn`, saved with that warning.
          */
         post: operations["create_quota"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/quotas/{quota_id}/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Copy Quota
+         * @description A copy of a prototype quota counting `booking_type_id`, a type of the prototype's kind, named after it, with
+         *     `allowance` where given (M10 spec §3.6). It counts the type's bookings at once.
+         */
+        post: operations["copy_quota"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2434,6 +2476,32 @@ export interface components {
              */
             tentative?: boolean | null;
         };
+        /**
+         * BookingTypeCopyIn
+         * @description A copy of a booking type (M10 spec §3.6): every property of the original but these, where given, and
+         *     `prototype` false; its quotas aren't copied. Managers of a kind copy only the kind's prototype.
+         */
+        BookingTypeCopyIn: {
+            /** Name */
+            name: string;
+            /** Color */
+            color?: string | null;
+            /**
+             * Category
+             * @description A group the filter panel puts the type under, such as a client (M8 spec §7.2): trimmed, at most 100 characters; blank or null: none.
+             */
+            category?: string | null;
+            /** Archived */
+            archived?: boolean | null;
+            /** Default Amount */
+            default_amount?: number | null;
+            /** Tentative */
+            tentative?: boolean | null;
+            /** Field Defs */
+            field_defs?: components["schemas"]["FieldDef"][] | null;
+            /** External Id */
+            external_id?: string | null;
+        };
         /** BookingTypeIn */
         BookingTypeIn: {
             /**
@@ -2515,6 +2583,18 @@ export interface components {
              * @default false
              */
             archived?: boolean;
+            /**
+             * Kind
+             * @description What a host or plugin tells its booking types apart by, such as `course` (M10 spec §3.6): lowercase letters, digits, `_` and `-`; empty for none. Roles may hold `booking_type.manage:<kind>`.
+             * @default
+             */
+            kind?: string;
+            /**
+             * Prototype
+             * @description The kind's prototype (M10 spec §3.6): takes no bookings and isn't offered in booking forms; managers of the kind create types by copying it. At most one per kind and workspace.
+             * @default false
+             */
+            prototype?: boolean;
             /** Description */
             description?: string | null;
             /** Metadata */
@@ -2596,6 +2676,18 @@ export interface components {
              * @default false
              */
             archived?: boolean;
+            /**
+             * Kind
+             * @description What a host or plugin tells its booking types apart by, such as `course` (M10 spec §3.6): lowercase letters, digits, `_` and `-`; empty for none. Roles may hold `booking_type.manage:<kind>`.
+             * @default
+             */
+            kind?: string;
+            /**
+             * Prototype
+             * @description The kind's prototype (M10 spec §3.6): takes no bookings and isn't offered in booking forms; managers of the kind create types by copying it. At most one per kind and workspace.
+             * @default false
+             */
+            prototype?: boolean;
             /** Description */
             description: string | null;
             /** Metadata */
@@ -2664,6 +2756,16 @@ export interface components {
              * @description Closed to new bookings, series and moves to it (M8 spec §7.3); what's stored stays. Hidden from the booking form and, by default, the filter.
              */
             archived?: boolean | null;
+            /**
+             * Kind
+             * @description What a host or plugin tells its booking types apart by, such as `course` (M10 spec §3.6): lowercase letters, digits, `_` and `-`; empty for none. Roles may hold `booking_type.manage:<kind>`.
+             */
+            kind?: string | null;
+            /**
+             * Prototype
+             * @description The kind's prototype (M10 spec §3.6): takes no bookings and isn't offered in booking forms; managers of the kind create types by copying it. At most one per kind and workspace.
+             */
+            prototype?: boolean | null;
             /** Description */
             description?: string | null;
             /** Metadata */
@@ -3074,7 +3176,8 @@ export interface components {
          *     each changed property with its previous value, null when the reader may not see the subject as it was; `comment`,
          *     an approval's, a decline's or a cancellation's, as history comments show; `overridden`, the codes of the findings
          *     `override_rules` let through; `write`, the same for every event of one write, so a series' occurrences changed
-         *     with it can be told from changes made one by one (null for events logged before it was kept).
+         *     with it can be told from changes made one by one (null for events logged before it was kept). `via`: the plugin a
+         *     write was made through for the user (`session.as_plugin()`, M10 spec §3.3); null for none.
          */
         EventOut: {
             /**
@@ -3116,6 +3219,8 @@ export interface components {
             overridden: string[];
             /** Write */
             write?: string | null;
+            /** Via */
+            via?: string | null;
         };
         /**
          * EventPage
@@ -4493,6 +4598,22 @@ export interface components {
             pro_rate?: boolean | null;
         };
         /**
+         * QuotaCopyIn
+         * @description A copy of a prototype quota counting one booking type of its kind (M10 spec §3.6), named after the type, with
+         *     `allowance` where given, else the prototype's.
+         */
+        QuotaCopyIn: {
+            /**
+             * Booking Type Id
+             * Format: uuid
+             */
+            booking_type_id: string;
+            /** Allowance */
+            allowance?: number | null;
+            /** External Id */
+            external_id?: string | null;
+        };
+        /**
          * QuotaGrantIn
          * @description An extra amount for one subject, valid from `valid_from` to `valid_until` (both included; null: no end). A
          *     negative amount is a deduction, used on `valid_from` (M2 spec §6.3).
@@ -4639,6 +4760,12 @@ export interface components {
              * @enum {string}
              */
             balances?: "everyone" | "own";
+            /**
+             * Prototype
+             * @description The prototype of its booking type's kind (M10 spec §3.6): counts exactly one prototype booking type, counts no bookings and shows no balances; managers of the kind copy it.
+             * @default false
+             */
+            prototype?: boolean;
             /** Description */
             description?: string | null;
             /** Metadata */
@@ -4702,6 +4829,12 @@ export interface components {
              * @enum {string}
              */
             balances?: "everyone" | "own";
+            /**
+             * Prototype
+             * @description The prototype of its booking type's kind (M10 spec §3.6): counts exactly one prototype booking type, counts no bookings and shows no balances; managers of the kind copy it.
+             * @default false
+             */
+            prototype?: boolean;
             /** Description */
             description: string | null;
             /** Metadata */
@@ -4748,6 +4881,11 @@ export interface components {
             weight?: ("time" | "share") | null;
             /** Balances */
             balances?: ("everyone" | "own") | null;
+            /**
+             * Prototype
+             * @description The prototype of its booking type's kind (M10 spec §3.6): counts exactly one prototype booking type, counts no bookings and shows no balances; managers of the kind copy it.
+             */
+            prototype?: boolean | null;
             /** Description */
             description?: string | null;
             /** Metadata */
@@ -9045,6 +9183,95 @@ export interface operations {
             };
         };
     };
+    copy_booking_type: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                booking_type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BookingTypeCopyIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookingTypeOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     list_blocked_periods: {
         parameters: {
             query: {
@@ -11459,6 +11686,95 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["QuotaIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuotaOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    copy_quota: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                quota_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuotaCopyIn"];
             };
         };
         responses: {

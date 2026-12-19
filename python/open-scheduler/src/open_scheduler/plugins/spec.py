@@ -11,13 +11,14 @@ from pathlib import Path
 from typing import Any, Literal
 
 import pluggy
+from sqlalchemy.orm import Session
 
 from ..engine import BookingSpec
 from ..engine.calendars import Calendar
 from ..engine.fields import CustomFieldType
 from ..engine.quotas import QuotaCheck
 from ..engine.rules import NO_RULES, BlockedPeriodSpec, TypeRules
-from ..hooks import Hooks, User
+from ..hooks import AuthCheck, Hooks, User
 from .declarations import (
     Action,
     EncryptedColumn,
@@ -160,6 +161,20 @@ class HookSpec:
     @hookspec
     def actions(self) -> list[Action]:
         """The actions the plugin asks about, each with its rule (M4 spec §5.3)."""
+        raise NotImplementedError
+
+    @hookspec
+    def widen(self, check: AuthCheck, held: frozenset[str], read: Session) -> bool | None:  # pyright: ignore[reportUnusedParameter]
+        """Allow a core action the built-in rule refuses (M10 spec §3.2): asked only for `hooks.WIDENABLE`'s actions,
+        only when `permissions.decide()` refused, and only `True` allows; the host's `authorize` still has the last
+        word. `held`: the user's permissions in the check's workspace with their tenant-wide ones. `read`: the
+        operation's session, with the tenant filter, to read with, never to change (it doesn't flush while you read).
+
+        Look at `check.target.changes` and `.body` as well as `.record`: an update can move a record out of what your
+        permission covers. Widening `resource.write` doesn't widen `resource.view_private`: private fields keep their
+        values, and making a type's private field public asks `tenant.admin`, which no plugin widens. A list read may
+        ask once per row (`resource.view_private` on a list of resources): read little, and the same thing once per
+        operation. An implementation may take a subset of the arguments."""
         raise NotImplementedError
 
     @hookspec

@@ -1038,6 +1038,20 @@ print(pencilled.tentative, firm.tentative, firm.status)  # True False confirmed
 print(refused)  # [('booking_type.archived', 'booking_type_id')]
 ```
 
+**Kinds, prototypes and copies.** A booking type may name its `kind`, a short word your app chooses, such as `course`
+(a lowercase letter, then up to 39 lowercase letters, digits, `_` or `-`; empty: none). One type of a kind in a
+workspace may be its `prototype`: the pattern the kind's other types are copied from. A prototype takes no bookings: a
+booking, a series, a move to it and a free-time search on it are 422 `booking_type.prototype`. A workspace has one
+prototype per kind, and a type that has bookings or series can't become one. A quota may be a `prototype` too,
+counting exactly one prototype type, which no other prototype quota counts: it counts nothing, shows no balances and
+never carries over. `POST /v1/booking-types/{id}/copy` makes a new type with every property of the original but those
+you send (`name`, and `color`, `category`, `archived`, `default_amount`, `tentative`, `field_defs`, `external_id`),
+and `prototype` false; the original's quotas aren't copied. `POST /v1/quotas/{id}/copy` copies a prototype quota onto
+one type of its kind (`booking_type_id`), named after that type, with the prototype's settings and the `allowance` you
+send, if you send one; it counts the type's bookings at once. Copying a quota that isn't a prototype is 422
+`not_a_prototype`, onto a type of another kind `other_kind`. A role can let someone manage one kind's types without
+the rest of the workspace (section 9).
+
 ## 7. Series
 
 A series is a booking that repeats: a booking's fields plus a `rule`, a subset of an RFC 5545 `RRULE`.
@@ -1349,7 +1363,13 @@ those tenant-wide:
 
 | Action | Asked | `decide()` allows it with |
 |---|---|---|
-| `tenant.admin` | for tenant-wide records: workspaces, resource types, resources, calendars | `tenant.admin`, tenant-wide |
+| `tenant.admin` | for tenant-wide records: workspaces | `tenant.admin`, tenant-wide |
+| `resource.write`, `resource_type.write`, `calendar.write` | to create, change or delete one, with a `Write`: the `op`, the record as stored (as the user may see it), the `body` and the keys that change (`changes`) | `tenant.admin`, tenant-wide |
+| `file.write` | to upload a picture: asked twice, first with no record before a byte is read, then with an `Upload` (its content type, size and dimensions) once the bytes are checked | `tenant.admin`, tenant-wide |
+| `node.write` | to change the workspace's tree, with a `Write` | `workspace.admin` |
+| `booking_type.write` | to create, copy, change or delete a booking type, with a `Write` | `workspace.admin`, or `booking_type.manage:<kind>` for what a kind's manager may do (below) |
+| `quota.write` | for a quota, its grants and allowance rows, recomputing it and carrying it over, with a `Write` that holds the types the quota counts | the same |
+| `principals.search` | to search your directory for users and groups (`GET /v1/principals`) | `tenant.admin` tenant-wide, or `workspace.admin` in the workspace asked about |
 | `workspace.view`, `workspace.admin` | to see the workspace and what's in it, and to change it | the permission of the same name |
 | `workspace.book` | for the timeline's `actions`: may the user book here at all? | `booking.book_own` or `booking.book_any` |
 | `workspace.book_others` | for the `actions` (section 16): may the UI offer booking for someone else? | `booking.book_any` |
@@ -1362,6 +1382,20 @@ those tenant-wide:
 | `role.assign` | to create or delete an assignment | `workspace.admin` in its workspace (`tenant.admin` for a tenant-wide one), and every permission of the role |
 | `substitute.manage` | to create an approval substitute row, and to list or delete another user's (section 6), with the row as `target` | the row is the user's own, or `workspace.admin` and `booking.approve` in its workspace (`tenant.admin` for a row without one) |
 | `<plugin>.<action>` | by a plugin, about what it names (section 13) | the plugin's own rule |
+
+If your hook refuses actions it doesn't know, allow these, or admins lose resources, types, calendars, pictures, trees,
+booking types and quotas: before M10 those writes asked `tenant.admin` and `workspace.admin`. A hook that calls
+`decide()` needs nothing new. A plugin can widen these seven writes, `principals.search` and `resource.view_private`
+for its own users (section 13).
+
+**Managers of a kind.** A role may hold `booking_type.manage:<kind>`, for one `kind` of booking types (section 6); no
+preset has one. In the workspace, its holder may change a type of the kind (its name, color, category, `archived`,
+`default_amount`, `tentative` and `field_defs`, nothing else), copy the kind's prototype, set the `allowance` of a
+quota that counts only types of the kind, and copy the kind's prototype quota onto one of them. Not the prototype
+itself, not creating a type from nothing or deleting one, not grants, allowance rows, recomputing or carrying over.
+`workspace.admin` holds every kind-scoped permission: it allows all they allow, and counts as holding them when a role
+is written or given, so a workspace admin can give a role with `booking_type.manage:course`, and a holder of
+`booking_type.manage:trip` alone can't.
 
 `check.booking` holds `own` and `involved` on every `booking.*` action. If your hook refuses actions it doesn't know,
 allow the new ones as later milestones add them, or users lose access: with M3's part B, every read of a booking asks
@@ -1477,7 +1511,8 @@ changed, approved, declined, cancelled or deleted; workspaces, their trees and t
 roles and the rest created, changed or deleted. An event holds a `seq` that counts up by one in each tenant, who did
 it, the record as the API showed it after the change (before it, for a deletion), and for a change, each changed
 property's previous value. A write that fails appends nothing, and neither do a dry run and an update that changes
-nothing.
+nothing. When a plugin wrote on the user's behalf (`session.as_plugin()`, section 13), the event keeps the user as
+its actor and names the plugin in `via`; otherwise `via` is null.
 
 **Reading the log.** `GET /v1/events?after=<seq>`, for `tenant.admin`, returns the events after a seq, in order, each
 as the reader may see it (section 10). Keep the answer's `last_seq` and send it as the next `after`; you've caught up
@@ -1828,6 +1863,63 @@ touches the tenant's own roles, and nothing catches up by itself. An `Action` ho
 `decide()` applies; your hook gets the check as for the core's actions, with the booking's facts when the target is a
 booking. If your `authorize` doesn't call `decide()`, answer the plugin's actions yourself: refusing actions you don't
 know stays safe.
+
+**Widening a decision.** A plugin's `widen(check, held, read)` hook may allow what the core model refuses: `held` is
+the user's permissions where the check is, and `read` a session in the check's tenant to look things up with, which
+writes nothing. It's asked only for the actions in `WIDENABLE` (the seven targeted writes of section 9,
+`principals.search` and `resource.view_private`), only after `decide()` refused, and only `True` allows: `None` and
+`False` leave the refusal, and an exception or any other answer is logged and refuses. It runs inside `decide()`, so
+your hook keeps the last word: one that refuses after `decide()` allowed still refuses. Look at what a write changes,
+`changes` and `body`, not only at `record`: an update that moves a resource to another type has the old type in
+`record` and the new one in `body`. Private fields stay with who may see them. A widened writer who may not see a
+resource's private field gets 422 `field.private` for sending it, and making a private field public asks
+`tenant.admin`, which nobody widens. A list asks `resource.view_private` once for each row with private fields, so
+keep `widen` quick there. This plugin lets holders of `rooms.manage` change the resources of one resource type:
+
+```python
+import uuid
+
+from sqlalchemy.orm import Session as ReadSession
+
+from open_scheduler.hooks import Write
+from open_scheduler.schemas import ResourceIn, ResourceOut, ResourcePatch
+
+
+class RoomManagers:
+    OPEN_SCHEDULER_NAME = "rooms"
+    OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"
+
+    def __init__(self, resource_type_id: uuid.UUID) -> None:
+        self.resource_type_id = resource_type_id
+
+    @hookimpl
+    def permissions(self) -> list[Permission]:
+        return [Permission("rooms.manage", presets=("admin",))]
+
+    @hookimpl
+    def widen(self, check: AuthCheck, held: frozenset[str], read: ReadSession) -> bool | None:
+        target = check.target
+        if check.action != "resource.write" or "rooms.manage" not in held or not isinstance(target, Write):
+            return None
+        types: set[uuid.UUID | None] = set()
+        if isinstance(target.record, ResourceOut):  # the resource as stored: an update's or a delete's
+            types.add(target.record.resource_type_id)
+        if isinstance(target.body, ResourceIn):  # a new resource
+            types.add(target.body.resource_type_id)
+        if isinstance(target.body, ResourcePatch) and "resource_type_id" in target.changes:  # moved to another type
+            types.add(target.body.resource_type_id)
+        return types == {self.resource_type_id}
+```
+
+**Writing as your plugin.** A plugin's route acts as the signed-in user, so a write the user may not make is refused
+even when the plugin decided they may: a plugin that lets someone tag their bookings may still need to change a record
+they can't. `session.as_plugin()` writes as the plugin, in the caller's `session.write()`, after `authorize()`
+allowed one of the plugin's own actions in that write: checks inside the block answer as for the plugin's jobs. It
+works only on a session that serves the plugin's own route, not inside another `as_plugin()`, and is a `RuntimeError`
+otherwise. Inside it, the services return what they return to the plugin's jobs, private values included, so don't
+hand that to the user as it is. Records and events keep the user as their actor, and the events name the plugin in
+`via`; the plugin's handlers skip events with its own `via`, as they skip its jobs' writes. Use it to keep derived
+records in step, never to skip a check the user should face.
 
 **Jobs and handlers.** A write that appends an event queues a job for each handler whose `events` match it (patterns
 as webhooks take them), in the same transaction. The worker runs it: in your app's process, in

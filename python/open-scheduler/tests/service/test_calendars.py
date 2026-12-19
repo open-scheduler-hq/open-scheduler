@@ -339,7 +339,7 @@ def test_writes_need_tenant_admin_and_reads_a_user(db: Database) -> None:
 
         def authorize(self, check: AuthCheck) -> bool:
             checks.append(check)
-            return check.action != "tenant.admin" or not denied
+            return check.action != "calendar.write" or not denied
 
     denied = False
     with Scheduler(db, Hooks(), load_entry_points=False).session("acme", ALICE) as s:  # pyright: ignore[reportArgumentType]

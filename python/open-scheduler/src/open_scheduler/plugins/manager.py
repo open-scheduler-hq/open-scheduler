@@ -33,7 +33,7 @@ from pydantic import BaseModel
 
 from .. import __version__
 from ..engine.fields import Issue
-from ..hooks import Hooks
+from ..hooks import AuthCheck, Hooks
 from ..permissions import PRESETS, RoleModel
 from ..schemas import is_event_pattern
 from ..templates import MAX_BYTES, check_document
@@ -63,6 +63,8 @@ from .declarations import (
 from .spec import PROJECT, BookingCheck, Finding, HookSpec
 
 if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
+
     from ..service.jobs import Kind
 
 __all__ = [
@@ -783,6 +785,32 @@ class Plugins:
             module = _checked_ui_module(plugin, objects[plugin], value)
             if module is not None:
                 self.ui_modules[plugin] = module
+
+        active = {plugin.name for plugin in self.active}
+        self.widening: bool = any(impl.plugin_name in active for impl in self._caller("widen").get_hookimpls())
+        """Whether an active plugin implements `widen` (M10 spec §3.2)."""
+        self._odd_widen: set[str] = set()  # plugins already logged for an answer other than a bool or None
+
+    def widen(self, check: AuthCheck, read: "Session") -> bool:
+        """Whether an active plugin widens `check` (M10 spec §3.2): asked in name order; the first `True` allows. A
+        plugin that raises, or answers anything but a bool or None, counts as no, and is logged."""
+        active = {plugin.name for plugin in self.active}
+        given: dict[str, object] = {"check": check, "held": check.permissions, "read": read}
+        with read.no_autoflush:
+            for impl in sorted(self._caller("widen").get_hookimpls(), key=lambda impl: impl.plugin_name):
+                if impl.plugin_name not in active:
+                    continue
+                try:
+                    answer = impl.function(**{name: given[name] for name in impl.argnames})
+                except Exception:
+                    _log.exception("plugin %r: widen() raised on %s; it counts as no", impl.plugin_name, check.action)
+                    continue
+                if answer is True:
+                    return True
+                if answer is not None and answer is not False and impl.plugin_name not in self._odd_widen:
+                    self._odd_widen.add(impl.plugin_name)
+                    _log.warning("plugin %r: widen() must answer True, False or None, not %r", impl.plugin_name, answer)
+        return False
 
     # --- reading ----------------------------------------------------------------------------------------------------
 

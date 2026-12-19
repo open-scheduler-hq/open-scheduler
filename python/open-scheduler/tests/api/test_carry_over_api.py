@@ -48,7 +48,7 @@ def test_the_refusals(client: TestClient, hooks: HeaderHooks) -> None:
         ("value.invalid", ["period"])
     ]
     assert client.post(f"/v1/quotas/{quota['id']}/carry-over", json={"period": "soon"}).status_code == 422
-    hooks.deny = {"workspace.admin"}
+    hooks.deny = {"quota.write"}
     problem(client.post(f"/v1/quotas/{quota['id']}/carry-over", json={"period": "2027-06-01"}), 403, "forbidden")
 
 

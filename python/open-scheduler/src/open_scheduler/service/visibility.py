@@ -170,6 +170,38 @@ class Visibility:
             return resource
         return resource.model_copy(update={"fields": redact_fields(resource.fields, defs)})
 
+    def written_resource_fields(
+        self,
+        stored: ResourceOut,
+        values: Mapping[str, object],
+        stored_defs: Sequence[FieldDef],
+        defs: Sequence[FieldDef],
+        sent: Mapping[str, object] | None,
+    ) -> tuple[dict[str, object] | None, list[Issue]]:
+        """The `fields` a resource write saves, and its `field.private` issues (M3 spec §4.3 as for bookings, M10 spec
+        §3.2). A user not allowed `resource.view_private` on the stored resource (asked only when its type or the new
+        one has private fields) can't touch its private fields: they keep their stored `values`; sending one is 422
+        `field.private` at `fields/<key>`, whatever its value; and so is changing to a type where one of them isn't
+        private. Values a removed field left behind, under keys the stored type doesn't define, count as private
+        fields: moving to a type that defines one publicly would show them (M3 spec §4.8). The fields are None when
+        `sent` is."""
+        defined = {d.key for d in stored_defs}
+        leftovers = [key for key in values if key not in defined]
+        hidden = [*(d.key for d in stored_defs if d.private), *leftovers]
+        still = {d.key for d in defs if d.private}
+        shown = {d.key for d in defs if not d.private}
+        lost = [key for key in hidden if key not in still and (key in shown or key not in leftovers)]
+        private = {*hidden, *still}
+        if (sent is None and not lost) or self.resource_fields(stored, sorted(private)):
+            return (None if sent is None else dict(sent)), []
+        keys = [key for key in sent or {} if key in private]
+        keys += [key for key in lost if key not in keys]
+        issues = [Issue("field.private", ("fields", key)) for key in keys]
+        if sent is None:
+            return None, issues
+        kept = {key: value for key, value in values.items() if key in hidden}
+        return {**{key: value for key, value in sent.items() if key not in private}, **kept}, issues
+
     def resource_fields(self, resource: ResourceOut, keys: Collection[str]) -> bool:
         """Whether the user may see the resource's private fields `keys` (`resource.view_private`), asked only when
         there are some."""

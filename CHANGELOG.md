@@ -11,6 +11,11 @@ Everything below will be the first release, 0.1.0: the v1 roadmap ([docs/roadmap
 
 ### Changed
 
+- **Writes ask targeted actions** (M10 spec §3.1): `resource.write`, `resource_type.write`, `calendar.write` and
+  `file.write` where they asked `tenant.admin`, `node.write`, `booking_type.write` and `quota.write` where they asked
+  `workspace.admin`, and `principals.search` for directory searches, each with a `Write` (or `Upload`) target that says
+  what changes. `decide()` answers them as before. **A host whose hook refuses actions it doesn't know must allow
+  these**, or admins lose resources, types, calendars, pictures, trees, booking types and quotas.
 - **The app and the engine compress the API's answers to reads** (GZip, 1 KB and more; not the event stream), and an
   app with a server of its own can with `open_scheduler.server.CompressedReads`.
 - **`<os-balances>` shows four cards, then "Show all"** (`limit`), the person's own before the workspace's, and reads
@@ -55,6 +60,17 @@ Everything below will be the first release, 0.1.0: the v1 roadmap ([docs/roadmap
 
 ### Added
 
+- **Plugins can widen a decision** (M10 spec §3.2): `widen(check, held, read)` may allow the actions in `WIDENABLE`
+  that `decide()` refused, for the plugin's own users; the host's hook keeps the last word. A widened writer never
+  reaches private fields: sending a private field of a resource they may not see is 422 `field.private`, and making a
+  private field public asks `tenant.admin`.
+- **A plugin's route can write as the plugin** (M10 spec §3.3): `session.as_plugin()`, after the plugin's own action
+  was allowed in the write. Its events keep the user as actor and name the plugin in `via` (new on every event), and
+  that plugin's handlers skip them.
+- **Kinds, prototypes and copies** (M10 spec §3.6): booking types have a `kind` and may be their kind's `prototype`,
+  which takes no bookings; prototype quotas count nothing. `POST /v1/booking-types/{id}/copy` and
+  `POST /v1/quotas/{id}/copy` copy them, and a role holding `booking_type.manage:<kind>` lets its holders copy and tune
+  one kind's types and quota allowances. Migration 0022 adds the columns.
 - **A host's own rule can read the token's claims** (experimental): `AuthCheck.claims`, the verified claims of the
   caller's token, read-only, from `JwtHooks` or any host's `request_claims(request)`.
 - **The scheduling engine** (`open-scheduler`, Python 3.11+): resource types and booking types with custom fields,

@@ -652,6 +652,12 @@ def _(frank: TestClient, s: Seed) -> None:
     ask(frank, "PATCH", f"/booking-types/{s.sick}", {"private_label": "Away"}, status=200)
 
 
+@probe("POST", "/booking-types/{booking_type_id}/copy")
+def _(frank: TestClient, s: Seed) -> None:
+    copied = ask(frank, "POST", f"/booking-types/{s.sick}/copy", {"name": "Sick copy"}, status=201)
+    assert copied["privacy"] == "private"  # a copy shows no more than the original (M10 spec §3.6)
+
+
 @probe("DELETE", "/booking-types/{booking_type_id}")
 def _(frank: TestClient, s: Seed) -> None:
     ask(frank, "DELETE", f"/booking-types/{s.sick}", status=403)  # the quotas would count no private type
@@ -934,6 +940,11 @@ def _(frank: TestClient, s: Seed) -> None:
 def _(frank: TestClient, s: Seed) -> None:
     assert ask(frank, "GET", f"/quotas/{s.sick_days}/balances", status=200)["items"] == []
     ask(frank, "GET", f"/quotas/{s.sick_days}/balances", status=403, params={"subject": "bob"})
+
+
+@probe("POST", "/quotas/{quota_id}/copy")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "POST", f"/quotas/{s.sick_days}/copy", {"booking_type_id": s.sick}, status=422)  # not a prototype
 
 
 @probe("POST", "/quotas/{quota_id}/recompute")

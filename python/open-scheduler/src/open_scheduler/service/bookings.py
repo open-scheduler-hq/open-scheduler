@@ -56,7 +56,7 @@ from .context import (
     ensure_external_id_free,
     field_defs,
     get_or_404,
-    lookup,
+    lookup_shared,
     paginate,
     raise_issues,
 )
@@ -94,7 +94,8 @@ class Bookings:
         """`dry_run`: run every check and save nothing; the answer adds `usage` (M2 spec §8.5)."""
         with self._ctx.write(dry_run=dry_run) as s:
             issues: list[Issue] = []
-            booking_type = lookup(s, BookingType, data.booking_type_id, ("booking_type_id",), issues)
+            # held while it can't become a prototype (M10 spec §3.6)
+            booking_type = lookup_shared(s, BookingType, data.booking_type_id, ("booking_type_id",), issues)
             resources = steps.lookup_resources(s, data.resources, issues)
             raise_issues(issues)
             assert booking_type is not None
@@ -181,7 +182,8 @@ class Bookings:
             issues: list[Issue] = []
             new_type: BookingType | None = None
             if "booking_type_id" in changes:
-                new_type = lookup(s, BookingType, changes["booking_type_id"], ("booking_type_id",), issues)
+                # held while it can't become a prototype (M10 spec §3.6)
+                new_type = lookup_shared(s, BookingType, changes["booking_type_id"], ("booking_type_id",), issues)
             resources: dict[uuid.UUID, Resource] = {}
             if patch.resources is not None:
                 resources = steps.lookup_resources(s, patch.resources, issues)

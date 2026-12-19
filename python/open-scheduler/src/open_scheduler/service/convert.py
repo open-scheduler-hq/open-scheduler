@@ -189,6 +189,8 @@ def booking_type_out(t: BookingType) -> BookingTypeOut:
         tentative=t.tentative,
         category=t.category,
         archived=t.archived,
+        kind=t.kind,
+        prototype=t.prototype,
         description=t.description,
         metadata=t.meta,
         external_id=t.external_id,
@@ -326,6 +328,7 @@ def quota_out(q: Quota) -> QuotaOut:
         pro_rate=None if q.pro_rate is None else ProRateIn.model_validate(q.pro_rate),
         weight=q.weight,  # pyright: ignore[reportArgumentType]
         balances=q.balances,  # pyright: ignore[reportArgumentType]
+        prototype=q.prototype,
         description=q.description,
         metadata=q.meta,
         external_id=q.external_id,

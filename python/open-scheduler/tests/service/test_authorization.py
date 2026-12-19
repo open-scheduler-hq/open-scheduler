@@ -6,7 +6,7 @@ import pytest
 from starlette.requests import Request
 
 from open_scheduler.errors import Forbidden, NotFound
-from open_scheduler.hooks import AuthCheck, User
+from open_scheduler.hooks import AuthCheck, User, Write
 from open_scheduler.ids import uuid7
 from open_scheduler.schemas import (
     BlockedPeriodIn,
@@ -65,19 +65,36 @@ def test_tenant_admin_covers_workspaces_types_and_resources(s: SchedulerSession,
     rt = resource_type(s)
     scope = resource(s, "Microscope", type_=rt)
     deny(hooks, "tenant.admin")
-    for attempt in (
-        lambda: workspace(s),
-        lambda: resource_type(s),
-        lambda: s.resource_types.update(rt.id, ResourceTypePatch(name="x")),
-        lambda: resource(s, "x", type_=rt),
-        lambda: s.resources.update(scope.id, ResourcePatch(name="x")),
-        lambda: s.resources.delete(scope.id),
-        lambda: s.resource_types.delete(rt.id),
-    ):
-        with pytest.raises(Forbidden):
-            attempt()
+    with pytest.raises(Forbidden):
+        workspace(s)
     assert {c.action for c in hooks.checks} == {"tenant.admin"}
     assert all(c.target is None and c.tenant_id == "acme" and c.user == ALICE for c in hooks.checks)
+    # Resource types and resources ask their own actions (M10 spec §3.1), with a `Write` as the target.
+    for action, attempts in (
+        (
+            "resource_type.write",
+            (
+                lambda: resource_type(s),
+                lambda: s.resource_types.update(rt.id, ResourceTypePatch(name="x")),
+                lambda: s.resource_types.delete(rt.id),
+            ),
+        ),
+        (
+            "resource.write",
+            (
+                lambda: resource(s, "x", type_=rt),
+                lambda: s.resources.update(scope.id, ResourcePatch(name="x")),
+                lambda: s.resources.delete(scope.id),
+            ),
+        ),
+    ):
+        deny(hooks, action)
+        for attempt in attempts:
+            with pytest.raises(Forbidden):
+                attempt()
+        asked = [c for c in hooks.checks if c.action == action]
+        assert len(asked) == len(attempts)
+        assert all(isinstance(c.target, Write) and c.tenant_id == "acme" and c.user == ALICE for c in asked)
     assert s.resources.get(scope.id).name == "Microscope"  # reading needs only a user
     assert len(s.resource_types.list().items) == 1
 
@@ -116,23 +133,41 @@ def test_workspace_admin(s: SchedulerSession, hooks: Recorder) -> None:
     group = place(s, ws, "Group")
     type_ = booking_type(s, ws)
     period = s.blocked_periods.create(BlockedPeriodIn(workspace_id=ws.id, name="Closing", start=at(0), end=at(1)))
-    deny(hooks, "workspace.admin")
-    for attempt in (
-        lambda: s.workspaces.update(ws.id, WorkspacePatch(name="x")),
-        lambda: place(s, ws, "Other"),
-        lambda: s.nodes.update(group.id, NodePatch(label="x")),
-        lambda: s.nodes.delete(group.id),
-        lambda: booking_type(s, ws, "Other"),
-        lambda: s.booking_types.update(type_.id, BookingTypePatch(name="x")),
-        lambda: s.booking_types.delete(type_.id),
-        lambda: s.blocked_periods.create(BlockedPeriodIn(workspace_id=ws.id, name="x", start=at(0), end=at(1))),
-        lambda: s.blocked_periods.update(period.id, BlockedPeriodPatch(name="x")),
-        lambda: s.blocked_periods.delete(period.id),
-        lambda: s.workspaces.delete(ws.id),
+    # Nodes and booking types ask their own actions (M10 spec §3.1); the workspace and its blocked periods keep
+    # `workspace.admin`.
+    for action, attempts in (
+        (
+            "node.write",
+            (
+                lambda: place(s, ws, "Other"),
+                lambda: s.nodes.update(group.id, NodePatch(label="x")),
+                lambda: s.nodes.delete(group.id),
+            ),
+        ),
+        (
+            "booking_type.write",
+            (
+                lambda: booking_type(s, ws, "Other"),
+                lambda: s.booking_types.update(type_.id, BookingTypePatch(name="x")),
+                lambda: s.booking_types.delete(type_.id),
+            ),
+        ),
+        (
+            "workspace.admin",
+            (
+                lambda: s.workspaces.update(ws.id, WorkspacePatch(name="x")),
+                lambda: s.blocked_periods.create(BlockedPeriodIn(workspace_id=ws.id, name="x", start=at(0), end=at(1))),
+                lambda: s.blocked_periods.update(period.id, BlockedPeriodPatch(name="x")),
+                lambda: s.blocked_periods.delete(period.id),
+                lambda: s.workspaces.delete(ws.id),
+            ),
+        ),
     ):
-        with pytest.raises(Forbidden):
-            attempt()
-    assert {c.action for c in hooks.checks} == {"workspace.admin"}
+        deny(hooks, action)
+        for attempt in attempts:
+            with pytest.raises(Forbidden):
+                attempt()
+        assert {c.action for c in hooks.checks} == {action}
 
 
 def test_booking_actions_and_targets(s: SchedulerSession, hooks: Recorder) -> None:

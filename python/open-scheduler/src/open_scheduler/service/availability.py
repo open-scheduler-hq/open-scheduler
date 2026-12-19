@@ -121,6 +121,8 @@ class Availability:
                     raise ValidationFailed(
                         [Issue("reference.not_found", ("booking_type_id",), {"id": str(booking_type_id)})]
                     )
+                if booking_type.prototype:  # M10 spec §3.6
+                    raise ValidationFailed([Issue("booking_type.prototype", ("booking_type_id",))])
                 if booking_type.archived:
                     raise ValidationFailed([Issue("booking_type.archived", ("booking_type_id",))])
                 rules = type_rules(booking_type)

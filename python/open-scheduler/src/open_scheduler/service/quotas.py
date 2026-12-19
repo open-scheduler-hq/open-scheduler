@@ -1,15 +1,19 @@
-"""Quota, grant and allowance operations, balances and recomputing (M2 spec §6). Writes need `workspace.admin` on
-the quota's workspace and lock the quota's row; reads need `workspace.view`.
+"""Quota, grant and allowance operations, balances and recomputing (M2 spec §6). Writes need `quota.write` (M10 spec
+§3.1; `workspace.admin` on the quota's workspace by default) and lock the quota's row; reads need `workspace.view`.
 
 Subjects follow the quota's `per`: a resource id of the tenant (stored in its canonical form), a user id (1–255
 characters), or "" for `per: workspace`.
 """
 
+import copy as deep
 import uuid
 from collections.abc import Sequence
 from datetime import date
+from functools import partial
 from typing import Any
 
+import sqlalchemy as sa
+from pydantic import BaseModel
 from sqlalchemy import delete, select
 
 from ..engine.carry import check_expiry
@@ -17,10 +21,12 @@ from ..engine.fields import Issue
 from ..engine.localtime import at, local_date, zone
 from ..engine.quotas import QuotaPeriod, period_of
 from ..errors import InvalidState
+from ..hooks import Write, WriteOp
 from ..schemas import (
     EARLIEST_DATE,
     LATEST_DATE,
     BalanceOut,
+    BookingTypeOut,
     CarryOverIn,
     CarryOverOut,
     CarryOverRunIn,
@@ -29,6 +35,7 @@ from ..schemas import (
     QuotaAllowanceIn,
     QuotaAllowanceOut,
     QuotaAllowancePatch,
+    QuotaCopyIn,
     QuotaGrantIn,
     QuotaGrantOut,
     QuotaGrantPatch,
@@ -37,6 +44,7 @@ from ..schemas import (
     QuotaPatch,
     QuotaRecomputeIn,
     QuotaRecomputeOut,
+    _Patch,  # pyright: ignore[reportPrivateUsage]
 )
 from ..storage.models import (
     Booking,
@@ -64,9 +72,18 @@ from .context import (
     paginate,
     raise_issues,
 )
-from .convert import carry_over_in, carry_over_stored, quota_allowance_out, quota_grant_out, quota_out, workspace_out
+from .convert import (
+    booking_type_out,
+    carry_over_in,
+    carry_over_stored,
+    quota_allowance_out,
+    quota_grant_out,
+    quota_out,
+    workspace_out,
+)
 from .quota_usage import recount, subject_balances
 from .visibility import Visibility, subject_users
+from .write_targets import changed_keys
 
 __all__ = ["QuotaAllowances", "QuotaGrants", "Quotas"]
 
@@ -115,6 +132,28 @@ def _settings_issues(
         elif pro_rate.start_field == pro_rate.end_field:
             issues.append(Issue("value.invalid", ("pro_rate", "end_field"), {"reason": "pro_rate_fields"}))
     return issues
+
+
+def _quota_prototype_issues(
+    s: OSSession, workspace_id: uuid.UUID, ids: Sequence[uuid.UUID], prototype: bool, own_id: uuid.UUID | None
+) -> list[Issue]:
+    """A prototype quota (M10 spec §3.6) counts exactly one booking type, a prototype, which no other prototype quota
+    counts. Read under the workspace's quota counting lock."""
+    if not prototype:
+        return []
+    refused = [Issue("value.invalid", ("prototype",), {"reason": "prototype_quota"})]
+    if len(set(ids)) != 1:
+        return refused
+    [only] = set(ids)
+    type_ = s.get(BookingType, only)
+    if type_ is None or type_.workspace_id != workspace_id or not type_.prototype:
+        return refused
+    others = select(Quota).where(Quota.workspace_id == workspace_id, Quota.prototype.is_(True))
+    if own_id is not None:
+        others = others.where(Quota.id != own_id)
+    if any(str(only) in q.booking_type_ids for q in s.scalars(others)):
+        return refused
+    return []
 
 
 def _pro_rate_in(stored: dict[str, Any] | None) -> ProRateIn | None:
@@ -195,16 +234,69 @@ class _QuotaAccess:
         self._ctx.authorize("workspace.view", workspace_out(workspace))
         return quota
 
-    def _writable(self, s: OSSession, quota_id: uuid.UUID, *, counting: bool = False) -> Quota:
-        """The quota, authorized for `workspace.admin`, locked and read again. `counting`: the write changes which
-        types it counts, so it first holds its workspace's quota counting exclusive (`Database.lock_quota_counting`)."""
+    def _quota_write(
+        self,
+        s: OSSession,
+        quota: Quota,
+        *,
+        op: WriteOp,
+        body: object | None,
+        part_of_quota: bool,
+        part: QuotaGrantOut | QuotaAllowanceOut | None,
+        counted: tuple[BookingTypeOut, ...] | None = None,
+        source_counted: tuple[BookingTypeOut, ...] = (),
+    ) -> Write:
+        """The target of `quota.write` (M10 spec §3.1): the quota, or a grant or an allowance of it (`part_of_quota`;
+        `part` None for a create), the keys that change, and the types the quota counts as it would be saved. A copy
+        gives `counted`, the type the copy would count, and `source_counted`, the prototype's."""
+        stored = quota_out(quota)
+        ids: Sequence[object] = list(quota.booking_type_ids)
+        if not part_of_quota and isinstance(body, QuotaPatch) and "booking_type_ids" in body.model_fields_set:
+            ids = list(body.booking_type_ids or [])
+        record: BaseModel | None = part if part_of_quota else stored
+        if op == "update" and isinstance(body, _Patch) and record is not None:
+            changes = changed_keys(body.changes(), record)
+        elif op in ("create", "copy") and isinstance(body, BaseModel):
+            changes = frozenset(body.model_fields_set)
+        else:
+            changes = frozenset[str]()
+        return Write(
+            op=op,
+            record=record,
+            body=body,
+            changes=changes,
+            workspace_id=quota.workspace_id,
+            quota=stored if part_of_quota else None,
+            counted=types_out(s, ids) if counted is None else counted,
+            source_counted=source_counted,
+        )
+
+    def _writable(
+        self,
+        s: OSSession,
+        quota_id: uuid.UUID,
+        *,
+        op: WriteOp,
+        body: object | None,
+        part_of_quota: bool,
+        part: QuotaGrantOut | QuotaAllowanceOut | None = None,
+        counting: bool = False,
+        counted: tuple[BookingTypeOut, ...] | None = None,
+    ) -> Quota:
+        """The quota, authorized for `quota.write` (M10 spec §3.1), locked, read again, and authorized again as it is
+        now. `counting`: the write changes which types it counts, so it first holds its workspace's quota counting
+        exclusive (`Database.lock_quota_counting`)."""
         quota = get_or_404(s, Quota, quota_id)
-        workspace = get_or_404(s, Workspace, quota.workspace_id)
-        self._ctx.authorize("workspace.admin", workspace_out(workspace))
+        get_or_404(s, Workspace, quota.workspace_id)
+        ask = partial(self._quota_write, s, op=op, body=body, part_of_quota=part_of_quota, part=part, counted=counted)
+        if op == "copy":
+            ask = partial(ask, source_counted=types_out(s, quota.booking_type_ids))
+        self._ctx.authorize("quota.write", ask(quota))
         if counting:
             self._ctx.db.lock_quota_counting(s, quota.workspace_id, exclusive=True)
         self._ctx.db.lock_quotas(s, [quota.id])
         s.refresh(quota)
+        self._ctx.authorize("quota.write", ask(quota))
         return quota
 
     def _require_subject(self, s: OSSession, quota: Quota, subject: str) -> None:
@@ -236,13 +328,22 @@ class Quotas(_QuotaAccess):
             workspace = lookup(s, Workspace, data.workspace_id, ("workspace_id",), issues)
             raise_issues(issues)
             assert workspace is not None
-            self._ctx.authorize("workspace.admin", workspace_out(workspace))
+            target = Write(
+                op="create",
+                record=None,
+                body=data,
+                changes=frozenset(data.model_fields_set),
+                workspace_id=workspace.id,
+                counted=types_out(s, data.booking_type_ids),
+            )
+            self._ctx.authorize("quota.write", target)  # M10 spec §3.1
             # The bookings being written now count too: they finish first, and later ones see the quota.
             self._ctx.db.lock_quota_counting(s, workspace.id, exclusive=True)
             raise_issues(
                 [
                     *_type_issues(s, workspace.id, data.booking_type_ids),
                     *_settings_issues(data.unit, data.per, data.period, data.carry_over, data.pro_rate, data.weight),
+                    *_quota_prototype_issues(s, workspace.id, data.booking_type_ids, data.prototype, None),
                 ]
             )
             ensure_external_id_free(s, Quota, data.external_id)
@@ -260,6 +361,7 @@ class Quotas(_QuotaAccess):
                 pro_rate=None if data.pro_rate is None else data.pro_rate.model_dump(mode="json"),
                 weight=data.weight,
                 balances=data.balances,
+                prototype=data.prototype,
                 description=data.description,
                 meta=data.metadata,
                 external_id=data.external_id,
@@ -280,7 +382,8 @@ class Quotas(_QuotaAccess):
         types that joined, with today's calendars. Nothing is checked again (M2 spec §6.4)."""
         changes = patch.changes()
         with self._ctx.write() as s:
-            quota = self._writable(s, id, counting="booking_type_ids" in changes)
+            counting = bool(changes.keys() & {"booking_type_ids", "prototype"})  # the prototype check reads the others
+            quota = self._writable(s, id, op="update", body=patch, part_of_quota=False, counting=counting)
             before_out = quota_out(quota)
             if "booking_type_ids" in changes:
                 counted = [uuid.UUID(t) for t in quota.booking_type_ids]
@@ -295,6 +398,10 @@ class Quotas(_QuotaAccess):
             ]
             if "booking_type_ids" in changes:
                 issues.extend(_type_issues(s, quota.workspace_id, changes["booking_type_ids"]))
+            if changes.keys() & {"booking_type_ids", "prototype"}:
+                ids = changes.get("booking_type_ids", [uuid.UUID(t) for t in quota.booking_type_ids])
+                prototype = changes.get("prototype", quota.prototype)
+                issues.extend(_quota_prototype_issues(s, quota.workspace_id, ids, prototype, quota.id))
             moved = [
                 name
                 for name in ("period", "year_start_month")
@@ -357,10 +464,50 @@ class Quotas(_QuotaAccess):
             events.updated(s, "quota", before_out, out, workspace_id=quota.workspace_id)
             return out
 
+    def copy(self, id: uuid.UUID, data: QuotaCopyIn) -> QuotaOut:
+        """A copy of a prototype quota counting one booking type of its kind, named after it (M10 spec §3.6): every
+        setting of the prototype, with `allowance` where given. It counts the type's active bookings at once."""
+        with self._ctx.write() as s:
+            found = s.scalar(select(BookingType).where(BookingType.id == data.booking_type_id))
+            target_out = () if found is None else (booking_type_out(found),)
+            quota = self._writable(s, id, op="copy", body=data, part_of_quota=False, counting=True, counted=target_out)
+            at = ("booking_type_id",)
+            if not quota.prototype:
+                raise_issues([Issue("value.invalid", (), {"reason": "not_a_prototype"})])
+            if found is None or found.workspace_id != quota.workspace_id:
+                raise_issues([Issue("reference.not_found", at, {"id": str(data.booking_type_id)})])
+            assert found is not None
+            source = types_out(s, quota.booking_type_ids)
+            if found.prototype:
+                raise_issues([Issue("value.invalid", at, {"reason": "prototype_quota"})])
+            if {t.kind for t in source} != {found.kind}:
+                raise_issues([Issue("value.invalid", at, {"reason": "other_kind"})])
+            ensure_external_id_free(s, Quota, data.external_id)
+            kept = {
+                c.key: deep.deepcopy(getattr(quota, c.key))
+                for c in sa.inspect(Quota).column_attrs
+                if c.key not in _NOT_COPIED
+            }
+            made = Quota(**kept, prototype=False, external_id=data.external_id)
+            made.name = found.name
+            made.booking_type_ids = [str(found.id)]
+            if "allowance" in data.model_fields_set:
+                made.allowance = data.allowance
+            s.add(made)
+            s.flush()
+            ids = select(Booking.id).where(
+                Booking.workspace_id == made.workspace_id, Booking.booking_type_id == found.id
+            )
+            recount(s, made, ids)
+            s.flush()
+            out = quota_out(made)
+            events.created(s, "quota", out, workspace_id=made.workspace_id)
+            return out
+
     def delete(self, id: uuid.UUID) -> None:
         """Deleting a quota deletes its grants, allowances and usage."""
         with self._ctx.write() as s:
-            quota = self._writable(s, id)
+            quota = self._writable(s, id, op="delete", body=None, part_of_quota=False)
             # Its grants, allowances and usage go with it: only its own event (M3 spec §5.2).
             events.deleted(s, "quota", quota_out(quota), workspace_id=quota.workspace_id)
             for model in (QuotaUsage, QuotaGrant, QuotaAllowance):
@@ -372,7 +519,7 @@ class Quotas(_QuotaAccess):
         None) that end after `from`, replacing their rows dated `from` or later (all if None). The answer counts the
         subject's bookings, so naming one the user may not see is 403 (M3 spec §4.5)."""
         with self._ctx.write() as s:
-            quota = self._writable(s, id)
+            quota = self._writable(s, id, op="run", body=data, part_of_quota=False)
             subject: str | None = None
             if data.subject is not None:
                 subject, issues = _subject(s, quota, data.subject, ("subject",))
@@ -396,15 +543,17 @@ class Quotas(_QuotaAccess):
     def carry_over(self, id: uuid.UUID, data: CarryOverRunIn) -> CarryOverOut:
         """Carry one period of the quota over now: every subject's grant out of the period that
         contains `data.period` (default: the one before the current period) is made, or set right whether or not it
-        has expired. `workspace.admin`. 409 `quota.no_carry_over` for a quota that doesn't carry over; 422
+        has expired. `quota.write`. 409 `quota.no_carry_over` for a quota that doesn't carry over; 422
         `period_not_ended` for a period that hasn't ended in the workspace's zone."""
         from .carry_over import carry_period, note_locale, previous_period  # it imports this module
 
         with self._ctx.read() as s:
             quota = get_or_404(s, Quota, id)
             workspace = get_or_404(s, Workspace, quota.workspace_id)
-            self._ctx.authorize("workspace.admin", workspace_out(workspace))
-            if quota.carry_over is None or quota.period == QuotaPeriod.NONE.value:
+            target = self._quota_write(s, quota, op="run", body=data, part_of_quota=False, part=None)
+            self._ctx.authorize("quota.write", target)  # M10 spec §3.1
+            if quota.carry_over is None or quota.period == QuotaPeriod.NONE.value or quota.prototype:
+                # A prototype quota counts nothing (M10 spec §3.6), so it has nothing to carry.
                 raise InvalidState(f"quota {id} doesn't carry over", code="quota.no_carry_over")
             today = local_date(self._ctx.now(), zone(workspace.time_zone))
             if data.period is None:
@@ -435,6 +584,8 @@ class Quotas(_QuotaAccess):
         after = decode_text_cursor(cursor)
         with self._ctx.read() as s:
             quota = self._readable(s, id)
+            if quota.prototype:  # it counts nothing (M10 spec §3.6)
+                return Page[BalanceOut](items=[], next_cursor=None)
             workspace = get_or_404(s, Workspace, quota.workspace_id)
             if day is None:
                 day = local_date(self._ctx.now(), zone(workspace.time_zone))
@@ -471,6 +622,20 @@ class Quotas(_QuotaAccess):
             return paginate(s, base, Quota, limit=limit, cursor=cursor, convert=quota_out)
 
 
+def types_out(s: OSSession, ids: Sequence[object]) -> tuple[BookingTypeOut, ...]:
+    """The booking types of `ids` that exist, in the order given (M10 spec §3.1's `counted`)."""
+    wanted: list[uuid.UUID] = []
+    for id in ids:
+        try:
+            wanted.append(id if isinstance(id, uuid.UUID) else uuid.UUID(str(id)))
+        except ValueError:
+            continue  # not an id: nothing it names exists
+    if not wanted:
+        return ()
+    found = {t.id: t for t in s.scalars(select(BookingType).where(BookingType.id.in_(set(wanted))))}
+    return tuple(booking_type_out(found[id]) for id in dict.fromkeys(wanted) if id in found)
+
+
 def every_subject(s: OSSession, quota: Quota) -> set[str]:
     match quota.per:
         case "resource":
@@ -496,7 +661,7 @@ class QuotaGrants(_QuotaAccess):
 
     def create(self, quota_id: uuid.UUID, data: QuotaGrantIn) -> QuotaGrantOut:
         with self._ctx.write() as s:
-            quota = self._writable(s, quota_id)
+            quota = self._writable(s, quota_id, op="create", body=data, part_of_quota=True)
             subject, issues = _subject(s, quota, data.subject, ("subject",))
             raise_issues(issues)
             self._require_subject(s, quota, subject)
@@ -523,7 +688,8 @@ class QuotaGrants(_QuotaAccess):
     def update(self, id: uuid.UUID, patch: QuotaGrantPatch) -> QuotaGrantOut:
         with self._ctx.write() as s:
             grant = get_or_404(s, QuotaGrant, id)
-            quota = self._writable(s, grant.quota_id)
+            part = quota_grant_out(grant)
+            quota = self._writable(s, grant.quota_id, op="update", body=patch, part_of_quota=True, part=part)
             self._require_subject(s, quota, grant.subject)
             s.refresh(grant)
             _refuse_carried(quota, grant)
@@ -547,7 +713,8 @@ class QuotaGrants(_QuotaAccess):
     def delete(self, id: uuid.UUID) -> None:
         with self._ctx.write() as s:
             grant = get_or_404(s, QuotaGrant, id)
-            quota = self._writable(s, grant.quota_id)
+            part = quota_grant_out(grant)
+            quota = self._writable(s, grant.quota_id, op="delete", body=None, part_of_quota=True, part=part)
             self._require_subject(s, quota, grant.subject)
             _refuse_carried(quota, grant)
             facts = subject_facts(s, quota, grant.subject)
@@ -598,7 +765,7 @@ class QuotaAllowances(_QuotaAccess):
 
     def create(self, quota_id: uuid.UUID, data: QuotaAllowanceIn) -> QuotaAllowanceOut:
         with self._ctx.write() as s:
-            quota = self._writable(s, quota_id)
+            quota = self._writable(s, quota_id, op="create", body=data, part_of_quota=True)
             subject, issues = _subject(s, quota, data.subject, ("subject",))
             raise_issues(issues)
             self._require_subject(s, quota, subject)
@@ -620,7 +787,8 @@ class QuotaAllowances(_QuotaAccess):
     def update(self, id: uuid.UUID, patch: QuotaAllowancePatch) -> QuotaAllowanceOut:
         with self._ctx.write() as s:
             row = get_or_404(s, QuotaAllowance, id)
-            quota = self._writable(s, row.quota_id)
+            part = quota_allowance_out(row)
+            quota = self._writable(s, row.quota_id, op="update", body=patch, part_of_quota=True, part=part)
             self._require_subject(s, quota, row.subject)
             s.refresh(row)
             before = quota_allowance_out(row)
@@ -638,7 +806,8 @@ class QuotaAllowances(_QuotaAccess):
     def delete(self, id: uuid.UUID) -> None:
         with self._ctx.write() as s:
             row = get_or_404(s, QuotaAllowance, id)
-            quota = self._writable(s, row.quota_id)
+            part = quota_allowance_out(row)
+            quota = self._writable(s, row.quota_id, op="delete", body=None, part_of_quota=True, part=part)
             self._require_subject(s, quota, row.subject)
             facts = subject_facts(s, quota, row.subject)
             events.deleted(s, "quota_allowance", quota_allowance_out(row), workspace_id=quota.workspace_id, facts=facts)
@@ -692,3 +861,7 @@ def subject_facts(s: OSSession, quota: Quota, subject: str) -> dict[str, Any]:
         "user_id": subject_users(s, quota.per, [subject]).get(subject),
         "quota": quota_out(quota).model_dump(mode="json"),
     }
+
+
+_NOT_COPIED = frozenset({"id", "tenant_id", "external_id", "prototype", "created_at", "updated_at"})
+"""A quota copy's own columns (M10 spec §3.6); it takes every other from the prototype."""

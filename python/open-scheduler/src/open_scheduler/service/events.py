@@ -15,7 +15,7 @@ import uuid
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Final, cast
 
 from pydantic import BaseModel
 from sqlalchemy import CursorResult, Engine, case, delete, func, select, update
@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from ..plugins.manager import ActiveHandler
 
 __all__ = [
+    "AS_PLUGIN_KEY",
     "DEFAULT_RETENTION",
     "MIN_RETENTION",
     "PendingEvent",
@@ -51,6 +52,8 @@ DEFAULT_RETENTION = timedelta(days=30)
 MIN_RETENTION = timedelta(hours=1)
 
 _PENDING = "open_scheduler.pending_events"
+AS_PLUGIN_KEY: Final = "open_scheduler.as_plugin"
+"""In a write's session `info` while `session.as_plugin()` runs: the plugin's name (M10 spec §3.3)."""
 # They change with every write, or with the clock (`overdue`), so alone they're no change.
 _UNCOUNTED = frozenset({"updated_at", "version", "overdue"})
 
@@ -68,6 +71,7 @@ class PendingEvent:
     comment: str | None = None
     overridden: tuple[str, ...] = ()
     facts: Mapping[str, Any] = field(default_factory=dict[str, Any])
+    via: str | None = None  # the plugin the write was made through for the user (M10 spec §3.3)
 
 
 def pending(s: OSSession) -> list[PendingEvent]:
@@ -193,6 +197,7 @@ def append_pending(
             overridden=list(e.overridden),
             facts=dict(e.facts),
             write_id=write_id,
+            via=e.via,
         )
         for n, e in enumerate(recorded)
     ]
@@ -275,8 +280,11 @@ def _record(
 ) -> None:
     subject = getattr(out, "id", None)
     assert isinstance(subject, uuid.UUID), f"{type_} needs a record with an id"
+    via: str | None = s.info.get(AS_PLUGIN_KEY)
     pending(s).append(
-        PendingEvent(type_, workspace_id, kind, subject, data, changed, comment, tuple(overridden), dict(facts or {}))
+        PendingEvent(
+            type_, workspace_id, kind, subject, data, changed, comment, tuple(overridden), dict(facts or {}), via
+        )
     )
 
 

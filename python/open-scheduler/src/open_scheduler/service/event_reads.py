@@ -168,6 +168,7 @@ def event_out(row: Event, data: dict[str, Any], changes: dict[str, Any] | None, 
         comment=comment,
         overridden=list(row.overridden),
         write=row.write_id,
+        via=row.via,
     )
 
 

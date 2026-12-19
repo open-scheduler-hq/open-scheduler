@@ -29,7 +29,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, cast
 
 from ..hooks import AuthCheck, User
-from ..permissions import PRESETS, decide
+from ..permissions import PRESETS, decide, is_kind_scoped
 
 if TYPE_CHECKING:
     from ..service import Scheduler
@@ -91,7 +91,7 @@ class RoleMap:
                 problems.append(f"{group!r}: {odd[0]!r:.100} is neither a preset's name nor a list of permissions")
                 continue
             names = cast(tuple[str, ...], entries)
-            unknown = [name for name in names if name not in known]
+            unknown = [name for name in names if name not in known and not is_kind_scoped(name)]  # M10 spec §3.6
             if unknown:
                 problems.append(f"{group!r}: unknown permission {unknown[0]!r}")
                 continue

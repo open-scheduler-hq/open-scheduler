@@ -20,6 +20,7 @@ from ..engine.fields import FieldDef, FieldType, Issue, is_file_id
 from ..engine.images import sniff_image
 from ..errors import NotFound, ServiceUnavailable, TooManyRequests, Unprocessable, Unsupported
 from ..files import FileStore, file_key
+from ..hooks import Upload, Write
 from ..ids import uuid7
 from ..plugins.declarations import Schedule
 from ..schemas import FileOut
@@ -154,10 +155,10 @@ class Files:
         return self._ctx.files
 
     def may_upload(self) -> None:
-        """Refuses before a byte is read (decision 6): `tenant.admin`, as resource writes need; 501
+        """Refuses before a byte is read (decision 6): `file.write` (M10 spec §3.1), `tenant.admin` by default; 501
         `files.unsupported` without a store."""
         with self._ctx.read():
-            self._ctx.authorize("tenant.admin", None)
+            self._ctx.authorize("file.write", Write(op="create", record=None))  # M10 spec §3.1
         self._store()
 
     def create(self, data: bytes) -> FileOut:
@@ -181,7 +182,9 @@ class Files:
                 params={"width": info.width, "height": info.height, "max_side": MAX_SIDE, "max_pixels": MAX_PIXELS},
             )
         with ctx.write() as s:
-            ctx.authorize("tenant.admin", None)
+            upload = Upload(info.content_type, len(data), info.width, info.height)
+            changes = frozenset({"content_type", "size", "width", "height"})
+            ctx.authorize("file.write", Write(op="create", record=None, body=upload, changes=changes))  # M10 spec §3.1
             now = ctx.now()
             limit = ctx.unnamed_file_limit
             young = set(s.scalars(select(File.id).where(File.created_at > now - UNNAMED_WINDOW)))

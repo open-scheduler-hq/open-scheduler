@@ -2,6 +2,7 @@
 that hold for every check."""
 
 import uuid
+from collections.abc import Iterable, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -10,10 +11,11 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from open_scheduler.hooks import ACTIONS, AuthCheck, BookingFacts, User
+from open_scheduler.hooks import ACTIONS, TARGETED_WRITES, WIDENABLE, AuthCheck, BookingFacts, User, Write, WriteOp
 from open_scheduler.permissions import PERMISSIONS, PRESETS, decide
 from open_scheduler.schemas import (
     ApprovalSubstituteShared,
+    BookingTypeOut,
     PrincipalOut,
     QuotaOut,
     QuotaSubject,
@@ -419,3 +421,230 @@ def test_a_public_booking_shows_to_everyone_who_views_its_workspace(
     facts = BookingFacts(own=own, involved=own or involved, private=False)
     held = permissions | {"workspace.view"}
     assert decide(AuthCheck("acme", ALICE, "booking.view", None, workspace_id=WS, booking=facts, permissions=held))
+
+
+TENANT_WRITES = ("resource.write", "resource_type.write", "calendar.write", "file.write")
+WORKSPACE_WRITES = ("node.write", "booking_type.write", "quota.write")
+YESTERDAY = {**dict.fromkeys(TENANT_WRITES, "tenant.admin"), **dict.fromkeys(WORKSPACE_WRITES, "workspace.admin")}
+
+
+def write_check(action: str, held: frozenset[str], workspace_id: uuid.UUID | None) -> AuthCheck:
+    target = Write(op="update", record=None, workspace_id=workspace_id)
+    return AuthCheck("acme", ALICE, action, target, workspace_id=workspace_id, permissions=held)
+
+
+def test_the_targeted_actions_are_core_actions_and_widenable() -> None:
+    """M10 spec §3.1."""
+    assert {*TENANT_WRITES, *WORKSPACE_WRITES} == TARGETED_WRITES
+    assert set(ACTIONS) >= TARGETED_WRITES and "principals.search" in ACTIONS
+    assert {*TARGETED_WRITES, "principals.search", "resource.view_private"} == WIDENABLE
+
+
+@pytest.mark.parametrize("action", sorted(YESTERDAY))
+@pytest.mark.parametrize("preset", [*PRESETS, None])
+@pytest.mark.parametrize("scope", ["tenant", "workspace"])
+def test_targeted_writes_default_to_yesterdays_decision(action: str, preset: str | None, scope: str) -> None:
+    """M10 spec §3.1: the new action answers as the old one did, for every preset, tenant-wide and in a workspace."""
+    held = frozenset(PRESETS[preset]) if preset else frozenset()
+    if scope == "workspace" and action in TENANT_WRITES:
+        assert decide(write_check(action, held, WS)) is False  # tenant-wide only, as `tenant.admin`
+        return
+    if scope == "tenant" and action in WORKSPACE_WRITES:
+        assert decide(write_check(action, held, None)) is False  # a workspace write needs its workspace
+        return
+    workspace_id = None if action in TENANT_WRITES else WS
+    old = AuthCheck("acme", ALICE, YESTERDAY[action], None, workspace_id=workspace_id, permissions=held)
+    assert decide(write_check(action, held, workspace_id)) is decide(old)
+
+
+@pytest.mark.parametrize("preset", [*PRESETS, None])
+def test_principals_search_is_an_admin_tenant_wide_or_in_the_workspace(preset: str | None) -> None:
+    """M10 spec §3.1."""
+    held = frozenset(PRESETS[preset]) if preset else frozenset()
+    tenant = AuthCheck("acme", ALICE, "principals.search", None, permissions=held)
+    there = AuthCheck("acme", ALICE, "principals.search", None, workspace_id=WS, permissions=held)
+    assert decide(tenant) is ("tenant.admin" in held)
+    assert decide(there) is ("workspace.admin" in held)
+
+
+@given(
+    action=st.sampled_from(sorted({*ACTIONS, "notes.add"})),
+    held=st.frozensets(st.sampled_from([*PERMISSIONS, "booking_type.manage:course"])),
+    workspace_id=st.sampled_from([None, WS]),
+    answer=st.booleans(),
+)
+def test_widen_never_narrows_and_reaches_only_the_widenable_actions(
+    action: str, held: frozenset[str], workspace_id: uuid.UUID | None, answer: bool
+) -> None:
+    """M10 spec §3.2: only §3.1's actions, only after a refusal, never narrowing."""
+    asked: list[AuthCheck] = []
+
+    def widen(check: AuthCheck) -> bool:
+        asked.append(check)
+        return answer
+
+    target = Write(op="update", record=None, workspace_id=workspace_id) if action in TARGETED_WRITES else None
+    check = AuthCheck("acme", ALICE, action, target, workspace_id=workspace_id, permissions=held)
+    core = decide(check)
+    widened = decide(replace(check, widen=widen))
+    assert widened >= core
+    if action not in WIDENABLE or core:
+        assert widened is core and asked == []
+    else:
+        assert widened is answer and len(asked) == 1 and asked[0].action == action
+
+
+@pytest.mark.parametrize(
+    "action",
+    ["tenant.admin", "role.write", "role.assign", "booking.view_private", "workspace.view_private", "booking.approve"],
+)
+def test_these_actions_are_never_widened(action: str) -> None:
+    """M10 spec §3.2."""
+    check = AuthCheck("acme", ALICE, action, None, workspace_id=WS, widen=lambda c: True)
+    assert decide(check) is False
+
+
+# --- kind-scoped managers (M10 spec §3.6) ---------------------------------------------------------------------------
+
+COURSE = frozenset({"booking_type.manage:course"})
+
+
+def bt(kind: str, prototype: bool = False, n: int = 10) -> BookingTypeOut:
+    """A booking type of `kind` in `WS`."""
+    return BookingTypeOut.model_validate(
+        {
+            "id": uuid.UUID(int=n),
+            "workspace_id": WS,
+            "name": f"A {kind}",
+            "color": "#336699",
+            "field_defs": [],
+            "blocks": "shared",
+            "default_amount": None,
+            "on_conflict": "reject",
+            "granularity": "any",
+            "minute_step": 1,
+            "rules": [],
+            "approval": "none",
+            "privacy": "public",
+            "private_label": "",
+            "kind": kind,
+            "prototype": prototype,
+            "description": None,
+            "metadata": {},
+            "external_id": None,
+            "created_at": T,
+            "updated_at": T,
+        }
+    )
+
+
+def qt(counted: Sequence[BookingTypeOut], prototype: bool = False) -> QuotaOut:
+    """A quota in `WS` counting `counted`."""
+    return QuotaOut(
+        id=uuid.UUID(int=40),
+        workspace_id=WS,
+        name="Quota",
+        booking_type_ids=[t.id for t in counted],
+        unit="days",
+        per="user",
+        period="year",
+        year_start_month=1,
+        allowance=Decimal(25),
+        on_exceed="reject",
+        prototype=prototype,
+        description=None,
+        metadata={},
+        external_id=None,
+        created_at=T,
+        updated_at=T,
+    )
+
+
+def bt_write(op: WriteOp, record: BookingTypeOut | None, changes: Iterable[str] = ()) -> AuthCheck:
+    target = Write(op=op, record=record, changes=frozenset(changes), workspace_id=WS)
+    return AuthCheck("acme", ALICE, "booking_type.write", target, workspace_id=WS, permissions=COURSE)
+
+
+def q_write(
+    op: WriteOp,
+    record: object,
+    counted: Sequence[BookingTypeOut],
+    changes: Iterable[str] = (),
+    *,
+    quota: QuotaOut | None = None,
+    source: Sequence[BookingTypeOut] = (),
+) -> AuthCheck:
+    target = Write(
+        op=op,
+        record=record,
+        changes=frozenset(changes),
+        workspace_id=WS,
+        quota=quota,
+        counted=tuple(counted),
+        source_counted=tuple(source),
+    )
+    return AuthCheck("acme", ALICE, "quota.write", target, workspace_id=WS, permissions=COURSE)
+
+
+def test_kind_scope_on_booking_types() -> None:
+    """M10 spec §3.6."""
+    course, proto, trip = bt("course"), bt("course", prototype=True), bt("trip")
+    assert decide(bt_write("update", course, {"name", "color", "archived", "field_defs"}))
+    assert decide(bt_write("update", course))
+    for key in ("blocks", "kind", "prototype", "rules", "privacy", "approval", "handover"):
+        assert not decide(bt_write("update", course, {key}))
+    assert not decide(bt_write("update", trip, {"name"}))
+    assert not decide(bt_write("update", proto, {"name"}))
+    assert decide(bt_write("copy", proto, {"name"}))
+    assert not decide(bt_write("copy", course, {"name"}))
+    assert not decide(bt_write("copy", bt("trip", prototype=True), {"name"}))
+    assert not decide(bt_write("copy", proto, {"name", "external_id"}))
+    assert not decide(bt_write("create", None, {"name"}))
+    assert not decide(bt_write("delete", course))
+
+
+def test_kind_scope_on_quotas() -> None:
+    """M10 spec §3.6: a quota's allowance; copies of a prototype quota; never grants, allowance rows or runs."""
+    course, proto_type, trip = bt("course"), bt("course", prototype=True, n=11), bt("trip", n=12)
+    quota, proto = qt([course]), qt([proto_type], prototype=True)
+    assert decide(q_write("update", quota, [course], {"allowance"}))
+    assert not decide(q_write("update", quota, [course], {"allowance", "per"}))
+    assert not decide(q_write("update", qt([course, trip]), [course, trip], {"allowance"}))
+    assert not decide(q_write("update", qt([]), [], {"allowance"}))
+    assert not decide(q_write("update", proto, [proto_type], {"allowance"}))
+    assert decide(q_write("copy", proto, [course], {"booking_type_id", "allowance"}, source=[proto_type]))
+    assert not decide(q_write("copy", proto, [course], {"booking_type_id"}, source=[bt("trip", prototype=True)]))
+    assert not decide(q_write("copy", quota, [course], {"booking_type_id"}, source=[course]))
+    assert not decide(q_write("copy", proto, [course], {"booking_type_id", "name"}, source=[proto_type]))
+    for op, record in (("create", None), ("delete", quota), ("run", quota)):
+        assert not decide(q_write(op, record, [course]))  # type: ignore[arg-type]
+    assert not decide(q_write("create", None, [course], quota=quota))  # a grant or allowance create
+    assert not decide(q_write("update", object(), [course], {"amount"}, quota=quota))  # a grant or allowance update
+
+
+def test_workspace_admins_do_everything_kind_scoped_managers_do() -> None:
+    course = bt("course")
+    admin = frozenset({"workspace.admin"})
+    for one in (
+        bt_write("update", course, {"blocks"}),
+        bt_write("create", None),
+        bt_write("delete", course),
+        q_write("delete", qt([course]), [course]),
+    ):
+        assert decide(replace(one, permissions=admin))
+
+
+def test_kind_scoped_permissions_are_held_by_workspace_admins_or_literally() -> None:
+    """M10 spec §3.6 with M3 spec §3.3: `workspace.admin` holds every kind-scoped permission."""
+    scoped = role("workspace.view", "booking_type.manage:course")
+
+    def write(*held: str) -> bool:
+        return decide(check("role.write", *held, workspace_id=None, target=scoped))
+
+    assert write("tenant.admin", "workspace.view", "workspace.admin")
+    assert not write("tenant.admin", "workspace.view")
+    assert write("tenant.admin", "workspace.view", "booking_type.manage:course")
+    assert not write("tenant.admin", "workspace.view", "booking_type.manage:trip")
+    given = assignment(scoped, WS)
+    assert decide(check("role.assign", "workspace.admin", "workspace.view", target=given))
+    assert not decide(check("role.assign", "workspace.view", "booking_type.manage:trip", target=given))

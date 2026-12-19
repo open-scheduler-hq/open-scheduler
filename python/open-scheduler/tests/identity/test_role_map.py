@@ -98,6 +98,16 @@ def test_every_problem_is_listed_at_once(db: Database) -> None:
     assert len([line for line in str(refused.value).splitlines() if line.startswith("- ")]) == 3
 
 
+def test_a_map_may_name_kind_scoped_permissions(db: Database) -> None:
+    """M10 spec §3.6: `booking_type.manage:<kind>` binds and maps; a kind that isn't one is a binding error."""
+    role_map = RoleMap({"planners": ["workspace.view", "booking_type.manage:course"]})
+    create_app(db, MappedHooks(role_map), plugins=[NOTES], load_entry_points=False, run_jobs=False)
+    expected = {"workspace.view", "booking_type.manage:course"}
+    assert role_map.permissions_for(User(id="ann", groups=("planners",))) == expected
+    with pytest.raises(ValueError, match=r"unknown permission 'booking_type\.manage:Bad'"):
+        mapped_app(db, {"x": ["booking_type.manage:Bad"]})
+
+
 def test_a_plugins_permission_is_unknown_without_the_plugin(db: Database) -> None:
     with pytest.raises(ValueError, match=r"unknown permission 'notes\.add'"):
         mapped_app(db, {"x": ["notes.add"]}, plugins=False)

@@ -21,7 +21,7 @@ from sqlalchemy.exc import IntegrityError
 from ..engine.fields import Issue
 from ..errors import AssignmentExists, InUse, LastAdmin, NotFound, RoleNameTaken
 from ..ids import uuid7
-from ..permissions import PRESET_NAMES, PRESETS, RoleModel
+from ..permissions import PRESET_NAMES, PRESETS, RoleModel, is_kind_scoped
 from ..schemas import (
     Page,
     PermissionOut,
@@ -62,7 +62,7 @@ def _permission_issues(permissions: Sequence[str], model: RoleModel) -> list[Iss
     seen: set[str] = set()
     known = frozenset(model.permissions)
     for index, name in enumerate(permissions):
-        if name not in known:
+        if name not in known and not is_kind_scoped(name):  # `booking_type.manage:<kind>` (M10 spec §3.6)
             issues.append(Issue("value.invalid", ("permissions", index), {"allowed": list(model.permissions)}))
         elif name in seen:
             issues.append(Issue("value.invalid", ("permissions", index), {"reason": "duplicate"}))

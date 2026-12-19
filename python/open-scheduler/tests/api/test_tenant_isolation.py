@@ -46,6 +46,16 @@ class Seed:
     notice: str
     substitute: str
     file: str
+    pattern: str  # a prototype booking type, kind "course" (M10 spec §3.6)
+    pattern_quota: str  # its prototype quota
+
+
+def prototype_pair(client: TestClient, workspace: str, name: str) -> tuple[str, str]:
+    """A `course` prototype booking type in the workspace, and a prototype quota counting it."""
+    body = {"workspace_id": workspace, "name": name, "kind": "course", "prototype": True}
+    pattern = create(client, "/booking-types", body)["id"]
+    quota = {**QUOTA, "workspace_id": workspace, "booking_type_ids": [pattern], "prototype": True}
+    return pattern, create(client, "/quotas", quota)["id"]
 
 
 def seed(client: TestClient) -> Seed:
@@ -142,6 +152,7 @@ def seed(client: TestClient) -> Seed:
     away = {"substitute_id": "bob", "workspace_id": workspace, "start": "2026-12-01", "end": "2026-12-31"}
     substitute = create(client, "/approval-substitutes", away)["id"]
     file = client.post("/v1/files", content=png(), headers={"Content-Type": "image/png"}).json()["id"]
+    pattern, pattern_quota = prototype_pair(client, workspace, "Acme pattern")
     return Seed(
         workspace,
         resource_type,
@@ -163,6 +174,8 @@ def seed(client: TestClient) -> Seed:
         seed_notice(client, booking),
         substitute,
         file,
+        pattern,
+        pattern_quota,
     )
 
 
@@ -480,6 +493,11 @@ def _(b: TestClient, a: Seed) -> None:
 @check("DELETE", "/booking-types/{booking_type_id}")
 def _(b: TestClient, a: Seed) -> None:
     not_found(b.delete(f"/v1/booking-types/{a.booking_type}"))
+
+
+@check("POST", "/booking-types/{booking_type_id}/copy")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.post(f"/v1/booking-types/{a.pattern}/copy", json={"name": "Taken over"}))
 
 
 def another_bobs(b: TestClient) -> tuple[str, str]:
@@ -914,6 +932,13 @@ def _(b: TestClient, a: Seed) -> None:
 def _(b: TestClient, a: Seed) -> None:
     not_found(b.post(f"/v1/quotas/{a.quota}/recompute"))
     reference_not_found(b.post(f"/v1/quotas/{own_quota(b)}/recompute", json={"subject": a.resource}), "subject")
+
+
+@check("POST", "/quotas/{quota_id}/copy")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.post(f"/v1/quotas/{a.pattern_quota}/copy", json={"booking_type_id": a.booking_type}))
+    _, own = prototype_pair(b, lab(b, "Globex").workspace, "Globex pattern")
+    reference_not_found(b.post(f"/v1/quotas/{own}/copy", json={"booking_type_id": a.booking_type}), "booking_type_id")
 
 
 @check("POST", "/quotas/{quota_id}/carry-over")
