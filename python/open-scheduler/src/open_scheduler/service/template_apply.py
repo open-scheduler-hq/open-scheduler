@@ -18,7 +18,7 @@ from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ValidationError
 
-from ..engine.fields import FieldType, Issue, is_file_id, validate_values
+from ..engine.fields import FieldDef, FieldType, Issue, is_file_id, validate_values
 from ..engine.localtime import zone
 from ..errors import (
     AssignmentExists,
@@ -357,6 +357,8 @@ class Loader:
             matched = self._match(section, raw, path)
             if matched is not None and section == "calendars":
                 self._warn_if_kept(raw, path, matched)
+            if matched is not None and section == "resource_types":
+                self._add_options(raw, path, matched)
             if matched is not None:
                 self._remember(raw, matched)
                 continue
@@ -401,6 +403,32 @@ class Loader:
             self._warnings.append(
                 TemplateWarningOut(path=list(path), code=SHARED_KEPT, params={"name": found.name}, left_out=False)
             )
+
+    def _add_options(self, raw: Mapping[str, object], path: Path_, matched: uuid.UUID) -> None:
+        """A matched resource type gains the options of the item's select fields that it lacks, by value, after its
+        own, labelled in the apply's locale (M10 spec §4.1), so the template's resources fit; nothing else of it
+        changes, and a type with every option isn't written."""
+        try:
+            wanted, _ = self._made(
+                ResourceTypeIn, "resource_types", {**raw, "field_defs": _without_refs(raw.get("field_defs"))}, path
+            )
+        except ValidationFailed:
+            return  # the item's own mistakes aren't this step's to report
+        offered = {d.key: d.options or [] for d in wanted.field_defs if d.type == FieldType.SELECT}
+        found = self._session.resource_types.get(matched)
+        defs: list[FieldDef] = []
+        added = False
+        for definition in found.field_defs:
+            extra = [
+                o for o in offered.get(definition.key, []) if o.value not in {x.value for x in definition.options or []}
+            ]
+            if definition.type == FieldType.SELECT and extra:
+                definition = definition.model_copy(update={"options": [*(definition.options or []), *extra]})
+                added = True
+            defs.append(definition)
+        if added:
+            with self._at(path):
+                self._session.resource_types.update(matched, ResourceTypePatch(field_defs=defs))
 
     def _match(self, section: str, item: Mapping[str, object], path: Path_) -> uuid.UUID | None:
         """The tenant's record the item names by `id` or `external_id`, read through the services, so with the tenant

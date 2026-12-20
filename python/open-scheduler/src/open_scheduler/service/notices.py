@@ -230,7 +230,7 @@ def _plugin_session(running: jobs.Running, plugin: str) -> "Any":
 
     scheduler = running.scheduler
     ctx = Context(scheduler.db, running.job.tenant_id, User(id=f"plugin:{plugin}"), None, scheduler.plugins,
-                  scheduler.clock)  # fmt: skip
+                  scheduler.clock, lookups=scheduler.hooks)  # fmt: skip
     return SchedulerSession(ctx, scheduler.hub)
 
 

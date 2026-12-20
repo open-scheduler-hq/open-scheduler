@@ -40,6 +40,7 @@ __all__ = [
     "UserDirectory",
     "UserLookup",
     "UserRecords",
+    "VerifiedMemberLookup",
     "Write",
     "WriteOp",
     "reserved_user_id",
@@ -293,6 +294,15 @@ class UserLookup(Protocol):
     signed in when a calendar app fetches one; without it, the `ics` plugin leaves itself out."""
 
     def get_user(self, tenant_id: str, user_id: str) -> User | None: ...
+
+
+@runtime_checkable
+class VerifiedMemberLookup(Protocol):
+    """An optional host method (M10 spec §4.2): the id of the account of the tenant whose email is `email` and verified,
+    and that is a member of the tenant; None for no such account. Plugins link people to accounts with it; without it,
+    nothing is linked automatically. Asked outside operations, so it may read the host's own tables."""
+
+    def verified_member_by_email(self, tenant_id: str, email: str) -> str | None: ...
 
 
 @runtime_checkable

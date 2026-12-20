@@ -1,5 +1,5 @@
 """Shared fixtures of the AI plugin's tests: `db` runs each test on SQLite and, when OS_TEST_POSTGRES_URL is set, on
-PostgreSQL too, migrated with the core and the `ai` plugin."""
+PostgreSQL too, migrated with the core, the `ai` plugin and the `products` plugin, which its tests use."""
 
 import os
 import shutil
@@ -13,13 +13,14 @@ from sqlalchemy.engine import make_url
 
 from open_scheduler.storage import Database, migrate
 from open_scheduler_ai import AiPlugin
+from open_scheduler_products import ProductsPlugin
 
 POSTGRES_URL = os.environ.get("OS_TEST_POSTGRES_URL")
 
 
 def migrate_for_tests(url: object) -> None:
     engine = create_engine(url)  # type: ignore[arg-type]
-    migrate(engine, plugins=[AiPlugin(environ={})], load_entry_points=False)
+    migrate(engine, plugins=[AiPlugin(environ={}), ProductsPlugin()], load_entry_points=False)  # the tests use both
     engine.dispose()
 
 

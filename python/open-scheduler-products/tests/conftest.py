@@ -12,6 +12,7 @@ from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.engine import make_url
 
 from open_scheduler.storage import Database, migrate
+from open_scheduler_products import plugin
 
 POSTGRES_URL = os.environ.get("OS_TEST_POSTGRES_URL")
 
@@ -21,7 +22,7 @@ def sqlite_template(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """A migrated SQLite file, copied for every test."""
     path = tmp_path_factory.mktemp("template") / "os.db"
     engine = create_engine(f"sqlite:///{path}")
-    migrate(engine, load_entry_points=False)
+    migrate(engine, plugins=[plugin], load_entry_points=False)
     engine.dispose()
     return path
 
@@ -37,7 +38,7 @@ def postgres_url() -> Iterator[str]:
         connection.execute(text(f'CREATE SCHEMA "{schema}"'))
     url = make_url(POSTGRES_URL).update_query_dict({"options": f"-csearch_path={schema}"})
     engine = create_engine(url)
-    migrate(engine, load_entry_points=False)
+    migrate(engine, plugins=[plugin], load_entry_points=False)
     engine.dispose()
     yield url.render_as_string(hide_password=False)
     with admin.begin() as connection:

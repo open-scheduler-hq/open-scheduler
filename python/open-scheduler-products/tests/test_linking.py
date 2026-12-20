@@ -1,0 +1,170 @@
+"""Linking people to accounts (M10 spec §4.2, §12): a person whose Email is a verified member's is that account, in
+either order; an answer the host doesn't confirm never links; a second match is recorded, not applied; people
+managers link and unlink by hand; an account leaving unlinks."""
+
+from collections.abc import Iterator
+from typing import Any
+
+import pytest
+from sqlalchemy import select
+
+from open_scheduler.hooks import User
+from open_scheduler.plugins import queue
+from open_scheduler.storage import Database
+from open_scheduler_products.linking import request_link, request_unlink
+from open_scheduler_products.models import LinkConflictRow
+
+from .helpers import OWNER
+from .people_helpers import PEOPLE, Place, place_at
+
+
+@pytest.fixture
+def place(db: Database) -> Iterator[Place]:
+    with place_at(db) as made:
+        made.directory()
+        made.grant("hr", "products.people_manage")
+        yield made
+
+
+def person_type_id(place: Place) -> str:
+    return place.call("GET", "/resource-types", status=200, params={"external_id": "products.person"})["items"][0]["id"]
+
+
+def user_of(place: Place, person: Any) -> str | None:
+    return place.call("GET", f"/resources/{person['id']}", status=200)["user_id"]
+
+
+def test_import_first_then_the_account_links(place: Place) -> None:
+    anna = place.person("Anna", email="anna@x.example")
+    place.run_jobs()
+    assert user_of(place, anna) is None
+    with place.session() as session, session.write():
+        request_link(session, "u-anna", " Anna@X.example")
+    place.run_jobs()
+    assert user_of(place, anna) == "u-anna"
+
+
+def test_account_first_then_the_email_links(place: Place) -> None:
+    place.hooks.verified["anna@x.example"] = "u-anna"
+    anna = place.person("Anna", email=" Anna@X.example ")
+    place.run_jobs()
+    assert user_of(place, anna) == "u-anna"
+    assert place.hooks.asked == ["Anna@X.example"]
+
+
+def test_an_email_set_through_the_core_api_links(place: Place) -> None:
+    place.hooks.verified["anna@x.example"] = "u-anna"
+    body = {"resource_type_id": person_type_id(place), "name": "Anna"}
+    anna = place.call("POST", "/resources", body, status=201)
+    place.run_jobs()
+    assert user_of(place, anna) is None
+    place.call("PATCH", f"/resources/{anna['id']}", {"fields": {"email": "anna@x.example"}}, status=200)
+    place.run_jobs()
+    assert user_of(place, anna) == "u-anna"
+
+
+def test_an_unverified_or_unknown_account_never_links(place: Place) -> None:
+    place.hooks.verified["ghost@x.example"] = "u-ghost"  # get_user doesn't know it (Review Focus 1)
+    ghost = place.person("Ghost", email="ghost@x.example")
+    nobody = place.person("Nobody", email="nobody@x.example")
+    place.run_jobs()
+    assert (user_of(place, ghost), user_of(place, nobody)) == (None, None)
+    with place.session() as session, session.write():
+        request_link(session, "u-ghost", "ghost@x.example")
+    place.run_jobs()
+    assert user_of(place, ghost) is None
+
+
+def test_a_second_match_is_recorded_not_applied(place: Place) -> None:
+    place.hooks.verified["anna@x.example"] = "u-anna"
+    place.hooks.verified["anna.old@x.example"] = "u-anna"
+    anna = place.person("Anna", email="anna@x.example")
+    place.run_jobs()
+    again = place.person("Anna (old)", email="anna.old@x.example")
+    place.run_jobs()
+    assert user_of(place, again) is None
+    seen = place.call("GET", f"{PEOPLE}/{again['id']}", status=200, user="hr")
+    assert seen["link_conflict_user_id"] == "u-anna"
+    assert place.call("GET", f"{PEOPLE}/{again['id']}", status=200, user="member")["link_conflict_user_id"] is None
+    assert user_of(place, anna) == "u-anna"
+    room = place.call("POST", "/resource-types", {"name": "Room"}, status=201)
+    place.call("POST", "/resources", {"resource_type_id": room["id"], "name": "Desk", "user_id": "u-ben"}, status=201)
+    place.hooks.verified["ben@x.example"] = "u-ben"
+    ben = place.person("Ben", email="ben@x.example")
+    place.run_jobs()
+    assert user_of(place, ben) is None
+    with place.session() as session, session.read() as s:
+        conflicts = {(str(r.resource_id), r.user_id) for r in s.scalars(select(LinkConflictRow))}
+    assert conflicts == {(again["id"], "u-anna"), (ben["id"], "u-ben")}
+
+
+def test_changing_the_email_keeps_the_link(place: Place) -> None:
+    place.hooks.verified["anna@x.example"] = "u-anna"
+    anna = place.person("Anna", email="anna@x.example")
+    place.run_jobs()
+    place.call("PATCH", f"{PEOPLE}/{anna['id']}", {"fields": {"email": "anna@y.example"}}, status=200)
+    place.run_jobs()
+    assert user_of(place, anna) == "u-anna"
+
+
+def test_unlinking_when_the_account_leaves(place: Place) -> None:
+    place.hooks.verified["anna@x.example"] = "u-anna"
+    place.hooks.verified["anna.old@x.example"] = "u-anna"
+    anna = place.person("Anna", email="anna@x.example")
+    place.run_jobs()
+    place.person("Anna (old)", email="anna.old@x.example")
+    place.run_jobs()
+    with place.session() as session, session.write():
+        request_unlink(session, "u-anna")
+    place.run_jobs()
+    assert user_of(place, anna) is None
+    with place.session() as session, session.read() as s:
+        assert list(s.scalars(select(LinkConflictRow))) == []
+
+
+def test_manual_link_and_unlink(place: Place) -> None:
+    anna = place.person("Anna")
+    ben = place.person("Ben")
+    link = f"{PEOPLE}/{anna['id']}/link"
+    place.call("POST", link, {"user_id": "u-anna"}, status=403, user="member")
+    place.call("POST", link, {"user_id": "u-nobody"}, status=403, user="member")  # no hint whether it exists
+    unknown = place.call("POST", link, {"user_id": "u-nobody"}, status=422, user="hr")
+    assert unknown["code"] == "products.unknown_account"
+    assert place.call("POST", link, {"user_id": "u-anna"}, status=200, user="hr")["user_id"] == "u-anna"
+    taken = place.call("POST", f"{PEOPLE}/{ben['id']}/link", {"user_id": "u-anna"}, status=409, user="hr")
+    assert taken["code"] == "products.account_linked"
+    place.call("POST", f"{PEOPLE}/{anna['id']}/unlink", status=403, user="member")
+    assert place.call("POST", f"{PEOPLE}/{anna['id']}/unlink", status=200, user="hr")["user_id"] is None
+
+
+def test_the_nightly_check_links_who_it_can(place: Place) -> None:
+    anna = place.person("Anna", email="anna@x.example")
+    place.run_jobs()
+    place.hooks.verified["anna@x.example"] = "u-anna"  # verified later, and the app didn't say
+    with place.scheduler.session("acme", User(id=OWNER)) as session, session.write() as s:
+        queue(s, "products.people_check", {})
+    place.run_jobs()
+    assert user_of(place, anna) == "u-anna"
+
+
+def test_jobs_without_a_match_do_nothing(place: Place) -> None:
+    anna = place.person("Anna", email="anna@x.example")
+    with place.session() as session, session.write():
+        request_link(session, "u-anna", "nobody@x.example")
+        request_unlink(session, "u-cara")
+    run = place.scheduler.run_due_jobs()
+    assert (run.done, run.retried, run.failed) == (run.done, 0, 0) and run.done >= 2
+    assert user_of(place, anna) is None
+
+
+def test_a_conflict_goes_when_the_email_changes(place: Place) -> None:
+    place.hooks.verified["anna@x.example"] = "u-anna"
+    place.hooks.verified["ben@x.example"] = "u-anna"
+    place.person("Anna", email="anna@x.example")
+    place.run_jobs()
+    ben = place.person("Ben", email="ben@x.example")
+    place.run_jobs()
+    assert place.call("GET", f"{PEOPLE}/{ben['id']}", status=200)["link_conflict_user_id"] == "u-anna"
+    place.call("PATCH", f"{PEOPLE}/{ben['id']}", {"fields": {"email": "other@x.example"}}, status=200)
+    place.run_jobs()
+    assert place.call("GET", f"{PEOPLE}/{ben['id']}", status=200)["link_conflict_user_id"] is None

@@ -136,7 +136,9 @@ don't need in the organization's admin, or keep them and link them to accounts.
 ## Changing a template's workspace
 
 A workspace made from a template is an ordinary workspace: change its types, rules, quotas and tree on its admin
-pages. Applying a template again makes a new workspace; it never changes one that exists. To keep your changes as a
+pages. Applying a template again makes a new workspace; it never changes one that exists. The one thing it adds to
+shared records is select options: a resource type it finds by external id gains the options of its select fields
+that the type lacks, so a second template's people can hold their values; its other fields stay as they are. To keep your changes as a
 template, export the workspace (`GET /v1/workspaces/{id}/template`) and apply the export, or ship it in a pack.
 
 ## Write your own pack
@@ -146,7 +148,7 @@ package is one, and its JSON files are a good start. The guide's [§15](../getti
 and [Anchored dates and parameter defaults](../getting-started.md#anchored-dates-and-parameter-defaults) the parts these
 templates use: `{"$relative": {"anchor": "week", "days": 3}}` for a sample on the current week's fourth day, and
 `"default"` on a parameter. Give the people, calendars and types you want shared an `external_id`, so a second template
-finds them instead of making copies. Install only packs you trust: a plugin runs inside the server.
+finds them instead of making copies; a type found that way gains the select options it lacks. Install only packs you trust: a plugin runs inside the server.
 
 A document names resource types and resources by ref in three more places: a booking type's `resource_types` (the
 types it books), a rule's `resources` (the resources it's limited to), and a `resource` field definition's

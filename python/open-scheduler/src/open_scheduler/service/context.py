@@ -54,6 +54,13 @@ Out = TypeVar("Out")
 # The session of the operation that is running, so authorization can read the user's role assignments and the users
 # of a booking's resources in it (M3 spec §3): once per operation, cached in the session's `info`.
 _operation: ContextVar[OSSession | None] = ContextVar("open_scheduler_operation", default=None)
+
+
+def operation_running() -> bool:
+    """Whether a read or write of any context runs in this thread now."""
+    return _operation.get() is not None
+
+
 CONTEXT_KEY: Final = "open_scheduler.context"  # in an operation's session `info`: the context whose operation it is
 WRITE_KEY: Final = "open_scheduler.write"  # in a write's session `info`: True
 PLUGIN_CHECKED_KEY: Final = "open_scheduler.plugin_checked"  # plugins whose own action was allowed in this write
@@ -155,6 +162,9 @@ class Context:
     """What the caller's credentials say of them (`AuthCheck.claims`); empty without a request."""
     plugin: str | None = None
     """The plugin whose route this session serves (M10 spec §3.3): `as_plugin()` acts as it. None elsewhere."""
+    lookups: object | None = None
+    """The scheduler's host hooks, for looking people up only (`get_user`, `verified_member_by_email`), never for
+    `authorize`: jobs, which have no `hooks`, ask them through it (M10 spec §4.2). None: `hooks` are asked."""
     _prepared: dict[str, User | None] = field(default_factory=dict[str, User | None], init=False, compare=False)
     """The users the caller stands in for, as `get_user` answered before an operation (`prepare_stages`): None for
     one the host doesn't know. Never copied by `dataclasses.replace`, which makes a context of another user."""

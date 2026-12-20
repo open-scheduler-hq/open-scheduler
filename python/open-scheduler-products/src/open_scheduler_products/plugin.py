@@ -1,16 +1,40 @@
-"""The plugin `products` (M8 spec §8.2, M10 spec §13): leave, equipment and planning templates, each a JSON
-document in the template format beside this file. Nothing in the library knows a vacation, an instrument or a
-project: these documents switch general features on (spec decision 1)."""
+"""The plugin `products` (M8 spec §8.2, M10 spec §4, §13): the leave, equipment and planning templates, each a JSON
+document in the template format beside this file, and People: the organization's directory of people and its
+locations, shared by the products that hold people. Nothing in the library knows a vacation, an instrument, a project
+or a person: these documents and this plugin switch general features on (spec decision 1)."""
 
 from pathlib import Path
 from typing import Final
 
-from open_scheduler.plugins import Template, hookimpl
+from sqlalchemy import delete
+from sqlalchemy.orm import Session
+
+from open_scheduler.hooks import AuthCheck
+from open_scheduler.plugins import (
+    Action,
+    CustomFieldType,
+    EventHandler,
+    JobKind,
+    Permission,
+    PluginRoutes,
+    PurgeContext,
+    Schedule,
+    Template,
+    hookimpl,
+)
+
+from . import access, background
+from .importing import BODY_LIMIT
+from .locations import LOCATION_FIELD
+from .models import DirectoryRow, FormerRow, LinkConflictRow, LocationRow, PeopleCheckRow, TeamNodeRow
+from .routes import routes
+from .texts import MESSAGES
 
 __all__ = ["NAMES", "ProductsPlugin", "plugin"]
 
 HERE: Final = Path(__file__).parent
 NAMES: Final = ("leave", "equipment", "planning")
+TABLES: Final = (DirectoryRow, LocationRow, TeamNodeRow, FormerRow, LinkConflictRow, PeopleCheckRow)
 
 
 class ProductsPlugin:
@@ -20,6 +44,67 @@ class ProductsPlugin:
     @hookimpl
     def templates(self) -> list[Template]:
         return [Template(f"products.{name}", HERE / f"{name}.json") for name in NAMES]
+
+    @hookimpl
+    def migrations(self) -> Path:
+        return HERE / "migrations"
+
+    @hookimpl
+    def permissions(self) -> list[Permission]:
+        return list(access.PERMISSIONS)
+
+    @hookimpl
+    def actions(self) -> list[Action]:
+        return list(access.ACTIONS)
+
+    @hookimpl
+    def widen(self, check: AuthCheck, held: frozenset[str], read: Session) -> bool | None:
+        return access.widen(check, held, read)
+
+    @hookimpl
+    def job_kinds(self) -> list[JobKind]:
+        return background.job_kinds()
+
+    @hookimpl
+    def schedules(self) -> list[Schedule]:
+        return background.schedules()
+
+    @hookimpl
+    def event_handlers(self) -> list[EventHandler]:
+        return background.event_handlers()
+
+    @hookimpl
+    def field_types(self) -> list[CustomFieldType]:
+        return [LOCATION_FIELD]
+
+    @hookimpl
+    def api_routes(self) -> PluginRoutes:
+        return PluginRoutes(router=routes(), body_limits={("POST", "/people/import"): BODY_LIMIT})
+
+    @hookimpl
+    def messages(self) -> dict[str, dict[str, str]]:
+        return {locale: dict(texts) for locale, texts in MESSAGES.items()}
+
+    @hookimpl
+    def purge_tenant(self, context: PurgeContext, tenant_id: str) -> int:
+        """Every row of the tenant in the plugin's tables (M10 spec §3.14)."""
+        gone = 0
+        for model in TABLES:
+            result = context.session.execute(
+                delete(model).where(model.tenant_id == tenant_id).execution_options(synchronize_session=False)
+            )
+            gone += int(getattr(result, "rowcount", 0) or 0)
+        return gone
+
+    @hookimpl
+    def purge_user(self, context: PurgeContext, user_id: str) -> int:
+        """The link conflicts naming the account (M7 spec §3.6)."""
+        result = context.session.execute(
+            delete(LinkConflictRow)
+            .where(LinkConflictRow.tenant_id == context.tenant_id, LinkConflictRow.user_id == user_id)
+            .execution_options(synchronize_session=False)
+        )
+        return int(getattr(result, "rowcount", 0) or 0)
 
 
 plugin = ProductsPlugin()

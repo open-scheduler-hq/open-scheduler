@@ -244,7 +244,7 @@ def validate_field_defs(
         if definition.type != FieldType.SELECT:
             if definition.options is not None:
                 issues.append(Issue("value.invalid", path, {"reason": "options_only_for_select"}))
-        elif not definition.options:
+        elif definition.options is None:  # an empty list is "none yet" (M10 spec §4.1)
             issues.append(Issue("value.invalid", path, {"reason": "options_required"}))
         elif len({o.value for o in definition.options}) != len(definition.options):
             issues.append(Issue("value.invalid", path, {"reason": "duplicate_option"}))

@@ -128,6 +128,56 @@ a product's questions with the defaults for the basics, `session.products.worksp
 workspace of it, and `session.products.workspaces(uses_people=True)` the workspaces of the products whose
 `uses_people` is set.
 
+## People
+
+The built-in plugin `products` keeps the organization's **People**: one directory of people that every product with
+`uses_people` shares (M10 spec §4). A person is a resource of the Person type (external id `products.person`), with
+these built-in fields:
+
+| Key | Type | Notes |
+|---|---|---|
+| `email` | text, unique, private | how a person is matched to an account and in an import |
+| `team` | select | its options start empty; each team is a group in the People workspaces' trees |
+| `job_role` | select | |
+| `skills` | select, several | |
+| `manager` | resource (a Person), private | |
+| `location` | `products.location` | a location's id; the first location when left out |
+| `joined`, `left` | date, private | `left` becomes the person's `active_until` |
+
+A template of yours that shares the type gives it the same external id and these keys; applying it adds the select
+options the type lacks and leaves its fields as they are. Each location is a calendar (holidays, week, extra days
+off, time zone), and each person gets a calendar of their own under their location's, which inherits its week until
+someone gives the person one.
+
+From a product:
+
+- **Set People up in `setup`:** `ensure_directory(session, Basics(country, region, time_zone, language))` from
+  `open_scheduler_products.directory` makes the Person type and the first location once, as the session's user (a
+  tenant admin), and changes nothing the second time. Until it runs, People's routes answer 409
+  `products.people_not_ready`.
+- **Don't place people yourself.** The plugin puts every person in each workspace whose product has `uses_people`,
+  under their team's group, adopting a root group of the team's label your template made, and keeps them there as
+  they change, through its routes or the core API (its event handler) and each night (`products.people_check`).
+  People without a team who are placed elsewhere (open roles) stay where they are.
+- **Ask with its permissions:** `products.people_manage` (people, without their accounts), `products.people_manage_planning`
+  (Team, Job role and Skills), `products.location_manage`, `products.people_invite` and `products.directory_search`
+  (the principals search), held organization-wide; `products.directory_search` also counts in a workspace role, as
+  the core's `principals.search` does. Every member reads People; private fields only people managers,
+  tenant admins and the person.
+
+People's API is under `/v1/plugins/products/`: `people` (list, add, `{id}`, `{id}/weeks`, `{id}/remove`,
+`{id}/link`, `{id}/unlink`, `import`, `check`) and `locations`.
+
+### Accounts
+
+A person becomes an account when their Email is a member's verified email. The plugin asks the host's optional
+`VerifiedMemberLookup` hook, `verified_member_by_email(tenant_id, email) -> user_id | None`: answer only for a member
+of that tenant whose email is verified, else None. `get_user` must know the answer, or it's ignored. Hooks are asked
+outside any read or write; `session.verified_member_by_email()` and `session.known_user()` raise inside one. A host
+tells the plugin about accounts with `request_link(session, user_id, email)` (an account joined or verified its email)
+and `request_unlink(session, user_id)` (it left), both from `open_scheduler_products.linking`, in its own write. A
+match that would make an account two resources isn't applied: people managers see it on the person.
+
 ## Roles and their scopes
 
 Each `ProductRole` becomes up to two roles of the tenant:

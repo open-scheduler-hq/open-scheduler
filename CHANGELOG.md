@@ -66,6 +66,16 @@ Everything below will be the first release, 0.1.0: the v1 roadmap ([docs/roadmap
   which product it belongs to, and the `product:` external ids are reserved for them. A product's roles are given
   only in their scope (422 `role.scope`), and its bookings' notices use its own texts. The app lists, adds and
   switches products (`/api/app/v1/products`). Writing one: [docs/developers/products.md](docs/developers/products.md).
+- **People** (M10 spec §4), in the plugin `products`: the organization's people, shared by the products that hold
+  people. The Person type has Email, Team, Job role, Skills, Manager, Location, Joined and Left. Locations are calendars
+  with their holidays, week and time zone, and each person gets a calendar of their own under their location's. People
+  are placed in every People workspace under their team, linked to the account whose verified email is theirs, imported
+  from CSV by Email, and removed (deleted, or anonymized when bookings use them). A nightly check repairs what drifted.
+  Under `/v1/plugins/products/people` and `/locations`, with five permissions (`products.people_manage`, …).
+  Hosts answer the new optional hook `verified_member_by_email`; `SchedulerSession.verified_member_by_email()`,
+  `known_user()` and `now()` are new.
+- **A select field may have no options yet** (`options: []`), for lists an organization fills in itself. Applying a
+  template to a resource type it matches adds the select options the type lacks.
 - **The app is its products** (M10 spec §2.4, §2.5, §8): an organization's pages are its products' pages, in a sidebar
   (on a phone, a bar at the bottom) with a switcher in the header; a page shows to the people whose roles hold any of
   its permissions (`GET /v1/me?workspace_id=` answers them, as a hint for UIs). Admin → Products adds a product through

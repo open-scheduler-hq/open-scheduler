@@ -59,8 +59,17 @@ def test_duplicate_keys_are_reported() -> None:
 
 
 def test_select_needs_unique_options() -> None:
-    assert codes(validate_field_defs([select("d")])) == [("value.invalid", ("field_defs", 0, "options"))]
+    missing = FieldDef(key="d", label="D", type=FieldType.SELECT)
+    assert codes(validate_field_defs([missing])) == [("value.invalid", ("field_defs", 0, "options"))]
     assert codes(validate_field_defs([select("d", "a", "a")])) == [("value.invalid", ("field_defs", 0, "options"))]
+
+
+def test_a_select_may_have_no_options_yet() -> None:
+    """An empty list is "no options yet" (M10 spec §4.1: People's Team starts empty); leaving them out is a mistake."""
+    empty = FieldDef(key="team", label="Team", type=FieldType.SELECT, options=[])
+    assert validate_field_defs([empty]) == []
+    assert validate_values([empty], {"team": "a"}) != []
+    assert validate_values([empty], {}) == []
 
 
 def test_only_select_fields_have_options() -> None:

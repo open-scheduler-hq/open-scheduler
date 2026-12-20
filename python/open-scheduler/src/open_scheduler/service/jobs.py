@@ -422,6 +422,7 @@ def run(scheduler: "Scheduler", job: Claimed) -> Outcome:
         notices=scheduler.notices,
         files=scheduler.files,
         unnamed_file_limit=scheduler.unnamed_file_limit,
+        lookups=scheduler.hooks,
     )
     if kind is None:
         _log.error("job %s of tenant %r has an unknown kind %r", job.id, job.tenant_id, job.kind)

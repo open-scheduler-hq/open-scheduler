@@ -2,7 +2,7 @@
  * The template packs' workspaces for the e2e specs (M8 spec §8.5). The setup project applied
  * the three templates in English through the setup screen; this applies each again in German through the API (the
  * people and things are shared, so they are reused), makes the packs' people's accounts, links them to sample rows,
- * fills the fields the packs leave empty (`manager`, `qualified`, `responsible`), gives the microscope a picture and
+ * fills the fields the packs leave empty (`manager`, a row for Zeno; `qualified`, `responsible`), gives the microscope a picture and
  * hands out the roles. Once per run, guarded by a seed file as `writeSeed` does; a retry reads it back.
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -117,13 +117,24 @@ export async function templatesSeed(): Promise<TemplatesSeed> {
     users[key] = await invite(alice, organization, who);
 
   const principal = (who: Cast) => [{ kind: 'user', id: users[who] }];
+  // A manager is a person (M10 spec §4.1): Zeno gets a row of the Person type, his account, which the stage asks.
+  const personType = (await every<Named>(alice, '/resource-types?limit=100', organization)).find(
+    (found) => found.external_id === 'products.person',
+  );
+  if (!personType) throw new Error('no resource type products.person');
+  const zeno = await alice.library<{ id: string }>(
+    'POST',
+    '/resources',
+    { resource_type_id: personType.id, name: CAST.zeno.name, user_id: users.zeno },
+    organization,
+  );
   await patchResource(alice, organization, need(resources, ROWS.yara), {
     user_id: users.yara,
-    fields: { manager: principal('zeno') },
+    fields: { manager: zeno.id },
   });
   await patchResource(alice, organization, need(resources, ROWS.cyrus), {
     user_id: users.cyrus,
-    fields: { manager: principal('zeno') },
+    fields: { manager: zeno.id },
   });
   const picture = await alice.library<{ id: string }>('POST', '/files', PNG, organization);
   await patchResource(alice, organization, need(resources, ROWS.microscope), {

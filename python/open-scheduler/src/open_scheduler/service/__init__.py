@@ -16,13 +16,24 @@ from collections import ChainMap, Counter
 from collections.abc import Callable, Collection, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
+from typing import cast
 
 from sqlalchemy import Engine, select
 
 from ..engine.utilization import UtilizationStep
 from ..errors import Forbidden, NotFound
 from ..files import FileStore
-from ..hooks import ACTIONS, SYSTEM_USER_ID, Claims, Hooks, User, UserRecords, reserved_user_id
+from ..hooks import (
+    ACTIONS,
+    SYSTEM_USER_ID,
+    Claims,
+    Hooks,
+    User,
+    UserLookup,
+    UserRecords,
+    VerifiedMemberLookup,
+    reserved_user_id,
+)
 from ..i18n import pick
 from ..plugins import Plugins, Schedule, UiModule
 from ..schemas import (
@@ -48,7 +59,15 @@ from .booking_types import BookingTypes
 from .bookings import Bookings
 from .bridges import Bridges
 from .calendars import Calendars
-from .context import PLUGIN_CHECKED_KEY, RULE_READ_LIMIT, BookingTarget, Context, check_filters, system_clock
+from .context import (
+    PLUGIN_CHECKED_KEY,
+    RULE_READ_LIMIT,
+    BookingTarget,
+    Context,
+    check_filters,
+    operation_running,
+    system_clock,
+)
 from .delivery import DEFAULT_TIMEOUT, MAX_TIMEOUT
 from .event_reads import Events
 from .events import DEFAULT_RETENTION, MIN_RETENTION, PruneResult
@@ -269,6 +288,10 @@ class SchedulerSession:
         with self._ctx.savepoint() as s:
             yield s
 
+    def now(self) -> datetime:
+        """The current time in UTC, from the scheduler's clock, which tests fix: what a plugin should record as now."""
+        return self._ctx.now()
+
     def authorize(self, action: str, target: object | None = None, *, workspace_id: uuid.UUID | None = None) -> None:
         """Raise `Forbidden` (403) unless the user may do `action`, as the services do: the host's `authorize` hook
         gets the check, with `target` and the workspace it's about (`workspace_id`, else the target's) and the user's
@@ -285,6 +308,47 @@ class SchedulerSession:
             if plugin is not None and action in self._ctx.plugins.actions and action.partition(".")[0] == plugin:
                 checked: set[str] = s.info.setdefault(PLUGIN_CHECKED_KEY, set())
                 checked.add(plugin)  # `as_plugin()` may follow, in this write (M10 spec §3.3)
+
+    def verified_member_by_email(self, email: str) -> str | None:
+        """The host's verified member with `email` (`hooks.VerifiedMemberLookup`, M10 spec §4.2), asked with this
+        session's tenant: an account id, or None when there's none, the host lacks the method, it fails (logged), or
+        it answers anything but an id that isn't the library's own. `RuntimeError` inside a read or write: hosts are
+        asked outside operations."""
+        self._outside("verified_member_by_email")
+        hooks = self._lookups()
+        if not isinstance(hooks, VerifiedMemberLookup):
+            return None
+        try:
+            answer = cast(object, hooks.verified_member_by_email(self._ctx.tenant_id, email))
+        except Exception:
+            _log.exception("the host's verified_member_by_email() failed; taken as no account")
+            return None
+        if not isinstance(answer, str) or not answer or reserved_user_id(answer):
+            if answer is not None:
+                _log.error("the host's verified_member_by_email() answered %.100r; taken as no account", answer)
+            return None
+        return answer
+
+    def known_user(self, user_id: str) -> bool:
+        """Whether the host knows `user_id` in this session's tenant now (its `get_user`); False for the library's own
+        ids, for a host without `get_user`, and when it fails (logged). Without hooks, as `AllowAll`, any id.
+        `RuntimeError` inside a read or write."""
+        self._outside("known_user")
+        hooks = self._lookups()
+        if hooks is not None and not isinstance(hooks, UserLookup):
+            return False
+        try:
+            return lookup_user(hooks, self._ctx.tenant_id, user_id) is not None
+        except Exception:
+            _log.exception("the host's get_user() failed; the user is taken as unknown")
+            return False
+
+    def _lookups(self) -> object | None:
+        return self._ctx.lookups if self._ctx.lookups is not None else self._ctx.hooks
+
+    def _outside(self, name: str) -> None:
+        if operation_running():
+            raise RuntimeError(f"{name}() asks the host: call it outside read() and write()")
 
     @contextmanager
     def as_plugin(self) -> Generator[None]:
