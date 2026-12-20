@@ -38,6 +38,14 @@ describe('the fake API', () => {
     expect(() => problem(403, 'auth.nope')).toThrow(/auth\.nope/);
   });
 
+  it('knows the products plugin’s routes and codes, not its permissions’ names', async () => {
+    const api = fakeApi({ 'GET /api/v1/plugins/products/people/{person_id}': (r) => json({ id: r.params.person_id }) });
+    expect(await (await api.fetch('http://app.test/api/v1/plugins/products/people/p-1')).json()).toEqual({ id: 'p-1' });
+    expect(problem(409, 'products.people_not_ready').code).toBe('products.people_not_ready');
+    expect(problem(409, 'products.location_last').code).toBe('products.location_last');
+    expect(() => problem(403, 'products.permission.people_manage')).toThrow(/people_manage/);
+  });
+
   it('makes a 422 of known item codes only (part G)', () => {
     const item = (code: string) => ({ code, path: ['body', 'name'], params: {} });
     expect(problem(422, 'validation_failed', { errors: [item('domain.invalid')] }).errors).toHaveLength(1);

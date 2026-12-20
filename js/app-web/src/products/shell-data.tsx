@@ -14,6 +14,7 @@ import { useTenantAdmin } from '../admin/use-me';
 import { unwrap } from '../api/problems';
 import type { ProductPageOut, ProductStateOut } from '../api/types';
 import { useApi } from '../api/use-api';
+import { type Directory, readDirectory } from '../people/directory';
 import { keyOrText } from '../plugins/load';
 import { useClients } from '../session/session';
 
@@ -38,6 +39,8 @@ export interface Shell {
   readonly approver: boolean;
   readonly workspaceAdmin: boolean;
   readonly tenantAdmin: boolean;
+  /** People's directory answer (M10 spec §4.1): null while reading, without People's plugin, or when it fails. */
+  readonly directory: Directory | null;
   reload(): void;
 }
 
@@ -73,11 +76,12 @@ export function ShellProvider(props: { organization: string; children: ReactNode
 }
 
 function useShellData(organization: string): Shell {
-  const { app, library } = useClients();
+  const { app, library, products } = useClients();
   const admin = useTenantAdmin(organization);
   const tenantAdmin = admin.admin === true;
   // Still asked: a page that sends non-admins away waits (a failed question counts as no).
   const asking = admin.admin === null && admin.problem === null;
+  const directory = useApi((signal) => readDirectory(products, signal), [products, organization]);
   const listed = useApi((signal) => unwrap(app.GET('/v1/products', { signal })), [app, organization]);
   const workspaces = useApi(
     (signal) =>
@@ -132,10 +136,12 @@ function useShellData(organization: string): Shell {
       approver: allowed.some((actions) => actions.includes('approve')),
       workspaceAdmin: allowed.some((actions) => actions.includes('admin')),
       tenantAdmin,
+      directory: directory.data ?? null,
       reload: () => {
         listed.reload();
         workspaces.reload();
+        directory.reload();
       },
     };
-  }, [organization, candidates, held, listed, workspaces, tenantAdmin, asking]);
+  }, [organization, candidates, held, listed, workspaces, tenantAdmin, asking, directory]);
 }

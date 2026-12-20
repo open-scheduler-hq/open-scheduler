@@ -46,6 +46,7 @@ const OPERATIONS = [
   ...operations('python/open-scheduler-app/openapi.json', '/api/app'),
   ...operations('openapi.json', '/api'),
   ...operations('python/open-scheduler-ai/openapi.json', '/api'),
+  ...operations('python/open-scheduler-products/openapi.json', '/api'),
 ];
 
 /** The app's codes, from `errors.CODES` itself; the library's, from core's catalog. */
@@ -66,12 +67,50 @@ const AI_CODES = new Set(
       ?.matchAll(/^ {4}"([a-z0-9_.]+)":/gm) ?? []),
   ].map((match) => match[1] ?? ''),
 );
+/** The products plugin's codes, from its English texts (M10 spec §9): the `"en"` block, its permissions' names left out. */
+/** The `"en"` block of a Python plugin's texts. */
+function englishBlock(file: string): string {
+  return readFileSync(join(ROOT, file), 'utf8').split('"en": {')[1]?.split('\n    },\n')[0] ?? '';
+}
+
+/** A block's texts written on one line, by code. */
+function oneLineTexts(block: string): Record<string, string> {
+  return Object.fromEntries(
+    [...block.matchAll(/^ {8}"([a-z0-9_.]+)": "((?:[^"\\]|\\.)*)",$/gm)].map((match) => [
+      match[1] ?? '',
+      match[2] ?? '',
+    ]),
+  );
+}
+
+const PRODUCTS_ENGLISH = englishBlock('python/open-scheduler-products/src/open_scheduler_products/texts.py');
+const CSV_ENGLISH = englishBlock('python/open-scheduler/src/open_scheduler/data_out/csv_texts.py');
+const codesOf = (block: string) => [...block.matchAll(/^ {8}"([a-z0-9_.]+)":/gm)].map((match) => match[1] ?? '');
+const PRODUCTS_CODES = new Set(codesOf(PRODUCTS_ENGLISH).filter((code) => !code.includes('.permission.')));
+const CSV_CODES = new Set(codesOf(CSV_ENGLISH));
+
+/** The products plugin's English texts written on one line, as its `messages` give them (its codes' sentences). */
+export function productsMessages(): Record<string, string> {
+  return oneLineTexts(PRODUCTS_ENGLISH);
+}
+
+/** The built-in `csv` plugin's English texts, as its `messages` give them. */
+export function csvMessages(): Record<string, string> {
+  return oneLineTexts(CSV_ENGLISH);
+}
+
 const LIBRARY_CODES = new Set(
   Object.keys(JSON.parse(readFileSync(join(ROOT, 'js/core/src/i18n/en.json'), 'utf8')) as object),
 );
 
 export function knownCode(code: string): boolean {
-  return APP_CODES.has(code) || LIBRARY_CODES.has(code) || AI_CODES.has(code);
+  return (
+    APP_CODES.has(code) ||
+    LIBRARY_CODES.has(code) ||
+    AI_CODES.has(code) ||
+    PRODUCTS_CODES.has(code) ||
+    CSV_CODES.has(code)
+  );
 }
 
 /** A request as a handler sees it. */

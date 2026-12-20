@@ -130,12 +130,13 @@ def create(
     owner: bool = False,
     handed: bool = False,
     from_people: bool = False,
+    person_id: uuid.UUID | None = None,
     lifetime: timedelta = codes.INVITATION_LIFETIME,
     clock: Clock,
 ) -> tuple[InvitationRow, str]:
     """An invitation and its code; 409 `invitation.pending` while the address has one here (renew it instead), 409
     `member.exists` for a member's address. Its groups and roles were checked by the caller; one `from_people` has
-    none (M10 spec §4.2)."""
+    none (M10 spec §4.2), and remembers its person (`person_id`)."""
     address = check_email(email)
     if pending(s, organization_id, address, clock=clock) is not None:
         raise AppError(409, "invitation.pending")
@@ -156,6 +157,7 @@ def create(
         ],
         owner=owner,
         from_people=from_people,
+        person_id=str(person_id) if person_id is not None else None,
         created_at=now,
         ends_at=now + lifetime,
     )

@@ -124,3 +124,12 @@ def test_a_session_tells_the_schedulers_time(db: Database) -> None:
     scheduler = Scheduler(db, Host(), load_entry_points=False, clock=lambda: fixed)
     with scheduler.session("acme", ANN) as session:
         assert session.now() == datetime(2027, 3, 1, 8, 30, tzinfo=UTC)
+
+
+def test_finds_members_says_whether_the_host_answers(db: Database) -> None:
+    with Scheduler(db, Host(), load_entry_points=False).session("acme", ANN) as session:
+        assert session.finds_members() is True
+        with session.read():
+            assert session.finds_members() is True  # asks no hook: allowed inside an operation
+    with Scheduler(db, Plain(), load_entry_points=False).session("acme", ANN) as session:
+        assert session.finds_members() is False

@@ -5,6 +5,7 @@ of a user that leaves. Without the plugin, both do nothing."""
 
 import logging
 import uuid
+from collections.abc import Iterable
 from typing import TYPE_CHECKING, Final
 
 from sqlalchemy import select
@@ -12,8 +13,10 @@ from sqlalchemy import select
 from open_scheduler.hooks import User
 from open_scheduler.service import Scheduler
 from open_scheduler.storage import Database
-from open_scheduler_products.directory import Basics, ensure_directory
+from open_scheduler_products.directory import Basics, directory, ensure_directory
 from open_scheduler_products.linking import request_link
+from open_scheduler_products.models import FormerRow
+from open_scheduler_products.people import NotAPerson, person_of
 
 from .org_settings import organization_settings
 from .storage import MembershipRow, OrganizationRow, UserRow, reading
@@ -21,7 +24,15 @@ from .storage import MembershipRow, OrganizationRow, UserRow, reading
 if TYPE_CHECKING:
     from .state import AppState
 
-__all__ = ["INVITE_PEOPLE", "PLUGIN", "link_everywhere", "people_active", "set_up_people", "try_set_up_people"]
+__all__ = [
+    "INVITE_PEOPLE",
+    "PLUGIN",
+    "link_everywhere",
+    "may_invite_people",
+    "people_active",
+    "set_up_people",
+    "try_set_up_people",
+]
 
 PLUGIN: Final = "products"
 _log: Final = logging.getLogger("open_scheduler_app")
@@ -31,6 +42,27 @@ INVITE_PEOPLE: Final = "products.people_invite"  # the action that lets a member
 def people_active(scheduler: Scheduler) -> bool:
     """Whether the products plugin, which keeps People, is active."""
     return PLUGIN in scheduler.plugins.names
+
+
+def may_invite_people(
+    scheduler: Scheduler, organization_id: uuid.UUID, user: User, person_ids: Iterable[uuid.UUID] = ()
+) -> set[uuid.UUID]:
+    """Refuse `user` unless they may invite people in the organization (`products.people_invite`, M10 spec §4.2): 409
+    `products.people_not_ready` before People is set up, 403 otherwise. Answers which of `person_ids` are people in
+    People now, not removed nor former staff. Call it with the plugin active."""
+    with scheduler.session(str(organization_id), user, plugin=PLUGIN) as session, session.read() as s:
+        row = directory(s)
+        session.authorize(INVITE_PEOPLE)
+        formers = set(s.scalars(select(FormerRow.resource_id)))
+        current: set[uuid.UUID] = set()
+        for person_id in set(person_ids):
+            try:
+                person_of(session, row, person_id)
+            except NotAPerson:
+                continue
+            if person_id not in formers:
+                current.add(person_id)
+        return current
 
 
 def set_up_people(scheduler: Scheduler, database: Database, organization_id: uuid.UUID, user: User) -> None:

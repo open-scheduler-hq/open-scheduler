@@ -329,6 +329,11 @@ class SchedulerSession:
             return None
         return answer
 
+    def finds_members(self) -> bool:
+        """Whether the host answers `verified_member_by_email` at all (`hooks.VerifiedMemberLookup`), so a None from it
+        means "no such member" rather than "can't tell". Asks nothing: allowed inside an operation."""
+        return isinstance(self._lookups(), VerifiedMemberLookup)
+
     def known_user(self, user_id: str) -> bool:
         """Whether the host knows `user_id` in this session's tenant now (its `get_user`); False for the library's own
         ids, for a host without `get_user`, and when it fails (logged). Without hooks, as `AllowAll`, any id.

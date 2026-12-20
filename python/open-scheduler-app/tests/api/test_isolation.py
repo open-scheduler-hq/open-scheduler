@@ -699,6 +699,22 @@ def _invite_people(two: Two) -> None:
     problem(two.call("POST", "/v1/organization/people-invitations", body), 409, "products.people_not_ready")
 
 
+@probe("GET", "/v1/organization/people-invitations")
+def _people_invitations(two: Two) -> None:
+    """Another organization's are never listed (test_people_invitations'
+    test_another_organizations_invitation_isnt_ours); here Acme has no People yet."""
+    not_member(two, "GET", "/v1/organization/people-invitations")
+    problem(two.call("GET", "/v1/organization/people-invitations"), 409, "products.people_not_ready")
+
+
+@probe("DELETE", "/v1/organization/people-invitations/{invitation_id}")
+def _withdraw_people_invitation(two: Two) -> None:
+    invitation = globex_invitation(two)
+    not_member(two, "DELETE", f"/v1/organization/people-invitations/{invitation}")
+    problem(two.call("DELETE", f"/v1/organization/people-invitations/{invitation}"), 409, "products.people_not_ready")
+    assert two.world.call("POST", "/api/app/v1/invitations/inspect", {"code": two.invitation}).status_code == 200
+
+
 @probe("DELETE", "/v1/organization/invitations/{invitation_id}")
 def _withdraw(two: Two) -> None:
     invitation = globex_invitation(two)

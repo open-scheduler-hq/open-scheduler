@@ -25,6 +25,7 @@
   --os-app-danger: var(--os-error-text);
   --os-app-danger-bg: light-dark(#fdecea, #3a1c1a);
   --os-app-notice-bg: light-dark(#eaf1fe, #1c2840);
+  --os-app-warning-bg: light-dark(#fff4e0, #36290f);
   --os-app-focus: light-dark(#1d4ed8, #8db1ff);
   --os-app-radius: 6px;
   --os-app-touch: 44px;

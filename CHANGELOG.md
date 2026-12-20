@@ -88,7 +88,18 @@ Everything below will be the first release, 0.1.0: the v1 roadmap ([docs/roadmap
 - **Invitations from People** (M10 spec §4.2): `POST /api/app/v1/organization/people-invitations` invites selected
   persons by their Email, for a member with `products.people_invite`; who can't be invited is skipped with a reason.
   Accepting one gives the products' default roles for an invited employee (`Product.default_roles.invited`), which
-  `Scheduler.give_default_roles()` gives. The organization's invitations list them with `from_people`.
+  `Scheduler.give_default_roles()` gives. The organization's invitations list them with `from_people`. Each remembers
+  its person: `GET /api/app/v1/organization/people-invitations` lists the pending ones (no address) and `DELETE …/{id}`
+  withdraws one, for the same members.
+- **People and Locations in the web app** (M10 spec §4.1, §4.2, §8.1): the staff directory (search, filters, former
+  staff, the last nightly check), a person's page (details, working week, account, removing), adding people by hand,
+  importing a CSV file in four steps (columns guessed, a dry run, missing list values added on request), the teams'
+  lists, and Locations. People and Locations are in the sidebar; the start page's People step offers importing and
+  adding people once People is set up.
+- **A person's page says when their Email isn't their account's verified email** (`PersonOut.email_differs`, for
+  people managers), and the host says whether it can tell (`SchedulerSession.finds_members()`).
+- **The products plugin's own OpenAPI document** (`python/open-scheduler-products/openapi.json`), from which the web
+  app types People's and Locations' routes.
 - **A plugin can keep a record from changing** (`protect(action, write, read)`): asked after an allowed targeted
   write, also as a plugin or without hooks; it raises a `SchedulerError` to refuse.
 - **A select field may have no options yet** (`options: []`), for lists an organization fills in itself. Applying a

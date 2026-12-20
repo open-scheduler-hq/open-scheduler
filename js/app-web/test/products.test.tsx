@@ -637,6 +637,48 @@ describe('the start page', () => {
     await waitFor(() => expect(app.location()).toBe('/o/a'));
   });
 
+  it('offers importing and adding people right after the company step set People up', async () => {
+    let ready = false;
+    const organization = { current: organizationOut() };
+    const api = world({
+      tenantAdmin: true,
+      products: [],
+      more: {
+        'GET /api/app/v1/organization': () => json(organization.current),
+        'PATCH /api/app/v1/organization': () => {
+          organization.current = { ...organization.current, time_zone: 'Europe/Berlin' };
+          ready = true;
+          return json(organization.current);
+        },
+        'GET /api/v1/plugins/products/directory': () => json({ ready, can: ['products.people_write'] }),
+        'GET /api/v1/holidays/countries': () => json([{ code: 'DE' }]),
+      },
+    });
+    const app = renderApp('/o/a/start', api);
+    fireEvent.change(await screen.findByLabelText('Time zone'), { target: { value: 'Europe/Berlin' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await waitFor(() => expect(app.location()).toBe('/o/a/start?step=products'));
+    app.go('/o/a/start?step=people');
+    expect(await screen.findByRole('link', { name: 'Import a list' })).toBeTruthy();
+  });
+
+  it('offers importing, adding and inviting people once People is set up', async () => {
+    const api = world({
+      tenantAdmin: true,
+      products: [],
+      more: {
+        'GET /api/app/v1/organization': () => json({ ...organizationOut(), time_zone: 'Europe/Berlin' }),
+        'GET /api/v1/plugins/products/directory': () => json({ ready: true, can: ['products.people_write'] }),
+      },
+    });
+    renderApp('/o/a/start?step=people', api);
+    expect(await screen.findByRole('heading', { level: 2, name: 'People' })).toBeTruthy();
+    const href = (name: string) => screen.getByRole('link', { name }).getAttribute('href');
+    await waitFor(() => expect(href('Import a list')).toBe('/o/a/people/import'));
+    expect(href('Add people by hand')).toBe('/o/a/people/new');
+    expect(href('Invite people')).toBe('/o/a/people');
+  });
+
   it('waits for whether the person is an organization admin before sending them away', async () => {
     let answer: (() => void) | undefined;
     const late = new Promise<void>((resolve) => {

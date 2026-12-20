@@ -3,7 +3,7 @@
  *
  * 1. Your company: its country and region (public holidays), time zone and language, filled from the browser.
  * 2. Products: each product the installation offers, added through its wizard, or left for later.
- * 3. People: invite them now, or later (part B adds importing a list and adding them by hand).
+ * 3. People: import a list, add people by hand, invite them (on People), or later; without People, invite members.
  *
  * Then the first product's home, with the checklist. Each step comes from what the server has (the company step until
  * the organization has a time zone) and the address (`?step=products|people`), so a reload resumes where it was.
@@ -14,11 +14,11 @@ import { TimeZoneField } from '../admin/time-zone';
 import { unwrap } from '../api/problems';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
-import { localeRegion } from '../pages/place-defaults';
 import { keyOrText } from '../plugins/load';
 import { useShell } from '../products/shell-data';
 import { ProductWizard } from '../products/wizard';
 import { useClients } from '../session/session';
+import { CountryRegionFields } from '../ui/country-region';
 import { SelectField } from '../ui/field';
 import { Form } from '../ui/form';
 import { Loaded } from '../ui/loaded';
@@ -52,6 +52,7 @@ export function StartPage() {
           <CompanyStep
             onDone={() => {
               organization.reload();
+              shell?.reload(); // the basics set People up: the shell reads it again
               go('products');
             }}
           />
@@ -65,31 +66,8 @@ export function StartPage() {
 
 /** Step 1: the organization's basics, through the organization's settings. */
 function CompanyStep(props: { onDone(): void }) {
-  const { t, tag, language } = useI18n();
-  const { app, library } = useClients();
-  const countries = useApi((signal) => unwrap(library.GET('/v1/holidays/countries', { signal })), [library]);
-  const guessed = localeRegion(tag);
-  const known = new Set((countries.data ?? []).map((country) => country.code));
-  const [country, setCountry] = useState<string | null>(null);
-  const chosen = country ?? (guessed && known.has(guessed) ? guessed : '');
-  const regions = useApi(
-    (signal) =>
-      chosen
-        ? unwrap(library.GET('/v1/holidays/countries/{code}', { params: { path: { code: chosen } }, signal }))
-        : Promise.resolve(null),
-    [library, chosen],
-  );
-  const names = new Intl.DisplayNames([tag], { type: 'region' });
-  const countryOptions = [
-    { value: '', label: t('app.start.noCountry') },
-    ...(countries.data ?? [])
-      .map((item) => ({ value: item.code, label: names.of(item.code) ?? item.code }))
-      .sort((a, b) => a.label.localeCompare(b.label, tag)),
-  ];
-  const regionOptions = [
-    { value: '', label: t('app.start.wholeCountry') },
-    ...(regions.data?.regions ?? []).map((region) => ({ value: region.code, label: region.name })),
-  ];
+  const { t, language } = useI18n();
+  const { app } = useClients();
   const save = async (data: FormData) => {
     const text = (name: string) => String(data.get(name) ?? '');
     await unwrap(
@@ -108,37 +86,20 @@ function CompanyStep(props: { onDone(): void }) {
     <section aria-labelledby="start-company">
       <h2 id="start-company">{t('app.start.step.company')}</h2>
       <p>{t('app.start.companyText')}</p>
-      <Loaded loading={countries.loading} problem={countries.problem} reload={countries.reload}>
-        <Form onSubmit={save} submit={t('app.start.continue')}>
-          <SelectField
-            name="country"
-            label={t('app.start.country')}
-            options={countryOptions}
-            value={chosen}
-            onChange={(event) => setCountry(event.currentTarget.value)}
-          />
-          {chosen && regionOptions.length > 1 && (
-            <SelectField
-              key={chosen}
-              name="region"
-              label={t('app.start.region')}
-              options={regionOptions}
-              defaultValue=""
-            />
-          )}
-          <TimeZoneField name="time_zone" label={t('app.start.timeZone')} />
-          <SelectField
-            name="language"
-            label={t('app.start.language')}
-            hint={t('app.start.languageHint')}
-            options={[
-              { value: 'en', label: 'English' },
-              { value: 'de', label: 'Deutsch' },
-            ]}
-            defaultValue={language === 'de' ? 'de' : 'en'}
-          />
-        </Form>
-      </Loaded>
+      <Form onSubmit={save} submit={t('app.start.continue')}>
+        <CountryRegionFields country={null} region={null} nameCountry="country" nameRegion="region" guess />
+        <TimeZoneField name="time_zone" label={t('app.start.timeZone')} />
+        <SelectField
+          name="language"
+          label={t('app.start.language')}
+          hint={t('app.start.languageHint')}
+          options={[
+            { value: 'en', label: 'English' },
+            { value: 'de', label: 'Deutsch' },
+          ]}
+          defaultValue={language === 'de' ? 'de' : 'en'}
+        />
+      </Form>
     </section>
   );
 }
@@ -203,10 +164,24 @@ function PeopleStep(props: { organization: string }) {
   return (
     <section aria-labelledby="start-people">
       <h2 id="start-people">{t('app.start.step.people')}</h2>
-      <p>{t('app.start.peopleText')}</p>
-      <p>
-        <Link to={`${base}/admin/members`}>{t('app.start.invite')}</Link>
-      </p>
+      <p>{t(shell?.directory?.ready ? 'app.start.peopleReadyText' : 'app.start.peopleText')}</p>
+      {shell?.directory?.ready ? (
+        <ul className="start-people">
+          <li>
+            <Link to={`${base}/people/import`}>{t('app.start.importPeople')}</Link>
+          </li>
+          <li>
+            <Link to={`${base}/people/new`}>{t('app.start.addPeople')}</Link>
+          </li>
+          <li>
+            <Link to={`${base}/people`}>{t('app.start.invite')}</Link>
+          </li>
+        </ul>
+      ) : (
+        <p>
+          <Link to={`${base}/admin/members`}>{t('app.start.invite')}</Link>
+        </p>
+      )}
       <div className="form-actions">
         <button
           type="button"

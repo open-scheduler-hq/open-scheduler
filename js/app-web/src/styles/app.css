@@ -1964,3 +1964,167 @@ a {
 .describe-it-text {
   white-space: pre-line;
 }
+
+/* People and Locations (M10 spec §4.1, §4.2). */
+.page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0 0 1rem;
+}
+
+.notice.warning {
+  background: var(--os-app-warning-bg);
+  color: var(--os-warning-text);
+}
+
+.people-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem 1rem;
+  margin: 0 0 1rem;
+}
+
+.people-filters .field {
+  flex: 0 1 12rem;
+}
+
+.people-filters .checkbox {
+  min-height: var(--os-app-touch);
+}
+
+.people-selection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin: 1rem 0 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--os-app-border);
+  border-radius: var(--os-app-radius);
+  background: var(--os-app-surface);
+}
+
+.people-invited ul,
+.people-check ul,
+.people-gone ul,
+.person-week ul,
+.start-people {
+  margin: 0.5rem 0 0;
+  padding-left: 1.25rem;
+}
+
+.people-gone li,
+.start-people li {
+  margin-bottom: 0.5rem;
+}
+
+.people-check,
+.people-gone,
+.person-week,
+.person-account,
+.person-remove {
+  margin-top: 2rem;
+}
+
+.people-list input[type="text"] {
+  font: inherit;
+  min-height: var(--os-app-touch);
+  padding: 0.5rem 0.625rem;
+  border: 1px solid var(--os-app-border);
+  border-radius: var(--os-app-radius);
+  background: var(--os-app-surface);
+  color: inherit;
+}
+
+.person-details {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 1rem;
+  margin: 0 0 1rem;
+}
+
+.person-details > div {
+  display: contents;
+}
+
+.person-details dt {
+  color: var(--os-app-muted);
+}
+
+.person-details dd {
+  margin: 0;
+}
+
+.people-list {
+  margin: 0 0 1.5rem;
+}
+
+.people-list ul {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0 0 0.75rem;
+  padding: 0;
+  list-style: none;
+}
+
+.people-list li,
+.people-list-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.people-list input[type="text"] {
+  flex: 1 1 14rem;
+}
+
+.people-import section > .field {
+  max-width: 28rem;
+}
+
+.locations {
+  display: grid;
+  gap: 1rem;
+  margin: 1rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.location {
+  padding: 1rem;
+  border: 1px solid var(--os-app-border);
+  border-radius: var(--os-app-radius);
+  background: var(--os-app-surface);
+}
+
+.location h2 {
+  margin: 0 0 0.25rem;
+  font-size: 1.125rem;
+}
+
+.location-facts {
+  margin: 0 0 0.5rem;
+  color: var(--os-app-muted);
+}
+
+.location .form {
+  margin-top: 1rem;
+}
+
+@media (max-width: 599.98px) {
+  .people-filters .field {
+    flex: 1 1 100%;
+  }
+
+  .person-details {
+    grid-template-columns: 1fr;
+  }
+
+  .person-details dd {
+    margin-bottom: 0.5rem;
+  }
+}

@@ -59,7 +59,9 @@ class NotAPerson(SchedulerError):
 class PersonOut(BaseModel):
     """A person as the caller may see them. `location_id`: their location's id; `weeks`: their own working weeks
     (`[]`: their location's), and `link_conflict_user_id`: an account their Email matches that is already someone
-    else, shown only to people managers and the person."""
+    else, shown only to people managers and the person. `email_differs`, on one person's answer for people managers
+    (M10 spec §4.2): whether their Email isn't their linked account's verified email; null when they aren't linked,
+    have no Email, or the host can't tell."""
 
     id: uuid.UUID
     name: str
@@ -71,6 +73,7 @@ class PersonOut(BaseModel):
     weeks: list[WeekPatternIn] | None
     former: bool
     link_conflict_user_id: str | None
+    email_differs: bool | None = None
 
 
 class PersonPage(BaseModel):
@@ -163,9 +166,16 @@ class _Reader:
 
 
 def get_person(session: SchedulerSession, person_id: uuid.UUID) -> PersonOut:
+    """One person as the caller may see them; for a people manager, whether a linked person's Email is still their
+    account's verified email, asked of the host after the read (hooks are asked outside operations)."""
     with session.read() as s:
         row = directory(s)
-        return _Reader(session, s).out(person_of(session, row, person_id))
+        reader = _Reader(session, s)
+        found = reader.out(person_of(session, row, person_id))
+    email = found.fields.get("email")
+    if reader.manager and found.user_id is not None and isinstance(email, str) and email and session.finds_members():
+        found.email_differs = session.verified_member_by_email(email) != found.user_id
+    return found
 
 
 def _cursor(value: str) -> tuple[str, str]:

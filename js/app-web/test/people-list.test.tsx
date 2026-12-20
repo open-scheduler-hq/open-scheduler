@@ -1,0 +1,297 @@
+/**
+ * The People list (M10 spec §4.1, §4.2): every member reads it, private fields only where the server sends them; people
+ * managers add, import and see the nightly check; inviters select people and invite them, with what was skipped and
+ * why; former staff on request.
+ */
+
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { json, refused } from './fake-api';
+import { MUNICH, PEOPLE, peopleWorld, personOut } from './people';
+import { renderApp } from './render';
+
+const ANA = personOut('p-ana', 'Ana', {
+  fields: { email: 'ana@x.example', team: 'design', job_role: 'engineer', location: 'loc-berlin' },
+});
+const BO = personOut('p-bo', 'Bo', { fields: { team: 'sales', location: MUNICH }, location_id: MUNICH });
+const MANAGER = ['products.people_write', 'products.people_plan', 'products.people_invite'];
+
+const table = () => screen.findByRole('table', { name: 'People' });
+const rowOf = async (name: string) => {
+  const link = await within(await table()).findByRole('link', { name });
+  return link.closest('tr') as HTMLElement;
+};
+
+describe('the People list', () => {
+  it('lists people with their team, job role and location', async () => {
+    renderApp('/o/a/people', peopleWorld({ people: [ANA, BO], can: MANAGER }));
+    const ana = await rowOf('Ana');
+    expect(within(ana).getByText('Design')).toBeTruthy();
+    expect(within(ana).getByText('Engineer')).toBeTruthy();
+    expect(within(ana).getByText('Berlin')).toBeTruthy();
+    expect(within(ana).getByText('ana@x.example')).toBeTruthy();
+    expect(within(await rowOf('Bo')).getByText('Munich')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Ana' }).getAttribute('href')).toBe('/o/a/people/p-ana');
+  });
+
+  it('marks someone whose last day has passed', async () => {
+    renderApp('/o/a/people', peopleWorld({ people: [{ ...BO, active_until: '2020-03-31' }] }));
+    expect(within(await rowOf('Bo')).getByText('Left')).toBeTruthy();
+  });
+
+  it('shows a member no Email column and no button that changes People', async () => {
+    // The member is Ana: the server sends her own Email, and still no column shows it.
+    renderApp('/o/a/people', peopleWorld({ people: [{ ...ANA, user_id: 'u-alice' }, BO] }));
+    await rowOf('Ana');
+    expect(within(await table()).queryByRole('columnheader', { name: 'Email' })).toBeNull();
+    for (const name of ['Add a person', 'Import CSV', 'Teams, job roles and skills']) {
+      expect(screen.queryByRole('link', { name })).toBeNull();
+    }
+    expect(screen.queryByRole('checkbox', { name: 'Select Ana' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Invite/ })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Last check' })).toBeNull();
+  });
+
+  it('gives people managers adding, importing and the lists', async () => {
+    renderApp('/o/a/people', peopleWorld({ people: [ANA], can: MANAGER }));
+    expect((await screen.findByRole('link', { name: 'Add a person' })).getAttribute('href')).toBe('/o/a/people/new');
+    expect(screen.getByRole('link', { name: 'Import CSV' }).getAttribute('href')).toBe('/o/a/people/import');
+    expect(screen.getByRole('link', { name: 'Teams, job roles and skills' }).getAttribute('href')).toBe(
+      '/o/a/people/lists',
+    );
+  });
+
+  it('sends its search and filters', async () => {
+    const api = peopleWorld({ people: [ANA] });
+    renderApp('/o/a/people', api);
+    await rowOf('Ana');
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search people' }), { target: { value: 'an' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Team' }), { target: { value: 'design' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Job role' }), { target: { value: 'engineer' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Location' }), { target: { value: MUNICH } });
+    await waitFor(() => {
+      const last = api.requests.filter((request) => request.path === PEOPLE).at(-1);
+      expect(Object.fromEntries(last?.query ?? [])).toMatchObject({
+        q: 'an',
+        team: 'design',
+        job_role: 'engineer',
+        location: MUNICH,
+        limit: '100',
+      });
+    });
+  });
+
+  it('shows former staff on request', async () => {
+    const api = peopleWorld({ people: [ANA, { ...BO, former: true, name: 'Former person' }] });
+    renderApp('/o/a/people', api);
+    await rowOf('Ana');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show former staff' }));
+    await waitFor(() =>
+      expect(
+        api.requests
+          .filter((request) => request.path === PEOPLE)
+          .at(-1)
+          ?.query.get('include_former'),
+      ).toBe('true'),
+    );
+    expect(within(await rowOf('Former person')).getByText('Former staff')).toBeTruthy();
+  });
+
+  it('reads the next page on "Show more"', async () => {
+    const api = peopleWorld({
+      more: {
+        'GET /api/v1/plugins/products/people': (request) =>
+          request.query.get('cursor') === 'c2'
+            ? json({ items: [BO], next_cursor: null })
+            : json({ items: [ANA], next_cursor: 'c2' }),
+      },
+    });
+    renderApp('/o/a/people', api);
+    await rowOf('Ana');
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    await rowOf('Bo');
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
+  });
+
+  it('says People is not set up yet, and where to set it up to an admin', async () => {
+    renderApp('/o/a/people', peopleWorld({ ready: false, tenantAdmin: true }));
+    expect(await screen.findByText('People isn’t set up yet.')).toBeTruthy();
+    const link = await screen.findByRole('link', { name: 'Enter the company’s country and time zone' });
+    expect(link.getAttribute('href')).toBe('/o/a/admin/organization');
+  });
+
+  it('says so to a member too, without the link', async () => {
+    renderApp(
+      '/o/a/people',
+      peopleWorld({ more: { 'GET /api/v1/plugins/products/people': () => refused(409, 'products.people_not_ready') } }),
+    );
+    expect(await screen.findByText('People isn’t set up yet.')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Enter the company’s country and time zone' })).toBeNull();
+  });
+});
+
+describe('inviting from the list', () => {
+  it('invites the people selected and says who was skipped and why', async () => {
+    const api = peopleWorld({
+      people: [ANA, BO],
+      can: MANAGER,
+      more: {
+        'POST /api/app/v1/organization/people-invitations': () =>
+          json({
+            invited: [{ person_id: 'p-ana', invitation_id: 'i-1' }],
+            skipped: [{ person_id: 'p-bo', reason: 'no_email' }],
+          }),
+      },
+    });
+    renderApp('/o/a/people', api);
+    await rowOf('Ana');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Ana' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Bo' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Invite 2 people' }));
+    const status = await screen.findByText('Invited 1.');
+    expect(status.closest('[role="status"]')).toBeTruthy();
+    expect(screen.getByText('Bo: no Email.')).toBeTruthy();
+    const sent = api.requests.find((request) => request.method === 'POST');
+    expect(sent?.body).toEqual({ person_ids: ['p-ana', 'p-bo'] });
+  });
+
+  it('forgets the selection when the search or a filter changes', async () => {
+    renderApp('/o/a/people', peopleWorld({ people: [ANA, BO], can: MANAGER }));
+    await rowOf('Ana');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Ana' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Team' }), { target: { value: 'sales' } });
+    await waitFor(() =>
+      expect((screen.getByRole('checkbox', { name: 'Select Ana' }) as HTMLInputElement).checked).toBe(false),
+    );
+    expect((screen.getByRole('button', { name: /^Invite/ }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('offers again those the hourly limit held back', async () => {
+    const bodies: unknown[] = [];
+    const api = peopleWorld({
+      people: [ANA, BO],
+      can: MANAGER,
+      more: {
+        'POST /api/app/v1/organization/people-invitations': (request) => {
+          bodies.push(request.body);
+          return bodies.length === 1
+            ? json({
+                invited: [{ person_id: 'p-ana', invitation_id: 'i-1' }],
+                skipped: [{ person_id: 'p-bo', reason: 'limit' }],
+              })
+            : json({ invited: [{ person_id: 'p-bo', invitation_id: 'i-2' }], skipped: [] });
+        },
+      },
+    });
+    renderApp('/o/a/people', api);
+    await rowOf('Ana');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all shown' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Invite 2 people' }));
+    expect(await screen.findByText(/hourly limit of invitations/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Invite them again' }));
+    await waitFor(() => expect(bodies).toEqual([{ person_ids: ['p-ana', 'p-bo'] }, { person_ids: ['p-bo'] }]));
+  });
+
+  it('selects the rows shown, and says how many', async () => {
+    const api = peopleWorld({
+      can: MANAGER,
+      more: {
+        'GET /api/v1/plugins/products/people': (request) =>
+          request.query.get('cursor') === 'c2'
+            ? json({ items: [BO], next_cursor: null })
+            : json({ items: [ANA], next_cursor: 'c2' }),
+      },
+    });
+    renderApp('/o/a/people', api);
+    await rowOf('Ana');
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    await rowOf('Bo');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all shown' }));
+    expect(screen.getByRole('button', { name: 'Invite 2 people' })).toBeTruthy();
+  });
+
+  it('marks people with a pending invitation', async () => {
+    const pending = {
+      id: 'i-1',
+      person_id: 'p-bo',
+      created_at: '2026-12-01T10:00:00Z',
+      expires_at: '2026-12-08T10:00:00Z',
+    };
+    renderApp(
+      '/o/a/people',
+      peopleWorld({
+        people: [ANA, BO, personOut('p-cy', 'Cy', { user_id: 'u-cy' })],
+        can: MANAGER,
+        more: { 'GET /api/app/v1/organization/people-invitations': () => json({ items: [pending] }) },
+      }),
+    );
+    expect(within(await rowOf('Bo')).getByText('Invited')).toBeTruthy();
+    expect(within(await rowOf('Cy')).getByText('Linked')).toBeTruthy();
+    expect(within(await rowOf('Ana')).queryByText('Invited')).toBeNull();
+  });
+
+  it('lists the invitations of people removed since, to withdraw them', async () => {
+    const gone = {
+      id: 'i-9',
+      person_id: 'p-gone',
+      created_at: '2026-12-01T10:00:00Z',
+      expires_at: '2026-12-08T10:00:00Z',
+      gone: true,
+    };
+    // Not on this page, but still in People: not listed apart.
+    const elsewhere = { ...gone, id: 'i-8', person_id: 'p-elsewhere', gone: false };
+    let withdrawn = false;
+    const api = peopleWorld({
+      people: [ANA],
+      can: MANAGER,
+      more: {
+        'GET /api/app/v1/organization/people-invitations': () =>
+          json({ items: withdrawn ? [elsewhere] : [gone, elsewhere] }),
+        'DELETE /api/app/v1/organization/people-invitations/{invitation_id}': () => {
+          withdrawn = true;
+          return new Response(null, { status: 204 });
+        },
+      },
+    });
+    renderApp('/o/a/people', api);
+    const section = (await screen.findByRole('heading', { name: 'Invitations of people no longer in People' }))
+      .parentElement as HTMLElement;
+    expect(within(section).getAllByRole('button', { name: 'Withdraw' })).toHaveLength(1);
+    fireEvent.click(within(section).getByRole('button', { name: 'Withdraw' }));
+    await waitFor(() => expect(screen.queryByRole('heading', { name: /no longer in People/ })).toBeNull());
+    // The server says who is gone: no person is read one by one.
+    expect(api.requests.some((request) => /\/people\/p-/.test(request.path))).toBe(false);
+    expect(api.requests.some((request) => request.method === 'DELETE' && request.path.endsWith('/i-9'))).toBe(true);
+  });
+});
+
+describe('the last nightly check', () => {
+  it('lists what it repaired, naming the people shown', async () => {
+    renderApp(
+      '/o/a/people',
+      peopleWorld({
+        people: [ANA],
+        can: MANAGER,
+        more: {
+          'GET /api/v1/plugins/products/people/check': () =>
+            json({
+              ran_at: '2026-12-20T02:00:00Z',
+              repaired: [
+                { code: 'products.calendar_made', resource_id: 'p-ana', workspace_id: null },
+                { code: 'products.type_missing', resource_id: null, workspace_id: 'w-1' },
+              ],
+            }),
+        },
+      }),
+    );
+    const section = (await screen.findByRole('heading', { name: 'Last check' })).parentElement as HTMLElement;
+    expect(await within(section).findByText('Ana: their own calendar was made again.')).toBeTruthy();
+    expect(within(section).getByText('People’s Person type is missing.')).toBeTruthy();
+  });
+
+  it('says when it has not run yet', async () => {
+    renderApp('/o/a/people', peopleWorld({ people: [ANA], can: MANAGER }));
+    const section = (await screen.findByRole('heading', { name: 'Last check' })).parentElement as HTMLElement;
+    expect(await within(section).findByText('It hasn’t run yet.')).toBeTruthy();
+  });
+});

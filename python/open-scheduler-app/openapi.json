@@ -1547,6 +1547,26 @@
       }
     },
     "/v1/organization/people-invitations": {
+      "get": {
+        "tags": [
+          "organization"
+        ],
+        "summary": "List People Invitations",
+        "description": "The pending invitations sent from People (M10 spec §4.2), for a member who may invite people: each with the\nperson it went to, who may have been removed since, and no address. 404 `people.unavailable` without People on\nthis server; 409 `products.people_not_ready` before People is set up.",
+        "operationId": "list_people_invitations",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PeopleInvitationPage"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "tags": [
           "organization"
@@ -1574,6 +1594,43 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/organization/people-invitations/{invitation_id}": {
+      "delete": {
+        "tags": [
+          "organization"
+        ],
+        "summary": "Withdraw People Invitation",
+        "description": "Withdraw a pending invitation sent from People, as a member who may invite people; its code stops. 404\n`invitation.not_found` for any other invitation, as for another organization's.",
+        "operationId": "withdraw_people_invitation",
+        "parameters": [
+          {
+            "name": "invitation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Invitation Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
           },
           "422": {
             "description": "Validation Error",
@@ -5707,6 +5764,60 @@
           "new"
         ],
         "title": "PasswordChangeIn"
+      },
+      "PeopleInvitationOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "person_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Person Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          },
+          "gone": {
+            "type": "boolean",
+            "title": "Gone"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "person_id",
+          "created_at",
+          "expires_at",
+          "gone"
+        ],
+        "title": "PeopleInvitationOut",
+        "description": "A pending invitation sent from People, as who may invite people sees it: the person it went to, not the address,\nwhich is a private field (M10 spec §4.1). `gone`: the person isn't in People any more (removed, or former staff)."
+      },
+      "PeopleInvitationPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PeopleInvitationOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "PeopleInvitationPage"
       },
       "PeopleInvitationsIn": {
         "properties": {

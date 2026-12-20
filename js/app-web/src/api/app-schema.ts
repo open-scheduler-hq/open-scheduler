@@ -806,7 +806,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * List People Invitations
+         * @description The pending invitations sent from People (M10 spec §4.2), for a member who may invite people: each with the
+         *     person it went to, who may have been removed since, and no address. 404 `people.unavailable` without People on
+         *     this server; 409 `products.people_not_ready` before People is set up.
+         */
+        get: operations["list_people_invitations"];
         put?: never;
         /**
          * Invite People
@@ -819,6 +825,27 @@ export interface paths {
          */
         post: operations["invite_people"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/organization/people-invitations/{invitation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Withdraw People Invitation
+         * @description Withdraw a pending invitation sent from People, as a member who may invite people; its code stops. 404
+         *     `invitation.not_found` for any other invitation, as for another organization's.
+         */
+        delete: operations["withdraw_people_invitation"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2376,6 +2403,40 @@ export interface components {
             current: string;
             /** New */
             new: string;
+        };
+        /**
+         * PeopleInvitationOut
+         * @description A pending invitation sent from People, as who may invite people sees it: the person it went to, not the address,
+         *     which is a private field (M10 spec §4.1). `gone`: the person isn't in People any more (removed, or former staff).
+         */
+        PeopleInvitationOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Person Id
+             * Format: uuid
+             */
+            person_id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Gone */
+            gone: boolean;
+        };
+        /** PeopleInvitationPage */
+        PeopleInvitationPage: {
+            /** Items */
+            items: components["schemas"]["PeopleInvitationOut"][];
         };
         /**
          * PeopleInvitationsIn
@@ -4319,6 +4380,26 @@ export interface operations {
             };
         };
     };
+    list_people_invitations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PeopleInvitationPage"];
+                };
+            };
+        };
+    };
     invite_people: {
         parameters: {
             query?: never;
@@ -4340,6 +4421,35 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["PeopleInvitationsOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    withdraw_people_invitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invitation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

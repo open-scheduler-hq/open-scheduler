@@ -68,6 +68,22 @@ describe("the organization's settings", () => {
     expect(sent(app.requests, 'PATCH', PATH).map((request) => request.body)).toEqual([{ name: 'Acme Labs' }]);
   });
 
+  it('reread what the organization offers after a save: the basics may have set People up', async () => {
+    const app = api();
+    let ready = false;
+    app.route('GET /api/v1/plugins/products/directory', () => json({ ready, can: [] }));
+    app.route('PATCH /api/app/v1/organization', (request) => {
+      ready = true;
+      return json({ ...organizationOut({ language: 'de' }), ...(request.body as object) });
+    });
+    renderApp('/o/a/admin/organization', app);
+    await form();
+    expect(screen.queryByRole('link', { name: 'People' })).toBeNull();
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Acme Labs' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('link', { name: 'People' })).toBeTruthy();
+  });
+
   it('send no limit for API tokens when the field is emptied', async () => {
     const app = api();
     renderApp('/o/a/admin/organization', app);

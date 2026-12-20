@@ -36,6 +36,22 @@ export type AiProviderKind = NonNullable<AiSettingsOut['provider']>;
 export type AiStatusOut = Ai['Status'];
 export type AiSetupOut = Ai['SetupOut'];
 
+// People and Locations (M10 spec §4), from the products plugin's document. `Person` is a person in People; the app's
+// `PersonOut` above is an account.
+type Products = import('./products-schema').components['schemas'];
+export type Person = Products['PersonOut'];
+export type PersonPage = Products['PersonPage'];
+export type PersonIn = Products['PersonIn'];
+export type PersonPatch = Products['PersonPatch'];
+export type LocationOut = Products['LocationOut'];
+export type LocationIn = Products['LocationIn'];
+export type LocationPatch = Products['LocationPatch'];
+export type DirectoryOut = Products['DirectoryOut'];
+export type PeopleCheckOut = Products['PeopleCheckOut'];
+export type PeopleImportOut = Products['ResourceImportOut'];
+export type PeopleInvitationOut = Schemas['PeopleInvitationOut'];
+export type PeopleInvitationsOut = Schemas['PeopleInvitationsOut'];
+
 // The library's types the admin screens for scheduling data use (part H1), from core's OpenAPI types.
 type Library = import('@open-scheduler/core').Schemas;
 export type WorkspaceOut = Library['WorkspaceOut'];

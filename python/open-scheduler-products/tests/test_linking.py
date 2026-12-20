@@ -10,6 +10,7 @@ from sqlalchemy import select
 
 from open_scheduler.hooks import User
 from open_scheduler.plugins import queue
+from open_scheduler.service import SchedulerSession
 from open_scheduler.storage import Database
 from open_scheduler.storage.models import Job
 from open_scheduler_products.linking import request_link, request_unlink
@@ -215,3 +216,40 @@ class DryRunDone(Exception):
 def unlink_jobs(place: Place) -> list[Job]:
     with place.scheduler.db.session("any") as s:
         return list(s.scalars(select(Job).where(Job.kind == "products.unlink_account")))
+
+
+def test_a_manager_sees_when_the_emails_differ(place: Place) -> None:
+    place.hooks.verified["anna@x.example"] = "u-anna"
+    anna = place.person("Anna", email="anna@x.example")
+    place.run_jobs()
+    page = f"{PEOPLE}/{anna['id']}"
+    assert place.call("GET", page, status=200, user="hr")["email_differs"] is False
+    changed = place.call("PATCH", page, {"fields": {"email": "anna@y.example"}}, status=200, user="hr")
+    assert changed["email_differs"] is True  # the save's own answer says so (Review Focus 6)
+    assert place.call("GET", page, status=200, user="hr")["email_differs"] is True
+    listed = place.call("GET", PEOPLE, status=200, user="hr")["items"]
+    assert [item["email_differs"] for item in listed] == [None]
+
+
+def test_others_see_no_email_difference(place: Place) -> None:
+    place.grant("planner", "products.people_manage_planning")
+    place.hooks.verified["anna@x.example"] = "u-anna"
+    anna = place.person("Anna", email="anna@x.example")
+    place.run_jobs()
+    place.call("PATCH", f"{PEOPLE}/{anna['id']}", {"fields": {"email": "anna@y.example"}}, status=200)
+    for user in ("planner", "member", "u-anna"):
+        assert place.call("GET", f"{PEOPLE}/{anna['id']}", status=200, user=user)["email_differs"] is None
+    place.hooks.asked.clear()
+    ben = place.person("Ben")  # neither linked nor with an Email: nothing to compare, the host isn't asked
+    assert place.call("GET", f"{PEOPLE}/{ben['id']}", status=200)["email_differs"] is None
+    assert place.hooks.asked == []
+
+
+def test_no_email_difference_without_the_hook(place: Place, monkeypatch: pytest.MonkeyPatch) -> None:
+    anna = place.person("Anna", email="anna@x.example")
+    place.call("POST", f"{PEOPLE}/{anna['id']}/link", {"user_id": "u-anna"}, status=200, user="hr")
+    # a host without the hook (deleting the method wouldn't do: a protocol's isinstance answer is cached per class)
+    monkeypatch.setattr(SchedulerSession, "finds_members", lambda self: False)  # pyright: ignore[reportUnknownLambdaType]
+    place.hooks.asked.clear()
+    assert place.call("GET", f"{PEOPLE}/{anna['id']}", status=200, user="hr")["email_differs"] is None
+    assert place.hooks.asked == []

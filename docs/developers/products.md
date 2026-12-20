@@ -184,7 +184,10 @@ outside any read or write; `session.verified_member_by_email()` and `session.kno
 tells the plugin about accounts with `request_link(session, user_id, email)` (an account joined or verified its email)
 in its own write. Unlinking needs nothing from the host: when an account leaves, the library's `purge_user` runs the
 plugin's, which queues the unlink, and the unlink leaves an account that is a member again by then. A match that
-would make an account two resources isn't applied: people managers see it on the person.
+would make an account two resources isn't applied: people managers see it on the person (`link_conflict_user_id`).
+A linked person whose Email isn't their account's verified email any more (it changed on either side) stays linked;
+one person's answer tells people managers so (`email_differs`), from the host's `verified_member_by_email`, and is
+null where the host doesn't answer it (`session.finds_members()` is False).
 
 The app links after each event that makes an account a verified member: an email verified by its holder (in every
 organization the account belongs to), an emailed invitation accepted, a sign-in through a provider whose email is
@@ -205,6 +208,12 @@ it gives every active product's `default_roles.invited` (both parts of the role)
 people; otherwise it answers 403 `invitation.not_allowed`, as for any inviter who lost what they gave. The library's
 `Scheduler.give_default_roles(tenant_id, user_id, "invited" | "external", actor=...)` gives them, for a host of its
 own. Without the products plugin the route answers 404 `people.unavailable`.
+
+Each invitation from People remembers its person. For the same members, `GET
+/api/app/v1/organization/people-invitations` lists the pending ones (`id`, `person_id`, `created_at`, `expires_at`;
+no address, a private field), also for people removed since, and `DELETE
+/api/app/v1/organization/people-invitations/{id}` withdraws one (404 `invitation.not_found` for any other
+invitation). The routes' types are in `python/open-scheduler-products/openapi.json` and the app's document.
 
 ## Roles and their scopes
 
@@ -240,3 +249,18 @@ The app keeps one row per organization and product (`osa_product`): whether it's
 
 `POST` activates the product as the caller, then writes the app's row. If that write fails, the next `POST` finds the
 workspace and writes only the row.
+
+The web app's People pages (`/o/<organization>/…`) are built on these routes and on the plugin's (above):
+
+| Page | Who | What |
+|---|---|---|
+| `people` | members | the staff directory: search, Team, Job role and Location filters, former staff on request; people managers see the last nightly check; those with `products.people_invite` select people and invite them, and withdraw the invitations of people removed since |
+| `people/<id>` | members | a person: people managers change everything, planners Team, Job role and Skills; the working week; the account (linked, linking, unlinking, inviting, withdrawing); removing |
+| `people/new` | people managers | add a person by hand |
+| `people/import` | people managers | a CSV file, read in the browser as `parse_csv` reads it, its columns matched, a dry run, then the import; the values Team, Job role and Skills lack can be added to the lists first |
+| `people/lists` | people managers | the options of Team, Job role and Skills |
+| `locations` | members; changes with `products.location_write` | the locations, added, edited, reordered and deleted |
+
+The import sends a file it rebuilds from the one chosen: only the columns matched, headed by what they're imported as
+(`name`, `field.email`, …), so a column left out never leaves the browser. Both readers are held to the same cases
+(`python/open-scheduler/tests/data_out/csv_cases.json`).

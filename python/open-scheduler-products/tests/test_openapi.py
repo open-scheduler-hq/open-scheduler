@@ -1,0 +1,31 @@
+"""The committed `openapi.json` is the code's: `just gen-client` writes it, and the web app's types come from it."""
+
+from pathlib import Path
+
+from open_scheduler_products.openapi import openapi_document, render_openapi
+
+COMMITTED = Path(__file__).resolve().parents[1] / "openapi.json"
+
+
+def test_the_committed_document_is_current() -> None:
+    assert COMMITTED.read_text(encoding="utf-8") == render_openapi(), "run `just gen-client`"
+
+
+def test_it_holds_the_plugins_routes_and_what_they_answer() -> None:
+    document = openapi_document()
+    assert set(document["paths"]) == {
+        "/v1/plugins/products/directory",
+        "/v1/plugins/products/people",
+        "/v1/plugins/products/people/import",
+        "/v1/plugins/products/people/check",
+        "/v1/plugins/products/people/{person_id}",
+        "/v1/plugins/products/people/{person_id}/weeks",
+        "/v1/plugins/products/people/{person_id}/remove",
+        "/v1/plugins/products/people/{person_id}/link",
+        "/v1/plugins/products/people/{person_id}/unlink",
+        "/v1/plugins/products/locations",
+        "/v1/plugins/products/locations/{location_id}",
+    }
+    schemas = document["components"]["schemas"]
+    assert "email_differs" in schemas["PersonOut"]["properties"]
+    assert {"ResourceImportOut", "LocationOut", "DirectoryOut", "PeopleCheckOut"} <= set(schemas)

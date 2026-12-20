@@ -5,6 +5,7 @@ still invite people. Who can't be invited is skipped with a reason, in one answe
 
 import uuid
 from collections.abc import Iterator
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +18,7 @@ from open_scheduler.schemas import Principal, RoleAssignmentIn, RoleIn
 from open_scheduler.storage import Database
 from open_scheduler_app import invitations
 from open_scheduler_app.api import routes_organization
-from open_scheduler_app.storage import InvitationRow, MembershipRow, UserRow, reading
+from open_scheduler_app.storage import InvitationRow, MembershipRow, UserRow, reading, writing
 
 from ..conftest import FakeClock, Secrets
 from ..product_plugin import Shelf, desk
@@ -232,3 +233,96 @@ def test_a_people_invitation_accepted_through_oidc_gets_default_roles(
         assert dave is not None and acme.is_member(dave)
         assert EMPLOYEE in acme.roles_of(dave)
         assert acme.user_of(person) == str(dave.id)
+
+
+# --- what an inviter sees of their invitations, and withdrawing one -------------------------------------------------
+
+
+def pending_of(acme: Place, user: UserRow | None = None) -> list[Any]:
+    return acme.app("GET", PATH, expect=200, user=user or acme.hana)["items"]
+
+
+def test_an_invitation_remembers_its_person(acme: Place) -> None:
+    pia = acme.person("Pia", "pia@x.example")
+    [invited] = acme.invite(pia)["invited"]
+    [item] = pending_of(acme)
+    assert set(item) == {"id", "person_id", "created_at", "expires_at", "gone"}  # no Email: an inviter may not read it
+    assert item["gone"] is False
+    assert (item["id"], item["person_id"]) == (invited["invitation_id"], pia["id"])
+    with reading(acme.world.database) as s:
+        row = s.get(InvitationRow, uuid.UUID(invited["invitation_id"]))
+        assert row is not None and row.person_id == pia["id"]
+
+
+def test_hr_withdraws_an_invitation(acme: Place) -> None:
+    [invited] = acme.invite(acme.person("Pia", "pia@x.example"))["invited"]
+    acme.app("DELETE", f"{PATH}/{invited['invitation_id']}", expect=204)
+    assert pending_of(acme) == []
+    pia, accepted = accept(acme.world, "pia@x.example")
+    assert accepted.status_code == 400 and not acme.is_member(pia)
+    gone = acme.app("DELETE", f"{PATH}/{invited['invitation_id']}", expect=404)
+    assert gone["code"] == "invitation.not_found"
+
+
+def test_an_invitation_outlives_its_person(acme: Place) -> None:
+    pia = acme.person("Pia", "pia@x.example")
+    [invited] = acme.invite(pia)["invited"]
+    ola = acme.person("Ola", "ola@x.example")
+    acme.invite(ola)
+    acme.lib("POST", f"/plugins/products/people/{pia['id']}/remove", expect=200)
+    # Still there, so it can be withdrawn; the server says whose person is gone, so People lists them apart.
+    assert {item["person_id"]: item["gone"] for item in pending_of(acme)} == {pia["id"]: True, ola["id"]: False}
+    acme.app("DELETE", f"{PATH}/{invited['invitation_id']}", expect=204)
+
+
+def test_only_invitations_from_people_are_listed(acme: Place) -> None:
+    acme.invite(acme.person("Pia", "pia@x.example"))
+    own = acme.app("POST", "/organization/invitations", {"email": "olaf@x.example"}, expect=201, user=acme.admin)
+    assert [item["person_id"] for item in pending_of(acme, acme.admin)] == [pending_of(acme)[0]["person_id"]]
+    refused = acme.app("DELETE", f"{PATH}/{own['id']}", expect=404)
+    assert refused["code"] == "invitation.not_found"
+    assert len(acme.app("GET", "/organization/invitations", expect=200, user=acme.admin)["items"]) == 2
+
+
+def test_a_member_without_the_permission_lists_nothing(acme: Place) -> None:
+    [invited] = acme.invite(acme.person("Pia", "pia@x.example"))["invited"]
+    max_ = acme.member("max@x.example")
+    acme.app("GET", PATH, expect=403, user=max_)
+    acme.app("DELETE", f"{PATH}/{invited['invitation_id']}", expect=403, user=max_)
+    assert len(pending_of(acme)) == 1
+
+
+def test_answered_and_expired_invitations_arent_listed(acme: Place) -> None:
+    acme.invite(acme.person("Pia", "pia@x.example"), acme.person("Ben", "ben@x.example"))
+    _, accepted = accept(acme.world, "pia@x.example")
+    assert accepted.status_code == 200, accepted.text
+    [ben] = pending_of(acme)
+    acme.world.clock.advance(timedelta(days=8))
+    assert pending_of(acme) == []  # past the organization's `invitation_days` (7 by default)
+    acme.app("DELETE", f"{PATH}/{ben['id']}", expect=404)
+
+
+def test_people_invitations_without_the_plugin(acme: Place, monkeypatch: pytest.MonkeyPatch) -> None:
+    [invited] = acme.invite(acme.person("Pia", "pia@x.example"))["invited"]
+    monkeypatch.setattr(routes_organization, "people_active", lambda scheduler: False)  # pyright: ignore[reportUnknownLambdaType]
+    assert acme.app("GET", PATH, expect=404)["code"] == "people.unavailable"
+    assert acme.app("DELETE", f"{PATH}/{invited['invitation_id']}", expect=404)["code"] == "people.unavailable"
+
+
+def test_another_organizations_invitation_isnt_ours(acme: Place) -> None:
+    gus = acme.world.user("gus@x.example", "Gus Globex")
+    globex = acme.world.organization("Globex", gus)
+    with writing(acme.world.database) as s:
+        theirs, _ = invitations.create(
+            s,
+            organization_id=globex,
+            email="gil@x.example",
+            invited_by=gus.id,
+            from_people=True,
+            person_id=uuid.uuid4(),
+            clock=acme.world.clock,
+        )
+    assert pending_of(acme) == []
+    assert acme.app("DELETE", f"{PATH}/{theirs.id}", expect=404)["code"] == "invitation.not_found"
+    with reading(acme.world.database) as s:
+        assert s.get(InvitationRow, theirs.id) is not None

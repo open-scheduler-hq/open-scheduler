@@ -8,6 +8,7 @@ import { unwrap } from '../api/problems';
 import type { GroupOut, OrganizationAdminOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
+import { useShell } from '../products/shell-data';
 import { useClients, useSignedIn } from '../session/session';
 import { Field, SelectField } from '../ui/field';
 import { Form } from '../ui/form';
@@ -66,6 +67,7 @@ export function OrganizationPage() {
   const { t } = useI18n();
   const { app } = useClients();
   const { session, status, reload } = useSignedIn();
+  const shell = useShell();
   const state = useApi(
     async (signal) => {
       const [organization, groups] = await Promise.all([
@@ -91,6 +93,7 @@ export function OrganizationPage() {
     await unwrap(app.PATCH('/v1/organization', { body: changed }));
     setNote(t('app.admin.saved'));
     state.reload();
+    shell?.reload(); // the basics may have set People up (M10 spec §4.3)
     await reload();
   };
 

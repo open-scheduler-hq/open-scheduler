@@ -232,6 +232,8 @@ class InvitationRow(Base):
     # sent from People (M10 spec §4.2): no groups or roles of its own, the products' default roles for an invited
     # employee instead, given while its inviter may invite people
     from_people: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # the person it was sent to, a resource of the library's: who may invite people sees and withdraws it by them
+    person_id: Mapped[str | None] = mapped_column(String(36))
 
 
 class ApiTokenRow(Base):

@@ -646,6 +646,21 @@ class PeopleInvitationsOut(_Out):
     skipped: list[SkippedPerson]
 
 
+class PeopleInvitationOut(_Out):
+    """A pending invitation sent from People, as who may invite people sees it: the person it went to, not the address,
+    which is a private field (M10 spec §4.1). `gone`: the person isn't in People any more (removed, or former staff)."""
+
+    id: uuid.UUID
+    person_id: uuid.UUID
+    created_at: datetime
+    expires_at: datetime
+    gone: bool
+
+
+class PeopleInvitationPage(_Out):
+    items: list[PeopleInvitationOut]
+
+
 class LinkOut(_Out):
     """An invitation's new link, for an admin to pass on: the code is in its fragment."""
 

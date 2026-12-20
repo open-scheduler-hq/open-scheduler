@@ -1,0 +1,319 @@
+[
+  {
+    "text": "a,b\r\n1,2\r\n3,4\r\n",
+    "header": [
+      "a",
+      "b"
+    ],
+    "rows": [
+      [
+        "1",
+        "2"
+      ],
+      [
+        "3",
+        "4"
+      ]
+    ]
+  },
+  {
+    "text": "﻿a;b\n1,5;2\n",
+    "header": [
+      "a",
+      "b"
+    ],
+    "rows": [
+      [
+        "1,5",
+        "2"
+      ]
+    ]
+  },
+  {
+    "text": "a,\"b;c\"\n1,2\n",
+    "header": [
+      "a",
+      "b;c"
+    ],
+    "rows": [
+      [
+        "1",
+        "2"
+      ]
+    ]
+  },
+  {
+    "text": "sep=;\na,b;c\n1;2\n",
+    "header": [
+      "a,b",
+      "c"
+    ],
+    "rows": [
+      [
+        "1",
+        "2"
+      ]
+    ]
+  },
+  {
+    "text": "sep=,\r\na;b,c\r\n1,2\r\n",
+    "header": [
+      "a;b",
+      "c"
+    ],
+    "rows": [
+      [
+        "1",
+        "2"
+      ]
+    ]
+  },
+  {
+    "text": "a,b\n\"x\ny\",2\n\n\n",
+    "header": [
+      "a",
+      "b"
+    ],
+    "rows": [
+      [
+        "x\ny",
+        "2"
+      ]
+    ]
+  },
+  {
+    "text": "a,b\n\"x\r\ny\",2\r\n",
+    "header": [
+      "a",
+      "b"
+    ],
+    "rows": [
+      [
+        "x\r\ny",
+        "2"
+      ]
+    ]
+  },
+  {
+    "text": "a,b\n\"open,2\n",
+    "malformed": true
+  },
+  {
+    "text": "a,b\n1\u0000,2\n",
+    "malformed": true
+  },
+  {
+    "text": "",
+    "malformed": true
+  },
+  {
+    "text": "\n\n",
+    "malformed": true
+  },
+  {
+    "text": "a;b,c\n1;2,3\n",
+    "header": [
+      "a;b",
+      "c"
+    ],
+    "rows": [
+      [
+        "1;2",
+        "3"
+      ]
+    ]
+  },
+  {
+    "text": "a,b\n1,2",
+    "header": [
+      "a",
+      "b"
+    ],
+    "rows": [
+      [
+        "1",
+        "2"
+      ]
+    ]
+  },
+  {
+    "text": "a,b\r1,2\r3,4",
+    "header": [
+      "a",
+      "b"
+    ],
+    "rows": [
+      [
+        "1",
+        "2"
+      ],
+      [
+        "3",
+        "4"
+      ]
+    ]
+  },
+  {
+    "text": "a,b\n\n1,2\n",
+    "header": [
+      "a",
+      "b"
+    ],
+    "rows": [
+      [],
+      [
+        "1",
+        "2"
+      ]
+    ]
+  },
+  {
+    "text": "a,b\n1\n1,2,3\n",
+    "header": [
+      "a",
+      "b"
+    ],
+    "rows": [
+      [
+        "1"
+      ],
+      [
+        "1",
+        "2",
+        "3"
+      ]
+    ]
+  },
+  {
+    "text": "a,b\n  ,  \n\t,\n",
+    "header": [
+      "a",
+      "b"
+    ],
+    "rows": []
+  },
+  {
+    "text": "a,b\n\"say \"\"hi\"\"\",2\n",
+    "header": [
+      "a",
+      "b"
+    ],
+    "rows": [
+      [
+        "say \"hi\"",
+        "2"
+      ]
+    ]
+  },
+  {
+    "text": "a,b\nx\"y,2\n",
+    "header": [
+      "a",
+      "b"
+    ],
+    "rows": [
+      [
+        "x\"y",
+        "2"
+      ]
+    ]
+  },
+  {
+    "text": "a,b\n\"x\"y,2\n",
+    "malformed": true
+  },
+  {
+    "text": "a,b\n \"x\",2\n",
+    "header": [
+      "a",
+      "b"
+    ],
+    "rows": [
+      [
+        " \"x\"",
+        "2"
+      ]
+    ]
+  },
+  {
+    "text": "a,b\n1,\n",
+    "header": [
+      "a",
+      "b"
+    ],
+    "rows": [
+      [
+        "1",
+        ""
+      ]
+    ]
+  },
+  {
+    "text": "a,b\n\"\",\"\"\n",
+    "header": [
+      "a",
+      "b"
+    ],
+    "rows": []
+  },
+  {
+    "text": "a\"b;c,d\n1;2\n",
+    "header": [
+      "a\"b;c",
+      "d"
+    ],
+    "rows": [
+      [
+        "1;2"
+      ]
+    ]
+  },
+  {
+    "text": "name;field.email\nAna;ana@x.example\nBo;\n",
+    "header": [
+      "name",
+      "field.email"
+    ],
+    "rows": [
+      [
+        "Ana",
+        "ana@x.example"
+      ],
+      [
+        "Bo",
+        ""
+      ]
+    ]
+  },
+  {
+    "text": "a\n\n",
+    "header": [
+      "a"
+    ],
+    "rows": []
+  },
+  {
+    "text": "a\n\"\"\n",
+    "header": [
+      "a"
+    ],
+    "rows": []
+  },
+  {
+    "text": "sep=;\n",
+    "malformed": true
+  },
+  {
+    "text": "a,b\n=1+2,'x\n",
+    "header": [
+      "a",
+      "b"
+    ],
+    "rows": [
+      [
+        "=1+2",
+        "'x"
+      ]
+    ]
+  }
+]

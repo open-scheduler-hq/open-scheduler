@@ -46,7 +46,7 @@ from ..organizations import (
     remove_membership,
 )
 from ..outbox import OutgoingEmail, outgoing
-from ..people import PLUGIN, people_active, set_up_people
+from ..people import PLUGIN, may_invite_people, people_active, set_up_people
 from ..state import AppState
 from ..storage import GroupMemberRow, GroupRow, InvitationRow, OrganizationRow, UserRow, reading, writing
 from ..web import Caller
@@ -67,6 +67,8 @@ from .schemas import (
     MembersOut,
     OrganizationAdminOut,
     OrganizationPatchIn,
+    PeopleInvitationOut,
+    PeopleInvitationPage,
     PeopleInvitationsIn,
     PeopleInvitationsOut,
     QueryText,
@@ -624,6 +626,7 @@ def invite_people(body: PeopleInvitationsIn, state: State, caller: OrgMember) ->
                     email=address,
                     invited_by=caller.user_id,
                     from_people=True,
+                    person_id=person_id,
                     lifetime=_lifetime(row),
                     clock=state.clock,
                 )
@@ -641,6 +644,62 @@ def invite_people(body: PeopleInvitationsIn, state: State, caller: OrgMember) ->
         invited=[InvitedPerson(person_id=p, invitation_id=invited[p]) for p in body.person_ids if p in invited],
         skipped=[SkippedPerson(person_id=p, reason=skipped[p]) for p in body.person_ids if p in skipped],
     )
+
+
+def _pending_from_people(s: Session, organization: uuid.UUID, now: datetime) -> Sequence[InvitationRow]:
+    return s.scalars(
+        select(InvitationRow)
+        .where(
+            InvitationRow.organization_id == organization,
+            InvitationRow.from_people.is_(True),
+            InvitationRow.person_id.is_not(None),
+            InvitationRow.accepted_at.is_(None),
+            InvitationRow.ends_at > now,
+        )
+        .order_by(InvitationRow.created_at, InvitationRow.id)
+    ).all()
+
+
+@organization_routes.get("/organization/people-invitations")
+def list_people_invitations(state: State, caller: OrgMember) -> PeopleInvitationPage:
+    """The pending invitations sent from People (M10 spec §4.2), for a member who may invite people: each with the
+    person it went to, who may have been removed since, and no address. 404 `people.unavailable` without People on
+    this server; 409 `products.people_not_ready` before People is set up."""
+    organization = _organization(caller)
+    if not people_active(state.scheduler):
+        raise AppError(404, "people.unavailable")
+    with reading(state.database) as s:
+        rows = list(_pending_from_people(s, organization, state.clock.now()))
+    people = {uuid.UUID(row.person_id or "") for row in rows}
+    current = may_invite_people(state.scheduler, organization, library_user(caller), people)
+    return PeopleInvitationPage(
+        items=[
+            PeopleInvitationOut(
+                id=row.id,
+                person_id=uuid.UUID(row.person_id or ""),
+                created_at=row.created_at,
+                expires_at=row.ends_at,
+                gone=uuid.UUID(row.person_id or "") not in current,
+            )
+            for row in rows
+        ]
+    )
+
+
+@organization_routes.delete("/organization/people-invitations/{invitation_id}", status_code=204)
+def withdraw_people_invitation(invitation_id: uuid.UUID, state: State, caller: OrgMember) -> None:
+    """Withdraw a pending invitation sent from People, as a member who may invite people; its code stops. 404
+    `invitation.not_found` for any other invitation, as for another organization's."""
+    organization = _organization(caller)
+    if not people_active(state.scheduler):
+        raise AppError(404, "people.unavailable")
+    may_invite_people(state.scheduler, organization, library_user(caller))
+    with writing(state.database) as s:
+        found = s.get(InvitationRow, invitation_id)
+        pending = {row.id for row in _pending_from_people(s, organization, state.clock.now())}
+        if found is None or found.id not in pending:
+            raise AppError(404, "invitation.not_found")
+        invitations.withdraw(s, invitation_id, organization)
 
 
 def _cant_invite(

@@ -76,13 +76,14 @@ export default defineConfig({
         /pictures\.spec\.ts/,
         /staffing\.spec\.ts/,
         /templates-.*\.spec\.ts/,
+        /\/people\.spec\.ts$/,
       ],
       use: { ...desktop, locale: 'de-DE' },
     },
     {
       name: 'phone',
       dependencies: ['setup'],
-      testMatch: [MAIN_FLOW, /templates-vacation\.spec\.ts/, /shell\.spec\.ts/],
+      testMatch: [MAIN_FLOW, /templates-vacation\.spec\.ts/, /shell\.spec\.ts/, /\/people\.spec\.ts$/],
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 360, height: 740 },
@@ -94,7 +95,13 @@ export default defineConfig({
     {
       name: 'mobile-safari',
       dependencies: ['setup'],
-      testMatch: [MAIN_FLOW, /admin-phone\.spec\.ts/, /feeds-panel\.spec\.ts/, /shell\.spec\.ts/],
+      testMatch: [
+        MAIN_FLOW,
+        /admin-phone\.spec\.ts/,
+        /feeds-panel\.spec\.ts/,
+        /shell\.spec\.ts/,
+        /\/people\.spec\.ts$/,
+      ],
       use: { ...devices['iPhone 15'], locale: 'en-US' },
     },
   ],

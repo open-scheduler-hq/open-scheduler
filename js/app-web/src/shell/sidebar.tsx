@@ -1,12 +1,14 @@
 /**
  * The organization's navigation (M10 spec §2.4). On a desktop, a sidebar: the current product's pages, a divider, then
- * the organization's pages the person may open (Products, Advanced, Organization admin) and the other workspaces. On a
+ * the organization's pages the person may open (People, Locations, Products, Advanced, Organization admin) and the other
+ * workspaces. On a
  * phone, a bar at the bottom with the product's first four pages, or three and "More", which opens the rest and the
  * organization's pages. The current product is the address's, else the one used last, else the first.
  */
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router';
 import { useI18n } from '../i18n/provider';
+import { canWriteLocations } from '../people/directory';
 import { keyOrText } from '../plugins/load';
 import { productBase, productPagePath } from '../products/addresses';
 import { browserStorage, readRememberedProduct } from '../products/remembered';
@@ -49,6 +51,12 @@ function productEntries(organization: string, current: ShownProduct, t: (key: st
 function organizationEntries(shell: Shell, t: (key: string) => string): Entry[] {
   const base = `/o/${encodeURIComponent(shell.organization)}`;
   const entries: Entry[] = [];
+  if (shell.directory?.ready) {
+    entries.push({ key: 'people', to: `${base}/people`, label: t('app.nav.people') });
+    if (canWriteLocations(shell.directory)) {
+      entries.push({ key: 'locations', to: `${base}/locations`, label: t('app.nav.locations') });
+    }
+  }
   if (shell.tenantAdmin) entries.push({ key: 'products', to: `${base}/admin/products`, label: t('app.nav.products') });
   if (shell.tenantAdmin || shell.workspaceAdmin) {
     entries.push({ key: 'advanced', to: `${base}/admin/advanced/workspaces`, label: t('app.nav.advanced') });
