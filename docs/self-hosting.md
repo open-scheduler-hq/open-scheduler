@@ -726,8 +726,10 @@ session (never a token), and their writes a recent confirmation (403 `reauth.req
   sets its `auto_join_domains`: an account that signs up with an address at exactly one of those domains (no
   subdomains) joins it, with its default groups, once the address is verified. The link proves the mailbox, not the
   account, so the verification must come with that account's session: without it the answer is 403
-  `verification.sign_in_required` and the link keeps working after signing in. Only instance admins set the domains,
-  so no organization can claim a mail provider's domain.
+  `verification.sign_in_required` and the link keeps working after signing in. The same goes for verifying the email
+  of an account that is already a member of an organization, and for confirming a member's new email: a verified
+  member's email links them to their person in People. Only instance admins set the domains, so no organization can
+  claim a mail provider's domain.
 - `/api/app/v1/instance/users`: lists the accounts (`q`, pages); `PATCH …/{id}` sets `disabled` (their sessions end
   and their tokens and calendar feed addresses are revoked, for good), `instance_admin` and `email_verified`. The
   last active instance admin can't be demoted, disabled or deleted (409 `instance.last_admin`).

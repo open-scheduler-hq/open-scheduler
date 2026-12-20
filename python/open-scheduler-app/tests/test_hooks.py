@@ -21,6 +21,7 @@ from open_scheduler.hooks import (
     UserBatchLookup,
     UserDirectory,
     UserLookup,
+    VerifiedMemberLookup,
 )
 from open_scheduler.storage import Database
 from open_scheduler_app.hooks import INSTANCE_TENANT, AppHooks
@@ -227,3 +228,30 @@ def test_the_directory_lists_an_organizations_people(database: Database, clock: 
         stored.disabled_at = clock.now()
     assert set(hooks.all_users(str(acme))) == {str(alice.id)}
     assert set(hooks.group_members(str(acme), str(team))) == {str(alice.id)}
+
+
+def test_a_verified_member_is_found_by_email(database: Database, clock: FakeClock) -> None:
+    """People links a person to the member whose verified email is theirs (M10 spec §4.2), in any case."""
+    hooks = AppHooks(database)
+    alice = make_user(database, clock, "alice@x.example", "Alice")
+    acme = make_organization(database, clock, "Acme", alice).id
+    other = make_organization(database, clock, "Other", make_user(database, clock, "olga@x.example")).id
+    unverified = make_user(database, clock, "uma@x.example", verified=False)
+    disabled = make_user(database, clock, "dan@x.example")
+    elsewhere = make_user(database, clock, "eve@x.example")
+    with writing(database) as s:
+        add_member(s, acme, unverified.id, clock=clock)
+        add_member(s, acme, disabled.id, clock=clock)
+        add_member(s, other, elsewhere.id, clock=clock)
+        found = s.get(UserRow, disabled.id)
+        assert found is not None
+        found.disabled_at = clock.now()
+    assert hooks.verified_member_by_email(str(acme), "Alice@X.example") == str(alice.id)
+    assert hooks.verified_member_by_email(str(acme), " alice@x.example ") == str(alice.id)
+    assert hooks.verified_member_by_email(str(acme), "uma@x.example") is None
+    assert hooks.verified_member_by_email(str(acme), "dan@x.example") is None
+    assert hooks.verified_member_by_email(str(acme), "eve@x.example") is None
+    assert hooks.verified_member_by_email(str(other), "eve@x.example") == str(elsewhere.id)
+    assert hooks.verified_member_by_email(INSTANCE_TENANT, "alice@x.example") is None
+    assert hooks.verified_member_by_email(str(acme), "not an email") is None
+    assert isinstance(hooks, VerifiedMemberLookup)

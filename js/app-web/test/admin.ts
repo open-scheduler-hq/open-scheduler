@@ -56,6 +56,7 @@ export function invitationOut(
     created_at: '2026-12-01T09:00:00Z',
     ends_at: '2026-12-08T09:00:00Z',
     ended: false,
+    from_people: false,
     ...overrides,
   };
 }

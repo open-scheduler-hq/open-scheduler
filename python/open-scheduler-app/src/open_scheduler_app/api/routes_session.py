@@ -27,6 +27,7 @@ from ..org_settings import accepted_language, organization_settings
 from ..organizations import create_organization, delete_organization, member, member_by_email, memberships, people
 from ..outbox import OutgoingEmail, outgoing
 from ..passwords import verify_password
+from ..people import link_everywhere
 from ..second_factor import Proof, begin, check, claim, disable, finish, has_second_factor, regenerate
 from ..sessions import clear_cookie, end_session, end_sessions, ended
 from ..storage import ApiTokenRow, OrganizationRow, SessionRow, UserRow, reading, writing
@@ -218,6 +219,7 @@ def accept_invitation(body: CodeIn, state: State, caller: SignedIn) -> AcceptedO
         joined = membership.organization_id
     invitations.assign(state, found, user.id)
     state.throttle.succeeded(keys, attempted_at)
+    link_everywhere(state, user.id)
     return AcceptedOut(organization_id=joined)
 
 

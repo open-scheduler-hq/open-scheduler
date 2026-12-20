@@ -16,6 +16,7 @@ from sqlalchemy import select
 from ..engine.fields import Issue
 from ..errors import NotFound, ValidationFailed
 from ..i18n import pick, text
+from ..ids import uuid7
 from ..plugins.declarations import Product, WizardQuestion
 from ..plugins.products import check_answer
 from ..schemas import (
@@ -29,11 +30,13 @@ from ..schemas import (
     WizardQuestionOut,
     WorkspaceOut,
 )
-from ..storage.models import Role, Workspace
+from ..storage.base import utcnow
+from ..storage.models import Role, RoleAssignment, Workspace
 from ..templates import parameter_defs
+from . import events
 from .carry_over import note_locale
 from .context import PRODUCT_PREFIX, Context
-from .convert import workspace_out
+from .convert import role_assignment_out, workspace_out
 from .roles import make_role
 from .template_apply import Loader
 from .workspaces import delete_product_workspace
@@ -41,7 +44,7 @@ from .workspaces import delete_product_workspace
 if TYPE_CHECKING:
     from . import SchedulerSession
 
-__all__ = ["Products", "role_scope"]
+__all__ = ["Products", "give_default_roles", "role_scope"]
 
 MAX_NAME: Final = 200
 """A role's name's length (`RoleIn.name`)."""
@@ -219,6 +222,50 @@ class Products:
                 data = RoleIn(name=label, permissions=permissions, external_id=f"{PRODUCT_PREFIX}{product.id}:{key}")
                 made[key] = make_role(self._session, data).id
         return made
+
+
+def give_default_roles(ctx: Context, user_id: str, kind: str) -> list[uuid.UUID]:
+    """Assign `user_id` each active product's default role for `kind` (`invited`, `external`; M10 spec §2.1), in one
+    write and asking no hook: its workspace part in the product's workspace, its organization part tenant-wide, those
+    the tenant has. One the user holds already is kept. The assignments' ids, made or found; the events name `ctx`'s
+    user as their actor."""
+    given: list[uuid.UUID] = []
+    with ctx.write() as s:
+        workspaces = {str(product): id for product, id in s.execute(select(Workspace.product, Workspace.id))}
+        for product_id, product in sorted(ctx.plugins.products.items()):
+            role = getattr(product.default_roles, kind)
+            workspace_id = workspaces.get(product_id)
+            if role is None or workspace_id is None:
+                continue
+            for key, scope in ((role, workspace_id), (f"{role}{ORGANIZATION}", None)):
+                found = s.scalar(select(Role).where(Role.external_id == f"{PRODUCT_PREFIX}{product_id}:{key}"))
+                if found is None:
+                    continue
+                where = RoleAssignment.workspace_id.is_(None) if scope is None else RoleAssignment.workspace_id == scope
+                held = s.scalar(
+                    select(RoleAssignment).where(
+                        RoleAssignment.role_id == found.id,
+                        RoleAssignment.principal_kind == "user",
+                        RoleAssignment.principal_id == user_id,
+                        where,
+                    )
+                )
+                if held is None:
+                    now = utcnow()
+                    held = RoleAssignment(
+                        id=uuid7(),
+                        role_id=found.id,
+                        principal_kind="user",
+                        principal_id=user_id,
+                        workspace_id=scope,
+                        created_at=now,
+                        updated_at=now,
+                    )
+                    s.add(held)
+                    s.flush()
+                    events.created(s, "role_assignment", role_assignment_out(held, found), workspace_id=scope)
+                given.append(held.id)
+    return given
 
 
 # --- helpers ----------------------------------------------------------------------------------------------------------

@@ -469,7 +469,7 @@ describe('Admin → Products', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Switch off' }));
     fireEvent.click(screen.getByRole('button', { name: 'Yes, switch off' }));
     await waitFor(() => expect(sent).toEqual([{ method: 'PATCH', body: { enabled: false } }]));
-    fireEvent.click(screen.getByRole('button', { name: 'Delete the product’s data' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete the product’s data' })); // once the answer shows
     const dialog = await screen.findByRole('dialog');
     const remove = within(dialog).getByRole('button', { name: 'Delete' }) as HTMLButtonElement;
     expect(remove.disabled).toBe(true);

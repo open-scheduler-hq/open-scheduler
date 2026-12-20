@@ -15,7 +15,8 @@ from open_scheduler.hooks import AuthCheck, Credential, FoundPrincipal, User
 from open_scheduler.permissions import decide
 from open_scheduler.storage import Database, lowercase
 
-from .accounts import email_key
+from .accounts import check_email, email_key
+from .errors import AppError
 from .org_settings import organization_settings
 from .storage import GroupMemberRow, GroupRow, MembershipRow, OrganizationRow, UserRow, reading
 from .web import caller_of
@@ -43,8 +44,8 @@ def _organization(tenant_id: str) -> uuid.UUID | None:
 
 class AppHooks:
     """Hooks, UserLookup, UserBatchLookup, UserDirectory, Challenge, CredentialsExpiry, NotificationPreferences,
-    PrincipalSearch and TenantLocale, for the app's accounts. `attach` gives it the app's state, which is made after
-    it."""
+    PrincipalSearch, TenantLocale and VerifiedMemberLookup, for the app's accounts. `attach` gives it the app's state,
+    which is made after it."""
 
     def __init__(self, database: Database) -> None:
         self._database = database
@@ -129,6 +130,30 @@ class AppHooks:
             wanted[user_id]: User(id=wanted[user_id], display_name=name, groups=tuple(groups[user_id]))
             for user_id, name in people
         }
+
+    def verified_member_by_email(self, tenant_id: str, email: str) -> str | None:
+        """The organization's enabled member whose email is `email` (compared as accounts are) and verified, for
+        People's linking (M10 spec §4.2); None otherwise, also for what can't be an email. An unverified email never
+        answers: anyone could register with a colleague's address."""
+        organization = _organization(tenant_id)
+        if organization is None:
+            return None
+        try:
+            address = check_email(email)
+        except AppError:
+            return None
+        with reading(self._database) as s:
+            found = s.scalar(
+                select(UserRow.id)
+                .join(MembershipRow, MembershipRow.user_id == UserRow.id)
+                .where(
+                    MembershipRow.organization_id == organization,
+                    UserRow.email_key == email_key(address),
+                    UserRow.email_verified_at.is_not(None),
+                    UserRow.disabled_at.is_(None),
+                )
+            )
+        return str(found) if found is not None else None
 
     def group_members(self, tenant_id: str, group: str) -> Iterable[str]:
         organization, group_id = _organization(tenant_id), _uuid(group)

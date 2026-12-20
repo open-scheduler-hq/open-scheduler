@@ -17,7 +17,18 @@ from sqlalchemy.exc import IntegrityError
 from ..engine.fields import FieldDef, FieldType, Issue
 from ..errors import ExternalIdTaken, Forbidden, NotFound, ValidationFailed
 from ..files import FileStore
-from ..hooks import ACTIONS, WIDENABLE, AuthCheck, BookingFacts, Claims, Hooks, User, UserLookup
+from ..hooks import (
+    ACTIONS,
+    TARGETED_WRITES,
+    WIDENABLE,
+    AuthCheck,
+    BookingFacts,
+    Claims,
+    Hooks,
+    User,
+    UserLookup,
+    Write,
+)
 from ..plugins import Plugins
 from ..schemas import BookingDraft, BookingOut, Page, SeriesOut, WorkspaceOut
 from ..storage import Database, OSSession
@@ -361,12 +372,19 @@ class Context:
         (`stages.acting_for`, M8 spec §3.3), so the host keeps the last word on a substitute too; not when
         `substitute` is False (confirming at once: `booking_steps.authorize_confirm`). Facts given (an event's) never
         substitute: those answers are about then."""
+        s = _operation.get()
+        guarded = (
+            target if isinstance(target, Write) and action in TARGETED_WRITES and self.plugins.protecting else None
+        )
         if self.hooks is None:
+            if guarded is not None and s is not None:  # no hook decides: the plugins' guards still keep their records
+                self.plugins.protect(action, guarded, read=s)
             return True
         given = booking is not None
-        s = _operation.get()
         assert s is not None, "authorization runs inside an operation's session"
         if s.info.get(events.AS_PLUGIN_KEY) is not None and s.info.get(CONTEXT_KEY) is self:
+            if guarded is not None:
+                self.plugins.protect(action, guarded, read=s)
             return True  # inside as_plugin(): checked as the plugin, which, like its jobs, has no hooks
         rule = None
         if action not in ACTIONS and (declared := self.plugins.actions.get(action)) is not None:
@@ -396,6 +414,8 @@ class Context:
             widen=partial(self.plugins.widen, read=s) if action in WIDENABLE and self.plugins.widening else None,
         )
         if self.hooks.authorize(check):
+            if guarded is not None:  # after the decision: one who may not write gets 403, not the guard's answer
+                self.plugins.protect(action, guarded, read=s)
             return True
         if (
             substitute

@@ -14,6 +14,8 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
         "products.unknown_account": "There’s no such account in this organization.",
         "products.account_linked": "This account is already linked to another person.",
         "products.not_a_person": "This isn’t a person in People.",
+        "products.person_type_kept": "People’s person type can’t be deleted.",
+        "products.person_field_kept": "This field is one of People’s own: it can’t be removed or given another type.",
         "products.permission.people_manage": "Manage people",
         "products.permission.people_manage_planning": "Edit teams, job roles and skills",
         "products.permission.location_manage": "Manage locations",
@@ -29,6 +31,9 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
         "products.unknown_account": "Dieses Konto gibt es in dieser Organisation nicht.",
         "products.account_linked": "Dieses Konto ist bereits mit einer anderen Person verknüpft.",
         "products.not_a_person": "Dies ist keine Person im Personenverzeichnis.",
+        "products.person_type_kept": "Der Personentyp des Personenverzeichnisses kann nicht gelöscht werden.",
+        "products.person_field_kept": "Dieses Feld gehört zum Personenverzeichnis: Es kann nicht entfernt werden und "
+        "keinen anderen Typ bekommen.",
         "products.permission.people_manage": "Personen verwalten",
         "products.permission.people_manage_planning": "Teams, Tätigkeiten und Kenntnisse bearbeiten",
         "products.permission.location_manage": "Standorte verwalten",

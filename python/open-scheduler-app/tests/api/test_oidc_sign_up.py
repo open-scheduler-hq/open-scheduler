@@ -211,3 +211,30 @@ def test_a_callback_racing_another_for_the_same_new_email(up: SignUp, monkeypatc
         assert s.scalar(select(func.count()).select_from(UserRow).where(UserRow.email_key == DAVE)) == 1
     assert identities(up) == []
     assert up.oidc.session_user() is None
+
+
+def test_an_oidc_sign_in_with_a_verified_email_links(up: SignUp) -> None:
+    """The provider's verified email links Dave to his person in People (M10 spec §4.2)."""
+    acme, world = up.acme, up.world
+    up.provider()
+    basics = {"country": "DE", "region": "BY", "time_zone": "Europe/Berlin"}
+    assert acme.call(acme.alice, "PATCH", "/organization", basics).status_code == 200
+    people = "/api/v1/plugins/products/people"
+    made_person = world.call(
+        "POST",
+        people,
+        {"name": "Dave", "fields": {"email": DAVE}},
+        session=acme.session(acme.alice),
+        organization=acme.id,
+    )
+    assert made_person.status_code == 201, made_person.text
+    world.state.scheduler.run_due_jobs()  # the nightly check too: a link seen later is the sign-in's
+    made(acme, acme.alice, DAVE)
+    up.signed_up()
+    dave = up.dave()
+    assert dave is not None
+    world.state.scheduler.run_due_jobs()
+    person = world.call(
+        "GET", f"/api/v1/resources/{made_person.json()['id']}", session=acme.session(acme.alice), organization=acme.id
+    )
+    assert person.json()["user_id"] == str(dave.id)

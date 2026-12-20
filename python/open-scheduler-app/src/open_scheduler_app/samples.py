@@ -26,6 +26,7 @@ from .errors import AppError
 from .instance import instance
 from .org_settings import Language, OrganizationSettings, organization_settings, store_settings
 from .organizations import create_organization, member
+from .people import try_set_up_people
 from .state import AppState
 from .storage import MembershipRow, OrganizationRow, ProductRow, SessionRow, SettingRow, UserRow, reading, writing
 
@@ -207,6 +208,7 @@ def _complete(state: AppState, user: UserRow, organization: uuid.UUID, session_i
             continue
         with writing(state.database) as s:
             products.keep_row(s, organization, product_id, user.id, state.clock.now())
+    try_set_up_people(state.scheduler, state.database, organization, as_user)  # with the basics it copied (§8.3)
     if session_id is not None:
         with writing(state.database) as s:
             session = s.get(SessionRow, session_id)

@@ -293,3 +293,10 @@ def test_asking_again_adds_only_what_is_missing(place: Place, caplog: pytest.Log
     assert again.json()["incomplete"] is False
     assert place.products(sample) == {"shelf.desk": True}
     assert [record.getMessage() for record in caplog.records if record.levelname == "ERROR"] == []
+
+
+def test_the_sample_has_people(place: Place) -> None:
+    """Made with Acme's basics, the sample organization has People and its first location (M10 spec §8.3)."""
+    sample = place.make()
+    answer = place.world.call("GET", "/api/v1/plugins/products/directory", session=place.session, organization=sample)
+    assert answer.json()["ready"] is True, answer.text

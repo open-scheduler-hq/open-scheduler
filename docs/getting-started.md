@@ -1984,6 +1984,14 @@ class RoomManagers:
         return types == {self.resource_type_id}
 ```
 
+**Keeping a record.** A plugin that needs a record of the tenant, such as a resource type its routes are built on,
+can keep it with `protect(action, write, read)`. It's asked for each of the targeted writes above once the decision
+allowed it, and also for writes no hook decides: inside `as_plugin()`, in a plugin's job, and in a host without hooks.
+Raise a `SchedulerError` to refuse; its status and code reach the client, so someone who may not make the change
+still gets 403. A guard never allows anything. One that raises anything else refuses the write with a 500, and the
+error is logged. Compare `write.record` with `write.body`: `write.changes` names the properties that change, not what
+changed inside them.
+
 **Writing as your plugin.** A plugin's route acts as the signed-in user, so a write the user may not make is refused
 even when the plugin decided they may: a plugin that lets someone tag their bookings may still need to change a record
 they can't. `session.as_plugin()` writes as the plugin, in the caller's `session.write()`, after `authorize()`

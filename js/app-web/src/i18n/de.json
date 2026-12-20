@@ -1378,6 +1378,7 @@
   "organization.not_found": "Diese Organisation gibt es nicht (mehr).",
   "organization.not_member": "Sie sind kein Mitglied dieser Organisation.",
   "organization.required": "Wählen Sie zuerst eine Organisation.",
+  "people.unavailable": "Personen sind auf diesem Server nicht verfügbar.",
   "origin.mismatch": "Diese Anfrage kam von einer anderen Website und wurde deshalb abgelehnt.",
   "password.is_email": "Ihr Passwort darf nicht Ihre E-Mail-Adresse sein.",
   "password.too_long": "Ein Passwort hat höchstens 256 Zeichen.",

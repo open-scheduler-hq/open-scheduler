@@ -128,9 +128,10 @@ export interface paths {
          * @description Verify the email a code was sent to (400 `code.invalid` for one that isn't, used or ended). A code sent to a
          *     new address (`PATCH /me {email}`) changes the account's email to it, while it's free (409 `email.taken`), and
          *     tells the old address. The sign-up's verification joins the organizations that claim the address's domain
-         *     (auto-join); nothing else does. Only the account's holder may: a click on the link
-         *     proves the mailbox, not the account, so at a claimed domain a request without the account's session is 403
-         *     `verification.sign_in_required`, and the code stays usable for when they've signed in.
+         *     (auto-join); nothing else does. Where it joins an organization or the account is a member of one, only the
+         *     account's holder may: a click on the link proves the mailbox, not the account, so a request without the account's
+         *     session is 403 `verification.sign_in_required`, and the code stays usable for when they've signed in. A verified
+         *     member is then linked to their person in People (M10 spec §4.2).
          */
         post: operations["verify"];
         delete?: never;
@@ -792,6 +793,31 @@ export interface paths {
          *     organization's `invitation_days`, and its link is emailed; the answer never holds its code.
          */
         post: operations["create_invitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/organization/people-invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Invite People
+         * @description Invite persons from People by their Email (M10 spec §4.2), as a member who may invite people (the library's
+         *     403; an organization admin may). Each invitation gives no groups or roles of its own: its acceptance gives the
+         *     products' default roles for an invited employee, while its inviter may still invite people. It lasts the
+         *     organization's `invitation_days` and is emailed. Who can't be invited is skipped with a reason, in the order
+         *     given; past the organization's invitations an hour, the rest are skipped as `limit`. 404 `people.unavailable`
+         *     without People on this server; 409 `products.people_not_ready` before People is set up.
+         */
+        post: operations["invite_people"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2002,6 +2028,8 @@ export interface components {
             ends_at: string;
             /** Ended */
             ended: boolean;
+            /** From People */
+            from_people: boolean;
         };
         /**
          * InvitationIn
@@ -2029,6 +2057,19 @@ export interface components {
         InvitationsOut: {
             /** Items */
             items: components["schemas"]["InvitationAdminOut"][];
+        };
+        /** InvitedPerson */
+        InvitedPerson: {
+            /**
+             * Person Id
+             * Format: uuid
+             */
+            person_id: string;
+            /**
+             * Invitation Id
+             * Format: uuid
+             */
+            invitation_id: string;
         };
         /** KindPreferencesOut */
         KindPreferencesOut: {
@@ -2335,6 +2376,21 @@ export interface components {
             current: string;
             /** New */
             new: string;
+        };
+        /**
+         * PeopleInvitationsIn
+         * @description Invite the persons, by their Email, from People (M10 spec §4.2): each once, at most 100.
+         */
+        PeopleInvitationsIn: {
+            /** Person Ids */
+            person_ids: string[];
+        };
+        /** PeopleInvitationsOut */
+        PeopleInvitationsOut: {
+            /** Invited */
+            invited: components["schemas"]["InvitedPerson"][];
+            /** Skipped */
+            skipped: components["schemas"]["SkippedPerson"][];
         };
         /** PeopleOut */
         PeopleOut: {
@@ -2733,6 +2789,24 @@ export interface components {
             status: "signed_in" | "second_factor";
             /** Csrf Token */
             csrf_token?: string | null;
+        };
+        /**
+         * SkippedPerson
+         * @description A person who wasn't invited, and why: `no_email`, `email_invalid` (their Email isn't an address), `linked`
+         *     (they have an account here), `invited` (their address is a member's, or has an invitation here already),
+         *     `not_found` (no such person in People, or a former one), `limit` (the organization's invitations an hour).
+         */
+        SkippedPerson: {
+            /**
+             * Person Id
+             * Format: uuid
+             */
+            person_id: string;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "no_email" | "email_invalid" | "linked" | "invited" | "not_found" | "limit";
         };
         /**
          * SmtpIn
@@ -4232,6 +4306,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InvitationAdminOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    invite_people: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PeopleInvitationsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PeopleInvitationsOut"];
                 };
             };
             /** @description Validation Error */

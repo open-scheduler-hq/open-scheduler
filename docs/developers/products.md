@@ -147,7 +147,8 @@ these built-in fields:
 A template of yours that shares the type gives it the same external id and these keys; applying it adds the select
 options the type lacks and leaves its fields as they are. Each location is a calendar (holidays, week, extra days
 off, time zone), and each person gets a calendar of their own under their location's, which inherits its week until
-someone gives the person one.
+someone gives the person one. Until the plugin has given a new person that calendar, they work the type's calendar:
+the first location's, when People made the type or adopted one without a calendar.
 
 From a product:
 
@@ -166,7 +167,13 @@ From a product:
   tenant admins and the person.
 
 People's API is under `/v1/plugins/products/`: `people` (list, add, `{id}`, `{id}/weeks`, `{id}/remove`,
-`{id}/link`, `{id}/unlink`, `import`, `check`) and `locations`.
+`{id}/link`, `{id}/unlink`, `import`, `check`), `locations`, and `directory`: whether People is set up (`ready`) and
+which of its writes the caller may make (`can`: `products.people_write`, `products.people_plan`,
+`products.location_write`, `products.people_invite`), for a page to show only the buttons that work.
+
+**The Person type keeps its fields.** The plugin guards it through the library's `protect` hook: deleting the type
+answers 409 `products.person_type_kept`, and removing a built-in field or changing its type answers 409
+`products.person_field_kept` (`key`). Labels, options and fields of your own may change.
 
 ### Accounts
 
@@ -175,8 +182,29 @@ A person becomes an account when their Email is a member's verified email. The p
 of that tenant whose email is verified, else None. `get_user` must know the answer, or it's ignored. Hooks are asked
 outside any read or write; `session.verified_member_by_email()` and `session.known_user()` raise inside one. A host
 tells the plugin about accounts with `request_link(session, user_id, email)` (an account joined or verified its email)
-and `request_unlink(session, user_id)` (it left), both from `open_scheduler_products.linking`, in its own write. A
-match that would make an account two resources isn't applied: people managers see it on the person.
+in its own write. Unlinking needs nothing from the host: when an account leaves, the library's `purge_user` runs the
+plugin's, which queues the unlink, and the unlink leaves an account that is a member again by then. A match that
+would make an account two resources isn't applied: people managers see it on the person.
+
+The app links after each event that makes an account a verified member: an email verified by its holder (in every
+organization the account belongs to), an emailed invitation accepted, a sign-in through a provider whose email is
+verified, a confirmed email change, an instance admin making an owner or setting an email verified or an account
+enabled. A handed invitation verifies nothing, so it links nobody until its holder verifies the email. Verifying the
+email of a member, or confirming a member's new email, needs the account's session (403
+`verification.sign_in_required`), as a click on an emailed link proves the mailbox, not the account. The app sets
+People up from the organization's basics: at setup, with the sample organization, and when an admin stores a time zone.
+
+### Inviting people
+
+A member who holds `products.people_invite` (an organization admin does) invites people from People with
+`POST /api/app/v1/organization/people-invitations` `{"person_ids": [...]}` (1 to 100, each once). Each person with an
+Email gets an emailed invitation; the answer lists `invited` (`person_id`, `invitation_id`) and `skipped` (`person_id`,
+`reason`: `no_email`, `email_invalid`, `linked`, `invited` for a member's address or a pending invitation, `not_found`,
+or `limit` past the organization's invitations an hour). The invitation gives no groups or roles of its own: accepting
+it gives every active product's `default_roles.invited` (both parts of the role), while its inviter may still invite
+people; otherwise it answers 403 `invitation.not_allowed`, as for any inviter who lost what they gave. The library's
+`Scheduler.give_default_roles(tenant_id, user_id, "invited" | "external", actor=...)` gives them, for a host of its
+own. Without the products plugin the route answers 404 `people.unavailable`.
 
 ## Roles and their scopes
 

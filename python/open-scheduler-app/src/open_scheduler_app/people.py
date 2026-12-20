@@ -1,0 +1,77 @@
+"""People in the app (M10 spec §4.1, §4.2, §8.1): the products plugin keeps the organization's people; the app sets
+People up when an organization's basics are stored, and asks the plugin to link an account to the person whose Email
+is the account's after each event that makes it a verified member. Unlinking is the plugin's, from the library's purge
+of a user that leaves. Without the plugin, both do nothing."""
+
+import logging
+import uuid
+from typing import TYPE_CHECKING, Final
+
+from sqlalchemy import select
+
+from open_scheduler.hooks import User
+from open_scheduler.service import Scheduler
+from open_scheduler.storage import Database
+from open_scheduler_products.directory import Basics, ensure_directory
+from open_scheduler_products.linking import request_link
+
+from .org_settings import organization_settings
+from .storage import MembershipRow, OrganizationRow, UserRow, reading
+
+if TYPE_CHECKING:
+    from .state import AppState
+
+__all__ = ["INVITE_PEOPLE", "PLUGIN", "link_everywhere", "people_active", "set_up_people", "try_set_up_people"]
+
+PLUGIN: Final = "products"
+_log: Final = logging.getLogger("open_scheduler_app")
+INVITE_PEOPLE: Final = "products.people_invite"  # the action that lets a member invite people from People
+
+
+def people_active(scheduler: Scheduler) -> bool:
+    """Whether the products plugin, which keeps People, is active."""
+    return PLUGIN in scheduler.plugins.names
+
+
+def set_up_people(scheduler: Scheduler, database: Database, organization_id: uuid.UUID, user: User) -> None:
+    """Set People up from the organization's basics (its first location, §4.3), as `user`, an admin of it: once it
+    has a time zone, and the plugin is active; running it again changes nothing. Call it with no app write open."""
+    if not people_active(scheduler):
+        return
+    with reading(database) as s:
+        row = s.get(OrganizationRow, organization_id)
+        settings = organization_settings(row) if row is not None else None
+    if settings is None or settings.time_zone is None:
+        return
+    basics = Basics(settings.country, settings.region, settings.time_zone, settings.language or "en")
+    with scheduler.session(str(organization_id), user) as session:
+        ensure_directory(session, basics)
+
+
+def link_everywhere(state: "AppState", user_id: uuid.UUID) -> None:
+    """Ask People, in each organization the account is a member of, to link it to the unlinked person whose Email is
+    its own: when it's enabled and its email verified (an unverified email never links, §4.2). The plugin's job
+    checks the rest. Call it after the write that made it a verified member committed; a failure is logged."""
+    if not people_active(state.scheduler):
+        return
+    with reading(state.database) as s:
+        user = s.get(UserRow, user_id)
+        if user is None or user.disabled_at is not None or user.email_verified_at is None:
+            return
+        email, name = user.email, user.display_name
+        organizations = sorted(s.scalars(select(MembershipRow.organization_id).where(MembershipRow.user_id == user_id)))
+    for organization_id in organizations:
+        try:
+            with state.scheduler.session(str(organization_id), User(id=str(user_id), display_name=name)) as session:
+                request_link(session, str(user_id), email)
+        except Exception:  # what made them a member stands; the nightly check links them later
+            _log.warning("couldn't ask People to link an account in organization %s", organization_id, exc_info=True)
+
+
+def try_set_up_people(scheduler: Scheduler, database: Database, organization_id: uuid.UUID, user: User) -> None:
+    """`set_up_people`, for a write that committed already (the first run, the sample organization): a failure is
+    logged, and an admin storing the basics again sets People up."""
+    try:
+        set_up_people(scheduler, database, organization_id, user)
+    except Exception:
+        _log.warning("couldn't set People up in organization %s", organization_id, exc_info=True)

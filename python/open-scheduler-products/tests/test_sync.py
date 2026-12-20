@@ -221,7 +221,7 @@ def run_check(place: Place, tenant: str = "acme") -> None:
 def test_the_nightly_check_repairs_and_records(place: Place) -> None:
     found = kind(place)
     without_left = [d for d in found["field_defs"] if d["key"] != "left"]
-    place.call("PATCH", f"/resource-types/{found['id']}", {"field_defs": without_left}, status=200)
+    place.drift_fields(found["id"], without_left)
     spare = place.call("POST", LOCATIONS, VIENNA, status=201)
     place.call("DELETE", f"/calendars/{spare['id']}", status=204)
     zoe = add(place, "Zoe")

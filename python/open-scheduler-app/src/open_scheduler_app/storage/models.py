@@ -229,6 +229,9 @@ class InvitationRow(Base):
     ends_at: Mapped[datetime] = mapped_column(UTCDateTime)
     accepted_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     owner: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # an instance admin's (part D)
+    # sent from People (M10 spec §4.2): no groups or roles of its own, the products' default roles for an invited
+    # employee instead, given while its inviter may invite people
+    from_people: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
 
 class ApiTokenRow(Base):

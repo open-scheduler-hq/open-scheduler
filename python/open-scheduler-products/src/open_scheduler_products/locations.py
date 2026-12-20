@@ -19,6 +19,7 @@ from open_scheduler.schemas import (
     CalendarPatch,
     HolidayRegionIn,
     Name,
+    ResourceTypePatch,
     TimeZoneName,
     WeekPatternIn,
     Weeks,
@@ -245,7 +246,7 @@ def _own_calendars_under(session: SchedulerSession, parent: uuid.UUID) -> list[u
 
 def delete_location(session: SchedulerSession, id: uuid.UUID) -> None:
     """Delete a location no person has, and its calendar; not the last one. The first location (people's default)
-    moves to the next in the list."""
+    moves to the next in the list, and the Person type's calendar with it."""
     with session.write() as s:
         session.authorize("products.location_write")
         found = locked_directory(s)
@@ -262,6 +263,8 @@ def delete_location(session: SchedulerSession, id: uuid.UUID) -> None:
                 raise LocationInUse("people work at this location")
             for calendar in _own_calendars_under(session, id):  # former staff's, kept for their bookings
                 session.calendars.update(calendar, CalendarPatch(parent_id=first))
+            if session.resource_types.get(found.person_type_id).calendar_id == id:  # the Person type follows it
+                session.resource_types.update(found.person_type_id, ResourceTypePatch(calendar_id=first))
             session.calendars.delete(id)
         s.delete(row)
         _renumber(rest)

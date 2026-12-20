@@ -1,0 +1,234 @@
+"""Invitations from People (M10 spec §4.2): a member who may invite people (`products.people_invite`, which an
+organization admin holds too) invites selected persons by their Email. Each invitation gives no groups or roles of its
+own: accepting it makes a member with the products' default roles for an invited employee, given while its inviter may
+still invite people. Who can't be invited is skipped with a reason, in one answer."""
+
+import uuid
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from sqlalchemy import select
+
+from open_scheduler.hooks import User
+from open_scheduler.plugins import DefaultRoles, ProductRole
+from open_scheduler.schemas import Principal, RoleAssignmentIn, RoleIn
+from open_scheduler.storage import Database
+from open_scheduler_app import invitations
+from open_scheduler_app.api import routes_organization
+from open_scheduler_app.storage import InvitationRow, MembershipRow, UserRow, reading
+
+from ..conftest import FakeClock, Secrets
+from ..product_plugin import Shelf, desk
+from .conftest import World, fragment_code, make_world, problem
+from .test_oidc_flow import Flow, flow_world, save
+from .test_people_links import APP, Org
+from .test_tokens import as_token, make_token
+
+PATH = "/organization/people-invitations"
+DESK = "shelf.desk"
+EMPLOYEE = f"product:{DESK}:employee"
+DAVE = "dave@x.example"  # the test provider's person
+
+
+def shelf() -> Shelf:
+    roles = (
+        ProductRole("keeper", "shelf.role.keeper", preset="admin"),
+        ProductRole("employee", "shelf.role.keeper", permissions=("workspace.view",)),
+    )
+    return Shelf(desk(roles=roles, default_roles=DefaultRoles(invited="employee")))
+
+
+@pytest.fixture
+def world(
+    database: Database, clock: FakeClock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, secrets: Secrets
+) -> Iterator[World]:
+    with make_world(database, clock, tmp_path / "data", monkeypatch, secrets, plugins=[shelf()]) as made:
+        yield made
+
+
+class Place(Org):
+    """Acme with People and the desks; Hana of HR, who may invite people and nothing else."""
+
+    def __init__(self, world: World) -> None:
+        super().__init__(world, "Acme", "alice@x.example")
+        self.app("POST", f"/products/{DESK}", {}, expect=201)
+        self.hana = self.member("hana@x.example")
+        with self.library() as ss:
+            inviting = ss.roles.create(RoleIn(name="HR", permissions=["products.people_invite"]))  # type: ignore[arg-type]
+            self.hr = ss.role_assignments.create(
+                RoleAssignmentIn(role_id=inviting.id, principal=Principal(kind="user", id=str(self.hana.id)))
+            ).id
+
+    def library(self) -> Any:
+        return self.world.state.scheduler.session(str(self.id), User(id=str(self.admin.id)))
+
+    def invite(self, *people: Any, user: UserRow | None = None, expect: int = 200) -> Any:
+        ids = [person["id"] if isinstance(person, dict) else str(person) for person in people]
+        return self.app("POST", PATH, {"person_ids": ids}, expect=expect, user=user or self.hana)
+
+    def sent_to(self, address: str) -> list[Any]:
+        return [m for m in self.world.outbox.sent if m.kind == "invitation" and m.to == address]
+
+    def roles_of(self, user: UserRow) -> set[str]:
+        with self.library() as ss:
+            external = {role.id: role.external_id for role in ss.roles.list().items}
+            held = [a for a in ss.role_assignments.list().items if a.principal.id == str(user.id)]
+            return {str(external[a.role_id]) for a in held}
+
+    def is_member(self, user: UserRow) -> bool:
+        with reading(self.world.database) as s:
+            return s.get(MembershipRow, (self.id, user.id)) is not None
+
+
+@pytest.fixture
+def acme(world: World) -> Place:
+    return Place(world)
+
+
+def accept(world: World, address: str, *, verified: bool = False) -> tuple[UserRow, Any]:
+    sent = [m for m in world.outbox.sent if m.kind == "invitation" and m.to == address]
+    code = fragment_code(sent[-1].values["link"])
+    user = world.user(address, verified=verified)
+    answer = world.call("POST", f"{APP}/invitations/accept", {"code": code}, session=world.sign_in(user))
+    return user, answer
+
+
+def test_hr_invites_a_person(acme: Place) -> None:
+    person = acme.person("Pia", "pia@x.example")
+    answer = acme.invite(person)
+    [invited] = answer["invited"]
+    assert answer["skipped"] == [] and invited["person_id"] == person["id"]
+    assert len(acme.sent_to("pia@x.example")) == 1
+    with reading(acme.world.database) as s:
+        row = s.get(InvitationRow, uuid.UUID(invited["invitation_id"]))
+        assert row is not None and (row.roles, row.groups, row.from_people) == ([], [], True)
+        assert row.invited_by == acme.hana.id
+    listed = acme.app("GET", "/organization/invitations", expect=200)["items"]
+    assert [(item["email"], item["roles"], item["from_people"]) for item in listed] == [("pia@x.example", [], True)]
+    pia, accepted = accept(acme.world, "pia@x.example")
+    assert accepted.status_code == 200, accepted.text
+    assert acme.is_member(pia)
+    assert EMPLOYEE in acme.roles_of(pia)
+    assert acme.user_of(person) == str(pia.id)  # the emailed code verified her address
+
+
+def test_inviting_a_selection_skips_who_cant_be_invited(acme: Place) -> None:
+    nobody = acme.lib("POST", "/plugins/products/people", {"name": "No Mail", "fields": {}}, expect=201)
+    wrong = acme.person("Wrong", "not an email")
+    member = acme.member("max@x.example")
+    linked = acme.person("Max", "max@x.example")
+    assert acme.user_of(linked) == str(member.id)
+    acme.member("uma@x.example", verified=False)
+    unverified_member = acme.person("Uma", "uma@x.example")
+    pending = acme.person("Pat", "pat@x.example")
+    acme.invite(pending)
+    good = acme.person("Gil", "Gil@x.example")
+    answer = acme.invite(nobody, wrong, linked, unverified_member, pending, good)
+    assert answer["skipped"] == [
+        {"person_id": nobody["id"], "reason": "no_email"},
+        {"person_id": wrong["id"], "reason": "email_invalid"},
+        {"person_id": linked["id"], "reason": "linked"},
+        {"person_id": unverified_member["id"], "reason": "invited"},
+        {"person_id": pending["id"], "reason": "invited"},
+    ]
+    assert [item["person_id"] for item in answer["invited"]] == [good["id"]]
+    assert len(acme.sent_to("pat@x.example")) == 1 and len(acme.sent_to("Gil@x.example")) == 1
+
+
+def test_another_organizations_person_isnt_found(world: World, acme: Place) -> None:
+    beta = Org(world, "Beta", "bert@x.example")
+    theirs = beta.person("Theo", "theo@x.example")
+    unknown = uuid.uuid4()
+    answer = acme.invite(theirs, unknown)
+    assert answer == {
+        "invited": [],
+        "skipped": [
+            {"person_id": theirs["id"], "reason": "not_found"},
+            {"person_id": str(unknown), "reason": "not_found"},
+        ],
+    }
+    assert acme.sent_to("theo@x.example") == []
+
+
+def test_the_body_is_checked(acme: Place) -> None:
+    same = str(uuid.uuid4())
+    for ids in ([], [same, same], [str(uuid.uuid4()) for _ in range(101)]):
+        problem_of = acme.app("POST", PATH, {"person_ids": ids}, expect=422, user=acme.hana)
+        assert problem_of["code"] == "validation_failed"
+
+
+def test_a_member_without_the_permission_cant_invite(acme: Place) -> None:
+    person = acme.person("Pia", "pia@x.example")
+    carl = acme.member("carl@x.example")
+    assert acme.invite(person, user=carl, expect=403)["code"] == "forbidden"
+    assert acme.sent_to("pia@x.example") == []
+
+
+def test_an_admin_invitation_still_needs_tenant_admin(acme: Place) -> None:
+    refused = acme.app("POST", "/organization/invitations", {"email": "pia@x.example"}, expect=403, user=acme.hana)
+    assert refused["code"] == "forbidden"
+
+
+def test_an_inviter_who_lost_the_permission_invites_nobody(acme: Place) -> None:
+    acme.invite(acme.person("Pia", "pia@x.example"))
+    with acme.library() as ss:
+        ss.role_assignments.delete(acme.hr)
+    pia, accepted = accept(acme.world, "pia@x.example")
+    problem(accepted, 403, "invitation.not_allowed")
+    assert not acme.is_member(pia)
+
+
+def test_the_limit_stops_the_rest(
+    database: Database, clock: FakeClock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, secrets: Secrets
+) -> None:
+    data = tmp_path / "data"
+    with make_world(
+        database, clock, data, monkeypatch, secrets, plugins=[shelf()], THROTTLE_INVITATIONS="1/1h"
+    ) as world:
+        acme = Place(world)
+        first, second, third = (acme.person(name, f"{name}@x.example") for name in ("ann", "ben", "cy"))
+        answer = acme.invite(first, second, third)
+        assert [item["person_id"] for item in answer["invited"]] == [first["id"]]
+        assert answer["skipped"] == [
+            {"person_id": second["id"], "reason": "limit"},
+            {"person_id": third["id"], "reason": "limit"},
+        ]
+        assert acme.sent_to("ben@x.example") == []
+
+
+def test_a_people_invitation_with_the_plugin_off_is_refused(acme: Place, monkeypatch: pytest.MonkeyPatch) -> None:
+    """People is switched off after the invitation was sent: accepting it is refused, as an inviter who can't give
+    it any more, and nobody can invite from People."""
+    acme.invite(acme.person("Pia", "pia@x.example"))
+    for module in (invitations, routes_organization):  # as a restart with the plugin disabled would answer
+        monkeypatch.setattr(module, "people_active", lambda scheduler: False)  # pyright: ignore[reportUnknownLambdaType]
+    pia, accepted = accept(acme.world, "pia@x.example")
+    problem(accepted, 403, "invitation.not_allowed")
+    assert not acme.is_member(pia)
+    assert acme.invite(uuid.uuid4(), user=acme.admin, expect=404)["code"] == "people.unavailable"
+
+
+def test_a_read_only_token_cant_invite(acme: Place) -> None:
+    token = make_token(acme.world, acme.world.sign_in(acme.admin, acme.id), read_only=True)
+    answer = as_token(acme.world, "POST", f"{APP}{PATH}", token, {"person_ids": [str(uuid.uuid4())]})
+    problem(answer, 403, "token.read_only")
+
+
+def test_a_people_invitation_accepted_through_oidc_gets_default_roles(
+    database: Database, clock: FakeClock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, secrets: Secrets
+) -> None:
+    made, idp, fetches = flow_world(database, clock, tmp_path, monkeypatch, secrets, providers=[], plugins=[shelf()])
+    with made as world:
+        save(world)
+        acme = Place(world)
+        person = acme.person("Dave", DAVE)
+        acme.invite(person)
+        world.client.cookies.clear()
+        Flow(world, idp, fetches).sign_in()
+        with reading(world.database) as s:
+            dave = s.scalar(select(UserRow).where(UserRow.email_key == DAVE))
+        assert dave is not None and acme.is_member(dave)
+        assert EMPLOYEE in acme.roles_of(dave)
+        assert acme.user_of(person) == str(dave.id)

@@ -605,10 +605,45 @@ class InvitationAdminOut(_Out):
     created_at: datetime
     ends_at: datetime
     ended: bool
+    from_people: bool  # sent from People: it gives the products' default roles, not its own (M10 spec §4.2)
 
 
 class InvitationsOut(_Out):
     items: list[InvitationAdminOut]
+
+
+class PeopleInvitationsIn(_In):
+    """Invite the persons, by their Email, from People (M10 spec §4.2): each once, at most 100."""
+
+    person_ids: list[uuid.UUID] = Field(min_length=1, max_length=100)
+
+    @model_validator(mode="after")
+    def _each_once(self) -> "PeopleInvitationsIn":
+        if len(set(self.person_ids)) != len(self.person_ids):
+            raise ValueError("name each person once")
+        return self
+
+
+class InvitedPerson(_Out):
+    person_id: uuid.UUID
+    invitation_id: uuid.UUID
+
+
+SkipReason = Literal["no_email", "email_invalid", "linked", "invited", "not_found", "limit"]
+
+
+class SkippedPerson(_Out):
+    """A person who wasn't invited, and why: `no_email`, `email_invalid` (their Email isn't an address), `linked`
+    (they have an account here), `invited` (their address is a member's, or has an invitation here already),
+    `not_found` (no such person in People, or a former one), `limit` (the organization's invitations an hour)."""
+
+    person_id: uuid.UUID
+    reason: SkipReason
+
+
+class PeopleInvitationsOut(_Out):
+    invited: list[InvitedPerson]
+    skipped: list[SkippedPerson]
 
 
 class LinkOut(_Out):

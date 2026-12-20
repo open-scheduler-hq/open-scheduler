@@ -12,14 +12,15 @@ from typing import Final
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from open_scheduler.errors import SchedulerError
 from open_scheduler.hooks import AuthCheck, Write
 from open_scheduler.plugins import Action, Permission
 from open_scheduler.schemas import ResourceIn, ResourceOut, ResourcePatch, ResourceTypeOut, ResourceTypePatch
 
-from .directory import PERSON_FIELDS, PLANNING_FIELDS
+from .directory import PERSON_FIELDS, PLANNING_FIELDS, builtin_defs
 from .models import DirectoryRow
 
-__all__ = ["ACTIONS", "MANAGE", "PERMISSIONS", "PLAN", "widen"]
+__all__ = ["ACTIONS", "MANAGE", "PERMISSIONS", "PLAN", "FieldKept", "TypeKept", "protect", "widen"]
 
 MANAGE: Final = "products.people_manage"
 PLAN: Final = "products.people_manage_planning"
@@ -124,3 +125,42 @@ def _options_only(write: Write, kind: uuid.UUID) -> bool:
         if old.options != new.options and (old.key not in PLANNING_FIELDS or old.key not in PERSON_FIELDS):
             return False
     return True
+
+
+class TypeKept(SchedulerError):
+    """People's Person type can't be deleted (M10 spec §4.1)."""
+
+    status = 409
+    default_code = "products.person_type_kept"
+
+
+class FieldKept(SchedulerError):
+    """A built-in field of the Person type can't be removed, nor changed from its built-in type (M10 spec §4.1)."""
+
+    status = 409
+    default_code = "products.person_field_kept"
+
+
+def protect(action: str, write: Write, read: Session) -> None:
+    """The guard (the `protect` hook): keep the Person type and its built-in fields. A built-in key that has another
+    type may be set to its own (the repair the nightly check asks for); own fields and options come and go."""
+    if action != "resource_type.write" or write.op not in ("update", "delete"):
+        return
+    record = write.record
+    row = read.scalars(select(DirectoryRow)).first()
+    if row is None or not isinstance(record, ResourceTypeOut) or record.id != row.person_type_id:
+        return
+    if write.op == "delete":
+        raise TypeKept("People's person type can't be deleted")
+    if not isinstance(write.body, ResourceTypePatch) or write.body.field_defs is None:
+        return
+    before = {d.key: d for d in record.field_defs}
+    after = {d.key: d for d in write.body.field_defs}
+    own = {d.key: d.type for d in builtin_defs("en", row.person_type_id)}
+    for key in PERSON_FIELDS:
+        was = before.get(key)
+        if was is None:
+            continue
+        now = after.get(key)
+        if now is None or (was.type == own[key] and now.type != own[key]):
+            raise FieldKept(f"the field {key!r} is one of People's own", params={"key": key})

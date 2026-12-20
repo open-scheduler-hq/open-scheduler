@@ -129,7 +129,18 @@ def test_making_an_invitation(acme: Acme) -> None:
     team = acme.group("Team")
     lab = workspace(acme)
     body = made(acme, acme.alice, groups=[team], roles=[role(acme.viewer_role, lab), role(acme.private_role)])
-    assert set(body) == {"id", "email", "groups", "roles", "invited_by", "created_at", "ends_at", "ended"}
+    assert set(body) == {
+        "id",
+        "email",
+        "groups",
+        "roles",
+        "invited_by",
+        "created_at",
+        "ends_at",
+        "ended",
+        "from_people",
+    }
+    assert body["from_people"] is False
     assert (body["email"], body["groups"], body["invited_by"], body["ended"]) == (
         DAVE,
         [str(team)],

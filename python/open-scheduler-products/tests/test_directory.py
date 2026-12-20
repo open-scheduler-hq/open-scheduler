@@ -89,3 +89,35 @@ def test_the_templates_person_type_is_the_directorys(db: Database, name: str) ->
         place.directory()
         [made] = person_types(place)
     assert shape(kind["field_defs"]) == shape(made["field_defs"])
+
+
+def budgets(place: Any, workspace_id: str) -> dict[str, tuple[Any, Any]]:
+    quotas = place.call("GET", "/quotas", status=200, params={"workspace_id": workspace_id})["items"]
+    found: dict[str, tuple[Any, Any]] = {}
+    for quota in quotas:
+        [balance] = place.call("GET", f"/quotas/{quota['id']}/balances", status=200)["items"]
+        found[quota["name"]] = (balance["used"], balance["allowance"])
+    return found
+
+
+def test_a_person_counts_on_the_first_locations_week_until_they_have_a_calendar(db: Database) -> None:
+    """The Person type People makes works the first location's week, so a person made outside People's routes (a
+    template's samples) is never counted as working round the clock while they wait for a calendar of their own."""
+    with place_at(db) as place:
+        place.directory()
+        [kind] = person_types(place)
+        with place.session() as session, session.read() as s:
+            [directory] = list(s.scalars(select(DirectoryRow)))
+        assert kind["calendar_id"] == str(directory.first_location_id)
+        made = apply(place.client, "staffing")
+        used = budgets(place, made["workspace"]["id"])
+        assert used and all(spent <= allowance for spent, allowance in used.values()), used
+
+
+def test_an_adopted_type_keeps_its_calendar(db: Database) -> None:
+    with place_at(db) as place:
+        apply(place.client, "staffing")
+        [before] = person_types(place)
+        place.directory()
+        [kind] = person_types(place)
+        assert before["calendar_id"] is not None and kind["calendar_id"] == before["calendar_id"]

@@ -28,6 +28,7 @@ from .clock import Clock
 from .errors import AppError
 from .giving import RoleGrant, check_groups, check_roles
 from .organizations import MANUAL, add_member, forget_leftovers, group_ids, member
+from .people import INVITE_PEOPLE, people_active
 from .storage import GroupMemberRow, GroupRow, InvitationRow, MembershipRow, OneTimeCodeRow, UserRow, reading
 
 if TYPE_CHECKING:
@@ -69,6 +70,7 @@ class Grants:
     roles: tuple[RoleGrant, ...]
     owner: bool
     handed: bool  # the code was given to an admin: accepting it verifies nothing
+    from_people: bool = False  # sent from People: the products' default roles, while its inviter may invite people
 
 
 def stored_groups(invitation: InvitationRow) -> tuple[uuid.UUID, ...]:
@@ -127,11 +129,13 @@ def create(
     roles: Sequence[RoleGrant] = (),
     owner: bool = False,
     handed: bool = False,
+    from_people: bool = False,
     lifetime: timedelta = codes.INVITATION_LIFETIME,
     clock: Clock,
 ) -> tuple[InvitationRow, str]:
     """An invitation and its code; 409 `invitation.pending` while the address has one here (renew it instead), 409
-    `member.exists` for a member's address. Its groups and roles were checked by the caller."""
+    `member.exists` for a member's address. Its groups and roles were checked by the caller; one `from_people` has
+    none (M10 spec §4.2)."""
     address = check_email(email)
     if pending(s, organization_id, address, clock=clock) is not None:
         raise AppError(409, "invitation.pending")
@@ -151,6 +155,7 @@ def create(
             for role in roles
         ],
         owner=owner,
+        from_people=from_people,
         created_at=now,
         ends_at=now + lifetime,
     )
@@ -260,6 +265,7 @@ def grants(s: Session, code: str, email: str, *, clock: Clock) -> Grants:
         roles=stored_roles(invitation),
         owner=invitation.owner,
         handed=cast("dict[str, object]", row.data).get("handed") is True,
+        from_people=invitation.from_people,
     )
 
 
@@ -285,16 +291,22 @@ def _inviter(state: "AppState", grants: Grants) -> User:
 
 def check_grants(state: "AppState", grants: Grants) -> None:
     """The inviter may still give what the invitation gives: as `_inviter`; and, but for an owner invitation, they
-    hold `tenant.admin` (giving the membership), and can give its groups and roles, those deleted meanwhile left out.
+    hold `tenant.admin` (giving the membership), and can give its groups and roles, those deleted meanwhile left out;
+    for one sent from People, they may still invite people (`products.people_invite`), with People on this server.
     403 `invitation.not_allowed` otherwise. Asks the library: call it with no write open."""
     user = _inviter(state, grants)
     if grants.owner:
         return
+    action, groups, roles = "tenant.admin", grants.groups, grants.roles
+    if grants.from_people:
+        if not people_active(state.scheduler):
+            raise AppError(403, "invitation.not_allowed")
+        action, groups, roles = INVITE_PEOPLE, (), ()
     try:
         with state.scheduler.session(str(grants.organization_id), user) as ss:
-            ss.authorize("tenant.admin")
-            check_groups(ss, grants.groups)
-            for role in grants.roles:
+            ss.authorize(action)
+            check_groups(ss, groups)
+            for role in roles:
                 try:
                     check_roles(ss, [role], placeholder=f"invitation-{grants.invitation_id}")
                 except ValidationFailed:  # the role or its workspace went: it's left out when the roles are assigned
@@ -395,6 +407,7 @@ def grants_of(s: Session, invitation_id: uuid.UUID, *, clock: Clock) -> Grants |
         roles=stored_roles(invitation),
         owner=invitation.owner,
         handed=cast("dict[str, object]", row.data).get("handed") is True,
+        from_people=invitation.from_people,
     )
 
 
@@ -427,7 +440,12 @@ def accept_by_email(s: Session, invitation_id: uuid.UUID, user: UserRow, *, cloc
 
 def assign(state: "AppState", grants: Grants, user_id: uuid.UUID) -> None:
     """The invitation's roles, assigned to the new member as the inviter, after the app's write committed: one held
-    already is fine, one deleted meanwhile is left out; one the library refuses now is left out with a warning."""
+    already is fine, one deleted meanwhile is left out; one the library refuses now is left out with a warning. One
+    sent from People gives the products' default roles for an invited employee instead (M10 spec §4.2), which
+    `check_grants` let its inviter give."""
+    if grants.from_people and not grants.owner:
+        _give_default_roles(state, grants, user_id)
+        return
     if grants.owner or not grants.roles:
         return
     try:
@@ -448,3 +466,14 @@ def assign(state: "AppState", grants: Grants, user_id: uuid.UUID) -> None:
                 continue
             except SchedulerError:
                 _log.warning("an accepted invitation's role wasn't assigned", exc_info=True)
+
+
+def _give_default_roles(state: "AppState", grants: Grants, user_id: uuid.UUID) -> None:
+    if grants.invited_by is None:  # its inviter's account went since `check_grants`
+        _log.warning("an accepted invitation from People has no inviter left to give its default roles")
+        return
+    actor = str(grants.invited_by)
+    try:
+        state.scheduler.give_default_roles(str(grants.organization_id), str(user_id), "invited", actor=actor)
+    except SchedulerError:
+        _log.warning("an accepted invitation from People didn't give its default roles", exc_info=True)

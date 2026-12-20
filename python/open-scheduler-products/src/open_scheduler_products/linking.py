@@ -155,7 +155,10 @@ def link_account(session: SchedulerSession, user_id: str, email: str) -> None:
 
 
 def unlink_account(session: SchedulerSession, user_id: str) -> None:
-    """As the plugin: the person the account is becomes no account; its recorded conflicts go."""
+    """As the plugin: the person the account is becomes no account; its recorded conflicts go. Not while the host
+    knows the account as a member: an unlink queued when it left, run after it joined again, keeps the link."""
+    if session.known_user(user_id):
+        return
     with session.write() as s:
         row = lock_directory(s)
         if row is None:

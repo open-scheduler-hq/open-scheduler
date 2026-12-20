@@ -33,7 +33,8 @@ from pydantic import BaseModel
 
 from .. import __version__
 from ..engine.fields import Issue
-from ..hooks import AuthCheck, Hooks
+from ..errors import SchedulerError
+from ..hooks import AuthCheck, Hooks, Write
 from ..permissions import PRESETS, RoleModel
 from ..schemas import is_event_pattern
 from ..templates import MAX_BYTES, check_document
@@ -819,6 +820,7 @@ class Plugins:
 
         active = {plugin.name for plugin in self.active}
         self.widening: bool = any(impl.plugin_name in active for impl in self._caller("widen").get_hookimpls())
+        self.protecting: bool = any(impl.plugin_name in active for impl in self._caller("protect").get_hookimpls())
         """Whether an active plugin implements `widen` (M10 spec §3.2)."""
         self._odd_widen: set[str] = set()  # plugins already logged for an answer other than a bool or None
 
@@ -870,6 +872,25 @@ class Plugins:
                 self.product_plugins[product.id] = plugin
                 self.product_notice_texts[product.id] = texts if texts else {}
         self.product_notice_texts = {k: v for k, v in self.product_notice_texts.items() if v}
+
+    def protect(self, action: str, write: Write, read: "Session") -> None:
+        """Ask every active plugin's guard about a targeted write (the `protect` hook), in name order; the first that
+        refuses raises its `SchedulerError`. A guard that raises anything else fails closed: logged, and a 500."""
+        if not self.protecting:
+            return
+        active = {plugin.name for plugin in self.active}
+        given: dict[str, object] = {"action": action, "write": write, "read": read}
+        with read.no_autoflush:
+            for impl in sorted(self._caller("protect").get_hookimpls(), key=lambda impl: impl.plugin_name):
+                if impl.plugin_name not in active:
+                    continue
+                try:
+                    impl.function(**{name: given[name] for name in impl.argnames})
+                except SchedulerError:
+                    raise
+                except Exception as error:
+                    _log.exception("plugin %r: protect() raised on %s; the write is refused", impl.plugin_name, action)
+                    raise SchedulerError("A plugin couldn't check this change.") from error
 
     def widen(self, check: AuthCheck, read: "Session") -> bool:
         """Whether an active plugin widens `check` (M10 spec §3.2): asked in name order; the first `True` allows. A

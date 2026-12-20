@@ -690,6 +690,15 @@ def _invite(two: Two) -> None:
         )
 
 
+@probe("POST", "/v1/organization/people-invitations")
+def _invite_people(two: Two) -> None:
+    """Globex's people are never found from Acme: test_people_invitations' test_another_organizations_person_isnt_found
+    invites one; here Acme has no People yet."""
+    body = {"person_ids": [str(uuid.uuid4())]}
+    not_member(two, "POST", "/v1/organization/people-invitations", body)
+    problem(two.call("POST", "/v1/organization/people-invitations", body), 409, "products.people_not_ready")
+
+
 @probe("DELETE", "/v1/organization/invitations/{invitation_id}")
 def _withdraw(two: Two) -> None:
     invitation = globex_invitation(two)

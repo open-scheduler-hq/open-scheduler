@@ -36,6 +36,7 @@ from ..oidc.providers import Provider, ProviderIn, ProviderPatchIn
 from ..oidc.registry import all_providers, create_provider, delete_provider, update_provider
 from ..organizations import add_owner, check_domains, create_organization, member_count, organizations_page
 from ..outbox import OutgoingEmail, outgoing
+from ..people import link_everywhere
 from ..second_factor import has_second_factor
 from ..state import AppState
 from ..storage import InvitationRow, OrganizationRow, SettingRow, UserRow, reading, writing
@@ -391,6 +392,7 @@ def give_owner(organization_id: uuid.UUID, body: OwnerIn, state: State, caller: 
     if body.user_id is not None:
         user = _user_ref(state, body.user_id, "user_id")
         add_owner(state, organization_id, user.id)
+        link_everywhere(state, user.id)
         return OwnerOut()
     assert body.email is not None
     address = _address(body.email, "email")
@@ -456,6 +458,8 @@ def patch_user(user_id: uuid.UUID, body: InstanceUserPatchIn, state: State, call
         )
         if body.disabled is True:
             end_feed_addresses(state.scheduler.plugins, s, user_id)
+    if body.email_verified is True or body.disabled is False:  # a verified member now: People may link them
+        link_everywhere(state, user_id)
     return _one_user(state, user_id)
 
 

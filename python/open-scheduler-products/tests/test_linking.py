@@ -11,6 +11,7 @@ from sqlalchemy import select
 from open_scheduler.hooks import User
 from open_scheduler.plugins import queue
 from open_scheduler.storage import Database
+from open_scheduler.storage.models import Job
 from open_scheduler_products.linking import request_link, request_unlink
 from open_scheduler_products.models import LinkConflictRow
 
@@ -114,6 +115,7 @@ def test_unlinking_when_the_account_leaves(place: Place) -> None:
     place.run_jobs()
     place.person("Anna (old)", email="anna.old@x.example")
     place.run_jobs()
+    place.hooks.known.discard("u-anna")  # the account left: the host no longer knows it
     with place.session() as session, session.write():
         request_unlink(session, "u-anna")
     place.run_jobs()
@@ -168,3 +170,48 @@ def test_a_conflict_goes_when_the_email_changes(place: Place) -> None:
     place.call("PATCH", f"{PEOPLE}/{ben['id']}", {"fields": {"email": "other@x.example"}}, status=200)
     place.run_jobs()
     assert place.call("GET", f"{PEOPLE}/{ben['id']}", status=200)["link_conflict_user_id"] is None
+
+
+def test_a_late_unlink_leaves_a_rejoined_member_linked(place: Place) -> None:
+    place.hooks.verified["anna@x.example"] = "u-anna"
+    anna = place.person("Anna", email="anna@x.example")
+    place.run_jobs()
+    with place.session() as session, session.write():
+        request_unlink(session, "u-anna")  # queued when she left; she is a member again when it runs
+    place.run_jobs()
+    assert user_of(place, anna) == "u-anna"
+
+
+def test_purging_an_account_unlinks_its_person(place: Place) -> None:
+    place.hooks.verified["anna@x.example"] = "u-anna"
+    anna = place.person("Anna", email="anna@x.example")
+    place.run_jobs()
+    place.hooks.known.discard("u-anna")
+    place.scheduler.purge_user("acme", "u-anna")
+    place.run_jobs()
+    assert user_of(place, anna) is None
+
+
+def test_a_dry_run_purge_queues_nothing(place: Place) -> None:
+    before = len(unlink_jobs(place))
+    with place.session() as session, pytest.raises(DryRunDone), session.write(dry_run=True):
+        session.purge_user("u-anna")
+        raise DryRunDone
+    assert len(unlink_jobs(place)) == before
+    place.scheduler.purge_user("acme", "u-anna")
+    assert len(unlink_jobs(place)) == before + 1
+
+
+def test_a_purge_without_a_directory_queues_nothing(db: Database) -> None:
+    with place_at(db) as fresh:
+        fresh.scheduler.purge_user("acme", "u-anna")
+        assert unlink_jobs(fresh) == []
+
+
+class DryRunDone(Exception):
+    pass
+
+
+def unlink_jobs(place: Place) -> list[Job]:
+    with place.scheduler.db.session("any") as s:
+        return list(s.scalars(select(Job).where(Job.kind == "products.unlink_account")))

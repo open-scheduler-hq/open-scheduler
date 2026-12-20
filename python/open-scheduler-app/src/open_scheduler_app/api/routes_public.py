@@ -6,6 +6,7 @@ import uuid
 from datetime import datetime
 
 from fastapi import APIRouter, BackgroundTasks, Request, Response
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import invitations
@@ -32,6 +33,7 @@ from ..org_settings import accepted_language
 from ..organizations import auto_join, claiming, memberships
 from ..outbox import OutgoingEmail, outgoing
 from ..passwords import verify_password
+from ..people import link_everywhere
 from ..second_factor import Checked, Proof, check, has_second_factor
 from ..sessions import (
     PENDING_TRIES,
@@ -44,7 +46,7 @@ from ..sessions import (
 )
 from ..setup import run_setup
 from ..state import AppState
-from ..storage import OrganizationRow, UserRow, reading, writing
+from ..storage import MembershipRow, OrganizationRow, UserRow, reading, writing
 from ..throttle import Key, account_keys, code_keys, second_factor_keys
 from ..users import end_feed_addresses
 from .deps import CallerDep, State, cookie_of, throttled
@@ -311,20 +313,31 @@ def _sign_up_invited(
             invitations.forget_owner(state, found.organization_id, user_id)
         raise
     invitations.assign(state, found, user_id)
+    link_everywhere(state, user_id)
     response.status_code = 200
     return SignedInOut.model_validate(signed_in(response, state.settings, started, clock=state.clock))
 
 
-def _joining(s: Session, code: str, clock: Clock) -> uuid.UUID | None:
-    """The account a sign-up's verification code would join to an organization (auto-join): an active, unverified
-    account, the code sent to its address, which some organization claims; None otherwise."""
+def _needs_holder(s: Session, code: str, clock: Clock) -> uuid.UUID | None:
+    """The account whose holder must be signed in to use this code, as a click proves the mailbox, not the account:
+    a sign-up's verification that would join an organization (auto-join: an active, unverified account, the code sent
+    to its address, which some organization claims); a verification of an active, unverified member of any
+    organization; and a confirmed email change of a member of any organization. A verified member's email links the
+    account to a person in People, with their private data (M10 spec §4.2). None otherwise."""
+    changing = find(s, "change_email", code, clock=clock)
+    if changing is not None and changing.user_id is not None:
+        return changing.user_id if _is_member(s, changing.user_id) else None
     found = find(s, "verify_email", code, clock=clock)
     user = s.get(UserRow, found.user_id) if found is not None and found.user_id is not None else None
     if user is None or user.email_verified_at is not None or user.disabled_at is not None:
         return None
     if found is None or found.email is None or email_key(found.email) != user.email_key:
         return None
-    return user.id if claiming(s, user) else None
+    return user.id if claiming(s, user) or _is_member(s, user.id) else None
+
+
+def _is_member(s: Session, user_id: uuid.UUID) -> bool:
+    return s.scalar(select(MembershipRow.user_id).where(MembershipRow.user_id == user_id).limit(1)) is not None
 
 
 @public.post("/auth/verify-email")
@@ -332,15 +345,16 @@ def verify(body: CodeIn, request: Request, state: State, caller: CallerDep) -> V
     """Verify the email a code was sent to (400 `code.invalid` for one that isn't, used or ended). A code sent to a
     new address (`PATCH /me {email}`) changes the account's email to it, while it's free (409 `email.taken`), and
     tells the old address. The sign-up's verification joins the organizations that claim the address's domain
-    (auto-join); nothing else does. Only the account's holder may: a click on the link
-    proves the mailbox, not the account, so at a claimed domain a request without the account's session is 403
-    `verification.sign_in_required`, and the code stays usable for when they've signed in."""
+    (auto-join); nothing else does. Where it joins an organization or the account is a member of one, only the
+    account's holder may: a click on the link proves the mailbox, not the account, so a request without the account's
+    session is 403 `verification.sign_in_required`, and the code stays usable for when they've signed in. A verified
+    member is then linked to their person in People (M10 spec §4.2)."""
     keys = code_keys("verify_email", caller.address)
     attempted_at = throttled(state, keys)
     first = False
     with reading(state.database) as s:
         changing = find(s, "change_email", body.code, clock=state.clock) is not None
-        holder = None if changing else _joining(s, body.code, state.clock)
+        holder = _needs_holder(s, body.code, state.clock)
     if holder is not None and holder != caller.user_id:
         state.throttle.succeeded(keys, attempted_at)  # the code was right
         raise AppError(403, "verification.sign_in_required")
@@ -355,6 +369,7 @@ def verify(body: CodeIn, request: Request, state: State, caller: CallerDep) -> V
     state.throttle.succeeded(keys, attempted_at)
     if first and caller.user_id == user.id:  # the holder: a domain claimed since the check above joins nobody else
         auto_join(state, user.id)
+    link_everywhere(state, user.id)
     return VerifiedOut()
 
 

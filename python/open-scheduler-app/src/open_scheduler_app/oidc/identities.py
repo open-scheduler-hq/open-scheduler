@@ -23,6 +23,7 @@ from ..errors import AppError
 from ..invitations import Grants, accept_by_email, assign, check_grants, forget_owner, grants_of, pending_invitations
 from ..org_settings import LANGUAGES
 from ..organizations import auto_join, claimed_by, join_organization
+from ..people import link_everywhere
 from ..second_factor import has_second_factor
 from ..storage import IdentityRow, UserRow, reading, writing
 from .client import Claims
@@ -226,4 +227,5 @@ def create_account(state: "AppState", provider: Provider, claims: Claims, plan: 
     for grants in joined:
         assign(state, grants, user_id)
     auto_join(state, user_id)
+    link_everywhere(state, user_id)
     return SignIn(user_id, identity_id)

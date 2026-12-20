@@ -16,7 +16,7 @@ from collections import ChainMap, Counter
 from collections.abc import Callable, Collection, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
-from typing import cast
+from typing import Literal, cast
 
 from sqlalchemy import Engine, select
 
@@ -81,7 +81,7 @@ from .names import Names
 from .nodes import Nodes
 from .notices import DEFAULT_NOTICE_RETENTION
 from .principals import PrincipalDirectory
-from .products import Products
+from .products import Products, give_default_roles
 from .purge import check_user_id, purge_group, purge_user, refuse_user_id
 from .quotas import QuotaAllowances, QuotaGrants, Quotas
 from .resource_types import ResourceTypes
@@ -753,3 +753,16 @@ class Scheduler:
             raise ValueError(f"the user id {user_id!r} is reserved for the library")
         ctx = Context(self.db, tenant_id, User(id=user_id), None, self.plugins, self.clock)
         return bootstrap_owner(ctx, user_id, reset_role=reset_role)
+
+    def give_default_roles(
+        self, tenant_id: str, user_id: str, kind: Literal["invited", "external"], *, actor: str
+    ) -> list[uuid.UUID]:
+        """Give `user_id` the tenant's active products' default roles for `kind` without asking any hook (M10 spec
+        §2.1, §4.2): for a host that decided the account may have them, such as an account accepting an invitation
+        that gives them. The events name `actor` (the inviter). Running it again changes nothing. Raises `ValueError`
+        for a user id the library reserves, as `bootstrap_owner`."""
+        self.db.session(tenant_id).close()  # validates the tenant id
+        if reserved_user_id(user_id):
+            raise ValueError(f"the user id {user_id!r} is reserved for the library")
+        ctx = Context(self.db, tenant_id, User(id=actor), None, self.plugins, self.clock)
+        return give_default_roles(ctx, user_id, kind)

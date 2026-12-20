@@ -2,6 +2,7 @@
 holds People, hooks that know some accounts and verified emails, roles given by permission, and running due jobs."""
 
 import tempfile
+import uuid
 from collections.abc import Collection, Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -9,6 +10,7 @@ from datetime import datetime
 from typing import Any, Final
 
 from fastapi.testclient import TestClient
+from sqlalchemy import update
 
 from open_scheduler.api import create_app
 from open_scheduler.api.routing import STATE_KEY
@@ -18,6 +20,7 @@ from open_scheduler.plugins import Product, hookimpl
 from open_scheduler.schemas import WorkspaceOut
 from open_scheduler.service import Scheduler, SchedulerSession
 from open_scheduler.storage import Database
+from open_scheduler.storage.models import ResourceType
 from open_scheduler_products import plugin
 from open_scheduler_products.directory import Basics, ensure_directory
 
@@ -132,6 +135,12 @@ class Place:
 
     def run_jobs(self) -> None:
         self.scheduler.run_due_jobs()
+
+    def drift_fields(self, type_id: str, defs: list[Any]) -> None:
+        """Store the type's fields as given, with no check and no event: the drift a database edit or an older
+        version might leave, which the API now refuses (People's guard)."""
+        with self.session() as session, session.write() as s:
+            s.execute(update(ResourceType).where(ResourceType.id == uuid.UUID(type_id)).values(field_defs=defs))
 
     def person(self, name: str, user: str = OWNER, **fields: Any) -> Any:
         return self.call("POST", PEOPLE, {"name": name, "fields": fields}, status=201, user=user)

@@ -11,6 +11,10 @@ Everything below will be the first release, 0.1.0: the v1 roadmap ([docs/roadmap
 
 ### Changed
 
+- **Verifying a member's email needs the account's session** (M10 spec §4.2): an emailed verification link of an
+  account that is a member of an organization, and a confirmation of a member's new email, answer 403
+  `verification.sign_in_required` without it, as a claimed domain's sign-up already did, and keep working after
+  signing in. A verified member's email links them to their person in People, with its private fields.
 - **Writes ask targeted actions** (M10 spec §3.1): `resource.write`, `resource_type.write`, `calendar.write` and
   `file.write` where they asked `tenant.admin`, `node.write`, `booking_type.write` and `quota.write` where they asked
   `workspace.admin`, and `principals.search` for directory searches, each with a `Write` (or `Upload`) target that says
@@ -73,7 +77,20 @@ Everything below will be the first release, 0.1.0: the v1 roadmap ([docs/roadmap
   from CSV by Email, and removed (deleted, or anonymized when bookings use them). A nightly check repairs what drifted.
   Under `/v1/plugins/products/people` and `/locations`, with five permissions (`products.people_manage`, …).
   Hosts answer the new optional hook `verified_member_by_email`; `SchedulerSession.verified_member_by_email()`,
-  `known_user()` and `now()` are new.
+  `known_user()` and `now()` are new. `GET /v1/plugins/products/directory` says whether People is set up and which of
+  its writes the caller may make. The Person type and its built-in fields can't be deleted or retyped (409
+  `products.person_type_kept`, `products.person_field_kept`). An account that leaves is unlinked through the
+  library's `purge_user`.
+- **People in the app** (M10 spec §4.2, §8.1): the organization's basics set People up (at setup, with the sample
+  organization, and when an admin stores a time zone), and an account is linked to its person after each event that
+  makes it a verified member: its email verified, an emailed invitation accepted, a sign-in through a provider, a
+  confirmed email change, an instance admin's change. The app answers `verified_member_by_email`.
+- **Invitations from People** (M10 spec §4.2): `POST /api/app/v1/organization/people-invitations` invites selected
+  persons by their Email, for a member with `products.people_invite`; who can't be invited is skipped with a reason.
+  Accepting one gives the products' default roles for an invited employee (`Product.default_roles.invited`), which
+  `Scheduler.give_default_roles()` gives. The organization's invitations list them with `from_people`.
+- **A plugin can keep a record from changing** (`protect(action, write, read)`): asked after an allowed targeted
+  write, also as a plugin or without hooks; it raises a `SchedulerError` to refuse.
 - **A select field may have no options yet** (`options: []`), for lists an organization fills in itself. Applying a
   template to a resource type it matches adds the select options the type lacks.
 - **The app is its products** (M10 spec §2.4, §2.5, §8): an organization's pages are its products' pages, in a sidebar

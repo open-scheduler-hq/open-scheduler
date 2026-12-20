@@ -1,8 +1,9 @@
 """Purging a user (M7 spec §3.6): what the library and its plugins keep of one user of a tenant goes, in one write,
 all or nothing: their role assignments, their rows among notices' recipients (and their notices that no one else
 received), their entries in resources' `principals` fields (M8 spec §2.1), the approval substitute rows naming them
-on either side (§3.3), and what each plugin's `purge_user` removes. Bookings, the event log, quotas and resources
-stay: they are the tenant's records, and a resource's `user_id` keeps the person's row in the timeline."""
+on either side (§3.3), and what each plugin's `purge_user` removes or queues in the same write (a plugin may unlink
+a resource from the user later, in its job). Bookings, the event log, quotas and resources stay: they are the tenant's
+records, and the library leaves a resource's `user_id` as it is, so the person's row stays in the timeline."""
 
 from typing import Any, cast
 

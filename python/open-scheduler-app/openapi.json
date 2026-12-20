@@ -202,7 +202,7 @@
     "/v1/auth/verify-email": {
       "post": {
         "summary": "Verify",
-        "description": "Verify the email a code was sent to (400 `code.invalid` for one that isn't, used or ended). A code sent to a\nnew address (`PATCH /me {email}`) changes the account's email to it, while it's free (409 `email.taken`), and\ntells the old address. The sign-up's verification joins the organizations that claim the address's domain\n(auto-join); nothing else does. Only the account's holder may: a click on the link\nproves the mailbox, not the account, so at a claimed domain a request without the account's session is 403\n`verification.sign_in_required`, and the code stays usable for when they've signed in.",
+        "description": "Verify the email a code was sent to (400 `code.invalid` for one that isn't, used or ended). A code sent to a\nnew address (`PATCH /me {email}`) changes the account's email to it, while it's free (409 `email.taken`), and\ntells the old address. The sign-up's verification joins the organizations that claim the address's domain\n(auto-join); nothing else does. Where it joins an organization or the account is a member of one, only the\naccount's holder may: a click on the link proves the mailbox, not the account, so a request without the account's\nsession is 403 `verification.sign_in_required`, and the code stays usable for when they've signed in. A verified\nmember is then linked to their person in People (M10 spec §4.2).",
         "operationId": "verify",
         "requestBody": {
           "content": {
@@ -1529,6 +1529,48 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/InvitationAdminOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/organization/people-invitations": {
+      "post": {
+        "tags": [
+          "organization"
+        ],
+        "summary": "Invite People",
+        "description": "Invite persons from People by their Email (M10 spec §4.2), as a member who may invite people (the library's\n403; an organization admin may). Each invitation gives no groups or roles of its own: its acceptance gives the\nproducts' default roles for an invited employee, while its inviter may still invite people. It lasts the\norganization's `invitation_days` and is emailed. Who can't be invited is skipped with a reason, in the order\ngiven; past the organization's invitations an hour, the rest are skipped as `limit`. 404 `people.unavailable`\nwithout People on this server; 409 `products.people_not_ready` before People is set up.",
+        "operationId": "invite_people",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PeopleInvitationsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PeopleInvitationsOut"
                 }
               }
             }
@@ -4630,6 +4672,10 @@
           "ended": {
             "type": "boolean",
             "title": "Ended"
+          },
+          "from_people": {
+            "type": "boolean",
+            "title": "From People"
           }
         },
         "type": "object",
@@ -4641,7 +4687,8 @@
           "invited_by",
           "created_at",
           "ends_at",
-          "ended"
+          "ended",
+          "from_people"
         ],
         "title": "InvitationAdminOut",
         "description": "An invitation, as the organization's admins see it: never its code."
@@ -4725,6 +4772,26 @@
           "items"
         ],
         "title": "InvitationsOut"
+      },
+      "InvitedPerson": {
+        "properties": {
+          "person_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Person Id"
+          },
+          "invitation_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Invitation Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "person_id",
+          "invitation_id"
+        ],
+        "title": "InvitedPerson"
       },
       "KindPreferencesOut": {
         "properties": {
@@ -5640,6 +5707,51 @@
           "new"
         ],
         "title": "PasswordChangeIn"
+      },
+      "PeopleInvitationsIn": {
+        "properties": {
+          "person_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Person Ids"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "person_ids"
+        ],
+        "title": "PeopleInvitationsIn",
+        "description": "Invite the persons, by their Email, from People (M10 spec §4.2): each once, at most 100."
+      },
+      "PeopleInvitationsOut": {
+        "properties": {
+          "invited": {
+            "items": {
+              "$ref": "#/components/schemas/InvitedPerson"
+            },
+            "type": "array",
+            "title": "Invited"
+          },
+          "skipped": {
+            "items": {
+              "$ref": "#/components/schemas/SkippedPerson"
+            },
+            "type": "array",
+            "title": "Skipped"
+          }
+        },
+        "type": "object",
+        "required": [
+          "invited",
+          "skipped"
+        ],
+        "title": "PeopleInvitationsOut"
       },
       "PeopleOut": {
         "properties": {
@@ -6769,6 +6881,34 @@
         ],
         "title": "SignedInOut",
         "description": "Signed in (the cookie is set, `csrf_token` goes with every write), or, with a second factor, asked for it\n(part D)."
+      },
+      "SkippedPerson": {
+        "properties": {
+          "person_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Person Id"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "no_email",
+              "email_invalid",
+              "linked",
+              "invited",
+              "not_found",
+              "limit"
+            ],
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "person_id",
+          "reason"
+        ],
+        "title": "SkippedPerson",
+        "description": "A person who wasn't invited, and why: `no_email`, `email_invalid` (their Email isn't an address), `linked`\n(they have an account here), `invited` (their address is a member's, or has an invitation here already),\n`not_found` (no such person in People, or a former one), `limit` (the organization's invitations an hour)."
       },
       "SmtpIn": {
         "properties": {

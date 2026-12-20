@@ -6,10 +6,10 @@ or a person: these documents and this plugin switch general features on (spec de
 from pathlib import Path
 from typing import Final
 
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from open_scheduler.hooks import AuthCheck
+from open_scheduler.hooks import AuthCheck, Write
 from open_scheduler.plugins import (
     Action,
     CustomFieldType,
@@ -21,10 +21,12 @@ from open_scheduler.plugins import (
     Schedule,
     Template,
     hookimpl,
+    queue,
 )
 
 from . import access, background
 from .importing import BODY_LIMIT
+from .linking import UNLINK_ACCOUNT
 from .locations import LOCATION_FIELD
 from .models import DirectoryRow, FormerRow, LinkConflictRow, LocationRow, PeopleCheckRow, TeamNodeRow
 from .routes import routes
@@ -97,13 +99,21 @@ class ProductsPlugin:
         return gone
 
     @hookimpl
+    def protect(self, action: str, write: Write, read: Session) -> None:
+        access.protect(action, write, read)
+
+    @hookimpl
     def purge_user(self, context: PurgeContext, user_id: str) -> int:
-        """The link conflicts naming the account (M7 spec §3.6)."""
+        """The link conflicts naming the account (M7 spec §3.6), and, where People is set up, the unlinking of its
+        person, queued in the purge's write (M10 spec §4.2: an account leaving unlinks its person; the person stays)."""
         result = context.session.execute(
             delete(LinkConflictRow)
             .where(LinkConflictRow.tenant_id == context.tenant_id, LinkConflictRow.user_id == user_id)
             .execution_options(synchronize_session=False)
         )
+        held = select(DirectoryRow.tenant_id).where(DirectoryRow.tenant_id == context.tenant_id)
+        if context.session.scalars(held).first() is not None:
+            queue(context.session, UNLINK_ACCOUNT, {"user_id": user_id})
         return int(getattr(result, "rowcount", 0) or 0)
 
 

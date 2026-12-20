@@ -182,7 +182,7 @@ def test_a_location_key_of_another_type_doesnt_break_the_list(place: Place) -> N
         {"key": "location", "label": "Location", "type": "text"} if d["key"] == "location" else d
         for d in kind["field_defs"]
     ]
-    place.call("PATCH", f"/resource-types/{kind['id']}", {"field_defs": defs}, status=200)
+    place.drift_fields(kind["id"], defs)
     place.call(
         "POST",
         "/resources",

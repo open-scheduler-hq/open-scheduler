@@ -46,6 +46,7 @@ CODES: Final[Mapping[str, str]] = {
     "organization.creation_refused": "Only an instance admin can create organizations here.",
     "organization.delete_refused": "Only an instance admin or the organization's owner can delete it.",
     "organization.none": "You aren't a member of any organization yet: ask for an invitation.",
+    "people.unavailable": "People isn't available on this server: its products plugin is switched off.",
     "oidc.email_unverified": "The identity provider didn't confirm your email address, so it can't sign you in here.",
     "oidc.expired": "The sign-in took too long, or was started again: start it once more.",
     "oidc.failed": "The sign-in with the identity provider failed: try again, or ask an admin.",

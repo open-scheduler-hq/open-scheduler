@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from open_scheduler.errors import LastAdmin, SchedulerError, ValidationFailed
 from open_scheduler.schemas import RoleAssignmentOut
 from open_scheduler.service import SchedulerSession
+from open_scheduler_products.invites import InviteTarget, invitation_targets
 
 from .. import invitations
 from ..accounts import check_email, check_name, email_key
@@ -45,10 +46,11 @@ from ..organizations import (
     remove_membership,
 )
 from ..outbox import OutgoingEmail, outgoing
+from ..people import PLUGIN, people_active, set_up_people
 from ..state import AppState
 from ..storage import GroupMemberRow, GroupRow, InvitationRow, OrganizationRow, UserRow, reading, writing
 from ..web import Caller
-from .deps import OrgAdmin, State
+from .deps import OrgAdmin, OrgMember, State
 from .schemas import (
     GroupIn,
     GroupMembersIn,
@@ -58,15 +60,20 @@ from .schemas import (
     InvitationAdminOut,
     InvitationIn,
     InvitationsOut,
+    InvitedPerson,
     LinkOut,
     MemberOut,
     MemberPatchIn,
     MembersOut,
     OrganizationAdminOut,
     OrganizationPatchIn,
+    PeopleInvitationsIn,
+    PeopleInvitationsOut,
     QueryText,
     RoleGrantIn,
     RoleGrantOut,
+    SkippedPerson,
+    SkipReason,
 )
 
 __all__ = ["organization_routes"]
@@ -174,7 +181,10 @@ def patch_organization(body: OrganizationPatchIn, state: State, caller: OrgAdmin
         if name is not None:
             row.name = name
         s.flush()
-        return _settings_out(row)
+        answer = _settings_out(row)
+    if {"country", "region", "time_zone", "language"} & given:  # the basics make People's first location (§8.1)
+        set_up_people(state.scheduler, state.database, organization, library_user(caller))
+    return answer
 
 
 # --- members ----------------------------------------------------------------------------------------------------------
@@ -478,6 +488,7 @@ def _invitation_out(invitation: InvitationRow, now: datetime) -> InvitationAdmin
         created_at=invitation.created_at,
         ends_at=invitation.ends_at,
         ended=invitation.ends_at <= now,
+        from_people=invitation.from_people,
     )
 
 
@@ -565,6 +576,95 @@ def create_invitation(body: InvitationIn, state: State, caller: OrgAdmin) -> Inv
         locale = inviter.locale if inviter is not None else None
         mail.queue(OutgoingEmail("invitation", invitation.email, values, locale, organization_id=organization))
         return _invitation_out(invitation, state.clock.now())
+
+
+@organization_routes.post("/organization/people-invitations")
+def invite_people(body: PeopleInvitationsIn, state: State, caller: OrgMember) -> PeopleInvitationsOut:
+    """Invite persons from People by their Email (M10 spec §4.2), as a member who may invite people (the library's
+    403; an organization admin may). Each invitation gives no groups or roles of its own: its acceptance gives the
+    products' default roles for an invited employee, while its inviter may still invite people. It lasts the
+    organization's `invitation_days` and is emailed. Who can't be invited is skipped with a reason, in the order
+    given; past the organization's invitations an hour, the rest are skipped as `limit`. 404 `people.unavailable`
+    without People on this server; 409 `products.people_not_ready` before People is set up."""
+    organization = _organization(caller)
+    if not people_active(state.scheduler):
+        raise AppError(404, "people.unavailable")
+    with state.scheduler.session(str(organization), library_user(caller), plugin=PLUGIN) as ss:
+        found = {target.person_id: target for target in invitation_targets(ss, body.person_ids)}
+    skipped: dict[uuid.UUID, SkipReason] = {}
+    candidates: list[tuple[uuid.UUID, str]] = []
+    with reading(state.database) as s:
+        keys: set[str] = set()
+        for person_id in body.person_ids:
+            target = found.get(person_id)
+            reason = _cant_invite(s, state, organization, target, keys)
+            if reason is not None:
+                skipped[person_id] = reason
+            elif target is not None and target.email is not None:
+                candidates.append((person_id, target.email.strip()))
+                keys.add(email_key(target.email))
+    allowed: list[tuple[uuid.UUID, str]] = []
+    limited = False
+    for person_id, address in candidates:  # counted as `create_invitation` counts: before the write
+        limited = limited or not state.throttle.allow_invitation(organization)
+        if limited:
+            skipped[person_id] = "limit"
+        else:
+            allowed.append((person_id, address))
+    invited: dict[uuid.UUID, uuid.UUID] = {}
+    with outgoing(state.outbox) as mail, writing(state.database) as s:
+        row = lock_organization(s, organization)
+        inviter = s.get(UserRow, caller.user_id)
+        locale = inviter.locale if inviter is not None else None
+        for person_id, address in allowed:
+            try:
+                invitation, code = invitations.create(
+                    s,
+                    organization_id=organization,
+                    email=address,
+                    invited_by=caller.user_id,
+                    from_people=True,
+                    lifetime=_lifetime(row),
+                    clock=state.clock,
+                )
+            except AppError:  # invited or made a member since the check above
+                skipped[person_id] = "invited"
+                continue
+            values = {
+                "link": link(state.settings.public_url, "invitation", code),
+                "organization": row.name,
+                "invited_by": caller.display_name,
+            }
+            mail.queue(OutgoingEmail("invitation", invitation.email, values, locale, organization_id=organization))
+            invited[person_id] = invitation.id
+    return PeopleInvitationsOut(
+        invited=[InvitedPerson(person_id=p, invitation_id=invited[p]) for p in body.person_ids if p in invited],
+        skipped=[SkippedPerson(person_id=p, reason=skipped[p]) for p in body.person_ids if p in skipped],
+    )
+
+
+def _cant_invite(
+    s: Session, state: AppState, organization: uuid.UUID, target: InviteTarget | None, keys: set[str]
+) -> SkipReason | None:
+    """Why a person can't be invited, checked before anything is made; None when they can. A member's address and a
+    pending invitation's answer alike (`invited`), so who may invite people learns no more of an account."""
+    if target is None:
+        return "not_found"
+    if target.linked:
+        return "linked"
+    if target.email is None:
+        return "no_email"
+    try:
+        address = check_email(target.email)
+    except AppError:
+        return "email_invalid"
+    if email_key(address) in keys:
+        return "invited"
+    try:
+        _not_invited_yet(s, organization, address, state)
+    except AppError:
+        return "invited"
+    return None
 
 
 def _not_invited_yet(s: Session, organization: uuid.UUID, address: str, state: AppState) -> None:

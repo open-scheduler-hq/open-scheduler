@@ -18,7 +18,7 @@ from ..engine.calendars import Calendar
 from ..engine.fields import CustomFieldType
 from ..engine.quotas import QuotaCheck
 from ..engine.rules import NO_RULES, BlockedPeriodSpec, TypeRules
-from ..hooks import AuthCheck, Hooks, User
+from ..hooks import AuthCheck, Hooks, User, Write
 from .declarations import (
     Action,
     EncryptedColumn,
@@ -188,6 +188,16 @@ class HookSpec:
         values, and making a type's private field public asks `tenant.admin`, which no plugin widens. A list read may
         ask once per row (`resource.view_private` on a list of resources): read little, and the same thing once per
         operation. An implementation may take a subset of the arguments."""
+        raise NotImplementedError
+
+    @hookspec
+    def protect(self, action: str, write: Write, read: Session) -> None:  # pyright: ignore[reportUnusedParameter]
+        """Keep a record the plugin needs: asked for every check of an action in `hooks.TARGETED_WRITES` whose target is
+        a `Write`, once the decision allowed it, and on writes no hook decides (inside `as_plugin()`, a plugin's job, a
+        host without hooks). Refuse by raising a `SchedulerError`, whose status and code reach the client; return to
+        let it pass. A guard is not a permission: it never allows anything, and `decide()` still narrows nothing.
+        `read`: the operation's session, to read with, never to change. An implementation may take a subset of the
+        arguments."""
         raise NotImplementedError
 
     @hookspec

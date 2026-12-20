@@ -1,11 +1,13 @@
 """The plugin's routes under `/v1/plugins/products/` (M10 spec §4): People and Locations."""
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
 
+from open_scheduler.errors import Forbidden
 from open_scheduler.plugins import Session, router
 from open_scheduler.schemas import ResourceImportOut
 
@@ -22,6 +24,7 @@ from .locations import (
     list_locations,
     update_location,
 )
+from .models import DirectoryRow
 from .people import (
     MAX_PAGE,
     PersonIn,
@@ -42,6 +45,16 @@ from .sync import PeopleCheckOut, last_check
 __all__ = ["routes"]
 
 
+class DirectoryOut(BaseModel):
+    """Whether People is set up in the organization, and which of its actions the caller may take there."""
+
+    ready: bool
+    can: list[str]
+
+
+CAN: Final = ("products.location_write", "products.people_invite", "products.people_plan", "products.people_write")
+
+
 class LinkIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -50,6 +63,21 @@ class LinkIn(BaseModel):
 
 def routes() -> APIRouter:
     found = router()
+
+    @found.get("/directory")
+    def get_directory(session: Session) -> DirectoryOut:
+        """Whether People is set up here (M10 spec §4.1) and which of People's actions the caller may take, a hint for
+        what a UI shows; each request still decides."""
+        allowed: list[str] = []
+        with session.read() as s:
+            ready = s.scalars(select(DirectoryRow.id)).first() is not None
+            for action in CAN:
+                try:
+                    session.authorize(action)
+                except Forbidden:
+                    continue
+                allowed.append(action)
+        return DirectoryOut(ready=ready, can=allowed)
 
     @found.get("/people")
     def get_people(

@@ -145,7 +145,8 @@ def directory(s: Session) -> DirectoryRow:
 def ensure_directory(session: SchedulerSession, basics: Basics) -> uuid.UUID:
     """Set People up, as the session's user (a tenant admin, or the plugin's own job), in one write: the Person type
     (the templates' `products.person` if one made it), its missing built-in fields, and the first location from the
-    basics when there is none. Running it again changes nothing. Returns the type's id. A built-in key the type has
+    basics when there is none; a type without a calendar gets the first location's. Running it again changes
+    nothing. Returns the type's id. A built-in key the type has
     with another type is left as it is (the nightly check reports it)."""
     language = basics.language
     with session.write() as s:
@@ -164,6 +165,10 @@ def ensure_directory(session: SchedulerSession, basics: Basics) -> uuid.UUID:
         complete_type(session, kind, row.language)
         if row.first_location_id is None or not _is_location(s, row.first_location_id):
             row.first_location_id = _first_location(session, s, basics)
+        if session.resource_types.get(kind.id).calendar_id is None:
+            # until a person has a calendar of their own (the plugin's job), they work the first location's week, not
+            # round the clock: a template's samples are counted against budgets before that job runs
+            session.resource_types.update(kind.id, ResourceTypePatch(calendar_id=row.first_location_id))
         s.flush()
         queue(s, "products.people_check", {})  # places those already there (M10 spec §4.1)
         return kind.id

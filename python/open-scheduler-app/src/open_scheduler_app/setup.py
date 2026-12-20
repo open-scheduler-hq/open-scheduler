@@ -15,6 +15,7 @@ from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
+from open_scheduler.hooks import User
 from open_scheduler.service import Scheduler
 from open_scheduler.storage import Database
 
@@ -26,6 +27,7 @@ from .errors import AppError, field_error
 from .instance import setup_step
 from .org_settings import OrganizationSettings, store_settings
 from .organizations import create_organization
+from .people import try_set_up_people
 from .settings import AppSettings, normalize_setup_code
 from .storage import SettingRow, reading, writing
 from .throttle import Throttle, code_keys
@@ -191,5 +193,8 @@ def run_setup(
             found = _locked(s)
             if found.get("step") == "user":
                 _record(s, {**found, "step": "owner"})
+    # People from the basics (M10 spec §8.1): outside the steps' record, so a retry runs it again; it changes nothing
+    # the second time
+    try_set_up_people(scheduler, database, organization_id, User(id=str(user_id)))
     _mark_done(database)  # step 3
     return user_id
