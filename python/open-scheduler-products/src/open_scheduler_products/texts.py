@@ -53,6 +53,7 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
         "products.leave.page.reports": "Reports",
         "products.leave.page.settings": "Settings",
         "products.leave.notice.requested.title": "A {type} request is waiting for you",
+        "products.leave_waiting.name": "A leave request is still waiting for you",
         "products.leave_waiting.title": "A {type} request from {person} is still waiting for you",
         "products.leave_waiting.line.1": "{start} – {end}",
         "products.leave.notice.requested.line.1": "{start} – {end}",
@@ -64,6 +65,80 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
         "products.leave.notice.declined.line.1": "{start} – {end}",
         "products.leave.notice.withdrawn.title": "{type} withdrawn",
         "products.leave.notice.withdrawn.line.1": "{start} – {end}",
+        "products.permission.catalogue_manage": "Manage the equipment catalogue",
+        "products.permission.equipment_out_of_service": "Take items out of service",
+        "products.equipment_not_active": "Equipment & rooms isn’t added to this organization.",
+        "products.not_a_category": "There’s no such category.",
+        "products.not_an_item": "There’s no such item.",
+        "products.category_in_use": "This category still has items or bookings: move or delete them first.",
+        "products.category_kept": (
+            "This belongs to a category of Equipment & rooms: delete the category in the catalogue instead."
+        ),
+        "products.not_qualified": (
+            "This needs a qualification that the person doesn’t have. Ask the people who look after the equipment."
+        ),
+        "products.qualification_expired": "The qualification for this doesn’t last until the end of the booking.",
+        "products.qualification_exists": "This person already has this qualification: change its end instead.",
+        "products.not_a_qualification": "There’s no such qualification.",
+        "products.maintenance_by_desk": "Maintenance is planned by the desk: take the item out of service instead.",
+        "products.maintenance_gone": "The Maintenance booking type was deleted: nothing can be taken out of service.",
+        "products.already_out_of_service": (
+            "{left, plural, =0 {This is already out of service in that time.} one {Only one piece is still in "
+            "service in that time.} other {Only # pieces are still in service in that time.}}"
+        ),
+        "products.outage_over": "This is back in service already.",
+        "products.not_an_outage": "Nothing is out of service by this id.",
+        "products.equipment_return_due.name": "Something you borrowed is due back",
+        "products.equipment_return_due.title": "{resource} is due back",
+        "products.equipment_return_due.line.1": "Please return it by {end}.",
+        "products.qualification_expiring.name": "A qualification of yours ends soon",
+        "products.qualification_expiring.title": "Your qualification for {item} ends soon",
+        "products.qualification_expiring.line.1": "Valid until {until}",
+        "products.qualifications_expiring.name": "Qualifications end soon (for equipment admins)",
+        "products.qualifications_expiring.title": "Qualifications ending soon: {count}",
+        "products.qualifications_expiring.line.1": "The first ends on {until}",
+        "products.equipment.name": "Equipment & rooms",
+        "products.equipment.description": (
+            "Instruments, loan items and meeting rooms: booked by who is qualified, approved by the person "
+            "responsible, checked out and returned at the desk."
+        ),
+        "products.equipment.q.sites": "Sites",
+        "products.equipment.q.sites.help": (
+            "Buildings or places your items are at. Rooms and labs can be added within them later."
+        ),
+        "products.equipment.q.opening": "Opens at",
+        "products.equipment.q.opening.help": "Monday to Friday. A category or an item can have its own hours later.",
+        "products.equipment.q.closing": "Closes at",
+        "products.equipment.q.closing.help": "Bookings start and end while it’s open.",
+        "products.equipment.q.categories": "Categories",
+        "products.equipment.q.categories.help": (
+            "Keep a name to keep its rules: instruments need approval, loan items are lent at the desk, meeting "
+            "rooms are booked in 15-minute steps. A name you add starts like loan items."
+        ),
+        "products.equipment.role.borrower": "Borrower",
+        "products.equipment.role.desk": "Desk staff",
+        "products.equipment.role.admin": "Equipment admin",
+        "products.equipment.page.home": "Find & book",
+        "products.equipment.page.bookings": "My bookings",
+        "products.equipment.page.desk": "Today at the desk",
+        "products.equipment.page.catalogue": "Catalogue",
+        "products.equipment.page.qualifications": "Qualifications",
+        "products.equipment.page.reports": "Reports",
+        "products.equipment.page.settings": "Settings",
+        "products.equipment.notice.requested.title": "A request to book is waiting for you: {type}",
+        "products.equipment.notice.booked_for_you.title": "Booked for you: {type}",
+        "products.equipment.notice.approved.title": "Booking approved: {type}",
+        "products.equipment.notice.declined.title": "Booking declined: {type}",
+        "products.equipment.notice.overdue.title": "Overdue: {resource} was due back {end}",
+        "products.equipment.notice.requested.line.1": "{start} – {end}",
+        "products.equipment.notice.booked_for_you.line.1": "{start} – {end}",
+        "products.equipment.notice.approved.line.1": "{start} – {end}",
+        "products.equipment.notice.declined.line.1": "{start} – {end}",
+        "products.equipment.notice.approved.line.2": "Comment: {comment}",
+        "products.equipment.notice.declined.line.2": "Comment: {comment}",
+        "products.equipment.notice.overdue.line.1": (
+            "If you have it, please bring it back or ask the desk for more time."
+        ),
     },
     "de": {
         "products.people_not_ready": "Personen sind noch nicht eingerichtet: Geben Sie zuerst Land und Zeitzone des "
@@ -114,6 +189,7 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
         "products.leave.page.reports": "Berichte",
         "products.leave.page.settings": "Einstellungen",
         "products.leave.notice.requested.title": "Ein Antrag auf {type} wartet auf Sie",
+        "products.leave_waiting.name": "Ein Urlaubsantrag wartet noch auf Sie",
         "products.leave_waiting.title": "Ein Antrag auf {type} von {person} wartet noch auf Sie",
         "products.leave_waiting.line.1": "{start} – {end}",
         "products.leave.notice.requested.line.1": "{start} – {end}",
@@ -125,5 +201,86 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
         "products.leave.notice.declined.line.1": "{start} – {end}",
         "products.leave.notice.withdrawn.title": "{type} zurückgezogen",
         "products.leave.notice.withdrawn.line.1": "{start} – {end}",
+        "products.permission.catalogue_manage": "Gerätekatalog verwalten",
+        "products.permission.equipment_out_of_service": "Geräte außer Betrieb nehmen",
+        "products.equipment_not_active": "Geräte & Räume ist in dieser Organisation nicht hinzugefügt.",
+        "products.not_a_category": "Diese Kategorie gibt es nicht.",
+        "products.not_an_item": "Dieses Gerät gibt es nicht.",
+        "products.category_in_use": (
+            "Diese Kategorie hat noch Geräte oder Buchungen: Verschieben oder löschen Sie diese zuerst."
+        ),
+        "products.category_kept": (
+            "Das gehört zu einer Kategorie von Geräte & Räume: Löschen Sie stattdessen die Kategorie im Katalog."
+        ),
+        "products.not_qualified": (
+            "Dafür ist eine Einweisung nötig, die diese Person nicht hat. Fragen Sie die Geräteverwaltung."
+        ),
+        "products.qualification_expired": "Die Einweisung dafür gilt nicht bis zum Ende der Buchung.",
+        "products.qualification_exists": "Diese Person hat diese Einweisung bereits: Ändern Sie stattdessen ihr Ende.",
+        "products.not_a_qualification": "Diese Einweisung gibt es nicht.",
+        "products.maintenance_by_desk": "Wartungen plant die Ausgabe: Nehmen Sie das Gerät stattdessen außer Betrieb.",
+        "products.maintenance_gone": (
+            "Die Buchungsart „Wartung“ wurde gelöscht, daher lässt sich nichts außer Betrieb nehmen."
+        ),
+        "products.already_out_of_service": (
+            "{left, plural, =0 {Das ist in dieser Zeit bereits außer Betrieb.} one {In dieser Zeit ist nur noch "
+            "ein Stück in Betrieb.} other {In dieser Zeit sind nur noch # Stück in Betrieb.}}"
+        ),
+        "products.outage_over": "Das ist bereits wieder in Betrieb.",
+        "products.not_an_outage": "Dazu ist nichts außer Betrieb.",
+        "products.equipment_return_due.name": "Etwas Ausgeliehenes muss zurückgegeben werden",
+        "products.equipment_return_due.title": "{resource}: Rückgabe steht an",
+        "products.equipment_return_due.line.1": "Bitte geben Sie es bis {end} zurück.",
+        "products.qualification_expiring.name": "Eine Ihrer Einweisungen endet bald",
+        "products.qualification_expiring.title": "Ihre Einweisung für {item} endet bald",
+        "products.qualification_expiring.line.1": "Gültig bis {until}",
+        "products.qualifications_expiring.name": "Einweisungen enden bald (für die Geräteverwaltung)",
+        "products.qualifications_expiring.title": "Bald endende Einweisungen: {count}",
+        "products.qualifications_expiring.line.1": "Die erste endet am {until}",
+        "products.equipment.name": "Geräte & Räume",
+        "products.equipment.description": (
+            "Geräte, Leihgeräte und Besprechungsräume: gebucht von eingewiesenen Personen, genehmigt von der "
+            "verantwortlichen Person, ausgegeben und zurückgenommen an der Ausgabe."
+        ),
+        "products.equipment.q.sites": "Standorte",
+        "products.equipment.q.sites.help": (
+            "Gebäude oder Orte, an denen sich die Geräte befinden. Räume und Labore lassen sich darin später anlegen."
+        ),
+        "products.equipment.q.opening": "Öffnet um",
+        "products.equipment.q.opening.help": (
+            "Montag bis Freitag. Kategorien und einzelne Geräte können später eigene Zeiten haben."
+        ),
+        "products.equipment.q.closing": "Schließt um",
+        "products.equipment.q.closing.help": "Buchungen beginnen und enden innerhalb der Öffnungszeiten.",
+        "products.equipment.q.categories": "Kategorien",
+        "products.equipment.q.categories.help": (
+            "Behalten Sie einen Namen, um seine Regeln zu behalten: Geräte brauchen eine Genehmigung, Leihgeräte "
+            "gibt die Ausgabe aus, Besprechungsräume werden in 15-Minuten-Schritten gebucht. Neue Namen beginnen "
+            "wie Leihgeräte."
+        ),
+        "products.equipment.role.borrower": "Nutzerin oder Nutzer",
+        "products.equipment.role.desk": "Ausgabe",
+        "products.equipment.role.admin": "Geräteverwaltung",
+        "products.equipment.page.home": "Suchen & buchen",
+        "products.equipment.page.bookings": "Meine Buchungen",
+        "products.equipment.page.desk": "Heute an der Ausgabe",
+        "products.equipment.page.catalogue": "Katalog",
+        "products.equipment.page.qualifications": "Einweisungen",
+        "products.equipment.page.reports": "Berichte",
+        "products.equipment.page.settings": "Einstellungen",
+        "products.equipment.notice.requested.title": "Eine Buchungsanfrage wartet auf Sie: {type}",
+        "products.equipment.notice.booked_for_you.title": "Für Sie gebucht: {type}",
+        "products.equipment.notice.approved.title": "Buchung genehmigt: {type}",
+        "products.equipment.notice.declined.title": "Buchung abgelehnt: {type}",
+        "products.equipment.notice.overdue.title": "Überfällig: {resource}, Rückgabe war fällig {end}",
+        "products.equipment.notice.requested.line.1": "{start} – {end}",
+        "products.equipment.notice.booked_for_you.line.1": "{start} – {end}",
+        "products.equipment.notice.approved.line.1": "{start} – {end}",
+        "products.equipment.notice.declined.line.1": "{start} – {end}",
+        "products.equipment.notice.approved.line.2": "Kommentar: {comment}",
+        "products.equipment.notice.declined.line.2": "Kommentar: {comment}",
+        "products.equipment.notice.overdue.line.1": (
+            "Falls Sie es haben, bringen Sie es bitte zurück oder bitten Sie die Ausgabe um mehr Zeit."
+        ),
     },
 }

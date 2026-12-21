@@ -179,8 +179,11 @@ def seen(ctx: Context, notice: NoticeRef, names: dict[str, str] | None = None) -
         workspace = s.get(Workspace, notice.workspace_id) if notice.workspace_id is not None else None
         workspace_name = workspace.name if workspace is not None else None
         sees_workspace = workspace is not None and ctx.allowed("workspace.view", workspace_out(workspace))
+        about_workspace = notice.subject_kind == "workspace"  # M10 spec §3.12: it has no subject of its own to show
         model = Booking if notice.subject_kind == "booking" else BookingSeries
-        row: Any = s.get(model, notice.subject_id)
+        row: Any = None if about_workspace else s.get(model, notice.subject_id)
+        if about_workspace and sees_workspace:
+            level = "full"
         home = workspace.time_zone if workspace is not None else "UTC"
         whole_days = row is not None and row.booking_type.granularity in _WHOLE_DAYS
         if row is not None and sees_workspace:
@@ -208,7 +211,9 @@ def seen(ctx: Context, notice: NoticeRef, names: dict[str, str] | None = None) -
     if not sees_workspace:
         workspace_name = None
     values: dict[str, str] = dict(notice.values) if level == "full" else {}
-    for key in _USER_VALUES & values.keys():  # a user id the kind's texts show by name, as the actor's
+    declared = ctx.plugins.notice_kinds.get(notice.kind)
+    users = _USER_VALUES | set(declared.user_values if declared is not None else ())
+    for key in users & values.keys():  # a user id the kind's texts show by name, as the actor's
         found = names if names is not None else {}
         if values[key] not in found:
             found[values[key]] = _actor_name(ctx.hooks, ctx.tenant_id, values[key])
@@ -221,7 +226,8 @@ def seen(ctx: Context, notice: NoticeRef, names: dict[str, str] | None = None) -
         messages, key = {locale: i18n.messages(locale) for locale in i18n.LOCALES}, _UNKNOWN_KIND
     if sees_workspace and workspace is not None and workspace.product is not None:
         messages, key = _product_texts(ctx, workspace.product, notice.kind, messages, key)
-    texts = partial(render, key, messages, values, when, home_zone=home, whole_days=whole_days)
+    dates = declared.date_values if declared is not None else ()
+    texts = partial(render, key, messages, values, when, home_zone=home, whole_days=whole_days, dates=dates)
     return Seen(level, subject, notice.workspace_id, workspace_name, actor_name, comment, texts)
 
 

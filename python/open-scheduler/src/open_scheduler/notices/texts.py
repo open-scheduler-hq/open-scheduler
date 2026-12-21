@@ -13,6 +13,7 @@ or with a placeholder its values don't offer (`check_texts`).
 
 import string
 from collections.abc import Collection, Mapping
+from contextlib import suppress
 from datetime import date, datetime, time, timedelta
 from typing import Final
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -145,15 +146,20 @@ def render(
     *,
     home_zone: str = "UTC",
     whole_days: bool = False,
+    dates: Collection[str] = (),
 ) -> RenderedTexts:
     """The kind's texts under `key` in `messages` (a plugin's, by locale) for `locale` and `time_zone`, filled from
     `values` and the subject's times `when`. An unknown locale falls back to English, an unknown zone to UTC.
 
     `home_zone`: the workspace's zone, for a recipient without one (`time_zone` None). `whole_days`: the subject's
     type is a whole-day one, so its times are in `home_zone` whatever the recipient's, and a booking from midnight to
-    midnight shows its days."""
+    midnight shows its days. `dates`: the values that hold an ISO date, written out as a day (as they are if they
+    aren't one)."""
     texts = i18n.pick(messages, locale)
     filled = {name: value for name, value in values.items() if value}
+    for name in dates:
+        with suppress(ValueError):
+            filled[name] = _day(date.fromisoformat(filled.get(name, "")), i18n.messages(locale))
     if when is not None:
         zone = _zone(home_zone if whole_days or time_zone is None else time_zone)
         filled["start"], filled["end"] = _when(when, zone, i18n.messages(locale), whole_days)

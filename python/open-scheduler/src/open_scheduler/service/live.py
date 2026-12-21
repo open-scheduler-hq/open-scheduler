@@ -214,6 +214,8 @@ class _Looking:
 
     def _workspace(self, row: Event) -> Change | None:
         viewer = self._viewer
+        if row.type == "workspace.reminded":
+            return None  # a plugin's reminder changes nothing
         if row.subject_id == viewer.workspace.id:
             if row.type == "workspace.deleted":
                 return "gone"

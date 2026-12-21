@@ -2002,7 +2002,9 @@ works only on a session that serves the plugin's own route, not inside another `
 otherwise. Inside it, the services return what they return to the plugin's jobs, private values included, so don't
 hand that to the user as it is. Records and events keep the user as their actor, and the events name the plugin in
 `via`; the plugin's handlers skip events with its own `via`, as they skip its jobs' writes. Use it to keep derived
-records in step, never to skip a check the user should face.
+records in step, never to skip a check the user should face. A booking written with `override_rules` inside the block is
+also saved over a capacity conflict, which comes back as an overridden warning: for a booking that has to stand beside
+the others, such as an item out of service. Nobody else can do that, whatever their role, nor can the plugin's jobs.
 
 **Jobs and handlers.** A write that appends an event queues a job for each handler whose `events` match it (patterns
 as webhooks take them), in the same transaction. The worker runs it: in your app's process, in
@@ -2091,8 +2093,8 @@ covers, all of them for a rule without limits. Check those; a finding at another
 rows of its own reads them through `check.tables`: the write's session, filtered to the tenant, inside the write's
 transaction (None in your own unit test without one). Only read with it. A kind may also give
 `RuleKind(..., refused_resources=...)`: given a `RefusalCheck` (the workspace read, `tables`, the user and their groups,
-the booking type, the parsed params, the rule's index and the `resource_ids` it covers), it answers the ids of those
-resources the rule would refuse the user. The allowed-resources read, the booking form's marks and the free-time search
+the booking type, the parsed params, the rule's index, the `resource_ids` it covers, the time `now` and the workspace's
+`time_zone`), it answers the ids of those resources the rule would refuse the user. The allowed-resources read, the booking form's marks and the free-time search
 then cover the kind; a kind that fails there is logged and skipped, and the booking check still applies the rule.
 
 A finding's params reach the person booking as they are, except for names the core reads: `booking_ids`, a list of
@@ -4084,7 +4086,15 @@ the event and the other events of its write and returns `NoticeDraft`s naming th
 (`"people"`, `"approvers"`, user ids). Its texts are `<name>.title` and `<name>.line.<n>` in the plugin's `messages()`,
 with `{actor}`, `{workspace}`, `{type}`, `{start}`, `{end}`, `{comment}` and its own `values`; startup refuses a kind
 without an English title. A draft's `values` show to every recipient who may view the booking, whether or not they may
-see its private fields, so never put a private field's value in them.
+see its private fields, so never put a private field's value in them. `date_values` names the values that hold an ISO
+date and `user_values` those that hold a user's id: each reader gets the day in their language, and the name.
+
+**Reminders:** a plugin's job, or its route inside `as_plugin()`, calls `session.bookings.remind(id)`, which changes
+nothing and emits `booking.reminded` for a kind of yours. For what isn't a booking, `session.workspaces.remind(id, about)`
+emits `workspace.reminded`. `about` (1 to 255 characters, such as the id of a row of yours) reaches only the plugins'
+notice kinds, as `NoticeContext.about`; no API, stream or webhook shows it, though webhooks on `workspace.*` get the
+event. The kind drafts `NoticeDraft("workspace", workspace_id, audiences, values=...)`, whose audiences are user ids, who
+must be allowed `workspace.view`, and `"admins"`, the holders of `workspace.admin`.
 
 **Preferences** are the host's: **`NotificationPreferences`** (`notice_channels(tenant_id, user_id, kind)`) answers
 which channels a person wants, `"inbox"` among them, or `None` for all. Without it, everyone gets every channel.

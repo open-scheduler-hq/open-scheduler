@@ -3,7 +3,8 @@
 Organization-wide permissions are held through tenant-wide role assignments. `tenant.admin` passes every action here.
 `widen` only ever allows: a people manager writes the Person type's resources (not who they are, their type, calendar
 or `active_until`, which the plugin keeps in step), edits the built-in selects' options, and sees private fields; a
-planner changes Team, Job role and Skills; directory search widens the principals search."""
+planner changes Team, Job role and Skills; directory search widens the principals search. What
+`products.catalogue_manage` widens is in `equipment/access.py`."""
 
 import uuid
 from collections.abc import Callable, Mapping
@@ -18,6 +19,7 @@ from open_scheduler.plugins import Action, Permission
 from open_scheduler.schemas import ResourceIn, ResourceOut, ResourcePatch, ResourceTypeOut, ResourceTypePatch
 
 from .directory import PERSON_FIELDS, PLANNING_FIELDS, builtin_defs
+from .equipment.access import keep_categories, widens_catalogue
 from .models import DirectoryRow
 
 __all__ = ["ACTIONS", "MANAGE", "PERMISSIONS", "PLAN", "FieldKept", "TypeKept", "protect", "widen"]
@@ -27,8 +29,10 @@ PLAN: Final = "products.people_manage_planning"
 LOCATIONS: Final = "products.location_manage"
 INVITE: Final = "products.people_invite"
 SEARCH: Final = "products.directory_search"
+CATALOGUE: Final = "products.catalogue_manage"
+OUT_OF_SERVICE: Final = "products.equipment_out_of_service"
 
-PERMISSIONS: Final = [Permission(name) for name in (MANAGE, PLAN, LOCATIONS, INVITE, SEARCH)]
+PERMISSIONS: Final = [Permission(name) for name in (MANAGE, PLAN, LOCATIONS, INVITE, SEARCH, CATALOGUE, OUT_OF_SERVICE)]
 
 DERIVED: Final = frozenset({"user_id", "resource_type_id", "calendar_id", "active_until"})
 """What a people manager may not set on a person: the plugin keeps these (M10 spec §4.1, §4.2)."""
@@ -43,16 +47,22 @@ def _any_of(*permissions: str) -> Callable[[AuthCheck], bool]:
     return decide
 
 
-def _leave_settings(check: AuthCheck) -> bool:
-    """Leave's settings (M10 spec §5.2): the Leave workspace's admins (HR)."""
+def _workspace_admin(check: AuthCheck) -> bool:
+    """Leave's settings (M10 spec §5.2) and everyone's qualifications (§6.2): the product's workspace's admins."""
     return check.workspace_id is not None and bool({"tenant.admin", "workspace.admin"} & check.permissions)
+
+
+def _desk(check: AuthCheck) -> bool:
+    """Taking items out of service (M10 spec §6.1): desk staff and Equipment's admins."""
+    held = {"tenant.admin", "workspace.admin", OUT_OF_SERVICE}
+    return check.workspace_id is not None and bool(held & check.permissions)
 
 
 def _own_allowances(check: AuthCheck) -> bool:
     """A person's Leave allowances: HR (the Leave workspace's admins), and the person linked to the caller."""
     target = check.target
     own = isinstance(target, ResourceOut) and target.user_id is not None and target.user_id == check.user.id
-    return own or _leave_settings(check)
+    return own or _workspace_admin(check)
 
 
 ACTIONS: Final = [
@@ -60,7 +70,10 @@ ACTIONS: Final = [
     Action("products.people_plan", _any_of(MANAGE, PLAN)),
     Action("products.location_write", _any_of(LOCATIONS)),
     Action("products.people_invite", _any_of(INVITE)),
-    Action("products.leave_settings", _leave_settings),
+    Action("products.equipment_catalogue", _any_of(CATALOGUE)),
+    Action("products.equipment_outage", _desk),
+    Action("products.equipment_qualifications", _workspace_admin),
+    Action("products.leave_settings", _workspace_admin),
     Action("products.leave_allowances_read", _own_allowances),
 ]
 
@@ -74,7 +87,10 @@ def person_type_id(read: Session) -> uuid.UUID | None:
 
 
 def widen(check: AuthCheck, held: frozenset[str], read: Session) -> bool | None:
-    """True where People's permissions allow what the core's rule refused (see the module); else None."""
+    """True where People's permissions, or the catalogue's, allow what the core's rule refused (see the module); else
+    None."""
+    if CATALOGUE in held and widens_catalogue(check, read):
+        return True
     if check.action == "principals.search":
         return True if SEARCH in held else None
     if check.action not in ("resource.write", "resource.view_private", "resource_type.write"):
@@ -157,7 +173,9 @@ class FieldKept(SchedulerError):
 
 def protect(action: str, write: Write, read: Session) -> None:
     """The guard (the `protect` hook): keep the Person type and its built-in fields. A built-in key that has another
-    type may be set to its own (the repair the nightly check asks for); own fields and options come and go."""
+    type may be set to its own (the repair the nightly check asks for); own fields and options come and go. And keep
+    Equipment's categories whole."""
+    keep_categories(action, write, read)
     if action != "resource_type.write" or write.op not in ("update", "delete"):
         return
     record = write.record

@@ -367,10 +367,304 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/v1/plugins/products/equipment': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Equipment
+     * @description Equipment & rooms as its members see it.
+     */
+    get: operations['products_get_equipment'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/plugins/products/equipment/categories': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Post Category
+     * @description Add a category: a resource type and its booking type, with the preset's fields and rules.
+     */
+    post: operations['products_post_category'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/plugins/products/equipment/categories/{resource_type_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Remove Category
+     * @description Delete a category with its booking type, own hours and qualifications; 409 `products.category_in_use`
+     *     while it has items or bookings.
+     */
+    delete: operations['products_remove_category'];
+    options?: never;
+    head?: never;
+    /**
+     * Patch Category
+     * @description Whether every item of the category needs a qualification to be booked.
+     */
+    patch: operations['products_patch_category'];
+    trace?: never;
+  };
+  '/v1/plugins/products/equipment/items/{resource_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Patch Item
+     * @description Whether this item needs a qualification of its own accord; its category's mark stands beside it.
+     */
+    patch: operations['products_patch_item'];
+    trace?: never;
+  };
+  '/v1/plugins/products/equipment/hours': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Hours
+     * @description The opening hours, which a category or an item without its own follows.
+     */
+    get: operations['products_get_hours'];
+    /** Put Hours */
+    put: operations['products_put_hours'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/plugins/products/equipment/categories/{resource_type_id}/hours': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Put Category Hours
+     * @description A category's own opening hours; the product's public holidays and closed days still apply.
+     */
+    put: operations['products_put_category_hours'];
+    post?: never;
+    /**
+     * Delete Category Hours
+     * @description The category follows the product's opening hours again.
+     */
+    delete: operations['products_delete_category_hours'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/plugins/products/equipment/items/{resource_id}/hours': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Put Item Hours
+     * @description An item's own opening hours.
+     */
+    put: operations['products_put_item_hours'];
+    post?: never;
+    /**
+     * Delete Item Hours
+     * @description The item follows its category's opening hours again.
+     */
+    delete: operations['products_delete_item_hours'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/plugins/products/equipment/qualifications': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Qualifications
+     * @description Everyone's qualifications (Equipment's admins), soonest to end first; `expiring_days`: only those ending
+     *     from today to that many days ahead.
+     */
+    get: operations['products_get_qualifications'];
+    put?: never;
+    /**
+     * Post Qualification
+     * @description Qualify an account for an item or a whole category; 409 `products.qualification_exists` when it is.
+     */
+    post: operations['products_post_qualification'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/plugins/products/equipment/qualifications/mine': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get My Qualifications
+     * @description The caller's own qualifications.
+     */
+    get: operations['products_get_my_qualifications'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/plugins/products/equipment/qualifications/{qualification_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Delete Qualification
+     * @description Take it away, and tell how many of the person's bookings ahead aren't covered now.
+     */
+    delete: operations['products_delete_qualification'];
+    options?: never;
+    head?: never;
+    /**
+     * Patch Qualification
+     * @description Change its last day, and tell how many of the person's bookings ahead aren't covered now.
+     */
+    patch: operations['products_patch_qualification'];
+    trace?: never;
+  };
+  '/v1/plugins/products/equipment/items/{resource_id}/out-of-service': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Post Out Of Service
+     * @description Take an item, or some of its pieces, out of service (desk staff), over the bookings it has, which stay; 409
+     *     `products.already_out_of_service` with what is `left`.
+     */
+    post: operations['products_post_out_of_service'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/plugins/products/equipment/outages': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Outages
+     * @description What is out of service, or will be, with the bookings in the way.
+     */
+    get: operations['products_get_outages'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/plugins/products/equipment/outages/{booking_id}/reopen': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Post Reopen
+     * @description Put it back into service now, or call off what hasn't begun; 409 `products.outage_over` when it is back.
+     */
+    post: operations['products_post_reopen'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    /** AllocationOut */
+    AllocationOut: {
+      /**
+       * Resource Id
+       * Format: uuid
+       */
+      resource_id: string;
+      /** Amount */
+      amount: number | null;
+    };
     /**
      * AllowedUsersRuleIn
      * @description The booking's user (whom it's for, else its creator) must be named, as a user or through one of their groups,
@@ -422,6 +716,117 @@ export interface components {
      * @enum {string}
      */
     Blocks: 'everywhere' | 'shared' | 'workspace';
+    /** BookingOut */
+    BookingOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string;
+      /**
+       * Booking Type Id
+       * Format: uuid
+       */
+      booking_type_id: string;
+      /**
+       * Start
+       * Format: date-time
+       */
+      start: string;
+      /**
+       * End
+       * Format: date-time
+       */
+      end: string;
+      /** Resources */
+      resources: components['schemas']['AllocationOut'][];
+      /** Fields */
+      fields: {
+        [key: string]: unknown;
+      };
+      /** Description */
+      description: string | null;
+      /** Metadata */
+      metadata: {
+        [key: string]: unknown;
+      };
+      /** External Id */
+      external_id: string | null;
+      /** Created By */
+      created_by: string | null;
+      /** Booked For */
+      booked_for: string | null;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: 'requested' | 'confirmed' | 'declined' | 'cancelled';
+      /** Version */
+      version: number;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
+      /** Series Id */
+      series_id: string | null;
+      /** Recurrence Id */
+      recurrence_id: string | null;
+      /**
+       * Approval Stage
+       * @description The key of the approval stage the request waits at (M8 spec §3.1); null unless it's requested.
+       */
+      approval_stage?: string | null;
+      /**
+       * Handover
+       * @description Its type's `handover`, for the menus (M8 spec §5.1).
+       * @default none
+       * @enum {string}
+       */
+      handover?: 'none' | 'staff' | 'self';
+      /**
+       * Checked Out At
+       * @description When it was checked out (M8 spec §5.1).
+       */
+      checked_out_at?: string | null;
+      /**
+       * Checked Out By
+       * @description Who checked it out.
+       */
+      checked_out_by?: string | null;
+      /**
+       * Returned At
+       * @description When it was returned.
+       */
+      returned_at?: string | null;
+      /**
+       * Returned By
+       * @description Who took it back.
+       */
+      returned_by?: string | null;
+      /**
+       * Overdue
+       * @description Checked out, not returned, and past its end, at the time of the read.
+       * @default false
+       */
+      overdue?: boolean;
+      /**
+       * Tentative
+       * @description Not yet firm (M8 spec §7.1): counts like any active booking, drawn hatched; only on a type with `tentative`. Changing it alone needs no approval.
+       * @default false
+       */
+      tentative?: boolean;
+    };
     /** BookingTypeOut */
     BookingTypeOut: {
       /**
@@ -554,7 +959,7 @@ export interface components {
        */
       end_date: string;
       /** Hours */
-      hours?: components['schemas']['HoursIn'][];
+      hours?: components['schemas']['HoursIn-Output'][];
       /**
        * Name
        * @default
@@ -565,6 +970,49 @@ export interface components {
        * @default 1
        */
       day_value?: number;
+    };
+    /**
+     * CategoryIn
+     * @description `preset`: what the new category starts as; everything can be changed afterwards. `language`: of its fields'
+     *     names.
+     */
+    CategoryIn: {
+      /** Name */
+      name: string;
+      /**
+       * Preset
+       * @default loan
+       * @enum {string}
+       */
+      preset?: 'instrument' | 'loan' | 'room';
+      /**
+       * Language
+       * @default en
+       * @enum {string}
+       */
+      language?: 'en' | 'de';
+    };
+    /** CategoryOut */
+    CategoryOut: {
+      /**
+       * Resource Type Id
+       * Format: uuid
+       */
+      resource_type_id: string;
+      /**
+       * Booking Type Id
+       * Format: uuid
+       */
+      booking_type_id: string;
+      /**
+       * Preset
+       * @enum {string}
+       */
+      preset: 'instrument' | 'loan' | 'room';
+      /** Qualification Required */
+      qualification_required: boolean;
+      /** Own Hours */
+      own_hours: boolean;
     };
     /**
      * ConcurrentRuleIn
@@ -640,6 +1088,26 @@ export interface components {
        * @description Only for these resources, replacing the type's rule of this kind for them (M10 spec §3.7); empty: every resource the type's limited rules of this kind don't cover. Two limited rules of a kind (a plugin's: of a name) may not share a resource.
        */
       resource_ids?: string[];
+    };
+    /**
+     * EquipmentOut
+     * @description Equipment's workspace and categories, the items marked "qualification required" themselves, and which of the
+     *     plugin's actions the caller may take, a hint for what a UI shows.
+     */
+    EquipmentOut: {
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string;
+      /** Maintenance Type Id */
+      maintenance_type_id: string | null;
+      /** Categories */
+      categories: components['schemas']['CategoryOut'][];
+      /** Required Items */
+      required_items: string[];
+      /** Can */
+      can: string[];
     };
     /**
      * FieldApprovers
@@ -721,7 +1189,7 @@ export interface components {
      * HoursIn
      * @description An interval of local time in a day, `HH:MM`: `start` before `end`, `end` at most `24:00`.
      */
-    HoursIn: {
+    'HoursIn-Output': {
       /**
        * Start
        * @example 09:00
@@ -733,6 +1201,16 @@ export interface components {
        * @example 24:00
        */
       end: string;
+    };
+    /** HoursOut */
+    HoursOut: {
+      /**
+       * Calendar Id
+       * Format: uuid
+       */
+      calendar_id: string;
+      /** Weeks */
+      weeks: components['schemas']['WeekPatternIn'][];
     };
     /**
      * ImportIssueOut
@@ -946,6 +1424,39 @@ export interface components {
      * @enum {string}
      */
     OnConflict: 'reject' | 'warn';
+    /**
+     * OutageIn
+     * @description `amount`: how many of an item with several pieces, default all that aren't out already; `start`: default now;
+     *     `end`: default until reopened.
+     */
+    OutageIn: {
+      /** Note */
+      note?: string | null;
+      /** Amount */
+      amount?: number | string | null;
+      /** Start */
+      start?: string | null;
+      /** End */
+      end?: string | null;
+    };
+    /**
+     * OutageOut
+     * @description `overlapping`: the bookings that can't take place as booked, the first 20 by start, as the caller sees them.
+     */
+    OutageOut: {
+      booking: components['schemas']['BookingOut'];
+      /** Until Reopened */
+      until_reopened: boolean;
+      /** Overlapping */
+      overlapping: components['schemas']['BookingOut'][];
+      /** Overlapping Count */
+      overlapping_count: number;
+    };
+    /** OutagePage */
+    OutagePage: {
+      /** Items */
+      items: components['schemas']['OutageOut'][];
+    };
     /**
      * OverlapRuleIn
      * @description None of the booking's resources has another booking of these types (empty: this type) at the same time.
@@ -1210,6 +1721,92 @@ export interface components {
        */
       overridable?: boolean;
     };
+    /** QualificationChanged */
+    QualificationChanged: {
+      /** Future Bookings */
+      future_bookings: number;
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** User Id */
+      user_id: string;
+      /**
+       * Target Kind
+       * @enum {string}
+       */
+      target_kind: 'category' | 'item';
+      /**
+       * Target Id
+       * Format: uuid
+       */
+      target_id: string;
+      /** Valid Until */
+      valid_until: string | null;
+    };
+    /**
+     * QualificationIn
+     * @description `target_id`: a category's resource type, or an item. `valid_until`: its last day, included; null: for good.
+     */
+    QualificationIn: {
+      /** User Id */
+      user_id: string;
+      /**
+       * Target Kind
+       * @enum {string}
+       */
+      target_kind: 'category' | 'item';
+      /**
+       * Target Id
+       * Format: uuid
+       */
+      target_id: string;
+      /** Valid Until */
+      valid_until?: string | null;
+    };
+    /** QualificationOut */
+    QualificationOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** User Id */
+      user_id: string;
+      /**
+       * Target Kind
+       * @enum {string}
+       */
+      target_kind: 'category' | 'item';
+      /**
+       * Target Id
+       * Format: uuid
+       */
+      target_id: string;
+      /** Valid Until */
+      valid_until: string | null;
+    };
+    /** QualificationPage */
+    QualificationPage: {
+      /** Items */
+      items: components['schemas']['QualificationOut'][];
+      /** Next Cursor */
+      next_cursor?: string | null;
+    };
+    /** QualificationPatch */
+    QualificationPatch: {
+      /** Valid Until */
+      valid_until: string | null;
+    };
+    /**
+     * QualificationsLeft
+     * @description `future_bookings`: how many of the person's bookings still ahead now lack a valid qualification. They stay.
+     */
+    QualificationsLeft: {
+      /** Future Bookings */
+      future_bookings: number;
+    };
     /** RejectedOccurrence */
     RejectedOccurrence: {
       /**
@@ -1236,6 +1833,16 @@ export interface components {
        * @enum {string}
        */
       outcome: 'deleted' | 'anonymized';
+    };
+    /** RequiredIn */
+    RequiredIn: {
+      /** Qualification Required */
+      qualification_required: boolean;
+    };
+    /** RequiredOut */
+    RequiredOut: {
+      /** Qualification Required */
+      qualification_required: boolean;
     };
     /**
      * ResourceImportOut
@@ -1274,7 +1881,7 @@ export interface components {
       from?: string | null;
       /** Days */
       days?: {
-        [key: string]: components['schemas']['HoursIn'][];
+        [key: string]: components['schemas']['HoursIn-Output'][];
       };
     };
     /** WeeksIn */
@@ -1310,6 +1917,14 @@ export interface components {
        * @description Only for these resources, replacing the type's rule of this kind for them (M10 spec §3.7); empty: every resource the type's limited rules of this kind don't cover. Two limited rules of a kind (a plugin's: of a name) may not share a resource.
        */
       resource_ids?: string[];
+    };
+    /**
+     * HoursIn
+     * @description The weeks as a calendar has them; a week without days is closed.
+     */
+    open_scheduler_products__equipment__hours__HoursIn: {
+      /** Weeks */
+      weeks: components['schemas']['WeekPatternIn'][];
     };
   };
   responses: never;
@@ -2779,6 +3394,1297 @@ export interface operations {
         content: {
           'application/json': components['schemas']['BookingTypeOut'];
         };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_get_equipment: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EquipmentOut'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_post_category: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CategoryIn'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CategoryOut'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_remove_category: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        resource_type_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_patch_category: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        resource_type_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RequiredIn'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RequiredOut'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_patch_item: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        resource_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RequiredIn'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RequiredOut'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_get_hours: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['HoursOut'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_put_hours: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['open_scheduler_products__equipment__hours__HoursIn'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['HoursOut'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_put_category_hours: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        resource_type_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['open_scheduler_products__equipment__hours__HoursIn'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['HoursOut'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_delete_category_hours: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        resource_type_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_put_item_hours: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        resource_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['open_scheduler_products__equipment__hours__HoursIn'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['HoursOut'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_delete_item_hours: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        resource_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_get_qualifications: {
+    parameters: {
+      query?: {
+        user_id?: string | null;
+        target_id?: string | null;
+        expiring_days?: number | null;
+        limit?: number;
+        cursor?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['QualificationPage'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_post_qualification: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['QualificationIn'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['QualificationOut'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_get_my_qualifications: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['QualificationPage'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_delete_qualification: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        qualification_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['QualificationsLeft'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_patch_qualification: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        qualification_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['QualificationPatch'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['QualificationChanged'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_post_out_of_service: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        resource_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['OutageIn'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BookingOut'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_get_outages: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['OutagePage'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_post_reopen: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        booking_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
       /** @description Unauthorized */
       401: {

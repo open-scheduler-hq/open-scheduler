@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 from ..hooks import NotificationPreferences, User, UserLookup, reserved_user_id
 from ..plugins.declarations import AUDIENCES, Delivery, NoticeContext, NoticeDraft, NoticeKind
 from ..retries import WEBHOOK_RETRIES
-from ..schemas import BookingOut, EventOut, SeriesOut, event_patterns_match
+from ..schemas import BookingOut, EventOut, SeriesOut, WorkspaceOut, event_patterns_match
 from ..storage.models import Event, Job, Notice, NoticeRecipient
 from . import jobs
 from .context import Context
@@ -70,6 +70,8 @@ _VIEW: Final = "booking.view"
 _APPROVE: Final = "booking.approve"
 _SELF_APPROVE: Final = "booking.self_approve"
 _HANDOVER: Final = "booking.handover"
+_VIEW_WORKSPACE: Final = "workspace.view"
+_ADMIN: Final = "workspace.admin"
 
 
 def notices_on(hooks: object | None) -> bool:
@@ -191,7 +193,8 @@ def _plan_one(
 ) -> _Planned | None:
     scheduler = running.scheduler
     plugin = scheduler.plugins.notice_kind_plugins[name]
-    drafts = list(kind.make(NoticeContext(event, write, _plugin_session(running, plugin), scheduler)))
+    about = facts[event.id].get("about")
+    drafts = list(kind.make(NoticeContext(event, write, _plugin_session(running, plugin), scheduler, about)))
     if not drafts:
         return None
     if len(drafts) > 1:
@@ -203,6 +206,9 @@ def _plan_one(
     acted_for = facts[event.id].get("on_behalf_of")
     if isinstance(acted_for, str) and "on_behalf_of" in kind.values and "on_behalf_of" not in draft.values:
         draft = replace(draft, values={**draft.values, "on_behalf_of": acted_for})  # whom a substitute acted for
+    if draft.subject_kind == "workspace":
+        told = _workspace_recipients(running, name, event, draft)
+        return _Planned(name, event, draft, tuple(told)) if told else None
     recipients = _recipients(running, name, event, draft, write, facts)
     if not recipients:
         return None
@@ -291,6 +297,50 @@ def stage_approvers(
     return found
 
 
+def _candidates(found: Collection[str], kind: str, event: EventOut, tenant: str) -> list[str]:
+    """The users found, by id, without the event's actor and the library's ids, `MAX_RECIPIENTS` at most."""
+    candidates = sorted(
+        user
+        for user in found
+        if isinstance(cast(object, user), str) and user and user != event.actor and not reserved_user_id(user)
+    )  # an untyped kind may draft anything
+    if len(candidates) > MAX_RECIPIENTS:
+        _log.warning(
+            "a %s notice of event %d in tenant %r has %d candidates: it goes to the first %d, by id",
+            kind, event.seq, tenant, len(candidates), MAX_RECIPIENTS,
+        )  # fmt: skip
+    return candidates[:MAX_RECIPIENTS]
+
+
+def _workspace_recipients(running: jobs.Running, kind: str, event: EventOut, draft: NoticeDraft) -> list[_Recipient]:
+    """A workspace notice's audiences as users (M10 spec §3.12): the users named who may view the workspace, and for
+    `"admins"` the holders of `workspace.admin`, each checked through the host's hooks."""
+    scheduler, tenant = running.scheduler, running.job.tenant_id
+    if event.subject_kind != "workspace" or event.subject_id != draft.subject_id or event.type == "workspace.deleted":
+        _log.warning("notice kind %r drafted a notice about workspace %s, which its event isn't about: left out",
+                     kind, draft.subject_id)  # fmt: skip
+        return []
+    target = WorkspaceOut.model_validate(event.data)
+    asked_for: dict[str, set[str]] = {}
+    for audience in draft.audiences:
+        if audience == "admins":
+            for user in scheduler.holders(tenant, target.id, _ADMIN):
+                asked_for.setdefault(user, set()).add(_ADMIN)
+        elif audience not in AUDIENCES:
+            asked_for.setdefault(audience, set()).add(_VIEW_WORKSPACE)
+    recipients: list[_Recipient] = []
+    for user_id in _candidates(asked_for, kind, event, tenant):
+        user = lookup_user(scheduler.hooks, tenant, user_id)
+        if user is None:
+            continue
+        ctx = Context(scheduler.db, tenant, user, scheduler.hooks, scheduler.plugins, scheduler.clock)
+        with ctx.read():
+            passed = any(ctx.allowed(action, target) for action in sorted(asked_for[user_id]))
+        if passed:
+            recipients.append(_Recipient(user_id, *_channels(scheduler, tenant, user_id, kind)))
+    return recipients
+
+
 def _recipients(
     running: jobs.Running,
     kind: str,
@@ -328,17 +378,7 @@ def _recipients(
                 asked_for.setdefault(user, set()).add(_VIEW)
         elif audience not in AUDIENCES:
             asked_for.setdefault(audience, set()).add(_VIEW)
-    candidates = sorted(
-        user
-        for user in asked_for
-        if isinstance(cast(object, user), str) and user and user != event.actor and not reserved_user_id(user)
-    )  # an untyped kind may draft anything
-    if len(candidates) > MAX_RECIPIENTS:
-        _log.warning(
-            "a %s notice of event %d in tenant %r has %d candidates: it goes to the first %d, by id",
-            kind, event.seq, tenant, len(candidates), MAX_RECIPIENTS,
-        )  # fmt: skip
-        candidates = candidates[:MAX_RECIPIENTS]
+    candidates = _candidates(asked_for, kind, event, tenant)
     gone = about.type.endswith(".deleted")
     recipients: list[_Recipient] = []
 

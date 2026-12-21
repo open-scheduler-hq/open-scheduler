@@ -60,9 +60,11 @@ export function InboxPage() {
   const open = async (notice: Notice) => {
     const unread = !notice.read_at && !allRead && !read.has(notice.id);
     if (unread && (await mark({ ids: [notice.id] }))) setRead((before) => new Set(before).add(notice.id));
-    if (notice.level !== 'full' || !notice.subject) return;
+    if (notice.level !== 'full') return;
     const base = `/o/${encodeURIComponent(org)}`;
     const id = encodeURIComponent(notice.subject_id);
+    if (notice.subject_kind === 'workspace') return navigate(`${base}/w/${id}`); // it has no subject to show
+    if (!notice.subject) return;
     navigate(notice.subject_kind === 'series' ? `${base}/series/${id}` : `${base}/bookings/${id}`);
   };
   const markAll = async () => {

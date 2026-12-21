@@ -33,6 +33,7 @@ PRESETS = 6  # owner, admin, planner, approver, member, viewer
 JOBS = {
     "booking.overdue",  # appended by a job, not a route: the `bookings.overdue` schedule (M8 spec §5.1)
     "booking.reminded",  # by a plugin's job, through `bookings.remind` (M10 spec §5.4)
+    "workspace.reminded",  # by a plugin's job, through `workspaces.remind` (M10 spec §3.12)
 }
 OFFICE = {"name": "Office", "time_zone": "Europe/Berlin"}
 HOOK = {"url": "https://hooks.example.com/open-scheduler"}

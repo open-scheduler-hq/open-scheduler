@@ -461,6 +461,13 @@ def _check_notice_kind(plugin: str, notice_kind: NoticeKind) -> None:
             f"plugin {plugin!r}: the values of {notice_kind.name!r} must be a tuple of names (a lowercase letter, then "
             f"lowercase letters, digits or underscores), not {values!r}"
         )
+    for key in ("user_values", "date_values"):
+        special = cast(object, getattr(notice_kind, key))
+        if not isinstance(special, (tuple, list)) or not set(cast(Sequence[object], special)) <= set(names):
+            raise PluginError(
+                f"plugin {plugin!r}: the {key} of {notice_kind.name!r} must be a tuple of names in its values, "
+                f"not {special!r}"
+            )
 
 
 def _check_hearing(plugin: str, handler: EventHandler) -> None:

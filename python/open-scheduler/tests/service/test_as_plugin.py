@@ -2,24 +2,39 @@
 
 from collections.abc import Iterator
 from contextlib import suppress
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
 from sqlalchemy import select
 
+from open_scheduler.engine import OnConflict
 from open_scheduler.engine.fields import FieldDef, FieldType
-from open_scheduler.errors import Forbidden
+from open_scheduler.engine.types import Blocks
+from open_scheduler.errors import Conflict, Forbidden
 from open_scheduler.hooks import AuthCheck, User
 from open_scheduler.plugins import Action, EventHandler, Handling, Permission, hookimpl
-from open_scheduler.schemas import NodeIn, Principal, ResourceOut, ResourcePatch, RoleAssignmentIn, RoleIn, WorkspaceOut
+from open_scheduler.schemas import (
+    AllocationIn,
+    BookingIn,
+    BookingPatch,
+    BookingTypeIn,
+    BookingTypeOut,
+    NodeIn,
+    Principal,
+    ResourceOut,
+    ResourcePatch,
+    RoleAssignmentIn,
+    RoleIn,
+    WorkspaceOut,
+)
 from open_scheduler.service import Scheduler, SchedulerSession
 from open_scheduler.service.plugin_jobs import queue_handlers
 from open_scheduler.storage import Database
 from open_scheduler.storage.models import Event, Job
 
 from ..plugins.notes import NOTES
-from .build import resource, resource_type, workspace
+from .build import place, resource, resource_type, workspace
 from .targeted import Recording
 
 SETUP, MIA, NED = User(id="setup"), User(id="mia"), User(id="ned")
@@ -294,3 +309,55 @@ def test_answers_inside_the_block_are_the_plugins(db: Database, lab: Lab) -> Non
         with s.as_plugin():
             s.resources.update(lab.res.id, ResourcePatch(name="A"))
     assert asked == []
+
+
+# --- saving over a conflict (M10 spec §3.3) --------------------------------------------------------------------------
+
+
+def _strict_and_soft(db: Database, lab: Lab) -> tuple[BookingTypeOut, BookingTypeOut]:
+    with Scheduler(db, plugins=PLUGINS, load_entry_points=False).session("acme", SETUP) as s:
+        strict = s.booking_types.create(BookingTypeIn(workspace_id=lab.ws.id, name="Loan"))
+        soft = s.booking_types.create(
+            BookingTypeIn(workspace_id=lab.ws.id, name="Repair", blocks=Blocks.EVERYWHERE, on_conflict=OnConflict.WARN)
+        )
+        place(s, lab.ws, lab.res)
+    return strict, soft
+
+
+def _booking(kind: BookingTypeOut, lab: Lab, **more: Any) -> BookingIn:
+    start = datetime(2027, 3, 1, 9, tzinfo=UTC)
+    used = [AllocationIn(resource_id=lab.res.id)]
+    return BookingIn(booking_type_id=kind.id, start=start, end=start + timedelta(hours=2), resources=used, **more)
+
+
+def test_as_plugin_with_override_saves_over_a_conflict(db: Database, lab: Lab) -> None:
+    strict, soft = _strict_and_soft(db, lab)
+    s = open_session(db)
+    loan = s.bookings.create(_booking(strict, lab))
+    with s.write():
+        s.authorize("keeper.tag")
+        with s.as_plugin():
+            made = s.bookings.create(_booking(soft, lab, override_rules=True))
+    assert [(w.code, w.overridden) for w in made.warnings] == [("booking.conflict", True)]
+    assert [e.overridden for e in logged(db) if e.subject_id == made.id] == [["booking.conflict"]]
+    # The booking underneath can still be changed and cancelled.
+    assert s.bookings.update(loan.id, BookingPatch(description="Handle with care")).description == "Handle with care"
+    assert s.bookings.cancel(loan.id).status == "cancelled"
+
+
+def test_as_plugin_without_override_doesnt_save_over_a_conflict(db: Database, lab: Lab) -> None:
+    strict, soft = _strict_and_soft(db, lab)
+    s = open_session(db)
+    s.bookings.create(_booking(strict, lab))
+    with pytest.raises(Conflict), s.write():
+        s.authorize("keeper.tag")
+        with s.as_plugin():
+            s.bookings.create(_booking(soft, lab))
+
+
+def test_nobody_else_saves_over_a_conflict_with_override(db: Database, lab: Lab) -> None:
+    strict, soft = _strict_and_soft(db, lab)
+    s = open_session(db)  # Mia holds the workspace's admin preset, with `booking.override_rules`
+    s.bookings.create(_booking(strict, lab))
+    with pytest.raises(Conflict):
+        s.bookings.create(_booking(soft, lab, override_rules=True))

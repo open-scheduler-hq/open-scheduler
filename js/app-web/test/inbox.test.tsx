@@ -67,6 +67,13 @@ describe('the inbox', () => {
     expect(within(first).getByText('Unread')).toBeTruthy();
   });
 
+  it('opens the workspace of a notice about one', async () => {
+    const about = { subject_kind: 'workspace', subject_id: 'w-1', subject: null, title: 'A certificate ends' };
+    const app = renderApp('/o/a/inbox', api({ 'GET /api/v1/notices': () => json(page([notice(about)])) }));
+    fireEvent.click(await screen.findByText('A certificate ends'));
+    await waitFor(() => expect(app.location()).toBe('/o/a/w/w-1'));
+  });
+
   it('marks a notice read when it is opened, and goes to its booking', async () => {
     let read: FakeRequest | null = null;
     const app = renderApp(

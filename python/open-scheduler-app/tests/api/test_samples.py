@@ -29,6 +29,7 @@ from .conftest import World, make_world, problem
 from .test_tokens import as_token, make_token
 
 LEAVE = "products.leave"  # the built-in products plugin's, offered beside the test's
+BUILT_IN = {LEAVE: True, "products.equipment": True}
 PATH = "/api/app/v1/sample-organization"
 NOBODY = {"id": None, "member": False, "admins": [], "may_create": False, "offered": True, "incomplete": False}
 
@@ -122,7 +123,7 @@ def test_the_sample_is_made_with_every_product_and_the_callers_basics(place: Pla
         session = s.get(SessionRow, place.session.row_id)
         assert session is not None and session.organization_id == sample  # switched to it
     assert (basics.country, basics.region, basics.time_zone, basics.language) == ("DE", "BY", "Europe/Berlin", "de")
-    assert place.products(sample) == {"shelf.desk": True, LEAVE: True}
+    assert place.products(sample) == {"shelf.desk": True, **BUILT_IN}
     assert place.world.state.scheduler.owner_ids(str(sample)) == {str(place.alice.id)}
     assert place.setting() == {"organization_id": str(sample)}
 
@@ -197,13 +198,13 @@ def test_a_product_that_failed_is_added_when_its_admin_asks_again(
         assert made.status_code == 201, made.text
         assert made.json()["incomplete"] is True  # said, so the panel offers to finish it
         sample = uuid.UUID(made.json()["id"])
-        assert place.products(sample) == {"shelf.desk": True, LEAVE: True}  # the bench failed; the desk stays
+        assert place.products(sample) == {"shelf.desk": True, **BUILT_IN}  # the bench failed; the desk stays
         assert place.call(place.alice, "GET").json()["incomplete"] is True
         again = place.call(place.alice, "POST", {"language": "en"})
         assert again.status_code == 200, again.text
         assert again.json()["id"] == str(sample)
         assert again.json()["incomplete"] is False
-        assert place.products(sample) == {"shelf.desk": True, "shelf.bench": True, LEAVE: True}
+        assert place.products(sample) == {"shelf.desk": True, "shelf.bench": True, **BUILT_IN}
 
 
 def test_an_owner_role_that_failed_is_given_when_its_maker_asks_again(
@@ -229,7 +230,7 @@ def test_an_owner_role_that_failed_is_given_when_its_maker_asks_again(
     again = place.call(place.alice, "POST", {"language": "en"})
     assert again.status_code == 200, again.text
     assert place.world.state.scheduler.owner_ids(str(sample)) == {str(place.alice.id)}
-    assert place.products(sample) == {"shelf.desk": True, LEAVE: True}
+    assert place.products(sample) == {"shelf.desk": True, **BUILT_IN}
 
 
 def test_a_member_who_isnt_its_admin_cant_add_its_products(
@@ -242,7 +243,7 @@ def test_a_member_who_isnt_its_admin_cant_add_its_products(
         with writing(place.world.database) as s:
             s.add(MembershipRow(organization_id=sample, user_id=place.bob.id, joined_at=place.world.clock.now()))
         problem(place.call(place.bob, "POST", {"language": "en"}), 403, "forbidden")
-        assert place.products(sample) == {"shelf.desk": True, LEAVE: True}
+        assert place.products(sample) == {"shelf.desk": True, **BUILT_IN}
         # With nothing missing, asking again changes nothing, whoever asks.
         assert place.call(place.alice, "POST", {"language": "en"}).status_code == 200
         assert place.call(place.bob, "POST", {"language": "en"}).status_code == 200
@@ -293,7 +294,7 @@ def test_asking_again_adds_only_what_is_missing(place: Place, caplog: pytest.Log
     again = place.call(place.alice, "POST", {"language": "en"})
     assert again.status_code == 200, again.text
     assert again.json()["incomplete"] is False
-    assert place.products(sample) == {"shelf.desk": True, LEAVE: True}
+    assert place.products(sample) == {"shelf.desk": True, **BUILT_IN}
     assert [record.getMessage() for record in caplog.records if record.levelname == "ERROR"] == []
 
 

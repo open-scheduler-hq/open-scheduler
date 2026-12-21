@@ -296,8 +296,9 @@ class RuleKind:
 class RefusalCheck:
     """What a rule kind's `refused_resources` gets (M10 spec §3.8): the workspace, read-only; the write's or read's
     session for the plugin's own tables, filtered to the tenant, to read with; the user and their groups; the type; the
-    rule's params as the kind's model parsed them and its index; and the resources the rule covers, of which it answers
-    the ones it would refuse the user."""
+    rule's params as the kind's model parsed them and its index; the resources the rule covers, of which it answers
+    the ones it would refuse the user; and the current time and the workspace's zone, for a kind whose answer depends
+    on the day (no booking is known yet)."""
 
     read: "WorkspaceRead"
     tables: "Session"
@@ -307,6 +308,8 @@ class RefusalCheck:
     params: Any
     index: int
     resource_ids: frozenset[str]
+    now: datetime
+    time_zone: str
 
 
 @dataclass(frozen=True)
@@ -431,7 +434,7 @@ MAX_CHANNEL: Final = 56
 """The longest channel name: each channel's deliveries are jobs of the kind `notices.<channel>`, and `os_job.kind`
 holds 64 characters."""
 
-AUDIENCES: Final = frozenset({"people", "approvers", "handlers"})
+AUDIENCES: Final = frozenset({"people", "approvers", "handlers", "admins"})
 """The audiences a draft names besides users: the subject's people (its creator, the person it's for, the users its
 resources are), those who may approve it (M7 spec §2.3, §2.4), and those who hand its workspace's bookings over, the
 holders of `booking.handover` (M8 spec §5.1)."""
@@ -454,9 +457,13 @@ class NoticeDraft:
     ids, and checks each recipient through the host's hooks: a kind can't skip that.
 
     `values` show to every recipient who may view the subject (`booking.view`), whether or not they may see its private
-    fields (`booking.view_private`): never put a private field's value, such as a sick leave's reason, in them."""
+    fields (`booking.view_private`): never put a private field's value, such as a sick leave's reason, in them.
 
-    subject_kind: Literal["booking", "series"]
+    A notice may also be about the workspace `subject_id`, from a `workspace.reminded` event (M10 spec §3.12). Its
+    audiences are user ids, who need `workspace.view`, and `"admins"`, the holders of `workspace.admin`; the other
+    names give nobody there, as `"admins"` does for a booking. Its `values` show to who may view the workspace."""
+
+    subject_kind: Literal["booking", "series", "workspace"]
     subject_id: uuid.UUID
     audiences: tuple[str, ...]
     comment: str | None = None
@@ -467,12 +474,14 @@ class NoticeDraft:
 class NoticeContext:
     """What a notice kind's `make` gets: the `event`, complete; the `write`'s events, this one included, in order (so
     a kind can tell a series' occurrences changed with it); a `session` of the event's tenant, acting as the kind's
-    plugin without the host's hooks, to read; and the `scheduler`."""
+    plugin without the host's hooks, to read; and the `scheduler`. `about`: what a `workspaces.remind` was about, for
+    a `workspace.reminded` event."""
 
     event: "EventOut"
     write: "Sequence[EventOut]"
     session: "SchedulerSession"
     scheduler: "Scheduler"
+    about: str | None = None
 
 
 @dataclass(frozen=True)
@@ -493,13 +502,16 @@ class NoticeKind:
     them), at most one notice per event and kind. `email_default`: whether hosts should email it unless a user says
     otherwise. `values`: the names its texts may use beyond `COMMON_VALUES`, as its drafts fill them. Its texts are
     `<name>.title` and `<name>.line.<n>` (n from 1) in its plugin's `messages()` (`notice_text_key`), with `{value}`
-    placeholders only; a line whose values are missing or empty is left out."""
+    placeholders only; a line whose values are missing or empty is left out. Of the `values`, `user_values` hold a
+    user's id, shown by name, and `date_values` an ISO date, written out as a day in the reader's language."""
 
     name: str
     events: tuple[str, ...]
     make: Callable[[NoticeContext], Sequence[NoticeDraft]]
     email_default: bool = False
     values: tuple[str, ...] = ()
+    user_values: tuple[str, ...] = ()
+    date_values: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from open_scheduler.templates import TEXT_KEYS
-from open_scheduler_products.plugin import HERE, NAMES
+from open_scheduler_products.plugin import HERE, NAMES, ProductsPlugin
 
 INFORMAL = re.compile(r"\b(du|dich|dir|dein\w*|euch|euer\w*)\b", re.IGNORECASE)
 
@@ -56,3 +56,10 @@ def test_the_german_is_formal(name: str, document: Any) -> None:
 
 def test_the_packs_are_files_of_the_package() -> None:
     assert sorted(p.name for p in Path(HERE).glob("*.json")) == sorted(f"{name}.json" for name in NAMES)
+
+
+def test_every_notice_kind_has_a_name_for_the_settings_page() -> None:
+    kinds = [kind.name for kind in ProductsPlugin().notice_kinds()]
+    assert kinds
+    for language, texts in ProductsPlugin().messages().items():
+        assert [kind for kind in kinds if not texts.get(f"{kind}.name")] == [], language

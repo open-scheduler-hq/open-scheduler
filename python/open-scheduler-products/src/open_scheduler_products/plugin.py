@@ -21,6 +21,7 @@ from open_scheduler.plugins import (
     PluginRoutes,
     Product,
     PurgeContext,
+    RuleKind,
     Schedule,
     Template,
     hookimpl,
@@ -28,6 +29,15 @@ from open_scheduler.plugins import (
 )
 
 from . import access, background
+from .equipment import (
+    EQUIPMENT_PRODUCT_TEMPLATE,
+    EQUIPMENT_SAMPLES_TEMPLATE,
+    equipment_product,
+)
+from .equipment import product_template as equipment_template
+from .equipment import reminders as equipment_reminders
+from .equipment import samples_template as equipment_samples
+from .equipment.rules import rule_kinds
 from .importing import BODY_LIMIT
 from .leave import (
     LEAVE_PRODUCT_TEMPLATE,
@@ -41,6 +51,9 @@ from .linking import UNLINK_ACCOUNT
 from .locations import LOCATION_FIELD
 from .models import (
     DirectoryRow,
+    EquipmentCategoryRow,
+    EquipmentItemRow,
+    EquipmentReminderRow,
     FormerRow,
     LeaveAllowanceRow,
     LeaveDefaultRow,
@@ -48,6 +61,7 @@ from .models import (
     LinkConflictRow,
     LocationRow,
     PeopleCheckRow,
+    QualificationRow,
     TeamNodeRow,
 )
 from .routes import routes
@@ -67,6 +81,10 @@ TABLES: Final = (
     LeaveDefaultRow,
     LeaveAllowanceRow,
     LeaveReminderRow,
+    EquipmentCategoryRow,
+    EquipmentItemRow,
+    QualificationRow,
+    EquipmentReminderRow,
 )
 
 
@@ -77,15 +95,18 @@ class ProductsPlugin:
     @hookimpl
     def templates(self) -> list[Template]:
         leave = json.loads((HERE / "leave.json").read_text(encoding="utf-8"))
+        equipment = json.loads((HERE / "equipment.json").read_text(encoding="utf-8"))
         return [
             *(Template(f"products.{name}", HERE / f"{name}.json") for name in NAMES),
             Template(LEAVE_PRODUCT_TEMPLATE, product_template(leave)),
             Template(LEAVE_SAMPLES_TEMPLATE, samples_template(leave)),
+            Template(EQUIPMENT_PRODUCT_TEMPLATE, equipment_template(equipment)),
+            Template(EQUIPMENT_SAMPLES_TEMPLATE, equipment_samples(equipment)),
         ]
 
     @hookimpl
     def products(self) -> list[Product]:
-        return [leave_product()]
+        return [leave_product(), equipment_product()]
 
     @hookimpl
     def migrations(self) -> Path:
@@ -105,15 +126,19 @@ class ProductsPlugin:
 
     @hookimpl
     def job_kinds(self) -> list[JobKind]:
-        return [*background.job_kinds(), *reminders.job_kinds()]
+        return [*background.job_kinds(), *reminders.job_kinds(), *equipment_reminders.job_kinds()]
 
     @hookimpl
     def schedules(self) -> list[Schedule]:
-        return [*background.schedules(), *reminders.schedules()]
+        return [*background.schedules(), *reminders.schedules(), *equipment_reminders.schedules()]
+
+    @hookimpl
+    def rule_kinds(self) -> list[RuleKind]:
+        return rule_kinds()
 
     @hookimpl
     def notice_kinds(self) -> list[NoticeKind]:
-        return reminders.notice_kinds()
+        return [*reminders.notice_kinds(), *equipment_reminders.notice_kinds()]
 
     @hookimpl
     def event_handlers(self) -> list[EventHandler]:
@@ -148,17 +173,23 @@ class ProductsPlugin:
 
     @hookimpl
     def purge_user(self, context: PurgeContext, user_id: str) -> int:
-        """The link conflicts naming the account (M7 spec §3.6), and, where People is set up, the unlinking of its
-        person, queued in the purge's write (M10 spec §4.2: an account leaving unlinks its person; the person stays)."""
+        """The link conflicts naming the account (M7 spec §3.6) and its qualifications (M10 spec §6.2), and,
+        where People is set up, the unlinking of its person, queued in the purge's write (§4.2: an account leaving
+        unlinks its person; the person stays)."""
         result = context.session.execute(
             delete(LinkConflictRow)
             .where(LinkConflictRow.tenant_id == context.tenant_id, LinkConflictRow.user_id == user_id)
             .execution_options(synchronize_session=False)
         )
+        qualified = context.session.execute(
+            delete(QualificationRow)
+            .where(QualificationRow.tenant_id == context.tenant_id, QualificationRow.user_id == user_id)
+            .execution_options(synchronize_session=False)
+        )
         held = select(DirectoryRow.tenant_id).where(DirectoryRow.tenant_id == context.tenant_id)
         if context.session.scalars(held).first() is not None:
             queue(context.session, UNLINK_ACCOUNT, {"user_id": user_id})
-        return int(getattr(result, "rowcount", 0) or 0)
+        return sum(int(getattr(gone, "rowcount", 0) or 0) for gone in (result, qualified))
 
 
 plugin = ProductsPlugin()

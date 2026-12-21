@@ -5142,7 +5142,8 @@
             "type": "string",
             "enum": [
               "booking",
-              "series"
+              "series",
+              "workspace"
             ],
             "title": "Subject Kind"
           },
@@ -5228,7 +5229,7 @@
           "comment"
         ],
         "title": "NoticeItem",
-        "description": "A notice in the caller's inbox, as they may see it now (M7 spec §2.5): `level` `full`, `subject` is the booking\nor series as its `GET` gives it to them; `private`, its private block; `ids`, no subject (it's gone, or they may\nno longer see even that). `title` and `lines` are its texts in the asked locale and time zone, cut to the level, as\nare `actor_name` and `comment`; a deletion's still say the type and the dates of what was deleted, to who could see\nit. `read_at`: when they marked it read."
+        "description": "A notice in the caller's inbox, as they may see it now (M7 spec §2.5): `level` `full`, `subject` is the booking\nor series as its `GET` gives it to them; `private`, its private block; `ids`, no subject (it's gone, or they may\nno longer see even that). `title` and `lines` are its texts in the asked locale and time zone, cut to the level, as\nare `actor_name` and `comment`; a deletion's still say the type and the dates of what was deleted, to who could see\nit. A notice about a workspace has no `subject`. `read_at`: when they marked it read."
       },
       "NoticeKindOut": {
         "properties": {

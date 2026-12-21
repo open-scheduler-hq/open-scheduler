@@ -45,10 +45,14 @@ KINDS = sorted(
         ),
         "booking.overdue",
         "products.leave_waiting",  # Leave's reminder (M10 spec §5.4)
+        "products.equipment_return_due",  # Equipment's (M10 spec §6.4)
+        "products.qualification_expiring",
+        "products.qualifications_expiring",
     ]
 )  # fmt: skip
 EMAILED = {
-    "requested", "stage_approved", "approved", "declined", "cancelled", "booked_for_you", "overdue", "leave_waiting"
+    "requested", "stage_approved", "approved", "declined", "cancelled", "booked_for_you", "overdue", "leave_waiting",
+    "equipment_return_due", "qualification_expiring", "qualifications_expiring",
 }  # fmt: skip
 
 

@@ -3,16 +3,20 @@ what the core API changed, whoever changed it; the nightly check, which repairs 
 and the linking jobs the app queues."""
 
 import uuid
+from contextlib import suppress
 from decimal import Decimal
 from typing import Final
 
 from sqlalchemy import select
 from sqlalchemy.engine import Engine
 
+from open_scheduler.errors import InUse
 from open_scheduler.plugins import EventHandler, Handling, JobKind, Running, Schedule
 from open_scheduler.service import SchedulerSession
 
 from . import linking
+from .equipment.categories import delete_item_rows
+from .equipment.hours import delete_own_calendar
 from .leave.allowances import LEAVE, drop_quota, leave_quotas, seed_defaults, sync_allowances
 from .linking import link_people
 from .models import DirectoryRow
@@ -43,6 +47,10 @@ def _first_location(session: SchedulerSession) -> uuid.UUID | None:
 def _handle(handling: Handling) -> None:
     """Bring in step what an event changed (M10 spec §4.1): a person, the Person type, a People workspace."""
     event, session = handling.event, handling.session
+    if event.type == "resource.deleted":
+        delete_item_rows(session, event.subject_id)  # an item of Equipment, or nothing to do
+        with suppress(InUse):  # an admin gave its hours to another resource, which keeps them
+            delete_own_calendar(session, event.subject_id)
     kind = _person_type(session)
     if kind is None:
         return

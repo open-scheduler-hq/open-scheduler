@@ -111,6 +111,20 @@ Everything below will be the first release, 0.1.0: the v1 roadmap ([docs/roadmap
   who else is away then, Reports per leave year with a CSV file, and Settings (leave types, allowances per location, the
   leave year and carry-over, HR's approval, the most of a team away, blocked periods). A person's page shows their
   allowances, where HR sets one of their own or adjusts it. In English and German, without the library's words.
+- **Equipment & rooms, the server side** (M10 spec §6), in the plugin `products`: the product's declaration (a wizard
+  for sites, opening hours and categories; Borrower, Desk staff and Equipment admin roles; samples with items, bookings
+  and meeting rooms), categories that are a resource type and a booking type of their own, own opening hours per
+  category and item, qualifications with a last day (the rule kind `products.qualified`), items out of service over the
+  bookings they have, and daily reminders of loans due the next working day and qualifications ending within 30 days.
+  Under `/v1/plugins/products/equipment`, with the permissions `products.catalogue_manage` and
+  `products.equipment_out_of_service`. The web app's pages for it follow.
+- **A plugin's reminder about a workspace** (M10 spec §3.12): `workspaces.remind(id, about)`, for plugins only, emits
+  `workspace.reminded`, which a notice kind can turn into a notice about the workspace, for user ids or for its admins
+  (`"admins"`). Notice kinds name the values that are dates or users (`date_values`, `user_values`), written out for
+  each reader. A webhook on `workspace.*` gets the event too, without its `about`.
+- **The notification settings name a plugin's notices** by the plugin's own text `<kind>.name`; they showed the kind's id.
+- **For plugins:** inside `as_plugin()`, a booking with `override_rules` is saved over a capacity conflict too, which
+  comes back as an overridden warning; `RefusalCheck` has the time (`now`) and the workspace's `time_zone`.
 - **`<os-balances>` and `<Balances>` take a `registry`**, as the other elements do: a page can replace their texts.
 - **`os-new-booking`**, sent by `<os-timeline>` and `<os-calendar>` when a new booking is drawn: a page with a form of its
   own calls `preventDefault()` and opens that instead.

@@ -2,11 +2,13 @@
 texts in the locale and time zone they ask for; how many are unread; marking them read. Only rows whose `inbox` is on
 count: a recipient whose preferences switched the inbox off gets the notice through their other channels only."""
 
+from typing import cast
+
 from sqlalchemy import and_, func, or_, select, update
 
 from ..engine.fields import Issue
 from ..errors import ValidationFailed
-from ..schemas import NoticeCountOut, NoticeItem, NoticePage, NoticesReadIn
+from ..schemas import NoticeCountOut, NoticeItem, NoticePage, NoticesReadIn, NoticeSubject
 from ..storage.models import Notice, NoticeRecipient
 from .context import Context, check_limit, decode_text_cursor, encode_text_cursor
 from .notice_views import notice_ref, seen
@@ -76,7 +78,7 @@ class Inbox:
                         created_at=ref.created_at,
                         read_at=read_at,
                         workspace_id=ref.workspace_id,
-                        subject_kind="series" if ref.subject_kind == "series" else "booking",
+                        subject_kind=cast(NoticeSubject, ref.subject_kind),
                         subject_id=ref.subject_id,
                         level=view.level,
                         subject=view.subject,

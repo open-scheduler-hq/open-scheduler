@@ -38,6 +38,7 @@ class PeopleHooks(Hooks):
         self.known: set[str] = {OWNER, "hr", "planner", "member", "u-anna", "u-ben", "u-cara"}
         self.verified: dict[str, str] = {}
         self.asked: list[str] = []
+        self.language: str | None = None
 
     def get_user(self, tenant_id: str, user_id: str) -> User | None:
         return User(id=user_id, display_name=user_id.title()) if user_id in self.known else None
@@ -48,6 +49,9 @@ class PeopleHooks(Hooks):
 
     def get_groups(self, tenant_id: str, ids: Collection[str]) -> Mapping[str, str]:
         return {}
+
+    def tenant_locale(self, tenant_id: str) -> str | None:
+        return self.language
 
     def verified_member_by_email(self, tenant_id: str, email: str) -> str | None:
         self.asked.append(email)

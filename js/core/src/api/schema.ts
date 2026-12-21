@@ -4025,7 +4025,7 @@ export interface components {
          *     or series as its `GET` gives it to them; `private`, its private block; `ids`, no subject (it's gone, or they may
          *     no longer see even that). `title` and `lines` are its texts in the asked locale and time zone, cut to the level, as
          *     are `actor_name` and `comment`; a deletion's still say the type and the dates of what was deleted, to who could see
-         *     it. `read_at`: when they marked it read.
+         *     it. A notice about a workspace has no `subject`. `read_at`: when they marked it read.
          */
         NoticeItem: {
             /**
@@ -4048,7 +4048,7 @@ export interface components {
              * Subject Kind
              * @enum {string}
              */
-            subject_kind: "booking" | "series";
+            subject_kind: "booking" | "series" | "workspace";
             /**
              * Subject Id
              * Format: uuid

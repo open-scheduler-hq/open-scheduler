@@ -9,7 +9,8 @@ import pytest
 import time_machine
 
 from open_scheduler.storage import Database
-from open_scheduler_products.leave.reminders import WAITING, working_days_between
+from open_scheduler_products.daily import working_days_between
+from open_scheduler_products.leave.reminders import WAITING
 from open_scheduler_products.plugin import plugin
 
 from .helpers import NOW

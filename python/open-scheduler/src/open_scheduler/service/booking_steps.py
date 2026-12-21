@@ -34,6 +34,7 @@ from ..schemas import (
 )
 from ..storage.models import Booking, BookingResource, BookingType, Quota, Resource, Workspace, WorkspaceNode
 from ..storage.tenant import OSSession
+from . import events
 from .blocked_periods import covering_periods
 from .booking_status import record_status, type_stages
 from .booking_types import type_rules
@@ -327,7 +328,8 @@ def check(
     """Run every `validate_booking` plugin (M2 spec §8.1): rejecting rule findings raise `ValidationFailed` (422),
     else a rejecting conflict raises `Conflict` (409); otherwise return every finding as a warning, and the usage
     the booking would have of `quotas` (the locked quotas of its old and new type, M2 spec §6.4). With the plan's
-    `override_rules`, overridable findings don't reject: their warnings are marked `overridden` (M3 spec §3.7).
+    `override_rules`, overridable findings don't reject: their warnings are marked `overridden` (M3 spec §3.7); inside
+    `as_plugin()`, neither do conflicts (M10 spec §3.3).
 
     `stored`: on an update, the booking as stored, still unchanged. `read`: the write's view of the workspace for
     rules (M8 spec §2.3), shared by a series' occurrences; one is made when not given.
@@ -415,7 +417,12 @@ def check(
     )
     visibility = Visibility(ctx, s)
     findings = _quota_shown(visibility, quotas, ctx.plugins.validate_booking(booking_check))
-    rejecting = [f for f in findings if f.reject and not (plan.override_rules and f.overridable)]
+    over = plan.override_rules and s.info.get(events.AS_PLUGIN_KEY) is not None  # M10 spec §3.3
+    rejecting = [
+        f
+        for f in findings
+        if f.reject and not (plan.override_rules and f.overridable) and not (over and f.kind == "conflict")
+    ]
     broken = [f for f in rejecting if f.kind == "rule"]
     if broken:
         splits = _split(visibility, workspace_id, broken, "booking_ids")

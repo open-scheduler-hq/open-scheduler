@@ -123,7 +123,7 @@ def test_the_wizard_and_the_product_take_the_organizations_basics(
 
 def test_a_member_sees_the_list_but_cant_add(acme: Org) -> None:
     bob = acme.member("bob@x.example")
-    assert set(acme.listed(bob)) == {DESK, "products.leave"}
+    assert set(acme.listed(bob)) == {DESK, "products.leave", "products.equipment"}
     assert acme.call("POST", f"/{DESK}", {}, user=bob).status_code == 403
     assert acme.call("PATCH", f"/{DESK}", {"enabled": False}, user=bob).status_code == 403
     assert acme.workspaces() == []

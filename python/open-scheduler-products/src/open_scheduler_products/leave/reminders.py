@@ -5,7 +5,7 @@ counts from its last change in the booking's history (the request, or the previo
 
 import uuid
 from collections.abc import Sequence
-from datetime import date, datetime, timedelta
+from datetime import datetime
 from typing import Final
 from zoneinfo import ZoneInfo
 
@@ -15,44 +15,27 @@ from sqlalchemy.engine import Engine
 from open_scheduler.plugins import JobKind, NoticeContext, NoticeDraft, NoticeKind, Running, Schedule
 from open_scheduler.schemas import BookingOut
 from open_scheduler.service import SchedulerSession
-from open_scheduler.storage.models import Workspace
 
+from ..daily import MOST, own_reminder, resource_names, tenants_with, working_days_between
 from ..models import LeaveReminderRow
 from .allowances import LEAVE
 
-__all__ = ["REMIND", "WAITING", "job_kinds", "notice_kinds", "schedules", "working_days_between"]
+__all__ = ["REMIND", "WAITING", "job_kinds", "notice_kinds", "schedules"]
 
 WAITING: Final = "products.leave_waiting"
 REMIND: Final = "products.leave_reminders"
 WAIT_DAYS: Final = 3
-MOST: Final = 500  # reminders a run; the rest the next day
-PLUGIN_ACTOR: Final = "plugin:products"
-
-
-def working_days_between(start: date, end: date) -> int:
-    """The Mondays to Fridays after `start`, up to and including `end` (public holidays count as working days)."""
-    if end <= start:
-        return 0
-    days = (end - start).days
-    weeks, rest = divmod(days, 7)
-    count = weeks * 5
-    for offset in range(1, rest + 1):
-        if (start + timedelta(days=offset + weeks * 7)).weekday() < 5:
-            count += 1
-    return count
 
 
 def _make(context: NoticeContext) -> Sequence[NoticeDraft]:
     """Leave's own reminders only: from this plugin, about a booking in the Leave workspace."""
     event = context.event
-    if event.actor != PLUGIN_ACTOR and event.via != "products":
+    if not own_reminder(event):
         return []
     leave = context.session.products.workspace_ids().get(LEAVE)
     if leave is None or event.workspace_id != leave:
         return []
-    ids = {uuid.UUID(str(r["resource_id"])) for r in event.data.get("resources", []) if r.get("resource_id")}
-    names = sorted(r.name for r in context.session.resources.get_many(ids).values())
-    values = {"person": ", ".join(names)}  # who asks: a name, never a private field (NoticeDraft's rule)
+    values = {"person": resource_names(context)}  # who asks: a name, never a private field (NoticeDraft's rule)
     return [NoticeDraft("booking", event.subject_id, ("approvers",), values=values)]
 
 
@@ -108,9 +91,7 @@ def _run(running: Running) -> None:
 
 def _tenants(engine: Engine) -> list[str]:
     """The tenants with Leave."""
-    with engine.connect() as connection:
-        found = select(Workspace.tenant_id).where(Workspace.product == LEAVE).distinct()
-        return sorted(connection.scalars(found))
+    return tenants_with(engine, LEAVE)
 
 
 def job_kinds() -> list[JobKind]:

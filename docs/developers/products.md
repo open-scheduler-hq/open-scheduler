@@ -255,7 +255,8 @@ above:
   that has waited more than three working days (Monday to Friday) at its current approval stage, once per stage. Only a
   plugin may call it; it changes nothing and emits `booking.reminded`. The kind `products.leave_waiting` turns that
   event into a notice to the stage's approvers, emailed unless they turn it off, and only when the plugin sent it and
-  the booking is in Leave's workspace.
+  the booking is in Leave's workspace. The text `products.leave_waiting.name` names the kind on the app's notification
+  settings, as `<kind>.name` does for any plugin's kind.
 
 ### Allowances
 
@@ -273,6 +274,40 @@ writes each person's own allowance from it (`QuotaAllowance` rows whose subject 
 
 A location without a default leaves its people to the quota's own `allowance`. A new location copies the first
 location's defaults, and a quota added to Leave's workspace gets its `allowance` as every location's default.
+
+## A second example: Equipment & rooms
+
+The plugin declares Equipment & rooms (`products.equipment`) in `open_scheduler_products/equipment/`. What it adds to
+Leave's patterns:
+
+- **Records from a wizard's list.** `setup` makes a category for each name in `categories`: a resource type and a
+  booking type of its own, from a preset in Python. The catalogue's route calls the same function. The sample
+  organization's template has the same external ids, so `setup` takes its categories instead of making them.
+- **A permission over some of the organization's records.** `products.catalogue_manage` is widened (the `widen` hook) to
+  the resource types the plugin has a row for, and their resources. The row decides, not what a booking type names: the
+  people who hold the permission may edit the booking types. The `protect` hook keeps a category's two types together.
+- **A rule kind with tables of its own.** `products.qualified` reads the qualifications through `RuleCheck.tables`; its
+  `refused_resources` marks the items somebody can't book today (`RefusalCheck.now`, `.time_zone`).
+- **A booking over the others.** Taking an item out of service writes a Maintenance booking inside `as_plugin()` with
+  `override_rules`, which there also saves over a capacity conflict. The rule kind `products.desk_only` refuses that
+  type in the ordinary form.
+- **Notices about something that isn't a booking.** The daily job calls `workspaces.remind(id, about)`, whose
+  `workspace.reminded` event the plugin's kinds turn into a notice about the workspace, for a user id or for
+  `"admins"`. `about` reaches only those kinds (`NoticeContext.about`), so it can be a row's id. Such a kind's
+  `date_values` (an ISO date) and `user_values` (a user's id) are written out for each reader.
+
+Its routes, under `/v1/plugins/products/equipment`:
+
+| Route | Who | What |
+|---|---|---|
+| `GET /` | members | the workspace, the categories, the items that need a qualification, and `can` |
+| `POST /categories`, `DELETE /categories/{id}` | equipment admins | add one from a preset (`instrument`, `loan`, `room`); delete an empty one |
+| `PATCH /categories/{id}`, `PATCH /items/{id}` | equipment admins | `qualification_required` |
+| `GET`, `PUT /hours`; `PUT`, `DELETE /categories/{id}/hours` and `/items/{id}/hours` | members read, equipment admins write | the opening hours, and own hours |
+| `GET`, `POST /qualifications`, `PATCH`, `DELETE /qualifications/{id}`; `GET /qualifications/mine` | equipment admins; everyone's own | who may book what, until when |
+| `POST /items/{id}/out-of-service`, `GET /outages`, `POST /outages/{id}/reopen` | desk staff, equipment admins | out of service, with the bookings in the way |
+
+A category's `{id}` is its resource type's. Items, the tree and the booking types' rules use the core API.
 
 ## In the app
 

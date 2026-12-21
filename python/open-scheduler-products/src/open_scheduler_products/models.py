@@ -11,14 +11,19 @@
 - `osp_products_leave_default`: Leave's default allowance per leave quota and location (M10 spec §5.2).
 - `osp_products_leave_allowance`: the person's allowances (`os_quota_allowance` rows) the plugin wrote, and whether
   from the location's default or by hand (`personal`), which it never overwrites.
-- `osp_products_leave_reminder`: the approval stages of a request whose approvers were reminded (spec §5.4)."""
+- `osp_products_leave_reminder`: the approval stages of a request whose approvers were reminded (spec §5.4).
+- `osp_products_equipment_category`: Equipment's categories (spec §6.2): a resource type and its booking type, both made
+  by the product. This row, not what a booking type names, decides what `products.catalogue_manage` may write.
+- `osp_products_equipment_item`: the items marked "qualification required" themselves; a category's mark is its row's.
+- `osp_products_qualification`: who is qualified for which item or category, and until when.
+- `osp_products_equipment_reminder`: the loans whose person was reminded, by due time (spec §6.4)."""
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import Index, Integer, Numeric, String, UniqueConstraint, Uuid
+from sqlalchemy import Boolean, Date, Index, Integer, Numeric, String, UniqueConstraint, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
 from open_scheduler.storage import Base, Record
@@ -26,6 +31,9 @@ from open_scheduler.storage.types import JSONType, UTCDateTime
 
 __all__ = [
     "DirectoryRow",
+    "EquipmentCategoryRow",
+    "EquipmentItemRow",
+    "EquipmentReminderRow",
     "FormerRow",
     "LeaveAllowanceRow",
     "LeaveDefaultRow",
@@ -33,6 +41,7 @@ __all__ = [
     "LinkConflictRow",
     "LocationRow",
     "PeopleCheckRow",
+    "QualificationRow",
     "TeamNodeRow",
 ]
 
@@ -120,3 +129,47 @@ class LeaveReminderRow(Record, Base):
     booking_id: Mapped[uuid.UUID] = mapped_column(Uuid)
     stage: Mapped[str] = mapped_column(String(64))
     reminded_at: Mapped[datetime] = mapped_column(UTCDateTime(timezone=True))
+
+
+class EquipmentCategoryRow(Record, Base):
+    __tablename__ = "osp_products_equipment_category"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "resource_type_id", name="uq_osp_products_equipment_category_type"),
+    )
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(Uuid)  # Equipment's, for what the permission widens
+    resource_type_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    booking_type_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    preset: Mapped[str] = mapped_column(String(16))  # what it was made as: "instrument", "loan" or "room"
+    qualification_required: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class EquipmentItemRow(Record, Base):
+    __tablename__ = "osp_products_equipment_item"
+    __table_args__ = (UniqueConstraint("tenant_id", "resource_id", name="uq_osp_products_equipment_item_resource"),)
+
+    resource_id: Mapped[uuid.UUID] = mapped_column(Uuid)  # the item needs a qualification
+
+
+class QualificationRow(Record, Base):
+    __tablename__ = "osp_products_qualification"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "user_id", "target_kind", "target_id", name="uq_osp_products_qualification"),
+        Index("ix_osp_products_qualification_until", "tenant_id", "valid_until"),
+    )
+
+    user_id: Mapped[str] = mapped_column(String(255))
+    target_kind: Mapped[str] = mapped_column(String(16))  # "category" (a resource type) or "item" (a resource)
+    target_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    valid_until: Mapped[date | None] = mapped_column(Date, nullable=True)  # that day included; None: for good
+    reminded_until: Mapped[date | None] = mapped_column(Date, nullable=True)  # the `valid_until` it was reminded of
+
+
+class EquipmentReminderRow(Record, Base):
+    __tablename__ = "osp_products_equipment_reminder"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "booking_id", "due_at", name="uq_osp_products_equipment_reminder_due"),
+    )
+
+    booking_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    due_at: Mapped[datetime] = mapped_column(UTCDateTime(timezone=True))

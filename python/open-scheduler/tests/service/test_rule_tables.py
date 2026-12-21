@@ -3,6 +3,7 @@ filtered to the tenant; a kind's `refused_resources` answers the allowed-resourc
 
 import uuid
 from collections.abc import Collection, Sequence
+from datetime import UTC, datetime
 
 import pytest
 from pydantic import BaseModel
@@ -11,7 +12,7 @@ from sqlalchemy import select
 from open_scheduler.errors import ValidationFailed
 from open_scheduler.hooks import User
 from open_scheduler.plugins import RefusalCheck, RuleCheck, RuleKind, RuleViolation, hookimpl
-from open_scheduler.schemas import BookingTypeOut, FreeTimeOut, PluginRuleIn, ResourceOut, WorkspaceOut
+from open_scheduler.schemas import BookingTypeOut, FreeTimeOut, PluginRuleIn, ResourceOut, WorkspaceIn, WorkspaceOut
 from open_scheduler.service import Scheduler, SchedulerSession
 from open_scheduler.storage import Database
 
@@ -121,3 +122,28 @@ def test_free_time_asks_the_kind_too(scheduler: Scheduler) -> None:
 
         assert free(drill.id).refused == [drill.id]
         assert free(lathe.id).slots
+
+
+def test_a_refusal_check_knows_the_time_and_the_workspaces_zone(db: Database) -> None:
+    seen: list[tuple[datetime, str]] = []
+
+    def noting(check: RefusalCheck) -> Collection[str]:
+        seen.append((check.now, check.time_zone))
+        return ()
+
+    class Noting:
+        OPEN_SCHEDULER_NAME = "noting"
+        OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"
+
+        @hookimpl
+        def rule_kinds(self) -> list[RuleKind]:
+            return [RuleKind("noting.day", NoParams, lambda _: (), noting)]
+
+    now = datetime(2027, 3, 10, 8, tzinfo=UTC)
+    scheduler = Scheduler(db, plugins=[Noting()], load_entry_points=False, clock=lambda: now)
+    with scheduler.session("acme", SETUP) as s:
+        ws = s.workspaces.create(WorkspaceIn(name="Lab", time_zone="Asia/Tokyo"))
+        place(s, ws, resource(s, "Lathe"))
+        kind = booking_type(s, ws, rules=[PluginRuleIn(kind="plugin", name="noting.day")])
+        s.principal_directory.allowed_resources(ws.id, kind.id)
+    assert seen == [(now, "Asia/Tokyo")]

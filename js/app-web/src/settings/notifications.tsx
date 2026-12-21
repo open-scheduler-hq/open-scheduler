@@ -1,7 +1,7 @@
 /**
  * The notification settings of an organization (`/o/<id>/settings/notifications`): a row per kind of notice and a
- * column per channel, a box in each; "Save" sends the boxes that changed. Kinds and channels the app has no text for
- * (a plugin's) show by their names.
+ * column per channel, a box in each; "Save" sends the boxes that changed. A plugin's kind is named by the plugin's own
+ * text `<kind>.name`; a kind or channel without a text shows by its id.
  */
 import { useState } from 'react';
 import { unwrap } from '../api/problems';
@@ -28,7 +28,7 @@ export function NotificationsPage() {
   for (const kind of shown?.kinds ?? []) {
     for (const [channel, enabled] of Object.entries(kind.channels)) stored.set(cell(kind.kind, channel), enabled);
   }
-  const kindName = (kind: string) => keyOrText(t, `app.notifications.kind.${kind}`, kind);
+  const kindName = (kind: string) => keyOrText(t, `app.notifications.kind.${kind}`, keyOrText(t, `${kind}.name`, kind));
   const channelName = (channel: string) => keyOrText(t, `app.notifications.channel.${channel}`, channel);
 
   const toggle = (kind: string, channel: string, enabled: boolean) => {

@@ -183,7 +183,10 @@ def plugin_refusals(
         return set()
     try:
         params = kind.params.model_validate(rule.params)
-        answer = kind.refused_resources(RefusalCheck(read, s, user, groups, booking_type_id, params, index, covered))
+        workspace = get_or_404(s, Workspace, uuid.UUID(read.workspace_id))
+        when = (ctx.now(), workspace.time_zone)
+        check = RefusalCheck(read, s, user, groups, booking_type_id, params, index, covered, *when)
+        answer = kind.refused_resources(check)
     except Exception:  # a plugin's failure leaves the read as the core rules answer it
         _log.exception("the rule kind %s failed to answer refused_resources", rule.name)
         return set()

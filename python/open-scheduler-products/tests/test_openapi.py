@@ -31,6 +31,19 @@ def test_it_holds_the_plugins_routes_and_what_they_answer() -> None:
         "/v1/plugins/products/leave/people/{person_id}/allowances/{quota_id}",
         "/v1/plugins/products/leave/types",
         "/v1/plugins/products/leave/types/{booking_type_id}/counts",
+        "/v1/plugins/products/equipment",
+        "/v1/plugins/products/equipment/categories",
+        "/v1/plugins/products/equipment/categories/{resource_type_id}",
+        "/v1/plugins/products/equipment/categories/{resource_type_id}/hours",
+        "/v1/plugins/products/equipment/items/{resource_id}",
+        "/v1/plugins/products/equipment/items/{resource_id}/hours",
+        "/v1/plugins/products/equipment/items/{resource_id}/out-of-service",
+        "/v1/plugins/products/equipment/outages",
+        "/v1/plugins/products/equipment/outages/{booking_id}/reopen",
+        "/v1/plugins/products/equipment/hours",
+        "/v1/plugins/products/equipment/qualifications",
+        "/v1/plugins/products/equipment/qualifications/mine",
+        "/v1/plugins/products/equipment/qualifications/{qualification_id}",
     }
     schemas = document["components"]["schemas"]
     assert "email_differs" in schemas["PersonOut"]["properties"]

@@ -2517,6 +2517,7 @@ EVENT_ACTIONS: dict[str, tuple[str, ...]] = {
         ),
         _CHANGED,
     ),
+    "workspace": (*_CHANGED, "reminded"),  # a plugin's reminder (M10 spec §3.12)
     "role_assignment": ("created", "deleted"),  # assignments are made and removed, never changed
     "approval_substitute": ("created", "deleted"),  # rows too (M8 spec §3.3)
     # a stage approved, the request moved on (M8 spec §3.4); checked out, returned, overdue (§5.1); a plugin's reminder
@@ -2926,6 +2927,7 @@ class ProductActivationOut(_Out):
 # --- notices (M7 spec §2.6) -------------------------------------------------------------------------------------------
 
 NoticeLevel = Literal["full", "private", "ids"]
+NoticeSubject = Literal["booking", "series", "workspace"]
 
 
 class NoticeItem(_Out):
@@ -2933,14 +2935,14 @@ class NoticeItem(_Out):
     or series as its `GET` gives it to them; `private`, its private block; `ids`, no subject (it's gone, or they may
     no longer see even that). `title` and `lines` are its texts in the asked locale and time zone, cut to the level, as
     are `actor_name` and `comment`; a deletion's still say the type and the dates of what was deleted, to who could see
-    it. `read_at`: when they marked it read."""
+    it. A notice about a workspace has no `subject`. `read_at`: when they marked it read."""
 
     id: uuid.UUID
     kind: str
     created_at: datetime
     read_at: datetime | None
     workspace_id: uuid.UUID | None
-    subject_kind: Literal["booking", "series"]
+    subject_kind: NoticeSubject
     subject_id: uuid.UUID
     level: NoticeLevel
     subject: BookingOut | SeriesOut | PrivateBookingOut | None

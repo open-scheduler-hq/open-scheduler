@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 
-from ..errors import InUse, NotFound, ProductActive
+from ..errors import Forbidden, InUse, NotFound, ProductActive
 from ..schemas import WorkspaceIn, WorkspaceOut, WorkspacePage, WorkspacePatch
 from ..storage.models import (
     ApprovalSubstitute,
@@ -85,6 +85,19 @@ class Workspaces:
             out = workspace_out(get_or_404(s, Workspace, id))
             self._ctx.authorize("workspace.view", out)
             return out
+
+    def remind(self, id: uuid.UUID, about: str) -> None:
+        """Emit `workspace.reminded`, for a plugin only, as `bookings.remind` does for a booking (M10 spec §3.12): for a
+        notice that isn't about a booking. `about` (1–255 characters) tells the plugin's notice kind what it is about
+        (`NoticeContext.about`) and never leaves the server: the event shows only the workspace, which is unchanged.
+        403 `plugin.only` for anyone else; 404 for a workspace not in the tenant."""
+        if not 1 <= len(about) <= 255:
+            raise ValueError("about must have 1 to 255 characters")
+        with self._ctx.write() as s:
+            if s.info.get(events.AS_PLUGIN_KEY) is None and not self._ctx.user.id.startswith("plugin:"):
+                raise Forbidden("only a plugin may remind about a workspace", code="plugin.only")
+            out = workspace_out(get_or_404(s, Workspace, id))
+            events.acted(s, "workspace", "reminded", out, out, workspace_id=id, facts={"about": about})
 
     def create(self, data: WorkspaceIn) -> WorkspaceOut:
         refuse_reserved_external_id(data.external_id)

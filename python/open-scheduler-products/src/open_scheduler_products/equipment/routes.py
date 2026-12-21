@@ -1,0 +1,332 @@
+"""Equipment's routes under `/v1/plugins/products/equipment` (M10 spec §6.2): the categories, the marks "qualification
+required" and the opening hours. Changing them is `products.equipment_catalogue` (`products.catalogue_manage`); items,
+the tree and the booking types' rules use the core API."""
+
+import uuid
+from typing import Annotated, Final, Literal
+
+from fastapi import APIRouter, Query, Response
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
+
+from open_scheduler.engine.fields import Issue
+from open_scheduler.errors import Forbidden, ValidationFailed
+from open_scheduler.plugins import Session
+from open_scheduler.schemas import BookingOut, CalendarPatch, WeekPatternIn
+from open_scheduler.service import SchedulerSession
+
+from ..models import EquipmentCategoryRow, EquipmentItemRow
+from .categories import (
+    add_category,
+    categories,
+    category_row,
+    delete_category,
+    equipment_workspace_id,
+    item_of,
+    maintenance_type,
+    mark_item,
+    restore_rule,
+)
+from .hours import HoursIn, HoursOut, clear_own_hours, hours_calendar, set_own_hours
+from .outages import OutageIn, OutagePage, list_outages, reopen, take_out
+from .presets import Preset
+from .qualifications import (
+    MAX_PAGE,
+    QualificationChanged,
+    QualificationIn,
+    QualificationOut,
+    QualificationPage,
+    QualificationPatch,
+    QualificationsLeft,
+    change_qualification,
+    give_qualification,
+    list_qualifications,
+    my_qualifications,
+    remove_qualification,
+)
+
+__all__ = ["add_equipment_routes"]
+
+CATALOGUE: Final = "products.equipment_catalogue"
+OUTAGE: Final = "products.equipment_outage"
+QUALIFICATIONS: Final = "products.equipment_qualifications"
+
+
+class _In(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class CategoryIn(_In):
+    """`preset`: what the new category starts as; everything can be changed afterwards. `language`: of its fields'
+    names."""
+
+    name: Annotated[str, Field(min_length=1, max_length=200)]
+    preset: Preset = "loan"
+    language: Literal["en", "de"] = "en"
+
+
+class RequiredIn(_In):
+    qualification_required: bool
+
+
+class CategoryOut(BaseModel):
+    resource_type_id: uuid.UUID
+    booking_type_id: uuid.UUID
+    preset: Preset
+    qualification_required: bool
+    own_hours: bool
+
+
+class RequiredOut(BaseModel):
+    qualification_required: bool
+
+
+class EquipmentOut(BaseModel):
+    """Equipment's workspace and categories, the items marked "qualification required" themselves, and which of the
+    plugin's actions the caller may take, a hint for what a UI shows."""
+
+    workspace_id: uuid.UUID
+    maintenance_type_id: uuid.UUID | None
+    categories: list[CategoryOut]
+    required_items: list[uuid.UUID]
+    can: list[str]
+
+
+def _catalogue(session: SchedulerSession) -> uuid.UUID:
+    """Equipment's workspace, once the caller may change the catalogue; 409 without Equipment."""
+    workspace = equipment_workspace_id(session)
+    session.authorize(CATALOGUE)
+    return workspace
+
+
+def _qualifications(session: SchedulerSession) -> uuid.UUID:
+    """Equipment's workspace, once the caller may read and change everyone's qualifications."""
+    workspace = equipment_workspace_id(session)
+    session.authorize(QUALIFICATIONS, workspace_id=workspace)
+    return workspace
+
+
+def _desk(session: SchedulerSession) -> uuid.UUID:
+    """Equipment's workspace, once the caller may take items out of service."""
+    workspace = equipment_workspace_id(session)
+    session.authorize(OUTAGE, workspace_id=workspace)
+    return workspace
+
+
+def _category(session: SchedulerSession, row: EquipmentCategoryRow, hours: uuid.UUID) -> CategoryOut:
+    return CategoryOut(
+        resource_type_id=row.resource_type_id,
+        booking_type_id=row.booking_type_id,
+        preset=row.preset,  # type: ignore[arg-type]  # pyright: ignore[reportArgumentType]
+        qualification_required=row.qualification_required,
+        own_hours=session.resource_types.get(row.resource_type_id).calendar_id != hours,
+    )
+
+
+def _allowed(session: SchedulerSession, action: str, workspace_id: uuid.UUID | None = None) -> bool:
+    try:
+        session.authorize(action, workspace_id=workspace_id)
+    except Forbidden:
+        return False
+    return True
+
+
+def add_equipment_routes(found: APIRouter) -> None:
+    @found.get("/equipment")
+    def get_equipment(session: Session) -> EquipmentOut:
+        """Equipment & rooms as its members see it."""
+        with session.read() as s:
+            workspace = session.workspaces.get(equipment_workspace_id(session))
+            hours = hours_calendar(session).id
+            return EquipmentOut(
+                workspace_id=workspace.id,
+                maintenance_type_id=maintenance_type(session, workspace.id),
+                categories=[_category(session, row, hours) for row in categories(s)],
+                required_items=list(s.scalars(select(EquipmentItemRow.resource_id).order_by(EquipmentItemRow.id))),
+                can=[
+                    *([CATALOGUE] if _allowed(session, CATALOGUE) else []),
+                    *([OUTAGE] if _allowed(session, OUTAGE, workspace.id) else []),
+                    *([QUALIFICATIONS] if _allowed(session, QUALIFICATIONS, workspace.id) else []),
+                ],
+            )
+
+    @found.post("/equipment/categories", status_code=201)
+    def post_category(session: Session, body: CategoryIn) -> CategoryOut:
+        """Add a category: a resource type and its booking type, with the preset's fields and rules."""
+        with session.write():
+            workspace = _catalogue(session)
+            with session.as_plugin():
+                row = add_category(session, workspace, body.name, body.preset, language=body.language)
+                return _category(session, row, hours_calendar(session).id)
+
+    @found.patch("/equipment/categories/{resource_type_id}")
+    def patch_category(session: Session, resource_type_id: uuid.UUID, body: RequiredIn) -> RequiredOut:
+        """Whether every item of the category needs a qualification to be booked."""
+        with session.write() as s:
+            _catalogue(session)
+            row = category_row(s, resource_type_id)
+            row.qualification_required = body.qualification_required
+            if body.qualification_required:
+                with session.as_plugin():
+                    restore_rule(session, row)
+        return RequiredOut(qualification_required=body.qualification_required)
+
+    @found.delete("/equipment/categories/{resource_type_id}", status_code=204)
+    def remove_category(session: Session, resource_type_id: uuid.UUID) -> Response:
+        """Delete a category with its booking type, own hours and qualifications; 409 `products.category_in_use`
+        while it has items or bookings."""
+        with session.write() as s:
+            _catalogue(session)
+            row = category_row(s, resource_type_id)
+            with session.as_plugin():
+                delete_category(session, row)
+        return Response(status_code=204)
+
+    @found.patch("/equipment/items/{resource_id}")
+    def patch_item(session: Session, resource_id: uuid.UUID, body: RequiredIn) -> RequiredOut:
+        """Whether this item needs a qualification of its own accord; its category's mark stands beside it."""
+        with session.write():
+            _catalogue(session)
+            with session.as_plugin():
+                mark_item(session, resource_id, body.qualification_required)
+        return RequiredOut(qualification_required=body.qualification_required)
+
+    @found.get("/equipment/hours")
+    def get_hours(session: Session) -> HoursOut:
+        """The opening hours, which a category or an item without its own follows."""
+        with session.read():
+            session.workspaces.get(equipment_workspace_id(session))
+            calendar = hours_calendar(session)
+            return HoursOut(calendar_id=calendar.id, weeks=calendar.weeks)
+
+    @found.put("/equipment/hours")
+    def put_hours(session: Session, body: HoursIn) -> HoursOut:
+        with session.write():
+            _catalogue(session)
+            with session.as_plugin():
+                return _set_hours(session, body.weeks)
+
+    @found.put("/equipment/categories/{resource_type_id}/hours")
+    def put_category_hours(session: Session, resource_type_id: uuid.UUID, body: HoursIn) -> HoursOut:
+        """A category's own opening hours; the product's public holidays and closed days still apply."""
+        with session.write() as s:
+            _catalogue(session)
+            row = category_row(s, resource_type_id)
+            with session.as_plugin():
+                made = set_own_hours(session, session.resource_types.get(row.resource_type_id), body.weeks)
+                return HoursOut(calendar_id=made.id, weeks=made.weeks)
+
+    @found.delete("/equipment/categories/{resource_type_id}/hours", status_code=204)
+    def delete_category_hours(session: Session, resource_type_id: uuid.UUID) -> Response:
+        """The category follows the product's opening hours again."""
+        with session.write() as s:
+            _catalogue(session)
+            row = category_row(s, resource_type_id)
+            with session.as_plugin():
+                clear_own_hours(session, session.resource_types.get(row.resource_type_id))
+        return Response(status_code=204)
+
+    @found.put("/equipment/items/{resource_id}/hours")
+    def put_item_hours(session: Session, resource_id: uuid.UUID, body: HoursIn) -> HoursOut:
+        """An item's own opening hours."""
+        with session.write():
+            _catalogue(session)
+            with session.as_plugin():
+                made = set_own_hours(session, item_of(session, resource_id)[0], body.weeks)
+                return HoursOut(calendar_id=made.id, weeks=made.weeks)
+
+    @found.delete("/equipment/items/{resource_id}/hours", status_code=204)
+    def delete_item_hours(session: Session, resource_id: uuid.UUID) -> Response:
+        """The item follows its category's opening hours again."""
+        with session.write():
+            _catalogue(session)
+            with session.as_plugin():
+                clear_own_hours(session, item_of(session, resource_id)[0])
+        return Response(status_code=204)
+
+    @found.get("/equipment/qualifications")
+    def get_qualifications(
+        session: Session,
+        user_id: Annotated[str | None, Query(max_length=255)] = None,
+        target_id: uuid.UUID | None = None,
+        expiring_days: Annotated[int | None, Query(ge=0, le=3650)] = None,
+        limit: Annotated[int, Query(ge=1, le=MAX_PAGE)] = 100,
+        cursor: Annotated[str | None, Query(max_length=1000)] = None,
+    ) -> QualificationPage:
+        """Everyone's qualifications (Equipment's admins), soonest to end first; `expiring_days`: only those ending
+        from today to that many days ahead."""
+        with session.read():
+            workspace = _qualifications(session)
+            return list_qualifications(
+                session,
+                workspace,
+                user_id=user_id,
+                target_id=target_id,
+                expiring_days=expiring_days,
+                limit=limit,
+                cursor=cursor,
+            )
+
+    @found.get("/equipment/qualifications/mine")
+    def get_my_qualifications(session: Session) -> QualificationPage:
+        """The caller's own qualifications."""
+        with session.read():
+            session.workspaces.get(equipment_workspace_id(session))
+            return my_qualifications(session)
+
+    @found.post("/equipment/qualifications", status_code=201)
+    def post_qualification(session: Session, body: QualificationIn) -> QualificationOut:
+        """Qualify an account for an item or a whole category; 409 `products.qualification_exists` when it is."""
+        with session.read():
+            _qualifications(session)
+        if not session.known_user(body.user_id):  # the host is asked outside the write
+            raise ValidationFailed([Issue("reference.not_found", ("user_id",), {"id": body.user_id})])
+        with session.write():
+            _qualifications(session)
+            return give_qualification(session, body)
+
+    @found.patch("/equipment/qualifications/{qualification_id}")
+    def patch_qualification(
+        session: Session, qualification_id: uuid.UUID, body: QualificationPatch
+    ) -> QualificationChanged:
+        """Change its last day, and tell how many of the person's bookings ahead aren't covered now."""
+        with session.write():
+            workspace = _qualifications(session)
+            return change_qualification(session, workspace, qualification_id, body.valid_until)
+
+    @found.delete("/equipment/qualifications/{qualification_id}")
+    def delete_qualification(session: Session, qualification_id: uuid.UUID) -> QualificationsLeft:
+        """Take it away, and tell how many of the person's bookings ahead aren't covered now."""
+        with session.write():
+            workspace = _qualifications(session)
+            return remove_qualification(session, workspace, qualification_id)
+
+    @found.post("/equipment/items/{resource_id}/out-of-service", status_code=201)
+    def post_out_of_service(session: Session, resource_id: uuid.UUID, body: OutageIn) -> BookingOut:
+        """Take an item, or some of its pieces, out of service (desk staff), over the bookings it has, which stay; 409
+        `products.already_out_of_service` with what is `left`."""
+        with session.write():
+            workspace = _desk(session)
+            with session.as_plugin():
+                made = take_out(session, workspace, resource_id, body)
+            return session.bookings.get(made)  # as the caller sees it
+
+    @found.get("/equipment/outages")
+    def get_outages(session: Session) -> OutagePage:
+        """What is out of service, or will be, with the bookings in the way."""
+        with session.read():
+            return list_outages(session, _desk(session))
+
+    @found.post("/equipment/outages/{booking_id}/reopen", status_code=204)
+    def post_reopen(session: Session, booking_id: uuid.UUID) -> Response:
+        """Put it back into service now, or call off what hasn't begun; 409 `products.outage_over` when it is back."""
+        with session.write():
+            workspace = _desk(session)
+            with session.as_plugin():
+                reopen(session, workspace, booking_id)
+        return Response(status_code=204)
+
+
+def _set_hours(session: SchedulerSession, weeks: list[WeekPatternIn]) -> HoursOut:
+    made = session.calendars.update(hours_calendar(session).id, CalendarPatch(weeks=weeks))
+    return HoursOut(calendar_id=made.id, weeks=made.weeks)

@@ -120,6 +120,27 @@ describe('the plugins’ settings panels', () => {
     expect(screen.queryByText('Demo panel body')).toBeNull();
   });
 
+  it('names a plugin’s notice kinds by the plugin’s own texts, and by their ids without one', async () => {
+    const demo = pluginOut('demo', { messages: { 'demo.due.name': 'A loan is due', 'demo.due.title': '{x} is due' } });
+    const kinds = ['demo.due', 'demo.other'].map((kind) => ({
+      kind,
+      email_default: true,
+      channels: { inbox: true },
+    }));
+    renderApp(
+      '/o/a/settings/notifications',
+      apiFor(sessionOut(), undefined, {
+        'GET /api/v1/plugins': () => json([demo]),
+        'GET /api/v1/workspaces': () => json({ items: [], next_cursor: null, actions: {} }),
+        'GET /api/v1/notices/count': () => json({ unread: 0 }),
+        'GET /api/app/v1/me/notifications': () => json({ channels: ['inbox'], kinds }),
+      }),
+      { plugins: { registry: createRegistry() } },
+    );
+    expect(await screen.findByRole('rowheader', { name: 'A loan is due' })).toBeTruthy();
+    expect(screen.getByRole('rowheader', { name: 'demo.other' })).toBeTruthy();
+  });
+
   it('shows a plain title as it is', async () => {
     const { module } = demoModule([{ title: 'Ticket sync' }]);
     renderApp('/o/a/settings/panels/demo.panel', api([DEMO]), {

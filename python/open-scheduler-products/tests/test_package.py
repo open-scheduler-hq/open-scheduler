@@ -29,6 +29,8 @@ def test_the_plugin_offers_the_three_templates() -> None:
         "products.planning",
         "products.leave_product",
         "products.leave_samples",
+        "products.equipment_product",
+        "products.equipment_samples",
     ]
     assert [t.name for t in plugin.templates()] == names
 
