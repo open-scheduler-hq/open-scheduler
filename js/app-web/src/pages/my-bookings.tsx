@@ -2,8 +2,8 @@
  * My bookings (`/o/:org/my`): the person's bookings from today to 400 days ahead (the library's widest window), by
  * start, with their status, their workspace, and "Cancel booking" where the server allows it.
  */
-import type { Booking, BookingAction, User } from '@open-scheduler/core';
-import { useState } from 'react';
+import type { ApiClient, Booking, BookingAction, User } from '@open-scheduler/core';
+import { type ReactNode, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { problemOf, unwrap } from '../api/problems';
 import type { AiProposalSummary } from '../api/types';
@@ -23,7 +23,48 @@ import { useDiscard } from './proposal';
 export const MY_WINDOW_DAYS = 400;
 export const MY_PAGE = 100;
 
-interface Row {
+/** A page of the person's bookings (`mine`), as the library sends it, with what they may do with each. */
+export interface MinePage {
+  items: Booking[];
+  allowed: Readonly<Record<string, readonly BookingAction[]>>;
+  users: User[];
+  next_cursor: string | null;
+}
+
+/**
+ * A page of the person's bookings from the start of today in `zone` to `MY_WINDOW_DAYS` ahead; `workspace`: only its;
+ * `overdue`: instead, the loans out past their end, whenever they began.
+ */
+export async function readMine(
+  library: ApiClient,
+  options: { zone: string; workspace?: string; overdue?: boolean; cursor?: string | null },
+  signal: AbortSignal,
+): Promise<MinePage> {
+  const when = options.overdue ? { overdue: true } : windowFromToday(options.zone, MY_WINDOW_DAYS);
+  const page = await unwrap(
+    library.GET('/v1/bookings', {
+      params: {
+        query: {
+          mine: true,
+          ...when,
+          ...(options.workspace ? { workspace_id: options.workspace } : {}),
+          include: 'allowed,users',
+          limit: MY_PAGE,
+          ...(options.cursor ? { cursor: options.cursor } : {}),
+        },
+      },
+      signal,
+    }),
+  );
+  return {
+    items: page.items,
+    allowed: page.allowed ?? {},
+    users: page.users ?? [],
+    next_cursor: page.next_cursor ?? null,
+  };
+}
+
+export interface MyRow {
   booking: Booking;
   allowed: readonly BookingAction[];
   names: Names;
@@ -33,32 +74,17 @@ export function MyBookingsPage() {
   const { t, zone } = useI18n();
   const { org = '' } = useParams();
   const { library } = useClients();
-  const paged = usePaged<Row>(
+  const paged = usePaged<MyRow>(
     async (cursor, signal) => {
-      const window = windowFromToday(zone, MY_WINDOW_DAYS);
-      const page = await unwrap(
-        library.GET('/v1/bookings', {
-          params: {
-            query: {
-              mine: true,
-              ...window,
-              include: 'allowed,users',
-              limit: MY_PAGE,
-              ...(cursor ? { cursor } : {}),
-            },
-          },
-          signal,
-        }),
-      );
-      const users: User[] = page.users ?? [];
+      const page = await readMine(library, { zone, cursor }, signal);
       const names = await readNames(
         library,
-        { workspaces: page.items.map((item) => item.workspace_id), users },
+        { workspaces: page.items.map((item) => item.workspace_id), users: page.users },
         signal,
       );
       const items = [...page.items]
         .sort((a, b) => Date.parse(a.start) - Date.parse(b.start))
-        .map((booking) => ({ booking, allowed: page.allowed?.[booking.id] ?? [], names }));
+        .map((booking) => ({ booking, allowed: page.allowed[booking.id] ?? [], names }));
       return { items, next_cursor: page.next_cursor };
     },
     [library, org, zone],
@@ -73,7 +99,7 @@ export function MyBookingsPage() {
         ) : (
           <ul className="booking-list">
             {items.map((row) => (
-              <BookingRow key={row.booking.id} row={row} organization={org} />
+              <MyBookingRow key={row.booking.id} row={row} organization={org} />
             ))}
           </ul>
         )}
@@ -83,7 +109,20 @@ export function MyBookingsPage() {
   );
 }
 
-function BookingRow(props: { row: Row; organization: string }) {
+/**
+ * A row of the person's bookings: its type, linked to its page, its time, its status and its workspace, and "Cancel
+ * booking" where the server allows it, saying a refusal under it. A product's page names its own `title` and `when`,
+ * adds a `note`, leaves out the workspace, or offers no Cancel (`cancel: false`).
+ */
+export function MyBookingRow(props: {
+  row: MyRow;
+  organization: string;
+  title?: string;
+  when?: ReactNode;
+  note?: ReactNode;
+  workspace?: boolean;
+  cancel?: boolean;
+}) {
   const { t, translator, zone } = useI18n();
   const { library } = useClients();
   const [booking, setBooking] = useState(props.row.booking);
@@ -103,20 +142,28 @@ function BookingRow(props: { row: Row; organization: string }) {
       setBusy(false);
     }
   };
-  const type = names.bookingType(booking.booking_type_id)?.name ?? t('app.names.unknown');
+  const type = props.title ?? names.bookingType(booking.booking_type_id)?.name ?? t('app.names.unknown');
+  const mayCancel =
+    props.cancel !== false &&
+    allowed.includes('cancel') &&
+    booking.status !== 'cancelled' &&
+    booking.status !== 'declined';
   return (
     <li className="booking-row">
       <div className="booking-row-main">
         <Link to={`/o/${org}/bookings/${encodeURIComponent(booking.id)}`} className="booking-row-title">
           {type}
         </Link>
-        <When start={booking.start} end={booking.end} />
+        {props.when ?? <When start={booking.start} end={booking.end} />}
         <span className={`booking-status status-${booking.status}`}>{t(`app.status.${booking.status}`)}</span>
-        <Link to={workspaceLink(props.organization, booking.workspace_id, booking.start, zone)}>
-          {names.workspace(booking.workspace_id) ?? t('app.names.unknown')}
-        </Link>
+        {props.note}
+        {props.workspace !== false && (
+          <Link to={workspaceLink(props.organization, booking.workspace_id, booking.start, zone)}>
+            {names.workspace(booking.workspace_id) ?? t('app.names.unknown')}
+          </Link>
+        )}
       </div>
-      {allowed.includes('cancel') && booking.status !== 'cancelled' && booking.status !== 'declined' && (
+      {mayCancel && (
         <ConfirmButton
           label={t('app.booking.cancel')}
           confirm={t('app.booking.cancelConfirm')}

@@ -93,6 +93,7 @@ __all__ = [
     "FieldOption",
     "FieldScope",
     "FieldType",
+    "FreeIssueOut",
     "FreeSlotOut",
     "FreeTimeOut",
     "GroupOut",
@@ -173,6 +174,7 @@ __all__ = [
     "QuotaWeightName",
     "RefusedResource",
     "RejectedOccurrence",
+    "ResourceFreeOut",
     "ResourceImportIn",
     "ResourceImportOut",
     "ResourceImportRowOut",
@@ -2379,6 +2381,23 @@ class FreeTimeOut(_Out):
     slots: list[FreeSlotOut]
     cut: bool
     refused: list[uuid.UUID]
+
+
+class FreeIssueOut(_Out):
+    """What a booking of that time would draw on the resource: a code of the booking checks (`booking.too_soon`,
+    `booking.conflict`, …) or `booking.refused`, when a rule refuses the user the resource; with the code's params."""
+
+    code: str
+    params: dict[str, Any]
+
+
+class ResourceFreeOut(_Out):
+    """One resource at one time (M10 spec §6.3): `left`, the fewest units free at any moment of it; `issues`, empty when
+    a booking of it draws nothing from the checks free time makes. Nothing about who holds it or why."""
+
+    resource_id: uuid.UUID
+    left: NonNegativeAmount
+    issues: list[FreeIssueOut]
 
 
 # --- live updates (M3 spec §6.2) --------------------------------------------------------------------------------------

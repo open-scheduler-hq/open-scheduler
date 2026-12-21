@@ -9,14 +9,14 @@ before the check, so autoflush can't leak the new values into the queries the ch
 """
 
 import uuid
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
 from sqlalchemy import select
 
 from ..engine import ACTIVE_STATUSES, BookingStatus
-from ..engine.fields import Issue, kept_values, visible_values
+from ..engine.fields import FieldDef, Issue, kept_values, visible_values
 from ..engine.statuses import Approval, StatusAction, approve_needed, initial_status, updated_status
 from ..errors import Forbidden, NotFound, Stale, ValidationFailed
 from ..ids import uuid7
@@ -69,6 +69,8 @@ from .visibility import Visibility
 
 __all__ = ["Bookings"]
 
+_BATCH = 500  # ids per IN list
+
 
 class Bookings:
     def __init__(self, ctx: Context) -> None:
@@ -87,6 +89,32 @@ class Bookings:
             visibility = Visibility(self._ctx, s)
             visibility.require(shown)
             return visibility.redacted(shown, defs)
+
+    def get_many(self, ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, BookingOut]:
+        """The bookings among `ids`, each as `get` gives it, read together; one that doesn't exist, or that the user may
+        not see (`get` would refuse it), is left out."""
+        wanted = list(set(ids))
+        found: dict[uuid.UUID, BookingOut] = {}
+        viewable: dict[uuid.UUID, bool] = {}
+        defs: dict[uuid.UUID, list[FieldDef]] = {}
+        now = self._ctx.now()
+        with self._ctx.read() as s:
+            visibility = Visibility(self._ctx, s)
+            for first in range(0, len(wanted), _BATCH):
+                rows = list(s.scalars(select(Booking).where(Booking.id.in_(wanted[first : first + _BATCH]))))
+                spaces = {row.workspace_id for row in rows} - viewable.keys()
+                for space in s.scalars(select(Workspace).where(Workspace.id.in_(spaces))) if spaces else ():
+                    viewable[space.id] = self._ctx.allowed("workspace.view", workspace_out(space))
+                kinds = {row.booking_type_id for row in rows} - defs.keys()
+                for kind in s.scalars(select(BookingType).where(BookingType.id.in_(kinds))) if kinds else ():
+                    defs[kind.id] = field_defs(kind.field_defs)  # kept, so each row's type isn't read again
+                rows = [row for row in rows if viewable.get(row.workspace_id, False)]
+                visibility.prime_rows(rows)
+                for row in rows:
+                    shown = booking_out(row, defs[row.booking_type_id], now=now)
+                    if visibility.booking(shown):
+                        found[row.id] = visibility.redacted(shown, defs[row.booking_type_id])
+        return found
 
     # --- writing ------------------------------------------------------------------------------------------------
 

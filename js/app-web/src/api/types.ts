@@ -51,6 +51,9 @@ export type PeopleCheckOut = Products['PeopleCheckOut'];
 export type PeopleImportOut = Products['ResourceImportOut'];
 export type PeopleInvitationOut = Schemas['PeopleInvitationOut'];
 export type PeopleInvitationsOut = Schemas['PeopleInvitationsOut'];
+// Equipment & rooms (M10 spec §6), from the products plugin's document.
+export type EquipmentOut = Products['EquipmentOut'];
+export type EquipmentCategoryOut = Products['CategoryOut'];
 
 // The library's types the admin screens for scheduling data use (part H1), from core's OpenAPI types.
 type Library = import('@open-scheduler/core').Schemas;

@@ -92,6 +92,7 @@
   "booking.overlap": "{resource_name} hat von {start, date, medium} {start, time, short} bis {end, date, medium} {end, time, short} bereits eine Buchung dieser Art.",
   "booking.concurrent_limit": "Höchstens {max, number} gleichzeitig{hasScope, select, yes { in {scope}} other {}}: Das wird ab {at, date, medium} {at, time, short} überschritten.",
   "booking.not_allowed_user": "{hasResource, select, yes {Nur die Personen, die bei {resource_name} eingetragen sind, dürfen es buchen.} other {Nur die Personen, die bei einer Ressource eingetragen sind, dürfen sie buchen.}}",
+  "booking.refused": "{hasResource, select, yes {{resource_name} können Sie nicht buchen.} other {Das können Sie nicht buchen.}}",
   "booking.blocked": "„{name}“ sperrt Buchungen von {start, date, medium} {start, time, short} bis {end, date, medium} {end, time, short}.",
   "rule.unknown_kind": "„{name}“ ist keine Regelart, die dieser Server kennt.",
   "rule.unavailable": "Die Regel „{name}“ kann auf diesem Server nicht geprüft werden.",

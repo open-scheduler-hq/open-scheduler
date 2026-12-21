@@ -1,0 +1,124 @@
+/**
+ * What Equipment & rooms' pages read together (M10 spec §6.2, §6.3): its zone, its categories with their booking rules'
+ * grid, its sites, its Maintenance and what the person may do there; and the day a link (`?date=`) opens.
+ */
+import type { ApiClient } from '@open-scheduler/core';
+import { useLocation } from 'react-router';
+import type { ProductsClient } from '../../api/clients';
+import { unwrap } from '../../api/problems';
+import type { EquipmentOut } from '../../api/types';
+import { type ApiState, useApi } from '../../api/use-api';
+import { readAll } from '../../reads/pages';
+import { useClients } from '../../session/session';
+
+export type Preset = EquipmentOut['categories'][number]['preset'];
+export type Handover = 'none' | 'staff' | 'self';
+
+export interface EquipmentCategory {
+  /** Its resource type's id: the category's items are of it. */
+  id: string;
+  name: string;
+  /** The booking type its items are booked with. */
+  bookingType: string;
+  preset: Preset;
+  /** Bookings start and end on a multiple of it, in minutes, in Equipment's zone. */
+  minuteStep: number;
+  /** Who hands its bookings over: `staff` at the desk, `self` the borrower, `none` nobody (a room). */
+  handover: Handover;
+  /** Whether each of its items needs a qualification to be booked. */
+  qualificationRequired: boolean;
+}
+
+export interface EquipmentSite {
+  /** Its group in Equipment's tree. */
+  id: string;
+  label: string;
+}
+
+export interface EquipmentData {
+  /** Equipment's time zone: every time a page shows or asks for is a time there. */
+  zone: string;
+  /** In the catalogue's order. */
+  categories: EquipmentCategory[];
+  /** The tree's top groups, in the tree's order. */
+  sites: EquipmentSite[];
+  /** The booking type that takes an item out of service; null when it is gone. */
+  maintenanceType: string | null;
+  /** The items marked "qualification required" themselves, beside their categories' mark. */
+  requiredItems: string[];
+  /** A hint for what a page offers; the server decides. `desk`: out of service; `admin`: the catalogue. */
+  can: { desk: boolean; admin: boolean };
+}
+
+const OUTAGE = 'products.equipment_outage';
+const CATALOGUE = 'products.equipment_catalogue';
+
+export async function readEquipment(
+  library: ApiClient,
+  products: ProductsClient,
+  workspace: string,
+  signal: AbortSignal,
+): Promise<EquipmentData> {
+  const [equipment, space, bookingTypes, resourceTypes, nodes] = await Promise.all([
+    unwrap(products.GET('/v1/plugins/products/equipment', { signal })),
+    unwrap(library.GET('/v1/workspaces/{workspace_id}', { params: { path: { workspace_id: workspace } }, signal })),
+    readAll((cursor) =>
+      unwrap(library.GET('/v1/booking-types', { params: { query: { workspace_id: workspace, cursor } }, signal })),
+    ),
+    readAll((cursor) =>
+      unwrap(library.GET('/v1/resource-types', { params: { query: { cursor, limit: 200 } }, signal })),
+    ),
+    unwrap(
+      library.GET('/v1/workspaces/{workspace_id}/nodes', { params: { path: { workspace_id: workspace } }, signal }),
+    ),
+  ]);
+  const categories = equipment.categories.flatMap((category): EquipmentCategory[] => {
+    const type = resourceTypes.find((item) => item.id === category.resource_type_id);
+    const booked = bookingTypes.find((item) => item.id === category.booking_type_id);
+    // An archived booking type takes no new bookings, a prototype none at all: nothing could book the category.
+    if (!type || !booked || booked.archived || booked.prototype) return [];
+    return [
+      {
+        id: type.id,
+        name: type.name,
+        bookingType: booked.id,
+        preset: category.preset,
+        minuteStep: booked.minute_step ?? 1,
+        handover: booked.handover ?? 'none',
+        qualificationRequired: category.qualification_required,
+      },
+    ];
+  });
+  const sites = nodes
+    .filter((node) => node.parent_id === null && node.resource_id === null)
+    .sort((a, b) => a.position - b.position)
+    .map((node) => ({ id: node.id, label: node.label ?? '' }));
+  return {
+    zone: space.time_zone,
+    categories,
+    sites,
+    maintenanceType: equipment.maintenance_type_id,
+    requiredItems: equipment.required_items,
+    can: { desk: equipment.can.includes(OUTAGE), admin: equipment.can.includes(CATALOGUE) },
+  };
+}
+
+export function useEquipment(workspace: string): ApiState<EquipmentData> {
+  const { library, products } = useClients();
+  return useApi((signal) => readEquipment(library, products, workspace, signal), [library, products, workspace]);
+}
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The day a link's `?date=YYYY-MM-DD` names, a real one; else null. */
+export function linkedDay(search: string): string | null {
+  const day = new URLSearchParams(search).get('date');
+  if (!day || !DAY.test(day)) return null;
+  const parsed = new Date(`${day}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === day ? day : null;
+}
+
+/** The day the address's `?date=` names (Find & book opens on it); null without one. */
+export function useLinkedDay(): string | null {
+  return linkedDay(useLocation().search);
+}

@@ -87,6 +87,8 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
             "service in that time.} other {Only # pieces are still in service in that time.}}"
         ),
         "products.outage_over": "This is back in service already.",
+        "products.not_back_yet": "It isn't back yet from an earlier loan.",
+        "products.out_of_service_then": "{resource_name} is out of service then.",
         "products.not_an_outage": "Nothing is out of service by this id.",
         "products.equipment_return_due.name": "Something you borrowed is due back",
         "products.equipment_return_due.title": "{resource} is due back",
@@ -227,6 +229,8 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
             "ein Stück in Betrieb.} other {In dieser Zeit sind nur noch # Stück in Betrieb.}}"
         ),
         "products.outage_over": "Das ist bereits wieder in Betrieb.",
+        "products.not_back_yet": "Es ist von einer früheren Ausleihe noch nicht zurück.",
+        "products.out_of_service_then": "{resource_name} ist dann außer Betrieb.",
         "products.not_an_outage": "Dazu ist nichts außer Betrieb.",
         "products.equipment_return_due.name": "Etwas Ausgeliehenes muss zurückgegeben werden",
         "products.equipment_return_due.title": "{resource}: Rückgabe steht an",

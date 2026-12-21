@@ -73,14 +73,19 @@ function englishBlock(file: string): string {
   return readFileSync(join(ROOT, file), 'utf8').split('"en": {')[1]?.split('\n    },\n')[0] ?? '';
 }
 
-/** A block's texts written on one line, by code. */
+/** A block's texts by code: those on one line, and those written over several, as `"code": ("part " "part"),`. */
 function oneLineTexts(block: string): Record<string, string> {
-  return Object.fromEntries(
-    [...block.matchAll(/^ {8}"([a-z0-9_.]+)": "((?:[^"\\]|\\.)*)",$/gm)].map((match) => [
+  const single = [...block.matchAll(/^ {8}"([a-z0-9_.]+)": "((?:[^"\\]|\\.)*)",$/gm)].map((match) => [
+    match[1] ?? '',
+    match[2] ?? '',
+  ]);
+  const several = [...block.matchAll(/^ {8}"([a-z0-9_.]+)": \(\n((?: {12}"(?:[^"\\]|\\.)*"\n)+) {8}\),$/gm)].map(
+    (match) => [
       match[1] ?? '',
-      match[2] ?? '',
-    ]),
+      [...(match[2] ?? '').matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((part) => part[1] ?? '').join(''),
+    ],
   );
+  return Object.fromEntries([...single, ...several]);
 }
 
 const PRODUCTS_ENGLISH = englishBlock('python/open-scheduler-products/src/open_scheduler_products/texts.py');

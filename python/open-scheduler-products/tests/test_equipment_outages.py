@@ -1,10 +1,11 @@
 """Items out of service (M10 spec §6.2): a Maintenance booking the desk makes over what is booked, until reopened."""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
+from sqlalchemy import event
 
 from open_scheduler.storage import Database
 
@@ -177,3 +178,55 @@ def test_a_loan_that_is_back_isnt_overlapped(shop: Shop) -> None:
     assert _listed(shop)[0]["overlapping_count"] == 1
     shop.call("POST", f"/bookings/{loan['id']}/return", {}, status=200, user="desk")
     assert _listed(shop)[0]["overlapping_count"] == 0
+
+
+def test_the_outages_come_in_pages(shop: Shop) -> None:
+    rooms = [shop.item(f"Room {n}", "room") for n in range(5)]
+    made = [_out(shop, room, start=f"2027-03-1{6 + n % 3}T09:00:00Z")["id"] for n, room in enumerate(rooms)]
+    by_start = [made[0], made[3], made[1], made[4], made[2]]
+    seen: list[str] = []
+    cursor: str | None = None
+    for size in (2, 2, 1):
+        params: dict[str, Any] = {"limit": 2, **({"cursor": cursor} if cursor else {})}
+        page = shop.call("GET", OUTAGES, status=200, user="desk", params=params)
+        assert len(page["items"]) == size
+        seen += [listed["booking"]["id"] for listed in page["items"]]
+        cursor = page["next_cursor"]
+    assert (seen, cursor) == (by_start, None)
+    assert len(shop.call("GET", OUTAGES, status=200, user="desk")["items"]) == 5  # 50 a page
+    shop.call("GET", OUTAGES, status=422, user="desk", params={"limit": 51})
+    assert codes(shop.call("GET", OUTAGES, status=422, user="desk", params={"cursor": "nonsense"})) == ["value.invalid"]
+
+
+def queries(db: Database, read: Callable[[], object]) -> int:
+    """How many statements `read` runs."""
+    count = 0
+
+    def add(*_: object) -> None:
+        nonlocal count
+        count += 1
+
+    event.listen(db.engine, "before_cursor_execute", add)
+    try:
+        read()
+    finally:
+        event.remove(db.engine, "before_cursor_execute", add)
+    return count
+
+
+def test_a_page_costs_the_same_queries_however_many_outages_it_has(db: Database, shop: Shop) -> None:
+    """The bookings in the way of a page's items are read together, and so are the bookings (D1's deferred M5)."""
+
+    def more(count: int) -> None:
+        for n in range(count):
+            laptops = shop.item(f"Laptops {n}", "loan", capacity=3)
+            for day in ("2027-03-16", "2027-03-17"):
+                shop.book("loan", laptops, f"{day}T09:00:00Z", f"{day}T10:00:00Z")
+            _out(shop, laptops)
+
+    more(2)
+    read = lambda: _listed(shop)  # noqa: E731
+    few = queries(db, read)
+    more(4)
+    assert queries(db, read) == few
+    assert [o["overlapping_count"] for o in _listed(shop)] == [2] * 6

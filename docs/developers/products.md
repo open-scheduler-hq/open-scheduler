@@ -305,7 +305,10 @@ Its routes, under `/v1/plugins/products/equipment`:
 | `PATCH /categories/{id}`, `PATCH /items/{id}` | equipment admins | `qualification_required` |
 | `GET`, `PUT /hours`; `PUT`, `DELETE /categories/{id}/hours` and `/items/{id}/hours` | members read, equipment admins write | the opening hours, and own hours |
 | `GET`, `POST /qualifications`, `PATCH`, `DELETE /qualifications/{id}`; `GET /qualifications/mine` | equipment admins; everyone's own | who may book what, until when |
-| `POST /items/{id}/out-of-service`, `GET /outages`, `POST /outages/{id}/reopen` | desk staff, equipment admins | out of service, with the bookings in the way |
+| `POST /items/{id}/out-of-service`, `GET /outages` (paged), `POST /outages/{id}/reopen` | desk staff, equipment admins | out of service, with the bookings in the way |
+| `GET /find?start&end&category&site&free&amount` | members | Find & book: each item's units left then and what a booking of it would draw, 50 a page |
+| `GET /items/{id}` | members | an item for its page: its category, whether the caller is qualified, what of it is out of service |
+| `GET /out-of-service?booking_id=…` | members | of up to 50 bookings the caller may see, those whose item is out of service in their time |
 
 A category's `{id}` is its resource type's. Items, the tree and the booking types' rules use the core API.
 

@@ -117,7 +117,15 @@ Everything below will be the first release, 0.1.0: the v1 roadmap ([docs/roadmap
   category and item, qualifications with a last day (the rule kind `products.qualified`), items out of service over the
   bookings they have, and daily reminders of loans due the next working day and qualifications ending within 30 days.
   Under `/v1/plugins/products/equipment`, with the permissions `products.catalogue_manage` and
-  `products.equipment_out_of_service`. The web app's pages for it follow.
+  `products.equipment_out_of_service`.
+- **Equipment & rooms in the web app** (M10 spec §6.3): Find & book (a time, a category, a site and "only what is
+  free"; each item with what is left, or why it can't be booked then, and a booking form of its own, with "For" for desk
+  staff), My bookings with loans out and their due dates, Today at the desk (overdue, to hand over, due back today, out
+  of service; a return with a problem note that takes the loan's units out of service), and an item's page, which its
+  QR code opens, with what is out of service and the desk's loans and hand-overs. Approvals say when a request's item is
+  out of service. In English and German, without the library's words. The admin's pages follow.
+- **`availability.free_each`**: for one time and up to 100 resources, each one's units left and what a booking of a
+  type would draw there, in shared reads. **`bookings.get_many`**: many bookings in one read, as `get` gives them.
 - **A plugin's reminder about a workspace** (M10 spec §3.12): `workspaces.remind(id, about)`, for plugins only, emits
   `workspace.reminded`, which a notice kind can turn into a notice about the workspace, for user ids or for its admins
   (`"admins"`). Notice kinds name the values that are dates or users (`date_values`, `user_values`), written out for

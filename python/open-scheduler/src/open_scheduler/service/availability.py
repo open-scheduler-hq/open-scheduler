@@ -12,11 +12,11 @@ from sqlalchemy import select
 from ..engine import ACTIVE_STATUSES, Allocation, Blocks, BookingSpec, BookingStatus, OnConflict
 from ..engine.durations import Duration, add_duration, parse_duration
 from ..engine.fields import Issue
-from ..engine.free import FreeQuery, ResourceFacts, default_step, free_slots
+from ..engine.free import FreeQuery, ResourceFacts, default_step, free_at, free_slots
 from ..engine.localtime import zone
 from ..engine.rules import AllowedUsersRule, Granularity, PluginRule, TypeRules, allowed_users_refusal, applicable
 from ..errors import ValidationFailed
-from ..schemas import FreeSlotOut, FreeTimeOut
+from ..schemas import FreeIssueOut, FreeSlotOut, FreeTimeOut, ResourceFreeOut, to_json_value
 from ..storage.models import Booking, BookingResource, BookingType, Resource, Workspace, WorkspaceNode
 from ..storage.tenant import OSSession
 from .blocked_periods import covering_periods
@@ -27,11 +27,14 @@ from .convert import workspace_out
 from .principals import plugin_refusals
 from .rule_read import SessionRead
 
-__all__ = ["MAX_FREE_RESOURCES", "MAX_FREE_WINDOW", "Availability"]
+__all__ = ["MAX_EACH_RESOURCES", "MAX_FREE_RESOURCES", "MAX_FREE_WINDOW", "Availability"]
 
 MAX_FREE_WINDOW: Final = timedelta(days=62)
 MAX_FREE_RESOURCES: Final = 20
 MAX_FREE_SLOTS: Final = 50
+MAX_EACH_RESOURCES: Final = 100
+_HIDDEN: Final = ("booking_ids", "involved_ids")  # whose bookings: never said here
+_CAPACITY: Final = ("booking.conflict", "booking.over_capacity")
 _PAD: Final = timedelta(hours=3)  # as the engine pads: a calendar length isn't monotone across a fold
 _REFERENCE: Final = datetime(2001, 1, 1).astimezone(zone("UTC"))
 
@@ -189,6 +192,101 @@ class Availability:
             cut=found.cut,
             refused=[],
         )
+
+    def free_each(
+        self,
+        workspace_id: uuid.UUID,
+        resource_ids: Sequence[uuid.UUID],
+        *,
+        start: datetime,
+        end: datetime,
+        booking_type_id: uuid.UUID,
+        amount: Decimal | None = None,
+    ) -> list[ResourceFreeOut]:
+        """Each resource of `resource_ids` (1–100, in the workspace's tree) at `[start, end)` on its own (M10 spec
+        §6.3): what a booking of the type, of `amount` (default: the type's), would draw from the checks free time
+        makes, as a dry run of it finds them, `booking.refused` when the type's rules refuse the caller the resource,
+        and the units left. In one read, however many resources. Needs `workspace.view`."""
+        ctx = self._ctx
+        start, end = check_calendar_window(start, end)
+        issues: list[Issue] = []
+        if not 1 <= len(resource_ids) <= MAX_EACH_RESOURCES:
+            issues.append(_invalid(("resource_id",), "count"))
+        if amount is not None and not amount > 0:
+            issues.append(_invalid(("amount",), "not_positive"))
+        raise_issues(issues)
+        ids = list(dict.fromkeys(resource_ids))
+        with ctx.read() as s:
+            workspace = get_or_404(s, Workspace, workspace_id)
+            ctx.authorize("workspace.view", workspace_out(workspace))
+            booking_type = s.get(BookingType, booking_type_id)
+            if booking_type is None or booking_type.workspace_id != workspace_id:
+                raise ValidationFailed(
+                    [Issue("reference.not_found", ("booking_type_id",), {"id": str(booking_type_id)})]
+                )
+            if booking_type.prototype:  # M10 spec §3.6
+                raise ValidationFailed([Issue("booking_type.prototype", ("booking_type_id",))])
+            if booking_type.archived:
+                raise ValidationFailed([Issue("booking_type.archived", ("booking_type_id",))])
+            rules = type_rules(booking_type)
+            in_tree = set(
+                s.scalars(
+                    select(WorkspaceNode.resource_id).where(
+                        WorkspaceNode.workspace_id == workspace_id, WorkspaceNode.resource_id.in_(ids)
+                    )
+                )
+            )
+            raise_issues(
+                [_invalid(("resource_id", index), "not_in_tree") for index, id in enumerate(ids) if id not in in_tree]
+            )
+            rows = {r.id: r for r in s.scalars(select(Resource).where(Resource.id.in_(ids)))}
+            allowed = {uuid.UUID(id) for id in booking_type.resource_type_ids or ()}
+            refused = {id for id in ids if allowed and rows[id].resource_type_id not in allowed}  # M10 spec §3.6
+            refused |= set(self._refused(s, workspace_id, booking_type.id, rules, ids))
+            uses = {id: resource_calendar_id(rows[id]) for id in ids}
+            calendars = resolved_calendars(s, {c for c in uses.values() if c is not None})
+            facts = [
+                ResourceFacts(str(id), rows[id].capacity, None if (used := uses[id]) is None else calendars.get(used))
+                for id in ids
+            ]
+            existing = self._bookings(s, ids, start, end)
+            periods = covering_periods(s, workspace_id, start, end)
+            now = ctx.now()
+        candidate = BookingSpec(
+            id="free-each",
+            workspace_id=str(workspace_id),
+            blocks=Blocks(booking_type.blocks),
+            on_conflict=OnConflict(booking_type.on_conflict),
+            start=start,
+            end=end,
+            allocations=(Allocation("", amount if amount is not None else booking_type.default_amount),),
+            booking_type_id=str(booking_type.id),
+            created_by=ctx.user.id,
+        )
+        found = free_at(
+            candidate,
+            rules,
+            resources=facts,
+            existing=existing,
+            periods=periods,
+            tz=zone(workspace.time_zone),
+            now=now,
+        )
+        answers: list[ResourceFreeOut] = []
+        for id, each in zip(ids, found, strict=True):
+            name = {"resource_name": rows[id].name}
+            shown = [
+                FreeIssueOut(
+                    code=f.code,
+                    params=to_json_value({k: v for k, v in f.params.items() if k not in _HIDDEN} | name),
+                )
+                for f in each.findings
+            ]
+            if id in refused:  # after the rules and blocked periods, before capacity
+                before = len([f for f in each.findings if f.code not in _CAPACITY])
+                shown.insert(before, FreeIssueOut(code="booking.refused", params=to_json_value(name)))
+            answers.append(ResourceFreeOut(resource_id=id, left=each.left, issues=shown))
+        return answers
 
     def _refused(
         self,

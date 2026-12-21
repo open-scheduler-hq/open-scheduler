@@ -102,6 +102,7 @@ const CODES = [
   'booking.overlap',
   'booking.concurrent_limit',
   'booking.not_allowed_user',
+  'booking.refused',
   'booking.blocked',
   'rule.unknown_kind',
   'rule.unavailable',

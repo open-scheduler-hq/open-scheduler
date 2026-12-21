@@ -11,7 +11,10 @@ A slot is free when, for every resource:
 - no booking an overlap rule of the type names is there;
 and, with a type, its grid, duration, notice and working-time rules find nothing (rejecting or warning).
 
-Concurrent rules, plugins' rules, quotas and approval aren't checked here: a booking's dry run reports them."""
+Concurrent rules, plugins' rules, quotas and approval aren't checked here: a booking's dry run reports them.
+
+`free_at` asks the other way round, for one time and each resource on its own (M10 spec §6.3): the findings a booking
+of that time would draw from the same checks, and the units left."""
 
 import bisect
 import itertools
@@ -23,7 +26,7 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from .calendars import Calendar, HolidayLookup, working_time
-from .capacity import counts_in, pools
+from .capacity import check_capacity, counts_in, pools
 from .durations import Duration, add_duration
 from .holidays import holiday_names
 from .intervals import Interval, normalize, subtract
@@ -36,20 +39,24 @@ from .rules import (
     OverlapRule,
     Scope,
     TypeRules,
+    Violation,
     WorkingTimeRule,
     _plus,  # pyright: ignore[reportPrivateUsage]: the notice rule's own bound, so the clip matches it
     applicable,
+    check_blocked,
     check_type_rules,
 )
 from .types import Allocation, Blocks, BookingSpec, OnConflict
 
 __all__ = [
+    "FreeAt",
     "FreeQuery",
     "FreeResult",
     "FreeSlot",
     "ResourceFacts",
     "candidate_slots",
     "default_step",
+    "free_at",
     "free_slots",
     "timed",
 ]
@@ -220,6 +227,104 @@ def free_slots(
     return FreeResult(tuple(found), False)
 
 
+@dataclass(frozen=True, slots=True)
+class FreeAt:
+    """One resource at one time: the units nobody uses at any moment of it, and what a booking of it would draw."""
+
+    resource_id: str
+    left: Decimal
+    findings: tuple[Violation, ...]
+
+
+_CHECKED_HERE = (DurationRule, NoticeRule, WorkingTimeRule, OverlapRule)
+
+
+def free_at(
+    candidate: BookingSpec,
+    rules: TypeRules,
+    *,
+    resources: Sequence[ResourceFacts],
+    existing: Sequence[BookingSpec],
+    periods: Sequence[BlockedPeriodSpec],
+    tz: ZoneInfo,
+    now: datetime,
+    holidays: HolidayLookup = holiday_names,
+) -> list[FreeAt]:
+    """For each resource, a booking like `candidate` (whose one allocation's amount it takes; None, the whole capacity)
+    on that resource alone: the findings of the type's grid and of its duration, notice, working-time and overlap
+    rules, in the type's order, then the blocked periods, then capacity; and the units left. Rules the dry run checks
+    and this doesn't: concurrent ones, those that read the workspace or a plugin's, quotas."""
+    kept = TypeRules(
+        rules.granularity, rules.minute_step, tuple(r for r in rules.rules if isinstance(r, _CHECKED_HERE))
+    )
+    amount = candidate.allocations[0].amount if candidate.allocations else None
+    active = [b for b in existing if b.active]
+    found: list[FreeAt] = []
+    for resource in resources:
+        alone = replace(candidate, allocations=(Allocation(resource.id, amount),))
+        findings = check_type_rules(
+            alone,
+            None,
+            kept,
+            tz=tz,
+            now=now,
+            calendars={resource.id: resource.calendar},
+            existing=active,
+            holidays=holidays,
+        )
+        findings += check_blocked(alone, None, periods)
+        findings += [
+            Violation(
+                "booking.conflict" if overflow.reject else "booking.over_capacity",
+                overflow.reject,
+                {
+                    "resource_id": resource.id,
+                    "start": overflow.start,
+                    "end": overflow.end,
+                    "capacity": overflow.capacity,
+                },
+                ("resources", 0),
+            )
+            for overflow in check_capacity(alone, active, {resource.id: resource.capacity})
+        ]
+        peak = max(
+            (_peak(alone, resource, active, pool) for pool in pools(alone.blocks, alone.workspace_id)),
+            default=Decimal(0),
+        )
+        found.append(FreeAt(resource.id, max(resource.capacity - peak, Decimal(0)), tuple(findings)))
+    return found
+
+
+def _peak(candidate: BookingSpec, resource: ResourceFacts, active: Sequence[BookingSpec], pool: str) -> Decimal:
+    """The highest load the others put on the resource in `pool` during the candidate's time."""
+    loads = _loads(resource, active, pool, candidate.start, candidate.end)
+    return max((load for _, _, load in loads), default=Decimal(0))
+
+
+def _loads(
+    resource: ResourceFacts, active: Sequence[BookingSpec], pool: str, low: datetime, high: datetime
+) -> list[tuple[datetime, datetime, Decimal]]:
+    """The load the bookings put on the resource in `pool` between each two of their ends within `[low, high)`."""
+    capacity = resource.capacity
+    counted = [
+        b
+        for b in active
+        if counts_in(b, pool) and b.start < high and b.end > low and b.amount_on(resource.id, capacity) > 0
+    ]
+    points = sorted({max(b.start, low) for b in counted} | {min(b.end, high) for b in counted})
+    return [
+        (
+            first,
+            second,
+            sum(
+                (b.amount_on(resource.id, capacity) for b in counted if b.start <= first and b.end >= second),
+                Decimal(0),
+            ),
+        )
+        for first, second in itertools.pairwise(points)
+    ]
+
+
 def _within_notice(query: FreeQuery, ids: Sequence[str]) -> FreeQuery:
     """The query with its starts clipped to what the type's notice rules covering an asked resource allow (M10 spec
     §3.7): a start before `now + min` or after `now + max` is refused whether the rule rejects or warns, so it isn't
@@ -361,19 +466,9 @@ def _full(
     amount = capacity if query.amount is None else query.amount
     if amount > capacity:
         return [(low, high)]
-    full: list[Interval] = []
-    for pool in pools(query.blocks, query.workspace_id):
-        counted = [
-            b
-            for b in active
-            if counts_in(b, pool) and b.start < high and b.end > low and b.amount_on(resource.id, capacity) > 0
-        ]
-        points = sorted({max(b.start, low) for b in counted} | {min(b.end, high) for b in counted})
-        for first, second in itertools.pairwise(points):
-            load = sum(
-                (b.amount_on(resource.id, capacity) for b in counted if b.start <= first and b.end >= second),
-                Decimal(0),
-            )
-            if load + amount > capacity:
-                full.append((first, second))
-    return full
+    return [
+        (first, second)
+        for pool in pools(query.blocks, query.workspace_id)
+        for first, second, load in _loads(resource, active, pool, low, high)
+        if load + amount > capacity
+    ]

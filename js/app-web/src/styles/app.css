@@ -622,7 +622,8 @@ a {
 
 /* Approvals, bookings and their descriptions. */
 .decisions,
-.booking-list {
+.booking-list,
+.booking-rows {
   display: grid;
   gap: 0.75rem;
   list-style: none;
@@ -2235,4 +2236,195 @@ a {
   inline-size: 0.9rem;
   block-size: 0.9rem;
   border-radius: 0.2rem;
+}
+
+/* Equipment & rooms' Find & book and its booking dialog (M10 spec §6.3). */
+.equipment-find {
+  display: grid;
+  gap: 0.5rem;
+  margin-block-end: 1rem;
+}
+
+.equipment-find-times,
+.equipment-find-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr));
+  gap: 0.5rem 1rem;
+  align-items: end;
+}
+
+.equipment-find-switch {
+  display: inline-flex;
+  gap: 0.25rem;
+  align-items: center;
+}
+
+.equipment-found-group h2 {
+  margin-block: 1rem 0.25rem;
+  font-size: 1.1rem;
+}
+
+.equipment-found-items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.equipment-item {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  padding-block: 0.5rem;
+  border-block-end: 1px solid var(--os-app-border);
+}
+
+.equipment-item-picture {
+  flex: none;
+  inline-size: 3rem;
+  block-size: 3rem;
+  object-fit: cover;
+  border-radius: var(--os-app-radius);
+}
+
+.equipment-item-text {
+  display: grid;
+  flex: 1 1 12rem;
+  min-inline-size: 0;
+  gap: 0.1rem;
+  overflow-wrap: anywhere;
+}
+
+.equipment-item-place,
+.equipment-item-issues {
+  color: var(--os-app-muted);
+}
+
+.equipment-item-issues {
+  display: grid;
+}
+
+.equipment-item-free {
+  font-weight: 600;
+}
+
+.equipment-item-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.equipment-item-issue {
+  font-size: 0.875rem;
+}
+
+.equipment-book-for {
+  margin: 0 0 0.5rem;
+}
+
+/* What and when, a term beside its value: the `<div>`s that group them don't take a column of their own. */
+.equipment-book-what {
+  margin-block-end: 0.75rem;
+}
+
+.equipment-book-what > div {
+  display: contents;
+}
+
+/* "Booked." with its link, after Find & book's list or an item's "Book". */
+.equipment-done {
+  margin-block: 0.75rem 0;
+}
+
+.equipment-check {
+  display: grid;
+  min-height: 3rem;
+  align-content: start;
+  gap: 0.25rem;
+}
+
+.equipment-check-line {
+  margin: 0;
+}
+
+.equipment-check[aria-busy="true"] {
+  opacity: 0.6;
+}
+
+.equipment-check-warning {
+  color: var(--os-warning-text);
+}
+
+.equipment-check-error {
+  color: var(--os-app-danger);
+}
+
+/* An item's page (M10 spec §6.3): out of service, what booking it takes, its time and "Book", the desk's part. */
+.equipment-on-item {
+  display: grid;
+  gap: 0.75rem;
+  margin-block: 1rem;
+}
+
+/* Out of service: a notice at the start of the item's part, as wide as it, not a centered box. */
+.notice.equipment-out-of-service {
+  display: grid;
+  gap: 0.5rem;
+  max-width: none;
+  margin: 0;
+  background: var(--os-app-warning-bg);
+  color: var(--os-warning-text);
+}
+
+.equipment-out-line,
+.equipment-out-note {
+  margin: 0;
+}
+
+.equipment-out-note {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+/* The times to book an item at, "Book" and what was booked, one under the other. */
+.equipment-book-it {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.equipment-book-times {
+  display: grid;
+  gap: 0.25rem 1rem;
+  margin: 0;
+}
+
+.equipment-day-time {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr));
+  gap: 0.5rem 1rem;
+  align-items: start;
+}
+
+.equipment-item-desk h3 {
+  margin-block: 1rem 0.5rem;
+}
+
+.equipment-take-out {
+  margin-block-start: 1rem;
+}
+
+.equipment-in-the-way ul {
+  padding-left: 1.25rem;
+}
+
+/* Equipment's My bookings: a loan past its end stands out, as on an item's page. */
+.loan-due.overdue {
+  color: var(--os-app-danger);
+  font-weight: 600;
+}
+
+/* Equipment's booking dialog on a phone: as tall as what it holds, not the screen with space under its buttons. */
+@media (max-width: 599.98px) {
+  .dialog.equipment-book {
+    height: auto;
+  }
 }

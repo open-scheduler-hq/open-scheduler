@@ -1,8 +1,11 @@
 """Items out of service (M10 spec §6.2): a confirmed booking of the type Maintenance, saved over the bookings it
 overlaps, which stay for the desk to sort out. Without an end it lasts ten years: until reopened."""
 
+import base64
+import binascii
+import json
 import uuid
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -10,11 +13,11 @@ from itertools import pairwise
 from typing import Annotated, Final
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from open_scheduler.engine.fields import Issue
-from open_scheduler.errors import Forbidden, NotFound, SchedulerError, ValidationFailed
+from open_scheduler.errors import NotFound, SchedulerError, ValidationFailed
 from open_scheduler.plugins import RefusalCheck, RuleCheck, RuleViolation
 from open_scheduler.schemas import AllocationIn, BookingIn, BookingOut, BookingPatch, UtcDateTime
 from open_scheduler.service import SchedulerSession
@@ -23,6 +26,7 @@ from open_scheduler.storage.models import Booking, BookingResource
 from .categories import item_of, maintenance_type
 
 __all__ = [
+    "MAX_OUTAGES",
     "OutageIn",
     "OutageOut",
     "OutagePage",
@@ -36,6 +40,7 @@ __all__ = [
 UNTIL_REOPENED: Final = timedelta(days=3653)
 """Ten years: how long an item without an end stays out."""
 SHOWN: Final = 20  # overlapped bookings listed per item; the rest are counted
+MAX_OUTAGES: Final = 50  # outages a page
 
 
 class AlreadyOut(SchedulerError):
@@ -80,6 +85,7 @@ class OutageOut(BaseModel):
 
 class OutagePage(BaseModel):
     items: list[OutageOut]
+    next_cursor: str | None = None
 
 
 # --- the rule ---------------------------------------------------------------------------------------------------------
@@ -124,12 +130,34 @@ def _uses(
     end: datetime,
 ) -> list[_Use]:
     """What uses the item in the time, outages included, by start: active bookings that aren't returned."""
+    return _uses_of(s, workspace_id, maintenance, {item: capacity}, start, end)[item]
+
+
+def _uses_of(
+    s: Session,
+    workspace_id: uuid.UUID,
+    maintenance: uuid.UUID,
+    capacities: Mapping[uuid.UUID, Decimal],
+    start: datetime,
+    end: datetime,
+) -> dict[uuid.UUID, list[_Use]]:
+    """`_uses` of each of the items, by their capacities, in one query."""
+    found: dict[uuid.UUID, list[_Use]] = {item: [] for item in capacities}
+    if not found:
+        return found
     rows = s.execute(
-        select(Booking.id, Booking.booking_type_id, Booking.start_at, Booking.end_at, BookingResource.amount)
+        select(
+            BookingResource.resource_id,
+            Booking.id,
+            Booking.booking_type_id,
+            Booking.start_at,
+            Booking.end_at,
+            BookingResource.amount,
+        )
         .join(BookingResource, BookingResource.booking_id == Booking.id)
         .where(
             Booking.workspace_id == workspace_id,
-            BookingResource.resource_id == item,
+            BookingResource.resource_id.in_(list(capacities)),
             Booking.status.in_(("requested", "confirmed")),
             Booking.returned_at.is_(None),
             Booking.start_at < end,
@@ -137,7 +165,9 @@ def _uses(
         )
         .order_by(Booking.start_at, Booking.id)
     )
-    return [_Use(id, kind == maintenance, a, b, capacity if n is None else n) for id, kind, a, b, n in rows]
+    for item, id, kind, a, b, n in rows:
+        found[item].append(_Use(id, kind == maintenance, a, b, capacities[item] if n is None else n))
+    return found
 
 
 def _levels(uses: Iterable[_Use], start: datetime, end: datetime) -> list[tuple[datetime, datetime, Decimal]]:
@@ -229,48 +259,70 @@ def reopen(session: SchedulerSession, workspace_id: uuid.UUID, booking_id: uuid.
         session.bookings.update(booking.id, BookingPatch(end=now, override_rules=True))
 
 
-def list_outages(session: SchedulerSession, workspace_id: uuid.UUID) -> OutagePage:
-    """What is out of service now or will be, by start, with the bookings that can't take place as booked: those in a
-    time when more is booked than the item has left."""
+def _after(cursor: str) -> tuple[datetime, uuid.UUID]:
+    try:
+        at, id = json.loads(base64.urlsafe_b64decode(cursor.encode()))
+        found = datetime.fromisoformat(at)
+        if found.tzinfo is None:
+            raise ValueError("no offset")
+        return found, uuid.UUID(id)
+    except (ValueError, TypeError, AttributeError, binascii.Error):
+        raise ValidationFailed([Issue("value.invalid", ("cursor",), {"reason": "cursor"})]) from None
+
+
+def _cursor(at: datetime, id: uuid.UUID) -> str:
+    return base64.urlsafe_b64encode(json.dumps([at.isoformat(), str(id)]).encode()).decode()
+
+
+def list_outages(
+    session: SchedulerSession, workspace_id: uuid.UUID, *, limit: int = MAX_OUTAGES, cursor: str | None = None
+) -> OutagePage:
+    """What is out of service now or will be, by start, `limit` a page after `cursor`, with the bookings that can't take
+    place as booked: those in a time when more is booked than the item has left. A page's items, what uses them and
+    the bookings are each read together, however many outages it has."""
     maintenance = _maintenance(session, workspace_id)
     now = session.now()
-    found: list[OutageOut] = []
+    wanted = select(Booking.id, Booking.start_at).where(
+        Booking.workspace_id == workspace_id,
+        Booking.booking_type_id == maintenance,
+        Booking.status == "confirmed",
+        Booking.end_at > now,
+    )
+    if cursor is not None:
+        at, after = _after(cursor)
+        wanted = wanted.where(or_(Booking.start_at > at, and_(Booking.start_at == at, Booking.id > after)))
     with session.read() as s:
-        rows = s.scalars(
-            select(Booking.id)
-            .where(
-                Booking.workspace_id == workspace_id,
-                Booking.booking_type_id == maintenance,
-                Booking.status == "confirmed",
-                Booking.end_at > now,
-            )
-            .order_by(Booking.start_at, Booking.id)
-        )
-        for id in list(rows):
-            booking = session.bookings.get(id)
-            in_the_way: dict[uuid.UUID, datetime] = {}
-            capacities = session.resources.get_many([a.resource_id for a in booking.resources])
-            for resource_id, item in capacities.items():
-                start, end, capacity = max(booking.start, now), booking.end, Decimal(item.capacity)
-                uses = _uses(s, workspace_id, maintenance, resource_id, capacity, start, end)
-                over = [(a, b) for a, b, level in _levels(uses, start, end) if level > capacity]
-                for use in uses:
+        rows = list(s.execute(wanted.order_by(Booking.start_at, Booking.id).limit(limit + 1)))
+        page = rows[:limit]
+        stored = session.bookings.get_many(id for id, _ in page)
+        outages = [stored[id] for id, _ in page if id in stored]
+        items = session.resources.get_many({a.resource_id for outage in outages for a in outage.resources})
+        capacities = {id: Decimal(item.capacity) for id, item in items.items()}
+        until = max((outage.end for outage in outages), default=now)
+        uses = _uses_of(s, workspace_id, maintenance, capacities, now, until)
+        in_the_way: list[dict[uuid.UUID, datetime]] = []
+        for outage in outages:
+            found: dict[uuid.UUID, datetime] = {}
+            for resource_id in {a.resource_id for a in outage.resources} & capacities.keys():
+                start, end, capacity = max(outage.start, now), outage.end, capacities[resource_id]
+                held = [use for use in uses[resource_id] if use.start < end and use.end > start]
+                over = [(a, b) for a, b, level in _levels(held, start, end) if level > capacity]
+                for use in held:
                     if not use.outage and any(use.start < b and use.end > a for a, b in over):
-                        in_the_way[use.booking_id] = use.start
-            shown = sorted(in_the_way, key=lambda each: (in_the_way[each], each))[:SHOWN]
-            found.append(
-                OutageOut(
-                    booking=booking,
-                    until_reopened=booking.end - booking.start >= UNTIL_REOPENED,
-                    overlapping=[seen for each in shown if (seen := _seen(session, each)) is not None],
-                    overlapping_count=len(in_the_way),
-                )
+                        found[use.booking_id] = use.start
+            in_the_way.append(found)
+        shown = [sorted(found, key=lambda each: (found[each], each))[:SHOWN] for found in in_the_way]
+        seen = session.bookings.get_many(id for ids in shown for id in ids)  # a private type's: counted, not shown
+    more = _cursor(page[-1][1], page[-1][0]) if len(rows) > limit else None
+    return OutagePage(
+        items=[
+            OutageOut(
+                booking=outage,
+                until_reopened=outage.end - outage.start >= UNTIL_REOPENED,
+                overlapping=[seen[id] for id in ids if id in seen],
+                overlapping_count=len(found),
             )
-    return OutagePage(items=found)
-
-
-def _seen(session: SchedulerSession, id: uuid.UUID) -> BookingOut | None:
-    try:
-        return session.bookings.get(id)
-    except Forbidden:  # a private type's: counted, not shown
-        return None
+            for outage, ids, found in zip(outages, shown, in_the_way, strict=True)
+        ],
+        next_cursor=more,
+    )

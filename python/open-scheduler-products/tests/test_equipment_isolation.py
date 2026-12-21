@@ -22,6 +22,8 @@ from .people_helpers import Place, place_at
 
 HOURS: dict[str, Any] = {"weeks": [{"days": {"mon": [{"start": "01:00", "end": "02:00"}]}}]}
 MARK = {"qualification_required": False}
+WHEN = "start=2027-04-12T09:00:00Z&end=2027-04-12T10:00:00Z"
+SOON = {"start": "2027-03-11T09:00:00Z", "end": "2027-03-11T10:00:00Z"}
 
 
 @pytest.fixture
@@ -43,14 +45,19 @@ def _theirs(place: Place) -> dict[str, str]:
     overview = call("GET", API, status=200)
     kind = next(c["resource_type_id"] for c in overview["categories"] if c["preset"] == "room")
     item = call("POST", "/resources", {"resource_type_id": kind, "name": "Room"}, status=201)["id"]
-    call("POST", f"/workspaces/{overview['workspace_id']}/nodes", {"resource_id": item}, status=201)
+    site = call("POST", f"/workspaces/{overview['workspace_id']}/nodes", {"label": "North"}, status=201)["id"]
+    body = {"resource_id": item, "parent_id": site}
+    call("POST", f"/workspaces/{overview['workspace_id']}/nodes", body, status=201)
+    room = next(c["booking_type_id"] for c in overview["categories"] if c["preset"] == "room")
+    body = {"booking_type_id": room, "resources": [{"resource_id": item}], **SOON}
+    booked = call("POST", "/bookings", body, status=201)["id"]  # the outage below overlaps it
     call("PATCH", f"{API}/items/{item}", {"qualification_required": True}, status=200)
     call("PUT", f"{API}/items/{item}/hours", HOURS, status=200)
     body = {"user_id": "mia", "target_kind": "item", "target_id": item}
     place.hooks.known.add("mia")
     held = call("POST", f"{API}/qualifications", body, status=201)["id"]
     outage = call("POST", f"{API}/items/{item}/out-of-service", {}, status=201)["id"]
-    return {"kind": kind, "item": item, "qualification": held, "outage": outage}
+    return {"kind": kind, "item": item, "qualification": held, "outage": outage, "site": site, "booking": booked}
 
 
 def _state(place: Place) -> list[Any]:
@@ -63,6 +70,7 @@ ROUTES: list[tuple[str, str, Any]] = [
     ("DELETE", "/categories/{kind}", None),
     ("PUT", "/categories/{kind}/hours", HOURS),
     ("DELETE", "/categories/{kind}/hours", None),
+    ("GET", "/items/{item}", None),
     ("PATCH", "/items/{item}", MARK),
     ("PUT", "/items/{item}/hours", HOURS),
     ("DELETE", "/items/{item}/hours", None),
@@ -81,6 +89,8 @@ def test_equipment_isolation(place: Place) -> None:
     for kind, target in (("item", ids["item"]), ("category", ids["kind"])):
         body = {"user_id": "mia", "target_kind": kind, "target_id": target}
         place.call("POST", f"{API}/qualifications", body, status=422)
+    for key in ("category", "site"):
+        place.call("GET", f"{API}/find?{WHEN}&{key}={ids['kind' if key == 'category' else 'site']}", status=422)
     assert _state(place) == before
 
 
@@ -90,9 +100,13 @@ def test_lists_and_settings_never_cross(place: Place) -> None:
     mine = place.call("GET", API, status=200)
     assert ids["kind"] not in {c["resource_type_id"] for c in mine["categories"]}
     assert mine["required_items"] == []
+    assert place.call("GET", f"{API}/find?{WHEN}", status=200)["items"] == []
     for path in ("/qualifications", "/outages"):
         assert place.call("GET", f"{API}{path}", status=200)["items"] == []
     assert place.call("GET", f"{API}/qualifications/mine", status=200, user="mia")["items"] == []
+    asked = f"{API}/out-of-service?booking_id={ids['booking']}"
+    assert place.call("GET", asked, status=200, tenant="globex")["booking_ids"] == [ids["booking"]]
+    assert place.call("GET", asked, status=200)["booking_ids"] == []
     place.call("PUT", f"{API}/hours", HOURS, status=200)
     place.call("POST", f"{API}/categories", {"name": "Cameras"}, status=201)
     assert _state(place) == before

@@ -2041,6 +2041,193 @@
         }
       }
     },
+    "/v1/plugins/products/equipment/find": {
+      "get": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Get Find",
+        "description": "Find & book (M10 spec §6.3): the items, by category and name, with what is left of each in `[start, end)`\nand what a booking of it then would draw; `site`: a node of the tree, everything under it; `free`: only those\nthat can be booked; `amount`: how many of each (default: the category's). Asked as the caller; a start that is\nover is 422 `value.invalid` (`past`).",
+        "operationId": "products_get_find",
+        "parameters": [
+          {
+            "name": "start",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "title": "Start"
+            }
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "title": "End"
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Category"
+            }
+          },
+          {
+            "name": "site",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Site"
+            }
+          },
+          {
+            "name": "free",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Free"
+            }
+          },
+          {
+            "name": "amount",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "exclusiveMinimum": 0.0
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Amount"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 20
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FoundPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/plugins/products/equipment/categories": {
       "post": {
         "tags": [
@@ -2293,6 +2480,88 @@
       }
     },
     "/v1/plugins/products/equipment/items/{resource_id}": {
+      "get": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Get Item",
+        "description": "An item for its page: its category, whether it needs a qualification and the caller holds one, and what of\nit is out of service now or later; 404 for anything that isn't an item.",
+        "operationId": "products_get_item",
+        "parameters": [
+          {
+            "name": "resource_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Resource Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
       "patch": {
         "tags": [
           "plugin:products"
@@ -3458,8 +3727,39 @@
           "plugin:products"
         ],
         "summary": "Get Outages",
-        "description": "What is out of service, or will be, with the bookings in the way.",
+        "description": "What is out of service, or will be, by start, with the bookings in the way; `next_cursor`: the next page.",
         "operationId": "products_get_outages",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -3547,6 +3847,97 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/products/equipment/out-of-service": {
+      "get": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Get Out Of Service",
+        "description": "Of the bookings asked about (an approver's requests), those with an item out of service in their time, some\npieces or all (M10 spec §6.2): shown at approval, not enforced. A booking the caller may not view, or that\ndoesn't exist, is left out of the answer.",
+        "operationId": "products_get_out_of_service",
+        "parameters": [
+          {
+            "name": "booking_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "minItems": 1,
+              "maxItems": 50,
+              "description": "The bookings asked about, 1–50.",
+              "title": "Booking Id"
+            },
+            "description": "The bookings asked about, 1–50."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutOfServiceIds"
+                }
+              }
+            }
           },
           "401": {
             "description": "Unauthorized",
@@ -4729,6 +5120,138 @@
         "title": "FieldScope",
         "description": "A `concurrent` rule's scope by a field (M8 spec §2.4): the resources sharing the candidate resource's value of\nthis `select` (single or multiple) or `text` field."
       },
+      "FoundItem": {
+        "properties": {
+          "resource_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Resource Id"
+          },
+          "category_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Category Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "image": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image"
+          },
+          "path": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Path"
+          },
+          "left": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Left",
+            "decimal_places": 4
+          },
+          "capacity": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Capacity",
+            "decimal_places": 4
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/FreeIssueOut"
+            },
+            "type": "array",
+            "title": "Issues"
+          },
+          "qualification_required": {
+            "type": "boolean",
+            "title": "Qualification Required"
+          }
+        },
+        "type": "object",
+        "required": [
+          "resource_id",
+          "category_id",
+          "name",
+          "image",
+          "path",
+          "left",
+          "capacity",
+          "issues",
+          "qualification_required"
+        ],
+        "title": "FoundItem"
+      },
+      "FoundPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FoundItem"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "FoundPage"
+      },
+      "FreeIssueOut": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "params": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Params"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "params"
+        ],
+        "title": "FreeIssueOut",
+        "description": "What a booking of that time would draw on the resource: a code of the booking checks (`booking.too_soon`,\n`booking.conflict`, …) or `booking.refused`, when a rule refuses the user the resource; with the code's params."
+      },
       "HoursIn-Output": {
         "properties": {
           "start": {
@@ -4811,6 +5334,38 @@
         ],
         "title": "ImportIssueOut",
         "description": "One problem of a row: its code, the column it's in (None: the row as a whole) and values for the message."
+      },
+      "ItemOut": {
+        "properties": {
+          "category_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Category Id"
+          },
+          "qualification_required": {
+            "type": "boolean",
+            "title": "Qualification Required"
+          },
+          "qualified": {
+            "type": "boolean",
+            "title": "Qualified"
+          },
+          "out_of_service": {
+            "items": {
+              "$ref": "#/components/schemas/OutOfServiceOut"
+            },
+            "type": "array",
+            "title": "Out Of Service"
+          }
+        },
+        "type": "object",
+        "required": [
+          "category_id",
+          "qualification_required",
+          "qualified",
+          "out_of_service"
+        ],
+        "title": "ItemOut"
       },
       "LeaveDefaultIn": {
         "properties": {
@@ -5380,6 +5935,80 @@
         "title": "OnConflict",
         "description": "What happens when a booking would push a resource over its capacity (spec §3.3)."
       },
+      "OutOfServiceIds": {
+        "properties": {
+          "booking_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Booking Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "booking_ids"
+        ],
+        "title": "OutOfServiceIds",
+        "description": "The ids asked, of bookings the caller may view, that an outage keeps from taking place as booked; in order."
+      },
+      "OutOfServiceOut": {
+        "properties": {
+          "booking_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Booking Id"
+          },
+          "start": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date-time",
+            "title": "End"
+          },
+          "until_reopened": {
+            "type": "boolean",
+            "title": "Until Reopened"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Amount",
+            "decimal_places": 4
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "booking_id",
+          "start",
+          "end",
+          "until_reopened",
+          "amount",
+          "note"
+        ],
+        "title": "OutOfServiceOut"
+      },
       "OutageIn": {
         "properties": {
           "note": {
@@ -5478,6 +6107,17 @@
             },
             "type": "array",
             "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
           }
         },
         "type": "object",

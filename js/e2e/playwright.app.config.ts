@@ -8,8 +8,8 @@
  * people (Alice, the owner; Bob); `chromium` runs every spec, `german` the main flow, the fields and rules across
  * resources (M8 part A), approval in stages (part B), quotas over time (part C), handover (part D) and the template
  * packs (part G, on their German workspaces), `phone` the main flow and the vacation pack, `mobile-safari` the main flow
- * and the phone-sized screens in WebKit, as an iPhone; all three also run People and Leave management (M10). The support
- * servers' AI stub stands for an OpenAI-compatible provider (M9 part A).
+ * and the phone-sized screens in WebKit, as an iPhone; all three also run People, Leave management and Equipment &
+ * rooms (M10). The support servers' AI stub stands for an OpenAI-compatible provider (M9 part A).
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -78,13 +78,19 @@ export default defineConfig({
         /templates-.*\.spec\.ts/,
         /\/people\.spec\.ts$/,
         /\/leave\.spec\.ts$/,
+        /\/equipment\.spec\.ts$/,
       ],
       use: { ...desktop, locale: 'de-DE' },
     },
     {
       name: 'phone',
       dependencies: ['setup'],
-      testMatch: [MAIN_FLOW, /templates-vacation\.spec\.ts/, /shell\.spec\.ts/, /\/(people|leave)\.spec\.ts$/],
+      testMatch: [
+        MAIN_FLOW,
+        /templates-vacation\.spec\.ts/,
+        /shell\.spec\.ts/,
+        /\/(people|leave|equipment)\.spec\.ts$/,
+      ],
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 360, height: 740 },
@@ -101,7 +107,7 @@ export default defineConfig({
         /admin-phone\.spec\.ts/,
         /feeds-panel\.spec\.ts/,
         /shell\.spec\.ts/,
-        /\/(people|leave)\.spec\.ts$/,
+        /\/(people|leave|equipment)\.spec\.ts$/,
       ],
       use: { ...devices['iPhone 15'], locale: 'en-US' },
     },

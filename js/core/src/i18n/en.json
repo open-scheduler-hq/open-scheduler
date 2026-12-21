@@ -92,6 +92,7 @@
   "booking.overlap": "{resource_name} already has a booking of this kind from {start, date, medium} {start, time, short} to {end, date, medium} {end, time, short}.",
   "booking.concurrent_limit": "At most {max, number} at once{hasScope, select, yes { in {scope}} other {}}: that’s exceeded from {at, date, medium} {at, time, short}.",
   "booking.not_allowed_user": "{hasResource, select, yes {Only the people {resource_name} names may book it.} other {Only the people a resource names may book it.}}",
+  "booking.refused": "{hasResource, select, yes {You can’t book {resource_name}.} other {You can’t book this.}}",
   "booking.blocked": "“{name}” blocks bookings from {start, date, medium} {start, time, short} to {end, date, medium} {end, time, short}.",
   "rule.unknown_kind": "“{name}” isn’t a rule kind this server has.",
   "rule.unavailable": "The rule “{name}” can’t be checked on this server.",

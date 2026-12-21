@@ -3,15 +3,18 @@
  * across the organization's workspaces, series first, then bookings by start. A series' own requested dates show
  * under it, not as rows of their own. Each row approves or declines with an optional comment; a 412 rereads the list.
  * After a decision the header reads its count again, and the focus moves to the next row's first button (else the
- * previous row's, else the status line).
+ * previous row's, else the status line). With Equipment & rooms among the organization's products, a request with an
+ * item out of service in its time says so (M10 spec §6.2): shown, not enforced.
  */
 import { type ApiClient, type Booking, type Series, type User, waitingFor } from '@open-scheduler/core';
 import { type ReactNode, useRef, useState } from 'react';
 import { useParams } from 'react-router';
 import { useFocusLater } from '../admin/list';
+import type { ProductsClient } from '../api/clients';
 import { unwrap } from '../api/problems';
 import { type ApiState, useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
+import { useShell } from '../products/shell-data';
 import { type Decision, decideBooking, decideSeries } from '../reads/decide';
 import { DecisionActions } from '../reads/decision-actions';
 import { Described } from '../reads/describe';
@@ -96,14 +99,62 @@ export async function readWaiting(library: ApiClient, signal: AbortSignal, works
   return { series, bookings: rows, dates, names };
 }
 
+export const EQUIPMENT = 'products.equipment';
+/** The most bookings one question about items out of service names. */
+export const OUT_OF_SERVICE_ASKED = 50;
+
+/**
+ * Which of `bookings` have an item out of service in their time, asked of Equipment's plugin 50 at a time. A question
+ * that fails leaves its bookings unmarked: the requests still show.
+ */
+export async function readOutOfService(
+  products: ProductsClient,
+  bookings: readonly string[],
+  signal: AbortSignal,
+): Promise<ReadonlySet<string>> {
+  const ids = [...new Set(bookings)];
+  const chunks = Array.from({ length: Math.ceil(ids.length / OUT_OF_SERVICE_ASKED) }, (_, index) =>
+    ids.slice(index * OUT_OF_SERVICE_ASKED, (index + 1) * OUT_OF_SERVICE_ASKED),
+  );
+  const answers = await Promise.allSettled(
+    chunks.map((booking_id) =>
+      unwrap(
+        products.GET('/v1/plugins/products/equipment/out-of-service', { params: { query: { booking_id } }, signal }),
+      ),
+    ),
+  );
+  return new Set(answers.flatMap((answer) => (answer.status === 'fulfilled' ? answer.value.booking_ids : [])));
+}
+
 export function ApprovalsPage() {
   const { t } = useI18n();
   const { org = '' } = useParams();
-  const { library } = useClients();
+  const { library, products } = useClients();
+  const shell = useShell();
   const state = useApi((signal) => readWaiting(library, signal), [library, org]);
+  const equipment =
+    shell?.products.find((product) => product.id === EQUIPMENT && product.added && product.enabled === true)
+      ?.workspace_id ?? null;
+  const waiting = state.data;
+  // Equipment's requests, and a series' dates: a series is marked when one of its dates is.
+  const asked = useApi(
+    async (signal): Promise<ReadonlySet<string>> => {
+      if (!equipment || !waiting) return new Set();
+      const ids = [...waiting.bookings, ...[...waiting.dates.values()].flat()]
+        .filter((item) => item.workspace_id === equipment)
+        .map((item) => item.id);
+      return ids.length === 0 ? new Set() : readOutOfService(products, ids, signal);
+    },
+    [products, equipment, waiting],
+  );
+  const out = asked.data ?? new Set<string>();
+  const note = (item: Booking | Series) =>
+    out.has(item.id) || (waiting?.dates.get(item.id) ?? []).some((date) => out.has(date.id)) ? (
+      <p className="notice warning">{t('app.equipment.approvals.outOfService', { count: item.resources.length })}</p>
+    ) : null;
   return (
     <Page title={t('app.approvals.title')}>
-      <WaitingList organization={org} state={state} none={t('app.approvals.none')} />
+      <WaitingList organization={org} state={state} none={t('app.approvals.none')} note={note} />
     </Page>
   );
 }
@@ -119,6 +170,8 @@ export function WaitingList(props: {
   state: ApiState<Waiting | undefined>;
   none: string;
   describe?: DescribeRequest;
+  /** What a row says beside its request, if anything (an item out of service). */
+  note?: (item: Booking | Series) => ReactNode;
 }) {
   const { t } = useI18n();
   const { library } = useClients();
@@ -149,7 +202,10 @@ export function WaitingList(props: {
     state.reload();
   };
   const data = state.data;
-  const described = props.describe ? { describe: props.describe } : {};
+  const described = {
+    ...(props.describe ? { describe: props.describe } : {}),
+    ...(props.note ? { note: props.note } : {}),
+  };
   const series = data?.series.filter((item) => !done.has(versionOf(item))) ?? [];
   const bookings = data?.bookings.filter((item) => !done.has(versionOf(item))) ?? [];
   return (
@@ -207,6 +263,7 @@ function DecisionRow(props: {
   organization: string;
   dates: Booking[];
   describe?: DescribeRequest;
+  note?: (item: Booking | Series) => ReactNode;
   decide(decision: Decision, comment: string): Promise<unknown>;
   onDone(item: Booking | Series, decision: Decision, what: string): void;
   onStale(): void;
@@ -229,6 +286,7 @@ function DecisionRow(props: {
         </p>
       )}
       {own ? own.body : <Described item={item} names={names} organization={props.organization} />}
+      {props.note?.(item)}
       {props.dates.length > 0 && (
         <details className="decision-dates">
           <summary>{t('app.approvals.seriesDates', { count: props.dates.length })}</summary>

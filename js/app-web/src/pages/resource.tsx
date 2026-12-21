@@ -7,6 +7,9 @@
  * The reads: the resource and its type; the workspaces whose tree has it; each one's timeline for the 14 days, keeping
  * this resource's rows; the loans out now and the overdue ones (`GET /v1/bookings?resource_id=…`, across workspaces,
  * `overdue` windowless), whose `include=users` names who has them.
+ *
+ * An item of Equipment & rooms (M10 spec §6.3) has Equipment's section in its workspace's place (`ItemSection`): asked
+ * only when the organization has Equipment and its workspace is among those read here; otherwise the page is as above.
  */
 import {
   type ApiClient,
@@ -17,12 +20,14 @@ import {
   type ResourceType,
   type User,
 } from '@open-scheduler/core';
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { unwrap } from '../api/problems';
 import { useApi } from '../api/use-api';
 import { useImages } from '../api/use-images';
 import { useI18n } from '../i18n/provider';
+import { equipmentWorkspaceOf, ItemSection } from '../products/equipment/item-section';
+import { useShell } from '../products/shell-data';
 import { useClients } from '../session/session';
 import { Loaded } from '../ui/loaded';
 import { Page } from '../ui/page';
@@ -40,6 +45,8 @@ interface Entry {
   end: string;
   /** The booking type's name, or null for a busy block. */
   what: string | null;
+  /** The booking type's id, or null for a busy block or a private booking. */
+  type: string | null;
   booking: string | null;
 }
 
@@ -94,6 +101,7 @@ async function agendaOf(
         start: booking.start,
         end: booking.end,
         what: types.get(booking.booking_type_id) ?? null,
+        type: booking.booking_type_id,
         booking: booking.workspace_id === workspace.id ? booking.id : null,
       })),
     ...read.private_bookings
@@ -103,11 +111,19 @@ async function agendaOf(
         start: booking.start,
         end: booking.end,
         what: null,
+        type: null,
         booking: null,
       })),
     ...read.busy
       .filter((block) => block.resource_id === resource)
-      .map((block, index) => ({ key: `busy:${index}`, start: block.start, end: block.end, what: null, booking: null })),
+      .map((block, index) => ({
+        key: `busy:${index}`,
+        start: block.start,
+        end: block.end,
+        what: null,
+        type: null,
+        booking: null,
+      })),
   ];
   entries.sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end));
   return { id: workspace.id, name: workspace.name, canBook, entries };
@@ -173,6 +189,11 @@ async function readResource(library: ApiClient, id: string, zone: string, signal
   const overdue = late ? loanOut(late) : null;
   const out = current ? loanOut(current) : null;
   return { resource, type, agendas, out: overdue ? null : out, overdue, loansFailed: !current || !late };
+}
+
+/** `agenda` without the bookings of the booking type `hidden`. */
+function without(agenda: Agenda, hidden: string): Agenda {
+  return { ...agenda, entries: agenda.entries.filter((entry) => entry.type !== hidden) };
 }
 
 /** The file id of the resource's first `image` field that has one. */
@@ -260,7 +281,8 @@ function Handover(props: { organization: string; out: Loan | null; overdue: Loan
   return null;
 }
 
-function AgendaSection(props: { organization: string; resource: string; agenda: Agenda }) {
+/** `offerBook`: the workspace's own "Book" (false where a product books the resource itself). */
+function AgendaSection(props: { organization: string; resource: string; agenda: Agenda; offerBook?: boolean }) {
   const { t, tag, zone } = useI18n();
   const { agenda, organization, resource } = props;
   const base = `/o/${encodeURIComponent(organization)}`;
@@ -289,7 +311,7 @@ function AgendaSection(props: { organization: string; resource: string; agenda: 
           ))}
         </ul>
       )}
-      {agenda.canBook && (
+      {agenda.canBook && props.offerBook !== false && (
         <Link
           className="button"
           to={`${base}/w/${encodeURIComponent(agenda.id)}?${new URLSearchParams({ book: resource })}`}
@@ -307,12 +329,14 @@ export function ResourcePermalinkPage() {
   const { org = '', resource: id = '' } = useParams();
   const { library } = useClients();
   const state = useApi((signal) => readResource(library, id, zone, signal), [library, id, zone]);
+  const equipment = equipmentWorkspaceOf(useShell());
   if (state.problem?.status === 404 || state.problem?.status === 422) return <NotFound />;
   const data = state.data;
   const picture = data ? pictureOf(data.resource, data.type) : null;
   return (
     <Page title={data?.resource.name ?? t('app.resource.title')} className="resource-page">
-      <Loaded loading={state.loading} problem={state.problem} reload={state.reload}>
+      {/* A read again (after a booking on the page) keeps what the page shows. */}
+      <Loaded loading={state.loading && !data} problem={data ? null : state.problem} reload={state.reload}>
         {data && (
           <>
             <div className="resource-summary">
@@ -323,9 +347,29 @@ export function ResourcePermalinkPage() {
             {data.agendas.length === 0 ? (
               <p>{t('app.resource.nowhere')}</p>
             ) : (
-              data.agendas.map((agenda) => (
-                <AgendaSection key={agenda.id} organization={org} resource={id} agenda={agenda} />
-              ))
+              data.agendas.map(
+                (agenda): ReactNode =>
+                  agenda.id === equipment ? (
+                    <ItemSection
+                      key={agenda.id}
+                      organization={org}
+                      workspace={agenda.id}
+                      resource={data.resource}
+                      canBook={agenda.canBook}
+                      agenda={(hidden, offerBook) => (
+                        <AgendaSection
+                          organization={org}
+                          resource={id}
+                          agenda={hidden ? without(agenda, hidden) : agenda}
+                          offerBook={offerBook}
+                        />
+                      )}
+                      onChanged={state.reload}
+                    />
+                  ) : (
+                    <AgendaSection key={agenda.id} organization={org} resource={id} agenda={agenda} />
+                  ),
+              )
             )}
           </>
         )}

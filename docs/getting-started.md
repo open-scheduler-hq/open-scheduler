@@ -549,6 +549,14 @@ first; `cut` says there were more. A resource the type's allowed-users rule keep
 approval don't, so a slot can still be refused when it's booked. It needs `workspace.view`. In Python, `session.availability.free(workspace_id,
 resource_ids, start=…, end=…, length="PT2H")` answers the same.
 
+The other way round, `session.availability.free_each(workspace_id, resource_ids, start=…, end=…, booking_type_id=…)`
+takes one time and up to 100 resources, and answers for each on its own: `left`, the fewest units free at any moment of
+it, and `issues`, what a booking of the type would draw there (the codes of a booking's dry run: `booking.misaligned`,
+`booking.too_soon`, `booking.outside_working_time`, `booking.blocked`, `booking.conflict`, …, with their params, and
+`booking.refused` when a rule refuses the person the resource). An empty list means it can be booked as far as these
+checks go. It reads as often for a hundred resources as for one and never says whose booking is in the way. It has no
+route of its own: a plugin offers it, as Equipment's Find & book does.
+
 ## 6. Approvals and quotas
 
 A booking type with `approval: "required"` takes new bookings as `requested`. A request counts against capacity and

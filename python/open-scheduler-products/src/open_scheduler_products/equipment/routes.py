@@ -3,6 +3,8 @@ required" and the opening hours. Changing them is `products.equipment_catalogue`
 the tree and the booking types' rules use the core API."""
 
 import uuid
+from datetime import datetime
+from decimal import Decimal
 from typing import Annotated, Final, Literal
 
 from fastapi import APIRouter, Query, Response
@@ -27,8 +29,11 @@ from .categories import (
     mark_item,
     restore_rule,
 )
+from .find import MAX_FIND_PAGE, FoundPage, find_items
 from .hours import HoursIn, HoursOut, clear_own_hours, hours_calendar, set_own_hours
-from .outages import OutageIn, OutagePage, list_outages, reopen, take_out
+from .item import ItemOut, item_page
+from .out_of_service import MAX_ASKED, OutOfServiceIds, out_of_service
+from .outages import MAX_OUTAGES, OutageIn, OutagePage, list_outages, reopen, take_out
 from .presets import Preset
 from .qualifications import (
     MAX_PAGE,
@@ -150,6 +155,34 @@ def add_equipment_routes(found: APIRouter) -> None:
                 ],
             )
 
+    @found.get("/equipment/find")
+    def get_find(
+        session: Session,
+        start: datetime,
+        end: datetime,
+        category: uuid.UUID | None = None,
+        site: uuid.UUID | None = None,
+        free: bool = False,
+        amount: Annotated[Decimal | None, Query(gt=0, max_digits=12, decimal_places=4)] = None,
+        cursor: Annotated[str | None, Query(max_length=20)] = None,
+        limit: Annotated[int, Query(ge=1, le=MAX_FIND_PAGE)] = MAX_FIND_PAGE,
+    ) -> FoundPage:
+        """Find & book (M10 spec §6.3): the items, by category and name, with what is left of each in `[start, end)`
+        and what a booking of it then would draw; `site`: a node of the tree, everything under it; `free`: only those
+        that can be booked; `amount`: how many of each (default: the category's). Asked as the caller; a start that is
+        over is 422 `value.invalid` (`past`)."""
+        return find_items(
+            session,
+            start=start,
+            end=end,
+            category=category,
+            site=site,
+            free=free,
+            amount=amount,
+            cursor=cursor,
+            limit=limit,
+        )
+
     @found.post("/equipment/categories", status_code=201)
     def post_category(session: Session, body: CategoryIn) -> CategoryOut:
         """Add a category: a resource type and its booking type, with the preset's fields and rules."""
@@ -181,6 +214,12 @@ def add_equipment_routes(found: APIRouter) -> None:
             with session.as_plugin():
                 delete_category(session, row)
         return Response(status_code=204)
+
+    @found.get("/equipment/items/{resource_id}")
+    def get_item(session: Session, resource_id: uuid.UUID) -> ItemOut:
+        """An item for its page: its category, whether it needs a qualification and the caller holds one, and what of
+        it is out of service now or later; 404 for anything that isn't an item."""
+        return item_page(session, resource_id)
 
     @found.patch("/equipment/items/{resource_id}")
     def patch_item(session: Session, resource_id: uuid.UUID, body: RequiredIn) -> RequiredOut:
@@ -312,10 +351,14 @@ def add_equipment_routes(found: APIRouter) -> None:
             return session.bookings.get(made)  # as the caller sees it
 
     @found.get("/equipment/outages")
-    def get_outages(session: Session) -> OutagePage:
-        """What is out of service, or will be, with the bookings in the way."""
+    def get_outages(
+        session: Session,
+        limit: Annotated[int, Query(ge=1, le=MAX_OUTAGES)] = MAX_OUTAGES,
+        cursor: Annotated[str | None, Query(max_length=200)] = None,
+    ) -> OutagePage:
+        """What is out of service, or will be, by start, with the bookings in the way; `next_cursor`: the next page."""
         with session.read():
-            return list_outages(session, _desk(session))
+            return list_outages(session, _desk(session), limit=limit, cursor=cursor)
 
     @found.post("/equipment/outages/{booking_id}/reopen", status_code=204)
     def post_reopen(session: Session, booking_id: uuid.UUID) -> Response:
@@ -325,6 +368,18 @@ def add_equipment_routes(found: APIRouter) -> None:
             with session.as_plugin():
                 reopen(session, workspace, booking_id)
         return Response(status_code=204)
+
+    @found.get("/equipment/out-of-service")
+    def get_out_of_service(
+        session: Session,
+        booking_id: Annotated[
+            list[uuid.UUID], Query(min_length=1, max_length=MAX_ASKED, description="The bookings asked about, 1–50.")
+        ],
+    ) -> OutOfServiceIds:
+        """Of the bookings asked about (an approver's requests), those with an item out of service in their time, some
+        pieces or all (M10 spec §6.2): shown at approval, not enforced. A booking the caller may not view, or that
+        doesn't exist, is left out of the answer."""
+        return out_of_service(session, booking_id)
 
 
 def _set_hours(session: SchedulerSession, weeks: list[WeekPatternIn]) -> HoursOut:
