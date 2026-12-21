@@ -369,12 +369,17 @@ test('a required yes or no waits for an answer, which the keyboard gives, and No
     api.post('/scheduler/v1/workspaces', { data: { name: 'Z yes or no', time_zone: 'Europe/Berlin' } }),
     201,
   );
+  const alice = (await items<{ resource_type_id: string; name: string }>(page, 'resources?limit=100')).find(
+    (resource) => resource.name === 'Alice',
+  );
+  if (!alice) throw new Error('no Alice');
+  // Somebody new: the form starts now, when the sample people may be booked.
+  const zoe = await json<{ id: string }>(
+    api.post('/scheduler/v1/resources', { data: { resource_type_id: alice.resource_type_id, name: 'Zoe' } }),
+    201,
+  );
   try {
-    const alice = (await items<{ id: string; name: string }>(page, 'resources?limit=100')).find(
-      (resource) => resource.name === 'Alice',
-    );
-    if (!alice) throw new Error('no Alice');
-    await json(api.post(`/scheduler/v1/workspaces/${workspace.id}/nodes`, { data: { resource_id: alice.id } }), 201);
+    await json(api.post(`/scheduler/v1/workspaces/${workspace.id}/nodes`, { data: { resource_id: zoe.id } }), 201);
     await json(
       api.post('/scheduler/v1/booking-types', {
         data: {
@@ -389,7 +394,7 @@ test('a required yes or no waits for an answer, which the keyboard gives, and No
     const form = page.locator('os-booking-form');
     const group = form.getByRole('radiogroup', { name: 'Insured' });
     const [yes, no] = [group.getByRole('radio', { name: 'Yes' }), group.getByRole('radio', { name: 'No' })];
-    await pick(form, 'Alice').check();
+    await pick(form, 'Zoe').check();
     await formField(form, 'description').fill('Unanswered');
     await expect(yes).not.toBeChecked();
     await expect(no).not.toBeChecked();
@@ -406,6 +411,7 @@ test('a required yes or no waits for an answer, which the keyboard gives, and No
     await expect(no).toBeChecked();
   } finally {
     expect((await api.delete(`/scheduler/v1/workspaces/${workspace.id}`)).status()).toBe(204);
+    expect((await api.delete(`/scheduler/v1/resources/${zoe.id}`)).status()).toBe(204);
   }
 });
 

@@ -2,14 +2,15 @@
  * A booking's page (`/o/:org/bookings/:id`): the booking, its history, a link to its
  * workspace at its date, and approve, decline and cancel as `include=allowed` says on the list around it (* the server
  * still decides, and a refusal shows). A private booking answers 403: the page says the person can't see it. A loan
- * shows its handover, and "Check out" / "Return" when allowed.
+ * shows its handover, and "Check out" / "Return" when allowed. A product's booking is said in the product's words.
  */
 import type { ApiClient, Booking, BookingAction, BookingType, User } from '@open-scheduler/core';
 import { useState } from 'react';
 import { useParams } from 'react-router';
 import { unwrap } from '../api/problems';
-import { useApi } from '../api/use-api';
+import { type ApiState, useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
+import { ProductWords, useProductOf } from '../products/words';
 import { decideBooking } from '../reads/decide';
 import { DecisionActions } from '../reads/decision-actions';
 import { Described } from '../reads/describe';
@@ -94,14 +95,29 @@ async function readBooking(library: ApiClient, id: string, signal: AbortSignal) 
 }
 
 export function BookingPage() {
+  const { org = '', booking: id = '' } = useParams();
+  const { library } = useClients();
+  const state = useApi((signal) => readBooking(library, id, signal), [library, id]);
+  if (state.problem?.status === 404) return <NotFound />;
+  return (
+    <ProductWords workspace={state.data?.booking.workspace_id}>
+      <BookingView id={id} organization={org} state={state} />
+    </ProductWords>
+  );
+}
+
+function BookingView(props: {
+  id: string;
+  organization: string;
+  state: ApiState<Awaited<ReturnType<typeof readBooking>>>;
+}) {
+  const { id, organization: org, state } = props;
   const { t } = useI18n();
   const { session } = useSignedIn();
-  const { org = '', booking: id = '' } = useParams();
+  const personless = useProductOf(state.data?.booking.workspace_id) === 'products.leave';
   const { library } = useClients();
   const [changed, setChanged] = useState<Booking | null>(null);
   const [note, setNote] = useState<string | null>(null);
-  const state = useApi((signal) => readBooking(library, id, signal), [library, id]);
-  if (state.problem?.status === 404) return <NotFound />;
   if (state.problem?.status === 403) {
     return (
       <Page title={t('app.booking.title')}>
@@ -139,7 +155,7 @@ export function BookingPage() {
                     : (data.names.user(person) ?? t('app.history.someone'))
               }
             />
-            <Described item={booking} names={data.names} organization={org} />
+            <Described item={booking} names={data.names} organization={org} personless={personless} />
             <DecisionActions
               canDecide={booking.status === 'requested' && data.allowed?.includes('approve') === true}
               canCancel={

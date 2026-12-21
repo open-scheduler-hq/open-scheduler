@@ -110,11 +110,17 @@ export function readCsv(input: string): CsvTable | null {
   return header ? { header, rows } : null;
 }
 
-/** A file the server reads back as `header` and `rows`: RFC 4180 with `,` and CRLF, quoted where needed. */
-export function writeCsv(header: readonly string[], rows: readonly (readonly string[])[]): string {
-  const cell = (value: string) => (/[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value);
+/** A file the server reads back as `header` and `rows`: RFC 4180 with `delimiter` and CRLF, quoted where needed. */
+export function writeCsv(
+  header: readonly string[],
+  rows: readonly (readonly string[])[],
+  delimiter: ',' | ';' = ',',
+): string {
+  // A `;` in a `,` file is quoted too, for readers that guess the delimiter; a decimal comma in a `;` file isn't.
+  const special = delimiter === ',' ? /[",;\r\n]/ : /[";\r\n]/;
+  const cell = (value: string) => (special.test(value) ? `"${value.replaceAll('"', '""')}"` : value);
   const line = (values: readonly string[]) =>
-    values.length === 1 && values[0] === '' ? '""' : values.map(cell).join(',');
+    values.length === 1 && values[0] === '' ? '""' : values.map(cell).join(delimiter);
   return [header, ...rows].map((values) => `${line(values)}\r\n`).join('');
 }
 

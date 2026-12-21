@@ -86,6 +86,12 @@ describe('writeCsv', () => {
     ).toBe('name,field.email\r\n"Ana, B","a""b"\r\n"x\ny",c\r\n');
   });
 
+  it('writes semicolons on request, with decimal commas as they are', () => {
+    const text = writeCsv(['name', 'days'], [['Ana; B', '12,5']], ';');
+    expect(text).toBe('name;days\r\n"Ana; B";12,5\r\n');
+    expect(readCsv(text)).toEqual({ header: ['name', 'days'], rows: [['Ana; B', '12,5']] });
+  });
+
   it('writes an empty single cell so it isn’t read as a blank row', () => {
     expect(readCsv(writeCsv(['name'], [[''], ['Bo']]))).toEqual({ header: ['name'], rows: [[''], ['Bo']] });
   });

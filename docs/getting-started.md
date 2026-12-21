@@ -1270,6 +1270,7 @@ It dispatches DOM events that bubble out of its shadow root:
 | `os-error` | `{ problem, message }`: something else failed, such as loading the timeline, or the stream of changes stopped for good (section 11) |
 | `os-view-change` | `{ view, date, start, end, visibleStart, visibleEnd, groupBy, utilization }`: the user (or the page) moved or scrolled the view, grouped the rows another way, or turned the utilization strip on or off; `utilization` is `off`, `percent` or `left` (section 16) |
 | `os-filter-change` | `{ filter }`: the user changed the filter, or another workspace dropped parts it doesn't have (section 16) |
+| `os-new-booking` | `{ resources, start, end }` (`Date`s; the same twice for a double click): the user drew a new booking and the form is about to open. A page with a form of its own calls `event.preventDefault()`: the element then opens nothing and takes the drawn bar off. `<os-calendar>` sends it too |
 
 ```js
 document.querySelector('os-timeline').addEventListener('os-booking-saved', (event) => {
@@ -1311,7 +1312,8 @@ when they created it, it's for them, or one of its resources is them. Approving 
 unless their role has `booking.self_approve`. So link people's rows to their users (`user_id` on the resource) before
 giving them `member`: a row that isn't linked counts as nobody, and a member's booking on it is their own. Bookings made
 before you link a row keep the user they're for (from M2, their creator); an admin re-points one by sending
-`booked_for` in a `PATCH`.
+`booked_for` in a `PATCH`. A booking moved from one person's row to another's becomes the other's; moved to a row that
+is nobody's user, it's for nobody (`null`), until it moves to a user's row.
 
 **The first owner.** Under `decide()`, a tenant without assignments allows nobody anything. The command line lets the
 first owner in, without asking your hook: it creates the presets the tenant lacks, with the permissions of the plugins
@@ -3224,7 +3226,7 @@ next twelve months, leaving out those already booked.
   the server's stream (section 11), which it lets go while its tab is hidden and follows again, after one read, when it
   shows; **`bridge-days`** (on unless `false` or `off`) shows the suggestions, read in the
   workspace's zone.
-- It has the other elements' `locale`, `theme`, `credentials` and `getHeaders`, and their narrow layout: one column
+- It has the other elements' `locale`, `theme`, `credentials`, `getHeaders` and `registry` (its texts only), and their narrow layout: one column
   under 600 px. A failed read shows a line and dispatches `os-error` with `{ problem, message }`; `reload()` reads again.
 
 The Open Scheduler app shows it on a workspace's page for the person's own resource, and beside the new-booking form

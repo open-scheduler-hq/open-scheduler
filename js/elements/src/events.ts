@@ -51,6 +51,12 @@ export interface OsTimelineEventMap {
    * doesn't keep it: a page that wants it does.
    */
   'os-filter-change': { filter: Filter };
+  /**
+   * The user drew a new booking, or double-clicked an empty spot (`end` is then `start`), and the element is about to
+   * open its form. A page with a form of its own calls `preventDefault()`: the element then opens nothing and takes
+   * the drawn bar off. `resources` are the ids of the row, or of the one resource a calendar shows.
+   */
+  'os-new-booking': { resources: string[]; start: Date; end: Date };
 }
 
 export type OsTimelineEventName = keyof OsTimelineEventMap;
@@ -130,6 +136,7 @@ export interface OsCalendarEventMap {
    * sets the `resources` attribute to them, comma-separated.
    */
   'os-resources-change': { resources: string[] };
+  'os-new-booking': OsTimelineEventMap['os-new-booking'];
 }
 
 export type OsCalendarEventName = keyof OsCalendarEventMap;
@@ -168,13 +175,20 @@ declare global {
     >;
     'os-filter-change': CustomEvent<OsTimelineEventMap['os-filter-change']>;
     'os-resources-change': CustomEvent<OsCalendarEventMap['os-resources-change']>;
+    'os-new-booking': CustomEvent<OsTimelineEventMap['os-new-booking']>;
     'os-close': CustomEvent<OsBookingFormEventMap['os-close']>;
     'os-draft-change': CustomEvent<OsBookingFormEventMap['os-draft-change']>;
   }
 }
 
-export function emit<K extends EventName>(target: EventTarget, type: K, detail: DetailOf<K>): CustomEvent<DetailOf<K>> {
-  const event = new CustomEvent(type, { detail, bubbles: true, composed: true });
+/** The dispatched event; a page's `preventDefault()` counts only for a `cancelable` one. */
+export function emit<K extends EventName>(
+  target: EventTarget,
+  type: K,
+  detail: DetailOf<K>,
+  options: { cancelable?: boolean } = {},
+): CustomEvent<DetailOf<K>> {
+  const event = new CustomEvent(type, { detail, bubbles: true, composed: true, ...options });
   target.dispatchEvent(event);
   return event;
 }

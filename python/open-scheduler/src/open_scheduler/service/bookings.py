@@ -678,4 +678,4 @@ def _booked_for(
     if before == after:
         return booking.booked_for
     users = access.users_of(s, [*before, *after])
-    return access.followed_booked_for(booking.booked_for, access.users_in(before, users), access.users_in(after, users))
+    return access.followed_booked_for(booking.booked_for, before, after, users)

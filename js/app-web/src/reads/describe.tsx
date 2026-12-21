@@ -31,10 +31,16 @@ function fieldLines(item: Booking | Series, names: Names): string[] {
   return lines;
 }
 
-export function Described(props: { item: Booking | Series; names: Names; organization: string; series?: boolean }) {
+export function Described(props: {
+  item: Booking | Series;
+  names: Names;
+  organization: string;
+  /** Leaves out whom it's booked for, where the resource is the person it's about (Leave's). */
+  personless?: boolean;
+}) {
   const { t, translator, zone } = useI18n();
   const { item, names, organization } = props;
-  const person = names.user(item.booked_for ?? item.created_by);
+  const person = props.personless ? null : names.user(item.booked_for ?? item.created_by);
   const resources = item.resources.map((allocation) => ({
     id: allocation.resource_id,
     name: names.resource(allocation.resource_id) ?? t('app.names.unknown'),

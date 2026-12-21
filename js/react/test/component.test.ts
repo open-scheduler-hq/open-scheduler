@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+
 import { act, createElement, createRef, type ReactElement, StrictMode } from 'react';
 import { createRoot, hydrateRoot, type Root } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
@@ -59,7 +60,8 @@ describe('component() (M5 spec §17)', () => {
     expect(list.getAttribute('sort')).toBe('typeName,resources');
   });
 
-  it('passes Balances its props: attributes in kebab case, getHeaders as a property', () => {
+  it('passes Balances its props: attributes in kebab case, getHeaders and registry as properties', () => {
+    const registry = { list: () => [] } as never;
     const headers = () => ({ Authorization: 'Bearer t' });
     const element = render(
       createElement(Balances, {
@@ -74,6 +76,7 @@ describe('component() (M5 spec §17)', () => {
         bridgeDays: 'off',
         limit: 6,
         getHeaders: headers,
+        registry,
       }),
     );
     expect(element.tagName).toBe('OS-BALANCES');
@@ -91,6 +94,7 @@ describe('component() (M5 spec §17)', () => {
       limit: '6',
     });
     expect(typeof (element as unknown as { getHeaders: unknown }).getHeaders).toBe('function');
+    expect((element as unknown as { registry: unknown }).registry).toBe(registry);
   });
 
   it('removes an attribute whose prop goes away, or becomes undefined or null', () => {

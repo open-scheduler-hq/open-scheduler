@@ -123,5 +123,6 @@ export type BalancesProps = CommonProps &
     bridgeDays?: Flag;
     /** The cards shown before "Show all"; default: 4. */
     limit?: number | string;
+    registry?: Registry | null;
     getHeaders?: HeaderSource;
   };

@@ -6,11 +6,11 @@
  * previous row's, else the status line).
  */
 import { type ApiClient, type Booking, type Series, type User, waitingFor } from '@open-scheduler/core';
-import { useRef, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import { useParams } from 'react-router';
 import { useFocusLater } from '../admin/list';
 import { unwrap } from '../api/problems';
-import { useApi } from '../api/use-api';
+import { type ApiState, useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { type Decision, decideBooking, decideSeries } from '../reads/decide';
 import { DecisionActions } from '../reads/decision-actions';
@@ -25,7 +25,7 @@ import { When } from '../ui/when';
 
 export const APPROVALS_LIST_PAGE = 200;
 
-interface Waiting {
+export interface Waiting {
   series: Series[];
   bookings: Booking[];
   /** A listed series' requested dates, by its id. */
@@ -33,15 +33,17 @@ interface Waiting {
   names: Names;
 }
 
-/** The requested series and bookings, and their names; a series' own dates are kept apart from the rows. */
-export async function readWaiting(library: ApiClient, signal: AbortSignal): Promise<Waiting> {
+/** The requested series and bookings, and their names; a series' own dates are kept apart from the rows. `workspace`: only its. */
+export async function readWaiting(library: ApiClient, signal: AbortSignal, workspace?: string): Promise<Waiting> {
   const users: User[] = [];
+  const within = workspace === undefined ? {} : { workspace_id: workspace };
   const [bookings, series] = await Promise.all([
     readAll(async (cursor) => {
       const page = await unwrap(
         library.GET('/v1/bookings', {
           params: {
             query: {
+              ...within,
               approvable: true,
               include: 'allowed,users',
               limit: APPROVALS_LIST_PAGE,
@@ -57,7 +59,7 @@ export async function readWaiting(library: ApiClient, signal: AbortSignal): Prom
     readAll((cursor) =>
       unwrap(
         library.GET('/v1/series', {
-          params: { query: { approvable: true, limit: APPROVALS_LIST_PAGE, ...(cursor ? { cursor } : {}) } },
+          params: { query: { ...within, approvable: true, limit: APPROVALS_LIST_PAGE, ...(cursor ? { cursor } : {}) } },
           signal,
         }),
       ),
@@ -98,20 +100,48 @@ export function ApprovalsPage() {
   const { t } = useI18n();
   const { org = '' } = useParams();
   const { library } = useClients();
+  const state = useApi((signal) => readWaiting(library, signal), [library, org]);
+  return (
+    <Page title={t('app.approvals.title')}>
+      <WaitingList organization={org} state={state} none={t('app.approvals.none')} />
+    </Page>
+  );
+}
+
+/** What a page of its own says of a request (a product's Approvals): its name, and what's under it. */
+export type DescribeRequest = (item: Booking | Series, names: Names) => { what: string; body: ReactNode };
+
+const versionOf = (item: Booking | Series) => `${item.id} ${item.version}`;
+
+/** The rows, their decisions, the note after one and where the focus goes. `none`: the sentence for an empty list. */
+export function WaitingList(props: {
+  organization: string;
+  state: ApiState<Waiting | undefined>;
+  none: string;
+  describe?: DescribeRequest;
+}) {
+  const { t } = useI18n();
+  const { library } = useClients();
+  const { organization: org, state } = props;
+  // Decided rows, by id and version: a request whose next step waits for the same person comes back as a new version.
   const [done, setDone] = useState<Set<string>>(new Set());
   const [note, setNote] = useState<string | null>(null);
-  const state = useApi((signal) => readWaiting(library, signal), [library, org]);
   const statusLine = useRef<HTMLParagraphElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const later = useFocusLater();
-  const decided = (id: string, decision: Decision, what: string) => {
-    const row = list.current?.querySelector(`li[data-row="${CSS.escape(id)}"]`);
+  const decided = (item: Booking | Series, decision: Decision, what: string) => {
+    const row = list.current?.querySelector(`li[data-row="${CSS.escape(item.id)}"]`);
     const next = row?.nextElementSibling ?? row?.previousElementSibling ?? null;
     const target = next?.querySelector<HTMLElement>('button') ?? statusLine.current;
-    setDone((before) => new Set(before).add(id));
+    setDone((before) => new Set(before).add(versionOf(item)));
     setNote(t(decision === 'approve' ? 'app.approvals.approved' : 'app.approvals.declined', { what }));
     approvalsChanged();
     later(() => target?.focus());
+  };
+  /** After a decision that leaves the request at its next step, the list is read again: it may be this person's too. */
+  const onward = async <T extends { approval_stage?: string | null }>(decision: Promise<T>) => {
+    const answer = await decision;
+    if (answer.approval_stage) state.reload();
   };
   const reread = () => {
     setDone(new Set());
@@ -119,16 +149,17 @@ export function ApprovalsPage() {
     state.reload();
   };
   const data = state.data;
-  const series = data?.series.filter((item) => !done.has(item.id)) ?? [];
-  const bookings = data?.bookings.filter((item) => !done.has(item.id)) ?? [];
+  const described = props.describe ? { describe: props.describe } : {};
+  const series = data?.series.filter((item) => !done.has(versionOf(item))) ?? [];
+  const bookings = data?.bookings.filter((item) => !done.has(versionOf(item))) ?? [];
   return (
-    <Page title={t('app.approvals.title')}>
+    <>
       <p className="list-note" role="status" tabIndex={-1} ref={statusLine}>
         {note}
       </p>
-      <Loaded loading={state.loading} problem={state.problem} reload={state.reload}>
+      <Loaded loading={state.loading && !data} problem={state.problem} reload={state.reload}>
         {data && series.length + bookings.length === 0 ? (
-          <p>{t('app.approvals.none')}</p>
+          <p>{props.none}</p>
         ) : (
           <ul className="decisions" ref={list}>
             {data &&
@@ -138,8 +169,11 @@ export function ApprovalsPage() {
                   item={item}
                   names={data.names}
                   organization={org}
+                  {...described}
                   dates={data.dates.get(item.id) ?? []}
-                  decide={(decision, comment) => decideSeries(library, item.id, decision, item.version, comment)}
+                  decide={(decision, comment) =>
+                    onward(decideSeries(library, item.id, decision, item.version, comment))
+                  }
                   onDone={decided}
                   onStale={reread}
                 />
@@ -151,8 +185,11 @@ export function ApprovalsPage() {
                   item={item}
                   names={data.names}
                   organization={org}
+                  {...described}
                   dates={[]}
-                  decide={(decision, comment) => decideBooking(library, item.id, decision, item.version, comment)}
+                  decide={(decision, comment) =>
+                    onward(decideBooking(library, item.id, decision, item.version, comment))
+                  }
                   onDone={decided}
                   onStale={reread}
                 />
@@ -160,7 +197,7 @@ export function ApprovalsPage() {
           </ul>
         )}
       </Loaded>
-    </Page>
+    </>
   );
 }
 
@@ -169,8 +206,9 @@ function DecisionRow(props: {
   names: Names;
   organization: string;
   dates: Booking[];
+  describe?: DescribeRequest;
   decide(decision: Decision, comment: string): Promise<unknown>;
-  onDone(id: string, decision: Decision, what: string): void;
+  onDone(item: Booking | Series, decision: Decision, what: string): void;
   onStale(): void;
 }) {
   const { t } = useI18n();
@@ -179,7 +217,8 @@ function DecisionRow(props: {
   const type = bookingType?.name ?? t('app.names.unknown');
   const waiting = waitingFor(item, bookingType ?? undefined); // the stage it waits at (decision 28)
   const person = names.user(item.booked_for ?? item.created_by);
-  const what = person ? t('app.approvals.what', { type, person }) : type;
+  const own = props.describe?.(item, names);
+  const what = own?.what ?? (person ? t('app.approvals.what', { type, person }) : type);
   const isSeries = 'rule' in item;
   return (
     <li className="decision" data-row={item.id}>
@@ -189,7 +228,7 @@ function DecisionRow(props: {
           {t('app.approvals.waiting', { stage: waiting.label, index: waiting.index, count: waiting.count })}
         </p>
       )}
-      <Described item={item} names={names} organization={props.organization} />
+      {own ? own.body : <Described item={item} names={names} organization={props.organization} />}
       {props.dates.length > 0 && (
         <details className="decision-dates">
           <summary>{t('app.approvals.seriesDates', { count: props.dates.length })}</summary>
@@ -206,7 +245,7 @@ function DecisionRow(props: {
         canDecide
         canCancel={false}
         decide={props.decide}
-        onDecided={(decision) => props.onDone(item.id, decision, what)}
+        onDecided={(decision) => props.onDone(item, decision, what)}
         onStale={props.onStale}
       />
     </li>

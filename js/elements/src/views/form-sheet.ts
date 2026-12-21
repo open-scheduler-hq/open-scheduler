@@ -13,6 +13,7 @@ import {
 } from '@open-scheduler/core';
 import { emit, type OsTimelineEventMap } from '../events';
 import { type FormRequest, type OpenForm, openBookingForm } from '../form/open';
+import type { FormDraft } from '../form/options';
 import { OsBookingForm } from '../form/os-booking-form';
 import { NARROW_PX } from '../narrow';
 import type { Theme } from '../theme';
@@ -59,11 +60,18 @@ export class FormSheet {
     return this.#sheet !== undefined;
   }
 
-  /** Opens the form for `request`; with one open already (or no controller), only a drawn booking goes. */
+  /**
+   * Opens the form for `request`; with one open already (or no controller), only a drawn booking
+   * goes. For a new booking the page is asked first and may take it (`os-new-booking`).
+   */
   open(request: FormRequest, drawn?: Drawn): void {
     const host = this.#host;
     const controller = host.controller;
     if (!controller || this.#sheet) {
+      drawn?.discard();
+      return;
+    }
+    if ('draft' in request && !this.#asks(request.draft)) {
       drawn?.discard();
       return;
     }
@@ -107,6 +115,14 @@ export class FormSheet {
       release();
       busy();
     });
+  }
+
+  /** Whether the page leaves a new booking to the view's form (`os-new-booking` not prevented). */
+  #asks(draft: FormDraft): boolean {
+    if (!(draft.start instanceof Date) || !(draft.end instanceof Date)) return true;
+    const resources = (draft.resources ?? []).map((item) => (typeof item === 'string' ? item : item.resource_id));
+    const detail = { resources, start: draft.start, end: draft.end };
+    return !emit(this.#host.element, 'os-new-booking', detail, { cancelable: true }).defaultPrevented;
   }
 
   close(): void {

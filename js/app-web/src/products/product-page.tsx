@@ -6,7 +6,7 @@
  *   plugin's custom element, once its UI loaded); anything else (an unknown or hidden page, a product switched off, a
  *   `builtin` page this version doesn't ship, an element that didn't load) is the not-found page.
  * - `WorkspaceRoute`: `/o/<org>/w/<workspace>`; a product's workspace goes to the product's first page the person
- *   sees, keeping the query, unless the link opens a booking or a proposal there.
+ *   sees (a link to a day: the page that shows days), keeping the query, unless the link opens a booking or a proposal there.
  * - `Landing`: `/o/<org>`: the product used last, else the only or first one, else the workspaces.
  */
 import { createElement, useEffect } from 'react';
@@ -19,10 +19,14 @@ import { WorkspacesPage } from '../pages/workspaces';
 import { keyOrText, usePlugins } from '../plugins/load';
 import { useSignedIn } from '../session/session';
 import { Loaded } from '../ui/loaded';
-import { BUILTIN_BASES, builtinProduct, productBase, productPagePath } from './addresses';
+import { BUILTIN_BASES, builtinProduct, DATED_PAGES, productBase, productPagePath } from './addresses';
 import { Checklist } from './checklist';
+import { LEAVE_PAGES } from './leave/pages';
 import { browserStorage, readRememberedProduct, rememberProduct } from './remembered';
 import { type ShownProduct, useShell } from './shell-data';
+
+/** The pages the app ships for the built-in products, by the `page` of a `builtin` delivery. */
+const BUILTIN_PAGES = new Map(Object.entries(LEAVE_PAGES));
 
 const GENERIC_VIEWS: readonly WorkspaceView[] = ['timeline', 'calendar', 'list'];
 
@@ -67,14 +71,18 @@ function ProductPage(props: { organization: string; shown: ShownProduct; pageId:
     rememberProduct(browserStorage(), session.user.id, organization, shown.product.id);
   }, [session.user.id, organization, shown.product.id]);
   if (!page) return <NotFound />;
-  const delivery = page.delivery as { kind?: unknown; view?: unknown; tag?: unknown };
+  const delivery = page.delivery as { kind?: unknown; view?: unknown; tag?: unknown; page?: unknown };
   const home = page.id === shown.product.home;
   const title = keyOrText(t, page.label);
+  const Builtin =
+    delivery.kind === 'builtin' && typeof delivery.page === 'string' ? BUILTIN_PAGES.get(delivery.page) : undefined;
   let body = <NotFound />;
   if (delivery.kind === 'generic' && GENERIC_VIEWS.includes(delivery.view as WorkspaceView)) {
     body = <WorkspacePage workspace={shown.workspace} view={delivery.view as WorkspaceView} title={title} />;
   } else if (delivery.kind === 'element' && typeof delivery.tag === 'string') {
     body = <ElementPage organization={organization} workspace={shown.workspace} tag={delivery.tag} title={title} />;
+  } else if (Builtin) {
+    body = <Builtin organization={organization} workspace={shown.workspace} title={title} />;
   }
   return (
     <>
@@ -108,7 +116,11 @@ export function WorkspaceRoute() {
   if (!opens && shell?.loading) return <Loading />;
   const shown = opens ? undefined : shell?.shown.find((item) => item.workspace === workspace);
   if (!shown) return <WorkspacePage />;
-  const first = shown.pages.find((page) => page.id === shown.product.home) ?? shown.pages[0];
+  const dated = query.has('date') ? DATED_PAGES[shown.product.id] : undefined;
+  const first =
+    shown.pages.find((page) => page.id === dated) ??
+    shown.pages.find((page) => page.id === shown.product.home) ??
+    shown.pages[0];
   if (!first) return <WorkspacePage />;
   query.delete('view'); // the product's page shows its own view
   const kept = query.toString();

@@ -11,6 +11,8 @@ Everything below will be the first release, 0.1.0: the v1 roadmap ([docs/roadmap
 
 ### Changed
 
+- **A booking moved to a resource that is nobody's user is for nobody** (M3 spec §2.2): it stayed the first person's,
+  who could then read a private booking of a colleague without an account. Moved on to a user's row, it's that user's.
 - **Verifying a member's email needs the account's session** (M10 spec §4.2): an emailed verification link of an
   account that is a member of an organization, and a confirmation of a member's new email, answer 403
   `verification.sign_in_required` without it, as a claimed domain's sign-up already did, and keep working after
@@ -96,7 +98,7 @@ Everything below will be the first release, 0.1.0: the v1 roadmap ([docs/roadmap
   and leave quota written into each person's own allowance (from the next leave year when a default or location
   changes; a personal allowance always wins), leave types added and counted through
   `/v1/plugins/products/leave/…`, and a reminder to the approvers of a request waiting more than three working days at
-  one stage. The app offers it; its web pages come next.
+  one stage.
 - **`booking.reminded`**: `bookings.remind(id)`, for plugins only (403 `plugin.only` for anyone else), changes nothing
   and emits `booking.reminded`, which a plugin's notice kind turns into a reminder.
 - **People and Locations in the web app** (M10 spec §4.1, §4.2, §8.1): the staff directory (search, filters, former
@@ -104,6 +106,14 @@ Everything below will be the first release, 0.1.0: the v1 roadmap ([docs/roadmap
   importing a CSV file in four steps (columns guessed, a dry run, missing list values added on request), the teams'
   lists, and Locations. People and Locations are in the sidebar; the start page's People step offers importing and
   adding people once People is set up.
+- **Leave in the web app** (M10 spec §5.3): My leave (allowances, bridge days, upcoming leave, and a request form that
+  counts the working days and what is left while it's filled in), the Team calendar with who is off today, Approvals with
+  who else is away then, Reports per leave year with a CSV file, and Settings (leave types, allowances per location, the
+  leave year and carry-over, HR's approval, the most of a team away, blocked periods). A person's page shows their
+  allowances, where HR sets one of their own or adjusts it. In English and German, without the library's words.
+- **`<os-balances>` and `<Balances>` take a `registry`**, as the other elements do: a page can replace their texts.
+- **`os-new-booking`**, sent by `<os-timeline>` and `<os-calendar>` when a new booking is drawn: a page with a form of its
+  own calls `preventDefault()` and opens that instead.
 - **A person's page says when their Email isn't their account's verified email** (`PersonOut.email_differs`, for
   people managers), and the host says whether it can tell (`SchedulerSession.finds_members()`).
 - **The products plugin's own OpenAPI document** (`python/open-scheduler-products/openapi.json`), from which the web

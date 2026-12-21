@@ -73,9 +73,21 @@ def test_moving_a_booking_to_another_persons_row_makes_it_theirs(
 ) -> None:
     made = days_off(s, office, office.bob, JAN_4)
     assert s.bookings.update(made.id, BookingPatch(resources=[alloc(office.alice)])).booked_for == "alice"
-    # To a device: no person row is left, so it stays Alice's; back to Bob's row: the stored user isn't the user of
-    # the only person row before the change (there is none), so it stays hers too.
-    assert s.bookings.update(made.id, BookingPatch(resources=[alloc(printer)])).booked_for == "alice"
+    # To a row that is nobody's user (a colleague without an account): nobody's, so Alice can't read it as hers; and
+    # from there to Bob's row it's Bob's.
+    assert s.bookings.update(made.id, BookingPatch(resources=[alloc(printer)])).booked_for is None
+    assert s.bookings.update(made.id, BookingPatch(resources=[alloc(office.bob)])).booked_for == "bob"
+
+
+def test_taking_the_person_row_off_keeps_it_theirs(s: SchedulerSession, office: Office, printer: ResourceOut) -> None:
+    made = book(s, office.training, local(2027, 1, 4), local(2027, 1, 5), office.bob, printer)
+    assert s.bookings.update(made.id, BookingPatch(resources=[alloc(printer)])).booked_for == "bob"
+
+
+def test_a_booking_its_creator_made_on_a_device_stays_theirs_when_moved(
+    s: SchedulerSession, office: Office, printer: ResourceOut
+) -> None:
+    made = days_off(s, office, printer, JAN_4)
     assert s.bookings.update(made.id, BookingPatch(resources=[alloc(office.bob)])).booked_for == "alice"
 
 
@@ -176,11 +188,15 @@ def test_a_series_passes_booked_for_to_its_occurrences(
     assert s.series.get(nobody.id).booked_for is None
 
 
-def test_a_template_change_of_resources_follows_the_row_per_occurrence(s: SchedulerSession, office: Office) -> None:
+def test_a_template_change_of_resources_follows_the_row_per_occurrence(
+    s: SchedulerSession, office: Office, printer: ResourceOut
+) -> None:
     made = repeat(s, office.training, local(2027, 1, 4, 9), local(2027, 1, 4, 11), office.bob, rule=THREE_WEEKS)
     s.bookings.update(made.bookings[1].id, BookingPatch(booked_for="dana"))  # the second week is Dana's
     moved = s.series.update(made.id, SeriesPatch(resources=[alloc(office.alice)]))
     assert [moved.booked_for, *(b.booked_for for b in moved.bookings)] == ["alice", "alice", "dana", "alice"]
+    away = s.series.update(made.id, SeriesPatch(resources=[alloc(printer)]))  # nobody's user: nobody's, but Dana's
+    assert [away.booked_for, *(b.booked_for for b in away.bookings)] == [None, None, "dana", None]
     sent = s.series.update(made.id, SeriesPatch(booked_for="chris"))
     assert [sent.booked_for, *(b.booked_for for b in sent.bookings)] == ["chris"] * 4
     restarted = s.series.update(made.id, SeriesPatch(rule="FREQ=WEEKLY;COUNT=2"))  # a new series from the cut

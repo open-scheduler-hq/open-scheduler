@@ -42,3 +42,17 @@ export function useI18n(): I18n {
   if (!found) throw new Error('useI18n needs an I18nProvider above it');
   return found;
 }
+
+/**
+ * The translator under it says `messages` over everything else (a product's own words for the engine's, M10 spec §9);
+ * the rest of the app keeps its own. `layers` stays the plugins'. Give the same object each time.
+ */
+export function WordsProvider(props: { messages: Messages; children: ReactNode }) {
+  const outer = useI18n();
+  const { messages } = props;
+  const value = useMemo<I18n>(() => {
+    const translator = createAppTranslator(outer.tag, outer.translator.timeZone, [...outer.layers, messages]);
+    return { ...outer, t: translator.t, translator };
+  }, [outer, messages]);
+  return <I18nContext.Provider value={value}>{props.children}</I18nContext.Provider>;
+}

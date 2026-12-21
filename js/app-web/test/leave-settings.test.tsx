@@ -1,0 +1,368 @@
+/** Leave's Settings (M10 spec §5.3): the leave types, the allowances per location and the leave year. */
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { FakeRequest } from './fake-api';
+import { json, refused } from './fake-api';
+import {
+  expectLeaveWords,
+  HR,
+  type LeaveWorld,
+  leaveWorld,
+  SICK,
+  TYPES,
+  UNPAID,
+  VACATION,
+  VACATION_DAYS,
+} from './leave';
+import { BERLIN, MUNICH } from './people';
+import { renderApp } from './render';
+
+vi.mock('@open-scheduler/react', () => {
+  const view = (name: string) => () => <div data-testid={name} />;
+  return { Timeline: view('timeline'), BookingList: view('list'), BookingForm: view('form'), Balances: view('b') };
+});
+vi.mock('@open-scheduler/react/calendar', () => ({ Calendar: () => <div data-testid="calendar" /> }));
+
+const DEFAULTS = '/api/v1/plugins/products/leave/defaults';
+const both = [
+  { quota_id: 'q-vacation', location_id: BERLIN, amount: 30 },
+  { quota_id: 'q-vacation', location_id: MUNICH, amount: 28 },
+];
+
+function world(options: LeaveWorld = {}, defaults = both) {
+  return leaveWorld({
+    held: HR,
+    ...options,
+    more: { [`GET ${DEFAULTS}`]: () => json({ items: defaults }), ...options.more },
+  });
+}
+
+const sent = (api: ReturnType<typeof leaveWorld>) =>
+  api.requests
+    .filter((request) => request.method !== 'GET')
+    .map((request: FakeRequest) => [request.method, request.path.replace('/api/v1', ''), request.body]);
+const section = async (name: string) =>
+  within((await screen.findByRole('heading', { level: 2, name })).closest('section') as HTMLElement);
+const typeRow = async (name: string) =>
+  within((await screen.findByRole('heading', { level: 3, name })).closest('li') as HTMLElement);
+const edit = async (name: string) => {
+  const row = await typeRow(name);
+  fireEvent.click(row.getByRole('button', { name: `Edit ${name}` }));
+  return within(await screen.findByRole('form', { name: `Edit ${name}` }));
+};
+const box = (scope: ReturnType<typeof within>, name: string | RegExp) =>
+  scope.getByRole('checkbox', { name }) as HTMLInputElement;
+
+beforeEach(() => window.localStorage.clear());
+
+describe('Leave types', () => {
+  it('shows each with what holds for it', async () => {
+    renderApp(
+      '/o/a/leave/settings',
+      world({ types: [...TYPES, { ...UNPAID, id: 't-old', name: 'Old', archived: true }] }),
+    );
+    expect(
+      (await typeRow('Vacation')).getByText('Needs approval · Counts against the allowance · Half days'),
+    ).toBeTruthy();
+    expect((await typeRow('Sick leave')).getByText('Half days · Private')).toBeTruthy();
+    const old = await typeRow('Old');
+    expect(old.getByText(/Archived/)).toBeTruthy();
+    expect(old.getByRole('button', { name: 'Restore Old' })).toBeTruthy();
+    expectLeaveWords(screen.getByRole('main'));
+  });
+
+  it('sends only what changed', async () => {
+    const api = world({ more: { 'PATCH /api/v1/booking-types/{booking_type_id}': () => json(VACATION) } });
+    renderApp('/o/a/leave/settings', api);
+    const form = await edit('Vacation');
+    fireEvent.change(form.getByLabelText('Name'), { target: { value: 'Holiday' } });
+    fireEvent.click(form.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Saved.')).toBeTruthy();
+    expect(sent(api)).toEqual([['PATCH', '/booking-types/t-vacation', { name: 'Holiday' }]]);
+  });
+
+  it('keeps the last type that counts, and says why', async () => {
+    const api = world({
+      more: {
+        'PUT /api/v1/plugins/products/leave/types/{booking_type_id}/counts': () =>
+          refused(409, 'products.leave_last_counted_type'),
+      },
+    });
+    renderApp('/o/a/leave/settings', api);
+    const form = await edit('Vacation');
+    fireEvent.click(box(form, 'Counts against the allowance'));
+    fireEvent.click(form.getByRole('button', { name: 'Save' }));
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'At least one leave type has to count against the allowance.',
+    );
+    await waitFor(() =>
+      expect(
+        box(within(screen.getByRole('form', { name: 'Edit Vacation' })), 'Counts against the allowance').checked,
+      ).toBe(true),
+    );
+    expectLeaveWords(screen.getByRole('main'));
+  });
+
+  it('shows what was stored when only the first half was saved', async () => {
+    let name = 'Vacation';
+    const types = () => [{ ...VACATION, name }, SICK, UNPAID];
+    const api = world({
+      more: {
+        'GET /api/v1/booking-types': () => json({ items: types(), next_cursor: null }),
+        'PATCH /api/v1/booking-types/{booking_type_id}': () => {
+          name = 'Holiday';
+          return json(types()[0]);
+        },
+        'PUT /api/v1/plugins/products/leave/types/{booking_type_id}/counts': () => refused(503, 'busy'),
+      },
+    });
+    renderApp('/o/a/leave/settings', api);
+    const form = await edit('Vacation');
+    fireEvent.change(form.getByLabelText('Name'), { target: { value: 'Holiday' } });
+    fireEvent.click(box(form, 'Counts against the allowance'));
+    fireEvent.click(form.getByRole('button', { name: 'Save' }));
+    const again = within(await screen.findByRole('form', { name: 'Edit Holiday' }));
+    expect((again.getByLabelText('Name') as HTMLInputElement).value).toBe('Holiday');
+    expect(box(again, 'Counts against the allowance').checked).toBe(true);
+    expect(screen.getByRole('alert')).toBeTruthy();
+  });
+
+  it('gives a type that needs approval now the steps the others have, and a private one its label', async () => {
+    const api = world({
+      types: [VACATION, { ...SICK, privacy: 'public', private_label: '' }],
+      more: { 'PATCH /api/v1/booking-types/{booking_type_id}': () => json(SICK) },
+    });
+    renderApp('/o/a/leave/settings', api);
+    const form = await edit('Sick leave');
+    fireEvent.click(box(form, 'Needs approval'));
+    fireEvent.click(box(form, /^Private/));
+    fireEvent.click(form.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Saved.');
+    expect(sent(api)).toEqual([
+      [
+        'PATCH',
+        '/booking-types/t-sick',
+        {
+          approval: 'required',
+          approval_stages: VACATION.approval_stages,
+          privacy: 'private',
+          private_label: 'Away',
+        },
+      ],
+    ]);
+  });
+
+  it('gives the manager and then HR when no other type needs approval', async () => {
+    const api = world({
+      types: [{ ...VACATION, approval: 'none', approval_stages: [] }, SICK],
+      more: { 'PATCH /api/v1/booking-types/{booking_type_id}': () => json(VACATION) },
+    });
+    renderApp('/o/a/leave/settings', api);
+    const form = await edit('Vacation');
+    fireEvent.click(box(form, 'Needs approval'));
+    fireEvent.click(form.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Saved.');
+    expect(sent(api)[0]?.[2]).toEqual({
+      approval: 'required',
+      approval_stages: [
+        { key: 'manager', label: 'Manager', approvers: { field: 'manager' } },
+        { key: 'hr', label: 'HR', approvers: { permission: 'booking.approve' } },
+      ],
+    });
+  });
+
+  it('says that HR approves what managers can’t see', async () => {
+    renderApp('/o/a/leave/settings', leaveWorld({ held: HR, types: [VACATION, { ...SICK, approval: 'required' }] }));
+    const form = await edit('Vacation');
+    const said = 'Managers can’t see private leave, so HR approves it.';
+    expect(form.queryByText(said)).toBeNull();
+    fireEvent.click(form.getByLabelText('Private'));
+    expect(form.getByText(said)).toBeTruthy();
+    fireEvent.click(form.getByLabelText('Needs approval'));
+    expect(form.queryByText(said)).toBeNull();
+    const sick = (await screen.findByRole('heading', { name: 'Sick leave' })).closest('li') as HTMLElement;
+    expect(sick.textContent).toContain('Only HR approves');
+  });
+
+  it('adds one in a single request', async () => {
+    const types = [...TYPES];
+    const api = world({
+      more: {
+        'GET /api/v1/booking-types': () => json({ items: types, next_cursor: null }),
+        'POST /api/v1/plugins/products/leave/types': () => {
+          const made = { ...UNPAID, id: 't-parental', name: 'Parental leave' };
+          types.push(made);
+          return json(made, 201);
+        },
+      },
+    });
+    renderApp('/o/a/leave/settings', api);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a leave type' }));
+    const form = within(await screen.findByRole('form', { name: 'Add a leave type' }));
+    fireEvent.change(form.getByLabelText('Name'), { target: { value: 'Parental leave' } });
+    fireEvent.click(box(form, 'Half days'));
+    fireEvent.click(form.getByRole('button', { name: 'Add' }));
+    expect(await screen.findByRole('heading', { level: 3, name: 'Parental leave' })).toBeTruthy();
+    expect(sent(api)).toEqual([
+      [
+        'POST',
+        '/plugins/products/leave/types',
+        { name: 'Parental leave', counts: false, approval: true, half_days: false, private: false },
+      ],
+    ]);
+  });
+
+  it('archives and restores', async () => {
+    const api = world({ more: { 'PATCH /api/v1/booking-types/{booking_type_id}': () => json(UNPAID) } });
+    renderApp('/o/a/leave/settings', api);
+    fireEvent.click((await typeRow('Unpaid leave')).getByRole('button', { name: 'Archive Unpaid leave' }));
+    await waitFor(() => expect(sent(api)).toEqual([['PATCH', '/booking-types/t-unpaid', { archived: true }]]));
+  });
+});
+
+describe('Allowances', () => {
+  const path = (location: string) => `/plugins/products/leave/defaults/q-vacation/${location}`;
+  const PUT = `PUT ${DEFAULTS}/{quota_id}/{location_id}`;
+
+  it('saves only the location that changed', async () => {
+    const api = world({ more: { [PUT]: () => json(both[0]) } });
+    renderApp('/o/a/leave/settings', api);
+    const part = await section('Allowances');
+    expect(part.getByText(/applies from the next leave year/)).toBeTruthy();
+    expect(((await part.findByLabelText('Berlin')) as HTMLInputElement).value).toBe('30');
+    fireEvent.change(part.getByLabelText('Munich'), { target: { value: '29.5' } });
+    fireEvent.click(part.getByRole('button', { name: 'Save' }));
+    expect(await part.findByText('Saved.')).toBeTruthy();
+    expect(sent(api)).toEqual([['PUT', path(MUNICH), { amount: 29.5 }]]);
+  });
+
+  it('saves one after another, keeps what was saved, and names the location that wasn’t', async () => {
+    let release = () => {};
+    const waiting = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const stored = [...both];
+    const api = world({
+      more: {
+        [`GET ${DEFAULTS}`]: () => json({ items: stored }),
+        [PUT]: async (request) => {
+          if (request.path.endsWith(MUNICH)) return refused(503, 'busy');
+          await waiting;
+          stored[0] = { quota_id: 'q-vacation', location_id: BERLIN, amount: 31 };
+          return json(stored[0]);
+        },
+      },
+    });
+    renderApp('/o/a/leave/settings', api);
+    const part = await section('Allowances');
+    const berlin = (await part.findByLabelText('Berlin')) as HTMLInputElement;
+    const munich = part.getByLabelText('Munich') as HTMLInputElement;
+    fireEvent.change(berlin, { target: { value: '31' } });
+    fireEvent.change(munich, { target: { value: '29' } });
+    fireEvent.click(part.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(sent(api)).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(sent(api)).toHaveLength(1);
+    release();
+    await waitFor(() => expect(munich.getAttribute('aria-invalid')).toBe('true'));
+    expect(munich.value).toBe('29');
+    expect(berlin.value).toBe('31');
+    fireEvent.click(part.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(sent(api)).toHaveLength(3));
+    expect(sent(api).map(([, where]) => where)).toEqual([path(BERLIN), path(MUNICH), path(MUNICH)]);
+  });
+
+  it('starts a location without one at the allowance’s own, and saves it', async () => {
+    const api = world({ more: { [PUT]: () => json(both[1]) } }, both.slice(0, 1));
+    renderApp('/o/a/leave/settings', api);
+    const part = await section('Allowances');
+    expect(((await part.findByLabelText('Munich')) as HTMLInputElement).value).toBe('30');
+    fireEvent.click(part.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(sent(api)).toEqual([['PUT', path(MUNICH), { amount: 30 }]]));
+  });
+
+  it.each(['', '-1', '1001'])('refuses “%s” in the form', async (value) => {
+    const api = world();
+    renderApp('/o/a/leave/settings', api);
+    const part = await section('Allowances');
+    fireEvent.change(await part.findByLabelText('Berlin'), { target: { value } });
+    fireEvent.click(part.getByRole('button', { name: 'Save' }));
+    expect(await part.findByText('Give a number from 0 to 1,000.')).toBeTruthy();
+    expect(sent(api)).toEqual([]);
+  });
+});
+
+describe('Leave year', () => {
+  const PATCH = 'PATCH /api/v1/quotas/{quota_id}';
+  const start = async (quota = VACATION_DAYS) => {
+    const api = world({ quotas: [quota], more: { [PATCH]: () => json(quota) } });
+    renderApp('/o/a/leave/settings', api);
+    return { api, part: await section('Leave year') };
+  };
+  const save = (part: ReturnType<typeof within>) => fireEvent.click(part.getByRole('button', { name: 'Save' }));
+
+  it('asks before the first month moves, and sends it alone', async () => {
+    const { api, part } = await start();
+    fireEvent.change(part.getByLabelText('First month'), { target: { value: '4' } });
+    save(part);
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText(/Balances move to the new leave year at once/)).toBeTruthy();
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(sent(api)).toEqual([]);
+    save(part);
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Yes, change it' }));
+    await part.findByText('Saved.');
+    expect(sent(api)).toEqual([['PATCH', '/quotas/q-vacation', { year_start_month: 4 }]]);
+  });
+
+  it('keeps the other pro-rating when the days a week change', async () => {
+    const { api, part } = await start();
+    fireEvent.change(part.getByLabelText('Full-time days a week'), { target: { value: '6' } });
+    save(part);
+    await part.findByText('Saved.');
+    expect(sent(api)[0]?.[2]).toEqual({ pro_rate: { ...VACATION_DAYS.pro_rate, part_time_days: 6 } });
+  });
+
+  it('offers no days a week without pro-rating', async () => {
+    const { part } = await start({ ...VACATION_DAYS, pro_rate: null });
+    expect(part.queryByLabelText('Full-time days a week')).toBeNull();
+  });
+
+  it('keeps an unusual expiry when the cap changes', async () => {
+    const { api, part } = await start({ ...VACATION_DAYS, carry_over: { max: 5, expires_after: 'P45D' } });
+    expect((part.getByLabelText('Expires') as HTMLSelectElement).selectedOptions[0]?.textContent).toBe(
+      'As saved (P45D)',
+    );
+    fireEvent.change(part.getByLabelText('At most'), { target: { value: '8' } });
+    save(part);
+    await part.findByText('Saved.');
+    expect(sent(api)[0]?.[2]).toEqual({ carry_over: { max: 8, expires_after: 'P45D' } });
+  });
+
+  it('turns carry-over off, and sends nothing when nothing changed', async () => {
+    const { api, part } = await start();
+    save(part);
+    expect(await part.findByText('Nothing changed.')).toBeTruthy();
+    fireEvent.click(box(part, 'Carry over what is left to the next year'));
+    save(part);
+    await waitFor(() => expect(sent(api)).toEqual([['PATCH', '/quotas/q-vacation', { carry_over: null }]]));
+  });
+
+  it('refuses months and days that aren’t whole', async () => {
+    const { api, part } = await start();
+    fireEvent.change(part.getByLabelText('Months'), { target: { value: '0' } });
+    fireEvent.change(part.getByLabelText('Full-time days a week'), { target: { value: '8' } });
+    save(part);
+    expect(await part.findByText('Give a whole number of 1 or more.')).toBeTruthy();
+    expect(part.getByText('Give a whole number from 1 to 7.')).toBeTruthy();
+    expect(sent(api)).toEqual([]);
+  });
+});
+
+it('says it all in German, without an engine word', async () => {
+  renderApp('/o/a/leave/settings', world({ language: 'de' }));
+  expect(await screen.findByRole('heading', { level: 2, name: 'Abwesenheitsarten' })).toBeTruthy();
+  await screen.findByLabelText('Berlin');
+  expectLeaveWords(screen.getByRole('main'));
+});

@@ -1015,9 +1015,9 @@ export interface components {
     };
     /**
      * PersonAllowanceOut
-     * @description A person's allowance in one leave quota: this leave year's and its source, the next one's when it differs, the
-     *     location's default now, and `difference` (default − current, when the location's default is the source): what HR
-     *     might grant to apply a change now (spec §5.2).
+     * @description A person's allowance in one leave quota: this leave year's and its source, the next one's when either differs,
+     *     the location's default now, and `difference` (default − current, when the location's default is the source and the
+     *     next year's isn't the person's own): what HR might grant to apply a change now (spec §5.2).
      */
     PersonAllowanceOut: {
       /**
@@ -1035,6 +1035,8 @@ export interface components {
       next: number | null;
       /** Next From */
       next_from: string | null;
+      /** Next Source */
+      next_source: ('location' | 'personal') | null;
       /** Default */
       default: number | null;
       /** Difference */

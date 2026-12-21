@@ -13,6 +13,9 @@ export const BUILTIN_BASES: Readonly<Record<string, string>> = {
 /** The organization's own pages' first segments, which no product's base may take (B adds People and Locations). */
 export const RESERVED_BASES: readonly string[] = ['people', 'locations'];
 
+/** The page a link to a day (`?date=`) in the product's workspace opens, when it isn't the home page. */
+export const DATED_PAGES: Readonly<Record<string, string>> = { 'products.leave': 'calendar' };
+
 /** The product whose built-in base is `segment`, or null. */
 export function builtinProduct(segment: string): string | null {
   return Object.entries(BUILTIN_BASES).find(([, base]) => base === segment)?.[0] ?? null;

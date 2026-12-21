@@ -25,7 +25,7 @@ export const BookingForm = component<BookingFormProps>('os-booking-form', elemen
 ]);
 
 /** `<os-balances>`: a person's quota balances (allowance, used, left, what expires) and bridge days. */
-export const Balances = component<BalancesProps>('os-balances', elements, ['getHeaders']);
+export const Balances = component<BalancesProps>('os-balances', elements, ['registry', 'getHeaders']);
 
 export { component } from './component.js';
 export type {

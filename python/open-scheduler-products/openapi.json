@@ -3514,6 +3514,21 @@
             ],
             "title": "Next From"
           },
+          "next_source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "location",
+                  "personal"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Source"
+          },
           "default": {
             "anyOf": [
               {
@@ -3551,11 +3566,12 @@
           "source",
           "next",
           "next_from",
+          "next_source",
           "default",
           "difference"
         ],
         "title": "PersonAllowanceOut",
-        "description": "A person's allowance in one leave quota: this leave year's and its source, the next one's when it differs, the\nlocation's default now, and `difference` (default − current, when the location's default is the source): what HR\nmight grant to apply a change now (spec §5.2)."
+        "description": "A person's allowance in one leave quota: this leave year's and its source, the next one's when either differs,\nthe location's default now, and `difference` (default − current, when the location's default is the source and the\nnext year's isn't the person's own): what HR might grant to apply a change now (spec §5.2)."
       },
       "PersonAllowancePage": {
         "properties": {

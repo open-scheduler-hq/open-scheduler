@@ -394,9 +394,9 @@ def clear_personal(session: SchedulerSession, person: ResourceOut, quota_id: uui
 
 
 class PersonAllowanceOut(BaseModel):
-    """A person's allowance in one leave quota: this leave year's and its source, the next one's when it differs, the
-    location's default now, and `difference` (default − current, when the location's default is the source): what HR
-    might grant to apply a change now (spec §5.2)."""
+    """A person's allowance in one leave quota: this leave year's and its source, the next one's when either differs,
+    the location's default now, and `difference` (default − current, when the location's default is the source and the
+    next year's isn't the person's own): what HR might grant to apply a change now (spec §5.2)."""
 
     quota_id: uuid.UUID
     quota_name: str
@@ -404,6 +404,7 @@ class PersonAllowanceOut(BaseModel):
     source: Source | None
     next: Number | None
     next_from: date | None
+    next_source: Source | None
     default: Number | None
     difference: Number | None
 
@@ -422,12 +423,15 @@ def person_allowances(session: SchedulerSession, person: ResourceOut) -> list[Pe
             current = now[-1] if now else None
             then = [r for r in rows if r.valid_from < next_period_start(following, month)]
             upcoming = then[-1] if then and then[-1].valid_from >= following else None
-            if upcoming is not None and current is not None and upcoming.amount == current.amount:
+            if upcoming and current and (upcoming.amount, upcoming.source) == (current.amount, current.source):
                 upcoming = None
             default = defaults.get((quota.id, location)) if location is not None else None
             difference = (
                 default - current.amount
-                if default is not None and current is not None and current.source == "location"
+                if default is not None
+                and current is not None
+                and current.source == "location"
+                and (upcoming is None or upcoming.source != "personal")
                 else None
             )
             found.append(
@@ -438,6 +442,7 @@ def person_allowances(session: SchedulerSession, person: ResourceOut) -> list[Pe
                     source=current.source if current else None,
                     next=upcoming.amount if upcoming else None,
                     next_from=upcoming.valid_from if upcoming else None,
+                    next_source=upcoming.source if upcoming else None,
                     default=default,
                     difference=difference,
                 )

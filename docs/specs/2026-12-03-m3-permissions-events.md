@@ -118,6 +118,8 @@ null for nobody.
 - **It follows the row.** An update that changes the resources and doesn't send `booked_for` keeps the stored one,
   unless the stored one is the user of the booking's only user resource. Then it becomes the user of the only user
   resource after the change, if there is exactly one. Dragging Bob's vacation onto Alice's row makes it Alice's.
+  Moved to a resource that is nobody's user (a colleague without an account), it's for nobody: Bob can't read the
+  colleague's sick leave as his own. From there, moved to a user's row, it's that user's (changed 2026-12-21, M10).
 - The library doesn't check that the user exists; a host can refuse unknown users in `authorize`, which sees
   `booked_for` in the draft.
 - `BookingIn`, `BookingPatch`, `BookingOut`, `BookingDraft`, `SeriesIn`, `SeriesPatch`, `SeriesOut` and the rules'

@@ -1,0 +1,311 @@
+/** Leave's Settings (M10 spec §5.3): HR's approval, the most of a team away at once, and blocked periods. */
+import type { Schemas } from '@open-scheduler/core';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { hrStage } from '../src/products/leave/settings-approval';
+import { STAMPS } from './admin';
+import { json, refused } from './fake-api';
+import {
+  expectLeaveWords,
+  HR,
+  LEAVE_WORKSPACE,
+  type LeaveWorld,
+  leave,
+  leaveWorld,
+  SICK,
+  TYPES,
+  UNPAID,
+  VACATION,
+} from './leave';
+import { renderApp } from './render';
+
+vi.mock('@open-scheduler/react', () => {
+  const view = (name: string) => () => <div data-testid={name} />;
+  return { Timeline: view('timeline'), BookingList: view('list'), BookingForm: view('form'), Balances: view('b') };
+});
+vi.mock('@open-scheduler/react/calendar', () => ({ Calendar: () => <div data-testid="calendar" /> }));
+
+type BookingTypeOut = Schemas['BookingTypeOut'];
+const [MANAGER, HR_STAGE] = VACATION.approval_stages as [unknown, unknown];
+const managerOnly = (type: BookingTypeOut) => ({ ...type, approval_stages: [MANAGER] }) as BookingTypeOut;
+
+/** An organization whose types change as they are patched. */
+function world(options: LeaveWorld & { periods?: unknown[]; refuse?: string } = {}) {
+  const types = [...(options.types ?? TYPES)];
+  return leaveWorld({
+    held: HR,
+    ...options,
+    more: {
+      'GET /api/v1/plugins/products/leave/defaults': () => json({ items: [] }),
+      'GET /api/v1/booking-types': () => json({ items: types, next_cursor: null }),
+      'PATCH /api/v1/booking-types/{booking_type_id}': (request) => {
+        const at = types.findIndex((type) => request.path.endsWith(`/${type.id}`));
+        if (types[at]?.id === options.refuse) return refused(503, 'busy');
+        types[at] = { ...types[at], ...(request.body as object) } as BookingTypeOut;
+        return json(types[at]);
+      },
+      'GET /api/v1/blocked-periods': () => json({ items: options.periods ?? [], next_cursor: null }),
+      ...options.more,
+    },
+  });
+}
+
+const sent = (api: ReturnType<typeof leaveWorld>) =>
+  api.requests
+    .filter((request) => request.method !== 'GET')
+    .map((request) => [request.method, request.path.replace('/api/v1', ''), request.body]);
+const section = async (name: string) =>
+  within((await screen.findByRole('heading', { level: 2, name })).closest('section') as HTMLElement);
+const save = (part: ReturnType<typeof within>) => fireEvent.click(part.getByRole('button', { name: 'Save' }));
+const hrBox = (part: ReturnType<typeof within>) =>
+  part.getByRole('checkbox', { name: 'HR approves after the manager' }) as HTMLInputElement;
+
+beforeEach(() => window.localStorage.clear());
+
+describe('hrStage', () => {
+  it('reads the steps of the types that need approval', () => {
+    expect(hrStage(TYPES)).toBe('on');
+    expect(hrStage([managerOnly(VACATION), SICK, managerOnly(UNPAID)])).toBe('off');
+    expect(hrStage([VACATION, managerOnly(UNPAID)])).toBe('mixed');
+    expect(hrStage([SICK])).toBe('none');
+    const custom = (stages: unknown[]) => hrStage([VACATION, { ...UNPAID, approval_stages: stages } as BookingTypeOut]);
+    expect(custom([HR_STAGE])).toBe('custom');
+    expect(custom([MANAGER, HR_STAGE, HR_STAGE])).toBe('custom');
+    expect(custom([])).toBe('custom');
+    // An archived type's steps hold nobody up.
+    expect(hrStage([VACATION, { ...managerOnly(UNPAID), archived: true }])).toBe('on');
+  });
+});
+
+describe('Approval', () => {
+  it('asks before HR’s step goes, with how many requests wait for HR', async () => {
+    const waiting = (id: string, stage: string) =>
+      leave('p-ben', '2027-01-18T23:00:00Z', '2027-01-19T23:00:00Z', {
+        id,
+        status: 'requested',
+        approval_stage: stage,
+      });
+    const api = world({ bookings: [waiting('b-1', 'hr'), waiting('b-2', 'manager'), waiting('b-3', 'hr')] });
+    renderApp('/o/a/leave/settings', api);
+    const part = await section('Approval');
+    expect(hrBox(part).checked).toBe(true);
+    fireEvent.click(hrBox(part));
+    save(part);
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(
+      dialog.getByText('2 requests wait for HR. They go back to the manager, who approves them again.'),
+    ).toBeTruthy();
+    expect(sent(api)).toEqual([]);
+    const asked = api.requests.find((request) => request.query.get('status') === 'requested');
+    expect(asked?.query.get('workspace_id')).toBe(LEAVE_WORKSPACE);
+    fireEvent.click(dialog.getByRole('button', { name: 'Yes, turn it off' }));
+    await part.findByText('Saved.');
+    expect(sent(api)).toEqual([
+      ['PATCH', '/booking-types/t-vacation', { approval_stages: [MANAGER] }],
+      ['PATCH', '/booking-types/t-unpaid', { approval_stages: [MANAGER] }],
+    ]);
+  });
+
+  it('adds HR’s step without a question', async () => {
+    const api = world({ types: [managerOnly(VACATION), SICK, managerOnly(UNPAID)] });
+    renderApp('/o/a/leave/settings', api);
+    const part = await section('Approval');
+    fireEvent.click(hrBox(part));
+    save(part);
+    await part.findByText('Saved.');
+    expect(sent(api).map(([, , body]) => body)).toEqual([
+      { approval_stages: [MANAGER, HR_STAGE] },
+      { approval_stages: [MANAGER, HR_STAGE] },
+    ]);
+  });
+
+  it('brings types in line that differ', async () => {
+    const api = world({ types: [VACATION, SICK, managerOnly(UNPAID)] });
+    renderApp('/o/a/leave/settings', api);
+    const part = await section('Approval');
+    expect(part.getByText('Not every leave type has this step yet.')).toBeTruthy();
+    expect(hrBox(part).checked).toBe(false);
+    fireEvent.click(hrBox(part));
+    save(part);
+    await part.findByText('Saved.');
+    expect(sent(api)).toEqual([['PATCH', '/booking-types/t-unpaid', { approval_stages: [MANAGER, HR_STAGE] }]]);
+  });
+
+  it('says what went wrong halfway and shows what is stored', async () => {
+    const api = world({ types: [managerOnly(VACATION), managerOnly(UNPAID)], refuse: 't-unpaid' });
+    renderApp('/o/a/leave/settings', api);
+    const part = await section('Approval');
+    fireEvent.click(hrBox(part));
+    save(part);
+    expect(await part.findByRole('alert')).toBeTruthy();
+    expect(await part.findByText('Not every leave type has this step yet.')).toBeTruthy();
+  });
+
+  it('leaves steps set in Advanced alone', async () => {
+    const api = world({ types: [{ ...VACATION, approval_stages: [HR_STAGE] } as BookingTypeOut, SICK] });
+    renderApp('/o/a/leave/settings', api);
+    const part = await section('Approval');
+    expect(part.getByText(/set in Advanced/)).toBeTruthy();
+    expect(part.queryByRole('checkbox')).toBeNull();
+    expect(part.queryByRole('button', { name: 'Save' })).toBeNull();
+  });
+});
+
+describe('Most of a team away at once', () => {
+  const start = async (types?: BookingTypeOut[]) => {
+    const api = world(types ? { types } : {});
+    renderApp('/o/a/leave/settings', api);
+    const part = await section('Most of a team away at once');
+    return { api, part, field: part.getByLabelText('People') as HTMLInputElement };
+  };
+  const [WORKING, OVERLAP, CONCURRENT] = VACATION.rules;
+
+  it('changes only the number', async () => {
+    const { api, part, field } = await start();
+    expect(field.value).toBe('2');
+    fireEvent.change(field, { target: { value: '3' } });
+    save(part);
+    await part.findByText('Saved.');
+    expect(sent(api)).toEqual([
+      ['PATCH', '/booking-types/t-vacation', { rules: [WORKING, OVERLAP, { ...CONCURRENT, max: 3 }] }],
+    ]);
+  });
+
+  it('removes the rule when it’s emptied', async () => {
+    const { api, part, field } = await start();
+    fireEvent.change(field, { target: { value: '' } });
+    save(part);
+    await part.findByText('Saved.');
+    expect(sent(api)).toEqual([['PATCH', '/booking-types/t-vacation', { rules: [WORKING, OVERLAP] }]]);
+  });
+
+  it('adds it again for all leave types', async () => {
+    const { api, part, field } = await start([{ ...VACATION, rules: [OVERLAP] } as BookingTypeOut, SICK, UNPAID]);
+    expect(field.value).toBe('');
+    fireEvent.change(field, { target: { value: '1' } });
+    save(part);
+    await part.findByText('Saved.');
+    const added = {
+      kind: 'concurrent',
+      max: 1,
+      scope: 'group',
+      on_violation: 'warn',
+      booking_type_ids: ['t-vacation', 't-sick', 't-unpaid'],
+    };
+    expect(sent(api)).toEqual([['PATCH', '/booking-types/t-vacation', { rules: [OVERLAP, added] }]]);
+  });
+
+  it('says when leave types differ, changes nothing by itself, and sets a number on all of them', async () => {
+    const unpaid = { ...UNPAID, rules: [{ ...CONCURRENT, max: 5 }] } as BookingTypeOut;
+    const { api, part, field } = await start([VACATION, SICK, unpaid]);
+    expect(field.value).toBe('');
+    expect(part.getByText(/Leave types differ/)).toBeTruthy();
+    save(part);
+    await part.findByText('Nothing changed.');
+    fireEvent.change(field, { target: { value: '5' } });
+    save(part);
+    await part.findByText('Saved.');
+    expect(sent(api)).toEqual([
+      ['PATCH', '/booking-types/t-vacation', { rules: [WORKING, OVERLAP, { ...CONCURRENT, max: 5 }] }],
+    ]);
+  });
+
+  it('refuses what isn’t a whole number', async () => {
+    const { api, part, field } = await start();
+    fireEvent.change(field, { target: { value: '1.5' } });
+    save(part);
+    expect(await part.findByText('Give a whole number from 0 to 1,000, or nothing.')).toBeTruthy();
+    expect(sent(api)).toEqual([]);
+  });
+});
+
+describe('Blocked periods', () => {
+  const period = {
+    id: 'p-close',
+    workspace_id: LEAVE_WORKSPACE,
+    name: 'Year-end closing',
+    start: '2098-12-19T23:00:00Z',
+    end: '2098-12-23T23:00:00Z',
+    booking_type_ids: ['t-vacation'],
+    node_ids: ['n-eng'],
+    on_violation: 'reject',
+    description: null,
+    metadata: {},
+    external_id: null,
+    ...STAMPS,
+  };
+  const past = { ...period, id: 'p-past', name: 'Old', start: '2020-01-01T23:00:00Z', end: '2020-01-02T23:00:00Z' };
+
+  it('blocks days for one team', async () => {
+    const periods: unknown[] = [];
+    const api = world({
+      periods,
+      more: {
+        'POST /api/v1/blocked-periods': () => {
+          periods.push(period);
+          return json(period, 201);
+        },
+      },
+    });
+    renderApp('/o/a/leave/settings', api);
+    const part = await section('Blocked periods');
+    fireEvent.click(await part.findByRole('button', { name: 'Add a blocked period' }));
+    const form = within(await part.findByRole('form'));
+    fireEvent.change(form.getByLabelText('Name'), { target: { value: 'Year-end closing' } });
+    fireEvent.change(form.getByLabelText('First day'), { target: { value: '2098-12-20' } });
+    fireEvent.change(form.getByLabelText('Last day'), { target: { value: '2098-12-23' } });
+    fireEvent.click(form.getByRole('radio', { name: 'Chosen teams and people' }));
+    fireEvent.click(form.getByRole('checkbox', { name: 'Engineering' }));
+    expectLeaveWords(screen.getByRole('main'));
+    fireEvent.click(form.getByRole('button', { name: 'Add' }));
+    expect(await part.findByRole('heading', { level: 3, name: 'Year-end closing' })).toBeTruthy();
+    expect(part.getByText('Vacation · Engineering · Refuses')).toBeTruthy();
+    expect(sent(api)[0]?.[2]).toMatchObject({
+      workspace_id: LEAVE_WORKSPACE,
+      name: 'Year-end closing',
+      start: '2098-12-19T23:00:00.000Z',
+      end: '2098-12-23T23:00:00.000Z',
+      booking_type_ids: [],
+      node_ids: ['n-eng'],
+      on_violation: 'reject',
+    });
+  });
+
+  it('edits and deletes in place, with the past ones folded', async () => {
+    const periods: unknown[] = [period, past];
+    const api = world({
+      periods,
+      more: {
+        'PATCH /api/v1/blocked-periods/{blocked_period_id}': () => json(period),
+        'DELETE /api/v1/blocked-periods/{blocked_period_id}': () => {
+          periods.shift();
+          return new Response(null, { status: 204 });
+        },
+      },
+    });
+    renderApp('/o/a/leave/settings', api);
+    const part = await section('Blocked periods');
+    const row = (await part.findByRole('heading', { level: 3, name: 'Year-end closing' })).closest('li') as HTMLElement;
+    expect(part.getByText('Past periods').closest('details')?.textContent).toMatch(/Old/);
+    fireEvent.click(within(row).getByRole('button', { name: 'Edit Year-end closing' }));
+    const form = within(await part.findByRole('form'));
+    fireEvent.change(form.getByLabelText('Name'), { target: { value: 'Closing' } });
+    fireEvent.click(form.getByRole('button', { name: 'Save' }));
+    await part.findByText('Saved.');
+    fireEvent.click(await within(row).findByRole('button', { name: 'Delete' }));
+    fireEvent.click(await within(row).findByRole('button', { name: 'Delete this period' }));
+    await waitFor(() => expect(part.queryByRole('heading', { level: 3, name: 'Year-end closing' })).toBeNull());
+    expect(sent(api)).toEqual([
+      ['PATCH', '/blocked-periods/p-close', { name: 'Closing' }],
+      ['DELETE', '/blocked-periods/p-close', undefined],
+    ]);
+  });
+
+  it('is said in German without an engine word', async () => {
+    renderApp('/o/a/leave/settings', world({ periods: [period], language: 'de' }));
+    const part = await section('Gesperrte Zeiträume');
+    fireEvent.click(await part.findByRole('button', { name: 'Year-end closing bearbeiten' }));
+    await part.findByRole('form');
+    expectLeaveWords(screen.getByRole('main'));
+  });
+});

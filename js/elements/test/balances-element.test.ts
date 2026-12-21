@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { createRegistry } from '@open-scheduler/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OsBalances, REFRESH_MS } from '../src/os-balances';
 import { themeSheet } from '../src/theme';
@@ -130,6 +131,22 @@ describe('<os-balances>', () => {
     expect(shown).toContain('14 Tage übrig');
     expect(shown).toContain('Anspruch: 13 Tage von 30 Tage');
     expect(shown).toContain('4 Tage verfallen am 31.03.2028');
+  });
+
+  it('takes a host’s wording from its registry, also when that changes', async () => {
+    const registry = createRegistry();
+    const words = (left: string) => ({ id: 'x', plugin: 'host', locale: 'en', entries: { 'ui.balances.left': left } });
+    registry.add('messages', words('{amount} to go'));
+    const balances = make({ live: 'off' });
+    balances.registry = registry;
+    await settle();
+    expect(text(balances)).toContain('14 days to go');
+    registry.add('messages', words('{amount} open'));
+    await settle();
+    expect(text(balances)).toContain('14 days open');
+    balances.registry = null;
+    await settle();
+    expect(text(balances)).toContain('14 days left');
   });
 
   it('hides itself without quotas', async () => {

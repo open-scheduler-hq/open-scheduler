@@ -7,9 +7,14 @@ import {
   type ApiClient,
   createApiClient,
   createTranslator,
+  defaultRegistry,
   isProblem,
+  messageLanguage,
+  NO_SERVER_PLUGINS,
   networkProblem,
   type Problem,
+  pluginMessages,
+  type Registry,
   subscribe,
   type Translator,
 } from '@open-scheduler/core';
@@ -98,6 +103,10 @@ export class OsBalances extends HTMLElement {
   readonly #frame: HTMLElement;
   #narrow: Narrow | undefined;
   #getHeaders: HeaderSource | undefined;
+  #registry: Registry = defaultRegistry;
+  #unsubscribe: (() => void) | undefined;
+  /** The registry changed since the translator was made. */
+  #reworded = true;
   #client: ApiClient | undefined;
   #clientKey = '';
   #options: BalancesOptions | undefined;
@@ -142,6 +151,19 @@ export class OsBalances extends HTMLElement {
     this.#schedule();
   }
 
+  /** The UI registry whose texts the element says (M4 spec §10.3); `defaultRegistry` unless set. */
+  get registry(): Registry {
+    return this.#registry;
+  }
+
+  set registry(value: Registry | null | undefined) {
+    const next = value ?? defaultRegistry;
+    if (next === this.#registry) return;
+    this.#registry = next;
+    if (this.isConnected) this.#follow();
+    this.#reword();
+  }
+
   /** What the element shows: its rows and bridge days, after the last read. */
   get balances(): Balances | undefined {
     return this.#shown;
@@ -153,12 +175,14 @@ export class OsBalances extends HTMLElement {
       (narrow) => this.#frame.classList.toggle('osb-narrow', narrow),
       this.#frame.classList.contains('osb-narrow'),
     );
-    if (Object.hasOwn(this, 'getHeaders')) {
+    for (const name of ['getHeaders', 'registry']) {
+      if (!Object.hasOwn(this, name)) continue;
       const own = this as unknown as Record<string, unknown>;
-      const value = own.getHeaders;
-      delete own.getHeaders;
-      this.getHeaders = value as HeaderSource | undefined;
+      const value = own[name];
+      delete own[name];
+      own[name] = value;
     }
+    this.#follow();
     this.ownerDocument.addEventListener('visibilitychange', this.#onVisibility);
     this.#schedule();
   }
@@ -167,8 +191,21 @@ export class OsBalances extends HTMLElement {
     this.#narrow?.disconnect();
     this.#narrow = undefined;
     this.ownerDocument.removeEventListener('visibilitychange', this.#onVisibility);
+    this.#unsubscribe?.();
+    this.#unsubscribe = undefined;
+    this.#reworded = true; // it may change while nobody listens
     this.#stopLive();
     this.#loadToken++;
+  }
+
+  #follow(): void {
+    this.#unsubscribe?.();
+    this.#unsubscribe = this.#registry.subscribe(() => this.#reword());
+  }
+
+  #reword(): void {
+    this.#reworded = true;
+    this.#schedule();
   }
 
   attributeChangedCallback(name: string, oldValue: string | null, newValue: string | null): void {
@@ -205,7 +242,11 @@ export class OsBalances extends HTMLElement {
       this.#stopLive();
       return;
     }
-    if (this.#t.locale !== options.locale) this.#t = createTranslator(options.locale);
+    if (this.#t.locale !== options.locale || this.#reworded) {
+      this.#reworded = false;
+      const messages = pluginMessages(this.#registry, NO_SERVER_PLUGINS, messageLanguage(options.locale));
+      this.#t = createTranslator(options.locale, { messages });
+    }
     const key = `${options.apiBase}\n${options.credentials}`;
     if (!this.#client || key !== this.#clientKey) {
       this.#clientKey = key;

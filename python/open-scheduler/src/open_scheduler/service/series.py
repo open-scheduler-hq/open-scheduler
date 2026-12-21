@@ -862,9 +862,7 @@ def _follow(
     """`booked_for` after a template change (M3 spec §2.2): the sent one; else it follows the row."""
     if "booked_for" in changes:
         return changes["booked_for"]
-    return access.followed_booked_for(
-        stored, access.users_in((r for r, _ in before), users), access.users_in((r for r, _ in after), users)
-    )
+    return access.followed_booked_for(stored, (r for r, _ in before), (r for r, _ in after), users)
 
 
 def _patched(

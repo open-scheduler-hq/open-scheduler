@@ -1,8 +1,8 @@
 /**
  * A person's page (`/o/<id>/people/<person>`, M10 spec §4.1, §4.2): their details, which a people manager changes and a
- * planner partly; their working week; their account; removing them. Anyone else reads what the server sends: the
- * person themself their own private fields too. The products plugin's texts are loaded, so its refusals read as
- * sentences.
+ * planner partly; their working week; their leave allowances, where Leave is added; their account; removing them. Anyone
+ * else reads what the server sends: the person themself their own private fields too. The products plugin's texts are
+ * loaded, so its refusals read as sentences.
  */
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
@@ -12,6 +12,7 @@ import type { Person, ResourceTypeOut, WeekPatternIn } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { usePlugins } from '../plugins/load';
+import { LeaveAllowances } from '../products/leave/allowances';
 import { useClients } from '../session/session';
 import { ConfirmButton } from '../ui/confirm-button';
 import { Loaded } from '../ui/loaded';
@@ -143,6 +144,11 @@ export function PersonPage() {
               person={person}
               manage={manage}
               onSaved={(next) => changed(next, t('app.people.weekSaved'))}
+            />
+            <LeaveAllowances
+              key={`leave:${person.id}:${round}`}
+              person={person}
+              location={locations.data?.items.find((item) => item.id === person.location_id)?.name ?? null}
             />
             {(manage || inviting) && (
               <AccountSection

@@ -1,0 +1,344 @@
+/** Leave's request form (M10 spec §5.3): picked days, the check as they change, and whom it books for. */
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { useState } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useLeave } from '../src/products/leave/data';
+import { RequestDialog, type RequestInitial } from '../src/products/leave/request';
+import { LeaveWords } from '../src/products/leave/words';
+import { bookingTypeOut } from './admin';
+import { type FakeRequest, json, refused } from './fake-api';
+import {
+  EMPLOYEE,
+  expectLeaveWords,
+  HR,
+  isDryRun,
+  LEAVE_WORKSPACE,
+  type LeaveWorld,
+  leave,
+  leaveWorld,
+  RESOURCES,
+  SICK,
+  TYPES,
+} from './leave';
+import { renderTree } from './render';
+
+const ZONE = process.env.TZ;
+
+function answer(overrides: Record<string, unknown> = {}) {
+  return {
+    ...leave('p-alice', '2027-01-10T23:00:00Z', '2027-01-13T23:00:00Z', { status: 'requested' }),
+    warnings: [],
+    usage: [
+      { quota_id: 'q-vacation', subject: 'p-alice', period_start: null, period_end: null, amount: 3, remaining: 24 },
+    ],
+    working_time: [{ resource_id: 'p-alice', days: 3, hours: 24 }],
+    ...overrides,
+  };
+}
+
+const saved = vi.fn();
+const closed = vi.fn();
+
+function Harness(props: { initial?: RequestInitial | undefined }) {
+  const state = useLeave(LEAVE_WORKSPACE);
+  const [open, setOpen] = useState(true);
+  if (!state.data || !open) return null;
+  return (
+    <LeaveWords>
+      <RequestDialog
+        workspace={LEAVE_WORKSPACE}
+        data={state.data}
+        {...(props.initial ? { initial: props.initial } : {})}
+        onClose={() => {
+          closed();
+          setOpen(false);
+        }}
+        onSaved={(booking) => {
+          saved(booking);
+          setOpen(false);
+        }}
+      />
+    </LeaveWords>
+  );
+}
+
+const WEEK = { first: '2027-01-11', last: '2027-01-13', firstPart: 'day', lastPart: 'day' } as const;
+
+async function open(
+  options: LeaveWorld & {
+    initial?: RequestInitial;
+    answers?: (request: FakeRequest) => Response | Promise<Response>;
+  } = {},
+) {
+  const { initial, answers, ...world } = options;
+  const api = leaveWorld({
+    ...world,
+    more: { 'POST /api/v1/bookings': answers ?? (() => json(answer(), 201)), ...world.more },
+  });
+  const view = renderTree('/o/a/leave', api, <Harness initial={initial} />);
+  const dialog = await screen.findByRole('dialog');
+  const posts = () =>
+    api.requests.filter((request) => request.method === 'POST' && request.path === '/api/v1/bookings');
+  return { ...view, api, dialog, posts, form: within(dialog) };
+}
+
+const pick = (label: string | RegExp, value: string) =>
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+beforeEach(() => {
+  saved.mockClear();
+  closed.mockClear();
+});
+afterEach(() => {
+  process.env.TZ = ZONE;
+  vi.useRealTimers();
+});
+
+describe('the check', () => {
+  it('is asked once after the last change, for the company’s days, and shows days and balance', async () => {
+    process.env.TZ = 'America/Los_Angeles';
+    const { posts, form } = await open();
+    pick('First day', '2027-01-11');
+    pick('Last day', '2027-01-12');
+    pick('Last day', '2027-01-13');
+    expect(await form.findByText('3 working days')).toBeTruthy();
+    expect(form.getByText('Vacation days: 3 days used, 24 days left after this')).toBeTruthy();
+    expect(posts()).toHaveLength(1);
+    expect(isDryRun(posts()[0] as FakeRequest)).toBe(true);
+    expect(posts()[0]?.body).toEqual({
+      booking_type_id: 't-vacation',
+      start: '2027-01-10T23:00:00.000Z',
+      end: '2027-01-13T23:00:00.000Z',
+      resources: [{ resource_id: 'p-alice' }],
+    });
+  });
+
+  it('moves the last day along with the first', async () => {
+    const { form } = await open({ initial: { days: WEEK } });
+    pick('First day', '2027-01-20');
+    expect((form.getByLabelText('Last day') as HTMLInputElement).value).toBe('2027-01-20');
+  });
+
+  it('keeps the newest answer when an older one comes later, and none for incomplete days', async () => {
+    const waiting: ((response: Response) => void)[] = [];
+    const { posts, form } = await open({
+      initial: { days: WEEK },
+      answers: () => new Promise<Response>((resolve) => waiting.push(resolve)),
+    });
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    pick('Last day', '2027-01-14');
+    await waitFor(() => expect(posts()).toHaveLength(2));
+    await act(async () =>
+      waiting[1]?.(json(answer({ working_time: [{ resource_id: 'p-alice', days: 4, hours: 32 }] }), 201)),
+    );
+    expect(await form.findByText('4 working days')).toBeTruthy();
+    await act(async () => waiting[0]?.(json(answer(), 201)));
+    expect(form.queryByText('3 working days')).toBeNull();
+    pick('First day', '');
+    await waitFor(() => expect(form.queryByText(/working days/)).toBeNull());
+  });
+
+  it('says a refusal, a warning, no working days and an overdrawn allowance in Leave’s words', async () => {
+    const blocked = { name: 'Stocktaking', start: '2027-01-10T23:00:00Z', end: '2027-01-15T23:00:00Z' };
+    let reply: () => Response = () => refused(409, 'booking.blocked', { params: blocked });
+    const { form, dialog } = await open({ initial: { days: WEEK }, answers: () => reply() });
+    expect(await form.findByText(/“Stocktaking”: no leave from/)).toBeTruthy();
+    expectLeaveWords(dialog);
+    // The server decides: the button still sends.
+    expect((form.getByRole('button', { name: 'Request leave' }) as HTMLButtonElement).disabled).toBe(false);
+    reply = () =>
+      json(
+        answer({
+          warnings: [{ code: 'booking.concurrent_limit', params: { max: 2, scope: 'Engineering', at: blocked.start } }],
+          working_time: [{ resource_id: 'p-alice', days: 0, hours: 0 }],
+          usage: [
+            {
+              quota_id: 'q-vacation',
+              subject: 'p-alice',
+              period_start: null,
+              period_end: null,
+              amount: 3,
+              remaining: -2,
+            },
+          ],
+        }),
+        201,
+      );
+    pick('Last day', '2027-01-14');
+    expect(await form.findByText('No working days')).toBeTruthy();
+    expect(form.getByText('Vacation days: 3 days used, 2 more than there are')).toBeTruthy();
+    expect(form.getByText(/More than 2 away at once in Engineering/)).toBeTruthy();
+  });
+
+  it('names the leave years when the days fall in two', async () => {
+    const part = (start: string, end: string, amount: number) => ({
+      quota_id: 'q-vacation',
+      subject: 'p-alice',
+      period_start: start,
+      period_end: end,
+      amount,
+      remaining: 10,
+    });
+    const { form } = await open({
+      initial: { days: WEEK },
+      answers: () =>
+        json(answer({ usage: [part('2026-01-01', '2026-12-31', 2), part('2027-01-01', '2027-12-31', 1)] }), 201),
+    });
+    expect(await form.findByText(/Vacation days \(Jan 1, 2026 – Dec 31, 2026\): 2 days used/)).toBeTruthy();
+    expect(form.getByText(/Vacation days \(Jan 1, 2027 – Dec 31, 2027\): 1 day used/)).toBeTruthy();
+  });
+});
+
+describe('sending', () => {
+  it('posts what was checked, with the note, and hands the answer on', async () => {
+    const { posts, form } = await open({ initial: { days: WEEK, note: 'Skiing' } });
+    await form.findByText('3 working days');
+    fireEvent.click(form.getByRole('button', { name: 'Request leave' }));
+    await waitFor(() => expect(saved).toHaveBeenCalledTimes(1));
+    const [check, sent] = [posts()[0], posts().at(-1)];
+    expect(sent?.query.has('dry_run')).toBe(false);
+    expect(sent?.body).toEqual(check?.body);
+    expect(sent?.body).toMatchObject({ description: 'Skiing' });
+  });
+
+  it('keeps the dialog open when it’s refused', async () => {
+    const { form } = await open({
+      initial: { days: WEEK },
+      answers: (request) =>
+        isDryRun(request)
+          ? json(answer(), 201)
+          : refused(409, 'booking.overlap', {
+              params: { resource_name: 'Alice', start: '2027-01-10T23:00:00Z', end: '2027-01-13T23:00:00Z' },
+            }),
+    });
+    await form.findByText('3 working days');
+    fireEvent.click(form.getByRole('button', { name: 'Request leave' }));
+    expect((await form.findByRole('alert')).textContent).toMatch(/Alice is already away from/);
+    expect(saved).not.toHaveBeenCalled();
+  });
+
+  it('says what is missing instead of sending without days', async () => {
+    const { posts, form } = await open();
+    fireEvent.click(form.getByRole('button', { name: 'Request leave' }));
+    expect(await form.findByText('Choose the days.')).toBeTruthy();
+    expect(posts()).toHaveLength(0);
+  });
+
+  it('is “Save” for leave nobody has to approve', async () => {
+    const { form } = await open({
+      initial: { typeId: 't-sick', days: WEEK },
+      answers: () => json(answer({ status: 'confirmed', usage: [] }), 201),
+    });
+    expect(await form.findByText('3 working days')).toBeTruthy();
+    expect(form.getByRole('button', { name: 'Save' })).toBeTruthy();
+  });
+});
+
+describe('whom it is for', () => {
+  it('is only the person themself without the right to book for others', async () => {
+    const { form } = await open({ held: EMPLOYEE });
+    expect(form.queryByLabelText('For')).toBeNull();
+  });
+
+  it('is anyone who works here for HR; the note of leave without an account isn’t HR’s own', async () => {
+    const left = { ...RESOURCES[1], id: 'p-old', name: 'Olga', active_until: '2026-01-31' };
+    const { form, posts } = await open({
+      held: HR,
+      initial: { days: WEEK },
+      more: {
+        'GET /api/v1/resources': (request) =>
+          json({
+            items: request.query.has('user_id') ? RESOURCES.slice(0, 1) : [...RESOURCES, left],
+            next_cursor: null,
+          }),
+        'GET /api/v1/workspaces/{workspace_id}/nodes': async () => {
+          const { NODES } = await import('./leave');
+          return json([...NODES, { ...NODES[2], id: 'n-old', resource_id: 'p-old' }]);
+        },
+      },
+    });
+    await form.findByRole('option', { name: 'Cleo' });
+    expect(form.queryByRole('option', { name: 'Olga' })).toBeNull();
+    expect((form.getByLabelText('For') as HTMLSelectElement).value).toBe('p-alice');
+    pick('For', 'p-cleo');
+    await waitFor(() =>
+      expect(posts().at(-1)?.body).toMatchObject({ resources: [{ resource_id: 'p-cleo' }], booked_for: null }),
+    );
+    pick('For', 'p-ben');
+    await waitFor(() => expect(posts().at(-1)?.body).toMatchObject({ resources: [{ resource_id: 'p-ben' }] }));
+    expect(posts().at(-1)?.body).not.toHaveProperty('booked_for');
+  });
+
+  it('starts empty for HR who isn’t in People', async () => {
+    const { form, posts } = await open({ held: HR, own: [], initial: { days: WEEK } });
+    await form.findByRole('option', { name: 'Cleo' });
+    expect((form.getByLabelText('For') as HTMLSelectElement).value).toBe('');
+    fireEvent.click(form.getByRole('button', { name: 'Request leave' }));
+    expect(await form.findByText('Choose a person.')).toBeTruthy();
+    expect(posts()).toHaveLength(0);
+  });
+});
+
+describe('halves and types', () => {
+  it('offers a half on one day and half a first or last day on more', async () => {
+    const { form, posts } = await open({ initial: { days: { ...WEEK, last: '2027-01-11' } } });
+    pick('How much of the day', 'pm');
+    await waitFor(() => expect(posts().at(-1)?.body).toMatchObject({ start: '2027-01-11T11:00:00.000Z' }));
+    pick('Last day', '2027-01-13');
+    pick('On the first day', 'day');
+    pick('On the last day', 'am');
+    await waitFor(() =>
+      expect(posts().at(-1)?.body).toMatchObject({
+        start: '2027-01-10T23:00:00.000Z',
+        end: '2027-01-13T11:00:00.000Z',
+      }),
+    );
+    expect(form.queryByLabelText('How much of the day')).toBeNull();
+  });
+
+  it('hides the halves on a type of whole days and sends whole days', async () => {
+    const whole = bookingTypeOut({ ...SICK, id: 't-whole', name: 'Training', granularity: 'day' });
+    const { form, posts } = await open({
+      types: [...TYPES, whole],
+      initial: { days: { ...WEEK, last: '2027-01-11', firstPart: 'am', lastPart: 'am' } },
+    });
+    pick('Leave type', 't-whole');
+    expect(form.queryByLabelText('How much of the day')).toBeNull();
+    await waitFor(() =>
+      expect(posts().at(-1)?.body).toMatchObject({
+        booking_type_id: 't-whole',
+        start: '2027-01-10T23:00:00.000Z',
+        end: '2027-01-11T23:00:00.000Z',
+      }),
+    );
+  });
+
+  it('says that colleagues read the note, unless the type is private', async () => {
+    const { form } = await open();
+    expect(form.getByText('Your colleagues can read this.')).toBeTruthy();
+    pick('Leave type', 't-sick');
+    expect(form.queryByText('Your colleagues can read this.')).toBeNull();
+  });
+
+  it('offers no archived type', async () => {
+    const { form } = await open({ types: [TYPES[0] as never, { ...SICK, archived: true }] });
+    expect(form.queryByRole('option', { name: 'Sick leave' })).toBeNull();
+  });
+
+  it('asks for the fields an administrator added to the type', async () => {
+    const asked = { ...TYPES[0], field_defs: [{ key: 'cover', label: 'Covered by', type: 'text', required: true }] };
+    const { form, posts } = await open({ types: [asked as never], initial: { days: WEEK } });
+    const cover = await form.findByLabelText(/Covered by/);
+    fireEvent.input(cover, { target: { value: 'Ben' } });
+    fireEvent.click(form.getByRole('button', { name: 'Request leave' }));
+    await waitFor(() => expect(saved).toHaveBeenCalled());
+    expect(posts().at(-1)?.body).toMatchObject({ fields: { cover: 'Ben' } });
+  });
+});
+
+it('speaks German', async () => {
+  const { form, dialog } = await open({ language: 'de', initial: { days: WEEK } });
+  expect(await form.findByText('3 Arbeitstage')).toBeTruthy();
+  expect(form.getByRole('button', { name: 'Urlaub beantragen' })).toBeTruthy();
+  expectLeaveWords(dialog);
+});

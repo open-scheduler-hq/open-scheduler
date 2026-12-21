@@ -174,7 +174,7 @@ test('with every type archived, drawing on the timeline says so in a sheet that 
     const y = (await center(await row(page, 'Retired kit'))).y;
     await drag(page, { x: wednesday + 10 * HOUR, y }, { x: wednesday + 12 * HOUR, y });
     const form = sheet(page).locator('os-booking-form');
-    await expect(form.getByText('Every booking type here is archived', { exact: false })).toBeVisible();
+    await expect(form.getByText('No booking type here takes new bookings', { exact: false })).toBeVisible();
     await form.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(sheet(page)).toHaveCount(0);
   } finally {

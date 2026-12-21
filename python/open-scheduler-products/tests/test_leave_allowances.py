@@ -236,6 +236,18 @@ def test_the_difference_suggests_a_grant(world: World) -> None:
     assert found["next_from"] == "2028-01-01" and Decimal(str(found["difference"])) == -5
 
 
+def test_next_years_own_allowance_says_so_and_can_be_taken_back(world: World) -> None:
+    anna = world.person("Anna")
+    world.default(world.berlin, 32)
+    world.personal(anna, 30, valid_from="2028-06-01")  # as many as this year: still their own from then on
+    (found,) = world.allowances(anna)["items"]
+    assert (found["source"], found["next_source"]) == ("location", "personal")
+    assert Decimal(str(found["next"])) == 30 and found["difference"] is None  # the location's never reaches them
+    world.personal(anna, None)
+    (found,) = world.allowances(anna)["items"]
+    assert (Decimal(str(found["next"])), found["next_source"], found["difference"]) == (32, "location", 2)
+
+
 def test_a_person_made_through_the_core_api_gets_the_location_default(world: World) -> None:
     kind = world.place.call("GET", "/resource-types", status=200, params={"external_id": "products.person"})["items"]
     made = world.place.call("POST", "/resources", {"resource_type_id": kind[0]["id"], "name": "Core"}, status=201)

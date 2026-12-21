@@ -36,13 +36,13 @@ const VIOLATIONS = ['reject', 'warn'] as const;
 type Item = { path: string[]; code: string };
 
 /** What the form chooses from: the workspace's booking types and its tree's entries. */
-interface Choices {
+export interface Choices {
   types: readonly BookingTypeOut[];
   tree: readonly TreeRow[];
 }
 
 /** Every page of the workspace's blocked periods. */
-async function readPeriods(library: ApiClient, signal: AbortSignal, workspaceId: string) {
+export async function readPeriods(library: ApiClient, signal: AbortSignal, workspaceId: string) {
   return everyPage((cursor) =>
     unwrap(
       library.GET('/v1/blocked-periods', {
@@ -54,7 +54,7 @@ async function readPeriods(library: ApiClient, signal: AbortSignal, workspaceId:
 }
 
 /** The workspace's booking types and its tree's entries, named. */
-async function readChoices(library: ApiClient, signal: AbortSignal, workspaceId: string): Promise<Choices> {
+export async function readChoices(library: ApiClient, signal: AbortSignal, workspaceId: string): Promise<Choices> {
   const [types, nodes] = await Promise.all([
     readBookingTypes(library, signal, workspaceId),
     unwrap(
@@ -158,7 +158,7 @@ export function blockedPeriodBody(
 }
 
 /** The server's refusal of `start` or `end` shown at the first or last day when the form is in whole days. */
-function atDays(error: unknown, data: FormData): unknown {
+export function atDays(error: unknown, data: FormData): unknown {
   if (!(error instanceof ApiProblem) || data.get('all_day') === null || !error.problem.errors) return error;
   const fields: Record<string, string> = { start: 'first_day', end: 'last_day' };
   return new ApiProblem(
@@ -199,7 +199,12 @@ function Mode(props: {
   );
 }
 
-function PeriodFields(props: { period: BlockedPeriodOut | null; choices: Choices; zone: string; disabled: boolean }) {
+export function PeriodFields(props: {
+  period: BlockedPeriodOut | null;
+  choices: Choices;
+  zone: string;
+  disabled: boolean;
+}) {
   const { t } = useI18n();
   const { period, choices, zone, disabled } = props;
   const stored = period ? allDayOf(period.start, period.end, zone) : null;
@@ -346,7 +351,7 @@ function PeriodFields(props: { period: BlockedPeriodOut | null; choices: Choices
   );
 }
 
-function knownOf(choices: Choices | undefined) {
+export function knownOf(choices: Choices | undefined) {
   return {
     types: new Set((choices?.types ?? []).map((type) => type.id)),
     nodes: new Set((choices?.tree ?? []).map((row) => row.node.id)),

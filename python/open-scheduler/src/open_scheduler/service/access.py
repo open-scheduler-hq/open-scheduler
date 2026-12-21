@@ -46,13 +46,25 @@ def default_booked_for(users: Sequence[str], creator: str | None) -> str | None:
     return users[0] if len(users) == 1 else creator
 
 
-def followed_booked_for(stored: str | None, before: Sequence[str], after: Sequence[str]) -> str | None:
-    """`booked_for` after the resources change and `booked_for` isn't sent: when the stored one is the user of the only
-    user resource before the change, the user of the only one after it, if there is exactly one; otherwise the stored
-    one."""
-    if len(before) == 1 and stored == before[0] and len(after) == 1:
-        return after[0]
-    return stored
+def followed_booked_for(
+    stored: str | None, before: Iterable[uuid.UUID], after: Iterable[uuid.UUID], users: Mapping[uuid.UUID, str]
+) -> str | None:
+    """`booked_for` after the resources change from `before` to `after` and `booked_for` isn't sent (M3 spec §2.2):
+
+    - stored for the user of the only user resource before: the user of the only one after it, if there is exactly one;
+      nobody, when it moved to a resource that is nobody's user (a colleague without an account), so the first person
+      can't read the other's as their own;
+    - stored for nobody, on no user's resource: the user of the only one after it, if there is exactly one;
+    - otherwise the stored one."""
+    before, after = list(before), list(after)
+    were, are = users_in(before, users), users_in(after, users)
+    follows = were == [stored] if stored is not None else not were
+    if not follows:
+        return stored
+    if len(are) == 1:
+        return are[0]
+    moved = any(id not in before for id in after)
+    return None if not are and moved else stored
 
 
 def booking_facts(
