@@ -235,6 +235,45 @@ product that gives only a title keeps the generic lines. A language the product 
 A recipient who can't see the product's workspace gets the generic texts, and so does every recipient once the
 product's plugin is gone.
 
+## A worked example: Leave
+
+The plugin `products` declares Leave (`products.leave`) in `open_scheduler_products/leave/`. It uses most of the
+above:
+
+- **Wizard defaults from the basics.** `defaults(basics)` gives `days` by country (DE 30, AT 25, CH 20, GB 25, US 15,
+  else 20) and the leave types' names in the organization's language. An answer of the same key as a template
+  parameter (`year_start_month`, `days`, `max_away`) overrides it.
+- **Roles in both scopes.** *Employee* (preset `member`) is given to everyone in the workspace by `setup`. *HR*
+  (preset `admin`, plus `booking.view_private`) holds People's permissions across the organization: managing people
+  and locations, inviting, searching the directory. `DefaultRoles(invited="employee")` gives an invited account the
+  Employee role.
+- **Samples.** `samples` names a second template, the product's own plus the sample people, tree, bookings and
+  blocked period, so the sample organization's Leave has its records under the product's external ids.
+- **Notice texts.** `notice_texts` maps `booking.requested`, `.stage_approved`, `.approved`, `.declined` and
+  `.cancelled` to `products.leave.notice.*`.
+- **A plugin notice kind.** Once a day the job `products.leave_reminders` calls `bookings.remind(id)` for each request
+  that has waited more than three working days (Monday to Friday) at its current approval stage, once per stage. Only a
+  plugin may call it; it changes nothing and emits `booking.reminded`. The kind `products.leave_waiting` turns that
+  event into a notice to the stage's approvers, emailed unless they turn it off, and only when the plugin sent it and
+  the booking is in Leave's workspace.
+
+### Allowances
+
+Leave keeps a default allowance per location and leave quota (`/v1/plugins/products/leave/defaults`). The plugin
+writes each person's own allowance from it (`QuotaAllowance` rows whose subject is the person's id):
+
+- **First year:** a person without a row gets their location's default from the leave year they start in (today's, or
+  their Joined date's, when it's later), pro-rated as the quota says.
+- **Next year:** a changed default, or a move to another location, applies from the next leave year. A balance never
+  changes under someone mid-year. HR can grant the difference by hand; a person's allowances
+  (`/leave/people/{id}/allowances`) show it as `difference`.
+- **Personal:** `PUT /leave/people/{id}/allowances/{quota_id}` sets a person's own amount from a leave year on, and the
+  location's default no longer applies to them. `DELETE` returns to it from the next leave year. A row written through
+  the core API counts as personal too: the plugin never overwrites it.
+
+A location without a default leaves its people to the quota's own `allowance`. A new location copies the first
+location's defaults, and a quota added to Leave's workspace gets its `allowance` as every location's default.
+
 ## In the app
 
 The app keeps one row per organization and product (`osa_product`): whether it's switched on. Its API, under

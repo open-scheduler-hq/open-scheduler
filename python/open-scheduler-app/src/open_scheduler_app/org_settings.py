@@ -42,7 +42,12 @@ class OrganizationSettings:
 
     def basics(self) -> dict[str, str]:
         """The basics it has, by the products' parameter names: a product's wizard and template take them."""
-        found = {"country": self.country, "region": self.region, "time_zone": self.time_zone}
+        found = {
+            "country": self.country,
+            "region": self.region,
+            "time_zone": self.time_zone,
+            "language": self.language,
+        }
         return {key: value for key, value in found.items() if value is not None}
 
 

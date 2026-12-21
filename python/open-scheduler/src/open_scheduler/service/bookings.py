@@ -90,6 +90,20 @@ class Bookings:
 
     # --- writing ------------------------------------------------------------------------------------------------
 
+    def remind(self, id: uuid.UUID) -> None:
+        """Emit `booking.reminded` about the booking, for a plugin only: a job of its kind, or a write made through it
+        (`as_plugin`), as products' reminders are (M10 spec §3.12). The event says nothing else, and the booking, its
+        `version` included, is unchanged; the plugin's notice kind tells its own reminders by the event's actor or `via`
+        and the booking's workspace. 403 `plugin.only` for anyone else; 404 for a booking not in the tenant."""
+        with self._ctx.write() as s:
+            if s.info.get(events.AS_PLUGIN_KEY) is None and not self._ctx.user.id.startswith("plugin:"):
+                raise Forbidden("only a plugin may remind about a booking", code="plugin.only")
+            booking = get_or_404(s, Booking, id)
+            out = booking_out(booking, now=self._ctx.now())
+            known = of_booking(s, booking)
+            facts = pair(known, known)
+            events.acted(s, "booking", "reminded", out, out, workspace_id=booking.workspace_id, facts=facts)
+
     def create(self, data: BookingIn, *, dry_run: bool = False) -> BookingWrite:
         """`dry_run`: run every check and save nothing; the answer adds `usage` (M2 spec §8.5)."""
         with self._ctx.write(dry_run=dry_run) as s:

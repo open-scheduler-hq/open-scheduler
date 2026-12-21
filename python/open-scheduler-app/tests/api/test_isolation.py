@@ -293,7 +293,7 @@ def _sample_organization(two: Two) -> None:
         "member": False,
         "admins": [],
         "may_create": False,
-        "offered": False,
+        "offered": True,  # the installation offers Leave
         "incomplete": False,
     }
 

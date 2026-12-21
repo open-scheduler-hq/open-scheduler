@@ -44,9 +44,12 @@ KINDS = sorted(
             )
         ),
         "booking.overdue",
+        "products.leave_waiting",  # Leave's reminder (M10 spec §5.4)
     ]
 )  # fmt: skip
-EMAILED = {"requested", "stage_approved", "approved", "declined", "cancelled", "booked_for_you", "overdue"}
+EMAILED = {
+    "requested", "stage_approved", "approved", "declined", "cancelled", "booked_for_you", "overdue", "leave_waiting"
+}  # fmt: skip
 
 
 @dataclass

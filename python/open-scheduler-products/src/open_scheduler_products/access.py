@@ -43,11 +43,25 @@ def _any_of(*permissions: str) -> Callable[[AuthCheck], bool]:
     return decide
 
 
+def _leave_settings(check: AuthCheck) -> bool:
+    """Leave's settings (M10 spec §5.2): the Leave workspace's admins (HR)."""
+    return check.workspace_id is not None and bool({"tenant.admin", "workspace.admin"} & check.permissions)
+
+
+def _own_allowances(check: AuthCheck) -> bool:
+    """A person's Leave allowances: HR (the Leave workspace's admins), and the person linked to the caller."""
+    target = check.target
+    own = isinstance(target, ResourceOut) and target.user_id is not None and target.user_id == check.user.id
+    return own or _leave_settings(check)
+
+
 ACTIONS: Final = [
     Action("products.people_write", _any_of(MANAGE)),
     Action("products.people_plan", _any_of(MANAGE, PLAN)),
     Action("products.location_write", _any_of(LOCATIONS)),
     Action("products.people_invite", _any_of(INVITE)),
+    Action("products.leave_settings", _leave_settings),
+    Action("products.leave_allowances_read", _own_allowances),
 ]
 
 

@@ -27,6 +27,7 @@ from open_scheduler.schemas import (
 from open_scheduler.service import SchedulerSession
 
 from .directory import directory, locked_directory
+from .leave.allowances import sync_allowances
 from .models import DirectoryRow, FormerRow, LinkConflictRow
 from .sync import as_uuid, mark_former, own_calendar_external_id, people, sync_person, sync_trees, today_at
 
@@ -249,6 +250,7 @@ def create_person(session: SchedulerSession, data: PersonIn) -> PersonOut:
         with session.as_plugin():
             sync_person(session, made.id)
             sync_trees(session, [made.id])
+            sync_allowances(session, [made.id])
     return get_person(session, made.id)
 
 
@@ -268,6 +270,7 @@ def update_person(session: SchedulerSession, person_id: uuid.UUID, patch: Person
             with session.as_plugin():
                 sync_person(session, person_id)
                 sync_trees(session, [person_id])
+                sync_allowances(session, [person_id])
     return get_person(session, person_id)
 
 

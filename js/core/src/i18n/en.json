@@ -369,5 +369,6 @@
   "ui.handover.overdue": "Overdue",
   "ui.handover.column": "Handover",
   "ui.overdue_since": "Overdue since {end}",
-  "ui.overdue_filter": "Overdue"
+  "ui.overdue_filter": "Overdue",
+  "plugin.only": "Only a plugin can do this."
 }

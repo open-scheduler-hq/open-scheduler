@@ -251,7 +251,7 @@ def test_the_check_does_nothing_without_a_directory(place: Place, db: Database) 
     run_check(place, "globex")
     with place.scheduler.session("globex", User(id=OWNER)) as session, session.read() as s:
         assert list(s.scalars(select(PeopleCheckRow))) == []
-    [schedule] = plugin.schedules()
+    [schedule] = [s for s in plugin.schedules() if s.name == "products.people_check"]
     assert schedule.every == "P1D"
     assert schedule.tenants is not None and schedule.tenants(db.engine) == ["acme"]
 

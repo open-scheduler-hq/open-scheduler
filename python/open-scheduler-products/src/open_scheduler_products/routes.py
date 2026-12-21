@@ -13,6 +13,7 @@ from open_scheduler.schemas import ResourceImportOut
 
 from .directory import directory
 from .importing import PeopleImportIn, import_people
+from .leave.routes import add_leave_routes
 from .linking import link_by_hand, unlink_by_hand
 from .locations import (
     LocationIn,
@@ -175,4 +176,5 @@ def routes() -> APIRouter:
         delete_location(session, location_id)
         return Response(status_code=204)
 
+    add_leave_routes(found)
     return found

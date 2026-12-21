@@ -3,6 +3,8 @@ what the core API changed, whoever changed it; the nightly check, which repairs 
 and the linking jobs the app queues."""
 
 import uuid
+from decimal import Decimal
+from typing import Final
 
 from sqlalchemy import select
 from sqlalchemy.engine import Engine
@@ -11,6 +13,7 @@ from open_scheduler.plugins import EventHandler, Handling, JobKind, Running, Sch
 from open_scheduler.service import SchedulerSession
 
 from . import linking
+from .leave.allowances import LEAVE, drop_quota, leave_quotas, seed_defaults, sync_allowances
 from .linking import link_people
 from .models import DirectoryRow
 from .sync import (
@@ -63,14 +66,46 @@ def _handle(handling: Handling) -> None:
             with session.write():
                 sync_person(session, subject)
                 sync_trees(session, [subject])
+                sync_allowances(session, [subject])
             if event.type == "resource.created" or "fields" in (event.changes or {}):
                 link_people(session, [subject])  # outside the write: the host is asked
     elif event.type.startswith("workspace.") and any(w.id == subject for w in session.products.workspaces()):
         sync_trees(session, None)
+    elif event.type.startswith(("quota.", "booking_type.")):
+        _leave_settings_changed(handling)
+
+
+QUOTA_KEYS: Final = frozenset({"booking_type_ids", "per", "prototype", "year_start_month"})
+"""A quota's fields that decide whether it is a leave quota, and its leave years."""
+
+
+def _leave_settings_changed(handling: Handling) -> None:
+    """A Leave quota added (its defaults: its allowance at every location), deleted (its rows go), or changed in what
+    makes it a leave quota, or a type's kind changed: the allowances follow (M10 spec §5.2). Any other change (a name,
+    a color, carry-over) leaves them be."""
+    event, session = handling.event, handling.session
+    leave = session.products.workspace_ids().get(LEAVE)
+    if leave is None or str(event.workspace_id) != str(leave):
+        return
+    if event.type == "quota.deleted":
+        with session.write() as s:
+            drop_quota(s, event.subject_id)
+        return
+    changed = set(event.changes or {})
+    if event.type == "quota.created":
+        allowance = event.data.get("allowance")
+        if allowance is not None and any(q.id == event.subject_id for q in leave_quotas(session)):
+            seed_defaults(session, event.subject_id, Decimal(str(allowance)))
+        sync_allowances(session, quota_ids=[event.subject_id])
+    elif event.type == "quota.updated" and changed & QUOTA_KEYS:
+        sync_allowances(session, quota_ids=[event.subject_id])
+    elif event.type == "booking_type.updated" and "kind" in changed:
+        sync_allowances(session)
 
 
 def _run_check(running: Running) -> None:
     if check_people(running.session) is not None:
+        sync_allowances(running.session)  # a default or a move whose change missed its event
         link_people(running.session)  # emails verified without the app saying so
 
 
@@ -89,5 +124,5 @@ def schedules() -> list[Schedule]:
 
 
 def event_handlers() -> list[EventHandler]:
-    events = ("resource.*", "resource_type.*", "workspace.*")
+    events = ("resource.*", "resource_type.*", "workspace.*", "quota.*", "booking_type.*")
     return [EventHandler(HANDLER, _handle, events=events, include_private=True)]

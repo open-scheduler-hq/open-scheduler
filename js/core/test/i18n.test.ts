@@ -28,6 +28,7 @@ const CODES = [
   'workspace.product',
   'role.product',
   'role.scope',
+  'plugin.only',
   'resource.user_id_taken',
   'role.in_use',
   'role.name_taken',

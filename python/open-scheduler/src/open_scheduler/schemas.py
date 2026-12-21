@@ -2519,8 +2519,9 @@ EVENT_ACTIONS: dict[str, tuple[str, ...]] = {
     ),
     "role_assignment": ("created", "deleted"),  # assignments are made and removed, never changed
     "approval_substitute": ("created", "deleted"),  # rows too (M8 spec §3.3)
-    # a stage approved, the request moved on (M8 spec §3.4); checked out, returned, overdue (§5.1)
-    "booking": (*_CHANGED, *_DECIDED, "stage_approved", "checked_out", "returned", "overdue"),
+    # a stage approved, the request moved on (M8 spec §3.4); checked out, returned, overdue (§5.1); a plugin's reminder
+    # (M10 spec §3.12)
+    "booking": (*_CHANGED, *_DECIDED, "stage_approved", "checked_out", "returned", "overdue", "reminded"),
     "series": (*_CHANGED, *_DECIDED, "stage_approved"),
 }
 """The kinds of the event log, each with the actions its writes append (M3 spec §5.2): an event's type is

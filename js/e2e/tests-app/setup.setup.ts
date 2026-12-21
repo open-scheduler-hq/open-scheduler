@@ -30,7 +30,7 @@ test('Alice sets the installation up through its screen, and Bob joins her organ
   await page.getByLabel('Country (public holidays)').selectOption('US');
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
   await expect(page.getByRole('heading', { level: 2 })).toHaveText('Products');
-  await expect(page.getByRole('button', { name: 'Add', exact: true })).toHaveCount(2);
+  await expect(page.getByRole('button', { name: 'Add', exact: true })).toHaveCount(3); // the test plugin's desk and board, and Leave
   await page.reload(); // resumes at the products: the company has its time zone
   await expect(page.getByRole('heading', { level: 2 })).toHaveText('Products');
   await page.getByRole('button', { name: 'Later', exact: true }).click();

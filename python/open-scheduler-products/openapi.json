@@ -1343,10 +1343,979 @@
           }
         }
       }
+    },
+    "/v1/plugins/products/leave/defaults": {
+      "get": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Get Defaults",
+        "description": "Every location's default allowance per leave quota.",
+        "operationId": "products_get_defaults",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeaveDefaultPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/products/leave/defaults/{quota_id}/{location_id}": {
+      "put": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Put Default",
+        "description": "A location's default for a leave quota: its people's allowance from the next leave year.",
+        "operationId": "products_put_default",
+        "parameters": [
+          {
+            "name": "quota_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Quota Id"
+            }
+          },
+          {
+            "name": "location_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Location Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeaveDefaultIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeaveDefaultOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/products/leave/people/{person_id}/allowances": {
+      "get": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Get Allowances",
+        "description": "A person's allowances in each leave quota (HR, or the person themself).",
+        "operationId": "products_get_allowances",
+        "parameters": [
+          {
+            "name": "person_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Person Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonAllowancePage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/products/leave/people/{person_id}/allowances/{quota_id}": {
+      "put": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Put Allowance",
+        "description": "A personal allowance, from the leave year containing `valid_from` (else this one) on.",
+        "operationId": "products_put_allowance",
+        "parameters": [
+          {
+            "name": "person_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Person Id"
+            }
+          },
+          {
+            "name": "quota_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Quota Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PersonalAllowanceIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonAllowancePage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Delete Allowance",
+        "description": "Back to the location's default from the next leave year.",
+        "operationId": "products_delete_allowance",
+        "parameters": [
+          {
+            "name": "person_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Person Id"
+            }
+          },
+          {
+            "name": "quota_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Quota Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/products/leave/types": {
+      "post": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Post Type",
+        "description": "A new leave type, in the overlap and max-away rules, counting against the vacation quota when `counts`.",
+        "operationId": "products_post_type",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeaveTypeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookingTypeOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/products/leave/types/{booking_type_id}/counts": {
+      "put": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Put Counts",
+        "description": "Whether a leave type counts against the vacation quota.",
+        "operationId": "products_put_counts",
+        "parameters": [
+          {
+            "name": "booking_type_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Booking Type Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CountsIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookingTypeOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "AllowedUsersRuleIn": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "allowed_users",
+            "title": "Kind"
+          },
+          "field": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Field"
+          },
+          "if_empty": {
+            "type": "string",
+            "enum": [
+              "anyone",
+              "no_one"
+            ],
+            "title": "If Empty",
+            "default": "anyone"
+          },
+          "on_violation": {
+            "type": "string",
+            "enum": [
+              "reject",
+              "warn"
+            ],
+            "title": "On Violation",
+            "default": "reject"
+          },
+          "resource_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Resource Ids",
+            "description": "Only for these resources, replacing the type's rule of this kind for them (M10 spec §3.7); empty: every resource the type's limited rules of this kind don't cover. Two limited rules of a kind (a plugin's: of a name) may not share a resource."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "field"
+        ],
+        "title": "AllowedUsersRuleIn",
+        "description": "The booking's user (whom it's for, else its creator) must be named, as a user or through one of their groups,\nin the `principals` field `field` of each of the booking's resources that has the field (M8 spec §2.5).\n`if_empty`: what an empty field means. Checked on a create and when the resources, the type or the user change."
+      },
+      "ApprovalStageIn": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Label"
+          },
+          "approvers": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PermissionApprovers"
+              },
+              {
+                "$ref": "#/components/schemas/FieldApprovers"
+              }
+            ],
+            "title": "Approvers"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "approvers"
+        ],
+        "title": "ApprovalStageIn",
+        "description": "One approval stage (M8 spec §3.1): `key` names it in bookings' `approval_stage` and the history; `label` is what\nUIs show (\"Waiting for: <label>\"); `approvers`, who approves it."
+      },
+      "Blocks": {
+        "type": "string",
+        "enum": [
+          "everywhere",
+          "shared",
+          "workspace"
+        ],
+        "title": "Blocks",
+        "description": "Where a booking type's bookings count (spec §3.2)."
+      },
+      "BookingTypeOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Workspace Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "color": {
+            "type": "string",
+            "title": "Color"
+          },
+          "field_defs": {
+            "items": {
+              "$ref": "#/components/schemas/FieldDef"
+            },
+            "type": "array",
+            "title": "Field Defs"
+          },
+          "blocks": {
+            "$ref": "#/components/schemas/Blocks"
+          },
+          "default_amount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Amount"
+          },
+          "on_conflict": {
+            "$ref": "#/components/schemas/OnConflict"
+          },
+          "granularity": {
+            "type": "string",
+            "enum": [
+              "any",
+              "minute",
+              "half_day",
+              "day"
+            ],
+            "title": "Granularity"
+          },
+          "minute_step": {
+            "type": "integer",
+            "title": "Minute Step"
+          },
+          "rules": {
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/DurationRuleIn"
+                },
+                {
+                  "$ref": "#/components/schemas/NoticeRuleIn"
+                },
+                {
+                  "$ref": "#/components/schemas/WorkingTimeRuleIn"
+                },
+                {
+                  "$ref": "#/components/schemas/OverlapRuleIn"
+                },
+                {
+                  "$ref": "#/components/schemas/ConcurrentRuleIn"
+                },
+                {
+                  "$ref": "#/components/schemas/AllowedUsersRuleIn"
+                },
+                {
+                  "$ref": "#/components/schemas/PluginRuleIn"
+                }
+              ],
+              "discriminator": {
+                "propertyName": "kind",
+                "mapping": {
+                  "allowed_users": "#/components/schemas/AllowedUsersRuleIn",
+                  "concurrent": "#/components/schemas/ConcurrentRuleIn",
+                  "duration": "#/components/schemas/DurationRuleIn",
+                  "notice": "#/components/schemas/NoticeRuleIn",
+                  "overlap": "#/components/schemas/OverlapRuleIn",
+                  "plugin": "#/components/schemas/PluginRuleIn",
+                  "working_time": "#/components/schemas/WorkingTimeRuleIn"
+                }
+              }
+            },
+            "type": "array",
+            "title": "Rules"
+          },
+          "approval": {
+            "type": "string",
+            "enum": [
+              "none",
+              "required"
+            ],
+            "title": "Approval"
+          },
+          "approval_stages": {
+            "items": {
+              "$ref": "#/components/schemas/ApprovalStageIn"
+            },
+            "type": "array",
+            "title": "Approval Stages",
+            "description": "The approval stages, in order, at most five (M8 spec §3.1); used while `approval` is `required`. None: one implicit stage, `approval`, approved by the holders of `booking.approve`."
+          },
+          "privacy": {
+            "type": "string",
+            "enum": [
+              "public",
+              "private"
+            ],
+            "title": "Privacy"
+          },
+          "private_label": {
+            "type": "string",
+            "title": "Private Label"
+          },
+          "handover": {
+            "type": "string",
+            "enum": [
+              "none",
+              "staff",
+              "self"
+            ],
+            "title": "Handover",
+            "description": "Who checks its bookings out and returns them (M8 spec §5.1): `none`, `staff` (holders of `booking.handover`) or `self` (also the person a booking is for, when none of its resources is someone else).",
+            "default": "none"
+          },
+          "tentative": {
+            "type": "boolean",
+            "title": "Tentative",
+            "description": "Whether its bookings may be saved as tentative (M8 spec §7.1).",
+            "default": false
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category",
+            "description": "A group the filter panel puts the type under, such as a client (M8 spec §7.2): trimmed, at most 100 characters; blank or null: none."
+          },
+          "archived": {
+            "type": "boolean",
+            "title": "Archived",
+            "description": "Closed to new bookings, series and moves to it (M8 spec §7.3); what's stored stays. Hidden from the booking form and, by default, the filter.",
+            "default": false
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind",
+            "description": "What a host or plugin tells its booking types apart by, such as `course` (M10 spec §3.6): lowercase letters, digits, `_` and `-`; empty for none. Roles may hold `booking_type.manage:<kind>`.",
+            "default": ""
+          },
+          "prototype": {
+            "type": "boolean",
+            "title": "Prototype",
+            "description": "The kind's prototype (M10 spec §3.6): takes no bookings and isn't offered in booking forms; managers of the kind create types by copying it. At most one per kind and workspace.",
+            "default": false
+          },
+          "resource_type_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Resource Type Ids",
+            "description": "The resource types its bookings may book (M10 spec §3.6); empty: any. A booking that adds a resource of another type is refused (`booking.resource_type`); resources a booking already has keep passing."
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Metadata"
+          },
+          "external_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "workspace_id",
+          "name",
+          "color",
+          "field_defs",
+          "blocks",
+          "default_amount",
+          "on_conflict",
+          "granularity",
+          "minute_step",
+          "rules",
+          "approval",
+          "privacy",
+          "private_label",
+          "description",
+          "metadata",
+          "external_id",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "BookingTypeOut"
+      },
       "CalendarExceptionIn": {
         "properties": {
           "start_date": {
@@ -1390,6 +2359,87 @@
         "title": "CalendarExceptionIn",
         "description": "Dated working hours, `start_date` to `end_date` (both included); `hours: []` means closed."
       },
+      "ConcurrentRuleIn": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "concurrent",
+            "title": "Kind"
+          },
+          "max": {
+            "type": "integer",
+            "maximum": 1000.0,
+            "minimum": 0.0,
+            "title": "Max"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "workspace",
+                  "group"
+                ]
+              },
+              {
+                "$ref": "#/components/schemas/FieldScope"
+              }
+            ],
+            "title": "Scope",
+            "default": "group"
+          },
+          "booking_type_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Booking Type Ids"
+          },
+          "on_violation": {
+            "type": "string",
+            "enum": [
+              "reject",
+              "warn"
+            ],
+            "title": "On Violation",
+            "default": "reject"
+          },
+          "resource_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Resource Ids",
+            "description": "Only for these resources, replacing the type's rule of this kind for them (M10 spec §3.7); empty: every resource the type's limited rules of this kind don't cover. Two limited rules of a kind (a plugin's: of a name) may not share a resource."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "max"
+        ],
+        "title": "ConcurrentRuleIn",
+        "description": "At most `max` resources of a scope busy at once with bookings of the counted types (M8 spec §2.4): `workspace`,\n`group` (the resource's group in the tree: its parent's subtree; at the top level, the top-level resources), or a\nfield (`{\"field\": key}`). `booking_type_ids`: the types counted (empty: this type); checked on this type's\nbookings, for the time a change adds. A rejecting one serializes the workspace's booking writes."
+      },
+      "CountsIn": {
+        "properties": {
+          "counts": {
+            "type": "boolean",
+            "title": "Counts"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "counts"
+        ],
+        "title": "CountsIn"
+      },
       "DirectoryOut": {
         "properties": {
           "ready": {
@@ -1411,6 +2461,238 @@
         ],
         "title": "DirectoryOut",
         "description": "Whether People is set up in the organization, and which of its actions the caller may take there."
+      },
+      "DurationRuleIn": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "duration",
+            "title": "Kind"
+          },
+          "min": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "examples": [
+                  "P1D",
+                  "PT30M"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min"
+          },
+          "max": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "examples": [
+                  "P1D",
+                  "PT30M"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max"
+          },
+          "on_violation": {
+            "type": "string",
+            "enum": [
+              "reject",
+              "warn"
+            ],
+            "title": "On Violation",
+            "default": "reject"
+          },
+          "resource_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Resource Ids",
+            "description": "Only for these resources, replacing the type's rule of this kind for them (M10 spec §3.7); empty: every resource the type's limited rules of this kind don't cover. Two limited rules of a kind (a plugin's: of a name) may not share a resource."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "title": "DurationRuleIn",
+        "description": "A booking lasts at least `min` and at most `max` (at least one of them), added in the workspace's zone."
+      },
+      "FieldApprovers": {
+        "properties": {
+          "field": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Field"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "field"
+        ],
+        "title": "FieldApprovers",
+        "description": "A stage approved by the users and groups the `principals` field `field` names on any of the booking's\nresources (M8 spec §3.2). When none of them is left but people involved in the booking, it falls back to the\nholders of `booking.approve`."
+      },
+      "FieldDef": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Label"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "type": {
+            "type": "string",
+            "maxLength": 100,
+            "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)?$",
+            "title": "Type",
+            "description": "A core type (`text`, `number`, `boolean`, `date`, `select`; `principals`, `image` and `resource` on resource types only, M8 spec §2.1, §6.1, M10 spec §3.4) or an active plugin's (`<plugin>.<type>`, listed by `GET /v1/plugins`)."
+          },
+          "required": {
+            "type": "boolean",
+            "title": "Required",
+            "default": false
+          },
+          "options": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldOption"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Options"
+          },
+          "multiple": {
+            "type": "boolean",
+            "title": "Multiple",
+            "description": "A `select` whose value is a list of its options' values, without duplicates (M8 spec §2.2).",
+            "default": false
+          },
+          "private": {
+            "type": "boolean",
+            "title": "Private",
+            "default": false
+          },
+          "unique": {
+            "type": "boolean",
+            "title": "Unique",
+            "description": "No two resources of the type hold the same value; text compares ignoring case, and empty values don't count (M10 spec §3.4). On resource types, for `text`, `date`, a single `select` and `resource`.",
+            "default": false
+          },
+          "resource_type_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "type": "array",
+                "maxItems": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resource Type Ids",
+            "description": "A `resource` field's allowed resource types (M10 spec §3.4); null or empty: any."
+          },
+          "settings": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settings",
+            "description": "The type's own settings, for a plugin's type that takes some: a JSON object of at most 4 KiB."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "type"
+        ],
+        "title": "FieldDef"
+      },
+      "FieldOption": {
+        "properties": {
+          "value": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Value"
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Label"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "FieldOption"
+      },
+      "FieldScope": {
+        "properties": {
+          "field": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Field"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "field"
+        ],
+        "title": "FieldScope",
+        "description": "A `concurrent` rule's scope by a field (M8 spec §2.4): the resources sharing the candidate resource's value of\nthis `select` (single or multiple) or `text` field."
       },
       "HoursIn": {
         "properties": {
@@ -1472,6 +2754,113 @@
         ],
         "title": "ImportIssueOut",
         "description": "One problem of a row: its code, the column it's in (None: the row as a whole) and values for the message."
+      },
+      "LeaveDefaultIn": {
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Amount"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "amount"
+        ],
+        "title": "LeaveDefaultIn"
+      },
+      "LeaveDefaultOut": {
+        "properties": {
+          "quota_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Quota Id"
+          },
+          "location_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Location Id"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Amount"
+          }
+        },
+        "type": "object",
+        "required": [
+          "quota_id",
+          "location_id",
+          "amount"
+        ],
+        "title": "LeaveDefaultOut"
+      },
+      "LeaveDefaultPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LeaveDefaultOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "LeaveDefaultPage"
+      },
+      "LeaveTypeIn": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "counts": {
+            "type": "boolean",
+            "title": "Counts",
+            "default": false
+          },
+          "approval": {
+            "type": "boolean",
+            "title": "Approval",
+            "default": true
+          },
+          "half_days": {
+            "type": "boolean",
+            "title": "Half Days",
+            "default": true
+          },
+          "private": {
+            "type": "boolean",
+            "title": "Private",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "LeaveTypeIn"
       },
       "LinkIn": {
         "properties": {
@@ -1758,6 +3147,73 @@
         "type": "object",
         "title": "LocationPatch"
       },
+      "NoticeRuleIn": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "notice",
+            "title": "Kind"
+          },
+          "min": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "examples": [
+                  "P1D",
+                  "PT30M"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min"
+          },
+          "max": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "examples": [
+                  "P1D",
+                  "PT30M"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max"
+          },
+          "on_violation": {
+            "type": "string",
+            "enum": [
+              "reject",
+              "warn"
+            ],
+            "title": "On Violation",
+            "default": "reject"
+          },
+          "resource_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Resource Ids",
+            "description": "Only for these resources, replacing the type's rule of this kind for them (M10 spec §3.7); empty: every resource the type's limited rules of this kind don't cover. Two limited rules of a kind (a plugin's: of a name) may not share a resource."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "title": "NoticeRuleIn",
+        "description": "A booking starts at least `min` and at most `max` (at least one of them) after the time it's made."
+      },
       "OccurrenceIssue": {
         "properties": {
           "code": {
@@ -1858,6 +3314,59 @@
         "title": "OccurrenceProblem",
         "type": "object"
       },
+      "OnConflict": {
+        "type": "string",
+        "enum": [
+          "reject",
+          "warn"
+        ],
+        "title": "OnConflict",
+        "description": "What happens when a booking would push a resource over its capacity (spec §3.3)."
+      },
+      "OverlapRuleIn": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "overlap",
+            "title": "Kind"
+          },
+          "booking_type_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Booking Type Ids"
+          },
+          "on_violation": {
+            "type": "string",
+            "enum": [
+              "reject",
+              "warn"
+            ],
+            "title": "On Violation",
+            "default": "reject"
+          },
+          "resource_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Resource Ids",
+            "description": "Only for these resources, replacing the type's rule of this kind for them (M10 spec §3.7); empty: every resource the type's limited rules of this kind don't cover. Two limited rules of a kind (a plugin's: of a name) may not share a resource."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "title": "OverlapRuleIn",
+        "description": "None of the booking's resources has another booking of these types (empty: this type) at the same time."
+      },
       "PeopleCheckOut": {
         "properties": {
           "ran_at": {
@@ -1921,6 +3430,148 @@
         ],
         "title": "PeopleImportIn",
         "description": "`csv`: the file, comma or semicolon; `columns`: its own headers mapped to the import's (`name`, `field.email`,\n`field.location`, …); `dry_run`: check everything, keep nothing."
+      },
+      "PermissionApprovers": {
+        "properties": {
+          "permission": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Permission"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "permission"
+        ],
+        "title": "PermissionApprovers",
+        "description": "A stage approved by the holders of `permission` in the workspace (M8 spec §3.2): core's `booking.approve`, or\nany permission of the role model, an active plugin's included."
+      },
+      "PersonAllowanceOut": {
+        "properties": {
+          "quota_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Quota Id"
+          },
+          "quota_name": {
+            "type": "string",
+            "title": "Quota Name"
+          },
+          "current": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "location",
+                  "personal"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next"
+          },
+          "next_from": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next From"
+          },
+          "default": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default"
+          },
+          "difference": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Difference"
+          }
+        },
+        "type": "object",
+        "required": [
+          "quota_id",
+          "quota_name",
+          "current",
+          "source",
+          "next",
+          "next_from",
+          "default",
+          "difference"
+        ],
+        "title": "PersonAllowanceOut",
+        "description": "A person's allowance in one leave quota: this leave year's and its source, the next one's when it differs, the\nlocation's default now, and `difference` (default − current, when the location's default is the source): what HR\nmight grant to apply a change now (spec §5.2)."
+      },
+      "PersonAllowancePage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PersonAllowanceOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "PersonAllowancePage"
       },
       "PersonIn": {
         "properties": {
@@ -2123,6 +3774,90 @@
         "type": "object",
         "title": "PersonPatch",
         "description": "`fields`: the values to change; the others are kept."
+      },
+      "PersonalAllowanceIn": {
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Amount"
+          },
+          "valid_from": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid From"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "amount"
+        ],
+        "title": "PersonalAllowanceIn",
+        "description": "`amount`: a full-time, full-year figure, pro-rated as the quota says, like the location's default."
+      },
+      "PluginRuleIn": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "plugin",
+            "title": "Kind"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^[a-z][a-z0-9]{1,31}\\.[a-z][a-z0-9_]*$",
+            "title": "Name"
+          },
+          "on_violation": {
+            "type": "string",
+            "enum": [
+              "reject",
+              "warn"
+            ],
+            "title": "On Violation",
+            "default": "reject"
+          },
+          "params": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Params",
+            "description": "A JSON object of at most 4 KiB."
+          },
+          "resource_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Resource Ids",
+            "description": "Only for these resources, replacing the type's rule of this kind for them (M10 spec §3.7); empty: every resource the type's limited rules of this kind don't cover. Two limited rules of a kind (a plugin's: of a name) may not share a resource."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "name"
+        ],
+        "title": "PluginRuleIn",
+        "description": "A rule of an active plugin's kind (M4 spec §8). `name`: the kind's, `<plugin>.<kind>`, as `GET /v1/plugins`\nlists them; `params`: its settings, checked against the kind's model (`rules.<i>.params.<param>`) and stored as\nthe model gives them. Without the plugin, a type keeps its plugin rules: they read as stored, sending one back\nunchanged keeps it, and its bookings get `rule.unavailable`, which `override_rules` can override."
       },
       "Problem": {
         "description": "An error response. `errors` comes with 422, `conflicts` with 409 `booking.conflict`, `occurrences` with 409\n`series.rejected`: each rejected occurrence with the problem a single booking at its times would have got.",
@@ -2418,6 +4153,51 @@
           "weeks"
         ],
         "title": "WeeksIn"
+      },
+      "WorkingTimeRuleIn": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "working_time",
+            "title": "Kind"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "entire",
+              "endpoints",
+              "some"
+            ],
+            "title": "Scope",
+            "default": "entire"
+          },
+          "on_violation": {
+            "type": "string",
+            "enum": [
+              "reject",
+              "warn"
+            ],
+            "title": "On Violation",
+            "default": "reject"
+          },
+          "resource_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Resource Ids",
+            "description": "Only for these resources, replacing the type's rule of this kind for them (M10 spec §3.7); empty: every resource the type's limited rules of this kind don't cover. Two limited rules of a kind (a plugin's: of a name) may not share a resource."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "title": "WorkingTimeRuleIn",
+        "description": "`entire`: the whole booking lies in each resource's working time; `endpoints`: its start and its end do;\n`some`: each resource has some working time in it (leave may span a weekend, but not be one)."
       }
     }
   }

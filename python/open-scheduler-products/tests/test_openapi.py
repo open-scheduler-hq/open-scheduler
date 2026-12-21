@@ -25,7 +25,14 @@ def test_it_holds_the_plugins_routes_and_what_they_answer() -> None:
         "/v1/plugins/products/people/{person_id}/unlink",
         "/v1/plugins/products/locations",
         "/v1/plugins/products/locations/{location_id}",
+        "/v1/plugins/products/leave/defaults",
+        "/v1/plugins/products/leave/defaults/{quota_id}/{location_id}",
+        "/v1/plugins/products/leave/people/{person_id}/allowances",
+        "/v1/plugins/products/leave/people/{person_id}/allowances/{quota_id}",
+        "/v1/plugins/products/leave/types",
+        "/v1/plugins/products/leave/types/{booking_type_id}/counts",
     }
     schemas = document["components"]["schemas"]
     assert "email_differs" in schemas["PersonOut"]["properties"]
     assert {"ResourceImportOut", "LocationOut", "DirectoryOut", "PeopleCheckOut"} <= set(schemas)
+    assert {"LeaveDefaultPage", "PersonAllowancePage", "PersonAllowanceOut"} <= set(schemas)

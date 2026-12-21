@@ -23,7 +23,14 @@ def test_the_entry_point_loads_the_plugin() -> None:
 
 
 def test_the_plugin_offers_the_three_templates() -> None:
-    assert [t.name for t in plugin.templates()] == ["products.leave", "products.equipment", "products.planning"]
+    names = [
+        "products.leave",
+        "products.equipment",
+        "products.planning",
+        "products.leave_product",
+        "products.leave_samples",
+    ]
+    assert [t.name for t in plugin.templates()] == names
 
 
 REPO = Path(__file__).resolve().parents[3]

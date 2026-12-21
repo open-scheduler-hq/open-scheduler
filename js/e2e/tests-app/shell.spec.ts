@@ -23,8 +23,8 @@ async function openSample(page: Page): Promise<string> {
   const open = panel.getByRole('link', { name: t('app.sample.open') });
   await expect(tryIt.or(open)).toBeVisible();
   await ((await tryIt.isVisible()) ? tryIt : open).click();
-  // The landing opens a product: the one used last, else the first.
-  await expect(page).toHaveURL(/\/o\/[^/]+\/p\/shelf\.(board|desk)$/, { timeout: 30_000 });
+  // The landing opens a product: the one used last, else the first (Leave, whose pages are the app's own).
+  await expect(page).toHaveURL(/\/o\/[^/]+\/(p\/shelf\.(board|desk)|leave)$/, { timeout: 30_000 });
   return decodeURIComponent(new URL(page.url()).pathname.split('/')[2] ?? '');
 }
 

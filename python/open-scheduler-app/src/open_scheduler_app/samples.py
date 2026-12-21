@@ -193,6 +193,7 @@ def _complete(state: AppState, user: UserRow, organization: uuid.UUID, session_i
         row = s.get(OrganizationRow, organization)
         parameters = organization_settings(row).basics() if row is not None else {}
     as_user = User(id=str(user.id), display_name=user.display_name)  # no groups: theirs are another organization's
+    try_set_up_people(state.scheduler, state.database, organization, as_user)  # before the products' setups (§8.3)
     with reading(state.database) as s:
         lacking = _lacking(s, organization, products.offered(state))
     for product_id in sorted(lacking):
@@ -208,7 +209,6 @@ def _complete(state: AppState, user: UserRow, organization: uuid.UUID, session_i
             continue
         with writing(state.database) as s:
             products.keep_row(s, organization, product_id, user.id, state.clock.now())
-    try_set_up_people(state.scheduler, state.database, organization, as_user)  # with the basics it copied (§8.3)
     if session_id is not None:
         with writing(state.database) as s:
             session = s.get(SessionRow, session_id)

@@ -91,6 +91,14 @@ Everything below will be the first release, 0.1.0: the v1 roadmap ([docs/roadmap
   `Scheduler.give_default_roles()` gives. The organization's invitations list them with `from_people`. Each remembers
   its person: `GET /api/app/v1/organization/people-invitations` lists the pending ones (no address) and `DELETE …/{id}`
   withdraws one, for the same members.
+- **Leave** (M10 spec §5), in the plugin `products`: the product's declaration (a wizard with defaults by country and
+  language; Employee and HR roles; the sample organization's Leave with its sample people), allowances per location
+  and leave quota written into each person's own allowance (from the next leave year when a default or location
+  changes; a personal allowance always wins), leave types added and counted through
+  `/v1/plugins/products/leave/…`, and a reminder to the approvers of a request waiting more than three working days at
+  one stage. The app offers it; its web pages come next.
+- **`booking.reminded`**: `bookings.remind(id)`, for plugins only (403 `plugin.only` for anyone else), changes nothing
+  and emits `booking.reminded`, which a plugin's notice kind turns into a reminder.
 - **People and Locations in the web app** (M10 spec §4.1, §4.2, §8.1): the staff directory (search, filters, former
   staff, the last nightly check), a person's page (details, working week, account, removing), adding people by hand,
   importing a CSV file in four steps (columns guessed, a dry run, missing list values added on request), the teams'

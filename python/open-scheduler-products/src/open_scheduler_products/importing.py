@@ -18,6 +18,7 @@ from open_scheduler.schemas import IMPORT_MAX_CHARS, ResourceImportOut
 from open_scheduler.service import SchedulerSession
 
 from .directory import locked_directory
+from .leave.allowances import sync_allowances
 from .models import LocationRow
 from .sync import sync_person, sync_trees
 
@@ -104,4 +105,5 @@ def import_people(session: SchedulerSession, data: PeopleImportIn) -> ResourceIm
                 for person_id in changed:
                     sync_person(session, person_id)
                 sync_trees(session, changed)
+                sync_allowances(session, changed)
         return answer

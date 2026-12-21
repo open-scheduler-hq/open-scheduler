@@ -21,6 +21,43 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
         "products.permission.location_manage": "Manage locations",
         "products.permission.people_invite": "Invite people",
         "products.permission.directory_search": "Search the directory",
+        "products.leave.name": "Leave",
+        "products.leave.description": (
+            "Leave requests approved by the manager, then HR; allowances per location with carry-over and "
+            "pro-rating; sick leave colleagues see only as away."
+        ),
+        "products.leave.q.year_start_month": "First month of the leave year",
+        "products.leave.q.year_start_month.help": "January: the leave year is the calendar year.",
+        "products.leave.q.days": "Vacation days a year",
+        "products.leave.q.days.help": (
+            "For a full-time employee. Each location can have its own later, and each person their own."
+        ),
+        "products.leave.q.leave_types": "Leave types",
+        "products.leave.q.leave_types.help": (
+            "Keep a name to keep its settings; change it to rename it; add names for more types. Each can be "
+            "changed in Settings."
+        ),
+        "products.leave.q.max_away": "Most of a team away at once",
+        "products.leave.q.max_away.help": "More gives a warning; it doesn’t refuse the request.",
+        "products.leave.role.employee": "Employee",
+        "products.leave.role.hr": "HR",
+        "products.leave.page.home": "My leave",
+        "products.leave.page.calendar": "Team calendar",
+        "products.leave.page.approvals": "Approvals",
+        "products.leave.page.reports": "Reports",
+        "products.leave.page.settings": "Settings",
+        "products.leave.notice.requested.title": "A {type} request is waiting for you",
+        "products.leave_waiting.title": "A {type} request from {person} is still waiting for you",
+        "products.leave_waiting.line.1": "{start} – {end}",
+        "products.leave.notice.requested.line.1": "{start} – {end}",
+        "products.leave.notice.stage_approved.title": "{actor} approved the first stage of a {type} request",
+        "products.leave.notice.stage_approved.line.1": "{start} – {end}",
+        "products.leave.notice.approved.title": "{type} approved",
+        "products.leave.notice.approved.line.1": "{start} – {end}",
+        "products.leave.notice.declined.title": "{type} declined",
+        "products.leave.notice.declined.line.1": "{start} – {end}",
+        "products.leave.notice.withdrawn.title": "{type} withdrawn",
+        "products.leave.notice.withdrawn.line.1": "{start} – {end}",
     },
     "de": {
         "products.people_not_ready": "Personen sind noch nicht eingerichtet: Geben Sie zuerst Land und Zeitzone des "
@@ -39,5 +76,42 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
         "products.permission.location_manage": "Standorte verwalten",
         "products.permission.people_invite": "Personen einladen",
         "products.permission.directory_search": "Im Verzeichnis suchen",
+        "products.leave.name": "Urlaub",
+        "products.leave.description": (
+            "Urlaubsanträge, genehmigt von der Führungskraft und dann der Personalabteilung; Ansprüche pro "
+            "Standort mit Übertrag und anteiliger Berechnung; Krankheit, die Kollegen nur als abwesend sehen."
+        ),
+        "products.leave.q.year_start_month": "Erster Monat des Urlaubsjahres",
+        "products.leave.q.year_start_month.help": "Januar: Das Urlaubsjahr ist das Kalenderjahr.",
+        "products.leave.q.days": "Urlaubstage pro Jahr",
+        "products.leave.q.days.help": (
+            "Für Vollzeitbeschäftigte. Später kann jeder Standort eigene haben und jede Person eigene."
+        ),
+        "products.leave.q.leave_types": "Abwesenheitsarten",
+        "products.leave.q.leave_types.help": (
+            "Behalten Sie einen Namen, bleiben seine Einstellungen; ändern Sie ihn, wird die Art umbenannt; "
+            "weitere Namen ergeben weitere Arten. Alles lässt sich in den Einstellungen ändern."
+        ),
+        "products.leave.q.max_away": "Höchstens gleichzeitig abwesend pro Team",
+        "products.leave.q.max_away.help": "Mehr ergibt eine Warnung, keine Ablehnung des Antrags.",
+        "products.leave.role.employee": "Beschäftigte",
+        "products.leave.role.hr": "Personalabteilung",
+        "products.leave.page.home": "Mein Urlaub",
+        "products.leave.page.calendar": "Teamkalender",
+        "products.leave.page.approvals": "Genehmigungen",
+        "products.leave.page.reports": "Berichte",
+        "products.leave.page.settings": "Einstellungen",
+        "products.leave.notice.requested.title": "Ein Antrag auf {type} wartet auf Sie",
+        "products.leave_waiting.title": "Ein Antrag auf {type} von {person} wartet noch auf Sie",
+        "products.leave_waiting.line.1": "{start} – {end}",
+        "products.leave.notice.requested.line.1": "{start} – {end}",
+        "products.leave.notice.stage_approved.title": "{actor} hat die erste Stufe eines Antrags auf {type} genehmigt",
+        "products.leave.notice.stage_approved.line.1": "{start} – {end}",
+        "products.leave.notice.approved.title": "{type} genehmigt",
+        "products.leave.notice.approved.line.1": "{start} – {end}",
+        "products.leave.notice.declined.title": "{type} abgelehnt",
+        "products.leave.notice.declined.line.1": "{start} – {end}",
+        "products.leave.notice.withdrawn.title": "{type} zurückgezogen",
+        "products.leave.notice.withdrawn.line.1": "{start} – {end}",
     },
 }

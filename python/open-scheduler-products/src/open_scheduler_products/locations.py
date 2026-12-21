@@ -27,6 +27,7 @@ from open_scheduler.schemas import (
 from open_scheduler.service import SchedulerSession
 
 from .directory import directory, locked_directory, standard_week
+from .leave.allowances import copy_defaults, drop_location
 from .models import LocationRow
 from .sync import CALENDAR_PREFIX
 
@@ -194,6 +195,7 @@ def create_location(session: SchedulerSession, data: LocationIn) -> LocationOut:
         row = LocationRow(calendar_id=calendar.id, position=len(rows))
         s.add(row)
         s.flush()
+        copy_defaults(s, calendar.id)
         return _out(calendar, row.position, 0)
 
 
@@ -267,6 +269,7 @@ def delete_location(session: SchedulerSession, id: uuid.UUID) -> None:
                 session.resource_types.update(found.person_type_id, ResourceTypePatch(calendar_id=first))
             session.calendars.delete(id)
         s.delete(row)
+        drop_location(s, id)
         _renumber(rest)
         found.first_location_id = first
         s.flush()

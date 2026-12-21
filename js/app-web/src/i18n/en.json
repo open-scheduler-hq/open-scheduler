@@ -1879,5 +1879,6 @@
   "app.start.importPeople": "Import a list",
   "app.start.addPeople": "Add people by hand",
   "app.people.import.legacy": "The file wasn’t saved as UTF-8, so it was read as Western European text (Windows-1252). Check the names in the check below; saving as “CSV UTF-8” in Excel avoids this.",
-  "app.people.otherManager": "Choose another manager"
+  "app.people.otherManager": "Choose another manager",
+  "app.events.action.reminded": "Reminded"
 }

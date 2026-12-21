@@ -243,10 +243,301 @@ export interface paths {
     patch: operations['products_patch_location'];
     trace?: never;
   };
+  '/v1/plugins/products/leave/defaults': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Defaults
+     * @description Every location's default allowance per leave quota.
+     */
+    get: operations['products_get_defaults'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/plugins/products/leave/defaults/{quota_id}/{location_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Put Default
+     * @description A location's default for a leave quota: its people's allowance from the next leave year.
+     */
+    put: operations['products_put_default'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/plugins/products/leave/people/{person_id}/allowances': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Allowances
+     * @description A person's allowances in each leave quota (HR, or the person themself).
+     */
+    get: operations['products_get_allowances'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/plugins/products/leave/people/{person_id}/allowances/{quota_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Put Allowance
+     * @description A personal allowance, from the leave year containing `valid_from` (else this one) on.
+     */
+    put: operations['products_put_allowance'];
+    post?: never;
+    /**
+     * Delete Allowance
+     * @description Back to the location's default from the next leave year.
+     */
+    delete: operations['products_delete_allowance'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/plugins/products/leave/types': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Post Type
+     * @description A new leave type, in the overlap and max-away rules, counting against the vacation quota when `counts`.
+     */
+    post: operations['products_post_type'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/plugins/products/leave/types/{booking_type_id}/counts': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Put Counts
+     * @description Whether a leave type counts against the vacation quota.
+     */
+    put: operations['products_put_counts'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    /**
+     * AllowedUsersRuleIn
+     * @description The booking's user (whom it's for, else its creator) must be named, as a user or through one of their groups,
+     *     in the `principals` field `field` of each of the booking's resources that has the field (M8 spec §2.5).
+     *     `if_empty`: what an empty field means. Checked on a create and when the resources, the type or the user change.
+     */
+    AllowedUsersRuleIn: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: 'allowed_users';
+      /** Field */
+      field: string;
+      /**
+       * If Empty
+       * @default anyone
+       * @enum {string}
+       */
+      if_empty?: 'anyone' | 'no_one';
+      /**
+       * On Violation
+       * @default reject
+       * @enum {string}
+       */
+      on_violation?: 'reject' | 'warn';
+      /**
+       * Resource Ids
+       * @description Only for these resources, replacing the type's rule of this kind for them (M10 spec §3.7); empty: every resource the type's limited rules of this kind don't cover. Two limited rules of a kind (a plugin's: of a name) may not share a resource.
+       */
+      resource_ids?: string[];
+    };
+    /**
+     * ApprovalStageIn
+     * @description One approval stage (M8 spec §3.1): `key` names it in bookings' `approval_stage` and the history; `label` is what
+     *     UIs show ("Waiting for: <label>"); `approvers`, who approves it.
+     */
+    ApprovalStageIn: {
+      /** Key */
+      key: string;
+      /** Label */
+      label: string;
+      /** Approvers */
+      approvers: components['schemas']['PermissionApprovers'] | components['schemas']['FieldApprovers'];
+    };
+    /**
+     * Blocks
+     * @description Where a booking type's bookings count (spec §3.2).
+     * @enum {string}
+     */
+    Blocks: 'everywhere' | 'shared' | 'workspace';
+    /** BookingTypeOut */
+    BookingTypeOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string;
+      /** Name */
+      name: string;
+      /** Color */
+      color: string;
+      /** Field Defs */
+      field_defs: components['schemas']['FieldDef'][];
+      blocks: components['schemas']['Blocks'];
+      /** Default Amount */
+      default_amount: number | null;
+      on_conflict: components['schemas']['OnConflict'];
+      /**
+       * Granularity
+       * @enum {string}
+       */
+      granularity: 'any' | 'minute' | 'half_day' | 'day';
+      /** Minute Step */
+      minute_step: number;
+      /** Rules */
+      rules: (
+        | components['schemas']['DurationRuleIn']
+        | components['schemas']['NoticeRuleIn']
+        | components['schemas']['WorkingTimeRuleIn']
+        | components['schemas']['OverlapRuleIn']
+        | components['schemas']['ConcurrentRuleIn']
+        | components['schemas']['AllowedUsersRuleIn']
+        | components['schemas']['PluginRuleIn']
+      )[];
+      /**
+       * Approval
+       * @enum {string}
+       */
+      approval: 'none' | 'required';
+      /**
+       * Approval Stages
+       * @description The approval stages, in order, at most five (M8 spec §3.1); used while `approval` is `required`. None: one implicit stage, `approval`, approved by the holders of `booking.approve`.
+       */
+      approval_stages?: components['schemas']['ApprovalStageIn'][];
+      /**
+       * Privacy
+       * @enum {string}
+       */
+      privacy: 'public' | 'private';
+      /** Private Label */
+      private_label: string;
+      /**
+       * Handover
+       * @description Who checks its bookings out and returns them (M8 spec §5.1): `none`, `staff` (holders of `booking.handover`) or `self` (also the person a booking is for, when none of its resources is someone else).
+       * @default none
+       * @enum {string}
+       */
+      handover?: 'none' | 'staff' | 'self';
+      /**
+       * Tentative
+       * @description Whether its bookings may be saved as tentative (M8 spec §7.1).
+       * @default false
+       */
+      tentative?: boolean;
+      /**
+       * Category
+       * @description A group the filter panel puts the type under, such as a client (M8 spec §7.2): trimmed, at most 100 characters; blank or null: none.
+       */
+      category?: string | null;
+      /**
+       * Archived
+       * @description Closed to new bookings, series and moves to it (M8 spec §7.3); what's stored stays. Hidden from the booking form and, by default, the filter.
+       * @default false
+       */
+      archived?: boolean;
+      /**
+       * Kind
+       * @description What a host or plugin tells its booking types apart by, such as `course` (M10 spec §3.6): lowercase letters, digits, `_` and `-`; empty for none. Roles may hold `booking_type.manage:<kind>`.
+       * @default
+       */
+      kind?: string;
+      /**
+       * Prototype
+       * @description The kind's prototype (M10 spec §3.6): takes no bookings and isn't offered in booking forms; managers of the kind create types by copying it. At most one per kind and workspace.
+       * @default false
+       */
+      prototype?: boolean;
+      /**
+       * Resource Type Ids
+       * @description The resource types its bookings may book (M10 spec §3.6); empty: any. A booking that adds a resource of another type is refused (`booking.resource_type`); resources a booking already has keep passing.
+       */
+      resource_type_ids?: string[];
+      /** Description */
+      description: string | null;
+      /** Metadata */
+      metadata: {
+        [key: string]: unknown;
+      };
+      /** External Id */
+      external_id: string | null;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
+    };
     /**
      * CalendarExceptionIn
      * @description Dated working hours, `start_date` to `end_date` (both included); `hours: []` means closed.
@@ -276,6 +567,45 @@ export interface components {
       day_value?: number;
     };
     /**
+     * ConcurrentRuleIn
+     * @description At most `max` resources of a scope busy at once with bookings of the counted types (M8 spec §2.4): `workspace`,
+     *     `group` (the resource's group in the tree: its parent's subtree; at the top level, the top-level resources), or a
+     *     field (`{"field": key}`). `booking_type_ids`: the types counted (empty: this type); checked on this type's
+     *     bookings, for the time a change adds. A rejecting one serializes the workspace's booking writes.
+     */
+    ConcurrentRuleIn: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: 'concurrent';
+      /** Max */
+      max: number;
+      /**
+       * Scope
+       * @default group
+       */
+      scope?: ('workspace' | 'group') | components['schemas']['FieldScope'];
+      /** Booking Type Ids */
+      booking_type_ids?: string[];
+      /**
+       * On Violation
+       * @default reject
+       * @enum {string}
+       */
+      on_violation?: 'reject' | 'warn';
+      /**
+       * Resource Ids
+       * @description Only for these resources, replacing the type's rule of this kind for them (M10 spec §3.7); empty: every resource the type's limited rules of this kind don't cover. Two limited rules of a kind (a plugin's: of a name) may not share a resource.
+       */
+      resource_ids?: string[];
+    };
+    /** CountsIn */
+    CountsIn: {
+      /** Counts */
+      counts: boolean;
+    };
+    /**
      * DirectoryOut
      * @description Whether People is set up in the organization, and which of its actions the caller may take there.
      */
@@ -284,6 +614,108 @@ export interface components {
       ready: boolean;
       /** Can */
       can: string[];
+    };
+    /**
+     * DurationRuleIn
+     * @description A booking lasts at least `min` and at most `max` (at least one of them), added in the workspace's zone.
+     */
+    DurationRuleIn: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: 'duration';
+      /** Min */
+      min?: string | null;
+      /** Max */
+      max?: string | null;
+      /**
+       * On Violation
+       * @default reject
+       * @enum {string}
+       */
+      on_violation?: 'reject' | 'warn';
+      /**
+       * Resource Ids
+       * @description Only for these resources, replacing the type's rule of this kind for them (M10 spec §3.7); empty: every resource the type's limited rules of this kind don't cover. Two limited rules of a kind (a plugin's: of a name) may not share a resource.
+       */
+      resource_ids?: string[];
+    };
+    /**
+     * FieldApprovers
+     * @description A stage approved by the users and groups the `principals` field `field` names on any of the booking's
+     *     resources (M8 spec §3.2). When none of them is left but people involved in the booking, it falls back to the
+     *     holders of `booking.approve`.
+     */
+    FieldApprovers: {
+      /** Field */
+      field: string;
+    };
+    /** FieldDef */
+    FieldDef: {
+      /** Key */
+      key: string;
+      /** Label */
+      label: string;
+      /** Description */
+      description?: string | null;
+      /**
+       * Type
+       * @description A core type (`text`, `number`, `boolean`, `date`, `select`; `principals`, `image` and `resource` on resource types only, M8 spec §2.1, §6.1, M10 spec §3.4) or an active plugin's (`<plugin>.<type>`, listed by `GET /v1/plugins`).
+       */
+      type: string;
+      /**
+       * Required
+       * @default false
+       */
+      required?: boolean;
+      /** Options */
+      options?: components['schemas']['FieldOption'][] | null;
+      /**
+       * Multiple
+       * @description A `select` whose value is a list of its options' values, without duplicates (M8 spec §2.2).
+       * @default false
+       */
+      multiple?: boolean;
+      /**
+       * Private
+       * @default false
+       */
+      private?: boolean;
+      /**
+       * Unique
+       * @description No two resources of the type hold the same value; text compares ignoring case, and empty values don't count (M10 spec §3.4). On resource types, for `text`, `date`, a single `select` and `resource`.
+       * @default false
+       */
+      unique?: boolean;
+      /**
+       * Resource Type Ids
+       * @description A `resource` field's allowed resource types (M10 spec §3.4); null or empty: any.
+       */
+      resource_type_ids?: string[] | null;
+      /**
+       * Settings
+       * @description The type's own settings, for a plugin's type that takes some: a JSON object of at most 4 KiB.
+       */
+      settings?: {
+        [key: string]: unknown;
+      } | null;
+    };
+    /** FieldOption */
+    FieldOption: {
+      /** Value */
+      value: string;
+      /** Label */
+      label: string;
+    };
+    /**
+     * FieldScope
+     * @description A `concurrent` rule's scope by a field (M8 spec §2.4): the resources sharing the candidate resource's value of
+     *     this `select` (single or multiple) or `text` field.
+     */
+    FieldScope: {
+      /** Field */
+      field: string;
     };
     /**
      * HoursIn
@@ -315,6 +747,56 @@ export interface components {
       params: {
         [key: string]: unknown;
       };
+    };
+    /** LeaveDefaultIn */
+    LeaveDefaultIn: {
+      /** Amount */
+      amount: number | string;
+    };
+    /** LeaveDefaultOut */
+    LeaveDefaultOut: {
+      /**
+       * Quota Id
+       * Format: uuid
+       */
+      quota_id: string;
+      /**
+       * Location Id
+       * Format: uuid
+       */
+      location_id: string;
+      /** Amount */
+      amount: number;
+    };
+    /** LeaveDefaultPage */
+    LeaveDefaultPage: {
+      /** Items */
+      items: components['schemas']['LeaveDefaultOut'][];
+    };
+    /** LeaveTypeIn */
+    LeaveTypeIn: {
+      /** Name */
+      name: string;
+      /**
+       * Counts
+       * @default false
+       */
+      counts?: boolean;
+      /**
+       * Approval
+       * @default true
+       */
+      approval?: boolean;
+      /**
+       * Half Days
+       * @default true
+       */
+      half_days?: boolean;
+      /**
+       * Private
+       * @default false
+       */
+      private?: boolean;
     };
     /** LinkIn */
     LinkIn: {
@@ -385,6 +867,32 @@ export interface components {
       /** Position */
       position?: number | null;
     };
+    /**
+     * NoticeRuleIn
+     * @description A booking starts at least `min` and at most `max` (at least one of them) after the time it's made.
+     */
+    NoticeRuleIn: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: 'notice';
+      /** Min */
+      min?: string | null;
+      /** Max */
+      max?: string | null;
+      /**
+       * On Violation
+       * @default reject
+       * @enum {string}
+       */
+      on_violation?: 'reject' | 'warn';
+      /**
+       * Resource Ids
+       * @description Only for these resources, replacing the type's rule of this kind for them (M10 spec §3.7); empty: every resource the type's limited rules of this kind don't cover. Two limited rules of a kind (a plugin's: of a name) may not share a resource.
+       */
+      resource_ids?: string[];
+    };
     /** OccurrenceIssue */
     OccurrenceIssue: {
       /** Code */
@@ -433,6 +941,36 @@ export interface components {
         | null;
     };
     /**
+     * OnConflict
+     * @description What happens when a booking would push a resource over its capacity (spec §3.3).
+     * @enum {string}
+     */
+    OnConflict: 'reject' | 'warn';
+    /**
+     * OverlapRuleIn
+     * @description None of the booking's resources has another booking of these types (empty: this type) at the same time.
+     */
+    OverlapRuleIn: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: 'overlap';
+      /** Booking Type Ids */
+      booking_type_ids?: string[];
+      /**
+       * On Violation
+       * @default reject
+       * @enum {string}
+       */
+      on_violation?: 'reject' | 'warn';
+      /**
+       * Resource Ids
+       * @description Only for these resources, replacing the type's rule of this kind for them (M10 spec §3.7); empty: every resource the type's limited rules of this kind don't cover. Two limited rules of a kind (a plugin's: of a name) may not share a resource.
+       */
+      resource_ids?: string[];
+    };
+    /**
      * PeopleCheckOut
      * @description The last nightly check (M10 spec §4.1): when it ran, and what it repaired or found, each a `code` with the
      *     person (`resource_id`) or workspace it was about.
@@ -465,6 +1003,47 @@ export interface components {
        * @default false
        */
       dry_run?: boolean;
+    };
+    /**
+     * PermissionApprovers
+     * @description A stage approved by the holders of `permission` in the workspace (M8 spec §3.2): core's `booking.approve`, or
+     *     any permission of the role model, an active plugin's included.
+     */
+    PermissionApprovers: {
+      /** Permission */
+      permission: string;
+    };
+    /**
+     * PersonAllowanceOut
+     * @description A person's allowance in one leave quota: this leave year's and its source, the next one's when it differs, the
+     *     location's default now, and `difference` (default − current, when the location's default is the source): what HR
+     *     might grant to apply a change now (spec §5.2).
+     */
+    PersonAllowanceOut: {
+      /**
+       * Quota Id
+       * Format: uuid
+       */
+      quota_id: string;
+      /** Quota Name */
+      quota_name: string;
+      /** Current */
+      current: number | null;
+      /** Source */
+      source: ('location' | 'personal') | null;
+      /** Next */
+      next: number | null;
+      /** Next From */
+      next_from: string | null;
+      /** Default */
+      default: number | null;
+      /** Difference */
+      difference: number | null;
+    };
+    /** PersonAllowancePage */
+    PersonAllowancePage: {
+      /** Items */
+      items: components['schemas']['PersonAllowanceOut'][];
     };
     /** PersonIn */
     PersonIn: {
@@ -530,6 +1109,50 @@ export interface components {
       fields?: {
         [key: string]: unknown;
       } | null;
+    };
+    /**
+     * PersonalAllowanceIn
+     * @description `amount`: a full-time, full-year figure, pro-rated as the quota says, like the location's default.
+     */
+    PersonalAllowanceIn: {
+      /** Amount */
+      amount: number | string;
+      /** Valid From */
+      valid_from?: string | null;
+    };
+    /**
+     * PluginRuleIn
+     * @description A rule of an active plugin's kind (M4 spec §8). `name`: the kind's, `<plugin>.<kind>`, as `GET /v1/plugins`
+     *     lists them; `params`: its settings, checked against the kind's model (`rules.<i>.params.<param>`) and stored as
+     *     the model gives them. Without the plugin, a type keeps its plugin rules: they read as stored, sending one back
+     *     unchanged keeps it, and its bookings get `rule.unavailable`, which `override_rules` can override.
+     */
+    PluginRuleIn: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: 'plugin';
+      /** Name */
+      name: string;
+      /**
+       * On Violation
+       * @default reject
+       * @enum {string}
+       */
+      on_violation?: 'reject' | 'warn';
+      /**
+       * Params
+       * @description A JSON object of at most 4 KiB.
+       */
+      params?: {
+        [key: string]: unknown;
+      };
+      /**
+       * Resource Ids
+       * @description Only for these resources, replacing the type's rule of this kind for them (M10 spec §3.7); empty: every resource the type's limited rules of this kind don't cover. Two limited rules of a kind (a plugin's: of a name) may not share a resource.
+       */
+      resource_ids?: string[];
     };
     /**
      * Problem
@@ -656,6 +1279,35 @@ export interface components {
     WeeksIn: {
       /** Weeks */
       weeks: components['schemas']['WeekPatternIn'][];
+    };
+    /**
+     * WorkingTimeRuleIn
+     * @description `entire`: the whole booking lies in each resource's working time; `endpoints`: its start and its end do;
+     *     `some`: each resource has some working time in it (leave may span a weekend, but not be one).
+     */
+    WorkingTimeRuleIn: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: 'working_time';
+      /**
+       * Scope
+       * @default entire
+       * @enum {string}
+       */
+      scope?: 'entire' | 'endpoints' | 'some';
+      /**
+       * On Violation
+       * @default reject
+       * @enum {string}
+       */
+      on_violation?: 'reject' | 'warn';
+      /**
+       * Resource Ids
+       * @description Only for these resources, replacing the type's rule of this kind for them (M10 spec §3.7); empty: every resource the type's limited rules of this kind don't cover. Two limited rules of a kind (a plugin's: of a name) may not share a resource.
+       */
+      resource_ids?: string[];
     };
   };
   responses: never;
@@ -1642,6 +2294,488 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['LocationOut'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_get_defaults: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['LeaveDefaultPage'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_put_default: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        quota_id: string;
+        location_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['LeaveDefaultIn'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['LeaveDefaultOut'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_get_allowances: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        person_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PersonAllowancePage'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_put_allowance: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        person_id: string;
+        quota_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PersonalAllowanceIn'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PersonAllowancePage'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_delete_allowance: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        person_id: string;
+        quota_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_post_type: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['LeaveTypeIn'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BookingTypeOut'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_put_counts: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        booking_type_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CountsIn'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BookingTypeOut'];
         };
       };
       /** @description Unauthorized */

@@ -3,7 +3,7 @@ holds People, hooks that know some accounts and verified emails, roles given by 
 
 import tempfile
 import uuid
-from collections.abc import Collection, Generator, Mapping
+from collections.abc import Callable, Collection, Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -147,7 +147,7 @@ class Place:
 
 
 @contextmanager
-def place_at(db: Database, when: datetime = NOW) -> Generator[Place]:
+def place_at(db: Database, when: datetime = NOW, clock: Callable[[], datetime] | None = None) -> Generator[Place]:
     hooks = PeopleHooks()
     with tempfile.TemporaryDirectory() as directory:
         app = create_app(
@@ -156,7 +156,7 @@ def place_at(db: Database, when: datetime = NOW) -> Generator[Place]:
             plugins=[plugin, PeopleTest()],
             load_entry_points=False,
             run_jobs=False,
-            clock=lambda: when,
+            clock=clock or (lambda: when),
             files=LocalFiles(directory),
         )
         with TestClient(app, headers={"X-User": OWNER}) as client:

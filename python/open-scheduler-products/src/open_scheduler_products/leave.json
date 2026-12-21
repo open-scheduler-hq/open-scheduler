@@ -49,6 +49,20 @@
       }
     },
     {
+      "key": "year_start_month",
+      "label": {
+        "en": "First month of the leave year",
+        "de": "Erster Monat des Urlaubsjahres"
+      },
+      "type": "number",
+      "required": true,
+      "default": 1,
+      "description": {
+        "en": "1 is January: the leave year is the calendar year.",
+        "de": "1 ist Januar: das Urlaubsjahr ist das Kalenderjahr."
+      }
+    },
+    {
       "key": "days",
       "label": {
         "en": "Vacation days a year",
@@ -746,6 +760,9 @@
       "unit": "days",
       "per": "resource",
       "period": "year",
+      "year_start_month": {
+        "$param": "year_start_month"
+      },
       "allowance": {
         "$param": "days"
       },

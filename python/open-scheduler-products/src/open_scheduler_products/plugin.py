@@ -3,6 +3,7 @@ document in the template format beside this file, and People: the organization's
 locations, shared by the products that hold people. Nothing in the library knows a vacation, an instrument, a project
 or a person: these documents and this plugin switch general features on (spec decision 1)."""
 
+import json
 from pathlib import Path
 from typing import Final
 
@@ -15,8 +16,10 @@ from open_scheduler.plugins import (
     CustomFieldType,
     EventHandler,
     JobKind,
+    NoticeKind,
     Permission,
     PluginRoutes,
+    Product,
     PurgeContext,
     Schedule,
     Template,
@@ -26,9 +29,27 @@ from open_scheduler.plugins import (
 
 from . import access, background
 from .importing import BODY_LIMIT
+from .leave import (
+    LEAVE_PRODUCT_TEMPLATE,
+    LEAVE_SAMPLES_TEMPLATE,
+    leave_product,
+    product_template,
+    reminders,
+    samples_template,
+)
 from .linking import UNLINK_ACCOUNT
 from .locations import LOCATION_FIELD
-from .models import DirectoryRow, FormerRow, LinkConflictRow, LocationRow, PeopleCheckRow, TeamNodeRow
+from .models import (
+    DirectoryRow,
+    FormerRow,
+    LeaveAllowanceRow,
+    LeaveDefaultRow,
+    LeaveReminderRow,
+    LinkConflictRow,
+    LocationRow,
+    PeopleCheckRow,
+    TeamNodeRow,
+)
 from .routes import routes
 from .texts import MESSAGES
 
@@ -36,7 +57,17 @@ __all__ = ["NAMES", "ProductsPlugin", "plugin"]
 
 HERE: Final = Path(__file__).parent
 NAMES: Final = ("leave", "equipment", "planning")
-TABLES: Final = (DirectoryRow, LocationRow, TeamNodeRow, FormerRow, LinkConflictRow, PeopleCheckRow)
+TABLES: Final = (
+    DirectoryRow,
+    LocationRow,
+    TeamNodeRow,
+    FormerRow,
+    LinkConflictRow,
+    PeopleCheckRow,
+    LeaveDefaultRow,
+    LeaveAllowanceRow,
+    LeaveReminderRow,
+)
 
 
 class ProductsPlugin:
@@ -45,7 +76,16 @@ class ProductsPlugin:
 
     @hookimpl
     def templates(self) -> list[Template]:
-        return [Template(f"products.{name}", HERE / f"{name}.json") for name in NAMES]
+        leave = json.loads((HERE / "leave.json").read_text(encoding="utf-8"))
+        return [
+            *(Template(f"products.{name}", HERE / f"{name}.json") for name in NAMES),
+            Template(LEAVE_PRODUCT_TEMPLATE, product_template(leave)),
+            Template(LEAVE_SAMPLES_TEMPLATE, samples_template(leave)),
+        ]
+
+    @hookimpl
+    def products(self) -> list[Product]:
+        return [leave_product()]
 
     @hookimpl
     def migrations(self) -> Path:
@@ -65,11 +105,15 @@ class ProductsPlugin:
 
     @hookimpl
     def job_kinds(self) -> list[JobKind]:
-        return background.job_kinds()
+        return [*background.job_kinds(), *reminders.job_kinds()]
 
     @hookimpl
     def schedules(self) -> list[Schedule]:
-        return background.schedules()
+        return [*background.schedules(), *reminders.schedules()]
+
+    @hookimpl
+    def notice_kinds(self) -> list[NoticeKind]:
+        return reminders.notice_kinds()
 
     @hookimpl
     def event_handlers(self) -> list[EventHandler]:

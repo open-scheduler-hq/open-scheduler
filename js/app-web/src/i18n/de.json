@@ -1879,5 +1879,6 @@
   "app.start.importPeople": "Eine Liste importieren",
   "app.start.addPeople": "Personen von Hand hinzufügen",
   "app.people.import.legacy": "Die Datei wurde nicht als UTF-8 gespeichert und daher als westeuropäischer Text (Windows-1252) gelesen. Prüfen Sie die Namen in der Prüfung; in Excel vermeidet das Speichern als „CSV UTF-8“ das.",
-  "app.people.otherManager": "Andere Führungskraft wählen"
+  "app.people.otherManager": "Andere Führungskraft wählen",
+  "app.events.action.reminded": "Erinnert"
 }

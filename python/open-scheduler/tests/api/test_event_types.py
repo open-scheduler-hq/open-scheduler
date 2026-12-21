@@ -16,7 +16,7 @@ def test_every_kind_is_listed_with_its_actions_in_order(client: TestClient) -> N
         "kind": "booking",
         "actions": [
             *("created", "updated", "deleted", "approved", "declined", "cancelled", "stage_approved"),
-            *("checked_out", "returned", "overdue"),
+            *("checked_out", "returned", "overdue", "reminded"),
         ],
     } in listed
     assert {"kind": "role_assignment", "actions": ["created", "deleted"]} in listed
