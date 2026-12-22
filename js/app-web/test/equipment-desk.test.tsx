@@ -1,13 +1,15 @@
 /**
- * Today at the desk (M10 spec §6.3): overdue loans, what to hand over, what is due back today and what is out of
- * service, in Equipment's day; a return with a problem that takes the loan's units out of service; reopening.
+ * Today at the desk (M10 spec §6.3): overdue loans, what to hand over, what is due back today, what else is out on loan
+ * (folded) and what is out of service, in Equipment's day; a return with a problem that takes the loan's units out of
+ * service; reopening; the items named by reading only the ids the lists show.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Schemas } from '@open-scheduler/core';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { page as onePage, sent } from './admin';
+import { forbiddenIn } from '../src/products/equipment/admin-words';
+import { page as onePage, resourceOut, sent } from './admin';
 import {
   bookingsAnswer,
   DESK,
@@ -21,6 +23,7 @@ import {
   ROOMS,
   TRIPODS,
 } from './equipment';
+import { pageText } from './equipment-admin';
 import { type FakeRequest, json, refused } from './fake-api';
 import { renderApp } from './render';
 
@@ -36,6 +39,8 @@ type Booking = Schemas['BookingOut'];
 const NOW = '2027-03-15T10:00:00Z';
 const DAY_START = '2027-03-14T23:00:00.000Z';
 const DAY_END = '2027-03-15T23:00:00.000Z';
+/** The loans' read runs to the end of tomorrow: a loan checked out a day ahead of its start is out on loan too. */
+const LOANS_END = '2027-03-16T23:00:00.000Z';
 const ZONE = process.env.TZ;
 
 const loan = (overrides: Partial<Booking>) =>
@@ -96,28 +101,34 @@ function allowedOf(booking: Booking): string[] {
 interface DeskWorld extends EquipmentWorld {
   bookings?: Booking[];
   outages?: ReturnType<typeof outageOut>[];
+  /** More items than the fixtures' (and the tripods). */
+  items?: Schemas['ResourceOut'][];
 }
 
 function world(options: DeskWorld = {}) {
   const bookings = options.bookings ?? [LATE, READY, UNCOLLECTED, WAITING, ROOM, DUE, TOMORROW];
   const outages = options.outages ?? [];
+  const items = [...ITEMS, TRIPODS, ...(options.items ?? [])];
   return equipmentWorld({
     held: DESK,
     ...options,
     more: {
       'GET /api/v1/bookings': bookingsAnswer(bookings, { allowed: allowedOf }),
-      'GET /api/v1/resources': (request) => {
-        const type = request.query.get('resource_type_id');
-        return onePage([...ITEMS, TRIPODS].filter((item) => !type || item.resource_type_id === type));
-      },
+      // Those of the ids asked, in their order, as the library answers.
+      'GET /api/v1/resources': (request) =>
+        onePage(request.query.getAll('id').flatMap((id) => items.filter((item) => item.id === id))),
       'GET /api/v1/plugins/products/equipment/outages': () => json({ items: outages, next_cursor: null }),
       ...options.more,
     },
   });
 }
 
-const section = async (name: string) =>
+const section = async (name: string | RegExp) =>
   within((await screen.findByRole('heading', { level: 2, name })).closest('section') as HTMLElement);
+
+/** The ids the desk asked the items' read for, read by read. */
+const idsAsked = (api: { requests: FakeRequest[] }) =>
+  sent(api.requests, 'GET', '/api/v1/resources').map((read) => read.query.getAll('id'));
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -130,7 +141,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('the four lists', () => {
+describe('the lists', () => {
   it('lists overdue loans, what to hand over and what is due back, in Equipment’s day, and no request', async () => {
     const api = world();
     renderApp('/o/a/equipment/desk', api);
@@ -149,8 +160,11 @@ describe('the four lists', () => {
     expect(screen.queryByText(/b-waiting/)).toBeNull();
     const reads = sent(api.requests, 'GET', '/api/v1/bookings');
     expect(reads.find((read) => read.query.get('overdue') === 'true')).toBeTruthy();
-    const windows = reads.filter((read) => read.query.get('to') === DAY_END);
-    expect(windows.map((read) => read.query.get('from')).sort()).toEqual([DAY_START, new Date(NOW).toISOString()]);
+    const windows = reads.filter((read) => read.query.get('from') !== null);
+    expect(windows.map((read) => [read.query.get('from'), read.query.get('to')]).sort()).toEqual([
+      [DAY_START, LOANS_END], // due back today, and out on loan
+      [new Date(NOW).toISOString(), DAY_END], // to hand over
+    ]);
     for (const read of windows) expect(read.query.getAll('status')).toEqual(['confirmed']);
     const all = within(screen.getByRole('main'));
     expect(all.getAllByRole('link').some((link) => link.getAttribute('href') === '/o/a/bookings/b-waiting')).toBe(
@@ -164,6 +178,8 @@ describe('the four lists', () => {
     expect(await screen.findByText('Nothing is overdue.')).toBeTruthy();
     expect(screen.getByText('Nothing to hand over today.')).toBeTruthy();
     expect(screen.getByText('Nothing is due back today.')).toBeTruthy();
+    expect(screen.getByText('Nothing else is out on loan.')).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: 'Out on loan (0)' })).toBeTruthy();
     expect(screen.getByText('Every item is in service.')).toBeTruthy();
   });
 
@@ -172,10 +188,12 @@ describe('the four lists', () => {
     expect(await screen.findByRole('heading', { level: 2, name: 'Überfällig' })).toBeTruthy();
     expect(screen.getByRole('heading', { level: 2, name: 'Heute auszugeben' })).toBeTruthy();
     expect(screen.getByRole('heading', { level: 2, name: 'Heute fällige Rückgaben' })).toBeTruthy();
-    expect(await screen.findByText(/^Rückgabe fällig: /)).toBeTruthy();
+    expect(await (await section('Heute fällige Rückgaben')).findByText(/^Rückgabe fällig: /)).toBeTruthy();
+    expect((await section('Ausgeliehen (1)')).getByText(/^Rückgabe fällig: /)).toBeTruthy();
     expect(screen.getByRole('heading', { level: 2, name: 'Außer Betrieb' })).toBeTruthy();
     await screen.findByRole('link', { name: 'Room Ada' });
     expect(screen.getByRole('main').textContent).not.toMatch(ENGINE_WORDS);
+    expect(forbiddenIn(pageText(), 'de')).toEqual([]);
   });
 
   it('says beside Check out when the item is out of service then, and keeps the button', async () => {
@@ -205,6 +223,129 @@ describe('the four lists', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Check out' }));
     expect(await screen.findByText('Nothing to hand over today.')).toBeTruthy();
     expect(await (await section('Due back today')).findByRole('link', { name: 'Microscope' })).toBeTruthy();
+  });
+});
+
+describe('out on loan', () => {
+  it('holds the loans out and due after today, folded, with the count, each with its person and due date', async () => {
+    renderApp('/o/a/equipment/desk', world());
+    const heading = await screen.findByRole('heading', { level: 2, name: 'Out on loan (1)' });
+    const folded = heading.closest('details') as HTMLDetailsElement;
+    expect(folded.open).toBe(false);
+    expect(heading.closest('summary')).toBeTruthy();
+    const onLoan = await section('Out on loan (1)');
+    const row = within((await onLoan.findByRole('link', { name: 'Microscope' })).closest('li') as HTMLElement);
+    expect(row.getByText('For Bob')).toBeTruthy();
+    expect(row.getByText(/^Due back Mar 16, 2027, 5:00\sPM$/)).toBeTruthy(); // in Berlin
+    expect(row.getByRole('button', { name: 'Return' })).toBeTruthy();
+    expect(onLoan.getAllByRole('listitem')).toHaveLength(1); // not today's, nor the overdue one
+    expect(forbiddenIn(pageText(), 'en')).toEqual([]);
+  });
+
+  it('lists a loan checked out a day before its start, due after today', async () => {
+    const early = loan({
+      id: 'b-early',
+      start: '2027-03-16T08:00:00Z',
+      end: '2027-03-16T18:00:00Z',
+      checked_out_at: '2027-03-15T09:00:00Z',
+      checked_out_by: 'u-carol',
+    });
+    renderApp('/o/a/equipment/desk', world({ bookings: [early] }));
+    const onLoan = await section('Out on loan (1)');
+    expect(await onLoan.findByRole('link', { name: 'Microscope' })).toBeTruthy();
+    expect(screen.getByText('Nothing is due back today.')).toBeTruthy();
+  });
+
+  it('returns a loan due tomorrow that comes back today, and frees the rest of it', async () => {
+    const bookings = [TOMORROW];
+    const api = world({
+      bookings,
+      more: {
+        'POST /api/v1/bookings/{booking_id}/return': () => {
+          bookings[0] = { ...TOMORROW, returned_at: NOW, returned_by: 'u-alice', version: 2 };
+          return json(bookings[0]);
+        },
+      },
+    });
+    renderApp('/o/a/equipment/desk', api);
+    const onLoan = await section('Out on loan (1)');
+    fireEvent.click(await onLoan.findByRole('button', { name: 'Return' }));
+    const release = onLoan.getByLabelText('It’s free again from now') as HTMLInputElement;
+    expect(release.checked).toBe(true);
+    expect(onLoan.getByLabelText('Take it out of service')).toBeTruthy();
+    fireEvent.click(onLoan.getByRole('button', { name: 'Confirm return' }));
+    expect(await screen.findByText('Nothing else is out on loan.')).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: 'Out on loan (0)' })).toBeTruthy();
+    const [returned] = sent(api.requests, 'POST', '/api/v1/bookings/b-tomorrow/return');
+    expect(returned?.body).toEqual({ release: true });
+  });
+
+  it('keeps a returned loan whose second step failed, and offers that step again', async () => {
+    const bookings = [TOMORROW];
+    let tries = 0;
+    const api = world({
+      bookings,
+      more: {
+        'POST /api/v1/bookings/{booking_id}/return': () => {
+          bookings[0] = { ...TOMORROW, returned_at: NOW, returned_by: 'u-alice', version: 2 };
+          return json(bookings[0]);
+        },
+        'POST /api/v1/plugins/products/equipment/items/{resource_id}/out-of-service': () => {
+          tries += 1;
+          return tries === 1 ? refused(503, 'service.unavailable') : json(outageOut('r-microscope').booking, 201);
+        },
+      },
+    });
+    renderApp('/o/a/equipment/desk', api);
+    const onLoan = await section('Out on loan (1)');
+    fireEvent.click(await onLoan.findByRole('button', { name: 'Return' }));
+    fireEvent.click(onLoan.getByLabelText('Take it out of service'));
+    fireEvent.click(onLoan.getByRole('button', { name: 'Confirm return' }));
+    expect((await onLoan.findByRole('alert')).textContent).toMatch(/Microscope is still in service/);
+    fireEvent.click(onLoan.getByRole('button', { name: 'Take it out of service' }));
+    expect(await screen.findByText('Nothing else is out on loan.')).toBeTruthy();
+    expect(sent(api.requests, 'POST', '/api/v1/bookings/b-tomorrow/return')).toHaveLength(1);
+    expect(tries).toBe(2);
+  });
+});
+
+describe('the items’ names', () => {
+  it('asks the items’ read only for the ids the lists show, each once', async () => {
+    const api = world();
+    renderApp('/o/a/equipment/desk', api);
+    expect(await (await section('Due back today')).findByRole('link', { name: 'Tripod' })).toBeTruthy();
+    const asked = idsAsked(api);
+    expect(asked.length).toBeGreaterThan(0);
+    for (const read of sent(api.requests, 'GET', '/api/v1/resources')) {
+      expect(read.query.get('resource_type_id')).toBeNull();
+      expect(read.query.getAll('id').length).toBeGreaterThan(0);
+    }
+    // Not the room, whose booking no list shows, nor the waiting request's.
+    expect(asked.flat().sort()).toEqual(['r-laptop', 'r-microscope', TRIPODS.id]);
+  });
+
+  it('asks for an item out of service too', async () => {
+    const api = world({ bookings: [], outages: [outageOut('r-ada')] });
+    renderApp('/o/a/equipment/desk', api);
+    expect(await (await section('Out of service')).findByRole('link', { name: 'Room Ada' })).toBeTruthy();
+    expect(idsAsked(api).flat()).toEqual(['r-ada']);
+  });
+
+  it('asks at most 100 ids a read', async () => {
+    const many = Array.from({ length: 101 }, (_, index) =>
+      resourceOut({ id: `r-${index}`, name: `Item ${index}`, resource_type_id: 'rt-loan' }),
+    );
+    const late = many.map((item, index) =>
+      loan({ ...LATE, id: `b-${index}`, resources: [{ resource_id: item.id, amount: 1 }] }),
+    );
+    const api = world({ bookings: late, items: many });
+    renderApp('/o/a/equipment/desk', api);
+    const overdue = await section('Overdue');
+    expect(await overdue.findByRole('link', { name: 'Item 100' })).toBeTruthy();
+    expect(overdue.getByRole('link', { name: 'Item 0' })).toBeTruthy();
+    const asked = idsAsked(api);
+    expect(asked.map((ids) => ids.length).sort((a, b) => b - a)).toEqual([100, 1]);
+    expect(new Set(asked.flat()).size).toBe(101);
   });
 });
 
@@ -509,6 +650,13 @@ describe('the style sheet', () => {
       expect(of('.booking-rows')[property]).toBe(of('.booking-list')[property]);
     }
     expect(of('.booking-rows').display).toBe('grid');
+  });
+
+  it('puts the folded list’s heading beside the marker that opens it', () => {
+    const of = styled(
+      '<section class="equipment-desk-folded"><details><summary><h2>Out on loan (1)</h2></summary></details></section>',
+    );
+    expect(of('.equipment-desk-folded h2').display).toBe('inline');
   });
 
   it('puts an item’s out of service notice at the start, not centered', () => {

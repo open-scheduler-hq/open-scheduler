@@ -49,6 +49,7 @@ export {
 } from './principals';
 export {
   type ActionContribution,
+  type BarNameContribution,
   type BarTextContribution,
   type BookingContext,
   type Contribution,

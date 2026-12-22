@@ -103,5 +103,7 @@ def test_resources_include_users_names_principals(client: TestClient) -> None:
     assert page["groups"] == [{"id": "g1", "name": "Imaging"}]
     plain = call(client, "GET", "/resources", status=200)
     assert plain["users"] is None and plain["groups"] is None
+    by_id = call(client, "GET", "/resources", params={"id": page["items"][0]["id"], "include": "users"}, status=200)
+    assert (by_id["items"], by_id["users"], by_id["groups"]) == (page["items"], page["users"], page["groups"])
     other = call(client, "GET", "/resources", params={"include": "users"}, status=200, headers={"X-Tenant": "beta"})
     assert other == {"items": [], "next_cursor": None, "users": [], "groups": []}

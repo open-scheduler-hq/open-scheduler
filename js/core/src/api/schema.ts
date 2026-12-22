@@ -172,9 +172,10 @@ export interface paths {
         };
         /**
          * List Resources
-         * @description `q` finds resources whose name contains the text, ignoring case; `user_id`, the resource that is this user.
-         *     `include=users` adds `users` and `groups`: the names of those the page's `principals` fields name, as far as the
-         *     caller sees those fields (M8 spec §2.1).
+         * @description `q` finds resources whose name contains the text, ignoring case; `user_id`, the resource that is this user;
+         *     `id`, those of these that exist, in the list's order (unknown ones are left out). `include=users` adds `users` and
+         *     `groups`: the names of those the page's `principals` fields name, as far as the caller sees those fields (M8 spec
+         *     §2.1).
          */
         get: operations["list_resources"];
         put?: never;
@@ -7695,6 +7696,8 @@ export interface operations {
                 external_id?: string | null;
                 q?: string | null;
                 user_id?: string | null;
+                /** @description Only these resources, 1–100. Repeatable. */
+                id?: string[] | null;
                 /** @description What to add to the page, comma-separated (M5 spec §3.2, §12.4). */
                 include?: string | null;
             };

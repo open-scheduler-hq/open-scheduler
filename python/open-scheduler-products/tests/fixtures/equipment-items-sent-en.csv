@@ -1,0 +1,6 @@
+external_id,name,path,capacity,description,field.serial_number,field.weight,field.condition,field.calibrated,field.spare
+eq-00000000a3,"Adapter, USB-C",Main / Lab,1,,,,Good,,no
+eq-00000000a1,Laptop,Main,5,"With charger; spare cable",'=SN 1,1.5,Worn,2026-11-30,yes
+eq-00000000a4,Patch panel,I/O,2,"Rack 1
+Port ""3""",PP-24,12,,,
+eq-a2,Spare cable,,1,,,,,,

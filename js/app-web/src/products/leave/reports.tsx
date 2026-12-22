@@ -18,7 +18,7 @@ import type { QuotaOut } from '../../api/types';
 import { useApi } from '../../api/use-api';
 import { useI18n } from '../../i18n/provider';
 import { useWorkspaceToday } from '../../pages/workspace-today';
-import { writeCsv } from '../../people/csv';
+import { guardCell, writeCsv } from '../../people/csv';
 import { readAll } from '../../reads/pages';
 import { useClients } from '../../session/session';
 import { Loaded } from '../../ui/loaded';
@@ -73,9 +73,6 @@ export function reportRow(person: LeavePerson, quota: QuotaOut, balance: Balance
   };
 }
 
-/** Text a spreadsheet would run as a formula, as the server's exports guard it. */
-const guarded = (text: string) => (/^[=+\-@\t\r]/.test(text) ? `'${text}` : text);
-
 /** The file a spreadsheet in `language` opens: German ones split on `;` and have a decimal comma. */
 export function reportCsv(rows: readonly ReportRow[], language: string, t: (code: string) => string): string {
   const semicolon = csvQuery(language).delimiter === 'semicolon';
@@ -83,10 +80,10 @@ export function reportCsv(rows: readonly ReportRow[], language: string, t: (code
     value === null ? '' : semicolon ? String(value).replace('.', ',') : String(value);
   const several = new Set(rows.map((row) => row.quota)).size > 1;
   const columns: [string, (row: ReportRow) => string][] = [
-    ['person', (row) => guarded(row.person)],
-    ['email', (row) => guarded(row.email)],
-    ['team', (row) => guarded(row.team ?? '')],
-    ...(several ? [['quota', (row: ReportRow) => guarded(row.quota)] as [string, (row: ReportRow) => string]] : []),
+    ['person', (row) => guardCell(row.person)],
+    ['email', (row) => guardCell(row.email)],
+    ['team', (row) => guardCell(row.team ?? '')],
+    ...(several ? [['quota', (row: ReportRow) => guardCell(row.quota)] as [string, (row: ReportRow) => string]] : []),
     ['allowance', (row) => number(row.allowance)],
     ['full', (row) => number(row.full)],
     ['carriedOver', (row) => number(row.carriedOver)],

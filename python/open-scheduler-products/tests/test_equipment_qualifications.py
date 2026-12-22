@@ -187,6 +187,8 @@ def test_the_list_is_soonest_first_filtered_and_paged(shop: Shop) -> None:
     assert [until for _, until in listed()] == ["2027-03-01", "2027-03-20", "2027-06-30", "2027-06-30", None]
     assert listed(user_id="max") == [("max", "2027-03-01"), ("max", "2027-06-30")]
     assert listed(expiring_days=30) == [("mia", "2027-03-20")]
+    assert [until for _, until in listed(current=True)] == ["2027-03-20", "2027-06-30", "2027-06-30", None]
+    assert listed(user_id="max", current=True) == [("max", "2027-06-30")]
     assert len(listed(target_id=rooms[0])) == 2
     shop.call("GET", QUALIFICATIONS, status=422, user="ada", params={"cursor": "nonsense"})
 

@@ -123,7 +123,19 @@ Everything below will be the first release, 0.1.0: the v1 roadmap ([docs/roadmap
   staff), My bookings with loans out and their due dates, Today at the desk (overdue, to hand over, due back today, out
   of service; a return with a problem note that takes the loan's units out of service), and an item's page, which its
   QR code opens, with what is out of service and the desk's loans and hand-overs. Approvals say when a request's item is
-  out of service. In English and German, without the library's words. The admin's pages follow.
+  out of service. Today at the desk also lists, folded, the loans out and due later, and names only the items it shows.
+  In English and German, without the library's words.
+- **Equipment & rooms' admin pages** (M10 spec §6.3): the Catalogue (the tree of sites, groups and items, categories
+  and their fields, an item's form with its picture, place, retiring and deleting; each category's items downloaded and
+  imported as CSV in Equipment's words; QR sheets of a group or of everything), Qualifications (ending in the next 30
+  days first, given, changed or taken away with how many bookings ahead aren't covered), Reports (use per item and
+  category over a period, out of service apart, with a CSV file), Settings (opening hours, public holidays, closed days,
+  sites, and each category's and item's rules, hours and limit per person), and Rooms, the meeting rooms' day and week
+  calendar, where drawing books a room. The plugin gains the routes these write through, each in one transaction.
+- **`GET /v1/resources?id=…`**: up to 100 resources by id, with the list's other filters.
+- **`barName` extension point and `personName(id)`** (`@open-scheduler/core`): a plugin can name a booking's bar on
+  the timeline and its entry on the calendar, in place of its booking type's name; the booking context gives the names
+  of the people the read named. Rooms names a booking by its note, else whom it is for.
 - **`availability.free_each`**: for one time and up to 100 resources, each one's units left and what a booking of a
   type would draw there, in shared reads. **`bookings.get_many`**: many bookings in one read, as `get` gives them.
 - **A plugin's reminder about a workspace** (M10 spec §3.12): `workspaces.remind(id, about)`, for plugins only, emits

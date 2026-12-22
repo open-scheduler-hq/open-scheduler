@@ -1,0 +1,538 @@
+/**
+ * Rooms (M10 spec §6.3): a meeting room's day or week on the calendar, picked in the page's own bar and kept in the
+ * address; a drawn time, or "Book", opens Equipment's booking dialog at the room category's step, in Equipment's zone.
+ */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { type BookingContext, createRegistry, type Schemas } from '@open-scheduler/core';
+import { csvUi } from '@open-scheduler/elements/plugins';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { forbiddenIn } from '../src/products/equipment/admin-words';
+import type { equipmentRegistry } from '../src/products/equipment/words';
+import { pluginOut, resourceOut } from './admin';
+import { BORROWER, EQUIPMENT_WORKSPACE, equipmentBooking, isDryRun, ROOMS } from './equipment';
+import { ADMIN_NODES, ADMIN_RESOURCES, adminWorld, pageText, resourcesAnswer } from './equipment-admin';
+import { csvMessages, type Handler, json, productsMessages, refused } from './fake-api';
+import { renderApp } from './render';
+
+const seen = vi.hoisted(() => ({ props: {} as Record<string, unknown>, reloads: 0 }));
+
+vi.mock('@open-scheduler/react', () => {
+  const view = (name: string) => () => <div data-testid={name} />;
+  return { Timeline: view('timeline'), BookingList: view('list'), BookingForm: view('form'), Balances: view('b') };
+});
+vi.mock('@open-scheduler/react/calendar', async () => {
+  const { forwardRef, useImperativeHandle } = await import('react');
+  return {
+    Calendar: forwardRef<unknown, Record<string, unknown>>(function Calendar(props, ref) {
+      seen.props = props;
+      useImperativeHandle(ref, () => ({
+        reload: async () => {
+          seen.reloads += 1;
+        },
+      }));
+      return <div data-testid="calendar" />;
+    }),
+  };
+});
+
+const ZONE = process.env.TZ;
+/** Monday 15 March 2027, 10:07 in Berlin. */
+const NOW = new Date('2027-03-15T09:07:00Z');
+
+const room = (id: string, name: string, activeUntil: string | null = null) =>
+  resourceOut({ id, name, resource_type_id: 'rt-room', ...(activeUntil ? { active_until: activeUntil } : {}) });
+const node = (id: string, parent: string, resource: string, position: number): Schemas['NodeOut'] => ({
+  id,
+  workspace_id: EQUIPMENT_WORKSPACE,
+  parent_id: parent,
+  resource_id: resource,
+  label: null,
+  position,
+});
+
+/** Room Ada at the top level; Turing, Zuse and Lovelace (retiring this year) at Main; Babbage at North; one retired. */
+const ROOM_RESOURCES = [
+  room('r-turing', 'Turing'),
+  room('r-zuse', 'Zuse'),
+  room('r-lovelace', 'Lovelace', '2027-12-31'),
+  room('r-babbage', 'Babbage'),
+  room('r-gone', 'Gone room', '2026-06-30'),
+];
+const ROOM_NODES = [
+  node('n-zuse', 'n-main', 'r-zuse', 2),
+  node('n-turing', 'n-main', 'r-turing', 3),
+  node('n-lovelace', 'n-lab', 'r-lovelace', 5),
+  node('n-babbage', 'n-north', 'r-babbage', 1),
+  node('n-gone', 'n-main', 'r-gone', 4),
+];
+
+function world(
+  options: {
+    held?: string[];
+    language?: 'en' | 'de';
+    resources?: Schemas['ResourceOut'][];
+    answer?: Handler;
+    more?: Record<string, Handler>;
+  } = {},
+) {
+  return adminWorld({
+    ...(options.held ? { held: options.held } : {}),
+    ...(options.language ? { language: options.language } : {}),
+    more: {
+      'GET /api/v1/workspaces/{workspace_id}/nodes': () => json([...ADMIN_NODES, ...ROOM_NODES]),
+      'GET /api/v1/resources': resourcesAnswer(options.resources ?? [...ADMIN_RESOURCES, ...ROOM_RESOURCES]),
+      'POST /api/v1/bookings': options.answer ?? ((request) => json(roomBooking(request.body), 201)),
+      ...options.more,
+    },
+  });
+}
+
+/** The library's answer to a room's booking: what was sent. */
+function roomBooking(body: unknown) {
+  const sent = body as { start: string; end: string; resources: { resource_id: string }[] };
+  return equipmentBooking({
+    booking_type_id: ROOMS.id,
+    start: sent.start,
+    end: sent.end,
+    resources: [{ resource_id: sent.resources[0]?.resource_id ?? '', amount: 1 }],
+  });
+}
+
+const calendar = () => screen.findByTestId('calendar');
+const roomSelect = () => screen.getByLabelText('Room') as HTMLSelectElement;
+
+/** What the calendar does when someone draws on it, or double-clicks (end = start). */
+function draw(start: string, end: string, resources = ['r-ada']) {
+  const event = new CustomEvent('os-new-booking', {
+    cancelable: true,
+    detail: { resources, start: new Date(start), end: new Date(end) },
+  });
+  act(() => (seen.props.onNewBooking as (event: Event) => void)(event));
+  return event;
+}
+
+const bookings = (api: ReturnType<typeof world>) =>
+  api.requests.filter((request) => request.method === 'POST' && request.path === '/api/v1/bookings');
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: NOW });
+  seen.props = {};
+  seen.reloads = 0;
+  window.localStorage.clear();
+});
+afterEach(() => {
+  process.env.TZ = ZONE;
+  vi.useRealTimers();
+});
+
+describe('the rooms', () => {
+  it('are the meeting rooms by site, then name, without retired ones; the first shows on the calendar', async () => {
+    renderApp('/o/a/equipment/calendar', world());
+    await calendar();
+    const select = roomSelect();
+    expect([...select.options].map((option) => option.textContent)).toEqual([
+      'Room Ada',
+      'Lovelace',
+      'Turing',
+      'Zuse',
+      'Babbage',
+    ]);
+    expect([...select.querySelectorAll('optgroup')].map((group) => group.label)).toEqual(['Main', 'North']);
+    expect(select.value).toBe('r-ada');
+    expect(seen.props).toMatchObject({
+      workspace: EQUIPMENT_WORKSPACE,
+      resources: 'r-ada',
+      controls: 'off',
+      view: 'week',
+      date: '2027-03-15',
+      timeZone: 'Europe/Berlin',
+    });
+    const words = (seen.props.registry as ReturnType<typeof equipmentRegistry>).list('messages');
+    expect(words.some((item) => item.id === 'app.equipment.words.en')).toBe(true);
+  });
+
+  it('shows none of the calendar’s toolbar buttons: the export and the feeds are elsewhere', async () => {
+    renderApp('/o/a/equipment/calendar', world());
+    await calendar();
+    const registry = seen.props.registry as ReturnType<typeof equipmentRegistry>;
+    expect(registry.list('toolbarActions', new Set(['csv', 'ics']))).toEqual([]);
+    // The rest is the app's registry's, Equipment's words too; the same one at each draw.
+    expect(registry.list('messages').some((item) => item.id === 'app.equipment.words.en')).toBe(true);
+    fireEvent.change(roomSelect(), { target: { value: 'r-babbage' } });
+    await waitFor(() => expect(seen.props.resources).toBe('r-babbage'));
+    expect(seen.props.registry).toBe(registry);
+  });
+
+  it('names a booking on the calendar by its note, else whom it is for when the read named them, else not', async () => {
+    renderApp('/o/a/equipment/calendar', world());
+    await calendar();
+    const registry = seen.props.registry as ReturnType<typeof equipmentRegistry>;
+    const [name, ...more] = registry.list('barName', new Set(['csv', 'ics', 'open-scheduler-products']));
+    expect(more).toEqual([]);
+    const named = (overrides: Partial<Schemas['BookingOut']>, names: Record<string, string> = {}) =>
+      name?.render({
+        booking: equipmentBooking({ booking_type_id: ROOMS.id, ...overrides }),
+        personName: (id: string | null) => (id === null ? '' : (names[id] ?? '')),
+      } as unknown as BookingContext);
+    expect(named({ description: 'Team sync', booked_for: 'u-ada' }, { 'u-ada': 'Ada' })).toBe('Team sync');
+    expect(named({ description: '  ', booked_for: 'u-ada' }, { 'u-ada': 'Ada' })).toBe('Ada');
+    expect(named({ booked_for: null, created_by: 'u-ben' }, { 'u-ben': 'Ben' })).toBe('Ben');
+    // Nobody the read named (another's booking the reader may not see the people of): the category names it.
+    expect(named({ booked_for: 'u-ada' })).toBeNull();
+  });
+
+  it('keeps the room picked in the address', async () => {
+    const view = renderApp('/o/a/equipment/calendar', world());
+    await calendar();
+    fireEvent.change(roomSelect(), { target: { value: 'r-babbage' } });
+    await waitFor(() => expect(view.location()).toBe('/o/a/equipment/calendar?room=r-babbage'));
+    expect(roomSelect().value).toBe('r-babbage');
+    expect(seen.props.resources).toBe('r-babbage');
+  });
+
+  it('opens at the address’s room, view and day; a retired or unknown room is the first', async () => {
+    const view = renderApp('/o/a/equipment/calendar?room=r-turing&view=day&date=2027-03-22', world());
+    await calendar();
+    expect(roomSelect().value).toBe('r-turing');
+    expect(seen.props).toMatchObject({ resources: 'r-turing', view: 'day', date: '2027-03-22' });
+    view.unmount();
+    renderApp('/o/a/equipment/calendar?room=r-gone', world());
+    await calendar();
+    expect(roomSelect().value).toBe('r-ada');
+    expect(seen.props.resources).toBe('r-ada');
+  });
+
+  it('says there are none yet, with the way to the Catalogue for an admin only', async () => {
+    const none = ADMIN_RESOURCES.filter((resource) => resource.resource_type_id !== 'rt-room');
+    const admin = renderApp('/o/a/equipment/calendar', world({ resources: none }));
+    expect(await screen.findByText('There are no meeting rooms yet.')).toBeTruthy();
+    const link = screen.getByRole('link', { name: 'Add one in the Catalogue.' });
+    expect(link.getAttribute('href')).toBe('/o/a/equipment/catalogue');
+    expect(screen.queryByTestId('calendar')).toBeNull();
+    admin.unmount();
+    renderApp('/o/a/equipment/calendar', world({ held: BORROWER, resources: none }));
+    expect(await screen.findByText('There are no meeting rooms yet.')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Add one in the Catalogue.' })).toBeNull();
+  });
+});
+
+describe('the page’s bar', () => {
+  it('moves by the period, switches day and week, comes back to today, and names the period', async () => {
+    const view = renderApp('/o/a/equipment/calendar?view=week&date=2027-03-17', world());
+    await calendar();
+    // English weeks start on Sunday, as the calendar's do.
+    expect(screen.getByRole('heading', { level: 2, name: /^Mar 14\s*–\s*20, 2027$/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Forward' }));
+    await waitFor(() => expect(seen.props.date).toBe('2027-03-24'));
+    expect(screen.getByRole('heading', { level: 2, name: /^Mar 21\s*–\s*27, 2027$/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Day' }));
+    await waitFor(() => expect(seen.props.view).toBe('day'));
+    expect(screen.getByRole('button', { name: 'Day' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('heading', { level: 2, name: 'Wednesday, March 24, 2027' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await waitFor(() => expect(seen.props.date).toBe('2027-03-23'));
+    fireEvent.click(screen.getByRole('button', { name: 'Today' }));
+    await waitFor(() => expect(seen.props.date).toBe('2027-03-15'));
+    expect(view.location()).toBe('/o/a/equipment/calendar?view=day&date=2027-03-15');
+  });
+
+  it('follows the calendar when it moves by itself', async () => {
+    const view = renderApp('/o/a/equipment/calendar', world());
+    await calendar();
+    act(() =>
+      (seen.props.onViewChange as (event: unknown) => void)(
+        new CustomEvent('os-view-change', { detail: { view: 'day', date: '2027-03-18' } }),
+      ),
+    );
+    await waitFor(() => expect(view.location()).toBe('/o/a/equipment/calendar?view=day&date=2027-03-18'));
+  });
+
+  it('says a refusal of the calendar’s as a sentence', async () => {
+    renderApp('/o/a/equipment/calendar', world());
+    await calendar();
+    await act(async () => {
+      await (seen.props.onBookingRejected as (event: unknown) => Promise<void>)(
+        new CustomEvent('os-booking-rejected', {
+          detail: { problem: { status: 409, code: 'booking.conflict' }, message: 'Room Ada is already booked.' },
+        }),
+      );
+    });
+    expect((await screen.findByRole('alert')).textContent).toBe('Room Ada is already booked.');
+  });
+});
+
+describe('booking a room', () => {
+  it('opens the dialog for the room at the drawn time, rounded to its step in Equipment’s zone', async () => {
+    process.env.TZ = 'America/Los_Angeles';
+    const api = world();
+    renderApp('/o/a/equipment/calendar', api);
+    await calendar();
+    // Berlin 10:10 to 10:50, in 15-minute steps: 10:00 to 11:00.
+    const event = draw('2027-03-22T09:10:00Z', '2027-03-22T09:50:00Z');
+    expect(event.defaultPrevented).toBe(true);
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('heading', { name: 'Book Room Ada' })).toBeTruthy();
+    expect(dialog.textContent).toMatch(/Mar 22, 2027.*10:00.*11:00/);
+    expect(within(dialog).queryByLabelText('From')).toBeNull();
+    await waitFor(() => expect(bookings(api)).toHaveLength(1));
+    expect(bookings(api)[0]?.body).toEqual({
+      booking_type_id: 'bt-room',
+      start: '2027-03-22T09:00:00.000Z',
+      end: '2027-03-22T10:00:00.000Z',
+      resources: [{ resource_id: 'r-ada' }],
+    });
+  });
+
+  it('gives a double click an hour from its step', async () => {
+    const api = world();
+    renderApp('/o/a/equipment/calendar?room=r-turing', api);
+    await calendar();
+    draw('2027-03-22T09:10:00Z', '2027-03-22T09:10:00Z', ['r-turing']);
+    expect(within(await screen.findByRole('dialog')).getByRole('heading', { name: 'Book Turing' })).toBeTruthy();
+    await waitFor(() => expect(bookings(api)).toHaveLength(1));
+    expect(bookings(api)[0]?.body).toMatchObject({
+      start: '2027-03-22T09:00:00.000Z',
+      end: '2027-03-22T10:00:00.000Z',
+      resources: [{ resource_id: 'r-turing' }],
+    });
+  });
+
+  it('“Book” opens it with times to pick, the next step for an hour, checked again as they change', async () => {
+    process.env.TZ = 'America/Los_Angeles';
+    const api = world();
+    renderApp('/o/a/equipment/calendar', api);
+    await calendar();
+    fireEvent.click(screen.getByRole('button', { name: 'Book' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    const day = dialog.getByLabelText('Day') as HTMLInputElement;
+    const from = dialog.getByLabelText('From') as HTMLInputElement;
+    const to = dialog.getByLabelText('To') as HTMLInputElement;
+    expect([day.value, from.value, to.value]).toEqual(['2027-03-15', '10:15', '11:15']);
+    expect(from.step).toBe('900');
+    await waitFor(() => expect(bookings(api)).toHaveLength(1));
+    expect(bookings(api)[0]?.body).toMatchObject({
+      start: '2027-03-15T09:15:00.000Z',
+      end: '2027-03-15T10:15:00.000Z',
+    });
+    fireEvent.change(to, { target: { value: '12:00' } });
+    await waitFor(() => expect(bookings(api)).toHaveLength(2));
+    expect(bookings(api)[1]?.body).toMatchObject({ end: '2027-03-15T11:00:00.000Z' });
+  });
+
+  it('“Book” starts on the day shown when that is later than today', async () => {
+    renderApp('/o/a/equipment/calendar?view=day&date=2027-03-22', world());
+    await calendar();
+    fireEvent.click(screen.getByRole('button', { name: 'Book' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect((dialog.getByLabelText('Day') as HTMLInputElement).value).toBe('2027-03-22');
+    expect((dialog.getByLabelText('From') as HTMLInputElement).value).toBe('09:00');
+  });
+
+  it('reloads the calendar once booked, and says so', async () => {
+    const api = world();
+    renderApp('/o/a/equipment/calendar', api);
+    await calendar();
+    draw('2027-03-22T09:00:00Z', '2027-03-22T10:00:00Z');
+    const dialog = within(await screen.findByRole('dialog'));
+    fireEvent.click(dialog.getByRole('button', { name: 'Book' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(bookings(api).filter((request) => !isDryRun(request))).toHaveLength(1);
+    expect(seen.reloads).toBe(1);
+    expect(screen.getByText(/^Booked: Room Ada\./)).toBeTruthy();
+  });
+
+  it('says that the room is out of service then', async () => {
+    const api = world({
+      answer: () =>
+        refused(409, 'booking.conflict', {
+          params: { resource_name: 'Room Ada', start: '2027-03-22T08:00:00Z', end: '2027-03-22T16:00:00Z' },
+        }),
+      more: {
+        'GET /api/v1/plugins/products/equipment/items/{resource_id}': () =>
+          json({
+            category_id: 'rt-room',
+            qualification_required: false,
+            qualified: false,
+            out_of_service: [
+              {
+                booking_id: 'o-ada',
+                start: '2027-03-22T08:00:00Z',
+                end: '2027-03-22T16:00:00Z',
+                until_reopened: false,
+                amount: 1,
+                note: null,
+              },
+            ],
+          }),
+      },
+    });
+    renderApp('/o/a/equipment/calendar', api);
+    await calendar();
+    draw('2027-03-22T09:00:00Z', '2027-03-22T10:00:00Z');
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(await dialog.findByText('Room Ada is out of service then.')).toBeTruthy();
+    expect(dialog.queryByText(/already booked/)).toBeNull();
+  });
+});
+
+describe('the page, as the plugins’ texts come', () => {
+  /** Room Ada's loan of last week, not back: the dialog says so in the products plugin's text. */
+  const notBack = equipmentBooking({
+    id: 'b-out',
+    booking_type_id: ROOMS.id,
+    start: '2027-03-12T09:00:00Z',
+    end: '2027-03-12T10:00:00Z',
+    resources: [{ resource_id: 'r-ada', amount: 1 }],
+  });
+  const NOT_BACK = "It isn't back yet from an earlier loan.";
+  const pluginsAnswer = () =>
+    json([
+      pluginOut('csv', { builtin: true, messages: csvMessages() }),
+      pluginOut('open-scheduler-products', { builtin: true, routes: true, messages: productsMessages() }),
+    ]);
+
+  /** A world whose plugins answer once `release` is called. */
+  function late() {
+    let release: () => void = () => undefined;
+    const arrived = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const api = world({
+      more: {
+        'GET /api/v1/plugins': async () => {
+          await arrived;
+          return pluginsAnswer();
+        },
+        'GET /api/v1/bookings': (request) =>
+          json({
+            items: request.query.get('overdue') === 'true' ? [notBack] : [],
+            next_cursor: null,
+            allowed: {},
+            users: [],
+          }),
+      },
+    });
+    return { api, release };
+  }
+
+  /** The page's reads: the product's state, the catalogue's tree and its items. */
+  const reads = (api: ReturnType<typeof world>) =>
+    ['/api/v1/plugins/products/equipment', `/api/v1/workspaces/${EQUIPMENT_WORKSPACE}/nodes`, '/api/v1/resources'].map(
+      (path) => api.requests.filter((request) => request.method === 'GET' && request.path === path).length,
+    );
+
+  async function typedInDialog() {
+    await calendar();
+    draw('2027-03-22T09:00:00Z', '2027-03-22T10:00:00Z');
+    const dialog = within(await screen.findByRole('dialog'));
+    fireEvent.change(dialog.getByLabelText('Note'), { target: { value: 'Team sync' } });
+    return dialog;
+  }
+
+  it('keeps the booking dialog open with what was typed when they arrive, and reads nothing again', async () => {
+    const { api, release } = late();
+    renderApp('/o/a/equipment/calendar', api);
+    const dialog = await typedInDialog();
+    const before = reads(api);
+    release();
+    expect(await dialog.findByText(NOT_BACK)).toBeTruthy();
+    expect((dialog.getByLabelText('Note') as HTMLTextAreaElement).value).toBe('Team sync');
+    expect(reads(api)).toEqual(before);
+  });
+
+  it('keeps them when the plugins’ registry changes (the calendar’s own UI plugins come)', async () => {
+    const { api, release } = late();
+    release();
+    const registry = createRegistry();
+    renderApp('/o/a/equipment/calendar', api, { plugins: { registry } });
+    const dialog = await typedInDialog();
+    expect(await dialog.findByText(NOT_BACK)).toBeTruthy();
+    const before = reads(api);
+    act(() => registry.use(csvUi));
+    expect(screen.queryByRole('dialog')).not.toBeNull();
+    expect((dialog.getByLabelText('Note') as HTMLTextAreaElement).value).toBe('Team sync');
+    expect(dialog.getByText(NOT_BACK)).toBeTruthy();
+    expect(reads(api)).toEqual(before);
+  });
+});
+
+describe('the words', () => {
+  it.each(['en', 'de'] as const)('never says the engine’s words (%s), the dialog open too', async (language) => {
+    renderApp('/o/a/equipment/calendar', world({ language }));
+    await calendar();
+    expect(forbiddenIn(pageText(document.body), language)).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: language === 'en' ? 'Book' : 'Buchen' }));
+    await screen.findByRole('dialog');
+    expect(forbiddenIn(pageText(document.body), language)).toEqual([]);
+  });
+
+  /** The library's texts that say "resource", "booking type" or "workspace", as Equipment says them. */
+  const LIBRARY = {
+    'field.not_unique': {
+      en: '“serial” must be unique: another item of this category already has this value.',
+      de: '„serial“ muss eindeutig sein: Ein anderer Gegenstand dieser Kategorie hat schon diesen Wert.',
+    },
+    'field.in_use': {
+      en:
+        'A category’s booking limit groups by “serial”, so it can’t be removed or hold another kind of value. ' +
+        'Change that limit first.',
+      de:
+        'Eine Buchungsgrenze einer Kategorie gruppiert nach „serial“, daher kann das Feld nicht entfernt werden ' +
+        'oder eine andere Art von Wert enthalten. Ändern Sie zuerst diese Grenze.',
+    },
+    'node.duplicate_resource': {
+      en: 'This item already has a place in the catalogue.',
+      de: 'Dieser Gegenstand hat schon einen Platz im Katalog.',
+    },
+    'node.in_use': {
+      en: 'An item in this part of the catalogue still has bookings.',
+      de: 'Ein Gegenstand in diesem Teil des Katalogs hat noch Buchungen.',
+    },
+  } as const;
+
+  it.each(Object.keys(LIBRARY).flatMap((code) => (['en', 'de'] as const).map((language) => [code, language] as const)))(
+    'says the library’s %s in Equipment’s words (%s)',
+    async (code, language) => {
+      renderApp(
+        '/o/a/equipment/calendar',
+        world({
+          language,
+          more: {
+            'GET /api/v1/plugins/products/equipment': () => refused(409, code, { params: { key: 'serial' } }),
+          },
+        }),
+      );
+      expect(await screen.findByText(LIBRARY[code as keyof typeof LIBRARY][language])).toBeTruthy();
+      expect(forbiddenIn(pageText(document.body), language)).toEqual([]);
+    },
+  );
+
+  it('says there are none in German, without the engine’s words', async () => {
+    const none = ADMIN_RESOURCES.filter((resource) => resource.resource_type_id !== 'rt-room');
+    renderApp('/o/a/equipment/calendar', world({ language: 'de', resources: none }));
+    expect(await screen.findByText('Es gibt noch keine Besprechungsräume.')).toBeTruthy();
+    expect(forbiddenIn(pageText(document.body), 'de')).toEqual([]);
+  });
+});
+
+describe('the style sheet', () => {
+  afterEach(() => {
+    document.head.innerHTML = '';
+    document.body.innerHTML = '';
+  });
+
+  it('draws the period’s moves without the box a field set has, as the view switch beside them', () => {
+    const style = document.createElement('style');
+    style.textContent = readFileSync(join(import.meta.dirname, '..', 'src', 'styles', 'app.css'), 'utf8');
+    document.head.append(style);
+    document.body.innerHTML =
+      '<fieldset class="equipment-rooms-nav"></fieldset><fieldset class="view-switch"></fieldset>';
+    const of = (selector: string) => getComputedStyle(document.querySelector(selector) as Element);
+    for (const property of ['marginTop', 'marginLeft', 'paddingTop', 'paddingLeft', 'borderTopWidth'] as const) {
+      expect(of('.equipment-rooms-nav')[property]).toBe(of('.view-switch')[property]);
+    }
+    expect(of('.equipment-rooms-nav').paddingLeft).toBe('0px');
+  });
+});

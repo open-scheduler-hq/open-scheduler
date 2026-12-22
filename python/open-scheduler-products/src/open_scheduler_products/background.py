@@ -17,6 +17,7 @@ from open_scheduler.service import SchedulerSession
 from . import linking
 from .equipment.categories import delete_item_rows
 from .equipment.hours import delete_own_calendar
+from .equipment.limits import prune_item
 from .leave.allowances import LEAVE, drop_quota, leave_quotas, seed_defaults, sync_allowances
 from .linking import link_people
 from .models import DirectoryRow
@@ -49,8 +50,12 @@ def _handle(handling: Handling) -> None:
     event, session = handling.event, handling.session
     if event.type == "resource.deleted":
         delete_item_rows(session, event.subject_id)  # an item of Equipment, or nothing to do
+        prune_item(session, event.subject_id)  # out of the rules limited to it
         with suppress(InUse):  # an admin gave its hours to another resource, which keeps them
             delete_own_calendar(session, event.subject_id)
+    elif event.type == "resource.updated" and "resource_type_id" in (event.changes or {}):
+        moved = event.data.get("resource_type_id")  # an item moved to another category, or out of Equipment
+        prune_item(session, event.subject_id, kept=uuid.UUID(str(moved)) if moved else None)
     kind = _person_type(session)
     if kind is None:
         return

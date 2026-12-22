@@ -1,0 +1,873 @@
+/**
+ * A category's and an item's settings in Equipment's Settings (M10 spec §6.2, §3.7): the notice and length limits
+ * through the plugin's routes, which keep every other rule (the page never sends a booking type's rules through the
+ * core); the step, approval and hand-over through the core's booking type; the qualification check and its mark; the
+ * limit per person, a quota; own opening hours; an item's own limits, which leave another item's alone.
+ */
+import type { Schemas } from '@open-scheduler/core';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { components } from '../src/api/products-schema';
+import { forbiddenIn } from '../src/products/equipment/admin-words';
+import { quotaOut, sent } from './admin';
+import {
+  CATALOGUE,
+  EQUIPMENT_STATE,
+  EQUIPMENT_WORKSPACE,
+  INSTRUMENTS,
+  ITEMS,
+  OUTAGE,
+  QUALIFICATIONS,
+} from './equipment';
+import { adminWorld, OUTSIDE, pageText, RETIRED, resourcesAnswer } from './equipment-admin';
+import { type FakeRequest, type Handler, json, refused } from './fake-api';
+import { renderApp } from './render';
+
+vi.mock('@open-scheduler/react', () => {
+  const view = (name: string) => () => <div data-testid={name} />;
+  return { Timeline: view('timeline'), BookingList: view('list'), BookingForm: view('form'), Balances: view('b') };
+});
+vi.mock('@open-scheduler/react/calendar', () => ({ Calendar: () => <div data-testid="calendar" /> }));
+
+type BookingTypeOut = Schemas['BookingTypeOut'];
+type Rule = BookingTypeOut['rules'][number];
+type QuotaOut = Schemas['QuotaOut'];
+type OwnHours = components['schemas']['OwnHoursOut'];
+
+const QUALIFIED = { kind: 'plugin', name: 'products.qualified' } as Rule;
+/** A rule set in Advanced, which none of Settings' forms shows. */
+const ADVANCED = { kind: 'concurrent', max: 2, scope: 'workspace', on_violation: 'warn' } as Rule;
+/** The retired microscope's own notice: at least two hours ahead. */
+const OLD_OWN = { kind: 'notice', min: 'PT2H', resource_ids: ['r-old'] } as Rule;
+const RULES: Rule[] = [
+  { kind: 'duration', min: 'PT1H', max: 'P2D' } as Rule,
+  { kind: 'notice', min: 'P1D', max: 'P60D' } as Rule,
+  { kind: 'working_time', scope: 'endpoints' } as Rule,
+  QUALIFIED,
+  ADVANCED,
+  OLD_OWN,
+];
+const TYPE: BookingTypeOut = { ...INSTRUMENTS, rules: RULES };
+const NINE_TO_FIVE = [{ start: '09:00', end: '17:00' }];
+const WEEKS = [{ from: null, days: { mon: NINE_TO_FIVE, tue: NINE_TO_FIVE } }];
+const PLUGIN = '/api/v1/plugins/products/equipment';
+
+type Kind = 'notice' | 'duration';
+type SentBounds = { min: string | null; max: string | null };
+/** A rule's fields the fake plugin reads, whatever its kind. */
+type Loose = { kind: string; min?: string | null; max?: string | null; resource_ids?: string[]; on_violation?: string };
+const KINDS: readonly Kind[] = ['notice', 'duration'];
+const loose = (rule: Rule) => rule as Loose;
+const isOurs = (rule: Rule) => rule.kind === 'notice' || rule.kind === 'duration';
+const isLimited = (rule: Rule) => isOurs(rule) && Boolean(loose(rule).resource_ids?.length);
+
+/**
+ * As the plugin: the category's rule of each kind, the first without items that refuses, given the bounds sent (or
+ * gone, for null); every other rule kept; the check back.
+ */
+function putCategoryRules(rules: readonly Rule[], body: Record<Kind, SentBounds | null>): Rule[] {
+  const placed = new Set<string>();
+  const made: Rule[] = [];
+  for (const rule of rules) {
+    const found = loose(rule);
+    if (!isOurs(rule) || isLimited(rule) || (found.on_violation ?? 'reject') !== 'reject' || placed.has(rule.kind)) {
+      made.push(rule);
+      continue;
+    }
+    placed.add(rule.kind);
+    const bounds = body[rule.kind as Kind];
+    if (bounds) made.push({ ...rule, min: bounds.min, max: bounds.max } as Rule);
+  }
+  for (const kind of KINDS) {
+    const bounds = body[kind];
+    if (!placed.has(kind) && bounds) made.push({ kind, min: bounds.min, max: bounds.max } as Rule);
+  }
+  const checked = made.some((rule) => rule.kind === 'plugin' && rule.name === 'products.qualified');
+  return checked ? made : [...made, QUALIFIED];
+}
+
+/**
+ * As the plugin: `item` out of the limited rules that refuse it was in (one that only warns stays), into one of the
+ * same bounds that refuses, or a new one.
+ */
+function putItemRules(rules: readonly Rule[], item: string, body: Record<Kind, SentBounds | null>): Rule[] {
+  const made = rules.flatMap((rule) => {
+    const ids = loose(rule).resource_ids ?? [];
+    if (!isLimited(rule) || !ids.includes(item) || (loose(rule).on_violation ?? 'reject') !== 'reject') return [rule];
+    const left = ids.filter((id) => id !== item);
+    return left.length > 0 ? [{ ...rule, resource_ids: left } as Rule] : [];
+  });
+  for (const kind of KINDS) {
+    const bounds = body[kind];
+    if (!bounds) continue;
+    const at = made.findIndex((rule) => {
+      const found = loose(rule);
+      return (
+        isLimited(rule) &&
+        rule.kind === kind &&
+        (found.min ?? null) === bounds.min &&
+        (found.max ?? null) === bounds.max &&
+        (found.on_violation ?? 'reject') === 'reject'
+      );
+    });
+    const shared = made[at];
+    if (shared) made[at] = { ...shared, resource_ids: [...(loose(shared).resource_ids ?? []), item] } as Rule;
+    else made.push({ kind, min: bounds.min, max: bounds.max, resource_ids: [item] } as Rule);
+  }
+  return made;
+}
+
+/** Equipment for an admin, whose Instruments' booking type, quotas, own hours and items change as they are written. */
+function world(
+  options: {
+    type?: Partial<BookingTypeOut>;
+    quotas?: QuotaOut[];
+    language?: 'en' | 'de';
+    more?: Record<string, Handler>;
+  } = {},
+) {
+  let type: BookingTypeOut = { ...TYPE, ...options.type };
+  let quotas = [...(options.quotas ?? [])];
+  const state = structuredClone({ ...EQUIPMENT_STATE, can: [CATALOGUE, QUALIFICATIONS, OUTAGE] });
+  const resources = [
+    ...ITEMS,
+    { ...RETIRED, calendar_id: 'c-old' },
+    OUTSIDE,
+    { ...RETIRED, id: 'r-scope', name: 'Scope', active_until: null },
+  ];
+  /** An item's calendar, as the plugin sets it with its own opening hours. */
+  const placeCalendar = (id: string, calendar: string | null) => {
+    const at = resources.findIndex((resource) => resource.id === id);
+    const found = resources[at];
+    if (found) resources[at] = { ...found, calendar_id: calendar };
+  };
+  const own = new Map<string, OwnHours>();
+  const hours = (id: string): OwnHours => own.get(id) ?? { own: false, calendar_id: 'c-hours', weeks: WEEKS };
+  const putHours = (request: FakeRequest, id: string) => {
+    const made = { own: true, calendar_id: `c-${id}`, weeks: (request.body as { weeks: OwnHours['weeks'] }).weeks };
+    own.set(id, made);
+    return json({ calendar_id: made.calendar_id, weeks: made.weeks });
+  };
+  const deleteHours = (id: string) => {
+    own.delete(id);
+    return new Response(null, { status: 204 });
+  };
+  return adminWorld({
+    language: options.language,
+    more: {
+      'GET /api/v1/plugins/products/equipment': () => json(state),
+      'GET /api/v1/resources': resourcesAnswer(resources),
+      'GET /api/v1/booking-types/{booking_type_id}': () => json(type),
+      'PATCH /api/v1/booking-types/{booking_type_id}': (request) => {
+        type = { ...type, ...(request.body as Partial<BookingTypeOut>) };
+        return json(type);
+      },
+      'PUT /api/v1/plugins/products/equipment/categories/{resource_type_id}/rules': (request) => {
+        type = { ...type, rules: putCategoryRules(type.rules, request.body as Record<Kind, SentBounds | null>) };
+        return json(type);
+      },
+      'PUT /api/v1/plugins/products/equipment/items/{resource_id}/rules': (request) => {
+        const body = request.body as Record<Kind, SentBounds | null>;
+        type = { ...type, rules: putItemRules(type.rules, request.params.resource_id ?? '', body) };
+        return json(type);
+      },
+      'PATCH /api/v1/plugins/products/equipment/categories/{resource_type_id}': (request) => {
+        const category = state.categories.find((item) => item.resource_type_id === request.params.resource_type_id);
+        if (category) Object.assign(category, request.body);
+        return json({ ...category, name: 'Instruments' });
+      },
+      'GET /api/v1/quotas': () => json({ items: quotas, next_cursor: null }),
+      'POST /api/v1/quotas': (request) => {
+        const made = quotaOut({ ...(request.body as QuotaOut), id: 'q-new' });
+        quotas = [...quotas, made];
+        return json(made, 201);
+      },
+      'PATCH /api/v1/quotas/{quota_id}': (request) => {
+        quotas = quotas.map((quota) =>
+          quota.id === request.params.quota_id ? { ...quota, ...(request.body as Partial<QuotaOut>) } : quota,
+        );
+        return json(quotas.find((quota) => quota.id === request.params.quota_id));
+      },
+      'DELETE /api/v1/quotas/{quota_id}': (request) => {
+        quotas = quotas.filter((quota) => quota.id !== request.params.quota_id);
+        return new Response(null, { status: 204 });
+      },
+      'GET /api/v1/plugins/products/equipment/categories/{resource_type_id}/hours': (request) =>
+        json(hours(request.params.resource_type_id ?? '')),
+      'PUT /api/v1/plugins/products/equipment/categories/{resource_type_id}/hours': (request) =>
+        putHours(request, request.params.resource_type_id ?? ''),
+      'DELETE /api/v1/plugins/products/equipment/categories/{resource_type_id}/hours': (request) =>
+        deleteHours(request.params.resource_type_id ?? ''),
+      'GET /api/v1/plugins/products/equipment/items/{resource_id}/hours': (request) =>
+        json(hours(request.params.resource_id ?? '')),
+      'PUT /api/v1/plugins/products/equipment/items/{resource_id}/hours': (request) => {
+        const id = request.params.resource_id ?? '';
+        placeCalendar(id, `c-${id}`);
+        return putHours(request, id);
+      },
+      'DELETE /api/v1/plugins/products/equipment/items/{resource_id}/hours': (request) => {
+        const id = request.params.resource_id ?? '';
+        placeCalendar(id, null);
+        return deleteHours(id);
+      },
+      ...options.more,
+    },
+  });
+}
+
+const loaded = () => waitFor(() => expect(document.querySelector('[aria-busy="true"]')).toBeNull());
+const section = async (name: string) =>
+  within((await screen.findByRole('heading', { level: 2, name })).closest('section') as HTMLElement);
+const writes = (api: ReturnType<typeof world>) =>
+  api.requests.filter((request) => request.method !== 'GET').map((request) => [request.method, request.path]);
+const save = (part: ReturnType<typeof within>) => fireEvent.click(part.getByRole('button', { name: 'Save' }));
+
+const MAX_ZERO = 'A maximum must be 1 or more; leave it empty for no limit.';
+const OWN_HINT = 'An empty number means no limit on that side for this item, even if its category has one.';
+
+/** A kind's group: "How far ahead" or "How long". */
+const kindOf = (part: ReturnType<typeof within>, kind: string) => within(part.getByRole('group', { name: kind }));
+
+/** A bound's group: `kind` "How far ahead" or "How long", `which` "At least" or "At most". */
+const groupOf = (part: ReturnType<typeof within>, kind: string, which: string) =>
+  kindOf(part, kind).getByRole('group', { name: which });
+
+/** A bound's number and unit: `kind` "How far ahead" or "How long", `which` "At least" or "At most". */
+function bound(part: ReturnType<typeof within>, kind: string, which: string) {
+  const found = within(groupOf(part, kind, which));
+  return {
+    number: found.getByLabelText('Number') as HTMLInputElement,
+    unit: found.getByLabelText('Unit') as HTMLSelectElement,
+  };
+}
+
+/** A kind's choice of an item's: "Same as its category" or "Its own". */
+const choice = (part: ReturnType<typeof within>, kind: string, name: string) =>
+  kindOf(part, kind).getByRole('radio', { name }) as HTMLInputElement;
+
+async function open(path: string, api = world()) {
+  const view = renderApp(`/o/a/equipment/settings${path}`, api);
+  await screen.findByRole('heading', { level: 1, name: 'Settings' });
+  await loaded();
+  return { api, view };
+}
+
+beforeEach(() => window.localStorage.clear());
+
+describe('a category’s limits', () => {
+  it('reads P2D as 2 days, and writes 2 days as P2D', async () => {
+    const { api } = await open('?category=rt-instrument');
+    const limits = await section('Booking limits');
+    const longest = bound(limits, 'How long', 'At most');
+    expect([longest.number.value, longest.unit.value]).toEqual(['2', 'days']);
+    const soonest = bound(limits, 'How far ahead', 'At least');
+    expect([soonest.number.value, soonest.unit.value]).toEqual(['1', 'days']);
+    fireEvent.change(soonest.number, { target: { value: '2' } });
+    save(limits);
+    expect(await limits.findByText('Saved.')).toBeTruthy();
+    expect(
+      sent(api.requests, 'PUT', `${PLUGIN}/categories/rt-instrument/rules`).map((request) => request.body),
+    ).toEqual([{ notice: { min: 'P2D', max: 'P60D' }, duration: { min: 'PT1H', max: 'P2D' } }]);
+  });
+
+  it('keeps a rule set in Advanced: the page never sends rules through the core', async () => {
+    const { api } = await open('?category=rt-instrument');
+    const limits = await section('Booking limits');
+    fireEvent.change(bound(limits, 'How long', 'At least').number, { target: { value: '' } });
+    fireEvent.change(bound(limits, 'How long', 'At most').number, { target: { value: '' } });
+    save(limits);
+    expect(await limits.findByText('Saved.')).toBeTruthy();
+    expect(sent(api.requests, 'PUT', `${PLUGIN}/categories/rt-instrument/rules`)[0]?.body).toEqual({
+      notice: { min: 'P1D', max: 'P60D' },
+      duration: null,
+    });
+    const bookings = await section('Bookings');
+    fireEvent.change(bookings.getByLabelText('Hand-over'), { target: { value: 'self' } });
+    save(bookings);
+    expect(await bookings.findByText('Saved.')).toBeTruthy();
+    const patches = sent(api.requests, 'PATCH', '/api/v1/booking-types/bt-instrument');
+    expect(patches.map((request) => request.body)).toEqual([{ handover: 'self' }]);
+    // What the server keeps: the rule from Advanced, the item's own and the check.
+    const read = await (await fetchType(api)).json();
+    expect(read.rules).toEqual(expect.arrayContaining([ADVANCED, OLD_OWN, QUALIFIED]));
+  });
+
+  it('says a whole number is needed', async () => {
+    const { api } = await open('?category=rt-instrument');
+    const limits = await section('Booking limits');
+    const soonest = bound(limits, 'How far ahead', 'At least');
+    fireEvent.change(soonest.number, { target: { value: '1.5' } });
+    save(limits);
+    expect(await limits.findByText('Whole numbers only.')).toBeTruthy();
+    expect(writes(api)).toEqual([]);
+  });
+
+  it('reads the first of each kind that refuses, and names the others set in Advanced, which stay', async () => {
+    const warns = { kind: 'duration', max: 'P1D', on_violation: 'warn' } as Rule;
+    const second = { kind: 'notice', max: 'P90D' } as Rule;
+    const { api } = await open('?category=rt-instrument', world({ type: { rules: [warns, ...RULES, second] } }));
+    const limits = await section('Booking limits');
+    const longest = bound(limits, 'How long', 'At most');
+    expect([longest.number.value, longest.unit.value]).toEqual(['2', 'days']);
+    expect(bound(limits, 'How long', 'At least').number.value).toBe('1');
+    expect(bound(limits, 'How far ahead', 'At most').number.value).toBe('60');
+    expect(
+      kindOf(limits, 'How long').getByText('Also set in Advanced, kept as it is: at most 1 day (a warning only).'),
+    ).toBeTruthy();
+    expect(
+      kindOf(limits, 'How far ahead').getByText('Also set in Advanced, kept as it is: at most 90 days.'),
+    ).toBeTruthy();
+    fireEvent.change(longest.number, { target: { value: '3' } });
+    save(limits);
+    expect(await limits.findByText('Saved.')).toBeTruthy();
+    expect(sent(api.requests, 'PUT', `${PLUGIN}/categories/rt-instrument/rules`).map((r) => r.body)).toEqual([
+      { notice: { min: 'P1D', max: 'P60D' }, duration: { min: 'PT1H', max: 'P3D' } },
+    ]);
+    const read = await (await fetchType(api)).json();
+    expect(read.rules).toEqual(expect.arrayContaining([warns, second]));
+  });
+
+  it('sends a stored year as it is stored, not as 12 months', async () => {
+    const rules = [{ kind: 'duration', min: 'PT1H', max: 'P2D' } as Rule, { kind: 'notice', max: 'P1Y' } as Rule];
+    const { api } = await open('?category=rt-instrument', world({ type: { rules: [...rules, QUALIFIED] } }));
+    const limits = await section('Booking limits');
+    const latest = bound(limits, 'How far ahead', 'At most');
+    expect([latest.number.value, latest.unit.value]).toEqual(['12', 'months']);
+    save(limits);
+    expect(await limits.findByText('Nothing changed.')).toBeTruthy();
+    expect(writes(api)).toEqual([]);
+    fireEvent.change(bound(limits, 'How long', 'At most').number, { target: { value: '3' } });
+    save(limits);
+    expect(await limits.findByText('Saved.')).toBeTruthy();
+    expect(sent(api.requests, 'PUT', `${PLUGIN}/categories/rt-instrument/rules`).map((r) => r.body)).toEqual([
+      { notice: { min: null, max: 'P1Y' }, duration: { min: 'PT1H', max: 'P3D' } },
+    ]);
+  });
+
+  it('wants a maximum of at least 1, and a minimum of 0 or more', async () => {
+    const { api } = await open('?category=rt-instrument');
+    const limits = await section('Booking limits');
+    const longest = bound(limits, 'How long', 'At most');
+    expect([longest.number.min, bound(limits, 'How long', 'At least').number.min]).toEqual(['1', '0']);
+    fireEvent.change(longest.number, { target: { value: '0' } });
+    save(limits);
+    expect(await limits.findByText(MAX_ZERO)).toBeTruthy();
+    expect(groupOf(limits, 'How long', 'At most').getAttribute('aria-invalid')).toBe('true');
+    expect(writes(api)).toEqual([]);
+  });
+
+  it('says the server’s refusal of a maximum of zero at the maximum', async () => {
+    await open(
+      '?category=rt-instrument',
+      world({
+        more: {
+          'PUT /api/v1/plugins/products/equipment/categories/{resource_type_id}/rules': () =>
+            refused(422, 'validation_failed', {
+              errors: [{ path: ['body', 'notice', 'max'], code: 'value.invalid', params: { reason: 'zero' } }],
+            }),
+        },
+      }),
+    );
+    const limits = await section('Booking limits');
+    fireEvent.change(bound(limits, 'How far ahead', 'At most').number, { target: { value: '90' } });
+    save(limits);
+    expect(await limits.findByText(MAX_ZERO)).toBeTruthy();
+    const latest = groupOf(limits, 'How far ahead', 'At most');
+    expect([latest.getAttribute('aria-invalid'), latest.textContent?.includes(MAX_ZERO)]).toEqual(['true', true]);
+  });
+
+  it('says what the plugin refuses', async () => {
+    await open(
+      '?category=rt-instrument',
+      world({
+        more: {
+          'PUT /api/v1/plugins/products/equipment/categories/{resource_type_id}/rules': () =>
+            refused(409, 'products.rules_full', { params: { max: 20 } }),
+        },
+      }),
+    );
+    const limits = await section('Booking limits');
+    fireEvent.change(bound(limits, 'How far ahead', 'At most').number, { target: { value: '90' } });
+    save(limits);
+    expect(
+      await limits.findByText(
+        'This category holds the most booking rules it can (20): give items the same limits as others, or remove some.',
+      ),
+    ).toBeTruthy();
+  });
+});
+
+/** Reads the category's booking type as the fake server keeps it. */
+function fetchType(api: ReturnType<typeof world>) {
+  return api.fetch('http://localhost/api/v1/booking-types/bt-instrument');
+}
+
+describe('a category’s bookings', () => {
+  it('keeps a stored step that isn’t one of the offered ones', async () => {
+    const { api } = await open('?category=rt-instrument', world({ type: { minute_step: 20 } }));
+    const bookings = await section('Bookings');
+    const step = bookings.getByLabelText('Times in steps of') as HTMLSelectElement;
+    expect(step.value).toBe('20');
+    expect([...step.options].map((option) => option.textContent)).toEqual([
+      '5 minutes',
+      '10 minutes',
+      '15 minutes',
+      '20 minutes',
+      '30 minutes',
+      '60 minutes',
+    ]);
+    fireEvent.change(bookings.getByLabelText('Hand-over'), { target: { value: 'none' } });
+    save(bookings);
+    expect(await bookings.findByText('Saved.')).toBeTruthy();
+    expect(sent(api.requests, 'PATCH', '/api/v1/booking-types/bt-instrument').map((r) => r.body)).toEqual([
+      { handover: 'none' },
+    ]);
+  });
+
+  it('changes the step', async () => {
+    const { api } = await open('?category=rt-instrument');
+    const bookings = await section('Bookings');
+    fireEvent.change(bookings.getByLabelText('Times in steps of'), { target: { value: '15' } });
+    save(bookings);
+    expect(await bookings.findByText('Saved.')).toBeTruthy();
+    expect(sent(api.requests, 'PATCH', '/api/v1/booking-types/bt-instrument').map((r) => r.body)).toEqual([
+      { minute_step: 15 },
+    ]);
+  });
+
+  it('says that waiting requests stay waiting when approval is turned off, and keeps the approval steps', async () => {
+    const { api } = await open('?category=rt-instrument');
+    const bookings = await section('Bookings');
+    const waiting = 'Requests waiting now stay waiting: approve or decline them as before.';
+    expect(bookings.queryByText(waiting)).toBeNull();
+    fireEvent.click(bookings.getByRole('checkbox', { name: 'Bookings need approval' }));
+    expect(bookings.getByText(waiting)).toBeTruthy();
+    save(bookings);
+    expect(await bookings.findByText('Saved.')).toBeTruthy();
+    expect(sent(api.requests, 'PATCH', '/api/v1/booking-types/bt-instrument').map((r) => r.body)).toEqual([
+      { approval: 'none' },
+    ]);
+  });
+
+  it('says nothing changed without sending', async () => {
+    const { api } = await open('?category=rt-instrument');
+    const bookings = await section('Bookings');
+    save(bookings);
+    expect(await bookings.findByText('Nothing changed.')).toBeTruthy();
+    expect(writes(api)).toEqual([]);
+  });
+});
+
+describe('a category’s qualifications', () => {
+  it('says when they aren’t checked, and checks them again with the limits as they are', async () => {
+    const { api } = await open(
+      '?category=rt-instrument',
+      world({ type: { rules: RULES.filter((rule) => rule !== QUALIFIED) } }),
+    );
+    const part = await section('Qualifications');
+    expect(part.getByText('Qualifications aren’t checked for this category.')).toBeTruthy();
+    fireEvent.click(part.getByRole('button', { name: 'Check them again' }));
+    expect(await part.findByText('Qualifications are checked again.')).toBeTruthy();
+    expect(sent(api.requests, 'PUT', `${PLUGIN}/categories/rt-instrument/rules`).map((r) => r.body)).toEqual([
+      { notice: { min: 'P1D', max: 'P60D' }, duration: { min: 'PT1H', max: 'P2D' } },
+    ]);
+    await waitFor(() => expect(part.queryByText('Qualifications aren’t checked for this category.')).toBeNull());
+  });
+
+  it('says nothing of the check while it is there', async () => {
+    await open('?category=rt-instrument');
+    const part = await section('Qualifications');
+    expect(part.queryByText('Qualifications aren’t checked for this category.')).toBeNull();
+  });
+
+  it('marks every item as needing one, through the plugin', async () => {
+    const { api } = await open('?category=rt-instrument');
+    const part = await section('Qualifications');
+    const box = part.getByRole('checkbox', { name: 'Every item needs a qualification' }) as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    fireEvent.click(box);
+    save(part);
+    expect(await part.findByText('Saved.')).toBeTruthy();
+    expect(sent(api.requests, 'PATCH', `${PLUGIN}/categories/rt-instrument`).map((r) => r.body)).toEqual([
+      { qualification_required: false },
+    ]);
+  });
+});
+
+describe('a category’s limit per person', () => {
+  const limit = async () => section('Limit per person');
+
+  it('is made, changed and removed after one question', async () => {
+    const { api } = await open('?category=rt-instrument');
+    let part = await limit();
+    fireEvent.change(part.getByLabelText('Hours one person may book'), { target: { value: '10' } });
+    fireEvent.change(part.getByLabelText('Per'), { target: { value: 'week' } });
+    save(part);
+    expect(await part.findByText('Saved.')).toBeTruthy();
+    expect(sent(api.requests, 'POST', '/api/v1/quotas').map((r) => r.body)).toEqual([
+      {
+        workspace_id: EQUIPMENT_WORKSPACE,
+        name: 'Instruments per person',
+        booking_type_ids: ['bt-instrument'],
+        unit: 'hours',
+        per: 'user',
+        period: 'week',
+        allowance: 10,
+        on_exceed: 'reject',
+      },
+    ]);
+    part = await limit();
+    await waitFor(() =>
+      expect((part.getByLabelText('Hours one person may book') as HTMLInputElement).value).toBe('10'),
+    );
+    fireEvent.change(part.getByLabelText('Hours one person may book'), { target: { value: '20' } });
+    fireEvent.change(part.getByLabelText('Per'), { target: { value: 'month' } });
+    save(part);
+    await waitFor(() => expect(sent(api.requests, 'PATCH', '/api/v1/quotas/q-new')).toHaveLength(1));
+    expect(sent(api.requests, 'PATCH', '/api/v1/quotas/q-new')[0]?.body).toEqual({ allowance: 20, period: 'month' });
+    part = await limit();
+    await waitFor(() =>
+      expect((part.getByLabelText('Hours one person may book') as HTMLInputElement).value).toBe('20'),
+    );
+    fireEvent.change(part.getByLabelText('Hours one person may book'), { target: { value: '' } });
+    save(part);
+    const dialog = within(await screen.findByRole('dialog', { name: 'Remove the limit?' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Remove the limit' }));
+    await waitFor(() => expect(sent(api.requests, 'DELETE', '/api/v1/quotas/q-new')).toHaveLength(1));
+  });
+
+  it('keeps the limit when the question is answered no', async () => {
+    const stored = quotaOut({
+      id: 'q-hours',
+      name: 'Instruments per person',
+      booking_type_ids: ['bt-instrument'],
+      workspace_id: EQUIPMENT_WORKSPACE,
+      unit: 'hours',
+      period: 'month',
+      allowance: 8,
+    });
+    const { api } = await open('?category=rt-instrument', world({ quotas: [stored] }));
+    const part = await limit();
+    expect((part.getByLabelText('Hours one person may book') as HTMLInputElement).value).toBe('8');
+    fireEvent.change(part.getByLabelText('Hours one person may book'), { target: { value: '' } });
+    save(part);
+    const dialog = within(await screen.findByRole('dialog', { name: 'Remove the limit?' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(writes(api)).toEqual([]);
+  });
+
+  it('isn’t one counted in days, or one counting other categories too', async () => {
+    const others = [
+      quotaOut({ id: 'q-days', name: 'Days', booking_type_ids: ['bt-instrument'], unit: 'days', allowance: 3 }),
+      quotaOut({
+        id: 'q-both',
+        name: 'Both',
+        booking_type_ids: ['bt-instrument', 'bt-loan'],
+        unit: 'hours',
+        period: 'week',
+        allowance: 4,
+      }),
+    ];
+    await open('?category=rt-instrument', world({ quotas: others }));
+    const part = await limit();
+    expect((part.getByLabelText('Hours one person may book') as HTMLInputElement).value).toBe('');
+  });
+
+  it('isn’t one that only warns, or one per item: a new one is made beside them', async () => {
+    const shaped = {
+      booking_type_ids: ['bt-instrument'],
+      workspace_id: EQUIPMENT_WORKSPACE,
+      unit: 'hours' as const,
+      period: 'week' as const,
+    };
+    const others = [
+      quotaOut({ ...shaped, id: 'q-warn', name: 'Warned', allowance: 5, on_exceed: 'warn' }),
+      quotaOut({ ...shaped, id: 'q-item', name: 'Per item', allowance: 6, per: 'resource' }),
+    ];
+    const { api } = await open('?category=rt-instrument', world({ quotas: others }));
+    const part = await limit();
+    const hours = part.getByLabelText('Hours one person may book') as HTMLInputElement;
+    expect(hours.value).toBe('');
+    fireEvent.change(hours, { target: { value: '7' } });
+    save(part);
+    expect(await part.findByText('Saved.')).toBeTruthy();
+    expect(sent(api.requests, 'POST', '/api/v1/quotas')).toHaveLength(1);
+    expect(sent(api.requests, 'PATCH', '/api/v1/quotas/q-warn')).toEqual([]);
+  });
+
+  it('wants a number of hours above 0', async () => {
+    const { api } = await open('?category=rt-instrument');
+    const part = await limit();
+    fireEvent.change(part.getByLabelText('Hours one person may book'), { target: { value: '0' } });
+    save(part);
+    expect(await part.findByText('Enter a number of hours greater than 0.')).toBeTruthy();
+    expect(writes(api)).toEqual([]);
+  });
+});
+
+describe('own opening hours', () => {
+  it('gives a category its own, then the general ones again', async () => {
+    const { api } = await open('?category=rt-instrument');
+    let part = await section('Opening hours');
+    fireEvent.click(part.getByRole('radio', { name: 'Its own opening hours' }));
+    save(part);
+    expect(await part.findByText('Saved.')).toBeTruthy();
+    expect(sent(api.requests, 'PUT', `${PLUGIN}/categories/rt-instrument/hours`).map((r) => r.body)).toEqual([
+      { weeks: WEEKS },
+    ]);
+    part = await section('Opening hours');
+    await waitFor(() =>
+      expect((part.getByRole('radio', { name: 'Its own opening hours' }) as HTMLInputElement).checked).toBe(true),
+    );
+    fireEvent.click(part.getByRole('radio', { name: 'The general opening hours' }));
+    save(part);
+    await waitFor(() =>
+      expect(sent(api.requests, 'DELETE', `${PLUGIN}/categories/rt-instrument/hours`)).toHaveLength(1),
+    );
+  });
+
+  it('gives an item its own', async () => {
+    const { api } = await open('?item=r-microscope');
+    const part = await section('Opening hours');
+    expect((part.getByRole('radio', { name: 'Its category’s opening hours' }) as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(part.getByRole('radio', { name: 'Its own opening hours' }));
+    fireEvent.change(within(part.getByRole('group', { name: 'Monday' })).getByLabelText('End'), {
+      target: { value: '12:00' },
+    });
+    save(part);
+    expect(await part.findByText('Saved.')).toBeTruthy();
+    expect(sent(api.requests, 'PUT', `${PLUGIN}/items/r-microscope/hours`).map((r) => r.body)).toEqual([
+      { weeks: [{ from: null, days: { mon: [{ start: '09:00', end: '12:00' }], tue: NINE_TO_FIVE } }] },
+    ]);
+  });
+});
+
+describe('a category’s items with their own', () => {
+  it('lists them, and opens another item’s settings', async () => {
+    const { view } = await open('?category=rt-instrument');
+    const part = await section('Items with their own limits or hours');
+    const old = part.getByRole('link', { name: 'Old microscope' }).closest('li') as HTMLElement;
+    expect(old.textContent).toContain('own limits');
+    expect(old.textContent).toContain('own opening hours');
+    expect(part.queryByRole('link', { name: 'Microscope' })).toBeNull();
+    fireEvent.change(part.getByLabelText('Item'), { target: { value: 'r-microscope' } });
+    fireEvent.click(part.getByRole('button', { name: 'Open its settings' }));
+    await waitFor(() => expect(view.location()).toBe('/o/a/equipment/settings?item=r-microscope'));
+  });
+
+  it('lists an item given its own opening hours on its page, back at the category', async () => {
+    const { view } = await open('?item=r-microscope');
+    const hours = await section('Opening hours');
+    fireEvent.click(hours.getByRole('radio', { name: 'Its own opening hours' }));
+    save(hours);
+    expect(await hours.findByText('Saved.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('link', { name: 'All settings of Instruments' }));
+    await waitFor(() => expect(view.location()).toBe('/o/a/equipment/settings?category=rt-instrument'));
+    const part = await section('Items with their own limits or hours');
+    const microscope = (await part.findByRole('link', { name: 'Microscope' })).closest('li') as HTMLElement;
+    expect(microscope.textContent).toContain('own opening hours');
+    expect(microscope.textContent).not.toContain('own limits');
+  });
+
+  it('lists an item given its own limits on its page, back at the category', async () => {
+    const { view } = await open('?item=r-microscope');
+    const limits = await section('Booking limits');
+    fireEvent.click(choice(limits, 'How long', 'Its own'));
+    fireEvent.change(bound(limits, 'How long', 'At most').number, { target: { value: '3' } });
+    save(limits);
+    expect(await limits.findByText('Saved.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('link', { name: 'All settings of Instruments' }));
+    await waitFor(() => expect(view.location()).toBe('/o/a/equipment/settings?category=rt-instrument'));
+    const part = await section('Items with their own limits or hours');
+    const microscope = (await part.findByRole('link', { name: 'Microscope' })).closest('li') as HTMLElement;
+    expect(microscope.textContent).toContain('own limits');
+  });
+});
+
+describe('an item’s own limits', () => {
+  it('follow its category until a kind gets its own, prefilled from the category’s, not another item’s', async () => {
+    const { api } = await open('?item=r-microscope');
+    const limits = await section('Booking limits');
+    expect(choice(limits, 'How far ahead', 'Same as its category').checked).toBe(true);
+    expect(choice(limits, 'How long', 'Same as its category').checked).toBe(true);
+    expect(bound(limits, 'How far ahead', 'At least').number.disabled).toBe(true);
+    expect(limits.queryByText(OWN_HINT)).toBeNull();
+    fireEvent.click(choice(limits, 'How far ahead', 'Its own'));
+    expect(limits.getByText(OWN_HINT)).toBeTruthy();
+    const soonest = bound(limits, 'How far ahead', 'At least');
+    const latest = bound(limits, 'How far ahead', 'At most');
+    expect([soonest.number.value, soonest.unit.value, soonest.number.disabled]).toEqual(['1', 'days', false]);
+    expect([latest.number.value, latest.unit.value]).toEqual(['60', 'days']);
+    expect(bound(limits, 'How long', 'At least').number.disabled).toBe(true);
+    fireEvent.change(soonest.number, { target: { value: '2' } });
+    fireEvent.change(latest.number, { target: { value: '' } });
+    save(limits);
+    expect(await limits.findByText('Saved.')).toBeTruthy();
+    // Its length stays its category's; its notice has no most: nothing else is written.
+    expect(writes(api)).toEqual([['PUT', `${PLUGIN}/items/r-microscope/rules`]]);
+    expect(sent(api.requests, 'PUT', `${PLUGIN}/items/r-microscope/rules`)[0]?.body).toEqual({
+      notice: { min: 'P2D', max: null },
+      duration: null,
+    });
+    // What is stored shows: saved again as it is, nothing is sent.
+    expect(choice(limits, 'How far ahead', 'Its own').checked).toBe(true);
+    expect(choice(limits, 'How long', 'Same as its category').checked).toBe(true);
+    expect(bound(limits, 'How far ahead', 'At least').number.value).toBe('2');
+    expect(bound(limits, 'How far ahead', 'At most').number.value).toBe('');
+    save(limits);
+    expect(await limits.findByText('Nothing changed.')).toBeTruthy();
+    expect(sent(api.requests, 'PUT', `${PLUGIN}/items/r-microscope/rules`)).toHaveLength(1);
+  });
+
+  it('show its own, and a kind back to "Same as its category" sends none', async () => {
+    const { api } = await open('?item=r-old');
+    const limits = await section('Booking limits');
+    expect(choice(limits, 'How far ahead', 'Its own').checked).toBe(true);
+    expect(choice(limits, 'How long', 'Same as its category').checked).toBe(true);
+    const soonest = bound(limits, 'How far ahead', 'At least');
+    expect([soonest.number.value, soonest.unit.value]).toEqual(['2', 'hours']);
+    // A bound its own rule leaves open is open: the rule replaces the category's.
+    expect(bound(limits, 'How far ahead', 'At most').number.value).toBe('');
+    fireEvent.click(choice(limits, 'How far ahead', 'Same as its category'));
+    const category = bound(limits, 'How far ahead', 'At least');
+    expect([category.number.value, category.unit.value, category.number.disabled]).toEqual(['1', 'days', true]);
+    save(limits);
+    expect(await limits.findByText('Saved.')).toBeTruthy();
+    expect(sent(api.requests, 'PUT', `${PLUGIN}/items/r-old/rules`).map((r) => r.body)).toEqual([
+      { notice: null, duration: null },
+    ]);
+    expect(choice(limits, 'How far ahead', 'Same as its category').checked).toBe(true);
+    const read = await (await fetchType(api)).json();
+    expect(read.rules).not.toContainEqual(OLD_OWN);
+  });
+
+  it('want a bound for a kind of its own', async () => {
+    const { api } = await open('?item=r-microscope');
+    const limits = await section('Booking limits');
+    fireEvent.click(choice(limits, 'How long', 'Its own'));
+    fireEvent.change(bound(limits, 'How long', 'At least').number, { target: { value: '' } });
+    fireEvent.change(bound(limits, 'How long', 'At most').number, { target: { value: '' } });
+    save(limits);
+    expect(
+      await limits.findByText('Give at least a minimum or a maximum, or choose “Same as its category”.'),
+    ).toBeTruthy();
+    expect(limits.getByRole('group', { name: 'How long' }).getAttribute('aria-invalid')).toBe('true');
+    expect(writes(api)).toEqual([]);
+  });
+
+  it('want a maximum of at least 1', async () => {
+    const { api } = await open('?item=r-microscope');
+    const limits = await section('Booking limits');
+    fireEvent.click(choice(limits, 'How long', 'Its own'));
+    const longest = bound(limits, 'How long', 'At most');
+    expect(longest.number.min).toBe('1');
+    fireEvent.change(longest.number, { target: { value: '0' } });
+    save(limits);
+    expect(await limits.findByText(MAX_ZERO)).toBeTruthy();
+    expect(writes(api)).toEqual([]);
+  });
+
+  it('send a stored year as it is stored', async () => {
+    const year = { kind: 'notice', max: 'P1Y', resource_ids: ['r-old'] } as Rule;
+    const { api } = await open(
+      '?item=r-old',
+      world({ type: { rules: [...RULES.filter((r) => r !== OLD_OWN), year] } }),
+    );
+    const limits = await section('Booking limits');
+    expect([bound(limits, 'How far ahead', 'At most').number.value]).toEqual(['12']);
+    save(limits);
+    expect(await limits.findByText('Nothing changed.')).toBeTruthy();
+    fireEvent.click(choice(limits, 'How long', 'Its own'));
+    save(limits);
+    expect(await limits.findByText('Saved.')).toBeTruthy();
+    expect(sent(api.requests, 'PUT', `${PLUGIN}/items/r-old/rules`).map((r) => r.body)).toEqual([
+      { notice: { min: null, max: 'P1Y' }, duration: { min: 'PT1H', max: 'P2D' } },
+    ]);
+  });
+
+  it('show the category’s that refuses, not one that only warns', async () => {
+    const warns = { kind: 'duration', max: 'P1D', on_violation: 'warn' } as Rule;
+    await open('?item=r-microscope', world({ type: { rules: [warns, ...RULES] } }));
+    const limits = await section('Booking limits');
+    const longest = bound(limits, 'How long', 'At most');
+    expect([longest.number.value, longest.unit.value]).toEqual(['2', 'days']);
+  });
+
+  it('say when the category holds the most rules it can', async () => {
+    await open(
+      '?item=r-microscope',
+      world({
+        more: {
+          'PUT /api/v1/plugins/products/equipment/items/{resource_id}/rules': () =>
+            refused(409, 'products.rules_full', { params: { max: 20 } }),
+        },
+      }),
+    );
+    const limits = await section('Booking limits');
+    fireEvent.click(choice(limits, 'How long', 'Its own'));
+    fireEvent.change(bound(limits, 'How long', 'At most').number, { target: { value: '3' } });
+    save(limits);
+    expect(
+      await limits.findByText(
+        'This category holds the most booking rules it can (20): give items the same limits as others, or remove some.',
+      ),
+    ).toBeTruthy();
+  });
+
+  it('say a warning set on it in Advanced applies in place of its category’s, and leave that kind to Advanced', async () => {
+    const warned = { kind: 'duration', max: 'PT1H', resource_ids: ['r-microscope'], on_violation: 'warn' } as Rule;
+    const { api } = await open('?item=r-microscope', world({ type: { rules: [...RULES, warned] } }));
+    const limits = await section('Booking limits');
+    const length = within(limits.getByRole('group', { name: 'How long' }));
+    expect(
+      length.getByText(
+        'A warning set in Advanced applies to this item in place of its category’s limit: at most 1 hour. Change it there.',
+      ),
+    ).toBeTruthy();
+    expect(choice(limits, 'How long', 'Same as its category').disabled).toBe(true);
+    expect(choice(limits, 'How long', 'Its own').disabled).toBe(true);
+    fireEvent.click(choice(limits, 'How far ahead', 'Its own'));
+    save(limits);
+    expect(await limits.findByText('Saved.')).toBeTruthy();
+    const [body] = sent(api.requests, 'PUT', `${PLUGIN}/items/r-microscope/rules`).map((r) => r.body);
+    expect(body).toMatchObject({ duration: null });
+    expect((body as { notice: unknown }).notice).not.toBeNull();
+    // The warning stays, and the item is among the category's items with limits of their own.
+    const read = await (await fetchType(api)).json();
+    expect(read.rules).toContainEqual(warned);
+  });
+
+  it('name the item and its category', async () => {
+    await open('?item=r-old');
+    expect(await screen.findByText('Old microscope, in Instruments')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'All settings of Instruments' })).toBeTruthy();
+  });
+
+  it('say when there is no such item or category', async () => {
+    await open('?item=r-nothing');
+    expect(await screen.findByText('There’s no such item.')).toBeTruthy();
+  });
+});
+
+describe('an unknown category', () => {
+  it('is said', async () => {
+    await open('?category=rt-nothing');
+    expect(await screen.findByText('There’s no such category.')).toBeTruthy();
+  });
+});
+
+describe('the words', () => {
+  it.each([
+    ['?category=rt-instrument', 'en'],
+    ['?category=rt-instrument', 'de'],
+    ['?item=r-old', 'en'],
+    ['?item=r-old', 'de'],
+  ] as const)('are Equipment’s on %s (%s)', async (path, language) => {
+    renderApp(`/o/a/equipment/settings${path}`, world({ language }));
+    await screen.findByRole('heading', { level: 2, name: language === 'en' ? 'Booking limits' : 'Buchungsgrenzen' });
+    await loaded();
+    await waitFor(() => expect(screen.getAllByRole('radio').length).toBeGreaterThan(0));
+    expect(forbiddenIn(pageText(document.body), language)).toEqual([]);
+  });
+});

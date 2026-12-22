@@ -150,7 +150,8 @@ class ProductsPlugin:
 
     @hookimpl
     def api_routes(self) -> PluginRoutes:
-        return PluginRoutes(router=routes(), body_limits={("POST", "/people/import"): BODY_LIMIT})
+        limits = {("POST", "/people/import"): BODY_LIMIT, ("POST", "/equipment/items/import"): BODY_LIMIT}
+        return PluginRoutes(router=routes(), body_limits=limits)
 
     @hookimpl
     def messages(self) -> dict[str, dict[str, str]]:

@@ -21,7 +21,7 @@ __all__ = ["BUILTIN_PAGES", "keep_row", "left_out", "log_left_out", "offered"]
 BUILTIN_PAGES: Final[frozenset[str]] = frozenset(
     {
         *("leave.home", "leave.calendar", "leave.approvals", "leave.reports", "leave.settings"),
-        *("equipment.home", "equipment.bookings", "equipment.desk", "equipment.catalogue"),
+        *("equipment.home", "equipment.calendar", "equipment.bookings", "equipment.desk", "equipment.catalogue"),
         *("equipment.qualifications", "equipment.reports", "equipment.settings"),
     }
 )

@@ -543,13 +543,14 @@ export class OsCalendar extends HTMLElement {
       // The agenda shows a month (Decision 3; Bryntum's default is a year), without its own menu of ranges, which would
       // leave our toolbar stepping by months through a year.
       modes: { agenda: { range: 'month', listRangeMenu: null } },
-      // An entry says what the timeline's bar says: the name, a repeat marker, and the plugins' line (M4 spec §10.2).
-      // A DomConfig, since Calendar would encode a string whose record's name holds no HTML.
+      // An entry says what the timeline's bar says: the name (a plugin's for the booking, else the type's), a repeat
+      // marker, and the plugins' line (M4 spec §10.2). A DomConfig, since Calendar would encode a string whose record's
+      // name holds no HTML.
       modeDefaults: {
         eventRenderer: ({ eventRecord }: { eventRecord: EventModel }) => ({
           class: 'os-entry',
           html: barHtml(
-            eventRecord.name ?? '',
+            this.#plugins.barName(() => this.#bookingContext(eventRecord)) || (eventRecord.name ?? ''),
             eventRecord.get('seriesId'),
             StringHelper.encodeHtml,
             this.#plugins.barLine(() => this.#bookingContext(eventRecord)),

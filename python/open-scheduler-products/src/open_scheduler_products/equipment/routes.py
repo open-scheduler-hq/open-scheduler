@@ -1,6 +1,7 @@
 """Equipment's routes under `/v1/plugins/products/equipment` (M10 spec §6.2): the categories, the marks "qualification
-required" and the opening hours. Changing them is `products.equipment_catalogue` (`products.catalogue_manage`); items,
-the tree and the booking types' rules use the core API."""
+required" and the opening hours, and an item added with its place in the tree. Changing them is
+`products.equipment_catalogue` (`products.catalogue_manage`); changing items, the tree and the booking types' other
+settings use the core API."""
 
 import uuid
 from datetime import datetime
@@ -8,16 +9,22 @@ from decimal import Decimal
 from typing import Annotated, Final, Literal
 
 from fastapi import APIRouter, Query, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, StringConstraints
 from sqlalchemy import select
 
 from open_scheduler.engine.fields import Issue
 from open_scheduler.errors import Forbidden, ValidationFailed
 from open_scheduler.plugins import Session
-from open_scheduler.schemas import BookingOut, CalendarPatch, WeekPatternIn
+from open_scheduler.schemas import (
+    BookingOut,
+    BookingTypeOut,
+    ResourceImportOut,
+    ResourceOut,
+)
 from open_scheduler.service import SchedulerSession
 
 from ..models import EquipmentCategoryRow, EquipmentItemRow
+from .catalogue_import import ItemsImportIn, import_items
 from .categories import (
     add_category,
     categories,
@@ -27,11 +34,28 @@ from .categories import (
     item_of,
     maintenance_type,
     mark_item,
+    name_free,
+    rename_category,
     restore_rule,
 )
 from .find import MAX_FIND_PAGE, FoundPage, find_items
-from .hours import HoursIn, HoursOut, clear_own_hours, hours_calendar, set_own_hours
+from .groups import delete_group
+from .hours import (
+    HoursIn,
+    HoursOut,
+    OwnHoursOut,
+    ProductHoursIn,
+    ProductHoursOut,
+    clear_own_hours,
+    followed_hours,
+    hours_calendar,
+    product_hours,
+    set_own_hours,
+    set_product_hours,
+)
 from .item import ItemOut, item_page
+from .items import IdsGiven, ItemIn, add_item, give_ids
+from .limits import RulesIn, put_category_rules, put_item_rules
 from .out_of_service import MAX_ASKED, OutOfServiceIds, out_of_service
 from .outages import MAX_OUTAGES, OutageIn, OutagePage, list_outages, reopen, take_out
 from .presets import Preset
@@ -65,7 +89,7 @@ class CategoryIn(_In):
     """`preset`: what the new category starts as; everything can be changed afterwards. `language`: of its fields'
     names."""
 
-    name: Annotated[str, Field(min_length=1, max_length=200)]
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
     preset: Preset = "loan"
     language: Literal["en", "de"] = "en"
 
@@ -74,9 +98,18 @@ class RequiredIn(_In):
     qualification_required: bool
 
 
+class CategoryPatch(_In):
+    """`name`: the category's, given to its resource type and its booking type together; another category's name is
+    409 `products.category_name_taken`. Each left out (or null) stays as it is."""
+
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)] | None = None
+    qualification_required: bool | None = None
+
+
 class CategoryOut(BaseModel):
     resource_type_id: uuid.UUID
     booking_type_id: uuid.UUID
+    name: str  # its resource type's
     preset: Preset
     qualification_required: bool
     own_hours: bool
@@ -119,12 +152,14 @@ def _desk(session: SchedulerSession) -> uuid.UUID:
 
 
 def _category(session: SchedulerSession, row: EquipmentCategoryRow, hours: uuid.UUID) -> CategoryOut:
+    kind = session.resource_types.get(row.resource_type_id)
     return CategoryOut(
         resource_type_id=row.resource_type_id,
         booking_type_id=row.booking_type_id,
+        name=kind.name,
         preset=row.preset,  # type: ignore[arg-type]  # pyright: ignore[reportArgumentType]
         qualification_required=row.qualification_required,
-        own_hours=session.resource_types.get(row.resource_type_id).calendar_id != hours,
+        own_hours=kind.calendar_id != hours,
     )
 
 
@@ -185,24 +220,40 @@ def add_equipment_routes(found: APIRouter) -> None:
 
     @found.post("/equipment/categories", status_code=201)
     def post_category(session: Session, body: CategoryIn) -> CategoryOut:
-        """Add a category: a resource type and its booking type, with the preset's fields and rules."""
-        with session.write():
+        """Add a category: a resource type and its booking type, with the preset's fields and rules; 409
+        `products.category_name_taken` when another category has the name (ignoring case and spaces)."""
+        with session.write() as s:
             workspace = _catalogue(session)
+            name_free(s, body.name, workspace)
             with session.as_plugin():
                 row = add_category(session, workspace, body.name, body.preset, language=body.language)
                 return _category(session, row, hours_calendar(session).id)
 
     @found.patch("/equipment/categories/{resource_type_id}")
-    def patch_category(session: Session, resource_type_id: uuid.UUID, body: RequiredIn) -> RequiredOut:
-        """Whether every item of the category needs a qualification to be booked."""
+    def patch_category(session: Session, resource_type_id: uuid.UUID, body: CategoryPatch) -> CategoryOut:
+        """Rename the category (its resource type, its booking type and its own hours' calendar, in one write, as the
+        caller), and whether every item of it needs a qualification to be booked."""
         with session.write() as s:
             _catalogue(session)
             row = category_row(s, resource_type_id)
-            row.qualification_required = body.qualification_required
-            if body.qualification_required:
-                with session.as_plugin():
-                    restore_rule(session, row)
-        return RequiredOut(qualification_required=body.qualification_required)
+            if body.name is not None:
+                rename_category(session, row, body.name)
+            if body.qualification_required is not None:
+                row.qualification_required = body.qualification_required
+                if body.qualification_required:
+                    with session.as_plugin():
+                        restore_rule(session, row)
+            return _category(session, row, hours_calendar(session).id)
+
+    @found.post("/equipment/items", status_code=201)
+    def post_item(session: Session, body: ItemIn) -> ResourceOut:
+        """Add an item to a category and place it in Equipment's tree under `parent_id`, in one write, as the caller;
+        with `qualification_required`, marked. 404 `products.not_a_category`; 422 `reference.not_found` at `parent_id`
+        for a node that isn't in Equipment's tree."""
+        with session.write():
+            workspace = _catalogue(session)
+            made = add_item(session, workspace, body)
+            return session.resources.get(made)  # as the caller sees it
 
     @found.delete("/equipment/categories/{resource_type_id}", status_code=204)
     def remove_category(session: Session, resource_type_id: uuid.UUID) -> Response:
@@ -213,6 +264,30 @@ def add_equipment_routes(found: APIRouter) -> None:
             row = category_row(s, resource_type_id)
             with session.as_plugin():
                 delete_category(session, row)
+        return Response(status_code=204)
+
+    # --- import and groups (M10 D3) ---
+
+    @found.post("/equipment/items/import")
+    def post_items_import(session: Session, body: ItemsImportIn) -> ResourceImportOut:
+        """Add and update a category's items from a CSV file, matched by external id, placed in the tree by their
+        `path`. All rows are kept, or none when any has an error or on a dry run."""
+        return import_items(session, body, permission=CATALOGUE)
+
+    @found.post("/equipment/categories/{resource_type_id}/ids")
+    def post_category_ids(session: Session, resource_type_id: uuid.UUID) -> IdsGiven:
+        """Give every item of the category without an ID (`external_id`) one, `eq-` and ten random hex digits, in one
+        write, as the caller, so that a download of the category can be imported back; answers how many got one."""
+        with session.write():
+            _catalogue(session)
+            return give_ids(session, resource_type_id)
+
+    @found.delete("/equipment/groups/{node_id}", status_code=204)
+    def remove_group(session: Session, node_id: uuid.UUID) -> Response:
+        """Remove a group of the tree that has nothing under it; 409 `products.group_not_empty` with how many
+        `entries` are in it."""
+        with session.write():
+            delete_group(session, _catalogue(session), node_id)
         return Response(status_code=204)
 
     @found.get("/equipment/items/{resource_id}")
@@ -231,19 +306,35 @@ def add_equipment_routes(found: APIRouter) -> None:
         return RequiredOut(qualification_required=body.qualification_required)
 
     @found.get("/equipment/hours")
-    def get_hours(session: Session) -> HoursOut:
-        """The opening hours, which a category or an item without its own follows."""
+    def get_hours(session: Session) -> ProductHoursOut:
+        """The opening hours, which a category or an item without its own follows, with the public holidays and the
+        closed days, which every category's and item's own hours keep."""
         with session.read():
             session.workspaces.get(equipment_workspace_id(session))
-            calendar = hours_calendar(session)
-            return HoursOut(calendar_id=calendar.id, weeks=calendar.weeks)
+            return product_hours(hours_calendar(session))
 
     @found.put("/equipment/hours")
-    def put_hours(session: Session, body: HoursIn) -> HoursOut:
+    def put_hours(session: Session, body: ProductHoursIn) -> ProductHoursOut:
+        """Change the opening hours; `holidays` and `exceptions` (closed days) left out or null stay as they are."""
         with session.write():
             _catalogue(session)
             with session.as_plugin():
-                return _set_hours(session, body.weeks)
+                return set_product_hours(session, body)
+
+    @found.get("/equipment/categories/{resource_type_id}/hours")
+    def get_category_hours(session: Session, resource_type_id: uuid.UUID) -> OwnHoursOut:
+        """The category's own opening hours, or the product's, which it follows without."""
+        with session.read() as s:
+            _catalogue(session)
+            row = category_row(s, resource_type_id)
+            return followed_hours(session, session.resource_types.get(row.resource_type_id))
+
+    @found.get("/equipment/items/{resource_id}/hours")
+    def get_item_hours(session: Session, resource_id: uuid.UUID) -> OwnHoursOut:
+        """The item's own opening hours, or those it follows without: its category's own, else the product's."""
+        with session.read():
+            _catalogue(session)
+            return followed_hours(session, item_of(session, resource_id)[0])
 
     @found.put("/equipment/categories/{resource_type_id}/hours")
     def put_category_hours(session: Session, resource_type_id: uuid.UUID, body: HoursIn) -> HoursOut:
@@ -283,17 +374,40 @@ def add_equipment_routes(found: APIRouter) -> None:
                 clear_own_hours(session, item_of(session, resource_id)[0])
         return Response(status_code=204)
 
+    # --- rules (M10 D3) ---
+
+    @found.put("/equipment/categories/{resource_type_id}/rules")
+    def put_category_limits(session: Session, resource_type_id: uuid.UUID, body: RulesIn) -> BookingTypeOut:
+        """The category's own notice and length rules (null: none of that kind), on its booking type: of each kind,
+        the first without `resource_ids` that rejects is replaced (or added last), every other rule is kept as it is
+        (a warning, or a second rule of a kind), and the qualification check is put back if it was removed. 409
+        `products.rules_full` when the type would hold more than 20 rules."""
+        with session.write():
+            _catalogue(session)
+            return put_category_rules(session, resource_type_id, body)
+
+    @found.put("/equipment/items/{resource_id}/rules")
+    def put_item_limits(session: Session, resource_id: uuid.UUID, body: RulesIn) -> BookingTypeOut:
+        """An item's own notice and length rules (null: its category's), as rules of its category's booking type
+        limited to it, which items with the same bounds share; answers that booking type. 409 `products.rules_full`
+        when the type would hold more than 20 rules; 409 `products.rule_in_advanced` (`kind`) when a rule of that kind
+        that only warns was limited to the item in Advanced: such a rule stays as it is."""
+        with session.write():
+            _catalogue(session)
+            return put_item_rules(session, resource_id, body)
+
     @found.get("/equipment/qualifications")
     def get_qualifications(
         session: Session,
         user_id: Annotated[str | None, Query(max_length=255)] = None,
         target_id: uuid.UUID | None = None,
         expiring_days: Annotated[int | None, Query(ge=0, le=3650)] = None,
+        current: bool = False,
         limit: Annotated[int, Query(ge=1, le=MAX_PAGE)] = 100,
         cursor: Annotated[str | None, Query(max_length=1000)] = None,
     ) -> QualificationPage:
         """Everyone's qualifications (Equipment's admins), soonest to end first; `expiring_days`: only those ending
-        from today to that many days ahead."""
+        from today to that many days ahead; `current`: without those whose last day is over (Equipment's zone)."""
         with session.read():
             workspace = _qualifications(session)
             return list_qualifications(
@@ -302,6 +416,7 @@ def add_equipment_routes(found: APIRouter) -> None:
                 user_id=user_id,
                 target_id=target_id,
                 expiring_days=expiring_days,
+                current=current,
                 limit=limit,
                 cursor=cursor,
             )
@@ -380,8 +495,3 @@ def add_equipment_routes(found: APIRouter) -> None:
         pieces or all (M10 spec §6.2): shown at approval, not enforced. A booking the caller may not view, or that
         doesn't exist, is left out of the answer."""
         return out_of_service(session, booking_id)
-
-
-def _set_hours(session: SchedulerSession, weeks: list[WeekPatternIn]) -> HoursOut:
-    made = session.calendars.update(hours_calendar(session).id, CalendarPatch(weeks=weeks))
-    return HoursOut(calendar_id=made.id, weeks=made.weeks)

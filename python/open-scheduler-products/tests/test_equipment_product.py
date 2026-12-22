@@ -13,6 +13,7 @@ from open_scheduler_products.equipment import product_template, samples_template
 from open_scheduler_products.equipment.presets import match_categories
 from open_scheduler_products.models import EquipmentCategoryRow
 from open_scheduler_products.plugin import HERE
+from open_scheduler_products.texts import MESSAGES
 
 from .equipment_helpers import EQUIPMENT, Shop, activate_equipment, codes
 from .people_helpers import Place, place_at
@@ -67,7 +68,8 @@ def test_german_basics_give_german_names(place: Place) -> None:
     shop = activate_equipment(place, language="de")
     assert set(_types(shop)) == {"Geräte", "Leihgeräte", "Besprechungsräume", "Wartung"}
     kind = shop.call("GET", f"/resource-types/{shop.types['room']}", status=200)
-    assert [f["label"] for f in kind["field_defs"]] == ["Bild", "Plätze", "Standort", "Verantwortlich"]
+    # "Lage", not "Standort": in German a site is a Standort.
+    assert [f["label"] for f in kind["field_defs"]] == ["Bild", "Plätze", "Lage", "Verantwortlich"]
 
 
 def test_only_the_categories_listed_are_made(place: Place) -> None:
@@ -188,3 +190,30 @@ def test_the_notices_speak_of_equipment(shop: Shop) -> None:
     shop.place.run_jobs()
     told = shop.call("GET", "/notices", status=200, user="mia")["items"]
     assert [(n["subject_id"], n["title"]) for n in told] == [(booking["id"], "Booked for you: Meeting rooms")]
+
+
+ITEM_TEXTS = (
+    "products.permission.equipment_out_of_service",
+    "products.not_an_item",
+    "products.category_in_use",
+    "products.maintenance_by_desk",
+    "products.equipment.q.sites.help",
+    "products.equipment.q.opening.help",
+)
+
+
+@pytest.mark.parametrize("key", ITEM_TEXTS)
+def test_german_calls_an_item_a_gegenstand_as_the_pages_do(key: str) -> None:
+    german = MESSAGES["de"][key]
+    assert "Gerät" not in german and "Gegenst" in german, german
+
+
+@pytest.mark.parametrize("language", ["en", "de"])
+def test_maintenance_gone_says_no_engine_word(language: str) -> None:
+    text = MESSAGES[language]["products.maintenance_gone"]
+    assert not any(word in text for word in ("booking type", "Buchungsart", "Buchungstyp")), text
+    assert ("taken out of service" if language == "en" else "außer Betrieb") in text
+
+
+def test_there_is_no_such_item_in_german() -> None:
+    assert MESSAGES["de"]["products.not_an_item"] == "Diesen Gegenstand gibt es nicht."

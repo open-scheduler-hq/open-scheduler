@@ -150,6 +150,29 @@ def test_resource_list_filters(client: TestClient) -> None:
     assert names(external_id="c-1") == ["Centrifuge"]
 
 
+def test_resources_by_id(client: TestClient) -> None:
+    device = create(client, "/resource-types", {"name": "Device"})
+    person = create(client, "/resource-types", {"name": "Person"})
+    scope = create(client, "/resources", {"resource_type_id": device["id"], "name": "Microscope"})
+    create(client, "/resources", {"resource_type_id": device["id"], "name": "Centrifuge"})
+    ana = create(client, "/resources", {"resource_type_id": person["id"], "name": "Ana"})
+    unknown = "00000000-0000-7000-8000-000000000000"
+
+    def names(params: dict[str, object]) -> list[str]:
+        return [r["name"] for r in call(client, "GET", "/resources", status=200, params=params)["items"]]
+
+    # in the list's own order, whatever order the ids come in; an unknown id is left out
+    assert names({"id": [ana["id"], unknown, scope["id"]]}) == ["Microscope", "Ana"]
+    assert names({"id": [ana["id"], scope["id"]], "resource_type_id": device["id"]}) == ["Microscope"]
+    assert names({"id": [scope["id"]], "q": "centri"}) == []
+    assert names({"id": [scope["id"], ana["id"]], "limit": 1}) == ["Microscope"]
+    hundred = [unknown] * 99 + [scope["id"]]
+    assert names({"id": hundred}) == ["Microscope"]
+    too_many = client.get("/v1/resources", params={"id": [*hundred, ana["id"]]})
+    assert error_items(too_many) == [("value.invalid", ["id"])]
+    assert error_items(client.get("/v1/resources", params={"id": "Ana"})) == [("value.invalid", ["id", 0])]
+
+
 def test_resources_that_are_users(client: TestClient) -> None:
     person = create(client, "/resource-types", {"name": "Person"})
     bob = create(client, "/resources", {"resource_type_id": person["id"], "name": "Bob", "user_id": "bob"})

@@ -27,6 +27,8 @@ export interface EquipmentCategory {
   handover: Handover;
   /** Whether each of its items needs a qualification to be booked. */
   qualificationRequired: boolean;
+  /** Its booking type takes no new bookings: archived (or a prototype, which takes none at all). */
+  archived: boolean;
 }
 
 export interface EquipmentSite {
@@ -38,8 +40,10 @@ export interface EquipmentSite {
 export interface EquipmentData {
   /** Equipment's time zone: every time a page shows or asks for is a time there. */
   zone: string;
-  /** In the catalogue's order. */
+  /** Those that can be booked, in the server's order (by name). */
   categories: EquipmentCategory[];
+  /** Every category, the archived ones too, in the server's order: the admin's pages show them all. */
+  allCategories: EquipmentCategory[];
   /** The tree's top groups, in the tree's order. */
   sites: EquipmentSite[];
   /** The booking type that takes an item out of service; null when it is gone. */
@@ -72,11 +76,10 @@ export async function readEquipment(
       library.GET('/v1/workspaces/{workspace_id}/nodes', { params: { path: { workspace_id: workspace } }, signal }),
     ),
   ]);
-  const categories = equipment.categories.flatMap((category): EquipmentCategory[] => {
+  const allCategories = equipment.categories.flatMap((category): EquipmentCategory[] => {
     const type = resourceTypes.find((item) => item.id === category.resource_type_id);
     const booked = bookingTypes.find((item) => item.id === category.booking_type_id);
-    // An archived booking type takes no new bookings, a prototype none at all: nothing could book the category.
-    if (!type || !booked || booked.archived || booked.prototype) return [];
+    if (!type || !booked) return [];
     return [
       {
         id: type.id,
@@ -86,9 +89,12 @@ export async function readEquipment(
         minuteStep: booked.minute_step ?? 1,
         handover: booked.handover ?? 'none',
         qualificationRequired: category.qualification_required,
+        archived: booked.archived || booked.prototype === true,
       },
     ];
   });
+  // An archived booking type takes no new bookings, a prototype none at all: nothing could book the category.
+  const categories = allCategories.filter((category) => !category.archived);
   const sites = nodes
     .filter((node) => node.parent_id === null && node.resource_id === null)
     .sort((a, b) => a.position - b.position)
@@ -96,6 +102,7 @@ export async function readEquipment(
   return {
     zone: space.time_zone,
     categories,
+    allCategories,
     sites,
     maintenanceType: equipment.maintenance_type_id,
     requiredItems: equipment.required_items,

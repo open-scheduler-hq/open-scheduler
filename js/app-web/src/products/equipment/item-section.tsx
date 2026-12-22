@@ -2,8 +2,12 @@
  * Equipment & rooms on an item's page (M10 spec §6.3; the page is `/o/:org/r/:resource`, which printed QR codes hold):
  * what of it is out of service, until when, with the desk's note; what the person needs to book it; "Book" at a time
  * picked in Equipment's zone, with Equipment's own dialog; the agenda without Maintenance (out of service is said
- * above); and for desk staff every loan of it that is out and every hand-over due today, each with its person and its
- * button, and "Take out of service" (§6.2).
+ * above); and for desk staff every loan of it that is out, returned with the desk's Return dialog (its out-of-service
+ * step takes this item's units; the return takes back the whole loan, whose other items it names, read by their ids),
+ * and every hand-over due today, each with its person and its button, and "Take out of service" (§6.2). The page's
+ * header shows its times in the reader's zone; the section's are in Equipment's, which it names when the two differ.
+ * An item retired before Equipment's today (its `active_until`, §3.15) isn't offered: no "Book", and since when
+ * instead; it stays bookable through the API.
  *
  * The page shows it only when the organization has Equipment and the item is in Equipment's workspace among those the
  * person may view; otherwise, and when the plugin says it isn't an item (404), the person may not read it (403) or
@@ -14,11 +18,13 @@
 import type { ApiClient, Booking, Resource, Schemas } from '@open-scheduler/core';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router';
+import { formatDay } from '../../admin/numbers';
 import type { ProductsClient } from '../../api/clients';
 import { unwrap } from '../../api/problems';
 import type { components } from '../../api/products-schema';
 import { useApi } from '../../api/use-api';
 import { useI18n } from '../../i18n/provider';
+import { useWorkspaceToday } from '../../pages/workspace-today';
 import { HandoverActions } from '../../reads/handover-actions';
 import { MAX_PAGES } from '../../reads/pages';
 import { useClients } from '../../session/session';
@@ -29,6 +35,7 @@ import { BookDialog, InEquipmentZone } from './book';
 import { type EquipmentCategory, type EquipmentData, readEquipment } from './data';
 import { instantOrNull, openingTimes, useWhenPassed } from './find';
 import { DayAndTime, TakeOutOfService } from './out-of-service';
+import { type DeskItem, ReturnLoan, readDeskItems } from './return';
 
 type ItemOut = components['schemas']['ItemOut'];
 type OutOfService = components['schemas']['OutOfServiceOut'];
@@ -85,7 +92,8 @@ export function ItemSection(props: {
   /** Something changed: the page reads its agenda and loans again. */
   onChanged(): void;
 }) {
-  const { t } = useI18n();
+  // The reader's zone, which the page's header shows its times in: under `InEquipmentZone` it is Equipment's.
+  const { t, zone } = useI18n();
   const { library, products } = useClients();
   const id = props.resource.id;
   const read = useApi(
@@ -117,6 +125,7 @@ export function ItemSection(props: {
       <ItemBody
         {...props}
         read={read.data}
+        readerZone={zone}
         onChanged={() => {
           read.reload();
           props.onChanged();
@@ -126,22 +135,30 @@ export function ItemSection(props: {
   );
 }
 
-function ItemBody(props: Parameters<typeof ItemSection>[0] & { read: ItemRead }) {
-  const { t } = useI18n();
+function ItemBody(props: Parameters<typeof ItemSection>[0] & { read: ItemRead; readerZone: string }) {
+  const { t, tag } = useI18n();
   const { data, item } = props.read;
   const { resource } = props;
   const capacity = Number(resource.capacity);
   const category = data.categories.find((each) => each.id === item.category_id);
+  const today = useWorkspaceToday(data.zone);
+  // Its last day in use, in Equipment's zone: after it, the page no longer offers it.
+  const lastDay = resource.active_until ?? null;
+  const retired = lastDay !== null && today !== null && lastDay < today;
   // A hint: the server decides. Desk staff book for someone who has the qualification.
   const mayBook = props.canBook && (!item.qualification_required || item.qualified || data.can.desk);
   return (
     <>
       <div className="equipment-on-item">
+        {props.readerZone !== data.zone && (
+          <p className="field-hint equipment-zone">{t('app.equipment.item.zone', { zone: data.zone })}</p>
+        )}
         <OutOfServiceLines entries={item.out_of_service} capacity={capacity} />
         {item.qualification_required && (
           <p>{t(item.qualified ? 'app.equipment.item.qualified' : 'app.equipment.item.needsQualification')}</p>
         )}
-        {mayBook && category && (
+        {retired && <p>{t('app.equipment.item.retired', { date: formatDay(nextDay(lastDay), tag) })}</p>}
+        {mayBook && category && !retired && (
           <BookIt
             organization={props.organization}
             data={data}
@@ -331,6 +348,8 @@ interface DeskLoans {
   handOver: Booking[];
   allowed: Record<string, readonly string[]>;
   users: Map<string, string>;
+  /** The other items of the loans out, by id: a return takes them back too, and says so. */
+  others: Map<string, DeskItem>;
 }
 
 async function readListed(
@@ -402,12 +421,16 @@ async function readDeskLoans(
         Date.parse(booking.start) < Date.parse(to),
     )
     .sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+  const otherIds = out.flatMap((booking) =>
+    booking.resources.map((allocation) => allocation.resource_id).filter((id) => id !== resource),
+  );
   return {
     out,
     overdue: lateIds,
     handOver,
     allowed: { ...current.allowed, ...late.allowed },
     users: new Map([...current.users, ...late.users]),
+    others: otherIds.length > 0 ? await readDeskItems(library, otherIds, signal) : new Map(),
   };
 }
 
@@ -419,18 +442,35 @@ function AtTheDesk(props: {
   onChanged(): void;
 }) {
   const { t } = useI18n();
-  const { library } = useClients();
+  const { library, products } = useClients();
   const { data, item } = props;
   const heading = useId();
   const read = useApi(
     (signal) => readDeskLoans(library, props.workspace, item.id, data, signal),
     [library, props.workspace, item.id, data],
   );
+  /** Returned loans whose outage is still to take: kept in the list until it's done or left, as on the desk. */
+  const [kept, setKept] = useState<ReadonlyMap<string, { booking: Booking; late: boolean }>>(new Map());
   const changed = () => {
     read.reload();
     props.onChanged();
   };
+  const done = (id: string) => {
+    setKept((now) => {
+      const next = new Map(now);
+      next.delete(id);
+      return next;
+    });
+    changed();
+  };
   const found = read.data;
+  const items = new Map([...(found?.others ?? []), [item.id, { name: item.name, capacity: item.capacity }]]);
+  const out = found
+    ? [
+        ...found.out.map((booking) => ({ booking, late: found.overdue.has(booking.id) })),
+        ...[...kept.values()].filter((each) => !found.out.some((booking) => booking.id === each.booking.id)),
+      ]
+    : [];
   return (
     <section aria-labelledby={heading} className="equipment-item-desk">
       <h2 id={heading}>{t('app.equipment.item.desk')}</h2>
@@ -447,17 +487,27 @@ function AtTheDesk(props: {
       {found && (
         <>
           <DeskList title={t('app.equipment.item.onLoan')} none={t('app.equipment.item.noneOnLoan')}>
-            {found.out.map((booking) => (
+            {out.map(({ booking, late }) => (
               <LoanRow
                 key={booking.id}
                 organization={props.organization}
                 zone={data.zone}
                 item={item}
                 booking={booking}
-                late={found.overdue.has(booking.id)}
+                late={late}
                 read={found}
-                onChanged={changed}
-              />
+              >
+                <ReturnLoan
+                  library={library}
+                  products={products}
+                  booking={booking}
+                  items={items}
+                  only={item.id}
+                  onReturned={() => setKept((now) => new Map(now).set(booking.id, { booking, late }))}
+                  onDone={() => done(booking.id)}
+                  onStale={changed}
+                />
+              </LoanRow>
             ))}
           </DeskList>
           <DeskList title={t('app.equipment.item.handOver')} none={t('app.equipment.item.noHandOver')}>
@@ -470,8 +520,15 @@ function AtTheDesk(props: {
                 booking={booking}
                 late={false}
                 read={found}
-                onChanged={changed}
-              />
+              >
+                <HandoverActions
+                  library={library}
+                  booking={booking}
+                  allowed={found.allowed[booking.id] ?? []}
+                  onDone={changed}
+                  onStale={changed}
+                />
+              </LoanRow>
             ))}
           </DeskList>
         </>
@@ -499,6 +556,7 @@ function DeskList(props: { title: string; none: string; children: ReactNode[] })
   );
 }
 
+/** A loan of the item with its person and when, and its button (`children`): Return or Check out. */
 function LoanRow(props: {
   organization: string;
   zone: string;
@@ -506,10 +564,9 @@ function LoanRow(props: {
   booking: Booking;
   late: boolean;
   read: DeskLoans;
-  onChanged(): void;
+  children: ReactNode;
 }) {
   const { t, tag } = useI18n();
-  const { library } = useClients();
   const { booking, zone } = props;
   const amount = booking.resources.find((each) => each.resource_id === props.item.id)?.amount ?? null;
   const label =
@@ -536,13 +593,7 @@ function LoanRow(props: {
         <span>{t('app.equipment.desk.for', { name: person })}</span>
         <span>{when}</span>
       </div>
-      <HandoverActions
-        library={library}
-        booking={booking}
-        allowed={props.read.allowed[booking.id] ?? []}
-        onDone={props.onChanged}
-        onStale={props.onChanged}
-      />
+      {props.children}
     </li>
   );
 }

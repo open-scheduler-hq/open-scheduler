@@ -200,6 +200,7 @@ def equipment_product() -> Product:
         default_roles=DefaultRoles(invited="borrower", external="borrower"),
         pages=(
             _page("home", "search"),
+            _page("calendar", "door"),
             _page("bookings", "calendar"),
             _page("desk", "check", "booking.handover"),
             _page("catalogue", "box", "workspace.admin"),

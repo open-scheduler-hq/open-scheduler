@@ -1,0 +1,6 @@
+ID;Name;Ort;Anzahl;Beschreibung;Serial number;Weight;Condition;Calibrated;Spare
+eq-00000000a3;Adapter, USB-C;Main / Lab;1;;;;Good;;nein
+eq-00000000a1;Laptop;Main;5;"With charger; spare cable";'=SN 1;1,5;Worn;30.11.2026;ja
+eq-00000000a4;Patch panel;I/O;2;"Rack 1
+Port ""3""";PP-24;12;;;
+eq-a2;Spare cable;;1;;;;;;

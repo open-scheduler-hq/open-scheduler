@@ -421,7 +421,8 @@ export interface paths {
     put?: never;
     /**
      * Post Category
-     * @description Add a category: a resource type and its booking type, with the preset's fields and rules.
+     * @description Add a category: a resource type and its booking type, with the preset's fields and rules; 409
+     *     `products.category_name_taken` when another category has the name (ignoring case and spaces).
      */
     post: operations['products_post_category'];
     delete?: never;
@@ -450,9 +451,95 @@ export interface paths {
     head?: never;
     /**
      * Patch Category
-     * @description Whether every item of the category needs a qualification to be booked.
+     * @description Rename the category (its resource type, its booking type and its own hours' calendar, in one write, as the
+     *     caller), and whether every item of it needs a qualification to be booked.
      */
     patch: operations['products_patch_category'];
+    trace?: never;
+  };
+  '/v1/plugins/products/equipment/items': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Post Item
+     * @description Add an item to a category and place it in Equipment's tree under `parent_id`, in one write, as the caller;
+     *     with `qualification_required`, marked. 404 `products.not_a_category`; 422 `reference.not_found` at `parent_id`
+     *     for a node that isn't in Equipment's tree.
+     */
+    post: operations['products_post_item'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/plugins/products/equipment/items/import': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Post Items Import
+     * @description Add and update a category's items from a CSV file, matched by external id, placed in the tree by their
+     *     `path`. All rows are kept, or none when any has an error or on a dry run.
+     */
+    post: operations['products_post_items_import'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/plugins/products/equipment/categories/{resource_type_id}/ids': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Post Category Ids
+     * @description Give every item of the category without an ID (`external_id`) one, `eq-` and ten random hex digits, in one
+     *     write, as the caller, so that a download of the category can be imported back; answers how many got one.
+     */
+    post: operations['products_post_category_ids'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/plugins/products/equipment/groups/{node_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Remove Group
+     * @description Remove a group of the tree that has nothing under it; 409 `products.group_not_empty` with how many
+     *     `entries` are in it.
+     */
+    delete: operations['products_remove_group'];
+    options?: never;
+    head?: never;
+    patch?: never;
     trace?: never;
   };
   '/v1/plugins/products/equipment/items/{resource_id}': {
@@ -489,10 +576,14 @@ export interface paths {
     };
     /**
      * Get Hours
-     * @description The opening hours, which a category or an item without its own follows.
+     * @description The opening hours, which a category or an item without its own follows, with the public holidays and the
+     *     closed days, which every category's and item's own hours keep.
      */
     get: operations['products_get_hours'];
-    /** Put Hours */
+    /**
+     * Put Hours
+     * @description Change the opening hours; `holidays` and `exceptions` (closed days) left out or null stay as they are.
+     */
     put: operations['products_put_hours'];
     post?: never;
     delete?: never;
@@ -508,7 +599,11 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get?: never;
+    /**
+     * Get Category Hours
+     * @description The category's own opening hours, or the product's, which it follows without.
+     */
+    get: operations['products_get_category_hours'];
     /**
      * Put Category Hours
      * @description A category's own opening hours; the product's public holidays and closed days still apply.
@@ -532,7 +627,11 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get?: never;
+    /**
+     * Get Item Hours
+     * @description The item's own opening hours, or those it follows without: its category's own, else the product's.
+     */
+    get: operations['products_get_item_hours'];
     /**
      * Put Item Hours
      * @description An item's own opening hours.
@@ -549,6 +648,52 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/v1/plugins/products/equipment/categories/{resource_type_id}/rules': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Put Category Limits
+     * @description The category's own notice and length rules (null: none of that kind), on its booking type: of each kind,
+     *     the first without `resource_ids` that rejects is replaced (or added last), every other rule is kept as it is
+     *     (a warning, or a second rule of a kind), and the qualification check is put back if it was removed. 409
+     *     `products.rules_full` when the type would hold more than 20 rules.
+     */
+    put: operations['products_put_category_limits'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/plugins/products/equipment/items/{resource_id}/rules': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Put Item Limits
+     * @description An item's own notice and length rules (null: its category's), as rules of its category's booking type
+     *     limited to it, which items with the same bounds share; answers that booking type. 409 `products.rules_full`
+     *     when the type would hold more than 20 rules; 409 `products.rule_in_advanced` (`kind`) when a rule of that kind
+     *     that only warns was limited to the item in Advanced: such a rule stays as it is.
+     */
+    put: operations['products_put_item_limits'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/v1/plugins/products/equipment/qualifications': {
     parameters: {
       query?: never;
@@ -559,7 +704,7 @@ export interface paths {
     /**
      * Get Qualifications
      * @description Everyone's qualifications (Equipment's admins), soonest to end first; `expiring_days`: only those ending
-     *     from today to that many days ahead.
+     *     from today to that many days ahead; `current`: without those whose last day is over (Equipment's zone).
      */
     get: operations['products_get_qualifications'];
     put?: never;
@@ -994,6 +1139,17 @@ export interface components {
       updated_at: string;
     };
     /**
+     * Bounds
+     * @description At least `min` and at most `max` (at least one of them; a `max` of zero is 422 `value.invalid`, `zero`), ISO
+     *     8601 durations: for `notice`, how long ahead of its start a booking is made; for `duration`, how long it lasts.
+     */
+    Bounds: {
+      /** Min */
+      min?: string | null;
+      /** Max */
+      max?: string | null;
+    };
+    /**
      * CalendarExceptionIn
      * @description Dated working hours, `start_date` to `end_date` (both included); `hours: []` means closed.
      */
@@ -1054,6 +1210,8 @@ export interface components {
        * Format: uuid
        */
       booking_type_id: string;
+      /** Name */
+      name: string;
       /**
        * Preset
        * @enum {string}
@@ -1063,6 +1221,17 @@ export interface components {
       qualification_required: boolean;
       /** Own Hours */
       own_hours: boolean;
+    };
+    /**
+     * CategoryPatch
+     * @description `name`: the category's, given to its resource type and its booking type together; another category's name is
+     *     409 `products.category_name_taken`. Each left out (or null) stays as it is.
+     */
+    CategoryPatch: {
+      /** Name */
+      name?: string | null;
+      /** Qualification Required */
+      qualification_required?: boolean | null;
     };
     /**
      * ConcurrentRuleIn
@@ -1283,6 +1452,23 @@ export interface components {
       };
     };
     /**
+     * HolidayRegionIn
+     * @description Public holidays of a country (ISO 3166-1 alpha-2) or one of its subdivisions, from the `holidays` library.
+     */
+    HolidayRegionIn: {
+      /** Country */
+      country: string;
+      /** Subdivision */
+      subdivision?: string | null;
+      /** Categories */
+      categories?: string[];
+      /**
+       * Observed
+       * @default true
+       */
+      observed?: boolean;
+    };
+    /**
      * HoursIn
      * @description An interval of local time in a day, `HH:MM`: `start` before `end`, `end` at most `24:00`.
      */
@@ -1310,6 +1496,14 @@ export interface components {
       weeks: components['schemas']['WeekPatternIn'][];
     };
     /**
+     * IdsGiven
+     * @description How many items got an ID.
+     */
+    IdsGiven: {
+      /** Given */
+      given: number;
+    };
+    /**
      * ImportIssueOut
      * @description One problem of a row: its code, the column it's in (None: the row as a whole) and values for the message.
      */
@@ -1322,6 +1516,38 @@ export interface components {
       params: {
         [key: string]: unknown;
       };
+    };
+    /**
+     * ItemIn
+     * @description `parent_id`: a group of Equipment's tree it goes under (an item's node is 422 `value.invalid`, `not_a_group`);
+     *     null: the top level. `capacity`: how many identical pieces, the category's default when left out. `external_id`:
+     *     the item's key in imports, `eq-` and ten random hex digits when left out.
+     */
+    ItemIn: {
+      /**
+       * Category Id
+       * Format: uuid
+       */
+      category_id: string;
+      /** Name */
+      name: string;
+      /** Capacity */
+      capacity?: number | null;
+      /** Fields */
+      fields?: {
+        [key: string]: unknown;
+      };
+      /** Description */
+      description?: string | null;
+      /** Parent Id */
+      parent_id?: string | null;
+      /**
+       * Qualification Required
+       * @default false
+       */
+      qualification_required?: boolean;
+      /** External Id */
+      external_id?: string | null;
     };
     /** ItemOut */
     ItemOut: {
@@ -1336,6 +1562,30 @@ export interface components {
       qualified: boolean;
       /** Out Of Service */
       out_of_service: components['schemas']['OutOfServiceOut'][];
+    };
+    /**
+     * ItemsImportIn
+     * @description `csv`: the file, comma or semicolon, its columns those of the core's import (`external_id`, `name`, `path`,
+     *     `capacity`, `description`, `field.<key>`); `columns`: its own headers mapped to those; `dry_run`: check everything,
+     *     keep nothing.
+     */
+    ItemsImportIn: {
+      /**
+       * Category Id
+       * Format: uuid
+       */
+      category_id: string;
+      /** Csv */
+      csv: string;
+      /** Columns */
+      columns?: {
+        [key: string]: string;
+      } | null;
+      /**
+       * Dry Run
+       * @default false
+       */
+      dry_run?: boolean;
     };
     /** LeaveDefaultIn */
     LeaveDefaultIn: {
@@ -1627,6 +1877,23 @@ export interface components {
       resource_ids?: string[];
     };
     /**
+     * OwnHoursOut
+     * @description A category's or an item's opening hours: `own`, a calendar of its own (or one chosen in Advanced); else the
+     *     hours it follows, its category's or the product's. `weeks`: those in force, a parent's when the calendar has
+     *     none.
+     */
+    OwnHoursOut: {
+      /** Own */
+      own: boolean;
+      /**
+       * Calendar Id
+       * Format: uuid
+       */
+      calendar_id: string;
+      /** Weeks */
+      weeks: components['schemas']['WeekPatternIn'][];
+    };
+    /**
      * PeopleCheckOut
      * @description The last nightly check (M10 spec §4.1): when it ran, and what it repaired or found, each a `code` with the
      *     person (`resource_id`) or workspace it was about.
@@ -1866,6 +2133,36 @@ export interface components {
        */
       overridable?: boolean;
     };
+    /**
+     * ProductHoursIn
+     * @description The product's opening hours with its public holidays and closed days; `null` (or left out) keeps those.
+     */
+    ProductHoursIn: {
+      /** Weeks */
+      weeks: components['schemas']['WeekPatternIn'][];
+      /** Holidays */
+      holidays?: components['schemas']['HolidayRegionIn'][] | null;
+      /** Exceptions */
+      exceptions?: components['schemas']['CalendarExceptionIn'][] | null;
+    };
+    /**
+     * ProductHoursOut
+     * @description The product's opening hours, public holidays and closed days (`hours: []`) or shorter days, as a calendar has
+     *     them.
+     */
+    ProductHoursOut: {
+      /**
+       * Calendar Id
+       * Format: uuid
+       */
+      calendar_id: string;
+      /** Weeks */
+      weeks: components['schemas']['WeekPatternIn'][];
+      /** Holidays */
+      holidays: components['schemas']['HolidayRegionIn'][];
+      /** Exceptions */
+      exceptions: components['schemas']['CalendarExceptionIn'][];
+    };
     /** QualificationChanged */
     QualificationChanged: {
       /** Future Bookings */
@@ -2016,6 +2313,62 @@ export interface components {
       resource_id: string | null;
       /** Errors */
       errors: components['schemas']['ImportIssueOut'][];
+    };
+    /** ResourceOut */
+    ResourceOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Resource Type Id
+       * Format: uuid
+       */
+      resource_type_id: string;
+      /** Name */
+      name: string;
+      /** Capacity */
+      capacity: number;
+      /** Fields */
+      fields: {
+        [key: string]: unknown;
+      };
+      /** Calendar Id */
+      calendar_id: string | null;
+      /** User Id */
+      user_id: string | null;
+      /**
+       * Active Until
+       * @description The last day it's in use (M10 spec §3.15), in the workspace's zone: a timeline of a window that starts after it leaves the resource out unless it has a booking there; listing and booking it are unchanged. None: always.
+       */
+      active_until?: string | null;
+      /** Description */
+      description: string | null;
+      /** Metadata */
+      metadata: {
+        [key: string]: unknown;
+      };
+      /** External Id */
+      external_id: string | null;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
+    };
+    /**
+     * RulesIn
+     * @description The notice and length rules; null: none of that kind.
+     */
+    RulesIn: {
+      notice: components['schemas']['Bounds'] | null;
+      duration: components['schemas']['Bounds'] | null;
     };
     /**
      * WeekPatternIn
@@ -3871,7 +4224,7 @@ export interface operations {
     };
     requestBody: {
       content: {
-        'application/json': components['schemas']['RequiredIn'];
+        'application/json': components['schemas']['CategoryPatch'];
       };
     };
     responses: {
@@ -3881,8 +4234,278 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          'application/json': components['schemas']['RequiredOut'];
+          'application/json': components['schemas']['CategoryOut'];
         };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_post_item: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ItemIn'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResourceOut'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_post_items_import: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ItemsImportIn'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResourceImportOut'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_post_category_ids: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        resource_type_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['IdsGiven'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_remove_group: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        node_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
       /** @description Unauthorized */
       401: {
@@ -4084,7 +4707,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          'application/json': components['schemas']['HoursOut'];
+          'application/json': components['schemas']['ProductHoursOut'];
         };
       };
       /** @description Unauthorized */
@@ -4143,7 +4766,7 @@ export interface operations {
     };
     requestBody: {
       content: {
-        'application/json': components['schemas']['open_scheduler_products__equipment__hours__HoursIn'];
+        'application/json': components['schemas']['ProductHoursIn'];
       };
     };
     responses: {
@@ -4153,7 +4776,74 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          'application/json': components['schemas']['HoursOut'];
+          'application/json': components['schemas']['ProductHoursOut'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_get_category_hours: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        resource_type_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['OwnHoursOut'];
         };
       };
       /** @description Unauthorized */
@@ -4339,6 +5029,73 @@ export interface operations {
       };
     };
   };
+  products_get_item_hours: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        resource_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['OwnHoursOut'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
   products_put_item_hours: {
     parameters: {
       query?: never;
@@ -4475,12 +5232,155 @@ export interface operations {
       };
     };
   };
+  products_put_category_limits: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        resource_type_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RulesIn'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BookingTypeOut'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_put_item_limits: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        resource_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RulesIn'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BookingTypeOut'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
   products_get_qualifications: {
     parameters: {
       query?: {
         user_id?: string | null;
         target_id?: string | null;
         expiring_days?: number | null;
+        current?: boolean;
         limit?: number;
         cursor?: string | null;
       };

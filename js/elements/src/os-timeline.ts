@@ -20,9 +20,10 @@
  * is down. A bar the user drags, resizes, edits or changes keeps what the user sees until they're done, and loads
  * wait for them too.
  *
- * UI plugins (M4 spec §10) add to it through its `registry` (`defaultRegistry` unless set): a second line on bars,
- * tooltip lines, items in the booking menu, and buttons in a toolbar of our own above the timeline. Their texts, and the
- * server plugins' (`GET /v1/plugins`), join the element's messages.
+ * UI plugins (M4 spec §10) add to it through its `registry` (`defaultRegistry` unless set): a second line on bars (and
+ * a booking's name in place of its type's, M10 spec §6.3), tooltip lines, items in the booking menu, and buttons in a
+ * toolbar of our own above the timeline. Their texts, and the server plugins' (`GET /v1/plugins`), join the element's
+ * messages.
  *
  * The toolbar starts with our own controls (M5 spec §8–§10; `controls="off"` leaves them to the page): Today, Back and
  * Forward, the period's title and the view (day, week, month, year), "Group by" (the workspace tree, a resource field,
@@ -834,7 +835,7 @@ export class OsTimeline extends HTMLElement {
       ],
       eventRenderer: ({ eventRecord }: { eventRecord: EventModel }) =>
         barHtml(
-          eventRecord.name ?? '',
+          this.#plugins.barName(() => this.#bookingContext(eventRecord)) || (eventRecord.name ?? ''),
           eventRecord.get('seriesId'),
           StringHelper.encodeHtml,
           this.#barExtra(eventRecord),

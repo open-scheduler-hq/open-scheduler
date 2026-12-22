@@ -70,11 +70,6 @@ describe('the builtin pages', () => {
     expect(await screen.findByRole('heading', { level: 1, name: title })).toBeTruthy();
   });
 
-  it('shows the not-found page for an admin’s page that comes later', async () => {
-    renderApp('/o/a/equipment/catalogue', equipmentWorld({ held: ADMIN }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Page not found' })).toBeTruthy();
-  });
-
   it('shows no “Today at the desk” to a borrower, and the page isn’t theirs', async () => {
     const app = renderApp('/o/a/equipment', equipmentWorld({ held: BORROWER }));
     const nav = await screen.findByRole('navigation', { name: 'Navigation' });
@@ -198,37 +193,42 @@ describe('useEquipment', () => {
 
   it('reads the zone, the categories with their types’ steps, the sites and what the person may do', async () => {
     renderTree('/o/a/equipment', equipmentWorld({ held: DESK }), <Probe />);
+    const categories = [
+      {
+        id: 'rt-instrument',
+        name: 'Instruments',
+        bookingType: 'bt-instrument',
+        preset: 'instrument',
+        minuteStep: 30,
+        handover: 'staff',
+        qualificationRequired: true,
+        archived: false,
+      },
+      {
+        id: 'rt-loan',
+        name: 'Loan items',
+        bookingType: 'bt-loan',
+        preset: 'loan',
+        minuteStep: 30,
+        handover: 'staff',
+        qualificationRequired: false,
+        archived: false,
+      },
+      {
+        id: 'rt-room',
+        name: 'Meeting rooms',
+        bookingType: 'bt-room',
+        preset: 'room',
+        minuteStep: 15,
+        handover: 'none',
+        qualificationRequired: false,
+        archived: false,
+      },
+    ];
     expect(await read()).toEqual({
       zone: 'Europe/Berlin',
-      categories: [
-        {
-          id: 'rt-instrument',
-          name: 'Instruments',
-          bookingType: 'bt-instrument',
-          preset: 'instrument',
-          minuteStep: 30,
-          handover: 'staff',
-          qualificationRequired: true,
-        },
-        {
-          id: 'rt-loan',
-          name: 'Loan items',
-          bookingType: 'bt-loan',
-          preset: 'loan',
-          minuteStep: 30,
-          handover: 'staff',
-          qualificationRequired: false,
-        },
-        {
-          id: 'rt-room',
-          name: 'Meeting rooms',
-          bookingType: 'bt-room',
-          preset: 'room',
-          minuteStep: 15,
-          handover: 'none',
-          qualificationRequired: false,
-        },
-      ],
+      categories,
+      allCategories: categories,
       sites: [
         { id: 'n-main', label: 'Main' },
         { id: 'n-north', label: 'North' },
@@ -248,7 +248,16 @@ describe('useEquipment', () => {
       },
     });
     renderTree('/o/a/equipment', world, <Probe />);
-    expect((await read()).categories.map((category: { id: string }) => category.id)).toEqual(['rt-instrument']);
+    const data = await read();
+    expect(data.categories.map((category: { id: string }) => category.id)).toEqual(['rt-instrument']);
+    // The admin's pages still show them, as archived.
+    expect(
+      data.allCategories.map((category: { id: string; archived: boolean }) => [category.id, category.archived]),
+    ).toEqual([
+      ['rt-instrument', false],
+      ['rt-loan', true],
+      ['rt-room', true],
+    ]);
   });
 
   it('lets a borrower do neither, and an admin both', async () => {

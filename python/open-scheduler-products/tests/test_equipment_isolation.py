@@ -57,6 +57,7 @@ def _theirs(place: Place) -> dict[str, str]:
     place.hooks.known.add("mia")
     held = call("POST", f"{API}/qualifications", body, status=201)["id"]
     outage = call("POST", f"{API}/items/{item}/out-of-service", {}, status=201)["id"]
+    call("POST", f"{API}/categories", {"name": "Telescopes"}, status=201)
     return {"kind": kind, "item": item, "qualification": held, "outage": outage, "site": site, "booking": booked}
 
 
@@ -67,15 +68,22 @@ def _state(place: Place) -> list[Any]:
 
 ROUTES: list[tuple[str, str, Any]] = [
     ("PATCH", "/categories/{kind}", MARK),
+    ("PATCH", "/categories/{kind}", {"name": "Taken over"}),
+    ("GET", "/categories/{kind}/hours", None),
+    ("GET", "/items/{item}/hours", None),
     ("DELETE", "/categories/{kind}", None),
     ("PUT", "/categories/{kind}/hours", HOURS),
     ("DELETE", "/categories/{kind}/hours", None),
     ("GET", "/items/{item}", None),
     ("PATCH", "/items/{item}", MARK),
     ("PUT", "/items/{item}/hours", HOURS),
+    ("PUT", "/categories/{kind}/rules", {"notice": {"min": "P1D"}, "duration": None}),
+    ("PUT", "/items/{item}/rules", {"notice": {"min": "P1D"}, "duration": None}),
+    ("POST", "/categories/{kind}/ids", None),
     ("DELETE", "/items/{item}/hours", None),
     ("POST", "/items/{item}/out-of-service", {}),
     ("POST", "/outages/{outage}/reopen", None),
+    ("DELETE", "/groups/{site}", None),
     ("PATCH", "/qualifications/{qualification}", {"valid_until": None}),
     ("DELETE", "/qualifications/{qualification}", None),
 ]
@@ -89,6 +97,15 @@ def test_equipment_isolation(place: Place) -> None:
     for kind, target in (("item", ids["item"]), ("category", ids["kind"])):
         body = {"user_id": "mia", "target_kind": kind, "target_id": target}
         place.call("POST", f"{API}/qualifications", body, status=422)
+    imported = {"category_id": ids["kind"], "csv": "external_id,name\nr9,Room 9\n"}
+    place.call("POST", f"{API}/items/import", imported, status=404)
+    # an item of their category, or under their group, isn't made
+    place.call("POST", f"{API}/items", {"category_id": ids["kind"], "name": "Mine"}, status=404)
+    own = next(c["resource_type_id"] for c in place.call("GET", API, status=200)["categories"])
+    body = {"category_id": own, "name": "Mine", "parent_id": ids["site"]}
+    answer = place.call("POST", f"{API}/items", body, status=422)
+    assert [(e["code"], e["path"]) for e in answer["errors"]] == [("reference.not_found", ["parent_id"])]
+    assert place.call("GET", "/resources", status=200, params={"q": "Mine"})["items"] == []
     for key in ("category", "site"):
         place.call("GET", f"{API}/find?{WHEN}&{key}={ids['kind' if key == 'category' else 'site']}", status=422)
     assert _state(place) == before
@@ -107,8 +124,12 @@ def test_lists_and_settings_never_cross(place: Place) -> None:
     asked = f"{API}/out-of-service?booking_id={ids['booking']}"
     assert place.call("GET", asked, status=200, tenant="globex")["booking_ids"] == [ids["booking"]]
     assert place.call("GET", asked, status=200)["booking_ids"] == []
-    place.call("PUT", f"{API}/hours", HOURS, status=200)
+    listed = place.call("GET", f"{API}/qualifications", status=200, params={"current": True})
+    assert listed["items"] == []
+    closed = [{"start_date": "2027-03-15", "end_date": "2027-03-15"}]
+    place.call("PUT", f"{API}/hours", {**HOURS, "holidays": [], "exceptions": closed}, status=200)
     place.call("POST", f"{API}/categories", {"name": "Cameras"}, status=201)
+    place.call("POST", f"{API}/categories", {"name": "Telescopes"}, status=201)  # a name only globex has
     assert _state(place) == before
 
 

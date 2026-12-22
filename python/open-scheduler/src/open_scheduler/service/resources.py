@@ -2,7 +2,7 @@
 
 import uuid
 from collections.abc import Collection, Iterable, Sequence
-from typing import Any
+from typing import Any, Final
 
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
@@ -46,9 +46,10 @@ from .references import reference_issues, type_for_values, unique_issues
 from .visibility import Visibility
 from .write_targets import changed_keys
 
-__all__ = ["Resources", "remove_node_keep_children"]
+__all__ = ["MAX_LISTED_IDS", "Resources", "remove_node_keep_children"]
 
 _BATCH = 500  # ids per IN list
+MAX_LISTED_IDS: Final = 100  # the list's `id` filter
 
 
 def _like_escape(text: str) -> str:
@@ -114,13 +115,19 @@ class Resources:
         external_id: str | None = None,
         q: str | None = None,
         user_id: str | None = None,
+        ids: Collection[uuid.UUID] | None = None,
         include: Collection[str] = (),
     ) -> ResourcePage:
-        """`user_id`: the resource that is this user, if any (M3 spec §2.1). `include=["users"]` adds the names of the
-        users and groups the page's `principals` fields name, as the reader sees those fields (M8 spec §2.1)."""
+        """`user_id`: the resource that is this user, if any (M3 spec §2.1). `ids`: only these (1–100), in the list's
+        order; one that doesn't exist is left out. `include=["users"]` adds the names of the users and groups the
+        page's `principals` fields name, as the reader sees those fields (M8 spec §2.1)."""
         check_filters(external_id=external_id, q=q, user_id=user_id)
+        if ids is not None and not 1 <= len(ids) <= MAX_LISTED_IDS:
+            raise_issues([Issue("value.invalid", ("id",), {"reason": "count", "max": MAX_LISTED_IDS})])
         with self._ctx.read() as s:
             base = select(Resource)
+            if ids is not None:
+                base = base.where(Resource.id.in_(set(ids)))
             if resource_type_id is not None:
                 base = base.where(Resource.resource_type_id == resource_type_id)
             if external_id is not None:

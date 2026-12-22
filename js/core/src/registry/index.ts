@@ -29,6 +29,14 @@ export interface BarTextContribution extends Contribution {
   render(ctx: BookingContext): string | null | undefined;
 }
 
+/**
+ * A booking's name on its bar, in place of its type's (a room's bookings say what they're for, M10 spec §6.3): plain
+ * text, which the component escapes; the first that returns text wins, and with none the type names it.
+ */
+export interface BarNameContribution extends Contribution {
+  render(ctx: BookingContext): string | null | undefined;
+}
+
 /** A tooltip line: a label and a value, both plain text. */
 export type TooltipLine = readonly [label: string, value: string];
 
@@ -104,10 +112,14 @@ export interface SettingsPanelContribution extends Contribution {
   mount(element: HTMLElement, context: SettingsPanelContext): void | (() => void);
 }
 
-/** The points of M4 (spec §10.2), M5 (`fieldEditors`, M5 spec §5.1) and M7 (`settingsPanels`, M7 spec §3.2). */
+/**
+ * The points of M4 (spec §10.2), M5 (`fieldEditors`, M5 spec §5.1), M7 (`settingsPanels`, M7 spec §3.2) and M10
+ * (`barName`, M10 spec §6.3).
+ */
 export interface Points {
   messages: MessagesContribution;
   barText: BarTextContribution;
+  barName: BarNameContribution;
   tooltipLines: TooltipLinesContribution;
   bookingActions: ActionContribution<BookingContext>;
   toolbarActions: ActionContribution<ViewContext>;
@@ -170,6 +182,11 @@ export interface BookingContext extends ViewContext {
   readonly type: BookingType | undefined;
   /** What the user may do with the booking (M3 spec §3.8): `update`, `delete`, `cancel`, `approve`. */
   readonly allowed: readonly BookingAction[];
+  /**
+   * A person's name as the view's read gave it (M5 spec §12.5: the bookings' `created_by` and `booked_for`); '' for
+   * nobody, and for one the read didn't name.
+   */
+  personName(id: string | null): string;
 }
 
 export interface UiPlugin {

@@ -34,7 +34,7 @@ _FIELDS: Final[dict[str, dict[str, Any]]] = {
     "image": {"label": {"en": "Picture", "de": "Bild"}, "type": "image"},
     "serial_number": {"label": {"en": "Serial number", "de": "Seriennummer"}, "type": "text"},
     "seats": {"label": {"en": "Seats", "de": "Plätze"}, "type": "number"},
-    "location": {"label": {"en": "Location", "de": "Standort"}, "type": "text"},
+    "location": {"label": {"en": "Location", "de": "Lage"}, "type": "text"},  # in German a site is a Standort
     "responsible": {
         "label": {"en": "Responsible", "de": "Verantwortlich"},
         "type": "principals",

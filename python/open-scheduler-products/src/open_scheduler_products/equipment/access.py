@@ -16,13 +16,17 @@ from open_scheduler.schemas import (
     ResourceOut,
     ResourcePatch,
     ResourceTypeOut,
+    ResourceTypePatch,
 )
 
 from ..models import EquipmentCategoryRow
 
-__all__ = ["CategoryKept", "keep_categories", "widens_catalogue"]
+__all__ = ["KEPT_FIELDS", "CategoryKept", "FieldKept", "keep_categories", "widens_catalogue"]
 
 _ROWS: Final = "products.equipment_categories"
+KEPT_FIELDS: Final = {"image": "image", "responsible": "principals"}
+"""A category's fields the pages read, with their types: its picture, and the Responsible who approves (M10 spec
+§6.1)."""
 
 
 class CategoryKept(SchedulerError):
@@ -30,6 +34,13 @@ class CategoryKept(SchedulerError):
 
     status = 409
     default_code = "products.category_kept"
+
+
+class FieldKept(SchedulerError):
+    """A category's picture and Responsible fields can't be removed, nor given another type."""
+
+    status = 409
+    default_code = "products.field_kept"
 
 
 def _rows(read: Session) -> dict[uuid.UUID, uuid.UUID]:
@@ -81,7 +92,10 @@ def _writes_item(write: Write, rows: dict[uuid.UUID, uuid.UUID]) -> bool:
 
 
 def keep_categories(action: str, write: Write, read: Session) -> None:
-    """The guard: neither type of a category is deleted alone. The catalogue's own delete removes the row first."""
+    """The guard: neither type of a category is deleted alone (the catalogue's own delete removes the row first), and
+    a category keeps its picture and Responsible fields with their types."""
+    if write.op == "update":
+        _keep_fields(action, write, read)
     if write.op != "delete":
         return
     record = write.record
@@ -93,3 +107,16 @@ def keep_categories(action: str, write: Write, read: Session) -> None:
         return
     if read.scalars(held).first() is not None:
         raise CategoryKept("delete the category in Equipment's catalogue instead")
+
+
+def _keep_fields(action: str, write: Write, read: Session) -> None:
+    record, body = write.record, write.body
+    if action != "resource_type.write" or not isinstance(record, ResourceTypeOut):
+        return
+    if not isinstance(body, ResourceTypePatch) or body.field_defs is None or record.id not in _rows(read):
+        return
+    before = {d.key: d.type for d in record.field_defs}
+    after = {d.key: d.type for d in body.field_defs}
+    for key, own in KEPT_FIELDS.items():  # one given another type elsewhere may be set back to its own
+        if key in before and (key not in after or (before[key] == own and after[key] != own)):
+            raise FieldKept(f"the field {key!r} is one the category's pages use", params={"key": key})

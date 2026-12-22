@@ -8,12 +8,13 @@
  * `@page` rule in the stylesheet (an inline `<style>` is blocked by `style-src 'self'`); print hides the app's chrome.
  * When the codes hold a loopback address, the page warns that a phone can't open them.
  */
-import { useId, useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { unwrap } from '../api/problems';
 import type { NodeOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
+import { SelectField } from '../ui/field';
 import { Loaded } from '../ui/loaded';
 import { useWorkspaceAdmin, WorkspaceSection } from './workspace-layout';
 
@@ -57,8 +58,11 @@ export function isLoopback(link: string): boolean {
   return host === 'localhost' || host.endsWith('.localhost') || host === '[::1]' || /^127(\.\d{1,3}){3}$/.test(host);
 }
 
-/** The groups of the tree (its label nodes), each named with its ancestors, in tree order. */
-function groupsOf(nodes: readonly NodeOut[]): { id: string; name: string }[] {
+/**
+ * The groups of the tree (its label nodes), each named with its ancestors joined by `separator` (Advanced's " › ";
+ * Equipment names a place as its Catalogue and its CSV files do), in tree order.
+ */
+export function groupsOf(nodes: readonly NodeOut[], separator = ' › '): { id: string; name: string }[] {
   const children = new Map<string | null, NodeOut[]>();
   for (const node of nodes) {
     const siblings = children.get(node.parent_id ?? null) ?? [];
@@ -71,7 +75,7 @@ function groupsOf(nodes: readonly NodeOut[]): { id: string; name: string }[] {
     for (const node of children.get(parent) ?? []) {
       if (node.label === null || node.label === undefined) continue;
       const names = [...path, node.label];
-      found.push({ id: node.id, name: names.join(' › ') });
+      found.push({ id: node.id, name: names.join(separator) });
       walk(node.id, names);
     }
   };
@@ -95,60 +99,41 @@ function QrCode(props: { code: Code }) {
   );
 }
 
-export function QrSheetPage() {
+/**
+ * The sheet of `workspace`'s codes, or of the group `node` (null: the whole tree): the paper, Print and the loopback
+ * warning in the controls' bar after `children` (the page's own controls), then the codes. Advanced's page and
+ * Equipment's Catalogue draw it.
+ */
+export function QrSheet(props: { workspace: string; node: string | null; children?: ReactNode }) {
   const { t } = useI18n();
-  const { workspace } = useWorkspaceAdmin();
-  const { app, library } = useClients();
-  const [node, setNode] = useState('');
+  const { app } = useClients();
+  const { workspace, node } = props;
   const [paper, setPaper] = useState<Paper>('a4');
-  const partId = useId();
-  const paperId = useId();
-  const nodes = useApi(
-    (signal) =>
-      unwrap(
-        library.GET('/v1/workspaces/{workspace_id}/nodes', {
-          params: { path: { workspace_id: workspace.id } },
-          signal,
-        }),
-      ),
-    [library, workspace.id],
-  );
   const codes = useApi(
     async (signal) => {
       const text = await unwrap(
         app.GET('/v1/qr-sheet.svg', {
-          params: { query: { workspace: workspace.id, ...(node ? { node } : {}) } },
+          params: { query: { workspace, ...(node ? { node } : {}) } },
           parseAs: 'text',
           signal,
         }),
       );
       return readCodes(text as unknown as string);
     },
-    [app, workspace.id, node],
+    [app, workspace, node],
   );
-  const groups = groupsOf(nodes.data ?? []);
   const loopback = codes.data?.some((code) => isLoopback(code.link)) ?? false;
   return (
-    <WorkspaceSection label="app.workspaceAdmin.qr">
+    <>
       <div className="qr-controls">
-        <p className="qr-intro">{t('app.qr.intro')}</p>
-        <label htmlFor={partId}>{t('app.qr.part')}</label>
-        <select id={partId} value={node} onChange={(event) => setNode(event.target.value)}>
-          <option value="">{t('app.qr.wholeTree')}</option>
-          {groups.map((group) => (
-            <option key={group.id} value={group.id}>
-              {group.name}
-            </option>
-          ))}
-        </select>
-        <label htmlFor={paperId}>{t('app.qr.paper')}</label>
-        <select id={paperId} value={paper} onChange={(event) => setPaper(event.target.value as Paper)}>
-          {PAPERS.map((size) => (
-            <option key={size} value={size}>
-              {t(`app.qr.paper.${size}`)}
-            </option>
-          ))}
-        </select>
+        {props.children}
+        <SelectField
+          name="paper"
+          label={t('app.qr.paper')}
+          options={PAPERS.map((size) => ({ value: size, label: t(`app.qr.paper.${size}`) }))}
+          value={paper}
+          onChange={(event) => setPaper(event.target.value as Paper)}
+        />
         <button type="button" className="button primary" onClick={() => window.print()}>
           {t('app.qr.print')}
         </button>
@@ -167,6 +152,41 @@ export function QrSheetPage() {
           )}
         </div>
       </Loaded>
+    </>
+  );
+}
+
+export function QrSheetPage() {
+  const { t } = useI18n();
+  const { workspace } = useWorkspaceAdmin();
+  const { library } = useClients();
+  const [node, setNode] = useState('');
+  const nodes = useApi(
+    (signal) =>
+      unwrap(
+        library.GET('/v1/workspaces/{workspace_id}/nodes', {
+          params: { path: { workspace_id: workspace.id } },
+          signal,
+        }),
+      ),
+    [library, workspace.id],
+  );
+  const groups = groupsOf(nodes.data ?? []);
+  return (
+    <WorkspaceSection label="app.workspaceAdmin.qr">
+      <QrSheet workspace={workspace.id} node={node || null}>
+        <p className="qr-intro">{t('app.qr.intro')}</p>
+        <SelectField
+          name="part"
+          label={t('app.qr.part')}
+          options={[
+            { value: '', label: t('app.qr.wholeTree') },
+            ...groups.map((group) => ({ value: group.id, label: group.name })),
+          ]}
+          value={node}
+          onChange={(event) => setNode(event.target.value)}
+        />
+      </QrSheet>
     </WorkspaceSection>
   );
 }

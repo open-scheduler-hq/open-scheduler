@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { createApiClient, TimelineController } from '@open-scheduler/core';
+import { type Booking, createApiClient, TimelineController } from '@open-scheduler/core';
 import { describe, expect, it } from 'vitest';
 import { type PluginsHost, ViewPlugins } from '../src/views/view-plugins';
 
@@ -34,5 +34,59 @@ describe('ViewPlugins: the view context', () => {
 
   it('gives none before the view shows anything', () => {
     expect(new ViewPlugins(host(undefined)).viewContext()).toBeUndefined();
+  });
+});
+
+describe('ViewPlugins: a booking’s context', () => {
+  const booking = {
+    id: 'b1',
+    workspace_id: 'w1',
+    booking_type_id: 't1',
+    start: '2026-12-14T09:00:00Z',
+    end: '2026-12-14T10:00:00Z',
+    resources: [{ resource_id: 'r1', amount: 1 }],
+    fields: {},
+    description: 'Team sync',
+    metadata: {},
+    external_id: null,
+    created_by: 'u-desk',
+    booked_for: 'u-ada',
+    status: 'confirmed',
+    version: 1,
+    series_id: null,
+    recurrence_id: null,
+    approval_stage: null,
+    created_at: '2026-12-01T00:00:00Z',
+    updated_at: '2026-12-01T00:00:00Z',
+  } as unknown as Booking;
+
+  function listed(users: { id: string; display_name: string }[]) {
+    const made = host(null);
+    (made.controller as TimelineController).takeList({ bookings: [booking], allowed: { b1: ['update'] }, users });
+    return new ViewPlugins(made);
+  }
+
+  it('names its people as the read gave them, and nobody it didn’t name', () => {
+    const ctx = listed([
+      { id: 'u-ada', display_name: 'Ada' },
+      { id: 'u-blank', display_name: '' },
+    ]).bookingContext('b1', ['update']);
+    expect(ctx?.personName('u-ada')).toBe('Ada');
+    expect(ctx?.personName('u-desk')).toBe('');
+    expect(ctx?.personName('u-blank')).toBe('');
+    expect(ctx?.personName(null)).toBe('');
+  });
+
+  it('gives a bar the name a plugin gives the booking, else none: its type’s then', () => {
+    const plugins = listed([{ id: 'u-ada', display_name: 'Ada' }]);
+    const context = () => plugins.bookingContext('b1', ['update']);
+    expect(plugins.barName(context)).toBe('');
+    plugins.registry.add('barName', {
+      id: 'who',
+      plugin: 't',
+      render: (ctx) => ctx.booking.description || ctx.personName(ctx.booking.booked_for),
+    });
+    expect(plugins.barName(context)).toBe('Team sync');
+    expect(plugins.barName(() => undefined)).toBe('');
   });
 });

@@ -301,16 +301,25 @@ Its routes, under `/v1/plugins/products/equipment`:
 | Route | Who | What |
 |---|---|---|
 | `GET /` | members | the workspace, the categories, the items that need a qualification, and `can` |
-| `POST /categories`, `DELETE /categories/{id}` | equipment admins | add one from a preset (`instrument`, `loan`, `room`); delete an empty one |
-| `PATCH /categories/{id}`, `PATCH /items/{id}` | equipment admins | `qualification_required` |
-| `GET`, `PUT /hours`; `PUT`, `DELETE /categories/{id}/hours` and `/items/{id}/hours` | members read, equipment admins write | the opening hours, and own hours |
-| `GET`, `POST /qualifications`, `PATCH`, `DELETE /qualifications/{id}`; `GET /qualifications/mine` | equipment admins; everyone's own | who may book what, until when |
+| `POST /categories`, `DELETE /categories/{id}` | equipment admins | add one from a preset (`instrument`, `loan`, `room`); delete an empty one, with the quotas that count only it |
+| `PATCH /categories/{id}` | equipment admins | `name` (its resource type, booking type and own hours, in one write; 409 `products.category_name_taken` when another resource type, or a booking type of Equipment's workspace, has it), `qualification_required` |
+| `PATCH /items/{id}` | equipment admins | `qualification_required` |
+| `POST /items` | equipment admins | an item and its place in the tree (a group, 422 `not_a_group` otherwise) in one write; it gets an `external_id` (`eq-…`) when none is sent |
+| `POST /categories/{id}/ids` | equipment admins | gives each of a category's items without an `external_id` one, in one write (`given`): call it before a download, so that the file imports back |
+| `POST /items/import` | equipment admins | a category's items from CSV, matched by `external_id` (§3.13's `import_resources`), `dry_run` first |
+| `PUT /categories/{id}/rules`, `PUT /items/{id}/rules` | equipment admins | notice and length: the category's (the first rule of a kind for every item that refuses; any other, such as one that only warns, stays as Advanced set it), or an item's own (rules limited to it that refuse, shared by items with equal bounds; 409 `products.rules_full`, 409 `products.rule_in_advanced` when a warning of that kind was limited to the item in Advanced); a maximum of zero is refused |
+| `DELETE /groups/{id}` | equipment admins | a group of the tree, only when nothing is under it (409 `products.group_not_empty`) |
+| `GET`, `PUT /hours` | members read, equipment admins write | the opening hours, public holidays and closed days |
+| `GET`, `PUT`, `DELETE /categories/{id}/hours` and `/items/{id}/hours` | equipment admins | own hours (`GET`: `own`, and the weeks it follows) |
+| `GET`, `POST /qualifications` (`current`, `expiring_days`), `PATCH`, `DELETE /qualifications/{id}`; `GET /qualifications/mine` | equipment admins; everyone's own | who may book what, until when |
 | `POST /items/{id}/out-of-service`, `GET /outages` (paged), `POST /outages/{id}/reopen` | desk staff, equipment admins | out of service, with the bookings in the way |
 | `GET /find?start&end&category&site&free&amount` | members | Find & book: each item's units left then and what a booking of it would draw, 50 a page |
 | `GET /items/{id}` | members | an item for its page: its category, whether the caller is qualified, what of it is out of service |
 | `GET /out-of-service?booking_id=…` | members | of up to 50 bookings the caller may see, those whose item is out of service in their time |
 
-A category's `{id}` is its resource type's. Items, the tree and the booking types' rules use the core API.
+A category's `{id}` is its resource type's. A category's `image` and `responsible` fields can't be removed or retyped
+(409 `products.field_kept`). Items' other changes, the tree's moves and a booking type's other fields use the core
+API.
 
 ## In the app
 

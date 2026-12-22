@@ -71,6 +71,23 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
         "products.not_a_category": "There’s no such category.",
         "products.not_an_item": "There’s no such item.",
         "products.category_in_use": "This category still has items or bookings: move or delete them first.",
+        "products.category_name_taken": "The name “{name}” is in use already. Choose another name.",
+        "products.field_kept": (
+            "The picture and the Responsible field belong to every category: they can’t be removed or given another "
+            "type."
+        ),
+        "products.rules_full": (
+            "This category holds the most booking rules it can ({max}): give items the same limits as others, or "
+            "remove some."
+        ),
+        "products.rule_in_advanced": (
+            "A warning about {kind, select, notice {how far ahead} other {how long}} bookings may be is set for this "
+            "item in Advanced: change it there."
+        ),
+        "products.group_not_empty": (
+            "{entries, plural, one {One entry is still in this group} other {# entries are still in this group}}: "
+            "move or remove them first."
+        ),
         "products.category_kept": (
             "This belongs to a category of Equipment & rooms: delete the category in the catalogue instead."
         ),
@@ -81,7 +98,10 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
         "products.qualification_exists": "This person already has this qualification: change its end instead.",
         "products.not_a_qualification": "There’s no such qualification.",
         "products.maintenance_by_desk": "Maintenance is planned by the desk: take the item out of service instead.",
-        "products.maintenance_gone": "The Maintenance booking type was deleted: nothing can be taken out of service.",
+        "products.maintenance_gone": (
+            "Maintenance was deleted from Equipment & rooms, so nothing can be taken out of service. Ask the "
+            "organization’s administrators."
+        ),
         "products.already_out_of_service": (
             "{left, plural, =0 {This is already out of service in that time.} one {Only one piece is still in "
             "service in that time.} other {Only # pieces are still in service in that time.}}"
@@ -121,6 +141,7 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
         "products.equipment.role.desk": "Desk staff",
         "products.equipment.role.admin": "Equipment admin",
         "products.equipment.page.home": "Find & book",
+        "products.equipment.page.calendar": "Rooms",
         "products.equipment.page.bookings": "My bookings",
         "products.equipment.page.desk": "Today at the desk",
         "products.equipment.page.catalogue": "Catalogue",
@@ -204,12 +225,29 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
         "products.leave.notice.withdrawn.title": "{type} zurückgezogen",
         "products.leave.notice.withdrawn.line.1": "{start} – {end}",
         "products.permission.catalogue_manage": "Gerätekatalog verwalten",
-        "products.permission.equipment_out_of_service": "Geräte außer Betrieb nehmen",
+        "products.permission.equipment_out_of_service": "Gegenstände außer Betrieb nehmen",
         "products.equipment_not_active": "Geräte & Räume ist in dieser Organisation nicht hinzugefügt.",
         "products.not_a_category": "Diese Kategorie gibt es nicht.",
-        "products.not_an_item": "Dieses Gerät gibt es nicht.",
+        "products.not_an_item": "Diesen Gegenstand gibt es nicht.",
         "products.category_in_use": (
-            "Diese Kategorie hat noch Geräte oder Buchungen: Verschieben oder löschen Sie diese zuerst."
+            "Diese Kategorie hat noch Gegenstände oder Buchungen: Verschieben oder löschen Sie diese zuerst."
+        ),
+        "products.category_name_taken": "Der Name „{name}“ ist bereits vergeben. Wählen Sie einen anderen Namen.",
+        "products.field_kept": (
+            "Das Bild und das Feld „Verantwortlich“ gehören zu jeder Kategorie: Sie können weder entfernt werden noch "
+            "einen anderen Typ bekommen."
+        ),
+        "products.rules_full": (
+            "Diese Kategorie hat bereits so viele Buchungsregeln wie möglich ({max}): Geben Sie Gegenständen dieselben "
+            "Grenzen wie anderen, oder entfernen Sie einige."
+        ),
+        "products.rule_in_advanced": (
+            "Für diesen Gegenstand ist unter „Erweitert“ eine Warnung {kind, select, notice {zur Vorlaufzeit} other "
+            "{zur Dauer}} eingerichtet: Ändern Sie sie dort."
+        ),
+        "products.group_not_empty": (
+            "{entries, plural, one {In dieser Gruppe ist noch ein Eintrag} other {In dieser Gruppe sind noch # "
+            "Einträge}}: Verschieben oder entfernen Sie diese zuerst."
         ),
         "products.category_kept": (
             "Das gehört zu einer Kategorie von Geräte & Räume: Löschen Sie stattdessen die Kategorie im Katalog."
@@ -220,9 +258,12 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
         "products.qualification_expired": "Die Einweisung dafür gilt nicht bis zum Ende der Buchung.",
         "products.qualification_exists": "Diese Person hat diese Einweisung bereits: Ändern Sie stattdessen ihr Ende.",
         "products.not_a_qualification": "Diese Einweisung gibt es nicht.",
-        "products.maintenance_by_desk": "Wartungen plant die Ausgabe: Nehmen Sie das Gerät stattdessen außer Betrieb.",
+        "products.maintenance_by_desk": (
+            "Wartungen plant die Ausgabe: Nehmen Sie den Gegenstand stattdessen außer Betrieb."
+        ),
         "products.maintenance_gone": (
-            "Die Buchungsart „Wartung“ wurde gelöscht, daher lässt sich nichts außer Betrieb nehmen."
+            "„Wartung“ wurde aus Geräte & Räume gelöscht, daher lässt sich nichts außer Betrieb nehmen. Wenden Sie "
+            "sich an die Administratoren der Organisation."
         ),
         "products.already_out_of_service": (
             "{left, plural, =0 {Das ist in dieser Zeit bereits außer Betrieb.} one {In dieser Zeit ist nur noch "
@@ -248,11 +289,12 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
         ),
         "products.equipment.q.sites": "Standorte",
         "products.equipment.q.sites.help": (
-            "Gebäude oder Orte, an denen sich die Geräte befinden. Räume und Labore lassen sich darin später anlegen."
+            "Gebäude oder Orte, an denen sich die Gegenstände befinden. Räume und Labore lassen sich darin später "
+            "anlegen."
         ),
         "products.equipment.q.opening": "Öffnet um",
         "products.equipment.q.opening.help": (
-            "Montag bis Freitag. Kategorien und einzelne Geräte können später eigene Zeiten haben."
+            "Montag bis Freitag. Kategorien und einzelne Gegenstände können später eigene Zeiten haben."
         ),
         "products.equipment.q.closing": "Schließt um",
         "products.equipment.q.closing.help": "Buchungen beginnen und enden innerhalb der Öffnungszeiten.",
@@ -266,6 +308,7 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
         "products.equipment.role.desk": "Ausgabe",
         "products.equipment.role.admin": "Geräteverwaltung",
         "products.equipment.page.home": "Suchen & buchen",
+        "products.equipment.page.calendar": "Räume",
         "products.equipment.page.bookings": "Meine Buchungen",
         "products.equipment.page.desk": "Heute an der Ausgabe",
         "products.equipment.page.catalogue": "Katalog",

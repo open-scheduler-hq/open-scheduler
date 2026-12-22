@@ -6,7 +6,7 @@ import {
   type TooltipLine,
 } from '@open-scheduler/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { barLine, runAction, tooltipLines, visibleActions } from '../src/contributions';
+import { barLine, barName, runAction, tooltipLines, visibleActions } from '../src/contributions';
 
 const ACTIVE = new Set(['demo']);
 const MARKUP = '<img src=x onerror=alert(1)>';
@@ -59,6 +59,33 @@ describe('barLine', () => {
     expect(barLine(registry, ACTIVE, ctx, encode)).toBe('');
     registry.add('barText', { id: 'demo', plugin: 't', requires: 'demo', render: () => 'Demo' });
     expect(barLine(registry, new Set(), ctx, encode)).toBe('');
+  });
+});
+
+describe('barName', () => {
+  it('is the first text a contribution renders, as plain text: the bar encodes it with the rest', () => {
+    registry.add('barName', { id: 'none', plugin: 't', render: () => null });
+    registry.add('barName', { id: 'blank', plugin: 't', render: () => '  ' });
+    registry.add('barName', { id: 'ticket', plugin: 't', render: (c) => String(c.booking.fields.ticket) });
+    registry.add('barName', { id: 'later', plugin: 't', render: () => 'Later' });
+    expect(barName(registry, ACTIVE, ctx)).toBe('APO-7');
+    registry.add('barName', { id: 'none', plugin: 't', render: () => MARKUP });
+    expect(barName(registry, ACTIVE, ctx)).toBe(MARKUP);
+  });
+
+  it('skips a contribution that throws or renders something other than text, and logs each once', () => {
+    registry.add('barName', { id: 'throws', plugin: 't', render: fail });
+    registry.add('barName', { id: 'number', plugin: 't', render: () => 42 as unknown as string });
+    registry.add('barName', { id: 'ok', plugin: 't', render: () => 'OK' });
+    expect(barName(registry, ACTIVE, ctx)).toBe('OK');
+    barName(registry, ACTIVE, ctx);
+    expect(error).toHaveBeenCalledTimes(2);
+  });
+
+  it('is empty without a contribution, or when the server lacks the plugin one requires: the type names it', () => {
+    expect(barName(registry, ACTIVE, ctx)).toBe('');
+    registry.add('barName', { id: 'demo', plugin: 't', requires: 'demo', render: () => 'Demo' });
+    expect(barName(registry, new Set(), ctx)).toBe('');
   });
 });
 

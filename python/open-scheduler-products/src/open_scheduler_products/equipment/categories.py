@@ -8,17 +8,27 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from open_scheduler.errors import InUse, NotFound, SchedulerError
-from open_scheduler.schemas import BookingTypeIn, BookingTypePatch, ResourceOut, ResourceTypeIn
+from open_scheduler.schemas import (
+    BookingTypeIn,
+    BookingTypePatch,
+    CalendarPatch,
+    ResourceOut,
+    ResourceTypeIn,
+    ResourceTypePatch,
+)
 from open_scheduler.service import SchedulerSession
+from open_scheduler.storage.models import BookingType, ResourceType
 
+from ..leave.presets import fold
 from ..models import EquipmentCategoryRow, EquipmentItemRow, QualificationRow
-from .hours import HOURS_ID, NotReady, delete_own_calendar
+from .hours import HOURS_ID, NotReady, delete_own_calendar, own_calendar
 from .presets import QUALIFIED, Preset, booking_type, localized, resource_type
 
 __all__ = [
     "EQUIPMENT",
     "MAINTENANCE_ID",
     "CategoryInUse",
+    "CategoryNameTaken",
     "NotACategory",
     "NotAnItem",
     "add_category",
@@ -31,6 +41,8 @@ __all__ = [
     "item_of",
     "maintenance_type",
     "mark_item",
+    "name_free",
+    "rename_category",
     "restore_rule",
 ]
 
@@ -51,6 +63,13 @@ class CategoryInUse(SchedulerError):
     default_code = "products.category_in_use"
 
 
+class CategoryNameTaken(SchedulerError):
+    """Two categories of one name couldn't be told apart in a list (M10 D3)."""
+
+    status = 409
+    default_code = "products.category_name_taken"
+
+
 def category_external_id(preset: Preset) -> str:
     return f"products.category.{preset}"
 
@@ -64,7 +83,39 @@ def equipment_workspace_id(session: SchedulerSession) -> uuid.UUID:
 
 
 def categories(s: Session) -> list[EquipmentCategoryRow]:
-    return list(s.scalars(select(EquipmentCategoryRow).order_by(EquipmentCategoryRow.created_at)))
+    """By their names, ignoring case, then as written, then by id: the order lists and Find & book show them in."""
+    found = s.execute(
+        select(EquipmentCategoryRow, ResourceType.name).join(
+            ResourceType, ResourceType.id == EquipmentCategoryRow.resource_type_id
+        )
+    )
+    ordered = sorted(found, key=lambda pair: (pair[1].casefold(), pair[1], str(pair[0].resource_type_id)))
+    return [row for row, _ in ordered]
+
+
+def name_free(s: Session, name: str, workspace_id: uuid.UUID, own: EquipmentCategoryRow | None = None) -> None:
+    """409 `products.category_name_taken` when another resource type of the tenant (another category's, People's
+    person type, one made in Advanced) or another booking type of Equipment's workspace (Maintenance) has `name`,
+    ignoring case and spaces: a category's name is both. The category `own`'s two names stay its own."""
+    kinds = s.execute(select(ResourceType.id, ResourceType.name))
+    booked = s.execute(select(BookingType.id, BookingType.name).where(BookingType.workspace_id == workspace_id))
+    mine: set[uuid.UUID] = set() if own is None else {own.resource_type_id, own.booking_type_id}
+    wanted = fold(name)
+    if any(fold(found) == wanted and id not in mine for id, found in [*kinds, *booked]):
+        raise CategoryNameTaken("another category has this name", params={"name": name})
+
+
+def rename_category(session: SchedulerSession, row: EquipmentCategoryRow, name: str) -> None:
+    """Rename the category's resource type and booking type, as the caller, in the write that is running; and its own
+    opening hours' calendar, as the plugin (its name is the category's)."""
+    with session.read() as s:
+        name_free(s, name, row.workspace_id, row)
+    session.resource_types.update(row.resource_type_id, ResourceTypePatch(name=name))
+    session.booking_types.update(row.booking_type_id, BookingTypePatch(name=name))
+    calendar = own_calendar(session, row.resource_type_id)
+    if calendar is not None and calendar.name != name:
+        with session.as_plugin():
+            session.calendars.update(calendar.id, CalendarPatch(name=name))
 
 
 def maintenance_type(session: SchedulerSession, workspace_id: uuid.UUID) -> uuid.UUID | None:
@@ -171,14 +222,17 @@ def mark_item(session: SchedulerSession, resource_id: uuid.UUID, required: bool)
 
 
 def delete_category(session: SchedulerSession, row: EquipmentCategoryRow) -> None:
-    """Delete the category's row, then both its types, its own hours and its qualifications, in the write that is
-    running; refused while it has items, or bookings of items since moved to another category."""
+    """Delete the category's row, then both its types, its own hours, its qualifications and the quotas that count its
+    booking type alone, in the write that is running; refused while it has items, or bookings of items since moved to
+    another category."""
     kind, booked, workspace_id = row.resource_type_id, row.booking_type_id, row.workspace_id
     maintenance = maintenance_type(session, workspace_id)
     with session.write() as s:
         s.delete(row)  # first: the plugin's own guard keeps the types of a category
         s.execute(delete(QualificationRow).where(QualificationRow.target_id == kind))
         s.flush()
+    for quota in _quotas_of(session, workspace_id, booked):
+        session.quotas.delete(quota)
     if maintenance is not None:
         blocked = session.booking_types.get(maintenance).resource_type_ids
         if kind in blocked:
@@ -190,6 +244,18 @@ def delete_category(session: SchedulerSession, row: EquipmentCategoryRow) -> Non
     except InUse:
         raise CategoryInUse("the category still has items or bookings") from None
     delete_own_calendar(session, kind)
+
+
+def _quotas_of(session: SchedulerSession, workspace_id: uuid.UUID, booking_type_id: uuid.UUID) -> list[uuid.UUID]:
+    """The workspace's quotas that count this booking type and no other: they'd count nothing once it's gone."""
+    found: list[uuid.UUID] = []
+    cursor: str | None = None
+    while True:
+        page = session.quotas.list(workspace_id, limit=1000, cursor=cursor)
+        found += [q.id for q in page.items if list(q.booking_type_ids) == [booking_type_id]]
+        cursor = page.next_cursor
+        if cursor is None:
+            return found
 
 
 def delete_item_rows(session: SchedulerSession, resource_id: uuid.UUID) -> None:

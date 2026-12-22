@@ -1,0 +1,2 @@
+# The round-trip fixtures are compared byte for byte (CRLF, a bare LF inside a quoted cell): never convert them.
+*.csv -text

@@ -1,14 +1,16 @@
 /**
  * An item's page (M10 spec §6.3): the page a QR code opens (`/o/:org/r/:resource`) with Equipment's section, when the
  * organization has Equipment and the person may view it: what is out of service, with the desk's note; what the
- * person needs to book it; "Book" with Equipment's own dialog; the agenda without Maintenance; and for desk staff the
- * loans out, today's hand-overs and "Take out of service" (§6.2). Without Equipment, or without access to it, the page
- * is as it was, and nothing asks Equipment's routes (review focus 5).
+ * person needs to book it; "Book" with Equipment's own dialog; the agenda without Maintenance; Equipment's zone named
+ * when it isn't the reader's; and for desk staff the loans out, returned with the desk's Return dialog, today's
+ * hand-overs and "Take out of service" (§6.2). Without Equipment, or without access to it, the page is as it was, and
+ * nothing asks Equipment's routes (review focus 5).
  */
 import type { Schemas } from '@open-scheduler/core';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { pluginOut, resourceTypeOut } from './admin';
+import { forbiddenIn } from '../src/products/equipment/admin-words';
+import { pluginOut, resourceTypeOut, sent } from './admin';
 import {
   BORROWER,
   DESK,
@@ -26,6 +28,7 @@ import {
   outageOut,
   TRIPODS,
 } from './equipment';
+import { pageText } from './equipment-admin';
 import { csvMessages, type FakeRequest, type Handler, json, productsMessages, refused } from './fake-api';
 import { renderApp } from './render';
 
@@ -314,6 +317,63 @@ describe("Equipment's section on an item's page", () => {
     expect((screen.getByRole('button', { name: 'Book' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it('names Equipment’s zone when the reader’s is another', async () => {
+    process.env.TZ = 'America/Los_Angeles';
+    renderApp('/o/a/r/r-tripods', world());
+    await screen.findByRole('button', { name: 'Book' });
+    expect(screen.getByText('Times here are in Europe/Berlin time.')).toBeTruthy();
+    expect(forbiddenIn(pageText(screen.getByRole('main')), 'en')).toEqual([]);
+  });
+
+  it('names no zone when the reader’s is Equipment’s', async () => {
+    process.env.TZ = 'Europe/Berlin';
+    renderApp('/o/a/r/r-tripods', world());
+    await screen.findByRole('button', { name: 'Book' });
+    expect(screen.queryByText(/^Times here are in /)).toBeNull();
+  });
+
+  it('names Equipment’s zone in German', async () => {
+    process.env.TZ = 'America/Los_Angeles';
+    renderApp('/o/a/r/r-tripods', world({ language: 'de' }));
+    await screen.findByRole('button', { name: 'Buchen' });
+    expect(screen.getByText('Die Zeiten hier gelten in der Zeitzone Europe/Berlin.')).toBeTruthy();
+    expect(forbiddenIn(pageText(screen.getByRole('main')), 'de')).toEqual([]);
+  });
+
+  it('offers no "Book" for an item retired before today, and says since when', async () => {
+    const retired = { ...TRIPODS, active_until: '2027-03-10' };
+    renderApp('/o/a/r/r-tripods', world({ item: retired }));
+    expect(await screen.findByText('No longer offered since Mar 11, 2027.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Book' })).toBeNull();
+    expect(screen.queryByLabelText('Start day')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Book in Equipment & rooms' })).toBeNull();
+  });
+
+  it('still offers "Book" on an item’s last day', async () => {
+    renderApp('/o/a/r/r-tripods', world({ item: { ...TRIPODS, active_until: '2027-03-15' } }));
+    expect(await screen.findByRole('button', { name: 'Book' })).toBeTruthy();
+    expect(screen.queryByText(/^No longer offered/)).toBeNull();
+  });
+
+  it('reads the last day in Equipment’s day, not the browser’s', async () => {
+    process.env.TZ = 'America/Los_Angeles';
+    vi.setSystemTime(new Date('2027-03-16T03:00:00Z')); // the 16th in Berlin, still the 15th in Los Angeles
+    renderApp('/o/a/r/r-tripods', world({ item: { ...TRIPODS, active_until: '2027-03-15' } }));
+    expect(await screen.findByText('No longer offered since Mar 16, 2027.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Book' })).toBeNull();
+  });
+
+  it('says a retired item in German, and keeps the desk’s part for desk staff', async () => {
+    renderApp(
+      '/o/a/r/r-tripods',
+      world({ held: DESK, language: 'de', item: { ...TRIPODS, active_until: '2027-03-10' } }),
+    );
+    expect(await screen.findByText('Wird seit 11.03.2027 nicht mehr angeboten.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Buchen' })).toBeNull();
+    expect(await screen.findByRole('button', { name: 'Außer Betrieb nehmen' })).toBeTruthy();
+    expect(forbiddenIn(pageText(screen.getByRole('main')), 'de')).toEqual([]);
+  });
+
   it('offers no "Take out of service" and no desk lists to a borrower', async () => {
     const api = world({ held: BORROWER, bookings: [loan('b-bob', 'u-bob')] });
     renderApp('/o/a/r/r-tripods', api);
@@ -405,18 +465,142 @@ describe('for desk staff', () => {
     }
   });
 
-  it('returns a loan with its button', async () => {
+  /** Bob's loan, due back tomorrow, returned now; `outage` answers the out-of-service step. */
+  function returning(outage: () => Response = () => json(outageOut('r-tripods').booking, 201)) {
+    const bookings = [BOB];
     const api = world({
       held: DESK,
-      bookings: [BOB],
-      more: { 'POST /api/v1/bookings/{booking_id}/return': () => json({ ...BOB, returned_at: NOW.toISOString() }) },
+      bookings,
+      more: {
+        'POST /api/v1/bookings/{booking_id}/return': () => {
+          bookings[0] = { ...BOB, returned_at: NOW.toISOString(), returned_by: 'u-alice', version: 2 };
+          return json(bookings[0]);
+        },
+        'POST /api/v1/plugins/products/equipment/items/{resource_id}/out-of-service': outage,
+      },
     });
     renderApp('/o/a/r/r-tripods', api);
-    const out = within(await screen.findByRole('list', { name: 'On loan' }));
-    fireEvent.click(await out.findByRole('button', { name: 'Return' }));
-    await waitFor(() =>
-      expect(api.requests.some((request) => request.path === '/api/v1/bookings/b-bob/return')).toBe(true),
+    return api;
+  }
+
+  /** The "On loan" list, once Bob's loan is in it, with its Return form open. */
+  async function openReturn() {
+    const desk = within(
+      (await screen.findByRole('heading', { level: 2, name: 'At the desk' })).closest('section') as HTMLElement,
     );
+    await desk.findByText('For Bob');
+    fireEvent.click(desk.getByRole('button', { name: 'Return' }));
+    return desk;
+  }
+
+  it('returns a loan with the desk’s Return dialog, freeing the rest of it', async () => {
+    const api = returning();
+    const desk = await openReturn();
+    const release = desk.getByLabelText('It’s free again from now') as HTMLInputElement;
+    expect(release.checked).toBe(true);
+    fireEvent.change(desk.getByLabelText('A problem with it (optional)'), { target: { value: 'Muddy' } });
+    fireEvent.click(desk.getByRole('button', { name: 'Confirm return' }));
+    expect(await desk.findByText('Nothing of it is on loan.')).toBeTruthy();
+    const returned = sent(api.requests, 'POST', '/api/v1/bookings/b-bob/return');
+    expect(returned.map((request) => request.body)).toEqual([{ comment: 'Muddy', release: true }]);
+    expect(sent(api.requests, 'POST', '/api/v1/plugins/products/equipment/items/r-tripods/out-of-service')).toEqual([]);
+  });
+
+  it('takes the loan’s tripod out of service at its return, with the item’s note', async () => {
+    const api = returning();
+    const desk = await openReturn();
+    fireEvent.click(desk.getByLabelText('Take it out of service'));
+    expect(desk.getByText('Everyone who can see this item can read this.')).toBeTruthy();
+    fireEvent.change(desk.getByLabelText('Note on the item (optional)'), { target: { value: 'A leg is bent' } });
+    fireEvent.click(desk.getByRole('button', { name: 'Confirm return' }));
+    expect(await desk.findByText('Nothing of it is on loan.')).toBeTruthy();
+    const returned = sent(api.requests, 'POST', '/api/v1/bookings/b-bob/return');
+    const taken = sent(api.requests, 'POST', '/api/v1/plugins/products/equipment/items/r-tripods/out-of-service');
+    expect(taken.map((request) => request.body)).toEqual([{ amount: 1, note: 'A leg is bent' }]);
+    expect(api.requests.indexOf(returned[0] as FakeRequest)).toBeLessThan(
+      api.requests.indexOf(taken[0] as FakeRequest),
+    );
+  });
+
+  it('says when the out-of-service step fails, and offers it again without returning twice', async () => {
+    let tries = 0;
+    const api = returning(() => {
+      tries += 1;
+      return tries === 1
+        ? refused(409, 'products.already_out_of_service', { params: { left: 0 } })
+        : json(outageOut('r-tripods').booking, 201);
+    });
+    const desk = await openReturn();
+    fireEvent.click(desk.getByLabelText('Take it out of service'));
+    fireEvent.click(desk.getByRole('button', { name: 'Confirm return' }));
+    const alert = await desk.findByRole('alert');
+    expect(alert.textContent).toBe(
+      'It’s returned, but Tripod is still in service: This is already out of service in that time.',
+    );
+    fireEvent.click(desk.getByRole('button', { name: 'Take it out of service' }));
+    expect(await desk.findByText('Nothing of it is on loan.')).toBeTruthy();
+    expect(sent(api.requests, 'POST', '/api/v1/bookings/b-bob/return')).toHaveLength(1);
+    expect(tries).toBe(2);
+  });
+
+  it('asks how many of the loan’s tripods, at most its own, and only of this item', async () => {
+    const both = loan('b-both', 'u-bob', {
+      resources: [
+        { resource_id: 'r-tripods', amount: 3 },
+        { resource_id: 'r-laptop', amount: 1 },
+      ],
+    });
+    const api = world({
+      held: DESK,
+      bookings: [both],
+      more: {
+        'POST /api/v1/bookings/{booking_id}/return': () => json({ ...both, returned_at: NOW.toISOString() }),
+        'POST /api/v1/plugins/products/equipment/items/{resource_id}/out-of-service': () =>
+          json(outageOut('r-tripods').booking, 201),
+      },
+    });
+    renderApp('/o/a/r/r-tripods', api);
+    const desk = within(
+      (await screen.findByRole('heading', { level: 2, name: 'At the desk' })).closest('section') as HTMLElement,
+    );
+    fireEvent.click(await desk.findByRole('button', { name: 'Return' }));
+    fireEvent.click(desk.getByLabelText('Take it out of service'));
+    const amount = desk.getByLabelText('How many of the 3 to take out of service') as HTMLInputElement;
+    expect([amount.value, amount.max]).toEqual(['3', '3']);
+    fireEvent.change(amount, { target: { value: '2' } });
+    fireEvent.click(desk.getByRole('button', { name: 'Confirm return' }));
+    await waitFor(() =>
+      expect(
+        api.requests
+          .filter((request) => request.method === 'POST' && request.path.endsWith('/out-of-service'))
+          .map((request) => [request.params.resource_id, request.body]),
+      ).toEqual([['r-tripods', { amount: 2 }]]),
+    );
+  });
+
+  it('says that Return takes back the whole loan, naming its every item, when it has more than this one', async () => {
+    const both = loan('b-both', 'u-bob', {
+      resources: [
+        { resource_id: 'r-tripods', amount: 1 },
+        { resource_id: 'r-laptop', amount: 1 },
+      ],
+    });
+    const api = world({ held: DESK, bookings: [both] });
+    renderApp('/o/a/r/r-tripods', api);
+    const desk = within(
+      (await screen.findByRole('heading', { level: 2, name: 'At the desk' })).closest('section') as HTMLElement,
+    );
+    fireEvent.click(await desk.findByRole('button', { name: 'Return' }));
+    expect(desk.getByText('This returns the whole loan: Tripod and Laptop.')).toBeTruthy();
+    const names = api.requests.filter((request) => request.path === '/api/v1/resources');
+    expect(names.map((request) => request.query.getAll('id'))).toEqual([['r-laptop']]);
+  });
+
+  it('says nothing of a whole loan when the loan is of this item alone', async () => {
+    const api = returning();
+    const desk = await openReturn();
+    expect(desk.queryByText(/whole loan/)).toBeNull();
+    expect(api.requests.filter((request) => request.path === '/api/v1/resources')).toEqual([]);
   });
 
   it('takes some of it out of service from now until reopened, with a note, and lists the bookings in the way', async () => {

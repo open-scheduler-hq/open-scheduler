@@ -306,20 +306,24 @@ def list_qualifications(
     user_id: str | None = None,
     target_id: uuid.UUID | None = None,
     expiring_days: int | None = None,
+    current: bool = False,
     limit: int = 100,
     cursor: str | None = None,
 ) -> QualificationPage:
     """Soonest to end first, those for good last; with `expiring_days`, only those ending from today to that many days
-    ahead."""
+    ahead; `current`, without those whose last day is before today."""
     sorted_until = func.coalesce(QualificationRow.valid_until, _FOREVER)
     wanted = select(QualificationRow)
     if user_id is not None:
         wanted = wanted.where(QualificationRow.user_id == user_id)
     if target_id is not None:
         wanted = wanted.where(QualificationRow.target_id == target_id)
-    if expiring_days is not None:
+    if expiring_days is not None or current:
         today = today_in(session.now(), ZoneInfo(session.workspaces.get(workspace_id).time_zone))
-        wanted = wanted.where(QualificationRow.valid_until.between(today, today + timedelta(days=expiring_days)))
+        if expiring_days is not None:
+            wanted = wanted.where(QualificationRow.valid_until.between(today, today + timedelta(days=expiring_days)))
+        if current:
+            wanted = wanted.where(or_(QualificationRow.valid_until.is_(None), QualificationRow.valid_until >= today))
     if cursor is not None:
         until, id = _after(cursor)
         wanted = wanted.where(or_(sorted_until > until, (sorted_until == until) & (QualificationRow.id > id)))

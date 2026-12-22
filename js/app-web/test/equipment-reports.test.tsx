@@ -1,0 +1,393 @@
+/**
+ * Equipment & rooms' Reports (M10 spec §6.3): each item's and category's use over a period, from the core's
+ * utilization by month, weighted by capacity; out of service and closed said in words; and the CSV file of it.
+ */
+import type { Schemas } from '@open-scheduler/core';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { forbiddenIn } from '../src/products/equipment/admin-words';
+import { periodOf, type ReportLine, reportCsv } from '../src/products/equipment/reports';
+import { resourceOut } from './admin';
+import { EQUIPMENT_WORKSPACE } from './equipment';
+import { ADMIN_NODES, ADMIN_RESOURCES, adminWorld, pageText, resourcesAnswer } from './equipment-admin';
+import { type FakeRequest, type Handler, json } from './fake-api';
+import { renderApp } from './render';
+
+const downloads: { blob: Blob; name: string }[] = [];
+vi.mock('@open-scheduler/elements/plugins', async (original) => ({
+  ...(await original<object>()),
+  saveDownload: (blob: Blob, name: string) => downloads.push({ blob, name }),
+}));
+vi.mock('@open-scheduler/react', () => {
+  const view = (name: string) => () => <div data-testid={name} />;
+  return { Timeline: view('timeline'), BookingList: view('list'), BookingForm: view('form'), Balances: view('b') };
+});
+vi.mock('@open-scheduler/react/calendar', () => ({ Calendar: () => <div data-testid="calendar" /> }));
+
+type Value = Schemas['UtilizationValueOut'];
+
+/** A month the item was open `present` hours, `booked` of them a share of its capacity (`available`: what was left). */
+const working = (present: number, booked: number, available = present): Value => ({
+  state: 'working',
+  present,
+  available,
+  booked,
+  ratio: booked / available,
+  peak: null,
+  tentative: 0,
+});
+const AWAY: Value = { state: 'away', present: 0, available: 0, booked: 0, ratio: null, peak: 1, tentative: 0 };
+const OFF: Value = { state: 'off', present: 0, available: 0, booked: 0, ratio: null, peak: null, tentative: 0 };
+
+/** A one-unit loan item in the lab, and a second instrument there. */
+const PROJECTOR = resourceOut({ id: 'r-projector', name: 'Projector', resource_type_id: 'rt-loan' });
+const SPECTROMETER = resourceOut({ id: 'r-spectrometer', name: 'Spectrometer', resource_type_id: 'rt-instrument' });
+const RESOURCES = [...ADMIN_RESOURCES, PROJECTOR, SPECTROMETER];
+const NODES: Schemas['NodeOut'][] = [
+  ...ADMIN_NODES,
+  ...[PROJECTOR, SPECTROMETER].map((item, index) => ({
+    id: `n-${item.id}`,
+    workspace_id: EQUIPMENT_WORKSPACE,
+    parent_id: 'n-lab',
+    resource_id: item.id,
+    label: null,
+    position: 2 + index,
+  })),
+];
+const CAPACITY = new Map(RESOURCES.map((resource) => [resource.id, Number(resource.capacity)]));
+
+/** The core's utilization: each resource's months, in the tree's order, the account's too. */
+function utilization(values: Record<string, Value[]>): Handler {
+  return (request: FakeRequest) => {
+    const months = Math.max(...Object.values(values).map((list) => list.length));
+    const window = { start: request.query.get('from'), end: request.query.get('to') };
+    return json({
+      step: 'month',
+      time_zone: 'Europe/Berlin',
+      buckets: Array.from({ length: months }, () => window),
+      resources: Object.entries(values).map(([id, list]) => ({
+        resource_id: id,
+        capacity: CAPACITY.get(id) ?? 1,
+        capacity_unit: '',
+        capacity_unit_texts: {},
+        values: list,
+      })),
+    });
+  };
+}
+
+/** November: two of the laptop's five units all month, the projector all month, the microscope a quarter of it. */
+const NOVEMBER: Record<string, Value[]> = {
+  'r-microscope': [working(160, 40)],
+  'r-old': [working(160, 0)],
+  'r-laptop': [working(160, 64)],
+  'r-projector': [working(160, 160)],
+  'r-spectrometer': [working(160, 0)],
+  'r-anna': [working(160, 160)],
+  'r-ada': [working(200, 50)],
+};
+
+function world(values: Record<string, Value[]> = NOVEMBER, language: 'en' | 'de' = 'en') {
+  return adminWorld({
+    language,
+    more: {
+      'GET /api/v1/workspaces/{workspace_id}/nodes': () => json(NODES),
+      'GET /api/v1/resources': resourcesAnswer(RESOURCES),
+      'GET /api/v1/workspaces/{workspace_id}/utilization': utilization(values),
+    },
+  });
+}
+
+const reads = (api: ReturnType<typeof world>) =>
+  api.requests
+    .filter((request) => request.path.endsWith('/utilization'))
+    .map((request) => Object.fromEntries(request.query));
+
+/** Each row's cells, by its first two: the category's row says "All items". */
+const rows = () =>
+  screen
+    .getAllByRole('row')
+    .slice(1)
+    .map((row) =>
+      within(row)
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent),
+    );
+const rowOf = (category: string, item: string) => rows().find((cells) => cells[0] === category && cells[1] === item);
+const shown = () => screen.findByRole('table');
+
+beforeEach(() => {
+  // Dec 15, 2026, in Berlin as in UTC.
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-15T09:00:00Z') });
+  downloads.length = 0;
+  window.localStorage.clear();
+});
+afterEach(() => vi.useRealTimers());
+
+describe('periodOf', () => {
+  it('gives last month whole, and this month, quarter and year until today', () => {
+    expect(periodOf('lastMonth', '2026-12-15')).toEqual({ first: '2026-11-01', last: '2026-11-30' });
+    expect(periodOf('lastMonth', '2027-01-01')).toEqual({ first: '2026-12-01', last: '2026-12-31' });
+    expect(periodOf('thisMonth', '2026-12-15')).toEqual({ first: '2026-12-01', last: '2026-12-15' });
+    expect(periodOf('thisQuarter', '2026-12-15')).toEqual({ first: '2026-10-01', last: '2026-12-15' });
+    expect(periodOf('thisYear', '2026-12-15')).toEqual({ first: '2026-01-01', last: '2026-12-15' });
+  });
+
+  it('gives last quarter and last year whole', () => {
+    expect(periodOf('lastQuarter', '2026-12-15')).toEqual({ first: '2026-07-01', last: '2026-09-30' });
+    expect(periodOf('lastQuarter', '2027-02-10')).toEqual({ first: '2026-10-01', last: '2026-12-31' });
+    expect(periodOf('lastYear', '2026-12-15')).toEqual({ first: '2025-01-01', last: '2025-12-31' });
+    expect(periodOf('lastMonth', '2024-03-31')).toEqual({ first: '2024-02-01', last: '2024-02-29' });
+  });
+});
+
+describe('Reports', () => {
+  it('reads last month in Equipment’s zone, by month, once', async () => {
+    const api = world();
+    renderApp('/o/a/equipment/reports', api);
+    await shown();
+    expect(reads(api)).toEqual([{ from: '2026-10-31T23:00:00.000Z', to: '2026-11-30T23:00:00.000Z', step: 'month' }]);
+    expect((screen.getByLabelText('Period') as HTMLSelectElement).value).toBe('lastMonth');
+    expect(screen.getByText('Nov 1 – 30, 2026')).toBeTruthy();
+  });
+
+  it('reads each period until the start of tomorrow in Equipment’s zone, not the browser’s', async () => {
+    // Half past midnight on New Year’s Day in Berlin, still Dec 31 in UTC.
+    vi.setSystemTime(new Date('2026-12-31T23:30:00Z'));
+    const api = world();
+    renderApp('/o/a/equipment/reports', api);
+    await shown();
+    const period = screen.getByLabelText('Period');
+    const expected = {
+      lastMonth: ['2026-11-30T23:00:00.000Z', '2026-12-31T23:00:00.000Z'],
+      thisMonth: ['2026-12-31T23:00:00.000Z', '2027-01-01T23:00:00.000Z'],
+      thisQuarter: ['2026-12-31T23:00:00.000Z', '2027-01-01T23:00:00.000Z'],
+      thisYear: ['2026-12-31T23:00:00.000Z', '2027-01-01T23:00:00.000Z'],
+      lastQuarter: ['2026-09-30T22:00:00.000Z', '2026-12-31T23:00:00.000Z'],
+      lastYear: ['2025-12-31T23:00:00.000Z', '2026-12-31T23:00:00.000Z'],
+    };
+    expect([...(period as HTMLSelectElement).options].map((option) => option.textContent)).toEqual([
+      'Last month',
+      'This month',
+      'This quarter',
+      'This year',
+      'Last quarter',
+      'Last year',
+      'Other dates',
+    ]);
+    for (const [choice, [from, to]] of Object.entries(expected)) {
+      fireEvent.change(period, { target: { value: choice } });
+      await waitFor(() => expect(reads(api).at(-1)).toEqual({ from, to, step: 'month' }));
+    }
+  });
+
+  it('reads other dates, the last one included, and says at the field what can’t be read', async () => {
+    const api = world();
+    renderApp('/o/a/equipment/reports', api);
+    await shown();
+    fireEvent.change(screen.getByLabelText('Period'), { target: { value: 'custom' } });
+    // It starts at the period chosen before.
+    const first = screen.getByLabelText('First day') as HTMLInputElement;
+    const last = screen.getByLabelText('Last day') as HTMLInputElement;
+    expect([first.value, last.value]).toEqual(['2026-11-01', '2026-11-30']);
+    fireEvent.change(first, { target: { value: '2026-03-01' } });
+    fireEvent.change(last, { target: { value: '2026-03-31' } });
+    // Summer time starts on Mar 29.
+    await waitFor(() =>
+      expect(reads(api).at(-1)).toEqual({
+        from: '2026-02-28T23:00:00.000Z',
+        to: '2026-03-31T22:00:00.000Z',
+        step: 'month',
+      }),
+    );
+    let before = reads(api).length;
+
+    fireEvent.change(last, { target: { value: '2026-02-27' } });
+    expect(await screen.findByText('The last day can’t be before the first.')).toBeTruthy();
+    expect(last.getAttribute('aria-invalid')).toBe('true');
+    expect(screen.queryByRole('table')).toBeNull();
+    expect((screen.getByRole('button', { name: 'Export CSV' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(reads(api)).toHaveLength(before);
+
+    fireEvent.change(first, { target: { value: '2025-03-01' } });
+    await waitFor(() => expect(reads(api)).toHaveLength(before + 1));
+    before = reads(api).length;
+    // 401 days.
+    fireEvent.change(last, { target: { value: '2026-04-05' } });
+    const tooLong = await screen.findByText('At most 400 days at a time.');
+    expect(last.getAttribute('aria-describedby')).toBe(tooLong.id);
+    expect(reads(api)).toHaveLength(before);
+    // 400 days are read.
+    fireEvent.change(last, { target: { value: '2026-04-04' } });
+    await waitFor(() => expect(reads(api)).toHaveLength(before + 1));
+    expect(reads(api).at(-1)).toMatchObject({ from: '2025-02-28T23:00:00.000Z', to: '2026-04-04T22:00:00.000Z' });
+    expect(screen.queryByText('At most 400 days at a time.')).toBeNull();
+  });
+
+  it('shows a five-unit item with two booked all month at 40 %, and its category weighted by capacity', async () => {
+    renderApp('/o/a/equipment/reports', world());
+    await shown();
+    expect(screen.getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
+      'Category',
+      'Item',
+      'Open hours',
+      'Booked unit hours',
+      'Use',
+    ]);
+    // Categories by name, each one's row first, then its items by name; the account isn't an item.
+    expect(rows().map((cells) => cells.slice(0, 2).join(' / '))).toEqual([
+      'Instruments / All items',
+      'Instruments / Microscope',
+      'Instruments / Spectrometer',
+      'Loan items / All items',
+      'Loan items / Laptop',
+      'Loan items / Projector',
+      'Meeting rooms / All items',
+      'Meeting rooms / Room Ada',
+    ]);
+    expect(rowOf('Loan items', 'Laptop')).toEqual(['Loan items', 'Laptop', '160', '320', '40%']);
+    expect(rowOf('Loan items', 'Projector')).toEqual(['Loan items', 'Projector', '160', '160', '100%']);
+    // (320 + 160) unit hours of (5 + 1) × 160: half, where the items' own shares average 70 %.
+    expect(rowOf('Loan items', 'All items')).toEqual(['Loan items', 'All items', '320', '480', '50%']);
+    expect(rowOf('Instruments', 'All items')).toEqual(['Instruments', 'All items', '320', '40', '12.5%']);
+    const laptop = screen.getByRole('link', { name: 'Laptop' });
+    expect(laptop.getAttribute('href')).toBe('/o/a/r/r-laptop');
+  });
+
+  it('says “Out of service” for an item out all month, and leaves that month out of its category', async () => {
+    const values = {
+      ...NOVEMBER,
+      'r-microscope': [AWAY],
+      'r-spectrometer': [working(160, 40)],
+      // Out of service all month, alone in its category.
+      'r-ada': [AWAY],
+    };
+    renderApp('/o/a/equipment/reports', world(values));
+    await shown();
+    expect(rowOf('Instruments', 'Microscope')).toEqual(['Instruments', 'Microscope', '0', '0', 'Out of service']);
+    // Neither 12.5 % (the month as unused) nor 62.5 % (as used): only the spectrometer’s month counts.
+    expect(rowOf('Instruments', 'All items')).toEqual(['Instruments', 'All items', '160', '40', '25%']);
+    expect(rowOf('Meeting rooms', 'All items')?.[4]).toBe('Out of service');
+  });
+
+  it('leaves out months out of service over a longer period, and says “Closed” for an item never open', async () => {
+    const values = {
+      'r-microscope': [working(100, 50), AWAY, working(50, 0)],
+      'r-laptop': [OFF, OFF, OFF],
+      'r-projector': [OFF, AWAY, OFF],
+      'r-ada': [OFF, OFF, working(10, 10)],
+    };
+    const api = world(values);
+    renderApp('/o/a/equipment/reports', api);
+    await shown();
+    fireEvent.change(screen.getByLabelText('Period'), { target: { value: 'thisQuarter' } });
+    await waitFor(() => expect(reads(api).at(-1)?.from).toBe('2026-09-30T22:00:00.000Z'));
+    await waitFor(() => expect(rowOf('Instruments', 'Microscope')?.[4]).toBe('33.3%'));
+    expect(rowOf('Loan items', 'Laptop')?.[4]).toBe('Closed');
+    // Closed in some months and out of service in another: out of service.
+    expect(rowOf('Loan items', 'Projector')?.[4]).toBe('Out of service');
+    expect(rowOf('Loan items', 'All items')?.[4]).toBe('Out of service');
+    expect(rowOf('Meeting rooms', 'Room Ada')?.[4]).toBe('100%');
+  });
+
+  it('leaves out an item retired before the period that has nothing booked in it', async () => {
+    const api = world({ ...NOVEMBER, 'r-old': [working(160, 0)] });
+    renderApp('/o/a/equipment/reports', api);
+    await shown();
+    // The old microscope is no longer offered after Jun 30.
+    expect(rowOf('Instruments', 'Old microscope')).toBeUndefined();
+    fireEvent.change(screen.getByLabelText('Period'), { target: { value: 'thisYear' } });
+    await waitFor(() => expect(rowOf('Instruments', 'Old microscope')).toBeTruthy());
+  });
+
+  it('keeps an item retired before the period that still has something booked in it', async () => {
+    renderApp('/o/a/equipment/reports', world({ ...NOVEMBER, 'r-old': [working(160, 16)] }));
+    await shown();
+    expect(rowOf('Instruments', 'Old microscope')).toEqual(['Instruments', 'Old microscope', '160', '16', '10%']);
+  });
+
+  it('shows one category when asked, without reading again', async () => {
+    const api = world();
+    renderApp('/o/a/equipment/reports', api);
+    await shown();
+    expect((screen.getByLabelText('Category') as HTMLSelectElement).value).toBe('');
+    fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'rt-loan' } });
+    expect(rows().map((cells) => cells[1])).toEqual(['All items', 'Laptop', 'Projector']);
+    expect(reads(api)).toHaveLength(1);
+  });
+
+  it('exports the rows it shows as a CSV file', async () => {
+    renderApp('/o/a/equipment/reports', world());
+    await shown();
+    fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'rt-loan' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
+    await waitFor(() => expect(downloads).toHaveLength(1));
+    expect(downloads[0]?.name).toBe('equipment-2026-11-01-2026-11-30.csv');
+    const text = new TextDecoder('utf-8', { ignoreBOM: true }).decode(await downloads[0]?.blob.arrayBuffer());
+    expect(text.split('\r\n')).toEqual([
+      '\uFEFFCategory,Item,Open hours,Booked unit hours,Use (%)',
+      'Loan items,All items,320,480,50',
+      'Loan items,Laptop,160,320,40',
+      'Loan items,Projector,160,160,100',
+      '',
+    ]);
+    expect(forbiddenIn(text, 'en')).toEqual([]);
+  });
+
+  it('speaks German without the engine’s words, in the page and in its file', async () => {
+    renderApp('/o/a/equipment/reports', world(NOVEMBER, 'de'));
+    await shown();
+    // A category's name is the admin's own, in any language.
+    expect(rowOf('Loan items', 'Alle Gegenstände')?.[4]).toBe('50\u00A0%');
+    expect(forbiddenIn(pageText(document.body), 'de')).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: 'CSV exportieren' }));
+    await waitFor(() => expect(downloads).toHaveLength(1));
+    const text = new TextDecoder('utf-8', { ignoreBOM: true }).decode(await downloads[0]?.blob.arrayBuffer());
+    const [header, first, second] = text.split('\r\n');
+    expect(header).toBe('\uFEFFKategorie;Gegenstand;Geöffnete Stunden;Gebuchte Einheitenstunden;Auslastung (%)');
+    expect(first).toBe('Instruments;Alle Gegenstände;320;40;12,5');
+    expect(second).toBe('Instruments;Microscope;160;40;25');
+    expect(forbiddenIn(text, 'de')).toEqual([]);
+  });
+
+  it('says nothing of the engine in English, and names every cell’s column for the phone’s cards', async () => {
+    renderApp('/o/a/equipment/reports', world());
+    await shown();
+    expect(forbiddenIn(pageText(document.body), 'en')).toEqual([]);
+    const cells = screen.getAllByRole('cell');
+    expect(cells.filter((cell) => !cell.getAttribute('data-label'))).toEqual([]);
+  });
+});
+
+describe('reportCsv', () => {
+  const t = (code: string) => code.replace('app.equipment.reports.', '');
+  const line = (overrides: Partial<ReportLine> = {}): ReportLine => ({
+    key: 'r-laptop',
+    categoryId: 'rt-loan',
+    category: 'Loan items',
+    item: { id: 'r-laptop', name: 'Laptop' },
+    openHours: 160,
+    bookedUnitHours: 320,
+    use: 0.4,
+    idle: null,
+    ...overrides,
+  });
+
+  it('writes a German spreadsheet’s file: semicolons and decimal commas', () => {
+    const lines = reportCsv([line({ openHours: 7.5, bookedUnitHours: 1.25, use: 1 / 6 })], 'de', t).split('\r\n');
+    expect(lines[0]).toBe('category;item;openHours;bookedHours;usePercent');
+    expect(lines[1]).toBe('Loan items;Laptop;7,5;1,25;16,7');
+  });
+
+  it('says what has no share in words, and never gives a spreadsheet a formula', () => {
+    const rows = [
+      line({ item: null, idle: 'away', use: null, openHours: 0, bookedUnitHours: 0 }),
+      line({ category: '=HYPERLINK("x")', item: { id: 'r-x', name: '+1' }, idle: 'off', use: null }),
+    ];
+    expect(reportCsv(rows, 'en', t).split('\r\n').slice(1)).toEqual([
+      'Loan items,allItems,0,0,outOfService',
+      '"\'=HYPERLINK(""x"")",\'+1,160,320,closed',
+      '',
+    ]);
+  });
+});

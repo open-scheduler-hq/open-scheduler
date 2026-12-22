@@ -13407,7 +13407,7 @@
           "resources"
         ],
         "summary": "List Resources",
-        "description": "`q` finds resources whose name contains the text, ignoring case; `user_id`, the resource that is this user.\n`include=users` adds `users` and `groups`: the names of those the page's `principals` fields name, as far as the\ncaller sees those fields (M8 spec §2.1).",
+        "description": "`q` finds resources whose name contains the text, ignoring case; `user_id`, the resource that is this user;\n`id`, those of these that exist, in the list's order (unknown ones are left out). `include=users` adds `users` and\n`groups`: the names of those the page's `principals` fields name, as far as the caller sees those fields (M8 spec\n§2.1).",
         "operationId": "list_resources",
         "parameters": [
           {
@@ -13510,6 +13510,29 @@
               ],
               "title": "User Id"
             }
+          },
+          {
+            "name": "id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "maxItems": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only these resources, 1–100. Repeatable.",
+              "title": "Id"
+            },
+            "description": "Only these resources, 1–100. Repeatable."
           },
           {
             "name": "include",

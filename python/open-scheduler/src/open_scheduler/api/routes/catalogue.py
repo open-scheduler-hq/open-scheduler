@@ -1,8 +1,9 @@
 """Workspaces, resource types and resources: the same five endpoints each (spec §5.2)."""
 
 import uuid
+from typing import Annotated
 
-from fastapi import Response
+from fastapi import Query, Response
 
 from ...schemas import (
     Page,
@@ -18,6 +19,7 @@ from ...schemas import (
     WorkspacePage,
     WorkspacePatch,
 )
+from ...service.resources import MAX_LISTED_IDS
 from ..routing import (
     Cursor,
     ExternalIdFilter,
@@ -133,11 +135,16 @@ def list_resources(
     external_id: ExternalIdFilter = None,
     q: str | None = None,
     user_id: UserIdFilter = None,
+    id: Annotated[
+        list[uuid.UUID] | None,
+        Query(max_length=MAX_LISTED_IDS, description="Only these resources, 1–100. Repeatable."),
+    ] = None,
     include: Include = None,
 ) -> ResourcePage:
-    """`q` finds resources whose name contains the text, ignoring case; `user_id`, the resource that is this user.
-    `include=users` adds `users` and `groups`: the names of those the page's `principals` fields name, as far as the
-    caller sees those fields (M8 spec §2.1)."""
+    """`q` finds resources whose name contains the text, ignoring case; `user_id`, the resource that is this user;
+    `id`, those of these that exist, in the list's order (unknown ones are left out). `include=users` adds `users` and
+    `groups`: the names of those the page's `principals` fields name, as far as the caller sees those fields (M8 spec
+    §2.1)."""
     return s.resources.list(
         limit=limit,
         cursor=cursor,
@@ -145,6 +152,7 @@ def list_resources(
         external_id=external_id,
         q=q,
         user_id=user_id,
+        ids=id,
         include=included(include, ("users",)),
     )
 

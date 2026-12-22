@@ -21,7 +21,7 @@ import {
   type ViewContext,
   type WorkspaceAction,
 } from '@open-scheduler/core';
-import { barLine, runAction, tooltipLines, visibleActions } from '../contributions';
+import { barLine, barName, runAction, tooltipLines, visibleActions } from '../contributions';
 import { allowedOf } from '../status';
 import type { PluginMenuItem } from './booking-menu';
 
@@ -188,7 +188,20 @@ export class ViewPlugins {
       booking: structuredClone(booking),
       type: type && structuredClone(type),
       allowed: allowedOf(allowed),
+      personName: (person) => {
+        // The controller gives an id back for one the read didn't name.
+        const name = person === null ? '' : controller.nameOf(person);
+        return name === person ? '' : name;
+      },
     };
+  }
+
+  /** A plugin's name for a booking's bar, plain text; '' for none: its type's names it. */
+  barName(context: () => BookingContext | undefined): string {
+    const active = this.#server.names;
+    if (this.#registry.list('barName', active).length === 0) return '';
+    const ctx = context();
+    return ctx ? barName(this.#registry, active, ctx) : '';
   }
 
   /** A plugin's second line on a booking's bar, or ''. */

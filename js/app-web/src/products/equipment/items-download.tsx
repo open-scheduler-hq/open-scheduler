@@ -1,0 +1,90 @@
+/**
+ * "Download CSV" on a category's row of the Catalogue (M10 spec §6.3): the category's items as a file written in the
+ * browser (`items-csv.ts`), with the category's fields as stored now, read when it's pressed. A row is matched by its
+ * ID when the file is imported back, so every item must have one first: when one of the category's items has none,
+ * the server gives each such item one in one write, and the category's items are read again before the file is
+ * written. A refusal is a sentence beside the button, and no file is saved.
+ */
+import { saveDownload } from '@open-scheduler/elements/plugins';
+import { useState } from 'react';
+import { problemOf, unwrap } from '../../api/problems';
+import type { ResourceOut } from '../../api/types';
+import { useI18n } from '../../i18n/provider';
+import { readAll } from '../../reads/pages';
+import { useClients } from '../../session/session';
+import type { EquipmentCategory } from './data';
+import { itemsCsv } from './items-csv';
+import type { EquipmentTree } from './tree';
+
+/** The library's largest page of resources. */
+const PAGE = 1000;
+
+/** A file name from the category's name: what a file system takes, `items` when nothing is left. */
+export function fileNameOf(name: string): string {
+  const cleaned = name
+    .replace(/[\\/:*?"<>|\p{Cc}]+/gu, '-')
+    .replace(/^[\s.-]+|[\s.-]+$/g, '')
+    .slice(0, 80);
+  return `${cleaned || 'items'}.csv`;
+}
+
+/** The tree with its items' IDs as `resources` (read again) have them; an item they don't name keeps its own. */
+export function withIds(tree: EquipmentTree, resources: readonly ResourceOut[]): EquipmentTree {
+  const ids = new Map(resources.map((resource) => [resource.id, resource.external_id]));
+  const items = new Map(
+    [...tree.items].map(([id, item]) => [id, ids.has(id) ? { ...item, externalId: ids.get(id) ?? null } : item]),
+  );
+  return { nodes: tree.nodes, items };
+}
+
+export function DownloadItemsButton(props: { category: EquipmentCategory; tree: EquipmentTree }) {
+  const { t, translator, language } = useI18n();
+  const { library, products } = useClients();
+  const [busy, setBusy] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const { category } = props;
+
+  /** The tree, once every item of the category has an ID. */
+  const identified = async (): Promise<EquipmentTree> => {
+    const bare = [...props.tree.items.values()].some((item) => item.categoryId === category.id && !item.externalId);
+    if (!bare) return props.tree;
+    await unwrap(
+      products.POST('/v1/plugins/products/equipment/categories/{resource_type_id}/ids', {
+        params: { path: { resource_type_id: category.id } },
+      }),
+    );
+    const read = await readAll((cursor) =>
+      unwrap(
+        library.GET('/v1/resources', { params: { query: { resource_type_id: category.id, limit: PAGE, cursor } } }),
+      ),
+    );
+    return withIds(props.tree, read);
+  };
+
+  const download = async () => {
+    setBusy(true);
+    setRefusal(null);
+    try {
+      const tree = await identified();
+      const type = await unwrap(
+        library.GET('/v1/resource-types/{resource_type_id}', { params: { path: { resource_type_id: category.id } } }),
+      );
+      const csv = itemsCsv({ id: category.id, fields: type.field_defs }, tree, t, language);
+      saveDownload(new Blob(['﻿', csv], { type: 'text/csv;charset=utf-8' }), fileNameOf(category.name));
+    } catch (error) {
+      const found = problemOf(error);
+      if (!found.handled) setRefusal(translator.formatProblem(found.problem));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <button type="button" className="button" disabled={busy} onClick={() => void download()}>
+        {t('app.equipment.csv.download')}
+      </button>
+      {refusal && <span role="alert">{refusal}</span>}
+    </>
+  );
+}

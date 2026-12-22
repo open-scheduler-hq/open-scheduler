@@ -9,7 +9,9 @@
  * resources (M8 part A), approval in stages (part B), quotas over time (part C), handover (part D) and the template
  * packs (part G, on their German workspaces), `phone` the main flow and the vacation pack, `mobile-safari` the main flow
  * and the phone-sized screens in WebKit, as an iPhone; all three also run People, Leave management and Equipment &
- * rooms (M10). The support servers' AI stub stands for an OpenAI-compatible provider (M9 part A).
+ * rooms (M10). Equipment's admin pages (equipment-admin.spec.ts) set their own screen and language: `chromium` runs
+ * them in English on a desktop and in German on a phone, `mobile-safari` the phone. The support servers' AI stub stands
+ * for an OpenAI-compatible provider (M9 part A).
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -107,7 +109,7 @@ export default defineConfig({
         /admin-phone\.spec\.ts/,
         /feeds-panel\.spec\.ts/,
         /shell\.spec\.ts/,
-        /\/(people|leave|equipment)\.spec\.ts$/,
+        /\/(people|leave|equipment|equipment-admin)\.spec\.ts$/,
       ],
       use: { ...devices['iPhone 15'], locale: 'en-US' },
     },

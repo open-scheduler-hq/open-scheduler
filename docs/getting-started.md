@@ -2283,6 +2283,7 @@ registry, so a plugin can register before or after the element is on the page. T
 |---|---|---|
 | `messages` | `{ locale, entries }` | texts for its keys and codes, in a language such as `de` |
 | `barText` | `render(ctx)`: a string, or null for none | a line under a booking's name on its bar; the first contribution with a text wins |
+| `barName` | `render(ctx)`: a string, or null for none | a booking's name on its bar and calendar entry, in place of its type's; the first contribution with a text wins |
 | `tooltipLines` | `render(ctx)`: `[label, value]` pairs | lines in a booking's tooltip, each label in bold |
 | `bookingActions` | `{ label, visible(ctx)?, run(ctx) }` | items in the booking menu, after the core's |
 | `toolbarActions` | `{ label, visible(ctx)?, run(ctx) }` | buttons in the toolbar above the timeline, after its own controls (section 16) |
@@ -2300,11 +2301,12 @@ which has none, so an action about the range hides there with `visible: (ctx) =>
 does), the element's API `client`
 (openapi-fetch, signed in as the element is), the `translator` and `t(code, params)`, `toast(text, kind)`,
 `dialog({ title, body, actions })`, which answers the id of the button that closed it or null, and `reload()`. A
-booking's `ctx` also holds the `booking`, its `type`, and what the user may do with it (`allowed`: `update`, `delete`,
-`cancel`, `approve`, and `view_private` where its type has private fields). The booking, the type and the workspace are copies: changing them changes nothing. A dialog's
-`body` is text, which shows as paragraphs, or nodes the plugin builds, such as a text box it reads once the dialog
-answers. Buttons among those nodes run the plugin's handlers and never answer the dialog; Enter in a one-line field
-answers it with its primary action.
+booking's `ctx` also holds the `booking`, its `type`, what the user may do with it (`allowed`: `update`, `delete`,
+`cancel`, `approve`, and `view_private` where its type has private fields), and `personName(id)`: the name the
+element's read gave the person of a `created_by` or `booked_for`, or `''` for one it didn't name. The booking, the type
+and the workspace are copies: changing them changes nothing. A dialog's `body` is text, which shows as paragraphs, or
+nodes the plugin builds, such as a text box it reads once the dialog answers. Buttons among those nodes run the plugin's
+handlers and never answer the dialog; Enter in a one-line field answers it with its primary action.
 
 The texts come from the server plugins (`GET /v1/plugins?locale=`), then from the registry, and a key in the registry
 wins. The registry's English texts also stand in where the language has none, but never in place of a text the core has

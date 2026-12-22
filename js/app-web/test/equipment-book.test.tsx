@@ -2,6 +2,8 @@
  * Booking an item (M10 spec §6.3): the item, its times in Equipment's zone, how many, a note and, for desk staff, for
  * whom; the server's dry run says what it would refuse, warn of, and whether it needs approval.
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -35,7 +37,7 @@ const booked = vi.fn();
 const refusedNow = vi.fn();
 const closed = vi.fn();
 
-function Harness(props: { item: typeof MICROSCOPE; amount: number; left?: number }) {
+function Harness(props: { item: typeof MICROSCOPE; amount: number; left?: number; editTimes?: boolean }) {
   const state = useEquipment(EQUIPMENT_WORKSPACE);
   const plugins = usePlugins('a');
   const [open, setOpen] = useState(true);
@@ -49,6 +51,7 @@ function Harness(props: { item: typeof MICROSCOPE; amount: number; left?: number
         end={END}
         amount={props.amount}
         {...(props.left === undefined ? {} : { left: props.left })}
+        {...(props.editTimes ? { editTimes: true } : {})}
         onBooked={(booking) => {
           booked(booking);
           setOpen(false);
@@ -90,6 +93,7 @@ async function open(
     item?: typeof MICROSCOPE;
     amount?: number;
     left?: number;
+    editTimes?: boolean;
     answer?: Handler;
     more?: Record<string, Handler>;
   } = {},
@@ -111,6 +115,7 @@ async function open(
       item={options.item ?? MICROSCOPE}
       amount={options.amount ?? 1}
       {...(options.left === undefined ? {} : { left: options.left })}
+      {...(options.editTimes ? { editTimes: true } : {})}
     />,
   );
   const dialog = await screen.findByRole('dialog');
@@ -302,5 +307,205 @@ describe('for whom', () => {
     const { form } = await open({ answer: () => notQualified('products.qualification_expired') });
     expect(await form.findByText(/doesn’t last until the end of the booking/)).toBeTruthy();
     expect(screen.queryByRole('combobox', { name: 'Find a person' })).toBeNull();
+  });
+});
+
+describe('out of service then', () => {
+  const ITEM = 'GET /api/v1/plugins/products/equipment/items/{resource_id}';
+  /** The item's page read: what of it is out of service now or later. */
+  const itemAnswer =
+    (out: { start: string; end: string; amount?: number }[]): Handler =>
+    () =>
+      json({
+        category_id: 'rt-instrument',
+        qualification_required: false,
+        qualified: true,
+        out_of_service: out.map((one, index) => ({
+          booking_id: `o-${index}`,
+          until_reopened: false,
+          amount: 1,
+          note: null,
+          ...one,
+        })),
+      });
+  const conflict = () =>
+    refused(409, 'booking.conflict', { params: { resource_name: 'Microscope', start: START, end: END } });
+  const itemReads = (api: { requests: FakeRequest[] }) =>
+    api.requests.filter((request) => request.path === '/api/v1/plugins/products/equipment/items/r-microscope');
+
+  it('says the item is out of service then, not that it is already booked', async () => {
+    const { form, api } = await open({
+      answer: conflict,
+      more: { [ITEM]: itemAnswer([{ start: '2027-03-22T08:00:00Z', end: '2027-03-22T12:00:00Z' }]) },
+    });
+    expect(await form.findByText('Microscope is out of service then.')).toBeTruthy();
+    expect(form.queryByText(/already booked/)).toBeNull();
+    expect(itemReads(api)).toHaveLength(1);
+  });
+
+  it('keeps “already booked” when no outage covers the time', async () => {
+    const { form } = await open({
+      answer: conflict,
+      more: { [ITEM]: itemAnswer([{ start: '2027-03-23T08:00:00Z', end: '2027-03-23T12:00:00Z' }]) },
+    });
+    expect(await form.findByText(/Microscope is already booked/)).toBeTruthy();
+    expect(form.queryByText(/out of service/)).toBeNull();
+  });
+
+  it('keeps “already booked” when the units still in service would do', async () => {
+    const { form } = await open({
+      item: LAPTOP,
+      amount: 2,
+      answer: () => refused(409, 'booking.over_capacity', { params: { start: START, end: END, load: 6, capacity: 5 } }),
+      more: { [ITEM]: itemAnswer([{ start: '2027-03-22T08:00:00Z', end: '2027-03-22T12:00:00Z', amount: 1 }]) },
+    });
+    expect(await form.findByText(/Over capacity/)).toBeTruthy();
+    expect(form.queryByText(/out of service/)).toBeNull();
+  });
+
+  it('counts the most units out at any one moment, not outages one after another', async () => {
+    const { form } = await open({
+      item: { ...LAPTOP, capacity: 2 },
+      amount: 1,
+      answer: () => refused(409, 'booking.over_capacity', { params: { start: START, end: END, load: 3, capacity: 2 } }),
+      more: {
+        [ITEM]: itemAnswer([
+          { start: '2027-03-22T09:00:00Z', end: '2027-03-22T09:30:00Z', amount: 1 },
+          { start: '2027-03-22T09:30:00Z', end: '2027-03-22T10:00:00Z', amount: 1 },
+        ]),
+      },
+    });
+    expect(await form.findByText(/Over capacity/)).toBeTruthy();
+    expect(form.queryByText(/out of service/)).toBeNull();
+  });
+
+  it('says out of service then when outages overlap so that what is asked for can’t fit', async () => {
+    const { form } = await open({
+      item: { ...LAPTOP, capacity: 2 },
+      amount: 1,
+      answer: () => refused(409, 'booking.over_capacity', { params: { start: START, end: END, load: 3, capacity: 2 } }),
+      more: {
+        [ITEM]: itemAnswer([
+          { start: '2027-03-22T09:00:00Z', end: '2027-03-22T09:40:00Z', amount: 1 },
+          { start: '2027-03-22T09:20:00Z', end: '2027-03-22T10:00:00Z', amount: 1 },
+        ]),
+      },
+    });
+    expect(await form.findByText('Laptop is out of service then.')).toBeTruthy();
+    expect(form.queryByText(/Over capacity/)).toBeNull();
+  });
+
+  it('reads nothing of the item while the time is free', async () => {
+    const { api, posts } = await open();
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(itemReads(api)).toHaveLength(0);
+  });
+});
+
+describe('with the times to pick', () => {
+  it('shows the day and times in Equipment’s zone at its step, checked again as they change', async () => {
+    process.env.TZ = 'America/Los_Angeles';
+    const { form, posts } = await open({ editTimes: true });
+    const day = form.getByLabelText('Day') as HTMLInputElement;
+    const from = form.getByLabelText('From') as HTMLInputElement;
+    const to = form.getByLabelText('To') as HTMLInputElement;
+    expect([day.value, from.value, to.value]).toEqual(['2027-03-22', '10:00', '11:00']);
+    expect([from.step, to.step]).toEqual(['1800', '1800']);
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0]?.body).toMatchObject({ start: START, end: END });
+    fireEvent.change(to, { target: { value: '12:30' } });
+    await waitFor(() => expect(posts()).toHaveLength(2));
+    expect(posts()[1]?.body).toMatchObject({ start: START, end: '2027-03-22T11:30:00.000Z' });
+    // The end follows the start, keeping the length.
+    fireEvent.change(from, { target: { value: '11:00' } });
+    expect(to.value).toBe('13:30');
+    await waitFor(() => expect(posts()).toHaveLength(3));
+    expect(posts()[2]?.body).toMatchObject({ start: '2027-03-22T10:00:00.000Z', end: '2027-03-22T12:30:00.000Z' });
+    fireEvent.change(day, { target: { value: '2027-03-23' } });
+    await waitFor(() => expect(posts()).toHaveLength(4));
+    expect(posts()[3]?.body).toMatchObject({ start: '2027-03-23T10:00:00.000Z', end: '2027-03-23T12:30:00.000Z' });
+  });
+
+  it('takes 00:00 as the end of the day', async () => {
+    const { form, posts } = await open({ editTimes: true });
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    fireEvent.change(form.getByLabelText('To'), { target: { value: '00:00' } });
+    await waitFor(() => expect(posts()).toHaveLength(2));
+    expect(posts()[1]?.body).toMatchObject({ start: START, end: '2027-03-22T23:00:00.000Z' });
+  });
+
+  it('says an end before the start at its field, and checks and sends nothing', async () => {
+    const { form, posts, sent } = await open({ editTimes: true });
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    fireEvent.change(form.getByLabelText('To'), { target: { value: '09:30' } });
+    expect(form.getByText('The end must be after the start.')).toBeTruthy();
+    expect(form.getByLabelText('To').getAttribute('aria-invalid')).toBe('true');
+    await act(async () => fireEvent.click(form.getByRole('button', { name: 'Book' })));
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(sent()).toHaveLength(0);
+    expect(posts()).toHaveLength(1);
+    expect(booked).not.toHaveBeenCalled();
+  });
+
+  it('says a time that is over', async () => {
+    const { form } = await open({ editTimes: true });
+    fireEvent.change(form.getByLabelText('Day'), { target: { value: '2027-03-14' } });
+    expect(form.getByText('This time is over. Pick a later one.')).toBeTruthy();
+  });
+
+  it('draws in German', async () => {
+    const { form } = await open({ editTimes: true, language: 'de' });
+    expect(form.getByLabelText('Tag')).toBeTruthy();
+    expect(form.getByLabelText('Von')).toBeTruthy();
+    expect(form.getByLabelText('Bis')).toBeTruthy();
+  });
+});
+
+describe('what the check says', () => {
+  it('says it is checking until the first answer, then nothing while it checks again with nothing to say', async () => {
+    let answer: () => void = () => undefined;
+    const { form, posts } = await open({
+      answer: () =>
+        new Promise<Response>((resolve) => {
+          answer = () => resolve(json(equipmentBooking(), 201));
+        }),
+    });
+    const status = form.getByRole('status');
+    expect(status.textContent).toBe('Checking…');
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    await act(async () => answer());
+    await waitFor(() => expect(status.getAttribute('aria-busy')).toBeNull());
+    expect(status.childElementCount).toBe(0);
+    // The note changes: it checks again, which says nothing that would move the buttons.
+    fireEvent.change(form.getByLabelText('Note'), { target: { value: 'For the workshop' } });
+    expect(status.getAttribute('aria-busy')).toBe('true');
+    expect(status.childElementCount).toBe(0);
+    await waitFor(() => expect(posts()).toHaveLength(2));
+    await act(async () => answer());
+    await waitFor(() => expect(status.getAttribute('aria-busy')).toBeNull());
+    expect(status.childElementCount).toBe(0);
+  });
+});
+
+describe('the style sheet', () => {
+  afterEach(() => {
+    document.head.innerHTML = '';
+    document.body.innerHTML = '';
+  });
+
+  it('takes the check out of the form’s grid while it says nothing: no track, so no gap around it', () => {
+    const style = document.createElement('style');
+    style.textContent = readFileSync(join(import.meta.dirname, '..', 'src', 'styles', 'app.css'), 'utf8');
+    document.head.append(style);
+    document.body.innerHTML =
+      '<form class="form"><div class="equipment-check" role="status"></div></form>' +
+      '<div class="equipment-check said" role="status"><p class="equipment-check-line">Checking…</p></div>';
+    const empty = getComputedStyle(document.querySelector('.equipment-check') as Element);
+    expect(['0px', '0', 'auto', '']).toContain(empty.minHeight);
+    // An absolutely placed child of a grid gets no track: a negative margin can't take back a track's gap.
+    expect(empty.position).toBe('absolute');
+    expect(empty.getPropertyValue('margin-block-start')).toBe('');
+    const said = getComputedStyle(document.querySelector('.equipment-check.said') as Element);
+    expect(said.position).not.toBe('absolute');
   });
 });

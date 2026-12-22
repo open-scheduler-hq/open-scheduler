@@ -44,15 +44,21 @@ export function useI18n(): I18n {
 }
 
 /**
- * The translator under it says `messages` over everything else (a product's own words for the engine's, M10 spec §9);
- * the rest of the app keeps its own. `layers` stays the plugins'. Give the same object each time.
+ * The translator under it says `messages` over everything else (a product's own words for the engine's, M10 spec §9)
+ * and, given `timeZone`, shows times in that zone (a product's own, M10 spec §6.3); the rest of the app keeps its own.
+ * `layers` stays the plugins', and new ones (their texts read again) reach it without starting its children anew. Give
+ * the same object each time.
  */
-export function WordsProvider(props: { messages: Messages; children: ReactNode }) {
+export function WordsProvider(props: { messages: Messages; timeZone?: string | undefined; children: ReactNode }) {
   const outer = useI18n();
-  const { messages } = props;
+  const { messages, timeZone } = props;
   const value = useMemo<I18n>(() => {
-    const translator = createAppTranslator(outer.tag, outer.translator.timeZone, [...outer.layers, messages]);
-    return { ...outer, t: translator.t, translator };
-  }, [outer, messages]);
+    const translator = createAppTranslator(outer.tag, timeZone ?? outer.translator.timeZone, [
+      ...outer.layers,
+      messages,
+    ]);
+    const zone = timeZone === undefined ? outer.zone : (translator.timeZone ?? browserZone());
+    return { ...outer, t: translator.t, translator, zone };
+  }, [outer, messages, timeZone]);
   return <I18nContext.Provider value={value}>{props.children}</I18nContext.Provider>;
 }

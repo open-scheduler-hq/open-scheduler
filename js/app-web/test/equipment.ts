@@ -130,6 +130,7 @@ export const EQUIPMENT: ProductStateOut = {
   pages: (
     [
       ['home', []],
+      ['calendar', []],
       ['bookings', []],
       ['desk', ['booking.handover']],
       ['catalogue', ['workspace.admin']],

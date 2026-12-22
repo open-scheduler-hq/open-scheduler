@@ -21,7 +21,7 @@ from .test_samples import Place as SamplePlace
 
 EQUIPMENT = "products.equipment"
 API = "/plugins/products/equipment"
-PAGES = ["home", "bookings", "desk", "catalogue", "qualifications", "reports", "settings"]
+PAGES = ["home", "calendar", "bookings", "desk", "catalogue", "qualifications", "reports", "settings"]
 
 
 @pytest.fixture

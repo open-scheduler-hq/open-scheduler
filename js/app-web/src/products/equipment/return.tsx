@@ -3,7 +3,9 @@
  * a note about a problem, and "Take it out of service" (§6.2) for the units this loan had, not the item's others. The
  * problem note stays on the loan (the return's comment); the outage has its own note, empty at first, which everyone
  * who can see the item reads (the item's page), and says so. The return goes first, then the outage; when that second
- * step fails the form says the item is still in service and offers that step again, never the return.
+ * step fails the form says the item is still in service and offers that step again, never the return. The desk's lists
+ * and an item's page (`only`: that item's units, not the loan's other items') return with it. A return is the whole
+ * loan's: on an item's page, a loan of more items than that one says so and names them all.
  */
 import type { ApiClient, Booking } from '@open-scheduler/core';
 import { useId, useState } from 'react';
@@ -12,6 +14,7 @@ import { problemOf, unwrap } from '../../api/problems';
 import { useI18n } from '../../i18n/provider';
 import { stale } from '../../reads/decide';
 import { handOver } from '../../reads/handover-actions';
+import { readAll } from '../../reads/pages';
 
 export interface DeskItem {
   name: string;
@@ -22,6 +25,33 @@ export interface DeskItem {
 export interface Units {
   resource: string;
   amount: number | null;
+}
+
+/** The most ids one read of the items asks for: the library's limit. */
+const IDS_A_READ = 100;
+
+/** The items of `ids` by id, at most `IDS_A_READ` ids a read; the library leaves unknown ones out. */
+export async function readDeskItems(
+  library: ApiClient,
+  ids: Iterable<string>,
+  signal: AbortSignal,
+): Promise<Map<string, DeskItem>> {
+  const unique = [...new Set(ids)];
+  const chunks: string[][] = [];
+  for (let at = 0; at < unique.length; at += IDS_A_READ) chunks.push(unique.slice(at, at + IDS_A_READ));
+  const found = await Promise.all(
+    chunks.map((chunk) =>
+      readAll((cursor) =>
+        unwrap(
+          library.GET('/v1/resources', {
+            params: { query: { id: chunk, limit: IDS_A_READ, ...(cursor ? { cursor } : {}) } },
+            signal,
+          }),
+        ),
+      ),
+    ),
+  );
+  return new Map(found.flat().map((item) => [item.id, { name: item.name, capacity: Number(item.capacity) }]));
 }
 
 export function unitsOf(booking: Booking, items: ReadonlyMap<string, DeskItem>): Units[] {
@@ -36,15 +66,17 @@ export function ReturnLoan(props: {
   products: ProductsClient;
   booking: Booking;
   items: ReadonlyMap<string, DeskItem>;
+  /** Takes only this item's units out of service (an item's page); the loan's every item without it (the desk). */
+  only?: string;
   /** The return went through and the outage is still to take: the page keeps the row until `onDone`. */
   onReturned(): void;
   /** Nothing is left to do: the row may go. */
   onDone(): void;
   onStale(): void;
 }) {
-  const { t, translator } = useI18n();
+  const { t, tag, translator } = useI18n();
   const { booking, items } = props;
-  const units = unitsOf(booking, items);
+  const units = unitsOf(booking, items).filter((each) => props.only === undefined || each.resource === props.only);
   const single = units.length === 1 ? units[0] : undefined;
   // Released early only before its end (M8 spec §5.1): never for a loan the read calls overdue.
   const early = !booking.overdue && Date.parse(booking.end) > Date.now();
@@ -60,6 +92,13 @@ export function ReturnLoan(props: {
   /** After the return: the units still to take out, and why the last try failed. */
   const [left, setLeft] = useState<{ units: Units[]; reason: string } | null>(null);
   const name = (id: string) => items.get(id)?.name ?? t('app.names.unknown');
+  // On an item's page the return still takes back the loan's other items: it says so, with them all.
+  const whole =
+    props.only !== undefined && booking.resources.some((allocation) => allocation.resource_id !== props.only)
+      ? new Intl.ListFormat(tag, { type: 'conjunction' }).format(
+          booking.resources.map((allocation) => name(allocation.resource_id)),
+        )
+      : null;
 
   const takeOut = async (wanted: Units[]) => {
     const text = outageNote.trim();
@@ -157,6 +196,7 @@ export function ReturnLoan(props: {
         void submit();
       }}
     >
+      {whole !== null && <p>{t('app.equipment.return.wholeLoan', { items: whole })}</p>}
       {early && (
         <div className="field checkbox-field">
           <label>

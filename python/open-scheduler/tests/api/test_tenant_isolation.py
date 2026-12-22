@@ -393,8 +393,11 @@ def _(b: TestClient, a: Seed) -> None:
 
 @check("GET", "/resources")
 def _(b: TestClient, a: Seed) -> None:
-    for params in ({}, {"q": "Acme"}, {"resource_type_id": a.resource_type}, {"external_id": "r-1"}):
+    filters = ({}, {"q": "Acme"}, {"resource_type_id": a.resource_type}, {"external_id": "r-1"}, {"id": a.resource})
+    for params in filters:
         assert ids(b.get("/v1/resources", params=params)) == set(), params
+    own = lab(b, "Globex")
+    assert ids(b.get("/v1/resources", params={"id": [a.resource, own.resource]})) == {own.resource}
 
 
 @check("POST", "/resources")

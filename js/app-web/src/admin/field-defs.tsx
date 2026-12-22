@@ -173,6 +173,12 @@ export function FieldDefsEditor(props: {
   types: readonly FieldTypeOption[];
   /** Every control off (someone who may only look). */
   disabled?: boolean;
+  /**
+   * The saved fields a plugin keeps, by key, each with the type it keeps (Equipment's picture and Responsible, M10 spec
+   * §6.3): such a row keeps its key, has no Remove, and keeps its type while it has that one; `hint` says so in it.
+   * Its key and type are still sent (hidden inputs: a disabled control isn't). The server has the last word.
+   */
+  kept?: { types: Readonly<Record<string, string>>; hint: string };
 }) {
   const off = props.disabled ?? false;
   const { t } = useI18n();
@@ -235,6 +241,11 @@ export function FieldDefsEditor(props: {
         const offered = props.types.some((type) => type.value === row.type)
           ? props.types
           : [...props.types, { value: row.type, label: row.type }];
+        const keeps =
+          def && props.kept && Object.hasOwn(props.kept.types, def.key) ? props.kept.types[def.key] : undefined;
+        const keyFixed = keeps !== undefined;
+        // Fixed while it was saved with its own type; one given another type in Advanced may be set back to it.
+        const typeFixed = keyFixed && def?.type === keeps;
         return (
           <fieldset
             key={row.id}
@@ -249,6 +260,13 @@ export function FieldDefsEditor(props: {
             <legend>{t('app.fieldDefs.row', { n: index + 1 })}</legend>
             <input type="hidden" name={`${at}.origin`} value={row.origin ?? ''} />
             <input type="hidden" name={`${at}.edited`} value={row.edited ? '1' : ''} />
+            {keyFixed && (
+              <>
+                <p className="field-hint">{props.kept?.hint}</p>
+                <input type="hidden" name={`${at}.key`} value={def?.key ?? ''} />
+              </>
+            )}
+            {typeFixed && <input type="hidden" name={`${at}.type`} value={row.type} />}
             <Field
               name={`${at}.label`}
               label={t('app.fieldDefs.label')}
@@ -267,7 +285,7 @@ export function FieldDefsEditor(props: {
               defaultValue={def?.key ?? ''}
               autoComplete="off"
               spellCheck={false}
-              disabled={off}
+              disabled={off || keyFixed}
               ref={(element: HTMLInputElement | null) => {
                 if (element) keys.current.set(row.id, element);
                 else keys.current.delete(row.id);
@@ -281,7 +299,7 @@ export function FieldDefsEditor(props: {
               // Controlled: a saved plugin type's option moves under its plugin when the plugins are read, and an
               // uncontrolled select would fall back to its first choice.
               value={row.type}
-              disabled={off}
+              disabled={off || typeFixed}
               onChange={(event) => update(row.id, { type: event.currentTarget.value, edited: true })}
             />
             <CheckboxField
@@ -362,7 +380,7 @@ export function FieldDefsEditor(props: {
                   if (element) buttons.current.set(`${row.id}.remove`, element);
                   else buttons.current.delete(`${row.id}.remove`);
                 }}
-                disabled={off}
+                disabled={off || keyFixed}
                 onClick={() => remove(index)}
               >
                 {t('app.fieldDefs.remove')}

@@ -2234,7 +2234,7 @@
           "plugin:products"
         ],
         "summary": "Post Category",
-        "description": "Add a category: a resource type and its booking type, with the preset's fields and rules.",
+        "description": "Add a category: a resource type and its booking type, with the preset's fields and rules; 409\n`products.category_name_taken` when another category has the name (ignoring case and spaces).",
         "operationId": "products_post_category",
         "requestBody": {
           "content": {
@@ -2316,7 +2316,7 @@
           "plugin:products"
         ],
         "summary": "Patch Category",
-        "description": "Whether every item of the category needs a qualification to be booked.",
+        "description": "Rename the category (its resource type, its booking type and its own hours' calendar, in one write, as the\ncaller), and whether every item of it needs a qualification to be booked.",
         "operationId": "products_patch_category",
         "parameters": [
           {
@@ -2335,7 +2335,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RequiredIn"
+                "$ref": "#/components/schemas/CategoryPatch"
               }
             }
           }
@@ -2346,7 +2346,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RequiredOut"
+                  "$ref": "#/components/schemas/CategoryOut"
                 }
               }
             }
@@ -2419,6 +2419,331 @@
               "type": "string",
               "format": "uuid",
               "title": "Resource Type Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/products/equipment/items": {
+      "post": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Post Item",
+        "description": "Add an item to a category and place it in Equipment's tree under `parent_id`, in one write, as the caller;\nwith `qualification_required`, marked. 404 `products.not_a_category`; 422 `reference.not_found` at `parent_id`\nfor a node that isn't in Equipment's tree.",
+        "operationId": "products_post_item",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResourceOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/products/equipment/items/import": {
+      "post": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Post Items Import",
+        "description": "Add and update a category's items from a CSV file, matched by external id, placed in the tree by their\n`path`. All rows are kept, or none when any has an error or on a dry run.",
+        "operationId": "products_post_items_import",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemsImportIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResourceImportOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/products/equipment/categories/{resource_type_id}/ids": {
+      "post": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Post Category Ids",
+        "description": "Give every item of the category without an ID (`external_id`) one, `eq-` and ten random hex digits, in one\nwrite, as the caller, so that a download of the category can be imported back; answers how many got one.",
+        "operationId": "products_post_category_ids",
+        "parameters": [
+          {
+            "name": "resource_type_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Resource Type Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdsGiven"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/products/equipment/groups/{node_id}": {
+      "delete": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Remove Group",
+        "description": "Remove a group of the tree that has nothing under it; 409 `products.group_not_empty` with how many\n`entries` are in it.",
+        "operationId": "products_remove_group",
+        "parameters": [
+          {
+            "name": "node_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Node Id"
             }
           }
         ],
@@ -2661,7 +2986,7 @@
           "plugin:products"
         ],
         "summary": "Get Hours",
-        "description": "The opening hours, which a category or an item without its own follows.",
+        "description": "The opening hours, which a category or an item without its own follows, with the public holidays and the\nclosed days, which every category's and item's own hours keep.",
         "operationId": "products_get_hours",
         "responses": {
           "200": {
@@ -2669,7 +2994,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HoursOut"
+                  "$ref": "#/components/schemas/ProductHoursOut"
                 }
               }
             }
@@ -2731,12 +3056,13 @@
           "plugin:products"
         ],
         "summary": "Put Hours",
+        "description": "Change the opening hours; `holidays` and `exceptions` (closed days) left out or null stay as they are.",
         "operationId": "products_put_hours",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/open_scheduler_products__equipment__hours__HoursIn"
+                "$ref": "#/components/schemas/ProductHoursIn"
               }
             }
           },
@@ -2748,7 +3074,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HoursOut"
+                  "$ref": "#/components/schemas/ProductHoursOut"
                 }
               }
             }
@@ -2807,6 +3133,88 @@
       }
     },
     "/v1/plugins/products/equipment/categories/{resource_type_id}/hours": {
+      "get": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Get Category Hours",
+        "description": "The category's own opening hours, or the product's, which it follows without.",
+        "operationId": "products_get_category_hours",
+        "parameters": [
+          {
+            "name": "resource_type_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Resource Type Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnHoursOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
       "put": {
         "tags": [
           "plugin:products"
@@ -2976,6 +3384,88 @@
       }
     },
     "/v1/plugins/products/equipment/items/{resource_id}/hours": {
+      "get": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Get Item Hours",
+        "description": "The item's own opening hours, or those it follows without: its category's own, else the product's.",
+        "operationId": "products_get_item_hours",
+        "parameters": [
+          {
+            "name": "resource_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Resource Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnHoursOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
       "put": {
         "tags": [
           "plugin:products"
@@ -3144,13 +3634,201 @@
         }
       }
     },
+    "/v1/plugins/products/equipment/categories/{resource_type_id}/rules": {
+      "put": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Put Category Limits",
+        "description": "The category's own notice and length rules (null: none of that kind), on its booking type: of each kind,\nthe first without `resource_ids` that rejects is replaced (or added last), every other rule is kept as it is\n(a warning, or a second rule of a kind), and the qualification check is put back if it was removed. 409\n`products.rules_full` when the type would hold more than 20 rules.",
+        "operationId": "products_put_category_limits",
+        "parameters": [
+          {
+            "name": "resource_type_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Resource Type Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RulesIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookingTypeOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/products/equipment/items/{resource_id}/rules": {
+      "put": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Put Item Limits",
+        "description": "An item's own notice and length rules (null: its category's), as rules of its category's booking type\nlimited to it, which items with the same bounds share; answers that booking type. 409 `products.rules_full`\nwhen the type would hold more than 20 rules; 409 `products.rule_in_advanced` (`kind`) when a rule of that kind\nthat only warns was limited to the item in Advanced: such a rule stays as it is.",
+        "operationId": "products_put_item_limits",
+        "parameters": [
+          {
+            "name": "resource_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Resource Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RulesIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookingTypeOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/plugins/products/equipment/qualifications": {
       "get": {
         "tags": [
           "plugin:products"
         ],
         "summary": "Get Qualifications",
-        "description": "Everyone's qualifications (Equipment's admins), soonest to end first; `expiring_days`: only those ending\nfrom today to that many days ahead.",
+        "description": "Everyone's qualifications (Equipment's admins), soonest to end first; `expiring_days`: only those ending\nfrom today to that many days ahead; `current`: without those whose last day is over (Equipment's zone).",
         "operationId": "products_get_qualifications",
         "parameters": [
           {
@@ -3203,6 +3881,16 @@
                 }
               ],
               "title": "Expiring Days"
+            }
+          },
+          {
+            "name": "current",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Current"
             }
           },
           {
@@ -4613,6 +5301,46 @@
         ],
         "title": "BookingTypeOut"
       },
+      "Bounds": {
+        "properties": {
+          "min": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "examples": [
+                  "P1D",
+                  "PT30M"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min"
+          },
+          "max": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "examples": [
+                  "P1D",
+                  "PT30M"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "Bounds",
+        "description": "At least `min` and at most `max` (at least one of them; a `max` of zero is 422 `value.invalid`, `zero`), ISO\n8601 durations: for `notice`, how long ahead of its start a booking is made; for `duration`, how long it lasts."
+      },
       "CalendarExceptionIn": {
         "properties": {
           "start_date": {
@@ -4704,6 +5432,10 @@
             "format": "uuid",
             "title": "Booking Type Id"
           },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
           "preset": {
             "type": "string",
             "enum": [
@@ -4726,11 +5458,44 @@
         "required": [
           "resource_type_id",
           "booking_type_id",
+          "name",
           "preset",
           "qualification_required",
           "own_hours"
         ],
         "title": "CategoryOut"
+      },
+      "CategoryPatch": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "qualification_required": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qualification Required"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "CategoryPatch",
+        "description": "`name`: the category's, given to its resource type and its booking type together; another category's name is\n409 `products.category_name_taken`. Each left out (or null) stays as it is."
       },
       "ConcurrentRuleIn": {
         "properties": {
@@ -5252,6 +6017,52 @@
         "title": "FreeIssueOut",
         "description": "What a booking of that time would draw on the resource: a code of the booking checks (`booking.too_soon`,\n`booking.conflict`, …) or `booking.refused`, when a rule refuses the user the resource; with the code's params."
       },
+      "HolidayRegionIn": {
+        "properties": {
+          "country": {
+            "type": "string",
+            "maxLength": 8,
+            "minLength": 1,
+            "title": "Country"
+          },
+          "subdivision": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 16,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subdivision"
+          },
+          "categories": {
+            "items": {
+              "type": "string",
+              "maxLength": 32,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 10,
+            "minItems": 1,
+            "title": "Categories"
+          },
+          "observed": {
+            "type": "boolean",
+            "title": "Observed",
+            "default": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "country"
+        ],
+        "title": "HolidayRegionIn",
+        "description": "Public holidays of a country (ISO 3166-1 alpha-2) or one of its subdivisions, from the `holidays` library."
+      },
       "HoursIn-Output": {
         "properties": {
           "start": {
@@ -5303,6 +6114,20 @@
         ],
         "title": "HoursOut"
       },
+      "IdsGiven": {
+        "properties": {
+          "given": {
+            "type": "integer",
+            "title": "Given"
+          }
+        },
+        "type": "object",
+        "required": [
+          "given"
+        ],
+        "title": "IdsGiven",
+        "description": "How many items got an ID."
+      },
       "ImportIssueOut": {
         "properties": {
           "code": {
@@ -5335,6 +6160,89 @@
         "title": "ImportIssueOut",
         "description": "One problem of a row: its code, the column it's in (None: the row as a whole) and values for the message."
       },
+      "ItemIn": {
+        "properties": {
+          "category_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Category Id"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "capacity": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 99999999.9999,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Capacity"
+          },
+          "fields": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Fields"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 10000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "qualification_required": {
+            "type": "boolean",
+            "title": "Qualification Required",
+            "default": false
+          },
+          "external_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "category_id",
+          "name"
+        ],
+        "title": "ItemIn",
+        "description": "`parent_id`: a group of Equipment's tree it goes under (an item's node is 422 `value.invalid`, `not_a_group`);\nnull: the top level. `capacity`: how many identical pieces, the category's default when left out. `external_id`:\nthe item's key in imports, `eq-` and ten random hex digits when left out."
+      },
       "ItemOut": {
         "properties": {
           "category_id": {
@@ -5366,6 +6274,48 @@
           "out_of_service"
         ],
         "title": "ItemOut"
+      },
+      "ItemsImportIn": {
+        "properties": {
+          "category_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Category Id"
+          },
+          "csv": {
+            "type": "string",
+            "maxLength": 5000000,
+            "title": "Csv"
+          },
+          "columns": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object",
+                "maxProperties": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Columns"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "title": "Dry Run",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "category_id",
+          "csv"
+        ],
+        "title": "ItemsImportIn",
+        "description": "`csv`: the file, comma or semicolon, its columns those of the core's import (`external_id`, `name`, `path`,\n`capacity`, `description`, `field.<key>`); `columns`: its own headers mapped to those; `dry_run`: check everything,\nkeep nothing."
       },
       "LeaveDefaultIn": {
         "properties": {
@@ -6170,6 +7120,34 @@
         "title": "OverlapRuleIn",
         "description": "None of the booking's resources has another booking of these types (empty: this type) at the same time."
       },
+      "OwnHoursOut": {
+        "properties": {
+          "own": {
+            "type": "boolean",
+            "title": "Own"
+          },
+          "calendar_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Calendar Id"
+          },
+          "weeks": {
+            "items": {
+              "$ref": "#/components/schemas/WeekPatternIn"
+            },
+            "type": "array",
+            "title": "Weeks"
+          }
+        },
+        "type": "object",
+        "required": [
+          "own",
+          "calendar_id",
+          "weeks"
+        ],
+        "title": "OwnHoursOut",
+        "description": "A category's or an item's opening hours: `own`, a calendar of its own (or one chosen in Advanced); else the\nhours it follows, its category's or the product's. `weeks`: those in force, a parent's when the calendar has\nnone."
+      },
       "PeopleCheckOut": {
         "properties": {
           "ran_at": {
@@ -6798,6 +7776,95 @@
         "title": "ProblemItem",
         "type": "object"
       },
+      "ProductHoursIn": {
+        "properties": {
+          "weeks": {
+            "items": {
+              "$ref": "#/components/schemas/WeekPatternIn"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Weeks"
+          },
+          "holidays": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/HolidayRegionIn"
+                },
+                "type": "array",
+                "maxItems": 10
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holidays"
+          },
+          "exceptions": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/CalendarExceptionIn"
+                },
+                "type": "array",
+                "maxItems": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exceptions"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "weeks"
+        ],
+        "title": "ProductHoursIn",
+        "description": "The product's opening hours with its public holidays and closed days; `null` (or left out) keeps those."
+      },
+      "ProductHoursOut": {
+        "properties": {
+          "calendar_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Calendar Id"
+          },
+          "weeks": {
+            "items": {
+              "$ref": "#/components/schemas/WeekPatternIn"
+            },
+            "type": "array",
+            "title": "Weeks"
+          },
+          "holidays": {
+            "items": {
+              "$ref": "#/components/schemas/HolidayRegionIn"
+            },
+            "type": "array",
+            "title": "Holidays"
+          },
+          "exceptions": {
+            "items": {
+              "$ref": "#/components/schemas/CalendarExceptionIn"
+            },
+            "type": "array",
+            "title": "Exceptions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "calendar_id",
+          "weeks",
+          "holidays",
+          "exceptions"
+        ],
+        "title": "ProductHoursOut",
+        "description": "The product's opening hours, public holidays and closed days (`hours: []`) or shorter days, as a calendar has\nthem."
+      },
       "QualificationChanged": {
         "properties": {
           "future_bookings": {
@@ -7145,6 +8212,161 @@
         ],
         "title": "ResourceImportRowOut",
         "description": "A row's outcome. `row`: its number among the file's data rows, from 1. `resource_id`: the resource it created or\nmatched, when the caller may see it."
+      },
+      "ResourceOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "resource_type_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Resource Type Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "capacity": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Capacity"
+          },
+          "fields": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Fields"
+          },
+          "calendar_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calendar Id"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          },
+          "active_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Until",
+            "description": "The last day it's in use (M10 spec §3.15), in the workspace's zone: a timeline of a window that starts after it leaves the resource out unless it has a booking there; listing and booking it are unchanged. None: always."
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Metadata"
+          },
+          "external_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "resource_type_id",
+          "name",
+          "capacity",
+          "fields",
+          "calendar_id",
+          "user_id",
+          "description",
+          "metadata",
+          "external_id",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "ResourceOut"
+      },
+      "RulesIn": {
+        "properties": {
+          "notice": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Bounds"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "duration": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Bounds"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "notice",
+          "duration"
+        ],
+        "title": "RulesIn",
+        "description": "The notice and length rules; null: none of that kind."
       },
       "WeekPatternIn": {
         "properties": {

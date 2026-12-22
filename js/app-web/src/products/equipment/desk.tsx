@@ -1,12 +1,14 @@
 /**
  * Today at the desk (M10 spec §6.3), for desk staff, in Equipment's day and zone: the loans overdue; those to hand
  * over (confirmed, of a category with a hand-over, not checked out, starting today or begun and not over, so
- * yesterday's uncollected loan is still there); those due back today; and the items out of service (§6.2) with the
- * bookings in the way, which link to the booking, where the desk cancels. A request waiting for approval isn't listed.
- * Four reads; out of service is said beside a hand-over it touches, and the button stays: the server decides. A
- * refusal's times are in Equipment's zone too.
+ * yesterday's uncollected loan is still there); those due back today; folded, the others out on loan, due back after
+ * today, so one that comes back early is returned here too; and the items out of service (§6.2) with the bookings in
+ * the way, which link to the booking, where the desk cancels. A request waiting for approval isn't listed.
+ * Four reads, then the names of the items the lists show, by their ids (at most 100 a read); out of service is said
+ * beside a hand-over it touches, and the button stays: the server decides. A refusal's times are in Equipment's zone
+ * too.
  */
-import type { ApiClient, Booking, Schemas } from '@open-scheduler/core';
+import { type ApiClient, type Booking, CHECK_OUT_AHEAD_MS, type Schemas } from '@open-scheduler/core';
 import { type ReactNode, useId, useState } from 'react';
 import { Link } from 'react-router';
 import type { ProductsClient } from '../../api/clients';
@@ -41,13 +43,17 @@ interface DeskRead {
   overdue: Listed;
   handOver: Listed;
   dueBack: Listed;
+  /** Out on loan and due back after today. */
+  onLoan: Listed;
   outages: Outage[];
+  /** The items the lists show, by id. */
   items: Map<string, DeskItem>;
 }
 
-type ListName = 'overdue' | 'dueBack';
+type ListName = 'overdue' | 'dueBack' | 'onLoan';
 
-const ITEMS_PAGE = 200;
+/** The most ids one read of the items asks for: the library's limit. */
+const IDS_A_READ = 100;
 
 /** The day after `day` (`YYYY-MM-DD`). */
 function nextDay(day: string): string {
@@ -84,6 +90,30 @@ async function readBookings(
   return found;
 }
 
+/** The items of `ids` by id, at most `IDS_A_READ` ids a read; the library leaves unknown ones out. */
+async function readItems(
+  library: ApiClient,
+  ids: Iterable<string>,
+  signal: AbortSignal,
+): Promise<Map<string, DeskItem>> {
+  const unique = [...new Set(ids)];
+  const chunks: string[][] = [];
+  for (let at = 0; at < unique.length; at += IDS_A_READ) chunks.push(unique.slice(at, at + IDS_A_READ));
+  const found = await Promise.all(
+    chunks.map((chunk) =>
+      readAll((cursor) =>
+        unwrap(
+          library.GET('/v1/resources', {
+            params: { query: { id: chunk, limit: IDS_A_READ, ...(cursor ? { cursor } : {}) } },
+            signal,
+          }),
+        ),
+      ),
+    ),
+  );
+  return new Map(found.flat().map((item) => [item.id, { name: item.name, capacity: Number(item.capacity) }]));
+}
+
 async function readDesk(
   library: ApiClient,
   products: ProductsClient,
@@ -95,26 +125,18 @@ async function readDesk(
   const now = new Date().toISOString();
   const from = instantOf(today, '00:00', data.zone);
   const to = instantOf(nextDay(today), '00:00', data.zone);
+  // The loans out: begun, or checked out at most a day before their start, so each overlaps today or tomorrow.
+  const loansTo = new Date(
+    Math.max(Date.parse(instantOf(nextDay(nextDay(today)), '00:00', data.zone)), Date.now() + CHECK_OUT_AHEAD_MS),
+  ).toISOString();
   const confirmed: ['confirmed'] = ['confirmed'];
-  const [overdue, handOver, dueBack, outages, kinds] = await Promise.all([
+  const [overdue, handOver, loans, outages] = await Promise.all([
     readBookings(library, { workspace_id: workspace, overdue: true }, signal),
     readBookings(library, { workspace_id: workspace, from: now, to, status: confirmed }, signal),
-    readBookings(library, { workspace_id: workspace, from, to, status: confirmed }, signal),
+    readBookings(library, { workspace_id: workspace, from, to: loansTo, status: confirmed }, signal),
     readAll((cursor) =>
       unwrap(
         products.GET('/v1/plugins/products/equipment/outages', { params: { query: cursor ? { cursor } : {} }, signal }),
-      ),
-    ),
-    Promise.all(
-      data.categories.map((category) =>
-        readAll((cursor) =>
-          unwrap(
-            library.GET('/v1/resources', {
-              params: { query: { resource_type_id: category.id, limit: ITEMS_PAGE, ...(cursor ? { cursor } : {}) } },
-              signal,
-            }),
-          ),
-        ),
       ),
     ),
   ]);
@@ -123,7 +145,8 @@ async function readDesk(
   const byStart = (a: Booking, b: Booking) => Date.parse(a.start) - Date.parse(b.start);
   const byEnd = (a: Booking, b: Booking) => Date.parse(a.end) - Date.parse(b.end);
   const out = (booking: Booking) => booking.checked_out_at !== null && booking.checked_out_at !== undefined;
-  return {
+  const outNow = loans.items.filter((b) => out(b) && !b.returned_at && !b.overdue).sort(byEnd);
+  const read: Omit<DeskRead, 'items'> = {
     overdue: { ...overdue, items: overdue.items.filter((b) => !b.returned_at).sort(byEnd) },
     handOver: {
       ...handOver,
@@ -131,15 +154,18 @@ async function readDesk(
         .filter((b) => b.status === 'confirmed' && handed.has(b.booking_type_id) && !out(b) && !b.returned_at)
         .sort(byStart),
     },
-    dueBack: {
-      ...dueBack,
-      items: dueBack.items
-        .filter((b) => out(b) && !b.returned_at && !b.overdue && Date.parse(b.end) <= end)
-        .sort(byEnd),
-    },
+    dueBack: { ...loans, items: outNow.filter((b) => Date.parse(b.end) <= end) },
+    onLoan: { ...loans, items: outNow.filter((b) => Date.parse(b.end) > end) },
     outages,
-    items: new Map(kinds.flat().map((item) => [item.id, { name: item.name, capacity: Number(item.capacity) }])),
   };
+  const shown = [
+    ...read.overdue.items,
+    ...read.handOver.items,
+    ...read.dueBack.items,
+    ...read.onLoan.items,
+    ...outages.map((outage) => outage.booking),
+  ].flatMap((booking) => booking.resources.map((allocation) => allocation.resource_id));
+  return { ...read, items: await readItems(library, shown, signal) };
 }
 
 export function DeskPage(props: BuiltinPageProps) {
@@ -166,12 +192,22 @@ function Desk(props: { organization: string; workspace: string; data: EquipmentD
     (signal) => readDesk(library, products, workspace, data, today, signal),
     [library, products, workspace, data, today],
   );
-  /** Returned loans whose outage is still to take: kept in their list until it's done or left. */
-  const [kept, setKept] = useState<ReadonlyMap<string, { list: ListName; booking: Booking }>>(new Map());
+  /**
+   * Returned loans whose outage is still to take: kept in their list until it's done or left, with their items' names,
+   * which a read after the return no longer asks for.
+   */
+  const [kept, setKept] = useState<ReadonlyMap<string, Kept>>(new Map());
   /** Outages reopened here, gone before the next read. */
   const [reopened, setReopened] = useState<ReadonlySet<string>>(new Set());
   const found = read.data;
-  const keep = (list: ListName, booking: Booking) => setKept((now) => new Map(now).set(booking.id, { list, booking }));
+  const items = new Map([...[...kept.values()].flatMap((each) => each.items), ...(found?.items ?? [])]);
+  const keep = (list: ListName, booking: Booking) => {
+    const named = booking.resources.flatMap((allocation): [string, DeskItem][] => {
+      const item = items.get(allocation.resource_id);
+      return item ? [[allocation.resource_id, item]] : [];
+    });
+    setKept((now) => new Map(now).set(booking.id, { list, booking, items: named }));
+  };
   const done = (id: string) => {
     setKept((now) => {
       const next = new Map(now);
@@ -185,30 +221,33 @@ function Desk(props: { organization: string; workspace: string; data: EquipmentD
     const extra = [...kept.values()].filter((each) => each.list === list && !ids.has(each.booking.id));
     return [...listed.items, ...extra.map((each) => each.booking)];
   };
-  const context = found && { organization: props.organization, data, read: found };
+  const context = { organization: props.organization, data, items };
+  /** A list's rows of loans out, each with the desk's Return. */
+  const returnable = (list: ListName, listed: Listed, flag: { late?: boolean; due?: boolean }) =>
+    rows(list, listed).map((booking) => (
+      <LoanRow key={booking.id} {...context} booking={booking} users={listed.users} {...flag}>
+        <ReturnLoan
+          library={library}
+          products={products}
+          booking={booking}
+          items={items}
+          onReturned={() => keep(list, booking)}
+          onDone={() => done(booking.id)}
+          onStale={read.reload}
+        />
+      </LoanRow>
+    ));
   return (
     <Loaded loading={read.loading && !found} problem={read.problem} reload={read.reload}>
-      {found && context && (
+      {found && (
         <>
           <DeskList title={t('app.equipment.desk.overdue')} none={t('app.equipment.desk.noOverdue')}>
-            {rows('overdue', found.overdue).map((booking) => (
-              <LoanRow key={booking.id} {...context} booking={booking} users={found.overdue.users} late>
-                <ReturnLoan
-                  library={library}
-                  products={products}
-                  booking={booking}
-                  items={found.items}
-                  onReturned={() => keep('overdue', booking)}
-                  onDone={() => done(booking.id)}
-                  onStale={read.reload}
-                />
-              </LoanRow>
-            ))}
+            {returnable('overdue', found.overdue, { late: true })}
           </DeskList>
           <DeskList title={t('app.equipment.desk.handOver')} none={t('app.equipment.desk.noHandOver')}>
             {found.handOver.items.map((booking) => (
               <LoanRow key={booking.id} {...context} booking={booking} users={found.handOver.users}>
-                <OutThen booking={booking} outages={found.outages} items={found.items} />
+                <OutThen booking={booking} outages={found.outages} items={items} />
                 <HandoverActions
                   library={library}
                   booking={booking}
@@ -220,20 +259,14 @@ function Desk(props: { organization: string; workspace: string; data: EquipmentD
             ))}
           </DeskList>
           <DeskList title={t('app.equipment.desk.dueBack')} none={t('app.equipment.desk.noDueBack')}>
-            {rows('dueBack', found.dueBack).map((booking) => (
-              <LoanRow key={booking.id} {...context} booking={booking} users={found.dueBack.users} due>
-                <ReturnLoan
-                  library={library}
-                  products={products}
-                  booking={booking}
-                  items={found.items}
-                  onReturned={() => keep('dueBack', booking)}
-                  onDone={() => done(booking.id)}
-                  onStale={read.reload}
-                />
-              </LoanRow>
-            ))}
+            {returnable('dueBack', found.dueBack, { due: true })}
           </DeskList>
+          <FoldedList
+            title={t('app.equipment.desk.onLoan', { count: rows('onLoan', found.onLoan).length })}
+            none={t('app.equipment.desk.noneOnLoan')}
+          >
+            {returnable('onLoan', found.onLoan, { due: true })}
+          </FoldedList>
           <DeskList title={t('app.equipment.desk.outOfService')} none={t('app.equipment.desk.noneOut')}>
             {found.outages
               .filter((outage) => !reopened.has(outage.booking.id))
@@ -265,10 +298,33 @@ function DeskList(props: { title: string; none: string; children: ReactNode[] })
   );
 }
 
+/** A list folded at first: its heading, with the count, opens it. */
+function FoldedList(props: { title: string; none: string; children: ReactNode[] }) {
+  const id = useId();
+  return (
+    <section aria-labelledby={id} className="equipment-desk-folded">
+      <details>
+        <summary>
+          <h2 id={id}>{props.title}</h2>
+        </summary>
+        {props.children.length === 0 ? <p>{props.none}</p> : <ul className="booking-rows">{props.children}</ul>}
+      </details>
+    </section>
+  );
+}
+
+/** A returned loan whose outage is still to take, in its list, with its items' names. */
+interface Kept {
+  list: ListName;
+  booking: Booking;
+  items: [string, DeskItem][];
+}
+
 interface RowContext {
   organization: string;
   data: EquipmentData;
-  read: DeskRead;
+  /** The items the rows name, by id. */
+  items: ReadonlyMap<string, DeskItem>;
 }
 
 /** The items of a booking in words: "Tripod", "2 × Laptop". */
@@ -295,7 +351,7 @@ function LoanRow(
 ) {
   const { t, tag } = useI18n();
   const { booking, data } = props;
-  const label = useItemsLabel(booking, props.read.items);
+  const label = useItemsLabel(booking, props.items);
   const person = props.users.get(booking.booked_for ?? booking.created_by ?? '') ?? t('app.names.unknown');
   const at = (instant: string) =>
     new Intl.DateTimeFormat(tag, { timeZone: data.zone, dateStyle: 'medium', timeStyle: 'short' }).format(
@@ -396,7 +452,7 @@ function OutageRow(props: RowContext & { outage: Outage; onReopened(): void }) {
   return (
     <li className="booking-row">
       {booking.resources.map((allocation) => {
-        const item = props.read.items.get(allocation.resource_id);
+        const item = props.items.get(allocation.resource_id);
         const partly = item && allocation.amount !== null && allocation.amount < item.capacity;
         return (
           <div key={allocation.resource_id} className="booking-row-main">

@@ -124,6 +124,11 @@ export function writeCsv(
   return [header, ...rows].map((values) => `${line(values)}\r\n`).join('');
 }
 
+/** Text a spreadsheet would run as a formula gets a leading `'`, as the server's exports guard it. */
+export function guardCell(value: string): string {
+  return /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+}
+
 /** What a column can be imported as: `name` or `field.<key>`, and the labels a file may head it with. */
 export interface ImportTarget {
   key: string;
