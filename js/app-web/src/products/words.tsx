@@ -4,9 +4,10 @@
  *
  * - `productWords`: the replaced codes with a product's texts.
  * - `productRegistry`: a registry for the elements a product's page shows, with its words over the base's texts.
- * - `ProductWords`: the words of the product a workspace belongs to (§2.4), for pages every product shares, such as a
- *   booking's: under it the texts say what the product says; the engine's words for a workspace of the organization's
- *   own.
+ * - `ProductWords`: the words of the product a workspace belongs to (§2.4), for pages every product shares: under it the
+ *   texts say what the product says; the engine's words for a workspace of the organization's own. Times stay in the
+ *   viewer's zone: a page that shows a product's times (a booking's page) gives its zone to `WordsProvider` with
+ *   `productWords` instead (§6.3).
  */
 import type { Messages, Registry } from '@open-scheduler/core';
 import type { ReactNode } from 'react';

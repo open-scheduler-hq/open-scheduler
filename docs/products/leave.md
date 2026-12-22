@@ -1,0 +1,243 @@
+# Leave
+
+Leave is for time off. People request leave, their manager approves it and then HR, and each person's allowance and
+balance are counted for them. Everyone sees who is away on the team calendar. Sick leave, and any other leave type
+marked private, shows to colleagues only as "Away".
+
+This guide is for the admins who set Leave up and look after it. Developers who want to build a product of their own
+read [Writing a product plugin](../developers/products.md).
+
+![My leave: the person's allowances, their leave to come and waiting, and Request leave](../images/products/leave-my-leave.png)
+
+- [Adding Leave](#adding-leave)
+- [People](#people)
+- [Roles](#roles)
+- [Everyday use](#everyday-use)
+- [Pages](#pages)
+- [Settings](#settings)
+- [How allowances count](#how-allowances-count)
+- [Notices and emails](#notices-and-emails)
+- [Data out](#data-out)
+- [Describe it](#describe-it)
+- [Known limits](#known-limits)
+
+## Adding Leave
+
+An organization's admin adds Leave in one of two places:
+
+- **At the first run.** After you create your account, "Set up your organization" asks for your company (country and
+  region, time zone, language), then lists the products. Press "Add" under Leave.
+- **Later.** Open **Products** in the sidebar (Admin → Products) and press "Add" under Leave.
+
+Leave asks four questions. Their defaults follow your company's country and language, and you can change each answer
+later in Leave's Settings.
+
+| Question | Default | What it sets |
+|---|---|---|
+| First month of the leave year | January: the leave year is the calendar year | when allowances start again |
+| Vacation days a year | 30 in Germany, 25 in Austria and the United Kingdom, 20 in Switzerland, 15 in the United States, 20 elsewhere | the allowance of a full-time employee, at every location |
+| Leave types | Vacation, Sick leave, Unpaid leave, Training | one leave type per line |
+| Most of a team away at once | 2 | how many of a team may be away before a request gets a warning |
+
+**Leave types.** Keep a name to keep that type's settings, change it to rename the type, and add names for more types.
+A preset type whose name you remove is archived: nobody can ask for it, and HR can restore it in Settings. The presets
+are:
+
+- **Vacation:** needs approval (the manager, then HR), counts against the allowance, half days allowed.
+- **Sick leave:** private (colleagues see only "Away"), needs no approval, doesn't count.
+- **Unpaid leave** and **Training:** need approval, don't count.
+
+A type you add starts like Unpaid leave, and you set it up in Settings.
+
+**Carry-over** follows the country: in Germany, up to 5 days carry over and expire at the end of March; in Austria and
+Switzerland, all that is left carries over and never expires; elsewhere, up to 5 days carry over and never expire.
+Change it under Settings → Leave year.
+
+When you press "Add", Leave makes its pages, its two roles and the leave types, and everyone in the organization
+becomes an Employee in Leave. At the first run, the next step is People. Afterwards My leave shows the
+organization's admins a short "Getting started" list, until they press "Hide this list".
+
+Under Admin → Products you can also switch Leave off ("Switch off" hides its pages from everyone and keeps its data;
+"Switch on" brings them back) or delete it ("Delete the product's data", after you type its name). Deleting removes
+Leave's workspace with all leave and its settings. People, Locations and the roles stay, and you can add Leave again.
+
+## People
+
+Leave works on the organization's **People**, one staff list that Leave and Resource planning share. Open it from
+the sidebar.
+
+- **Everyone who takes leave is a person in People.** Add people one at a time ("Add a person"), or press "Import CSV"
+  to bring in a staff list. The file needs a header row, commas or semicolons, and at most 5,000 people. Name and Email
+  are required. People are matched by their Email, so you can import an updated file again later. Give each person's
+  Manager by the manager's Email, in the same file or already in People. A location can be given by its name.
+- **Fields Leave uses.** **Manager** approves the person's requests first. **Location** gives their public holidays,
+  working week and default allowance. **Team** groups the team calendar and counts "Most of a team away at once".
+  **Joined** and **Left** reduce the allowance of a part year. Email, Manager, Joined and Left are private: only the
+  person, HR and the organization's admins see them.
+- **Teams, job roles and skills** are lists you keep under People → "Teams, job roles and skills". When an import
+  names a team the list doesn't have yet, its check offers to add it.
+- **Locations** (in the sidebar) are where people work. Each has its own public holidays (a country and region), time
+  zone and working week. Setup made the first one from your company. A person works their
+  location's week unless their page in People gives them a "Working week" of their own, as a part-timer has.
+- **Someone who leaves.** Set their Left date: after that day they're hidden from the calendars, and People shows them
+  under "Show former staff". "Remove" on their page deletes a person who has no leave, and keeps someone who has leave
+  as former staff, without their name and details, so balances and reports stay right.
+
+**Accounts.** A person in People and an account that signs in are two things. They're linked when all three hold:
+
+- the account is a member of your organization,
+- the account's email is verified, and
+- it equals the person's Email.
+
+This happens by itself, whichever comes first. Until someone is linked, they can't request leave themselves: My leave
+tells them to ask HR. HR and the organization's admins can link or unlink by hand on the person's page, under
+Account ("Link to an account", "Unlink").
+
+**Inviting.** In People, tick the people to invite (or "Select all shown") and press "Invite". Each gets an email with
+a link that joins the organization; accepting it links their account to them. People without an Email are skipped,
+and the page says who and why. An organization sends at most 100 invitations an hour by default; past that, the page
+says how many weren't sent and offers "Invite them again". When the server sends no email, an organization admin
+passes each invitation's link on from Organization admin → Members.
+
+## Roles
+
+| Role | Who has it | What it allows |
+|---|---|---|
+| Employee | everyone in the organization, from the moment Leave is added; invited people too | requesting and withdrawing their own leave, the team calendar, their own allowances |
+| HR | those you give it | approving the second stage, recording leave for anyone, private leave and everyone's balances, Reports and Settings; across the organization: People, Locations and inviting people |
+| Organization admins | the organization's admins | everything |
+
+**A manager isn't a role.** The person named as someone's Manager in People approves that person's requests first,
+once the manager is linked to an account. While managers are away, their stand-ins approve for them: each person
+names theirs under Account settings → "Stand-ins while I'm away". A request whose manager has no account goes to HR,
+who then decide both stages.
+
+**Giving someone HR.** HR has two parts, and HR staff need both. Open Organization admin → Assignments and press "Add
+an assignment":
+
+1. Role **HR**, Who: the member (or a group, such as one named HR), Where: **Leave**. Press "Add".
+2. Again with the role **HR (organization-wide)** and Where: **Whole organization**.
+
+The first part is HR's work in Leave. The second lets them manage People and Locations and invite people without being
+an organization admin. If your organization already had a role named HR, Leave's is called "HR (Leave)".
+
+## Everyday use
+
+1. **An employee requests leave.** On My leave they press "Request leave", choose the leave type and the first and
+   last day, and say how much of the first and last day they take. While they fill it in, the form shows how many
+   working days that is, what is left of their allowance afterwards, and any warning, such as too many of the team
+   away. They press "Request leave".
+2. **Their manager approves.** The manager gets a notice and finds the request under Approvals, with who else in the
+   team is away then. They approve or decline, with a comment if they like.
+3. **HR approves the second stage.** The request then waits for HR, who approve it the same way. When the leave counts
+   against the allowance, the balance on My leave goes down by the working days.
+4. **HR records leave for others.** HR's button reads "Record leave": it has a "For" field, so HR can enter sick leave
+   or leave for someone without an account.
+
+A request can be withdrawn while it waits ("Withdraw"), and leave that hasn't started can be cancelled ("Cancel
+leave"). Leave that has started is HR's to change.
+
+## Pages
+
+| Page | Who sees it | What it's for |
+|---|---|---|
+| My leave | everyone | the person's allowances, their leave to come and waiting, "Request leave" (HR: "Record leave"), "Describe your leave" when AI is on |
+| Team calendar | everyone | "Off today", and everyone's leave on a timeline by team, a month at a time |
+| Approvals | everyone; it lists what the person may decide | requests waiting, each with its days, its note and who else in the team is away then; "Approve" and "Decline" |
+| Reports | HR | each person's allowance and balance for a leave year, by team, and its CSV file |
+| Settings | HR | leave types, approval, how many may be away, allowances, the leave year, blocked periods |
+
+![The team calendar: who is off today, and everyone's leave by team on a month's timeline](../images/products/leave-team-calendar.png)
+
+- **The request form** asks for the leave type, the first and last day and how much of each: the whole day, the
+  morning or the afternoon on a single day; from the morning or from midday on the first day, to the evening or to
+  midday on the last. A note is optional, and colleagues can read it. Working days follow the person's own week and
+  their location's public holidays. Vacation that falls only on days off, such as a weekend, is refused.
+- **The team calendar** shows private leave as "Away" to everyone but the person and HR. Drawing on the timeline opens
+  the request form: an employee draws on their own row, HR on anyone's.
+- **Approvals** in Leave lists Leave's requests. "Also away then" lists who else in the person's team is away, the
+  whole team, sub-teams included. "Approvals" in the header, beside the bell, shows how many wait and lists those of
+  every product; on a narrow screen, such as a phone, it's an icon with the count.
+- **A leave's own page** shows its times in Leave's time zone, the company's, whoever reads it.
+- **A person's allowances** are on their page in People, under "Leave allowances": this leave year's and where it
+  comes from (their location, or their own), and the next year's when it differs. HR can "Set their own", go "Back to
+  the location's from next year", and "Add an adjustment" (days, a reason and the leave year). The person reads their
+  own.
+
+![Approvals: a request with its days, its note and who else in the team is away then](../images/products/leave-approvals.png)
+
+## Settings
+
+Leave's Settings are for HR and the organization's admins. Each section saves on its own.
+
+- **Leave types.** Each type's name and color, and whether it needs approval, counts against the allowance, allows
+  half days and is private (colleagues see only "Away"). "Archive" hides a type from new requests and keeps its leave;
+  "Restore" brings it back. "Add a leave type" adds one. At least one type counts against the allowance. Managers can't
+  see private leave, so HR alone approves a private type that needs approval. Turning "Needs approval" off leaves the
+  requests already waiting: Settings says how many, and they stay waiting until they're approved or declined.
+- **Approval.** "HR approves after the manager": off, the manager's approval is enough. Turning it off sends the
+  requests waiting for HR back to their managers, who approve them again. Approval steps set under Advanced are changed
+  there.
+- **Most of a team away at once.** The number of people of one team who may be away at the same time. As Leave sets
+  it up, more gives a warning and doesn't refuse the request. If the rule was set under Advanced to refuse, for some
+  leave types or all, the hint below the number says so. Empty means no limit.
+- **Allowances.** Each location's allowance a year, for full-time work over a whole year. A change applies from the
+  next leave year. A new location starts with the first location's allowance.
+- **Leave year.** Its first month; "Full-time days a week" (someone who works fewer days gets that part of the
+  allowance); "Carry over what is left to the next year", at most how many days (empty: all that is left), and when
+  carried-over days expire. Changing the first month asks first, since balances move to the new leave year at once.
+- **Blocked periods.** Days when leave is refused, or allowed with a warning: for everyone or chosen teams and people,
+  and for every leave type or chosen ones. Times are in the company's time zone.
+
+## How allowances count
+
+- **A person's allowance** is their location's allowance a year, unless HR set one of their own on their page.
+- **A part year** is pro-rated from Joined and Left, by whole months.
+- **Part-time** is pro-rated by working days a week: someone who works three days of a five-day week gets three fifths.
+- **Changes apply from the next leave year.** A move to another location, or a new allowance for a location, doesn't
+  change a balance in the middle of a year. When a location's allowance changed, the person's page shows the
+  difference, and HR can "Give the difference now" as an adjustment.
+- **Adjustments** add or take away days in one leave year, with a reason.
+- **Carry-over** moves what is left into the new leave year, within the cap, until it expires.
+
+## Notices and emails
+
+Leave's notices appear in the bell, and by email when the server sends email. Each person chooses, kind by kind,
+whether email is wanted: Notification settings, in the account menu.
+
+| When | Who hears | What it says |
+|---|---|---|
+| leave is requested | the first stage's approvers; after the first stage, HR | "Anna asked for Vacation" |
+| the manager approved the first stage | the person | "Max approved the first stage of a Vacation request" |
+| leave is approved or declined | the person | "Vacation approved", "Vacation declined", with the approver's comment when there is one |
+| leave is withdrawn or cancelled | the person, and the approvers while it waited | "Vacation withdrawn" |
+| a request has waited more than three working days | its stage's approvers, once per stage | "A Vacation request from Anna is still waiting for you" |
+
+Each notice names the leave's first and last day. Emails go out in the person's language, with times in their time
+zone; the server needs email set up ([Email (SMTP)](../self-hosting.md#email-smtp)).
+
+## Data out
+
+- **"Subscribe"**, in the team calendar's toolbar, makes a private calendar address for Google Calendar, Outlook or
+  another calendar app. Choose "Only my leave" or everyone's, and whether to "Show details": without them, each
+  absence shows as "Busy". Copy the address at once: it's shown only once. Account settings → "Calendar feeds" lists
+  your feeds, with "New address" and "Delete".
+- **"Export CSV"**, in the team calendar's toolbar, saves the leave of the period shown as a file.
+- **"Export CSV"** on Reports saves the report.
+
+## Describe it
+
+When the organization's AI books from a sentence (Organization admin → AI, "Booking from a sentence"; see
+[the AI guide](../ai.md#booking-from-a-sentence)), My leave shows "Describe your leave". Someone writes "I'm off Dec 23
+– Jan 2" and presses "Go". The request form opens filled in, with a line saying what the AI understood. They check it
+and press "Request leave"; nothing is sent before that.
+
+An employee's draft is always their own leave, whoever it names. HR's draft may name someone else. A repeating draft
+takes only its first dates, and the line says so.
+
+## Known limits
+
+- On a phone, the team calendar's timeline shows only about two days of a week at a time. Scroll sideways for the
+  rest, or read "Off today" above it.
+- There is one Leave per organization. Locations give different public holidays, weeks and allowances within it.
+- Not in this version: uploading sick notes, monthly accrual, payroll export, notices in chat tools.

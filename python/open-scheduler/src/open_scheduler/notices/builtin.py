@@ -16,6 +16,9 @@ Each kind is decided from its event and the other events of the same write:
   `<subject>.requested` to the next stage's approvers, whom it now waits for, and a `<subject>.stage_approved` to the
   people.
 - The core leaves out the actor, so "by someone else" needs no rule here.
+- **Whose:** every kind offers `{resource}`, the names of the booking's (series') resources, so a text can say whose
+  leave or which room it is (M10 spec §5.4): the actor may be someone else, such as the approver of an earlier stage.
+  A value shows only to who may view the booking (`NoticeDraft`), so no one who sees just busy/free reads it.
 """
 
 import uuid
@@ -145,6 +148,17 @@ def booking_audiences(event: EventOut, write: Sequence[EventOut]) -> dict[str, t
 ACTED_FOR: Final[tuple[str, ...]] = ("on_behalf_of",)
 """The value of the kinds a substitute's action makes: whom they acted for, as the core adds it (decision 30)."""
 
+WHOSE: Final[tuple[str, ...]] = ("resource",)
+"""The value every kind offers: the names of its subject's resources (M10 spec §5.4)."""
+
+
+def _whose(context: NoticeContext) -> dict[str, str]:
+    """`resource`: the names of the event's booking's (or series') resources, in name order, joined by ", "; one
+    deleted since the write is left out (the notices are made after it), and with none left there's no value."""
+    ids = {uuid.UUID(str(item["resource_id"])) for item in context.event.data.get("resources", [])}
+    names = sorted((found.name for found in context.session.resources.get_many(ids).values()), key=str.casefold)
+    return {"resource": ", ".join(names)} if names else {}
+
 
 def _kind(name: str, events: tuple[str, ...], *, email: bool) -> NoticeKind:
     subject = "series" if name.startswith("series.") else "booking"
@@ -157,10 +171,10 @@ def _kind(name: str, events: tuple[str, ...], *, email: bool) -> NoticeKind:
         if audiences is None:
             return []
         event = context.event
-        return [NoticeDraft(subject, event.subject_id, audiences, comment=event.comment)]  # pyright: ignore[reportArgumentType]
+        return [NoticeDraft(subject, event.subject_id, audiences, comment=event.comment, values=_whose(context))]  # pyright: ignore[reportArgumentType]
 
     acted = name.rsplit(".", 1)[1] in ("approved", "declined", "stage_approved")
-    return NoticeKind(name, events, make, email_default=email, values=ACTED_FOR if acted else ())
+    return NoticeKind(name, events, make, email_default=email, values=(*ACTED_FOR, *WHOSE) if acted else WHOSE)
 
 
 def _overdue() -> NoticeKind:
@@ -170,12 +184,9 @@ def _overdue() -> NoticeKind:
         event = context.event
         if event.type != "booking.overdue":
             return []
-        ids = [uuid.UUID(str(item["resource_id"])) for item in event.data.get("resources", [])]
-        names = [context.session.resources.get(id).name for id in ids]
-        values = {"resource": ", ".join(names)}
-        return [NoticeDraft("booking", event.subject_id, (*PEOPLE, *HANDLERS), values=values)]
+        return [NoticeDraft("booking", event.subject_id, (*PEOPLE, *HANDLERS), values=_whose(context))]
 
-    return NoticeKind("booking.overdue", ("booking.overdue",), make, email_default=True, values=("resource",))
+    return NoticeKind("booking.overdue", ("booking.overdue",), make, email_default=True, values=WHOSE)
 
 
 def _kinds() -> list[NoticeKind]:

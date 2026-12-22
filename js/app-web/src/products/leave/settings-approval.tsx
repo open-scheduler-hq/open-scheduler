@@ -7,13 +7,12 @@ import { formProblem } from '../../admin/refusal';
 import { unwrap } from '../../api/problems';
 import type { BookingTypeOut, BookingTypePatch } from '../../api/types';
 import { useI18n } from '../../i18n/provider';
-import { readAll } from '../../reads/pages';
 import { useClients } from '../../session/session';
 import { CheckboxField, Field } from '../../ui/field';
 import { Form } from '../../ui/form';
 import { useAsk } from './ask';
 import { Section, type SectionProps, useStatus } from './section';
-import { hrStageOf, vacationQuota } from './settings-types';
+import { countWaiting, hrStageOf, vacationQuota } from './settings-types';
 
 type Stage = NonNullable<BookingTypeOut['approval_stages']>[number];
 type Rule = BookingTypeOut['rules'][number];
@@ -76,22 +75,14 @@ export function ApprovalSection(props: SectionProps) {
   const types = needingApproval(data.types);
 
   /** The requests at HR's step, a series once. */
-  const waitingForHr = async () => {
+  const waitingForHr = () => {
     const keys = new Set(types.flatMap((type) => (type.approval_stages ?? []).filter(isHr).map((stage) => stage.key)));
-    const requested = await readAll((cursor) =>
-      unwrap(
-        library.GET('/v1/bookings', {
-          params: {
-            query: { workspace_id: workspace, status: ['requested'], limit: 200, ...(cursor ? { cursor } : {}) },
-          },
-        }),
-      ),
-    );
     const ids = new Set(types.map((type) => type.id));
-    const found = requested.filter(
-      (item) => ids.has(item.booking_type_id) && item.approval_stage && keys.has(item.approval_stage),
+    return countWaiting(
+      library,
+      workspace,
+      (item) => ids.has(item.booking_type_id) && !!item.approval_stage && keys.has(item.approval_stage),
     );
-    return new Set(found.map((item) => item.series_id ?? item.id)).size;
   };
 
   const save = async (form: FormData) => {
@@ -155,6 +146,21 @@ const teamRule = (type: BookingTypeOut) =>
     (rule): rule is Concurrent => rule.kind === 'concurrent' && rule.scope === 'group' && !rule.resource_ids?.length,
   );
 
+/**
+ * What more than the limit does, as the types' rules say (Advanced can set either): `warn`, `reject`, or `mixed` when
+ * they differ. Without a rule, `warn`: what Settings adds.
+ */
+function violationOf(types: readonly BookingTypeOut[]): 'warn' | 'reject' | 'mixed' {
+  const found = new Set(
+    types.flatMap((type) => {
+      const rule = teamRule(type);
+      return rule ? [rule.on_violation ?? 'reject'] : []; // the API's default
+    }),
+  );
+  if (found.size > 1) return 'mixed';
+  return found.has('reject') ? 'reject' : 'warn';
+}
+
 export function MaxAwaySection(props: SectionProps) {
   const { t } = useI18n();
   const { data } = props;
@@ -164,6 +170,7 @@ export function MaxAwaySection(props: SectionProps) {
   const stored = new Set(data.types.flatMap((type) => teamRule(type)?.max ?? []));
   const differs = stored.size > 1;
   const value = stored.size === 1 ? String([...stored][0]) : '';
+  const violation = violationOf(data.types);
 
   const save = async (form: FormData) => {
     status.say(null);
@@ -182,9 +189,11 @@ export function MaxAwaySection(props: SectionProps) {
         if (rule.max !== max) rules = type.rules.map((item) => (item === rule ? { ...rule, max } : item));
       } else if (quota?.booking_type_ids.includes(type.id)) {
         const booking_type_ids = data.types.map((item) => item.id);
+        // A new rule does as the others do, so the hint stays true; as the presets' (a warning) when they differ.
+        const on_violation = violation === 'reject' ? 'reject' : 'warn';
         rules = [
           ...type.rules,
-          { kind: 'concurrent', max, scope: 'group', on_violation: 'warn', booking_type_ids } as Concurrent,
+          { kind: 'concurrent', max, scope: 'group', on_violation, booking_type_ids } as Concurrent,
         ];
       }
       return rules ? [{ type, body: { rules } as BookingTypePatch }] : [];
@@ -214,7 +223,7 @@ export function MaxAwaySection(props: SectionProps) {
         <Field
           name="max"
           label={t('app.leave.settings.maxAwayPeople')}
-          hint={t('app.leave.settings.maxAwayHint')}
+          hint={t('app.leave.settings.maxAwayHint', { on: violation })}
           type="number"
           min={0}
           max={1000}

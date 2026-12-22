@@ -13,13 +13,29 @@ from sqlalchemy.orm import Session
 
 from open_scheduler.engine import ACTIVE_STATUSES
 from open_scheduler.errors import NotFound, SchedulerError
-from open_scheduler.schemas import NodeIn, Number, ResourceIn, ResourceOut, ResourcePatch, ResourceTypeOut
+from open_scheduler.schemas import (
+    NodeIn,
+    Number,
+    ResourceIn,
+    ResourceOut,
+    ResourcePatch,
+    ResourceTypeOut,
+    ResourceTypePatch,
+)
 from open_scheduler.service import SchedulerSession
-from open_scheduler.storage.models import Booking, BookingResource, BookingSeriesResource, WorkspaceNode
+from open_scheduler.storage.models import (
+    Booking,
+    BookingResource,
+    BookingSeriesResource,
+    Resource,
+    ResourceType,
+    WorkspaceNode,
+)
 
 from ..leave.presets import fold
 from ..models import DirectoryRow, TeamNodeRow
-from .access import ROLE_TYPE_ID, PlanningContext, PlanningMissing, plan_row, read_plan_row
+from .access import PLANNING, ROLE_TYPE_ID, PlanningContext, PlanningMissing, plan_row, read_plan_row
+from .capacity import hold_quotas, recount_budgets
 
 __all__ = [
     "OPEN_ROLES",
@@ -31,7 +47,9 @@ __all__ = [
     "add_role",
     "change_role",
     "ensure_group",
+    "give_role_type_its_week",
     "list_roles",
+    "move_open_roles",
     "open_roles_node",
     "remove_role",
     "role_type",
@@ -132,6 +150,53 @@ def ensure_group(session: SchedulerSession, s: Session, workspace_id: uuid.UUID)
 
 def _first_location(s: Session) -> uuid.UUID | None:
     return s.scalars(select(DirectoryRow.first_location_id)).first()
+
+
+def give_role_type_its_week(session: SchedulerSession) -> bool:
+    """The daily check's, as the plugin: a Role type without a calendar (cleared under Advanced) gets the first
+    location's again, as setup gave it (a role works the first location's week), and the budgets that count an
+    allocation of an open role working the type's week are counted again from their first day, which counted it
+    round the clock. Without Planning, its Role type or a first location, nothing. Whether it gave one."""
+    if session.products.workspace_ids().get(PLANNING) is None:
+        return False
+    with session.write() as s:
+        found = session.resource_types.list(external_id=ROLE_TYPE_ID, limit=1).items
+        location = _first_location(s)
+        if not found or found[0].calendar_id is not None or location is None:
+            return False
+        kind = found[0]
+        roles = set(
+            s.scalars(select(Resource.id).where(Resource.resource_type_id == kind.id, Resource.calendar_id.is_(None)))
+        )
+        hold_quotas(session, roles)  # booking writes lock quotas before resources: so does this write
+        session.resource_types.update(kind.id, ResourceTypePatch(calendar_id=location))
+        recount_budgets(session, roles)
+        return True
+
+
+def move_open_roles(session: SchedulerSession, old: uuid.UUID, new: uuid.UUID | None) -> bool:
+    """A location's calendar, `old`, is going: the Role type and the open roles working it (closed ones too, which
+    keep their history) work `new` from now on, the first location's (a role works the first location's week), as the
+    session's user (the plugin). With Planning or without it (its Role type and open roles stay when it's removed).
+    Inside a write that holds the quotas counting their allocations (`hold_quotas` with `open_roles`). Whether any
+    moved."""
+    with session.write() as s:
+        kind = s.scalars(select(ResourceType).where(ResourceType.external_id == ROLE_TYPE_ID)).first()
+        if kind is None:
+            return False
+        roles = list(
+            s.scalars(
+                select(Resource.id)
+                .where(Resource.resource_type_id == kind.id, Resource.calendar_id == old)
+                .order_by(Resource.id)
+            )
+        )
+        moved = kind.calendar_id == old
+        if moved:
+            session.resource_types.update(kind.id, ResourceTypePatch(calendar_id=new))
+        for role in roles:
+            session.resources.update(role, ResourcePatch(calendar_id=new))
+        return moved or bool(roles)
 
 
 def _nodes_of(s: Session, workspace_id: uuid.UUID) -> dict[uuid.UUID, uuid.UUID]:

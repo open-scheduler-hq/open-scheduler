@@ -253,11 +253,11 @@ def test_the_kinds_a_substitute_acts_in_offer_whom_they_acted_for() -> None:
     from open_scheduler.notices.builtin import NoticesPlugin
     from open_scheduler.notices.texts import MESSAGES
 
-    kinds = {kind.name: tuple(kind.values) for kind in NoticesPlugin().notice_kinds()}
-    acted = {name for name, values in kinds.items() if values == ("on_behalf_of",)}
+    kinds = {kind.name: set(kind.values) for kind in NoticesPlugin().notice_kinds()}
+    acted = {name for name, values in kinds.items() if "on_behalf_of" in values}
     assert acted == {f"{s}.{w}" for s in ("booking", "series") for w in ("approved", "declined", "stage_approved")}
-    assert kinds["booking.overdue"] == ("resource",)  # the loan's resources (M8 spec §5.1)
-    assert all(values == () for name, values in kinds.items() if name not in {*acted, "booking.overdue"})
+    assert all(values == {"on_behalf_of", "resource"} for name, values in kinds.items() if name in acted)
+    assert all(values == {"resource"} for name, values in kinds.items() if name not in acted)  # overdue's too
     assert MESSAGES["en"]["notices.booking.stage_approved.line.4"] == "Acting for: {on_behalf_of}"
     assert MESSAGES["de"]["notices.series.declined.line.4"] == "In Vertretung für: {on_behalf_of}"
     assert MESSAGES["en"]["notices.booking.requested.line.4"] == "Where: {workspace}"
@@ -273,3 +273,57 @@ def test_a_stage_approval_tells_the_people_and_the_next_approvers(db: Database, 
     with as_user(host, "chris") as chris:
         chris.bookings.approve(made.id)
     assert [kind for kind, _ in told(db, host)] == ["booking.approved"]
+
+
+# --- whose: the names of its resources (M10 spec §5.4) ----------------------------------------------------------------
+
+
+def values(db: Database, host: Scheduler) -> list[tuple[str, dict[str, str]]]:
+    """Make the due notices, then each notice's kind and values, in the log's order."""
+    nb.make_notices(host)
+    return [(notice.kind, dict(notice.values)) for notice in nb.notices(db)]
+
+
+def test_every_kind_offers_the_names_of_its_resources() -> None:
+    """`{resource}` says whose leave or which room it is: the actor needn't be the person (an approver before)."""
+    from open_scheduler.notices.builtin import NoticesPlugin
+
+    assert all("resource" in kind.values for kind in NoticesPlugin().notice_kinds())
+
+
+def test_a_bookings_notice_names_its_resources_by_name(db: Database, office: Office) -> None:
+    host = scheduler(db)
+    with as_user(host, "dana") as dana:
+        book(dana, office.meeting, office.rooms[1], office.bob, booked_for="bob")
+    assert values(db, host) == [("booking.booked_for_you", {"resource": "Bob, Room 1"})]
+
+
+def test_a_request_and_its_approval_name_whose_it_is(db: Database, office: Office) -> None:
+    host = scheduler(db)
+    with as_user(host, "bob") as bob:
+        made = book(bob, office.leave, office.bob, booked_for="bob")
+    with as_user(host, "chris") as chris:
+        chris.bookings.approve(made.id)
+    assert values(db, host) == [("booking.requested", {"resource": "Bob"}), ("booking.approved", {"resource": "Bob"})]
+
+
+def test_a_series_notice_names_its_resources(db: Database, office: Office) -> None:
+    host = scheduler(db)
+    made = _series(host, office, "bob", office.leave)
+    with as_user(host, "chris") as chris:
+        chris.series.approve(made.id)
+    assert values(db, host) == [("series.requested", {"resource": "Bob"}), ("series.approved", {"resource": "Bob"})]
+
+
+def test_a_resource_deleted_before_the_notice_is_made_is_left_out(db: Database, office: Office) -> None:
+    """The notices are made after the write: a resource gone by then is left out of the names, not a failure."""
+    host = scheduler(db)
+    with as_user(host, "dana") as dana:
+        made = book(dana, office.meeting, office.bob, office.rooms[2], booked_for="bob")
+        dana.bookings.delete(made.id)
+    with as_user(host, "alice") as alice:
+        alice.resources.delete(office.rooms[2].id)
+    assert values(db, host) == [
+        ("booking.booked_for_you", {"resource": "Bob"}),
+        ("booking.deleted", {"resource": "Bob"}),
+    ]

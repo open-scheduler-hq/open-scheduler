@@ -3,7 +3,9 @@
  * browser (`items-csv.ts`), with the category's fields as stored now, read when it's pressed. A row is matched by its
  * ID when the file is imported back, so every item must have one first: when one of the category's items has none,
  * the server gives each such item one in one write, and the category's items are read again before the file is
- * written. A refusal is a sentence beside the button, and no file is saved.
+ * written. The IDs given are kept with the Catalogue's tree they were asked for, so pressing it again (or after its
+ * menu closed) asks for nothing more; a tree the Catalogue reads again, after a change, is asked about anew. A refusal
+ * is a sentence beside the button, and no file is saved.
  */
 import { saveDownload } from '@open-scheduler/elements/plugins';
 import { useState } from 'react';
@@ -18,6 +20,9 @@ import type { EquipmentTree } from './tree';
 
 /** The library's largest page of resources. */
 const PAGE = 1000;
+
+/** The Catalogue's trees (as read) with the IDs given since, read once: weakly, so a tree read again lets its go. */
+const identifiedTrees = new WeakMap<EquipmentTree, EquipmentTree>();
 
 /** A file name from the category's name: what a file system takes, `items` when nothing is left. */
 export function fileNameOf(name: string): string {
@@ -46,19 +51,24 @@ export function DownloadItemsButton(props: { category: EquipmentCategory; tree: 
 
   /** The tree, once every item of the category has an ID. */
   const identified = async (): Promise<EquipmentTree> => {
-    const bare = [...props.tree.items.values()].some((item) => item.categoryId === category.id && !item.externalId);
-    if (!bare) return props.tree;
+    const read = props.tree;
+    const known = identifiedTrees.get(read) ?? read;
+    const bare = [...known.items.values()].some((item) => item.categoryId === category.id && !item.externalId);
+    if (!bare) return known;
     await unwrap(
       products.POST('/v1/plugins/products/equipment/categories/{resource_type_id}/ids', {
         params: { path: { resource_type_id: category.id } },
       }),
     );
-    const read = await readAll((cursor) =>
+    const items = await readAll((cursor) =>
       unwrap(
         library.GET('/v1/resources', { params: { query: { resource_type_id: category.id, limit: PAGE, cursor } } }),
       ),
     );
-    return withIds(props.tree, read);
+    // Over what is known by now: another category's download may have given IDs meanwhile.
+    const given = withIds(identifiedTrees.get(read) ?? read, items);
+    identifiedTrees.set(read, given);
+    return given;
   };
 
   const download = async () => {

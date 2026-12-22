@@ -1,8 +1,13 @@
 """Equipment's categories (M10 spec §6.2): each a resource type and a booking type of its own, made together from a
-preset, and the plugin's row of the two. The setup, the sample organization and the catalogue make them alike."""
+preset, and the plugin's row of the two. The setup, the sample organization and the catalogue make them alike. Both
+types carry an external id `products.category.<preset>…`, by which a later Equipment finds a category an earlier one
+left (the resource type stays with its items when the product is removed)."""
 
+import secrets
+import unicodedata
 import uuid
-from typing import Final
+from collections.abc import Mapping, Sequence
+from typing import Any, Final
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
@@ -12,6 +17,8 @@ from open_scheduler.schemas import (
     BookingTypeIn,
     BookingTypePatch,
     CalendarPatch,
+    QuotaOut,
+    QuotaPatch,
     ResourceOut,
     ResourceTypeIn,
     ResourceTypePatch,
@@ -22,16 +29,18 @@ from open_scheduler.storage.models import BookingType, ResourceType
 from ..leave.presets import fold
 from ..models import EquipmentCategoryRow, EquipmentItemRow, QualificationRow
 from .hours import HOURS_ID, NotReady, delete_own_calendar, own_calendar
-from .presets import QUALIFIED, Preset, booking_type, localized, resource_type
+from .presets import PRESETS, QUALIFIED, Preset, booking_type, localized, resource_type
 
 __all__ = [
     "EQUIPMENT",
     "MAINTENANCE_ID",
+    "PER_PERSON",
     "CategoryInUse",
     "CategoryNameTaken",
     "NotACategory",
     "NotAnItem",
     "add_category",
+    "adopt_categories",
     "categories",
     "category_external_id",
     "category_row",
@@ -42,12 +51,20 @@ __all__ = [
     "maintenance_type",
     "mark_item",
     "name_free",
+    "name_order",
     "rename_category",
     "restore_rule",
 ]
 
 EQUIPMENT: Final = "products.equipment"
 MAINTENANCE_ID: Final = "products.maintenance"
+CATEGORY_ID: Final = "products.category."
+"""The start of a category's types' external id: the preset's (`products.category.loan`) for the wizard's presets
+named as such, with a suffix of its own (`products.category.loan.<10 hex digits>`) for every other."""
+PER_PERSON: Final = {"en": "{category} per person", "de": "{category} pro Person"}
+"""The name Settings gives a category's limit per person, in each language (the web app's
+`app.equipment.settings.perPersonName`): a limit of that name follows the category's renames."""
+NAME_LENGTH: Final = 200  # the library's, of a quota's name
 
 
 class NotACategory(NotFound):
@@ -71,7 +88,27 @@ class CategoryNameTaken(SchedulerError):
 
 
 def category_external_id(preset: Preset) -> str:
-    return f"products.category.{preset}"
+    return f"{CATEGORY_ID}{preset}"
+
+
+def _own_external_id(preset: Preset) -> str:
+    return f"{category_external_id(preset)}.{secrets.token_hex(5)}"
+
+
+def preset_of(external_id: str | None) -> Preset | None:
+    """The preset a category's external id names; None for any other id."""
+    if external_id is None or not external_id.startswith(CATEGORY_ID):
+        return None
+    named = external_id[len(CATEGORY_ID) :].split(".", 1)[0]
+    return next((preset for preset in PRESETS if preset == named), None)
+
+
+def name_order(name: str) -> tuple[str, str, str]:
+    """A name's place in a list, as a reader of English or German looks for it: by its letters ignoring case and
+    accents ("Öfen" between "Ofen" and "Oszilloskope", not after "Z"), then ignoring case, then as written."""
+    folded = name.casefold()
+    plain = "".join(c for c in unicodedata.normalize("NFKD", folded) if not unicodedata.combining(c))
+    return plain, folded, name
 
 
 def equipment_workspace_id(session: SchedulerSession) -> uuid.UUID:
@@ -83,13 +120,13 @@ def equipment_workspace_id(session: SchedulerSession) -> uuid.UUID:
 
 
 def categories(s: Session) -> list[EquipmentCategoryRow]:
-    """By their names, ignoring case, then as written, then by id: the order lists and Find & book show them in."""
+    """By their names (`name_order`), then by id: the order lists and Find & book show them in."""
     found = s.execute(
         select(EquipmentCategoryRow, ResourceType.name).join(
             ResourceType, ResourceType.id == EquipmentCategoryRow.resource_type_id
         )
     )
-    ordered = sorted(found, key=lambda pair: (pair[1].casefold(), pair[1], str(pair[0].resource_type_id)))
+    ordered = sorted(found, key=lambda pair: (name_order(pair[1]), str(pair[0].resource_type_id)))
     return [row for row, _ in ordered]
 
 
@@ -106,16 +143,35 @@ def name_free(s: Session, name: str, workspace_id: uuid.UUID, own: EquipmentCate
 
 
 def rename_category(session: SchedulerSession, row: EquipmentCategoryRow, name: str) -> None:
-    """Rename the category's resource type and booking type, as the caller, in the write that is running; and its own
-    opening hours' calendar, as the plugin (its name is the category's)."""
+    """Rename the category's resource type and booking type, as the caller, in the write that is running; and, as the
+    plugin, its own opening hours' calendar and the limits of its booking type named after it (their names are the
+    category's)."""
     with session.read() as s:
         name_free(s, name, row.workspace_id, row)
+    before = session.resource_types.get(row.resource_type_id).name
     session.resource_types.update(row.resource_type_id, ResourceTypePatch(name=name))
     session.booking_types.update(row.booking_type_id, BookingTypePatch(name=name))
     calendar = own_calendar(session, row.resource_type_id)
-    if calendar is not None and calendar.name != name:
-        with session.as_plugin():
+    with session.as_plugin():
+        if calendar is not None and calendar.name != name:
             session.calendars.update(calendar.id, CalendarPatch(name=name))
+        for quota in _quotas_counting(session, row.workspace_id, row.booking_type_id):
+            renamed = _limit_renamed(quota.name, before, name)
+            if renamed is not None and renamed != quota.name:
+                session.quotas.update(quota.id, QuotaPatch(name=renamed))
+
+
+def _limit_renamed(limit: str, before: str, after: str) -> str | None:
+    """A limit's name once its category `before` is called `after`: the category's name itself (as a copy of a
+    prototype is named), or Settings' name for its limit per person in either language, ignoring case and spaces; None
+    for a name of the admin's own."""
+    said = fold(limit)
+    if said == fold(before):
+        return after
+    for pattern in PER_PERSON.values():
+        if said == fold(pattern.replace("{category}", before)):
+            return pattern.replace("{category}", after)[:NAME_LENGTH].rstrip()
+    return None
 
 
 def maintenance_type(session: SchedulerSession, workspace_id: uuid.UUID) -> uuid.UUID | None:
@@ -132,11 +188,13 @@ def add_category(
     language: str = "en",
     external_id: str | None = None,
 ) -> EquipmentCategoryRow:
-    """Make a category, in the write that is running. With `external_id` (the wizard's presets), a resource type or a
-    booking type of the workspace that has it already is taken as it is: the sample organization's, or a type an
-    earlier Equipment left with its items. Maintenance may block its items too."""
+    """Make a category, in the write that is running. Both its types get `external_id` (the wizard's presets, or a
+    category left behind), else one of their own; a resource type or a booking type of the workspace that has it
+    already is taken as it is: the sample organization's, or a type an earlier Equipment left with its items.
+    Maintenance may block its items too."""
+    external_id = external_id or _own_external_id(preset)
     hours = session.calendars.list(external_id=HOURS_ID, limit=1).items
-    kinds = session.resource_types.list(external_id=external_id, limit=1).items if external_id else []
+    kinds = session.resource_types.list(external_id=external_id, limit=1).items
     kind = (
         kinds[0]
         if kinds
@@ -149,7 +207,7 @@ def add_category(
             )
         )
     )
-    types = session.booking_types.list(workspace_id, external_id=external_id, limit=1).items if external_id else []
+    types = session.booking_types.list(workspace_id, external_id=external_id, limit=1).items
     booked = (
         types[0]
         if types
@@ -175,6 +233,35 @@ def add_category(
         s.add(row)
         s.flush()
     return row
+
+
+def adopt_categories(session: SchedulerSession, workspace_id: uuid.UUID, *, language: str = "en") -> None:
+    """Make each category an earlier Equipment left (a resource type of a category's external id that no row holds,
+    with the fields Equipment gives its preset) a category of the workspace again, in the write that is running: under
+    its name, of the preset its id names, with a new booking type of that preset, since the old one went with the old
+    workspace. A type without those fields is an admin's own, made under Advanced, and stays as it is: the preset's
+    booking type couldn't name its Responsible."""
+    with session.read() as s:
+        held = set(s.scalars(select(EquipmentCategoryRow.resource_type_id)))
+        found = s.execute(
+            select(ResourceType.id, ResourceType.name, ResourceType.external_id, ResourceType.field_defs)
+            .where(ResourceType.external_id.startswith(CATEGORY_ID, autoescape=True))
+            .order_by(ResourceType.created_at, ResourceType.id)
+        )
+        left: list[tuple[str, str, Preset]] = []
+        for id, name, external_id, defs in found:
+            preset = preset_of(external_id)
+            if id in held or external_id is None or preset is None or not _has_preset_fields(defs, preset):
+                continue
+            left.append((name, external_id, preset))
+    for name, external_id, preset in left:
+        add_category(session, workspace_id, name, preset, language=language, external_id=external_id)
+
+
+def _has_preset_fields(defs: Sequence[Mapping[str, Any]] | None, preset: Preset) -> bool:
+    """Whether a resource type's fields include each one Equipment gives a category of `preset`, by key and type."""
+    have = {(d.get("key"), d.get("type")) for d in defs or []}
+    return all((d["key"], d["type"]) in have for d in resource_type(preset)["field_defs"])
 
 
 def category_row(s: Session, resource_type_id: uuid.UUID) -> EquipmentCategoryRow:
@@ -224,15 +311,34 @@ def mark_item(session: SchedulerSession, resource_id: uuid.UUID, required: bool)
 def delete_category(session: SchedulerSession, row: EquipmentCategoryRow) -> None:
     """Delete the category's row, then both its types, its own hours, its qualifications and the quotas that count its
     booking type alone, in the write that is running; refused while it has items, or bookings of items since moved to
-    another category."""
+    another category. A limit it shares counts the others from then on, and one named after it (`_limit_renamed`)
+    takes the name of the first remaining category it counts."""
     kind, booked, workspace_id = row.resource_type_id, row.booking_type_id, row.workspace_id
     maintenance = maintenance_type(session, workspace_id)
     with session.write() as s:
         s.delete(row)  # first: the plugin's own guard keeps the types of a category
         s.execute(delete(QualificationRow).where(QualificationRow.target_id == kind))
         s.flush()
-    for quota in _quotas_of(session, workspace_id, booked):
-        session.quotas.delete(quota)
+        others = set(s.scalars(select(BookingType.id).where(BookingType.workspace_id == workspace_id))) - {booked}
+        before = s.scalar(select(ResourceType.name).where(ResourceType.id == kind)) or ""
+        named = s.execute(
+            select(EquipmentCategoryRow.booking_type_id, ResourceType.name)
+            .join(ResourceType, ResourceType.id == EquipmentCategoryRow.resource_type_id)
+            .where(EquipmentCategoryRow.workspace_id == workspace_id)
+        )
+        remaining = {id: name for id, name in named}  # the other categories' names, by their booking types
+    for quota in _quotas_counting(session, workspace_id, booked):
+        left = [id for id in quota.booking_type_ids if id in others]  # a type deleted before is dropped too
+        if not left:
+            session.quotas.delete(quota.id)
+            continue
+        changes: dict[str, Any] = {"booking_type_ids": left}
+        # A limit named after the deleted category is named after the first remaining category it counts.
+        after = next((remaining[id] for id in left if id in remaining), None)
+        renamed = _limit_renamed(quota.name, before, after) if after is not None else None
+        if renamed is not None and renamed != quota.name:
+            changes["name"] = renamed
+        session.quotas.update(quota.id, QuotaPatch.model_validate(changes))
     if maintenance is not None:
         blocked = session.booking_types.get(maintenance).resource_type_ids
         if kind in blocked:
@@ -246,13 +352,13 @@ def delete_category(session: SchedulerSession, row: EquipmentCategoryRow) -> Non
     delete_own_calendar(session, kind)
 
 
-def _quotas_of(session: SchedulerSession, workspace_id: uuid.UUID, booking_type_id: uuid.UUID) -> list[uuid.UUID]:
-    """The workspace's quotas that count this booking type and no other: they'd count nothing once it's gone."""
-    found: list[uuid.UUID] = []
+def _quotas_counting(session: SchedulerSession, workspace_id: uuid.UUID, booking_type_id: uuid.UUID) -> list[QuotaOut]:
+    """The workspace's quotas that count this booking type, alone or with others."""
+    found: list[QuotaOut] = []
     cursor: str | None = None
     while True:
         page = session.quotas.list(workspace_id, limit=1000, cursor=cursor)
-        found += [q.id for q in page.items if list(q.booking_type_ids) == [booking_type_id]]
+        found += [q for q in page.items if booking_type_id in q.booking_type_ids]
         cursor = page.next_cursor
         if cursor is None:
             return found

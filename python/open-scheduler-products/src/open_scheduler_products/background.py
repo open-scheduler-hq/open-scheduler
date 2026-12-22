@@ -7,7 +7,7 @@ from contextlib import suppress
 from decimal import Decimal
 from typing import Final
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.engine import Engine
 
 from open_scheduler.errors import InUse
@@ -20,9 +20,11 @@ from .equipment.hours import delete_own_calendar
 from .equipment.limits import prune_item
 from .leave.allowances import LEAVE, drop_quota, leave_quotas, seed_defaults, sync_allowances
 from .linking import link_people
-from .models import DirectoryRow
+from .models import DirectoryRow, PersonCapacityRow
 from .planning.access import PLANNING
+from .planning.capacity import follow_plan_day, follow_working_day
 from .planning.projects import adopt_projects, prune_project
+from .planning.roles import give_role_type_its_week
 from .sync import (
     CHECK,
     HANDLER,
@@ -70,9 +72,10 @@ def _handle(handling: Handling) -> None:
         if subject == kind:
             sync_trees(session, [])
     elif event.type == "resource.deleted":
-        with session.write():
+        with session.write() as s:
             for calendar in session.calendars.list(external_id=own_calendar_external_id(subject), limit=1).items:
                 session.calendars.delete(calendar.id)
+            s.execute(delete(PersonCapacityRow).where(PersonCapacityRow.person_id == subject))
             sync_trees(session, [])
     elif event.type.startswith("resource."):
         before = (event.changes or {}).get("resource_type_id")
@@ -136,6 +139,9 @@ def _run_check(running: Running) -> None:
         adopt_projects(running.session, plan)  # a project whose event was missed
     if check_people(running.session) is not None:
         sync_allowances(running.session)  # a default or a move whose change missed its event
+        follow_working_day(running.session)  # a calendar edited under Advanced, a week whose first day arrived
+        give_role_type_its_week(running.session)  # the Role type's week cleared under Advanced
+        follow_plan_day(running.session)  # the first location's: edited under Advanced, a week whose first day arrived
         link_people(running.session)  # emails verified without the app saying so
 
 

@@ -15,7 +15,7 @@ from open_scheduler_products.models import EquipmentCategoryRow
 from open_scheduler_products.plugin import HERE
 from open_scheduler_products.texts import MESSAGES
 
-from .equipment_helpers import EQUIPMENT, Shop, activate_equipment, codes
+from .equipment_helpers import API, EQUIPMENT, Shop, activate_equipment, codes
 from .people_helpers import Place, place_at
 
 DOCUMENT = json.loads((HERE / "equipment.json").read_text(encoding="utf-8"))
@@ -182,6 +182,57 @@ def test_removing_the_product_and_adding_it_again_takes_its_types_and_new_hours(
     assert again.types == shop.types and again.workspace != shop.workspace
     assert _calendar(again, HOURS)["weeks"][0]["days"]["mon"][0]["start"] == "06:00"
     assert again.call("GET", f"/resources/{item}", status=200)["name"] == "Microscope"
+
+
+def test_adding_it_again_adopts_the_categories_left_behind(place: Place, shop: Shop) -> None:
+    """Every category an earlier Equipment left (its resource type stays with its items) is a category again, under
+    its own name and preset, with a new booking type; a name the wizard lists that one of them has makes no second."""
+    body = {"name": "Mikroskope", "preset": "instrument"}
+    custom = shop.call("POST", f"{API}/categories", body, status=201, user="ada")
+    kind = custom["resource_type_id"]
+    item = {"category_id": kind, "name": "Scope 1", "parent_id": None}
+    scope = shop.call("POST", f"{API}/items", item, status=201, user="ada")["id"]
+    shop.call("PATCH", f"{API}/categories/{shop.types['loan']}", {"name": "Laptops"}, status=200, user="ada")
+    with place.session() as session:
+        session.products.remove(EQUIPMENT)
+    again = activate_equipment(place, {"categories": [" mikroskope", "Instruments", "Cameras"]})
+    listed = {c["name"]: c for c in again.call("GET", API, status=200, user="ada")["categories"]}
+    assert list(listed) == ["Cameras", "Instruments", "Laptops", "Meeting rooms", "Mikroskope"]
+    kinds = [t["name"] for t in again.call("GET", "/resource-types", status=200, params={"limit": 100})["items"]]
+    assert sorted(n for n in kinds if n.casefold() == "mikroskope") == ["Mikroskope"]
+    adopted = listed["Mikroskope"]
+    assert (adopted["resource_type_id"], adopted["preset"]) == (kind, "instrument")
+    for name, preset in (("Instruments", "instrument"), ("Laptops", "loan"), ("Meeting rooms", "room")):
+        assert (listed[name]["resource_type_id"], listed[name]["preset"]) == (shop.types[preset], preset)
+    booked = again.call("GET", f"/booking-types/{adopted['booking_type_id']}", status=200)
+    assert (booked["name"], booked["workspace_id"], booked["resource_type_ids"]) == (
+        "Mikroskope",
+        again.workspace,
+        [kind],
+    )
+    assert (booked["kind"], booked["approval"]) == ("equipment", "required")  # an instrument's
+    assert _types(again)["Laptops"]["handover"] == "staff"  # a loan's, under the name it was given
+    maintenance = _types(again)["Maintenance"]["resource_type_ids"]
+    assert {c["resource_type_id"] for c in listed.values()} <= set(maintenance)
+    assert again.call("GET", f"{API}/items/{scope}", status=200)["category_id"] == kind
+    again.call("POST", f"/workspaces/{again.workspace}/nodes", {"resource_id": scope}, status=201)
+    when = {"start": "2027-04-12T09:00:00Z", "end": "2027-04-12T10:00:00Z", "category": kind}
+    found = again.call("GET", f"{API}/find", status=200, user="mia", params=when)["items"]
+    assert [i["resource_id"] for i in found] == [scope]
+
+
+def test_a_type_made_under_advanced_with_a_categorys_id_is_left_as_it_is(place: Place) -> None:
+    """A resource type an admin made under Advanced whose external id looks like a category's, without the fields
+    Equipment gives a category, isn't one an earlier Equipment left: adding Equipment makes the wizard's categories
+    and leaves it alone."""
+    body = {"name": "Company cars", "external_id": "products.category.loan.fleet"}
+    made = place.call("POST", "/resource-types", body, status=201)
+    shop = activate_equipment(place, {"categories": ["Laptops"]})
+    listed = shop.call("GET", API, status=200, user="ada")["categories"]
+    assert [(c["name"], c["preset"]) for c in listed] == [("Laptops", "loan")]
+    kept = place.call("GET", f"/resource-types/{made['id']}", status=200)
+    assert (kept["name"], kept["external_id"], kept["field_defs"]) == ("Company cars", body["external_id"], [])
+    assert made["id"] not in _types(shop)["Maintenance"]["resource_type_ids"]
 
 
 def test_the_notices_speak_of_equipment(shop: Shop) -> None:

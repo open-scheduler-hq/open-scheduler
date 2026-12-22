@@ -1,14 +1,19 @@
 /**
  * Resource planning's My schedule (M10 spec §7.2): this week and next for the signed-in person, each day in the plan's
- * zone with each project and its hours, the days off and away from the person's calendar and leave, and a sentence
- * for an account that is nobody in People.
+ * zone with each project and its hours as the engine counts them (the amount's share of the person's capacity, times
+ * that day's working hours), the days off and away from the person's calendar and leave, a day the strip shows over
+ * 100 % said in words, and a sentence for an account that is nobody in People.
  */
+
+import { type Booking, type UtilizationValue, utilizationLevel } from '@open-scheduler/core';
 import { screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FakeRequest } from './fake-api';
 import { json } from './fake-api';
 import {
   ALLOCATIONS,
+  APOLLO,
+  allocation,
   expectPlanningWords,
   MEMBER,
   midnight,
@@ -49,33 +54,59 @@ const weekend = (day: string) => [0, 6].includes(new Date(`${day}T00:00:00Z`).ge
 
 type State = 'off' | 'away' | 'working';
 
-/** The plan's utilization by day for `resource` from `first` on, 14 days: weekends off, the rest working. */
-function utilization(resource: string, first: string, states: Record<string, State> = {}) {
-  const days = Array.from({ length: 14 }, (_, index) => plus(first, index));
+/** The person's capacity: hours a day. */
+const CAPACITY = 8;
+const FIRST = '2027-03-08';
+/** The 14 days read, from Monday 8 March. */
+const DAYS = Array.from({ length: 14 }, (_, index) => plus(FIRST, index));
+
+interface Days {
+  states?: Record<string, State>;
+  /** A working day's hours: 8 unless said. */
+  hours?: Record<string, number>;
+  /** Hours booked on a day by something not on this page (another workspace's shared booking). */
+  elsewhere?: Record<string, number>;
+}
+
+/**
+ * The plan's utilization by day for `resource` from Monday 8 March on, 14 days, as the engine counts it (M5 spec §13.2):
+ * weekends off, the rest working 8 hours or the day's `hours`; booked, each of `allocations` covering the day at its
+ * amount's share of the capacity (all of it without an amount) times the day's hours, and what's `elsewhere`.
+ */
+function utilization(resource: string, allocations: readonly Booking[], days: Days = {}) {
+  const mine = allocations.filter((item) => item.resources.some((each) => each.resource_id === resource));
   return {
     step: 'day',
     time_zone: PLANNING_ZONE,
-    buckets: days.map((day) => ({ start: midnight(day), end: midnight(plus(day, 1)) })),
+    buckets: DAYS.map((day) => ({ start: midnight(day), end: midnight(plus(day, 1)) })),
     resources: [
       {
         resource_id: resource,
-        capacity: 8,
+        capacity: CAPACITY,
         capacity_unit: 'h/day',
         capacity_unit_texts: {},
-        values: days.map((day) => {
-          const state = states[day] ?? (weekend(day) ? 'off' : 'working');
-          const hours = state === 'working' ? 8 : 0;
-          return { state, present: hours, available: hours, booked: 0, ratio: null, peak: null, tentative: 0 };
+        values: DAYS.map((day): UtilizationValue => {
+          const state = days.states?.[day] ?? (weekend(day) ? 'off' : 'working');
+          const present = state === 'working' ? (days.hours?.[day] ?? 8) : 0;
+          const at = Date.parse(midnight(day));
+          const covering = mine.filter((item) => Date.parse(item.start) <= at && Date.parse(item.end) > at);
+          const share = covering.reduce((sum, item) => {
+            const amount = item.resources.find((each) => each.resource_id === resource)?.amount;
+            return sum + (amount ?? CAPACITY) / CAPACITY;
+          }, 0);
+          const booked = state === 'working' ? share * present + (days.elsewhere?.[day] ?? 0) : 0;
+          const ratio = state === 'working' && present > 0 ? booked / present : null;
+          return { state, present, available: present, booked, ratio, peak: null, tentative: 0 };
         }),
       },
     ],
   };
 }
 
-/** The bookings read: the allocations of the person it asks about. */
-const byResource = (request: FakeRequest) =>
+/** The bookings read: those of `allocations` of the person it asks about. */
+const byResource = (allocations: readonly Booking[]) => (request: FakeRequest) =>
   json({
-    items: ALLOCATIONS.filter((item) =>
+    items: allocations.filter((item) =>
       item.resources.some((resource) => resource.resource_id === request.query.get('resource_id')),
     ),
     next_cursor: null,
@@ -83,21 +114,22 @@ const byResource = (request: FakeRequest) =>
     users: [],
   });
 
-function world(options: Parameters<typeof planningWorld>[0] & { states?: Record<string, State> } = {}) {
+function world(options: Parameters<typeof planningWorld>[0] & Days = {}) {
   const own = options.own?.[0]?.id ?? 'p-alice';
+  const allocations = options.bookings ?? ALLOCATIONS;
   return planningWorld({
     held: MEMBER,
     ...options,
     more: {
-      'GET /api/v1/bookings': byResource,
-      'GET /api/v1/workspaces/{workspace_id}/utilization': () =>
-        json(utilization(own, '2027-03-08', options.states ?? {})),
+      'GET /api/v1/bookings': byResource(allocations),
+      'GET /api/v1/workspaces/{workspace_id}/utilization': () => json(utilization(own, allocations, options)),
       ...options.more,
     },
   });
 }
 
 const day = (date: string) => document.querySelector<HTMLElement>(`[data-day="${date}"]`);
+const overOn = (date: string) => day(date)?.querySelector('.planning-day-over')?.textContent ?? null;
 const sent = (api: ReturnType<typeof world>, path: string) =>
   api.requests.filter((request) => request.method === 'GET' && request.path === path);
 
@@ -117,12 +149,12 @@ describe('My schedule', () => {
     expect(day('2027-03-08')?.textContent).toContain('Apollo');
     expect(day('2027-03-08')?.textContent).toContain('6 h');
     expect(day('2027-03-08')?.textContent).not.toContain('Cosmos');
-    // Two projects on Wednesday: each with its hours, and the day's.
+    // Two projects on Wednesday: each with its hours, and the day's, over its 8 working hours.
     const wednesday = day('2027-03-10')?.textContent ?? '';
     expect(wednesday).toContain('Apollo');
     expect(wednesday).toContain('Cosmos');
     expect(wednesday).toContain('4 h');
-    expect(wednesday).toContain('10 h in all');
+    expect(wednesday).toContain('10 h of 8: over');
     expect(day('2027-03-10')?.getAttribute('aria-current')).toBe('date');
     expect(day('2027-03-09')?.getAttribute('aria-current')).toBeNull();
     // Away on Friday (leave), off at the weekend.
@@ -161,6 +193,66 @@ describe('My schedule', () => {
     expect(screen.getByRole('heading', { level: 3, name: 'Monday, March 15' })).toBeTruthy();
   });
 
+  it('shows each allocation’s hours as the engine counts them: 6 of 8 on a 4-hour Friday is 3 h, not over', async () => {
+    await open(world({ hours: { '2027-03-12': 4 } }));
+    expect(day('2027-03-08')?.textContent).toContain('6 h'); // a full day: as before
+    const friday = day('2027-03-12')?.textContent ?? '';
+    expect(friday).toContain('Apollo');
+    expect(friday).toContain('3 h');
+    expect(friday).not.toContain('6 h');
+    expect(overOn('2027-03-12')).toBeNull();
+  });
+
+  it('adds a day’s hours up, its own allocations’ share of that day', async () => {
+    // Thursday works 4 hours: Apollo's 6 of 8 and Cosmos's 4 of 8 are 3 h and 2 h, over 100 % as on a full day.
+    await open(world({ hours: { '2027-03-11': 4 } }));
+    const thursday = day('2027-03-11')?.textContent ?? '';
+    expect(thursday).toContain('3 h');
+    expect(thursday).toContain('2 h');
+    expect(overOn('2027-03-11')).toBe('5 h of 4: over');
+  });
+
+  it('says a day over in words, not by colour alone: two allocations of 6 and 4 on an 8-hour day', async () => {
+    await open(world());
+    expect(overOn('2027-03-10')).toBe('10 h of 8: over');
+    // The day's whole is said once: "of 8" holds it.
+    expect(day('2027-03-10')?.textContent).not.toContain('in all');
+    expect(overOn('2027-03-08')).toBeNull(); // 6 of 8
+  });
+
+  it('marks over exactly the days the strip shows above 100 %, with the engine’s hours', async () => {
+    // Monday has 3 hours more booked elsewhere: the engine's 9 of 8 is over, though Apollo alone is 6.
+    const days: Days = { hours: { '2027-03-12': 4 }, elsewhere: { '2027-03-08': 3 } };
+    const answer = utilization('p-alice', ALLOCATIONS, days);
+    await open(world({ ...days, more: { 'GET /api/v1/workspaces/{workspace_id}/utilization': () => json(answer) } }));
+    const values = answer.resources[0]?.values ?? [];
+    DAYS.forEach((date, index) => {
+      const value = values[index];
+      expect(overOn(date) !== null, date).toBe(value !== undefined && utilizationLevel(value) === 'over');
+    });
+    expect(overOn('2027-03-08')).toBe('9 h of 8: over');
+  });
+
+  it('marks no day away as over, and gives it no hours: the person isn’t there', async () => {
+    await open(world({ states: { '2027-03-10': 'away' } }));
+    const wednesday = day('2027-03-10')?.textContent ?? '';
+    expect(wednesday).toContain('Away');
+    expect(wednesday).toContain('Apollo');
+    expect(wednesday).not.toMatch(/\d h/);
+    expect(overOn('2027-03-10')).toBeNull();
+  });
+
+  it('counts an allocation without an amount as all of the day’s hours', async () => {
+    const whole = allocation('p-alice', APOLLO.id, '2027-03-08', '2027-03-13', 8, {
+      resources: [{ resource_id: 'p-alice', amount: null }],
+    });
+    await open(world({ bookings: [whole], hours: { '2027-03-12': 4 } }));
+    expect(day('2027-03-08')?.textContent).toContain('8 h');
+    expect(day('2027-03-12')?.textContent).toContain('4 h');
+    expect(day('2027-03-12')?.textContent).not.toContain('8 h');
+    expect(document.querySelector('.planning-day-over')).toBeNull();
+  });
+
   it('marks a tentative allocation', async () => {
     const ben = PERSON_RESOURCES.filter((person) => person.id === 'p-ben');
     await open(world({ own: ben }));
@@ -190,5 +282,6 @@ describe('My schedule', () => {
     expect(await screen.findByRole('heading', { level: 2, name: 'Diese Woche' })).toBeTruthy();
     expect(screen.getByRole('heading', { level: 3, name: 'Montag, 8. März' })).toBeTruthy();
     expect(day('2027-03-13')?.textContent).toContain('Frei');
+    expect(overOn('2027-03-10')).toBe('10 Std. von 8: überplant');
   });
 });

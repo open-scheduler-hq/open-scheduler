@@ -20,6 +20,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from open_scheduler.engine.calendars import Calendar as ResolvedCalendar
 from open_scheduler.errors import Forbidden, SchedulerError
 from open_scheduler.schemas import BookingTypeOut, WorkspaceOut
 from open_scheduler.service import SchedulerSession
@@ -44,6 +45,7 @@ __all__ = [
     "PlanningContext",
     "PlanningMissing",
     "allowed",
+    "day_length",
     "lock_plan",
     "plan_context",
     "plan_row",
@@ -114,9 +116,15 @@ def week_start(session: SchedulerSession) -> int:
 
 
 def working_day(s: OSSession, calendar_id: uuid.UUID | None, day: date) -> Decimal:
-    """The hours of a working day at a location (spec §7.1, the plan's hours a day): the most common length of the
-    working days of its week in force on `day`, the longer on a tie; 8 without a location or a working day."""
+    """The hours of a working day at a location (spec §7.1, the plan's hours a day), or a person's (§7.2): their
+    calendar's `day_length`, inheritance resolved; 8 without a calendar."""
     calendar = resolved_calendars(s, [calendar_id]).get(calendar_id) if calendar_id is not None else None
+    return day_length(calendar, day)
+
+
+def day_length(calendar: ResolvedCalendar | None, day: date) -> Decimal:
+    """A resolved calendar's working day: the most common length of the working days of its week in force on `day`,
+    the longer on a tie; 8 without a calendar, a week or a working day."""
     if calendar is None or not calendar.weeks:
         return DEFAULT_HOURS
     in_force = calendar.weeks[0]  # sorted by their first day, the base pattern first

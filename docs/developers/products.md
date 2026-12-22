@@ -230,8 +230,12 @@ Anywhere else, `role_assignments.create` answers 422 `role.scope` at `workspace_
 ## Notice texts
 
 A booking's notice in a product's workspace uses the product's texts for its kind, when `notice_texts` names a key for
-it: `<key>.title`, and `<key>.line.1`, `<key>.line.2`, … with the same `{placeholders}` as the built-in texts. A
-product that gives only a title keeps the generic lines. A language the product leaves out gets the product's English.
+it: `<key>.title`, and `<key>.line.1`, `<key>.line.2`, … with the same `{placeholders}` as the built-in texts. Besides
+`{actor}`, `{workspace}`, `{type}`, `{start}`, `{end}` and `{comment}`, every built-in booking and series kind offers
+`{resource}`, the names of the booking's resources: whose leave it is, which item. The actor isn't always that person;
+at a second approval stage it's the first stage's approver. Approvals, declines and stage approvals also offer
+`{on_behalf_of}`, whom a substitute acted for. Like every value, they show only to a reader who may view the booking.
+A product that gives only a title keeps the generic lines. A language the product leaves out gets the product's English.
 A recipient who can't see the product's workspace gets the generic texts, and so does every recipient once the
 product's plugin is gone.
 

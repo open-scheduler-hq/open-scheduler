@@ -22,7 +22,7 @@ from open_scheduler.storage.models import Booking, BookingResource, BookingType,
 from open_scheduler.storage.tenant import OSSession
 
 from ..models import EquipmentCategoryRow, EquipmentItemRow
-from .categories import categories, equipment_workspace_id, maintenance_type
+from .categories import categories, equipment_workspace_id, maintenance_type, name_order
 
 __all__ = ["MAX_FIND_PAGE", "FoundItem", "FoundPage", "find_items"]
 
@@ -201,12 +201,7 @@ def find_items(
                 for r in resources
                 if r.user_id is None and (r.active_until is None or r.active_until >= last_day)
             ),
-            key=lambda c: (
-                order[c.category.resource_type_id],
-                c.resource.name.casefold(),
-                c.resource.name,
-                str(c.resource.id),
-            ),
+            key=lambda c: (order[c.category.resource_type_id], name_order(c.resource.name), str(c.resource.id)),
         )[offset:]
         looked_at = [c.resource.id for c in candidates[:MAX_LOOKED]]
         held = _not_back(s, looked_at, now) if soon else {}

@@ -14,14 +14,14 @@ from sqlalchemy import delete, select
 
 from open_scheduler.engine.fields import FieldOption, FieldType
 from open_scheduler.plugins import DefaultRoles, Product, ProductPage, ProductRole, WizardQuestion
-from open_scheduler.schemas import Principal, ResourcePatch, ResourceTypePatch, RoleAssignmentIn, WorkspaceOut
+from open_scheduler.schemas import Principal, ResourceTypePatch, RoleAssignmentIn, WorkspaceOut
 from open_scheduler.service import SchedulerSession
-from open_scheduler.storage.models import Calendar, Resource
+from open_scheduler.storage.models import Calendar
 from open_scheduler.storage.tenant import OSSession
 
 from ..directory import Basics, ensure_directory, lock_directory
 from ..leave.presets import fold
-from ..models import DirectoryRow, FormerRow, PlanningClientRow, PlanningPlanRow, PlanningProjectRow
+from ..models import DirectoryRow, PlanningClientRow, PlanningPlanRow, PlanningProjectRow
 from ..sync import sync_trees
 from .access import (
     BUDGET_ID,
@@ -31,9 +31,9 @@ from .access import (
     PROTOTYPE_ID,
     ROLE_TYPE_ID,
     plan_context,
-    plan_row,
     working_day,
 )
+from .capacity import follow_working_day, give_plan_day, recount_budgets
 from .projects import ProjectIn, adopt_projects, make_project
 from .roles import OPEN_ROLES, ensure_group, role_type
 
@@ -258,41 +258,24 @@ def _add_teams(session: SchedulerSession, person_type_id: Any, teams: list[str])
         return
 
 
-def _capacities(s: OSSession, type_id: uuid.UUID) -> list[tuple[uuid.UUID, Decimal]]:
-    """Each resource of the type but former staff (who stay as they were), with its capacity."""
-    found = s.execute(
-        select(Resource.id, Resource.capacity)
-        .where(Resource.resource_type_id == type_id, Resource.id.not_in(select(FormerRow.resource_id)))
-        .order_by(Resource.id)
-    )
-    return [(id, capacity) for id, capacity in found]
-
-
-def _working_hours(session: SchedulerSession, s: OSSession, person_type_id: uuid.UUID, hours: Decimal) -> None:
-    """The plan's day, `hours`, as the Person type's default capacity, which each person at the old default follows (a
-    person with hours of their own keeps them), and the Role type's, which every open role takes (a role has no hours
-    of its own)."""
-    old = session.resource_types.get(person_type_id).default_capacity
-    if old != hours:
-        session.resource_types.update(person_type_id, ResourceTypePatch(default_capacity=hours))
-        for person, capacity in _capacities(s, person_type_id):
-            if capacity == old:
-                session.resources.update(person, ResourcePatch(capacity=hours))
-    role = role_type(session)
-    if role.default_capacity != hours:
-        session.resource_types.update(role.id, ResourceTypePatch(default_capacity=hours))
-    for open_role, capacity in _capacities(s, role.id):
-        if capacity != hours:
-            session.resources.update(open_role, ResourcePatch(capacity=hours))
+def _working_hours(session: SchedulerSession, s: OSSession, workspace_id: uuid.UUID, hours: Decimal) -> None:
+    """Each person's hours a day become their own working day where they follow it (spec §7.2: those at the Person
+    type's default so far, or at what Planning last gave them; hours an admin set stay), before the plan's day,
+    `hours`, becomes the plan's, the type's default capacity, and the Role type's, which every open role takes (a role
+    has no hours of its own), as the daily check later follows it (`follow_plan_day`)."""
+    follow_working_day(session, None)
+    give_plan_day(session, s, workspace_id, hours)
 
 
 def setup(session: SchedulerSession, workspace: WorkspaceOut, answers: Mapping[str, Any]) -> None:
     """Turn the wizard's answers into Planning's records (spec §7), as the activating tenant admin: People set up and
-    placed in the plan by team; the teams added to Team's options; the plan's hours a day, the first location's
-    working day, as the Person and Role types' default capacity, which people at the old default follow (others keep
-    theirs) and every open role takes (a role has no hours of its own); the first location's week as the Role type's;
-    the "Open roles" group recorded; the template's projects given rows (the samples'); the first project, when named;
-    everyone a team member. Calendars aren't written: a person's hours are their calendar's week (spec §4.3)."""
+    placed in the plan by team; the teams added to Team's options; each person's hours a day their own working day,
+    where they follow it (others keep theirs); the plan's hours a day, the first location's working day, as the Person
+    and Role types' default capacity, which every open role takes (a role has no hours of its own); the first
+    location's week as the Role type's; the plan's budgets counted again (the samples' were counted before the types
+    had a week); the "Open roles" group recorded; the template's projects given rows (the samples'); the first
+    project, when named; everyone a team member. Calendars aren't written: a person's hours are their calendar's week
+    (spec §4.3)."""
     ensure_directory(session, basics_of(session, workspace))
     with session.write() as s:
         row = lock_directory(s)
@@ -301,11 +284,13 @@ def setup(session: SchedulerSession, workspace: WorkspaceOut, answers: Mapping[s
         today = session.now().astimezone(ZoneInfo(workspace.time_zone)).date()
         hours = working_day(s, first_location, today)
         _add_teams(session, person_type_id, _names(answers, "teams"))
-        _working_hours(session, s, person_type_id, hours)
+        _working_hours(session, s, workspace.id, hours)
         role = role_type(session)
         if role.calendar_id is None and first_location is not None:
             session.resource_types.update(role.id, ResourceTypePatch(calendar_id=first_location))
-        plan_row(s, workspace.id).hours_per_day = hours
+        # the template's samples were counted against their budgets before the types had a week (round the clock):
+        # counted again now, from their first day
+        recount_budgets(session)
         ensure_group(session, s, workspace.id)
         adopt_projects(session, workspace.id)
         first = answers.get("first_project")

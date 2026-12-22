@@ -143,7 +143,7 @@ describe('a booking proposal', () => {
       api(() => json(bookingProposal), requests),
     );
     await screen.findByTestId('form');
-    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    fireEvent.keyDown(await screen.findByRole('dialog'), { key: 'Escape' }); // it opens in an effect, after its form
     await waitFor(() => expect(screen.queryByTestId('form')).toBeNull());
     await waitFor(() => expect(app.location()).toBe('/o/a/w/w-1')); // the router moves in a transition
     expect(deleted(requests)).toEqual([]);

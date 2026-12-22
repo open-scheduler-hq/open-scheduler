@@ -1,14 +1,17 @@
 """Equipment's catalogue (M10 spec §6.1, §6.2): what an equipment admin may change and what they may not, the
 categories, the opening hours, and the marks "qualification required"."""
 
+import json
 import struct
 import zlib
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from open_scheduler.storage import Database
+from open_scheduler_products.equipment.categories import PER_PERSON
 
 from .equipment_helpers import API, EQUIPMENT, Shop, activate_equipment, codes
 from .people_helpers import Place, place_at
@@ -351,6 +354,18 @@ def test_categories_come_by_name_in_the_overview_and_in_find(shop: Shop) -> None
     assert [i["name"] for i in found] == ["Beamer 1", "Scope"]
 
 
+def test_categories_and_items_come_in_alphabetical_order_with_umlauts_among_their_letters(shop: Shop) -> None:
+    for name in ("Zangen", "Öfen", "äxte", "Oszilloskope"):
+        _add(shop, name)
+    listed = [c["name"] for c in _overview(shop, "mia")["categories"]]
+    assert listed == ["äxte", "Instruments", "Loan items", "Meeting rooms", "Öfen", "Oszilloskope", "Zangen"]
+    for name in ("Zange", "Ölpumpe", "abzug", "Ofen"):
+        shop.item(name, "loan", user="ada")
+    when = {"start": "2027-04-12T09:00:00Z", "end": "2027-04-12T10:00:00Z", "category": shop.types["loan"]}
+    found = shop.call("GET", f"{API}/find", status=200, user="mia", params=when)["items"]
+    assert [i["name"] for i in found] == ["abzug", "Ofen", "Ölpumpe", "Zange"]
+
+
 def test_a_category_is_renamed_with_its_booking_type_and_hours(shop: Shop) -> None:
     kind = shop.types["room"]
     shop.call("PUT", f"{API}/categories/{kind}/hours", OWN_HOURS, status=200, user="ada")
@@ -447,6 +462,89 @@ def test_deleting_a_category_deletes_the_quotas_only_it_counts(shop: Shop) -> No
     shop.call("DELETE", f"{API}/categories/{made['resource_type_id']}", status=204, user="ada")
     shop.call("GET", f"/quotas/{alone['id']}", status=404)
     shop.call("GET", f"/quotas/{shared['id']}", status=200)
+
+
+def test_a_limit_shared_with_other_categories_counts_them_alone_once_one_is_deleted(shop: Shop) -> None:
+    cameras, beamers = _add(shop, "Cameras"), _add(shop, "Beamers")
+    quota = {"workspace_id": shop.workspace, "unit": "hours", "per": "user", "period": "week", "allowance": 10}
+    loan = shop.booking_types["loan"]
+    kinds = [cameras["booking_type_id"], loan, beamers["booking_type_id"]]
+    shared = shop.call("POST", "/quotas", {**quota, "name": "Lending", "booking_type_ids": kinds}, status=201)
+    pair = [cameras["booking_type_id"], beamers["booking_type_id"]]
+    both = shop.call("POST", "/quotas", {**quota, "name": "Pair", "booking_type_ids": pair}, status=201)
+    shop.call("DELETE", f"{API}/categories/{cameras['resource_type_id']}", status=204, user="ada")
+    assert shop.call("GET", f"/quotas/{shared['id']}", status=200)["booking_type_ids"] == [loan, pair[1]]
+    assert shop.call("GET", f"/quotas/{both['id']}", status=200)["booking_type_ids"] == [pair[1]]
+    shop.call("DELETE", f"{API}/categories/{beamers['resource_type_id']}", status=204, user="ada")
+    assert shop.call("GET", f"/quotas/{shared['id']}", status=200)["booking_type_ids"] == [loan]
+    shop.call("GET", f"/quotas/{both['id']}", status=404)  # it counted nothing else
+
+
+def test_a_shared_limit_named_after_a_deleted_category_takes_a_remaining_ones_name(shop: Shop) -> None:
+    """A limit that counts other categories too keeps counting them once one is deleted; when it was named after the
+    deleted one, it is named after the first remaining category it counts, in the same pattern."""
+    category = _add(shop, "Cameras")
+    cameras = category["booking_type_id"]
+    quota = {"workspace_id": shop.workspace, "unit": "bookings", "per": "user", "period": "none", "allowance": 2}
+    room, loan = shop.booking_types["room"], shop.booking_types["loan"]
+    made = [
+        shop.call("POST", "/quotas", {**quota, "name": name, "booking_type_ids": ids}, status=201)["id"]
+        for name, ids in (
+            ("Cameras per person", [cameras, room]),
+            ("cameras  pro Person", [cameras, room]),
+            ("Cameras", [cameras, loan, room]),
+            ("Lending", [cameras, room]),  # an admin's own name
+        )
+    ]
+    shop.call("DELETE", f"{API}/categories/{category['resource_type_id']}", status=204, user="ada")
+    found = [shop.call("GET", f"/quotas/{id}", status=200) for id in made]
+    assert [q["name"] for q in found] == [
+        "Meeting rooms per person",
+        "Meeting rooms pro Person",
+        "Loan items",
+        "Lending",
+    ]
+    assert [q["booking_type_ids"] for q in found] == [[room], [room], [loan, room], [room]]
+
+
+def test_a_limit_named_after_its_category_follows_a_rename(shop: Shop) -> None:
+    kind, booked = shop.types["loan"], shop.booking_types["loan"]
+    quota = {"workspace_id": shop.workspace, "unit": "hours", "per": "user", "period": "week", "allowance": 10}
+    both = [booked, shop.booking_types["instrument"]]
+    made = {
+        name: shop.call("POST", "/quotas", {**quota, "name": name, "booking_type_ids": ids}, status=201)["id"]
+        for name, ids in (
+            ("Loan items per person", [booked]),  # Settings' name for a category's limit, in English
+            ("Loan items pro Person", [booked]),  # and in German
+            ("Loan items", [booked]),
+            ("Loan items per person ", both),  # spaces aside, the same name
+            ("Lending hours", [booked]),  # an admin's own name
+            ("Instruments per person", [shop.booking_types["instrument"]]),  # another category's
+        )
+    }
+    shop.call("PATCH", f"{API}/categories/{kind}", {"name": "Laptops"}, status=200, user="ada")
+    names = [shop.call("GET", f"/quotas/{id}", status=200)["name"] for id in made.values()]
+    assert names == [
+        "Laptops per person",
+        "Laptops pro Person",
+        "Laptops",
+        "Laptops per person",
+        "Lending hours",
+        "Instruments per person",
+    ]
+    long = "L" * 200
+    shop.call("PATCH", f"{API}/categories/{kind}", {"name": long}, status=200, user="ada")
+    assert shop.call("GET", f"/quotas/{made['Loan items per person']}", status=200)["name"] == long
+
+
+def test_the_limits_name_is_the_one_settings_gives_it() -> None:
+    """The server's pattern for a category's limit per person is the web's (`app.equipment.settings.perPersonName`)."""
+    root = Path(__file__).resolve().parents[3] / "js" / "app-web" / "src" / "i18n"
+    if not root.is_dir():
+        pytest.skip("the web app's texts aren't beside this package")
+    for language, pattern in PER_PERSON.items():
+        texts = json.loads((root / f"{language}.json").read_text(encoding="utf-8"))
+        assert texts["app.equipment.settings.perPersonName"] == pattern, language
 
 
 # --- D3: an item in one write -----------------------------------------------------------------------------------------

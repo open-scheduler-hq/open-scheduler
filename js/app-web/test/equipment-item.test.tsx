@@ -321,7 +321,7 @@ describe("Equipment's section on an item's page", () => {
     process.env.TZ = 'America/Los_Angeles';
     renderApp('/o/a/r/r-tripods', world());
     await screen.findByRole('button', { name: 'Book' });
-    expect(screen.getByText('Times here are in Europe/Berlin time.')).toBeTruthy();
+    expect(await screen.findByText('Times here are in Europe/Berlin time.')).toBeTruthy();
     expect(forbiddenIn(pageText(screen.getByRole('main')), 'en')).toEqual([]);
   });
 
@@ -336,7 +336,7 @@ describe("Equipment's section on an item's page", () => {
     process.env.TZ = 'America/Los_Angeles';
     renderApp('/o/a/r/r-tripods', world({ language: 'de' }));
     await screen.findByRole('button', { name: 'Buchen' });
-    expect(screen.getByText('Die Zeiten hier gelten in der Zeitzone Europe/Berlin.')).toBeTruthy();
+    expect(await screen.findByText('Die Zeiten hier gelten in der Zeitzone Europe/Berlin.')).toBeTruthy();
     expect(forbiddenIn(pageText(screen.getByRole('main')), 'de')).toEqual([]);
   });
 
@@ -374,12 +374,70 @@ describe("Equipment's section on an item's page", () => {
     expect(forbiddenIn(pageText(screen.getByRole('main')), 'de')).toEqual([]);
   });
 
+  it('says the item is out of service then in its dialog, not that it is already booked', async () => {
+    const out: OutOfService[] = [
+      {
+        booking_id: 'o-now',
+        start: '2027-03-15T08:00:00Z',
+        end: '2037-03-15T08:00:00Z',
+        until_reopened: true,
+        amount: 5,
+        note: null,
+      },
+    ];
+    const conflict = () =>
+      refused(409, 'booking.conflict', {
+        params: { resource_name: 'Tripod', start: '2027-03-15T09:30:00Z', end: '2027-03-15T10:30:00Z' },
+      });
+    renderApp(
+      '/o/a/r/r-tripods',
+      world({ page: { out_of_service: out }, more: { 'POST /api/v1/bookings': conflict } }),
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Book' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(await dialog.findByText('Tripod is out of service then.')).toBeTruthy();
+    expect(dialog.queryByText(/already booked/)).toBeNull();
+  });
+
   it('offers no "Take out of service" and no desk lists to a borrower', async () => {
     const api = world({ held: BORROWER, bookings: [loan('b-bob', 'u-bob')] });
     renderApp('/o/a/r/r-tripods', api);
     await screen.findByRole('button', { name: 'Book' });
     expect(screen.queryByRole('button', { name: 'Take out of service' })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'At the desk' })).toBeNull();
+  });
+});
+
+describe('every time of the page in Equipment’s zone', () => {
+  const OUT = loan('b-bob', 'u-bob');
+  const LATE = loan('b-dave', 'u-dave', { end: '2027-03-14T16:00:00Z', overdue: true });
+
+  it('says a loan out at the top of the page in Equipment’s zone, after naming the zone', async () => {
+    process.env.TZ = 'America/Los_Angeles';
+    renderApp('/o/a/r/r-tripods', world({ bookings: [OUT] }));
+    const line = await screen.findByText(/^Out with Carol since /);
+    expect(line.textContent).toMatch(/^Out with Carol since Mar 14, 2027, 10:00\sAM, due Mar 16, 2027, 10:00\sAM$/);
+    const zone = screen.getByText('Times here are in Europe/Berlin time.');
+    expect(zone.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getAllByText(/^Times here are in /)).toHaveLength(1);
+  });
+
+  it('says an overdue loan in Equipment’s zone, in German', async () => {
+    process.env.TZ = 'America/Los_Angeles';
+    renderApp('/o/a/r/r-tripods', world({ bookings: [LATE], language: 'de' }));
+    const line = await screen.findByText(/^Überfällig seit /);
+    expect(line.textContent).toContain('14.03.2027, 17:00');
+    expect(screen.getByText('Die Zeiten hier gelten in der Zeitzone Europe/Berlin.')).toBeTruthy();
+  });
+
+  it('keeps the reader’s zone for something in Equipment’s tree that isn’t an item', async () => {
+    process.env.TZ = 'America/Los_Angeles';
+    const api = world({ bookings: [OUT], page: () => refused(404, 'products.not_an_item') });
+    renderApp('/o/a/r/r-tripods', api);
+    expect(await screen.findByRole('link', { name: 'Book in Equipment & rooms' })).toBeTruthy();
+    const line = await screen.findByText(/^Out with Carol since /);
+    expect(line.textContent).toMatch(/^Out with Carol since Mar 14, 2027, 1:00\sAM, due Mar 16, 2027, 2:00\sAM$/);
+    expect(screen.queryByText(/^Times here are in /)).toBeNull();
   });
 });
 
@@ -463,6 +521,25 @@ describe('for desk staff', () => {
       expect(read.query.get('resource_id')).toBe('r-tripods');
       expect(read.query.get('workspace_id')).toBe(EQUIPMENT_WORKSPACE);
     }
+  });
+
+  it('lists a loan checked out a day before its start, with Return and its out-of-service step', async () => {
+    const early = loan('b-early', 'u-bob', {
+      start: '2027-03-16T08:00:00Z',
+      end: '2027-03-16T18:00:00Z',
+      checked_out_at: '2027-03-15T09:00:00Z',
+    });
+    renderApp('/o/a/r/r-tripods', world({ held: DESK, bookings: [early, TOMORROW] }));
+    const desk = within(
+      (await screen.findByRole('heading', { level: 2, name: 'At the desk' })).closest('section') as HTMLElement,
+    );
+    const out = within(await desk.findByRole('list', { name: 'On loan' }));
+    expect(out.getAllByRole('listitem')).toHaveLength(1);
+    expect(out.getByText('For Bob')).toBeTruthy();
+    fireEvent.click(out.getByRole('button', { name: 'Return' }));
+    expect(out.getByLabelText('Take it out of service')).toBeTruthy();
+    // Tomorrow's, not checked out, isn't today's to hand over.
+    expect(desk.getByText('Nothing to hand over today.')).toBeTruthy();
   });
 
   /** Bob's loan, due back tomorrow, returned now; `outage` answers the out-of-service step. */

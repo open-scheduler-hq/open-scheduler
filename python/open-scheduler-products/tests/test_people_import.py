@@ -47,6 +47,25 @@ def test_an_import_adds_people_with_managers_in_either_order(place: Place) -> No
     assert found["Anna"]["calendar_id"] is not None
 
 
+def test_thirty_people_with_their_managers_by_email_in_one_import(place: Place) -> None:
+    """Spec §1.4 item 1's file: 30 people, five teams of six, each team's first the others' manager, given by email,
+    managers listed after their people."""
+    lines = ["name,field.email,field.manager,field.team"]
+    for team in range(5):
+        lead = f"lead{team}@x.example"
+        lines += [f"Person {team}-{n},p{team}-{n}@x.example,{lead},Design" for n in range(1, 6)]
+        lines.append(f"Lead {team},{lead},,Design")
+    answer = place.call("POST", IMPORT, {"csv": "\n".join(lines) + "\n"}, status=200, user="hr")
+    assert answer["applied"] is True
+    assert [row["outcome"] for row in answer["rows"]] == ["create"] * 30
+    found = everyone(place)
+    assert len(found) == 30
+    for team in range(5):
+        lead = found[f"Lead {team}"]["id"]
+        assert [found[f"Person {team}-{n}"]["fields"]["manager"] for n in range(1, 6)] == [lead] * 5
+        assert found[f"Lead {team}"]["fields"].get("manager") is None
+
+
 def test_a_reimport_updates_by_email(place: Place) -> None:
     place.call("POST", IMPORT, {"csv": "name,field.email\nAnna,anna@x.example\n"}, status=200)
     again = place.call("POST", IMPORT, {"csv": "name;field.email\nAnna Berg; anna@x.example \n"}, status=200)

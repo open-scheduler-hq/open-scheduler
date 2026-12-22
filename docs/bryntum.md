@@ -214,7 +214,27 @@ workspace's booking keeps its own id, and gets assignments only on this tree's r
 other resources. Our stylesheet in the shadow root styles them (`.b-sch-event.os-private`, `.b-sch-event.os-other`,
 since `cls` lands on `.b-sch-event`). A host page's CSS can't reach in, but custom properties inherit through the
 shadow boundary, so hosts restyle them with `--os-private-color`, `--os-private-border-color`,
-`--os-private-text-color` and `--os-other-opacity` (checked end to end in `privacy.spec.ts`).
+`--os-private-text-color`, `--os-other-opacity` and `--os-other-text-color` (checked end to end in `privacy.spec.ts`).
+Another workspace's bar fades its fill only, not the bar (`opacity` faded its text too, to about 3:1 in dark mode): our
+own `background-color` from `--b-primary` and `--b-mix`, as the tonal style's, and a text of its own. Calendar's entry
+(`.b-cal-event-wrap.os-other`) does the same in each view: it makes the day view's `.b-cal-event-body` transparent so
+the fill shows through it, and has the all-day bar's `.b-cal-event-desc` inherit the text color.
+
+**Text contrast of the workspace's own entries:** Bryntum's text for them is 60 % or more of the type's color, which
+reads at about 3:1 on a very light or very dark one, and Calendar fades every all-day bar to 0.8. Our stylesheets set
+the text through Bryntum's own properties, as the type's color mixed 45 % into black or white (`--b-opposite`):
+`--b-sch-event-color` on `.b-sch-event-wrap.b-style-tonal`, and `--b-calendar-solid-bar-color` and
+`--b-day-view-event-color` on Calendar's `.b-colorize` elements. Calendar's `--b-calendar-solid-bar-opacity` is 1, and a
+request (`os-pending`) isn't faded as a whole either. Selected, a bar or block keeps that text on a tint of half the
+type's color (38 % in dark mode): `--b-sch-event-selected-background`, `--b-calendar-solid-bar-selected-background`
+and `-color`, `--b-day-view-event-selected-body-background` and `-color` (Bryntum's white on the type's color read at
+about 3:1 for yellow). That holds 4.5:1 for any type color, light and dark, at rest, waiting and selected
+(`test/other-bars.test.ts`); hovered, only a white type on a dark timeline falls short (4.4:1).
+
+**A timed entry's block in the day and week views:** Bryntum paints its body (`.b-cal-event-body`) opaque over
+`.b-cal-event`, so a background image on `.b-cal-event` doesn't show there. A request's and a tentative booking's hatch
+go on the body for the workspace's own entries; another workspace's body is transparent, and its entry's hatch shows
+through.
 
 **Per-event classes and our own fields:** an event's `cls` is a `DomClassList`; Bryntum copies it (`internalCls`) into
 each render, onto `.b-sch-event`. A booking that waits for approval has `cls: 'os-pending'`, and after it's approved

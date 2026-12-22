@@ -117,7 +117,7 @@ import { ensureIconFont, viewSheets } from './assets';
 import { barHtml, isInert, privateName } from './bar';
 import { applyBryntumLocale } from './bryntum-locale';
 import { askComment } from './comment';
-import { Controls, TIMELINE_PARTS } from './controls';
+import { Controls, timelineParts } from './controls';
 import { openDialog } from './dialog';
 import { emit, type OsTimelineEventMap } from './events';
 import { type FilterChoices, FilterPanel } from './filter-panel';
@@ -699,6 +699,7 @@ export class OsTimeline extends HTMLElement {
       }
     }
     if (options.viewGiven) this.#picked.view = true;
+    this.#setParts();
     this.#toolbar.showControls(options.controls);
     if (!options.controls) this.#panel.close();
     this.#renderControls();
@@ -1259,12 +1260,17 @@ export class OsTimeline extends HTMLElement {
     this.#panel.close();
     this.#frame.classList.toggle('os-narrow', narrow);
     this.#toolbar.narrow = narrow;
-    this.#controls.parts = { ...TIMELINE_PARTS, dropYear: narrow };
+    this.#setParts(narrow);
     const column = this.#scheduler
       ? ((this.#scheduler.columns as ColumnStore).first as unknown as { width: number } | undefined)
       : undefined;
     if (column) column.width = this.#nameWidth();
     this.#renderControls();
+  }
+
+  /** Which controls show: narrow, without the year; without the Utilization toggle where the page said `none`. */
+  #setParts(narrow = this.#narrow?.narrow ?? false): void {
+    this.#controls.parts = timelineParts({ narrow, utilization: this.#options?.utilizationToggle ?? true });
   }
 
   #nameWidth(): number {

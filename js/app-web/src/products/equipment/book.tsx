@@ -17,13 +17,17 @@
  * what is asked for can't fit, the dialog says it is out of service then, as Find & book's list does, rather than the
  * engine's "already booked". With `editTimes` (Rooms' "Book", the phone's way) the day and the times are picked in it,
  * in Equipment's zone at the category's step; the dry run runs again as they change.
+ *
+ * "Describe it" on Find & book (§10) opens it only once `checkFirst`, the same dry run, allows it, with the
+ * description as its note and a line of what of the description was left out (`intro`).
  */
-import { type Booking, dateFormat, type Problem } from '@open-scheduler/core';
+import { type ApiClient, type Booking, dateFormat, type Problem } from '@open-scheduler/core';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { PersonPicker } from '../../admin/person-picker';
 import { formProblem } from '../../admin/refusal';
 import { nextDay } from '../../admin/zoned';
-import { ApiProblem, unwrap } from '../../api/problems';
+import type { ProductsClient } from '../../api/clients';
+import { ApiProblem, problemOf, unwrap } from '../../api/problems';
 import type { components } from '../../api/products-schema';
 import type { PersonOut } from '../../api/types';
 import { useApi } from '../../api/use-api';
@@ -34,7 +38,7 @@ import { Field, FieldGroup, TextAreaField } from '../../ui/field';
 import { Form, useFormState } from '../../ui/form';
 import { type BookingIn, type Check, useCheck } from '../leave/use-check';
 import { instantOf, localOf } from '../times';
-import type { EquipmentData } from './data';
+import type { EquipmentCategory, EquipmentData } from './data';
 import { equipmentWords } from './words';
 
 type OutOfService = components['schemas']['OutOfServiceOut'];
@@ -173,6 +177,93 @@ function saidOutOfService(problem: Problem, name: string): Problem {
   return CONFLICT.has(problem.code) ? { ...problem, ...said } : problem;
 }
 
+/** What the dialog sends, and checks as it changes: the item in its category, `amount` only when it has several. */
+function bookingBody(
+  category: EquipmentCategory,
+  item: BookItem,
+  span: { start: string; end: string },
+  amount: number,
+  note: string,
+  forId: string | null,
+): BookingIn {
+  return {
+    booking_type_id: category.bookingType,
+    start: span.start,
+    end: span.end,
+    resources: [{ resource_id: item.id, ...(item.capacity > 1 ? { amount } : {}) }],
+    ...(note.trim() ? { description: note.trim() } : {}),
+    ...(forId ? { booked_for: forId } : {}),
+  } as BookingIn;
+}
+
+/** How many the dialog starts with: `amount`, at least 1, at most what is free (`left`) or the item's capacity. */
+function startingAmount(item: BookItem, amount: number, left: number | undefined): number {
+  const most = left !== undefined && left >= 1 && left < item.capacity ? left : item.capacity;
+  return Math.min(Math.max(1, amount), most);
+}
+
+/**
+ * What the dialog's own dry run says before it opens (Describe it): null when it may open, else the problem as the
+ * dialog would show it, "out of service then" rather than "already booked". Desk staff refused only for their own
+ * missing qualification may open it: there they book for someone who has it. A problem the connection acted on (the
+ * session ended) is thrown.
+ */
+export async function checkFirst(
+  clients: { library: ApiClient; products: ProductsClient },
+  data: EquipmentData,
+  category: EquipmentCategory,
+  booking: { item: BookItem; start: string; end: string; amount: number; note?: string },
+): Promise<Problem | null> {
+  const { item, start, end } = booking;
+  const amount = startingAmount(item, booking.amount, undefined);
+  const note = (booking.note ?? '').slice(0, MAX_NOTE);
+  let problem: Problem;
+  try {
+    await unwrap(
+      clients.library.POST('/v1/bookings', {
+        params: { query: { dry_run: true } },
+        body: bookingBody(category, item, { start, end }, amount, note, null),
+      }),
+    );
+    return null;
+  } catch (error) {
+    const found = problemOf(error);
+    if (found.handled) throw found;
+    problem = found.problem;
+  }
+  const codes = problem.errors?.length ? problem.errors.map((one) => one.code) : [problem.code];
+  if (data.can.desk && codes.every((code) => QUALIFICATION.has(code))) return null;
+  const need = item.capacity > 1 ? amount : item.capacity;
+  return outOfServiceSaid(clients.products, item, problem, { start, end }, need);
+}
+
+/**
+ * `problem` with "already booked" said as "out of service then" when the units of `item` out of service in the span
+ * (its page's read) leave fewer than `need`; as it is when it says no such thing, or the read fails.
+ */
+async function outOfServiceSaid(
+  products: ProductsClient,
+  item: BookItem,
+  problem: Problem,
+  span: { start: string; end: string },
+  need: number,
+): Promise<Problem> {
+  const codes = [problem.code, ...(problem.errors ?? []).map((one) => one.code)];
+  if (!codes.some((code) => CONFLICT.has(code))) return problem;
+  try {
+    const read = await unwrap(
+      products.GET('/v1/plugins/products/equipment/items/{resource_id}', {
+        params: { path: { resource_id: item.id } },
+      }),
+    );
+    return item.capacity - unitsOut(read.out_of_service, span.start, span.end) < need
+      ? saidOutOfService(problem, item.name)
+      : problem;
+  } catch {
+    return problem; // read and failed: the engine's sentence stays, as in the dialog
+  }
+}
+
 /** What of the item is out of service now or later, read once the dry run says its time is taken; null until then. */
 function useOutOfService(id: string, taken: boolean): { out: OutOfService[] | null; reading: boolean } {
   const { products } = useClients();
@@ -205,6 +296,10 @@ export function BookDialog(props: {
   left?: number;
   /** The day and the times are picked in the dialog (Rooms' "Book"): `start` and `end` are where they start. */
   editTimes?: boolean;
+  /** The note it starts with (Describe it's description). */
+  note?: string;
+  /** A line above the form: what of a description was left out (Describe it). */
+  intro?: string;
   onBooked(booking: Booking): void;
   onRefused(): void;
   onClose(): void;
@@ -218,16 +313,16 @@ export function BookDialog(props: {
 
 function BookForm(props: Parameters<typeof BookDialog>[0]) {
   const { t, tag } = useI18n();
-  const { library } = useClients();
+  const { library, products } = useClients();
   const { data, item } = props;
   const category = data.categories.find((found) => found.id === item.category);
   const several = item.capacity > 1;
   const left = props.left;
   const most = left !== undefined && left >= 1 && left < item.capacity ? left : item.capacity;
   const known = most < item.capacity;
-  const [amountText, setAmountText] = useState(String(Math.min(Math.max(1, props.amount), most)));
+  const [amountText, setAmountText] = useState(() => String(startingAmount(item, props.amount, left)));
   const [person, setPerson] = useState<PersonOut | null>(null);
-  const [note, setNote] = useState('');
+  const [note, setNote] = useState(() => (props.note ?? '').slice(0, MAX_NOTE));
   const amount = Number(amountText);
   const amountOk = !several || (Number.isInteger(amount) && amount >= 1);
   const [times, setTimes] = useState(() => dayTimesOf(props.start, props.end, data.zone));
@@ -236,16 +331,9 @@ function BookForm(props: Parameters<typeof BookDialog>[0]) {
   const end = picked ? picked.end : props.end;
   const timesOk = start !== null && end !== null && !picked?.errors.start && !picked?.errors.end;
 
-  const body: BookingIn | null =
-    category && amountOk && timesOk
-      ? ({
-          booking_type_id: category.bookingType,
-          start,
-          end,
-          resources: [{ resource_id: item.id, ...(several ? { amount } : {}) }],
-          ...(note.trim() ? { description: note.trim() } : {}),
-          ...(person ? { booked_for: person.id } : {}),
-        } as BookingIn)
+  const body =
+    category && amountOk && start !== null && end !== null && timesOk
+      ? bookingBody(category, item, { start, end }, amount, note, person?.id ?? null)
       : null;
   const check = useCheck(body);
   const refusals = check.problem ? [check.problem.code, ...(check.problem.errors ?? []).map((one) => one.code)] : [];
@@ -296,7 +384,9 @@ function BookForm(props: Parameters<typeof BookDialog>[0]) {
     } catch (error) {
       if (!(error instanceof ApiProblem) || error.problem.status !== 409) throw error;
       props.onRefused();
-      throw outThen ? new ApiProblem(saidOutOfService(error.problem, item.name)) : error;
+      if (outThen) throw new ApiProblem(saidOutOfService(error.problem, item.name));
+      // Taken out of service since the check, which then read nothing of it: read it now.
+      throw new ApiProblem(await outOfServiceSaid(products, item, error.problem, body, need));
     }
     props.onBooked(made);
   }
@@ -338,6 +428,7 @@ function BookForm(props: Parameters<typeof BookDialog>[0]) {
           submit={requested ? t('app.equipment.book.request') : t('app.equipment.book.submit')}
           actions={cancel}
         >
+          {props.intro && <p className="equipment-book-intro">{props.intro}</p>}
           <dl className="described equipment-book-what">
             <div>
               <dt>{t('app.equipment.book.category')}</dt>

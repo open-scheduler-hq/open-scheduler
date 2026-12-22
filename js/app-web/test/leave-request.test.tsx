@@ -1,5 +1,5 @@
 /** Leave's request form (M10 spec §5.3): picked days, the check as they change, and whom it books for. */
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useLeave } from '../src/products/leave/data';
@@ -170,6 +170,24 @@ describe('the check', () => {
     expect(form.getByText(/More than 2 away at once in Engineering/)).toBeTruthy();
   });
 
+  it('says the times of a refusal in Leave’s zone, not the browser’s, as it checks and when it’s sent', async () => {
+    process.env.TZ = 'America/Los_Angeles';
+    // Monday 11 to Saturday 16 January in Berlin, the company's zone; in Los Angeles from Sunday 10th, 3 PM.
+    const params = { name: 'Stocktaking', start: '2027-01-10T23:00:00Z', end: '2027-01-15T23:00:00Z' };
+    const { form } = await open({
+      initial: { days: WEEK },
+      answers: (request) =>
+        isDryRun(request)
+          ? refused(409, 'booking.blocked', { params })
+          : refused(409, 'booking.overlap', { params: { ...params, resource_name: 'Alice' } }),
+    });
+    expect(await form.findByText(/no leave from Jan 11, 2027 12:00\sAM to Jan 16, 2027 12:00\sAM\.$/)).toBeTruthy();
+    fireEvent.click(form.getByRole('button', { name: 'Request leave' }));
+    expect((await form.findByRole('alert')).textContent).toMatch(
+      /Alice is already away from Jan 11, 2027 12:00\sAM to Jan 16, 2027 12:00\sAM\./,
+    );
+  });
+
   it('names the leave years when the days fall in two', async () => {
     const part = (start: string, end: string, amount: number) => ({
       quota_id: 'q-vacation',
@@ -186,6 +204,16 @@ describe('the check', () => {
     });
     expect(await form.findByText(/Vacation days \(Jan 1, 2026 – Dec 31, 2026\): 2 days used/)).toBeTruthy();
     expect(form.getByText(/Vacation days \(Jan 1, 2027 – Dec 31, 2027\): 1 day used/)).toBeTruthy();
+    cleanup();
+    const german = await open({
+      language: 'de',
+      initial: { days: WEEK },
+      answers: () =>
+        json(answer({ usage: [part('2026-01-01', '2026-12-31', 2), part('2027-01-01', '2027-12-31', 1)] }), 201),
+    });
+    expect(
+      await german.form.findByText(/^Vacation days \(01\.01\.2026 – 31\.12\.2026\): 2 Tage verbraucht/),
+    ).toBeTruthy();
   });
 });
 

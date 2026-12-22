@@ -10,6 +10,8 @@
  *
  * An item of Equipment & rooms (M10 spec §6.3) has Equipment's section in its workspace's place (`ItemSection`): asked
  * only when the organization has Equipment and its workspace is among those read here; otherwise the page is as above.
+ * Once the section shows the item, the handover state above it is in Equipment's zone too, which the page names when
+ * it isn't the reader's; until the section knows, that line waits, so its times never change zone under the reader.
  */
 import {
   type ApiClient,
@@ -20,13 +22,13 @@ import {
   type ResourceType,
   type User,
 } from '@open-scheduler/core';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { unwrap } from '../api/problems';
 import { useApi } from '../api/use-api';
 import { useImages } from '../api/use-images';
 import { useI18n } from '../i18n/provider';
-import { equipmentWorkspaceOf, ItemSection } from '../products/equipment/item-section';
+import { equipmentWorkspaceOf, ItemSection, ItemZone } from '../products/equipment/item-section';
 import { useShell } from '../products/shell-data';
 import { useClients } from '../session/session';
 import { Loaded } from '../ui/loaded';
@@ -330,9 +332,15 @@ export function ResourcePermalinkPage() {
   const { library } = useClients();
   const state = useApi((signal) => readResource(library, id, zone, signal), [library, id, zone]);
   const equipment = equipmentWorkspaceOf(useShell());
+  /** What Equipment's section said of this resource: its zone when it shows it as an item, else null. */
+  const [item, setItem] = useState<{ id: string; zone: string | null } | null>(null);
+  const onZone = useCallback((itemZone: string | null) => setItem({ id, zone: itemZone }), [id]);
   if (state.problem?.status === 404 || state.problem?.status === 422) return <NotFound />;
   const data = state.data;
   const picture = data ? pictureOf(data.resource, data.type) : null;
+  const inEquipment = equipment !== null && (data?.agendas.some((agenda) => agenda.id === equipment) ?? false);
+  // undefined while Equipment's section hasn't said yet; null: the page as it was.
+  const itemZone = inEquipment ? (item?.id === id ? item.zone : undefined) : null;
   return (
     <Page title={data?.resource.name ?? t('app.resource.title')} className="resource-page">
       {/* A read again (after a booking on the page) keeps what the page shows. */}
@@ -343,7 +351,15 @@ export function ResourcePermalinkPage() {
               {picture && <Picture library={library} file={picture} name={data.resource.name} />}
               <Fields resource={data.resource} type={data.type} />
             </div>
-            <Handover organization={org} out={data.out} overdue={data.overdue} failed={data.loansFailed} />
+            {itemZone === null ? (
+              <Handover organization={org} out={data.out} overdue={data.overdue} failed={data.loansFailed} />
+            ) : (
+              itemZone !== undefined && (
+                <ItemZone zone={itemZone}>
+                  <Handover organization={org} out={data.out} overdue={data.overdue} failed={data.loansFailed} />
+                </ItemZone>
+              )
+            )}
             {data.agendas.length === 0 ? (
               <p>{t('app.resource.nowhere')}</p>
             ) : (
@@ -365,6 +381,7 @@ export function ResourcePermalinkPage() {
                         />
                       )}
                       onChanged={state.reload}
+                      onZone={onZone}
                     />
                   ) : (
                     <AgendaSection key={agenda.id} organization={org} resource={id} agenda={agenda} />

@@ -57,6 +57,14 @@ export interface ControlsParts {
 
 export const TIMELINE_PARTS: ControlsParts = { navigation: true, views: VIEWS, grouping: true, utilization: true };
 
+/**
+ * The timeline's parts: narrow, the picker leaves the year out (M5 spec §16.1); the Utilization toggle unless the page
+ * said `utilization="none"`.
+ */
+export function timelineParts(state: { narrow: boolean; utilization: boolean }): ControlsParts {
+  return { ...TIMELINE_PARTS, dropYear: state.narrow, utilization: state.utilization };
+}
+
 export class Controls {
   readonly element: HTMLElement;
   readonly #t: Translate;

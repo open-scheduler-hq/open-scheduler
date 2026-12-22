@@ -61,6 +61,7 @@ from .models import (
     LinkConflictRow,
     LocationRow,
     PeopleCheckRow,
+    PersonCapacityRow,
     PlanningClientRow,
     PlanningPlanRow,
     PlanningProjectRow,
@@ -98,6 +99,7 @@ TABLES: Final = (
     PlanningPlanRow,
     PlanningClientRow,
     PlanningProjectRow,
+    PersonCapacityRow,
 )
 
 

@@ -80,9 +80,38 @@
   visibility: hidden;
 }
 
+/* Narrow, a name takes two lines before its ellipsis: on one line the 120 px cut it after a few letters. It breaks
+   between words; a word longer than the line is hyphenated in the page's language ("Entwick-lung"), and only where
+   that language has no hyphenation is it broken anywhere rather than run out of the column. Two lines fit Bryntum's
+   row (60 px), which keeps its height. */
+.os-toolbar-narrow ~ .os-root .b-tree-cell-inner.b-text-value .b-tree-cell-value {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  white-space: normal;
+  -webkit-hyphens: auto;
+  hyphens: auto;
+  overflow-wrap: anywhere;
+  line-height: 1.2;
+}
+
 /* On touch screens too, where Bryntum draws the arrows larger than their room. */
 .os-toolbar-narrow ~ .os-root :is(.b-icon-tree-expand, .b-icon-tree-collapse)::before {
   font-size: 0.9em;
+}
+
+/* The workspace's own bars, in Bryntum's tonal style: their text is the type's color in black or white, at 4.5:1 or
+   more on the bar for any color, light and dark (Bryntum's, 60% of the type's color, read at about 3:1 for a very light
+   or very dark one). Selected, a bar is tinted less in dark mode than Bryntum's half (38%), so its text keeps that.
+   test/other-bars.test.ts measures it. */
+.b-sch-event-wrap.b-style-tonal {
+  --b-sch-event-color: color-mix(in srgb, var(--b-primary) 45%, var(--b-opposite));
+  --b-sch-event-selected-background: light-dark(
+    color-mix(in srgb, var(--b-primary) 50%, var(--b-mix)),
+    color-mix(in srgb, var(--b-primary) 38%, var(--b-mix))
+  );
 }
 
 /* Busy blocks: load from other workspaces, never details. Grey and hatched, so they don't read as bookings. */
@@ -108,16 +137,24 @@
   cursor: default;
 }
 
-/* Another workspace's booking the user may view: its type's color, faded (`--os-other-opacity`); the tooltip names
-   the workspace. */
+/* Another workspace's booking the user may view: its type's color, faded; the tooltip names the workspace. Only the
+   fill fades (`--os-other-opacity`): faded with it, its text read at about 3:1. The text is the type's color mixed
+   into the element's (`--os-other-text-color`), at least 4.5:1 on the fill in light and dark, and in normal weight,
+   so the bar stays secondary to the workspace's own (test/other-bars.test.ts measures it). */
 .b-sch-event-wrap.os-other .b-sch-event,
 .b-sch-event.os-other {
-  opacity: var(--os-other-opacity, 0.6);
+  background-color: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--b-primary) 14%, var(--b-mix)) calc(var(--os-other-opacity, 0.6) * 100%),
+    transparent
+  );
+  color: var(--os-other-text-color, color-mix(in srgb, var(--b-primary) 30%, var(--os-text)));
+  font-weight: 400;
   cursor: default;
 }
 
-/* A booking that waits for approval (M2 spec §5): its type's color, lighter and hatched. The class is the event
-   record's `cls`, which Bryntum puts on `.b-sch-event` (docs/bryntum.md). */
+/* A booking that waits for approval (M2 spec §5): its type's color, hatched. Not faded as a whole: its text would fade
+   with it, below 4.5:1. The class is the event record's `cls`, which Bryntum puts on `.b-sch-event` (docs/bryntum.md). */
 .b-sch-event-wrap.os-pending .b-sch-event,
 .b-sch-event.os-pending {
   background-image: repeating-linear-gradient(
@@ -125,7 +162,6 @@
     var(--os-pending-stripe, light-dark(rgb(255 255 255 / 45%), rgb(0 0 0 / 35%))) 0 6px,
     transparent 6px 12px
   );
-  opacity: 0.85;
 }
 
 /* A loan that's out (M8 spec §5.1): a solid edge where it began; past its end, red stripes on the bar too. Its tail

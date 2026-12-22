@@ -4,7 +4,7 @@
  * allowance and what the rules say; the server decides again when it's sent, so a refusal here doesn't lock the button.
  *
  * Leave for a person without an account is for nobody's account (`booked_for: null`): left out, it would become the
- * leave of whoever records it.
+ * leave of whoever records it. What the form says of times, a refusal's too, is in the company's zone (§6.3).
  */
 import { type Booking, type FieldDef, openTypes, type Translator } from '@open-scheduler/core';
 import { useRef, useState } from 'react';
@@ -12,7 +12,7 @@ import { CustomFields, type CustomFieldsHandle } from '../../admin/custom-fields
 import { formProblem } from '../../admin/refusal';
 import { unwrap } from '../../api/problems';
 import { useApi } from '../../api/use-api';
-import { useI18n } from '../../i18n/provider';
+import { useI18n, WordsProvider } from '../../i18n/provider';
 import { useClients } from '../../session/session';
 import { Dialog } from '../../ui/dialog';
 import { Field, SelectField, TextAreaField } from '../../ui/field';
@@ -20,6 +20,7 @@ import { Form } from '../../ui/form';
 import { type LeaveData, type LeavePerson, readPeople } from './data';
 import { type Days, type Part, spanOf } from './dates';
 import { type BookingIn, type Check, useCheck } from './use-check';
+import { leaveWords } from './words';
 
 export interface RequestInitial {
   typeId?: string;
@@ -52,13 +53,24 @@ function tidy(days: Days): Days {
   };
 }
 
-export function RequestDialog(props: {
+interface RequestProps {
   workspace: string;
   data: LeaveData;
   initial?: RequestInitial;
   onClose(): void;
   onSaved(booking: Booking, person: LeavePerson): void;
-}) {
+}
+
+export function RequestDialog(props: RequestProps) {
+  const { language } = useI18n();
+  return (
+    <WordsProvider messages={leaveWords(language)} timeZone={props.data.zone}>
+      <RequestForm {...props} />
+    </WordsProvider>
+  );
+}
+
+function RequestForm(props: RequestProps) {
   const { t } = useI18n();
   const { library } = useClients();
   const { data, workspace, initial = {} } = props;

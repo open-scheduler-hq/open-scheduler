@@ -2254,7 +2254,9 @@ export interface components {
      *     (`[]`: their location's), and `link_conflict_user_id`: an account their Email matches that is already someone
      *     else, shown only to people managers and the person. `email_differs`, on one person's answer for people managers
      *     (M10 spec §4.2): whether their Email isn't their linked account's verified email; null when they aren't linked,
-     *     have no Email, or the host can't tell.
+     *     have no Email, or the host can't tell. `hours_per_day`, where Planning is added: their capacity, the hours a day
+     *     the plan counts for them, which follows their own working day (spec §7.2); null without Planning and for former
+     *     staff.
      */
     PersonOut: {
       /**
@@ -2284,6 +2286,8 @@ export interface components {
       link_conflict_user_id: string | null;
       /** Email Differs */
       email_differs?: boolean | null;
+      /** Hours Per Day */
+      hours_per_day?: number | null;
     };
     /** PersonPage */
     PersonPage: {

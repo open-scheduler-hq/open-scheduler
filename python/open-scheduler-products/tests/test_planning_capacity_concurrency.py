@@ -1,0 +1,136 @@
+"""Two writers at once (PostgreSQL only; SQLite writes one at a time): a People write that changes a person's row and
+then makes their hours a day follow their working day (M10 spec §7.2) recounts the plan's quotas, so it takes them
+before the person's row, in the lock order booking writes use (quotas, then resources). A booking on that person at
+the same moment then waits for it instead of deadlocking with it."""
+
+import threading
+import time
+import uuid
+from collections.abc import Callable, Iterator
+from typing import Any
+
+import pytest
+from sqlalchemy import text
+
+from open_scheduler.hooks import User
+from open_scheduler.schemas import BookingIn
+from open_scheduler.storage import Database
+from open_scheduler_products import importing, people
+from open_scheduler_products.importing import PeopleImportIn, import_people
+from open_scheduler_products.people import PersonPatch, update_person
+
+from .helpers import OWNER
+from .people_helpers import PEOPLE, Place, place_at
+from .planning_helpers import activate_planning
+from .test_planning_capacity import NOW, allocate, capacity, day, location
+
+
+@pytest.fixture
+def place(db: Database) -> Iterator[Place]:
+    if db.dialect_name != "postgresql":
+        pytest.skip("PostgreSQL only: SQLite runs one write at a time")
+    with place_at(db, NOW) as made:
+        yield made
+
+
+def _waiting_for(db: Database, backend: int) -> bool:
+    """Whether a transaction waits for a lock the one of PostgreSQL's `backend` holds."""
+    with db.engine.connect() as connection:
+        blocked = "SELECT count(*) FROM pg_stat_activity WHERE CAST(:backend AS integer) = ANY(pg_blocking_pids(pid))"
+        return bool(connection.scalar(text(blocked), {"backend": backend}))
+
+
+def bookings(place: Place, person: str) -> list[Any]:
+    window = {"resource_id": person, "from": day("2027-04-01"), "to": day("2027-06-01")}
+    return list(place.call("GET", "/bookings", status=200, params=window)["items"])
+
+
+def booking_meanwhile(
+    place: Place, monkeypatch: pytest.MonkeyPatch, module: Any, write: Callable[[Any], Any], project: str, person: str
+) -> dict[str, Any]:
+    """Run `write` as the plugin's route does and, once it has written the person's row (its first `sync_person`,
+    which comes right after), book `project` on the person; the write goes on once the booking waits for a lock it
+    holds. Each one's answer, or the error it raised, and `waited`: whether the booking waited for the write."""
+    written, booked = threading.Event(), threading.Event()
+    real = module.sync_person
+    outcomes: dict[str, Any] = {"waited": False}
+
+    def gated(session: Any, person_id: uuid.UUID) -> Any:
+        if not written.is_set():
+            with session.write() as s:
+                backend = int(s.scalar(text("SELECT pg_backend_pid()")))
+            written.set()
+            deadline = time.monotonic() + 10
+            while not booked.is_set() and time.monotonic() < deadline:
+                if _waiting_for(place.scheduler.db, backend):
+                    outcomes["waited"] = True
+                    break
+                time.sleep(0.02)
+        return real(session, person_id)
+
+    monkeypatch.setattr(module, "sync_person", gated)
+
+    def changing() -> None:
+        try:
+            with place.scheduler.session("acme", User(id=OWNER), plugin="products") as session:  # as its route
+                outcomes["people"] = write(session)
+        except Exception as error:
+            outcomes["people"] = error
+
+    def booking() -> None:
+        written.wait(10)
+        body = {
+            "booking_type_id": project,
+            "resources": [{"resource_id": person, "amount": 2}],
+            "start": day("2027-05-03"),
+            "end": day("2027-05-08"),
+        }
+        try:
+            with place.scheduler.session("acme", User(id=OWNER)) as session:
+                outcomes["booking"] = session.bookings.create(BookingIn.model_validate(body))
+        except Exception as error:
+            outcomes["booking"] = error
+        finally:
+            booked.set()
+
+    threads = [threading.Thread(target=changing), threading.Thread(target=booking)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(30)
+    return outcomes
+
+
+def test_a_move_and_a_booking_on_the_person_at_once_both_go_through(place: Place, monkeypatch: Any) -> None:
+    plan = activate_planning(place)
+    hamburg = location(place, "Hamburg", "08:00", "15:00")
+    apollo = plan.project("Apollo", budget_hours=500)
+    anna = plan.person("Anna")
+    allocate(plan, apollo, anna, "2027-04-12", "2027-04-24", 3)
+
+    def move(session: Any) -> Any:
+        return update_person(session, uuid.UUID(anna), PersonPatch(fields={"location": hamburg}))
+
+    outcomes = booking_meanwhile(place, monkeypatch, people, move, apollo, anna)
+    assert outcomes["waited"] and not any(isinstance(o, Exception) for o in outcomes.values()), outcomes
+    assert outcomes["people"].hours_per_day == 7
+    assert capacity(place, anna) == 7
+    assert len(bookings(place, anna)) == 2
+
+
+def test_an_import_and_a_booking_on_the_person_at_once_both_go_through(place: Place, monkeypatch: Any) -> None:
+    plan = activate_planning(place)
+    location(place, "Hamburg", "08:00", "15:00")
+    apollo = plan.project("Apollo", budget_hours=500)
+    anna = plan.person("Anna", email="anna@x.example")
+    allocate(plan, apollo, anna, "2027-04-12", "2027-04-24", 3)
+    csv = "name,field.email,field.location\nAnna,anna@x.example,Hamburg\n"
+
+    def imported(session: Any) -> Any:
+        return import_people(session, PeopleImportIn(csv=csv))
+
+    outcomes = booking_meanwhile(place, monkeypatch, importing, imported, apollo, anna)
+    assert outcomes["waited"] and not any(isinstance(o, Exception) for o in outcomes.values()), outcomes
+    assert outcomes["people"].applied
+    assert place.call("GET", f"{PEOPLE}/{anna}", status=200)["hours_per_day"] == 7
+    assert len(bookings(place, anna)) == 2

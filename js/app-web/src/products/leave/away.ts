@@ -40,7 +40,32 @@ export function readTimeline(
   );
 }
 
-/** By name. `teamOf`: only the people in that person's team (for someone in none, the others in none), without them. */
+/**
+ * The people of `person`'s team, as the "most of a team away" rule counts them (M8 spec §2.4, scope `group`): everyone
+ * under their group at any depth, its sub-teams too; for someone in none, the others in none. Empty for someone the
+ * tree doesn't hold.
+ */
+function teamOf(nodes: TimelineOut['nodes'], person: string): ReadonlySet<string> {
+  const group = nodes.find((node) => node.resource_id === person)?.parent_id;
+  if (group === undefined) return new Set();
+  if (group === null)
+    return new Set(nodes.flatMap((node) => (node.parent_id || !node.resource_id ? [] : [node.resource_id])));
+  const children = new Map<string, TimelineOut['nodes']>();
+  for (const node of nodes) {
+    if (node.parent_id) children.set(node.parent_id, [...(children.get(node.parent_id) ?? []), node]);
+  }
+  const found = new Set<string>();
+  const stack = [group];
+  for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
+    for (const child of children.get(next) ?? []) {
+      if (child.resource_id) found.add(child.resource_id);
+      stack.push(child.id);
+    }
+  }
+  return found;
+}
+
+/** By name. `teamOf`: only the people in that person's team (`teamOf` above), without them. */
 export function awayIn(read: TimelineOut, span: Span, options: { teamOf?: string } = {}): Away[] {
   const from = Date.parse(span.start);
   const to = Date.parse(span.end);
@@ -49,7 +74,7 @@ export function awayIn(read: TimelineOut, span: Span, options: { teamOf?: string
   const names = new Map(read.resources.map((resource) => [resource.id, resource.name]));
   const labels = new Map(read.nodes.map((node) => [node.id, node.label ?? null]));
   const leave = new Map(read.booking_types.filter((type) => type.kind === 'leave').map((type) => [type.id, type.name]));
-  const home = options.teamOf === undefined ? undefined : nodes.get(options.teamOf);
+  const team = options.teamOf === undefined ? undefined : teamOf(read.nodes, options.teamOf);
 
   const found = new Map<string, Away>();
   const add = (
@@ -62,15 +87,13 @@ export function awayIn(read: TimelineOut, span: Span, options: { teamOf?: string
       const node = nodes.get(personId);
       const name = names.get(personId);
       if (!node || name === undefined) continue;
-      if (options.teamOf !== undefined) {
-        if (personId === options.teamOf || !home || node.parent_id !== home.parent_id) continue;
-      }
+      if (team && (personId === options.teamOf || !team.has(personId))) continue;
       const until = daysOf(item.start, item.end, zone).last;
       const key = `${personId}\n${label}\n${requested}`;
       const before = found.get(key);
       if (before && before.until >= until) continue;
-      const team = node.parent_id ? (labels.get(node.parent_id) ?? null) : null;
-      found.set(key, { personId, name, team, label, until, requested });
+      const group = node.parent_id ? (labels.get(node.parent_id) ?? null) : null;
+      found.set(key, { personId, name, team: group, label, until, requested });
     }
   };
   for (const booking of read.bookings) {

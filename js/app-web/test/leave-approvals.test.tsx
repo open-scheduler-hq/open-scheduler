@@ -59,8 +59,13 @@ function world(items = [CLEO, ALICE], options: LeaveWorld = {}) {
 const row = async (name: string) =>
   within((await screen.findByRole('heading', { level: 2, name })).closest('li') as HTMLElement);
 
+const ZONE = process.env.TZ;
+
 beforeEach(() => window.localStorage.clear());
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  process.env.TZ = ZONE;
+  vi.useRealTimers();
+});
 
 describe('windowsOf', () => {
   const at = (start: string, end: string) => ({ start, end });
@@ -210,5 +215,47 @@ describe('a leave’s own page', () => {
     renderApp('/o/a/bookings/b-alice', pageOf({ ...ALICE, workspace_id: 'w-other' }));
     expect(await screen.findByText('Workspace')).toBeTruthy();
     expect(screen.getByText('Resources')).toBeTruthy();
+  });
+
+  it('shows its days, its history and a refusal in Leave’s zone, not the browser’s', async () => {
+    process.env.TZ = 'America/Los_Angeles';
+    const api = world([CLEO], {
+      more: {
+        'GET /api/v1/bookings/{booking_id}': () => json(CLEO),
+        'GET /api/v1/bookings/{booking_id}/history': () =>
+          json({
+            items: [
+              {
+                id: 'h-1',
+                booking_id: CLEO.id,
+                status: 'requested',
+                user_id: 'u-hana',
+                created_at: '2027-01-05T23:30:00Z',
+              },
+            ],
+            next_cursor: null,
+            users: [],
+          }),
+        'GET /api/v1/bookings': () =>
+          json({ items: [CLEO], next_cursor: null, allowed: { [CLEO.id]: ['approve', 'cancel'] }, users: [] }),
+        'POST /api/v1/bookings/{booking_id}/approve': () =>
+          refused(409, 'booking.overlap', {
+            params: { resource_name: 'Cleo', start: '2027-02-07T23:00:00Z', end: '2027-02-08T23:00:00Z' },
+          }),
+      },
+    });
+    renderApp('/o/a/bookings/b-cleo', api);
+    await screen.findByRole('heading', { level: 1, name: 'Vacation' });
+    // Monday 8 February in Berlin, the company's zone: in Los Angeles it would start on the 7th at 3 PM.
+    const when = await screen.findByText('Feb 8, 2027');
+    expect(when.closest('dd')?.previousElementSibling?.textContent).toBe('When');
+    const history = (
+      screen.getByRole('heading', { level: 2, name: 'History' }).closest('section') as HTMLElement
+    ).querySelector('time');
+    expect(history?.textContent).toMatch(/^Jan 6, 2027, 12:30\sAM$/);
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    expect((await screen.findByRole('alert')).textContent).toMatch(
+      /from Feb 8, 2027 12:00\sAM to Feb 9, 2027 12:00\sAM/,
+    );
   });
 });

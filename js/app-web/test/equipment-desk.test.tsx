@@ -179,8 +179,10 @@ describe('the lists', () => {
     expect(screen.getByText('Nothing to hand over today.')).toBeTruthy();
     expect(screen.getByText('Nothing is due back today.')).toBeTruthy();
     expect(screen.getByText('Nothing else is out on loan.')).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 2, name: 'Out on loan (0)' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: 'Due back later (0)' })).toBeTruthy();
     expect(screen.getByText('Every item is in service.')).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: 'Out of service later (0)' })).toBeTruthy();
+    expect(screen.getByText('Nothing is planned to go out of service.')).toBeTruthy();
   });
 
   it('speaks German, without the engine’s words', async () => {
@@ -189,8 +191,10 @@ describe('the lists', () => {
     expect(screen.getByRole('heading', { level: 2, name: 'Heute auszugeben' })).toBeTruthy();
     expect(screen.getByRole('heading', { level: 2, name: 'Heute fällige Rückgaben' })).toBeTruthy();
     expect(await (await section('Heute fällige Rückgaben')).findByText(/^Rückgabe fällig: /)).toBeTruthy();
-    expect((await section('Ausgeliehen (1)')).getByText(/^Rückgabe fällig: /)).toBeTruthy();
+    expect((await section('Später fällige Rückgaben (1)')).getByText(/^Rückgabe fällig: /)).toBeTruthy();
     expect(screen.getByRole('heading', { level: 2, name: 'Außer Betrieb' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: 'Später außer Betrieb (0)' })).toBeTruthy();
+    expect(screen.getByText('Es ist keine Außerbetriebnahme geplant.')).toBeTruthy();
     await screen.findByRole('link', { name: 'Room Ada' });
     expect(screen.getByRole('main').textContent).not.toMatch(ENGINE_WORDS);
     expect(forbiddenIn(pageText(), 'de')).toEqual([]);
@@ -229,17 +233,26 @@ describe('the lists', () => {
 describe('out on loan', () => {
   it('holds the loans out and due after today, folded, with the count, each with its person and due date', async () => {
     renderApp('/o/a/equipment/desk', world());
-    const heading = await screen.findByRole('heading', { level: 2, name: 'Out on loan (1)' });
+    const heading = await screen.findByRole('heading', { level: 2, name: 'Due back later (1)' });
     const folded = heading.closest('details') as HTMLDetailsElement;
     expect(folded.open).toBe(false);
     expect(heading.closest('summary')).toBeTruthy();
-    const onLoan = await section('Out on loan (1)');
+    const onLoan = await section('Due back later (1)');
     const row = within((await onLoan.findByRole('link', { name: 'Microscope' })).closest('li') as HTMLElement);
     expect(row.getByText('For Bob')).toBeTruthy();
     expect(row.getByText(/^Due back Mar 16, 2027, 5:00\sPM$/)).toBeTruthy(); // in Berlin
     expect(row.getByRole('button', { name: 'Return' })).toBeTruthy();
     expect(onLoan.getAllByRole('listitem')).toHaveLength(1); // not today's, nor the overdue one
     expect(forbiddenIn(pageText(), 'en')).toEqual([]);
+  });
+
+  it('names what it holds: none due back later while three loans are out, overdue or due today', async () => {
+    const alsoDue = loan({ ...DUE, id: 'b-due-2', resources: [{ resource_id: 'r-laptop', amount: 1 }] });
+    renderApp('/o/a/equipment/desk', world({ bookings: [LATE, DUE, alsoDue] }));
+    expect(await (await section('Overdue')).findByRole('link', { name: 'Laptop' })).toBeTruthy();
+    expect((await section('Due back today')).getAllByRole('listitem')).toHaveLength(2);
+    expect(screen.getByRole('heading', { level: 2, name: 'Due back later (0)' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: /on loan/i })).toBeNull();
   });
 
   it('lists a loan checked out a day before its start, due after today', async () => {
@@ -251,7 +264,7 @@ describe('out on loan', () => {
       checked_out_by: 'u-carol',
     });
     renderApp('/o/a/equipment/desk', world({ bookings: [early] }));
-    const onLoan = await section('Out on loan (1)');
+    const onLoan = await section('Due back later (1)');
     expect(await onLoan.findByRole('link', { name: 'Microscope' })).toBeTruthy();
     expect(screen.getByText('Nothing is due back today.')).toBeTruthy();
   });
@@ -268,14 +281,14 @@ describe('out on loan', () => {
       },
     });
     renderApp('/o/a/equipment/desk', api);
-    const onLoan = await section('Out on loan (1)');
+    const onLoan = await section('Due back later (1)');
     fireEvent.click(await onLoan.findByRole('button', { name: 'Return' }));
     const release = onLoan.getByLabelText('It’s free again from now') as HTMLInputElement;
     expect(release.checked).toBe(true);
     expect(onLoan.getByLabelText('Take it out of service')).toBeTruthy();
     fireEvent.click(onLoan.getByRole('button', { name: 'Confirm return' }));
     expect(await screen.findByText('Nothing else is out on loan.')).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 2, name: 'Out on loan (0)' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: 'Due back later (0)' })).toBeTruthy();
     const [returned] = sent(api.requests, 'POST', '/api/v1/bookings/b-tomorrow/return');
     expect(returned?.body).toEqual({ release: true });
   });
@@ -297,7 +310,7 @@ describe('out on loan', () => {
       },
     });
     renderApp('/o/a/equipment/desk', api);
-    const onLoan = await section('Out on loan (1)');
+    const onLoan = await section('Due back later (1)');
     fireEvent.click(await onLoan.findByRole('button', { name: 'Return' }));
     fireEvent.click(onLoan.getByLabelText('Take it out of service'));
     fireEvent.click(onLoan.getByRole('button', { name: 'Confirm return' }));
@@ -576,6 +589,73 @@ describe('out of service', () => {
     expect(laptops.getByText('2 of 5')).toBeTruthy();
   });
 
+  it('lists only what is out of service now; what starts later is folded under its own heading', async () => {
+    const later = outageOut(
+      'r-laptop',
+      { start: '2027-03-16T08:00:00Z', end: '2027-03-16T17:00:00Z' },
+      { until_reopened: false, overlapping: [inTheWay] },
+    );
+    renderApp('/o/a/equipment/desk', world({ outages: [outageOut('r-ada'), later] }));
+    const now = await section('Out of service');
+    expect(await now.findByRole('link', { name: 'Room Ada' })).toBeTruthy();
+    expect(now.queryByRole('link', { name: 'Laptop' })).toBeNull();
+    const heading = screen.getByRole('heading', { level: 2, name: 'Out of service later (1)' });
+    expect((heading.closest('details') as HTMLDetailsElement).open).toBe(false);
+    const soon = await section('Out of service later (1)');
+    const row = within(soon.getByRole('link', { name: 'Laptop' }).closest('li') as HTMLElement);
+    expect(row.getByText(/^From Mar 16, 2027, 9:00\sAM, until Mar 16, 2027, 6:00\sPM$/)).toBeTruthy(); // in Berlin
+    expect(row.queryByRole('button', { name: 'Back in service' })).toBeNull(); // it hasn't begun
+    expect(row.getByRole('button', { name: 'Call it off' })).toBeTruthy();
+    const link = row.getAllByRole('link').find((found) => found.getAttribute('href') === '/o/a/bookings/b-in-the-way');
+    expect(link).toBeTruthy();
+  });
+
+  it('says only the planned ones are there when nothing is out of service now', async () => {
+    const later = outageOut('r-laptop', { start: '2027-03-20T08:00:00Z', end: '2037-03-20T08:00:00Z' });
+    renderApp('/o/a/equipment/desk', world({ outages: [later] }));
+    const soon = await section('Out of service later (1)');
+    expect(await soon.findByText(/^From Mar 20, 2027, 9:00\sAM, until it’s back in service$/)).toBeTruthy();
+    expect((await section('Out of service')).getByText('Every item is in service.')).toBeTruthy();
+  });
+
+  it('calls off one that hasn’t begun, after asking, and the row goes', async () => {
+    const later = outageOut('r-laptop', { start: '2027-03-16T08:00:00Z', end: '2027-03-16T17:00:00Z' });
+    const api = world({
+      outages: [later],
+      more: {
+        'POST /api/v1/plugins/products/equipment/outages/{booking_id}/reopen': () =>
+          new Response(null, { status: 204 }),
+      },
+    });
+    renderApp('/o/a/equipment/desk', api);
+    const soon = await section('Out of service later (1)');
+    const row = within((await soon.findByRole('link', { name: 'Laptop' })).closest('li') as HTMLElement);
+    fireEvent.click(row.getByRole('button', { name: 'Call it off' }));
+    const called = () => sent(api.requests, 'POST', '/api/v1/plugins/products/equipment/outages/o-r-laptop/reopen');
+    expect(called()).toEqual([]);
+    fireEvent.click(row.getByRole('button', { name: 'Yes, call it off' }));
+    await waitFor(() => expect(soon.queryByRole('link', { name: 'Laptop' })).toBeNull());
+    expect(called()).toHaveLength(1);
+  });
+
+  it('lays each row out as a loan’s: its words in one column, the button beside it, a note or not', async () => {
+    const outages = [
+      outageOut('r-ada', { description: 'Nozzle clogged' }, { overlapping: [inTheWay], overlapping_count: 1 }),
+      outageOut('r-laptop'),
+    ];
+    renderApp('/o/a/equipment/desk', world({ outages }));
+    const list = await section('Out of service');
+    for (const name of ['Room Ada', 'Laptop']) {
+      const row = (await list.findByRole('link', { name })).closest('li') as HTMLElement;
+      const children = [...row.children];
+      expect(children.map((child) => child.tagName)).toEqual(['DIV', 'BUTTON']);
+      expect(children[0]?.classList.contains('equipment-outage')).toBe(true);
+    }
+    const ada = within(list.getByRole('link', { name: 'Room Ada' }).closest('li') as HTMLElement);
+    expect(ada.getByText('Nozzle clogged').closest('.equipment-outage')).toBeTruthy();
+    expect(ada.getByText('Bookings in the way').closest('.equipment-outage')).toBeTruthy();
+  });
+
   it('reads every page of them', async () => {
     const api = world({
       more: {
@@ -654,9 +734,25 @@ describe('the style sheet', () => {
 
   it('puts the folded list’s heading beside the marker that opens it', () => {
     const of = styled(
-      '<section class="equipment-desk-folded"><details><summary><h2>Out on loan (1)</h2></summary></details></section>',
+      '<section class="equipment-desk-folded"><details><summary><h2>Due back later (1)</h2></summary></details>' +
+        '</section>',
     );
     expect(of('.equipment-desk-folded h2').display).toBe('inline');
+  });
+
+  it('gives an out of service row’s words one column that takes the room beside its button', () => {
+    const of = styled(
+      '<ul class="booking-rows"><li class="booking-row"><div class="equipment-outage">' +
+        '<p class="notice problem equipment-outage-line">Refused</p></div>' +
+        '<button type="button">Back in service</button></li></ul>',
+    );
+    expect(of('.equipment-outage').display).toBe('grid');
+    expect(of('.equipment-outage').flexGrow).toBe('1');
+    expect([of('.equipment-outage p').marginTop, of('.equipment-outage p').marginLeft]).toEqual(['0px', '0px']);
+    // On a phone the row is a column: there the 20rem would be the column's height.
+    const css = readFileSync(join(import.meta.dirname, '..', 'src', 'styles', 'app.css'), 'utf8');
+    const phone = [...css.matchAll(/@media \(max-width: 599\.98px\) \{([\s\S]*?)\n\}/g)].map((found) => found[1]);
+    expect(phone.some((block) => /\.equipment-outage \{[^}]*flex-basis: auto;/.test(block ?? ''))).toBe(true);
   });
 
   it('puts an item’s out of service notice at the start, not centered', () => {

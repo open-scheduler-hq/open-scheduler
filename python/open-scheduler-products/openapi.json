@@ -8656,6 +8656,20 @@
               }
             ],
             "title": "Email Differs"
+          },
+          "hours_per_day": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hours Per Day"
           }
         },
         "type": "object",
@@ -8672,7 +8686,7 @@
           "link_conflict_user_id"
         ],
         "title": "PersonOut",
-        "description": "A person as the caller may see them. `location_id`: their location's id; `weeks`: their own working weeks\n(`[]`: their location's), and `link_conflict_user_id`: an account their Email matches that is already someone\nelse, shown only to people managers and the person. `email_differs`, on one person's answer for people managers\n(M10 spec §4.2): whether their Email isn't their linked account's verified email; null when they aren't linked,\nhave no Email, or the host can't tell."
+        "description": "A person as the caller may see them. `location_id`: their location's id; `weeks`: their own working weeks\n(`[]`: their location's), and `link_conflict_user_id`: an account their Email matches that is already someone\nelse, shown only to people managers and the person. `email_differs`, on one person's answer for people managers\n(M10 spec §4.2): whether their Email isn't their linked account's verified email; null when they aren't linked,\nhave no Email, or the host can't tell. `hours_per_day`, where Planning is added: their capacity, the hours a day\nthe plan counts for them, which follows their own working day (spec §7.2); null without Planning and for former\nstaff."
       },
       "PersonPage": {
         "properties": {

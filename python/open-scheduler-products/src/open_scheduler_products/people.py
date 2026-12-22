@@ -18,6 +18,7 @@ from open_scheduler.errors import Forbidden, InUse, NotFound, SchedulerError, Va
 from open_scheduler.schemas import (
     CalendarPatch,
     Name,
+    Number,
     ResourceIn,
     ResourceOut,
     ResourcePatch,
@@ -29,6 +30,8 @@ from open_scheduler.service import SchedulerSession
 from .directory import directory, locked_directory
 from .leave.allowances import sync_allowances
 from .models import DirectoryRow, FormerRow, LinkConflictRow
+from .planning.access import PLANNING
+from .planning.capacity import follow_working_day, hold_quotas
 from .sync import as_uuid, mark_former, own_calendar_external_id, people, sync_person, sync_trees, today_at
 
 __all__ = [
@@ -62,7 +65,9 @@ class PersonOut(BaseModel):
     (`[]`: their location's), and `link_conflict_user_id`: an account their Email matches that is already someone
     else, shown only to people managers and the person. `email_differs`, on one person's answer for people managers
     (M10 spec §4.2): whether their Email isn't their linked account's verified email; null when they aren't linked,
-    have no Email, or the host can't tell."""
+    have no Email, or the host can't tell. `hours_per_day`, where Planning is added: their capacity, the hours a day
+    the plan counts for them, which follows their own working day (spec §7.2); null without Planning and for former
+    staff."""
 
     id: uuid.UUID
     name: str
@@ -75,6 +80,7 @@ class PersonOut(BaseModel):
     former: bool
     link_conflict_user_id: str | None
     email_differs: bool | None = None
+    hours_per_day: Number | None = None
 
 
 class PersonPage(BaseModel):
@@ -143,6 +149,7 @@ class _Reader:
         self.manager = _manager(session)
         self.formers = set(s.scalars(select(FormerRow.resource_id)))
         self.conflicts = {r.resource_id: r.user_id for r in s.scalars(select(LinkConflictRow))}
+        self.planning = PLANNING in session.products.workspace_ids()
 
     def out(self, person: ResourceOut) -> PersonOut:
         own = self.manager or (person.user_id is not None and person.user_id == self.session.user.id)
@@ -163,6 +170,7 @@ class _Reader:
             weeks=weeks,
             former=person.id in self.formers,
             link_conflict_user_id=self.conflicts.get(person.id) if own else None,
+            hours_per_day=person.capacity if self.planning and person.id not in self.formers else None,
         )
 
 
@@ -251,6 +259,7 @@ def create_person(session: SchedulerSession, data: PersonIn) -> PersonOut:
             sync_person(session, made.id)
             sync_trees(session, [made.id])
             sync_allowances(session, [made.id])
+            follow_working_day(session, [made.id])
     return get_person(session, made.id)
 
 
@@ -266,26 +275,31 @@ def update_person(session: SchedulerSession, person_id: uuid.UUID, patch: Person
         if patch.fields is not None:
             changes["fields"] = {**current.fields, **_trimmed(patch.fields)}
         if changes:
+            hold_quotas(session, [person_id])  # before the person's row, as booking writes lock them (spec §7.2)
             session.resources.update(person_id, ResourcePatch.model_validate(changes))
             with session.as_plugin():
                 sync_person(session, person_id)
                 sync_trees(session, [person_id])
                 sync_allowances(session, [person_id])
+                follow_working_day(session, [person_id])  # moved to another location: its working day
     return get_person(session, person_id)
 
 
 def set_weeks(session: SchedulerSession, person_id: uuid.UUID, data: WeeksIn) -> PersonOut:
-    """Give a person working weeks of their own, or `[]`: their location's (people managers)."""
+    """Give a person working weeks of their own, or `[]`: their location's (people managers); where Planning is
+    added, their hours a day follow (spec §7.2)."""
     with session.write() as s:
         row = locked_directory(s)
         session.authorize("products.people_write")
         person_of(session, row, person_id)
         with session.as_plugin():
+            hold_quotas(session, [person_id])  # before `sync_person` may write the person's row
             sync_person(session, person_id)
             found = session.calendars.list(external_id=own_calendar_external_id(person_id), limit=1).items
             if not found:
                 raise NotAPerson("this person has no calendar of their own")
             session.calendars.update(found[0].id, CalendarPatch(weeks=data.weeks))
+            follow_working_day(session, [person_id], weeks_changed=True)
     return get_person(session, person_id)
 
 

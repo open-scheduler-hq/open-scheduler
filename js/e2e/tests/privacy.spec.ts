@@ -95,8 +95,13 @@ test("in Projects, Chris sees Alice's vacation as a read-only bar that names its
   await other.hover();
   await expect(tooltip(page)).toContainText('Workspace: Vacation');
   await expectInert(page, other);
+  // Only the fill fades, so the text keeps its contrast; hosts set both.
+  const bar = other.locator('.b-sch-event');
   await restyle(page, '--os-other-opacity', '0.25');
-  await expect(other.locator('.b-sch-event')).toHaveCSS('opacity', '0.25');
+  await expect(bar).toHaveCSS('background-color', /\/ 0\.25\)$/);
+  await expect(bar).toHaveCSS('opacity', '1');
+  await restyle(page, '--os-other-text-color', 'rgb(1, 2, 3)');
+  await expect(bar).toHaveCSS('color', 'rgb(1, 2, 3)');
 });
 
 test("in Projects, Chris sees Bob's sick day only as busy shading", async ({ page }) => {

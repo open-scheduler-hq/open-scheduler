@@ -4,9 +4,10 @@
  * picked in Equipment's zone, with Equipment's own dialog; the agenda without Maintenance (out of service is said
  * above); and for desk staff every loan of it that is out, returned with the desk's Return dialog (its out-of-service
  * step takes this item's units; the return takes back the whole loan, whose other items it names, read by their ids),
- * and every hand-over due today, each with its person and its button, and "Take out of service" (§6.2). The page's
- * header shows its times in the reader's zone; the section's are in Equipment's, which it names when the two differ.
- * An item retired before Equipment's today (its `active_until`, §3.15) isn't offered: no "Book", and since when
+ * and every hand-over due today, each with its person and its button, and "Take out of service" (§6.2). Every time on
+ * the page is in Equipment's zone, its header's too (`onZone`, `ItemZone`), named at the top when it isn't the
+ * reader's. The loans out are those begun, and those checked out up to a day before their start (as the desk lists
+ * them). An item retired before Equipment's today (its `active_until`, §3.15) isn't offered: no "Book", and since when
  * instead; it stays bookable through the API.
  *
  * The page shows it only when the organization has Equipment and the item is in Equipment's workspace among those the
@@ -15,10 +16,11 @@
  * "Book". The time to book it starts at the next step from now; until the person picks another, it moves on when it
  * passes.
  */
-import type { ApiClient, Booking, Resource, Schemas } from '@open-scheduler/core';
+import { type ApiClient, type Booking, CHECK_OUT_AHEAD_MS, type Resource, type Schemas } from '@open-scheduler/core';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { formatDay } from '../../admin/numbers';
+import { nextDay } from '../../admin/zoned';
 import type { ProductsClient } from '../../api/clients';
 import { unwrap } from '../../api/problems';
 import type { components } from '../../api/products-schema';
@@ -91,15 +93,24 @@ export function ItemSection(props: {
   agenda(hidden: string | null, offerBook: boolean): ReactNode;
   /** Something changed: the page reads its agenda and loans again. */
   onChanged(): void;
+  /**
+   * Once the section knows: Equipment's zone when it shows the item, null when the page is as it was. The page's
+   * header then shows its times in that zone too, and names it (`ItemZone`).
+   */
+  onZone?(zone: string | null): void;
 }) {
-  // The reader's zone, which the page's header shows its times in: under `InEquipmentZone` it is Equipment's.
-  const { t, zone } = useI18n();
+  const { t } = useI18n();
   const { library, products } = useClients();
   const id = props.resource.id;
   const read = useApi(
     (signal) => readItem(library, products, props.workspace, id, signal),
     [library, products, props.workspace, id],
   );
+  const shownZone = read.data ? read.data.data.zone : read.loading ? undefined : null;
+  const { onZone } = props;
+  useEffect(() => {
+    if (shownZone !== undefined) onZone?.(shownZone);
+  }, [shownZone, onZone]);
   if (!read.data) {
     if (read.loading) {
       return (
@@ -125,7 +136,6 @@ export function ItemSection(props: {
       <ItemBody
         {...props}
         read={read.data}
-        readerZone={zone}
         onChanged={() => {
           read.reload();
           props.onChanged();
@@ -135,7 +145,23 @@ export function ItemSection(props: {
   );
 }
 
-function ItemBody(props: Parameters<typeof ItemSection>[0] & { read: ItemRead; readerZone: string }) {
+/**
+ * The top of an item's page (its handover line, `children`) in Equipment's `zone`, after a line naming that zone when it
+ * isn't the reader's: with the section below, every time on the page is Equipment's.
+ */
+export function ItemZone(props: { zone: string; children: ReactNode }) {
+  const { t, zone } = useI18n();
+  return (
+    <>
+      {zone !== props.zone && (
+        <p className="field-hint equipment-zone">{t('app.equipment.item.zone', { zone: props.zone })}</p>
+      )}
+      <InEquipmentZone zone={props.zone}>{props.children}</InEquipmentZone>
+    </>
+  );
+}
+
+function ItemBody(props: Parameters<typeof ItemSection>[0] & { read: ItemRead }) {
   const { t, tag } = useI18n();
   const { data, item } = props.read;
   const { resource } = props;
@@ -150,9 +176,6 @@ function ItemBody(props: Parameters<typeof ItemSection>[0] & { read: ItemRead; r
   return (
     <>
       <div className="equipment-on-item">
-        {props.readerZone !== data.zone && (
-          <p className="field-hint equipment-zone">{t('app.equipment.item.zone', { zone: data.zone })}</p>
-        )}
         <OutOfServiceLines entries={item.out_of_service} capacity={capacity} />
         {item.qualification_required && (
           <p>{t(item.qualified ? 'app.equipment.item.qualified' : 'app.equipment.item.needsQualification')}</p>
@@ -382,12 +405,6 @@ async function readListed(
   return found;
 }
 
-/** The day after `day` (`YYYY-MM-DD`). */
-function nextDay(day: string): string {
-  const [year, month, date] = day.split('-').map(Number) as [number, number, number];
-  return new Date(Date.UTC(year, month - 1, date + 1)).toISOString().slice(0, 10);
-}
-
 async function readDeskLoans(
   library: ApiClient,
   workspace: string,
@@ -396,10 +413,15 @@ async function readDeskLoans(
   signal: AbortSignal,
 ): Promise<DeskLoans> {
   const now = new Date().toISOString();
-  const to = instantOf(nextDay(localOf(now, data.zone).day), '00:00', data.zone);
+  const tomorrow = nextDay(localOf(now, data.zone).day);
+  const to = instantOf(tomorrow, '00:00', data.zone);
+  // The loans out: begun, or checked out at most a day before their start, so each overlaps today or tomorrow.
+  const loansTo = new Date(
+    Math.max(Date.parse(instantOf(nextDay(tomorrow), '00:00', data.zone)), Date.now() + CHECK_OUT_AHEAD_MS),
+  ).toISOString();
   const asked = { workspace_id: workspace, resource_id: resource };
   const [current, late] = await Promise.all([
-    readListed(library, { ...asked, from: now, to, status: ['confirmed'] }, signal),
+    readListed(library, { ...asked, from: now, to: loansTo, status: ['confirmed'] }, signal),
     readListed(library, { ...asked, overdue: true }, signal),
   ]);
   const handed = new Set(data.categories.filter((each) => each.handover !== 'none').map((each) => each.bookingType));

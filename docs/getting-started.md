@@ -1252,7 +1252,7 @@ standalone bundle holds all four, with one copy of Bryntum.
 | `credentials` | `same-origin`, or `include` for an API on another origin that needs cookies | `same-origin` |
 | `live` | follow the workspace's changes as they happen (section 11); `false` or `off` turns it off | on |
 | `controls` | the toolbar's navigation, grouping and filter (section 16); `false` or `off` hides them, for a page with its own | on |
-| `utilization` | a strip at the bottom of each row with the share of its capacity that's booked (section 16); present turns it on, unless it's `false` or `off`; `left` writes the units left ("3 of 5") | the workspace's `views.utilization`, else off |
+| `utilization` | a strip at the bottom of each row with the share of its capacity that's booked (section 16); present turns it on, unless it's `false` or `off`; `left` writes the units left ("3 of 5"); `none` keeps it off and leaves the toolbar's "Utilization" out, for a page where capacity means nothing, such as a leave calendar | the workspace's `views.utilization`, else off |
 
 The element calls the API with the browser's cookies, so your hooks see the user's own session. It never puts tokens
 in URLs or in `localStorage`. It's 600 px high unless your CSS says otherwise, e.g. `os-timeline { height: 80vh; }`.
@@ -1577,9 +1577,11 @@ No preset short of `owner` has `booking.view_private`; give it with a role of yo
 approving: the `approver` preset alone neither sees a private type's requests nor approves them.
 Plugins receive everything, since they run inside your app.
 
-`<os-timeline>` draws a private block as a read-only grey bar with its label, and another workspace's booking as a
-read-only, faded bar whose tooltip names its workspace. Neither opens the editor or the menu. Their colours come from
-`--os-private-color`, `--os-private-border-color`, `--os-private-text-color` and `--os-other-opacity`.
+`<os-timeline>` and `<os-calendar>` draw a private block as a read-only grey bar with its label, and another
+workspace's booking as a read-only, faded bar whose tooltip names its workspace. Neither opens the editor or the menu.
+Their colours come from `--os-private-color`, `--os-private-border-color`, `--os-private-text-color`,
+`--os-other-opacity` (the faded bar's fill; its text doesn't fade, and reads at 4.5:1 or more in light and dark) and
+`--os-other-text-color`.
 
 ## 11. Events and live updates
 

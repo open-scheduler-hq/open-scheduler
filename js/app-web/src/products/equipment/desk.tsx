@@ -1,15 +1,17 @@
 /**
  * Today at the desk (M10 spec §6.3), for desk staff, in Equipment's day and zone: the loans overdue; those to hand
  * over (confirmed, of a category with a hand-over, not checked out, starting today or begun and not over, so
- * yesterday's uncollected loan is still there); those due back today; folded, the others out on loan, due back after
- * today, so one that comes back early is returned here too; and the items out of service (§6.2) with the bookings in
- * the way, which link to the booking, where the desk cancels. A request waiting for approval isn't listed.
+ * yesterday's uncollected loan is still there); those due back today; folded, "Due back later": the others out on
+ * loan, due back after today, so one that comes back early is returned here too; the items out of service now (§6.2)
+ * with the bookings in the way, which link to the booking, where the desk cancels; and folded, those planned to go
+ * out of service later, from when, which the desk can call off (they aren't out, so not "back in service"). A request
+ * waiting for approval isn't listed.
  * Four reads, then the names of the items the lists show, by their ids (at most 100 a read); out of service is said
  * beside a hand-over it touches, and the button stays: the server decides. A refusal's times are in Equipment's zone
  * too.
  */
 import { type ApiClient, type Booking, CHECK_OUT_AHEAD_MS, type Schemas } from '@open-scheduler/core';
-import { type ReactNode, useId, useState } from 'react';
+import { Fragment, type ReactNode, useId, useState } from 'react';
 import { Link } from 'react-router';
 import type { ProductsClient } from '../../api/clients';
 import { problemOf, unwrap } from '../../api/problems';
@@ -29,7 +31,7 @@ import type { BuiltinPageProps } from '../builtin';
 import { instantOf } from '../times';
 import { InEquipmentZone } from './book';
 import { type EquipmentData, useEquipment } from './data';
-import { type DeskItem, ReturnLoan } from './return';
+import { type DeskItem, ReturnLoan, readDeskItems } from './return';
 
 type Outage = components['schemas']['OutageOut'];
 
@@ -51,9 +53,6 @@ interface DeskRead {
 }
 
 type ListName = 'overdue' | 'dueBack' | 'onLoan';
-
-/** The most ids one read of the items asks for: the library's limit. */
-const IDS_A_READ = 100;
 
 /** The day after `day` (`YYYY-MM-DD`). */
 function nextDay(day: string): string {
@@ -88,30 +87,6 @@ async function readBookings(
     if (cursor === null) break;
   }
   return found;
-}
-
-/** The items of `ids` by id, at most `IDS_A_READ` ids a read; the library leaves unknown ones out. */
-async function readItems(
-  library: ApiClient,
-  ids: Iterable<string>,
-  signal: AbortSignal,
-): Promise<Map<string, DeskItem>> {
-  const unique = [...new Set(ids)];
-  const chunks: string[][] = [];
-  for (let at = 0; at < unique.length; at += IDS_A_READ) chunks.push(unique.slice(at, at + IDS_A_READ));
-  const found = await Promise.all(
-    chunks.map((chunk) =>
-      readAll((cursor) =>
-        unwrap(
-          library.GET('/v1/resources', {
-            params: { query: { id: chunk, limit: IDS_A_READ, ...(cursor ? { cursor } : {}) } },
-            signal,
-          }),
-        ),
-      ),
-    ),
-  );
-  return new Map(found.flat().map((item) => [item.id, { name: item.name, capacity: Number(item.capacity) }]));
 }
 
 async function readDesk(
@@ -165,7 +140,7 @@ async function readDesk(
     ...read.onLoan.items,
     ...outages.map((outage) => outage.booking),
   ].flatMap((booking) => booking.resources.map((allocation) => allocation.resource_id));
-  return { ...read, items: await readItems(library, shown, signal) };
+  return { ...read, items: await readDeskItems(library, shown, signal) };
 }
 
 export function DeskPage(props: BuiltinPageProps) {
@@ -222,6 +197,22 @@ function Desk(props: { organization: string; workspace: string; data: EquipmentD
     return [...listed.items, ...extra.map((each) => each.booking)];
   };
   const context = { organization: props.organization, data, items };
+  /** The outages not reopened or called off here: those begun are out of service now, the others later. */
+  const outages = (found?.outages ?? []).filter((outage) => !reopened.has(outage.booking.id));
+  const begun = (outage: Outage) => Date.parse(outage.booking.start) <= Date.now();
+  const outageRows = (listed: Outage[]) =>
+    listed.map((outage) => (
+      <OutageRow
+        key={outage.booking.id}
+        {...context}
+        outage={outage}
+        onReopened={() => {
+          setReopened((now) => new Set(now).add(outage.booking.id));
+          read.reload(); // what it says beside a hand-over
+        }}
+      />
+    ));
+  const later = outages.filter((outage) => !begun(outage));
   /** A list's rows of loans out, each with the desk's Return. */
   const returnable = (list: ListName, listed: Listed, flag: { late?: boolean; due?: boolean }) =>
     rows(list, listed).map((booking) => (
@@ -268,20 +259,14 @@ function Desk(props: { organization: string; workspace: string; data: EquipmentD
             {returnable('onLoan', found.onLoan, { due: true })}
           </FoldedList>
           <DeskList title={t('app.equipment.desk.outOfService')} none={t('app.equipment.desk.noneOut')}>
-            {found.outages
-              .filter((outage) => !reopened.has(outage.booking.id))
-              .map((outage) => (
-                <OutageRow
-                  key={outage.booking.id}
-                  {...context}
-                  outage={outage}
-                  onReopened={() => {
-                    setReopened((now) => new Set(now).add(outage.booking.id));
-                    read.reload(); // what it says beside a hand-over
-                  }}
-                />
-              ))}
+            {outageRows(outages.filter(begun))}
           </DeskList>
+          <FoldedList
+            title={t('app.equipment.desk.outLater', { count: later.length })}
+            none={t('app.equipment.desk.noneOutLater')}
+          >
+            {outageRows(later)}
+          </FoldedList>
         </>
       )}
     </Loaded>
@@ -419,6 +404,11 @@ function OutThen(props: { booking: Booking; outages: readonly Outage[]; items: R
   );
 }
 
+/**
+ * An item out of service, as a loan's row: its words in one column (the item, since or from when and until when, the
+ * desk's note, the bookings in the way), the button beside it: "Back in service" once it has begun, else "Call it off"
+ * (the same call: the server ends one that has begun and calls off one that hasn't).
+ */
 function OutageRow(props: RowContext & { outage: Outage; onReopened(): void }) {
   const { t, tag, translator } = useI18n();
   const { products } = useClients();
@@ -430,7 +420,8 @@ function OutageRow(props: RowContext & { outage: Outage; onReopened(): void }) {
     new Intl.DateTimeFormat(tag, { timeZone: data.zone, dateStyle: 'medium', timeStyle: 'short' }).format(
       new Date(instant),
     );
-  const started = Date.parse(booking.start) <= Date.now() ? 'true' : 'false';
+  const begun = Date.parse(booking.start) <= Date.now();
+  const started = begun ? 'true' : 'false';
   const reopen = async () => {
     setBusy(true);
     setRefusal(null);
@@ -451,45 +442,49 @@ function OutageRow(props: RowContext & { outage: Outage; onReopened(): void }) {
   const shownCount = outage.overlapping.length;
   return (
     <li className="booking-row">
-      {booking.resources.map((allocation) => {
-        const item = props.items.get(allocation.resource_id);
-        const partly = item && allocation.amount !== null && allocation.amount < item.capacity;
-        return (
-          <div key={allocation.resource_id} className="booking-row-main">
-            <Link to={resourceLink(organization, allocation.resource_id)} className="booking-row-title">
-              {item?.name ?? t('app.names.unknown')}
-            </Link>
-            {partly && (
-              <span>{t('app.equipment.desk.outOf', { count: allocation.amount, capacity: item.capacity })}</span>
-            )}
-          </div>
-        );
-      })}
-      <p>
-        {outage.until_reopened
-          ? t('app.equipment.desk.untilBack', { started, start: at(booking.start) })
-          : t('app.equipment.desk.untilEnd', { started, start: at(booking.start), end: at(booking.end) })}
-      </p>
-      {booking.description && <p>{booking.description}</p>}
-      {outage.overlapping_count > 0 && (
-        <InTheWay
-          organization={organization}
-          zone={data.zone}
-          outage={outage}
-          more={outage.overlapping_count - shownCount}
-        />
-      )}
+      <div className="equipment-outage">
+        <div className="booking-row-main">
+          {booking.resources.map((allocation) => {
+            const item = props.items.get(allocation.resource_id);
+            const partly = item && allocation.amount !== null && allocation.amount < item.capacity;
+            return (
+              <Fragment key={allocation.resource_id}>
+                <Link to={resourceLink(organization, allocation.resource_id)} className="booking-row-title">
+                  {item?.name ?? t('app.names.unknown')}
+                </Link>
+                {partly && (
+                  <span>{t('app.equipment.desk.outOf', { count: allocation.amount, capacity: item.capacity })}</span>
+                )}
+              </Fragment>
+            );
+          })}
+          <span>
+            {outage.until_reopened
+              ? t('app.equipment.desk.untilBack', { started, start: at(booking.start) })
+              : t('app.equipment.desk.untilEnd', { started, start: at(booking.start), end: at(booking.end) })}
+          </span>
+        </div>
+        {booking.description && <p className="equipment-outage-line">{booking.description}</p>}
+        {outage.overlapping_count > 0 && (
+          <InTheWay
+            organization={organization}
+            zone={data.zone}
+            outage={outage}
+            more={outage.overlapping_count - shownCount}
+          />
+        )}
+        {refusal && (
+          <p className="notice problem equipment-outage-line" role="alert">
+            {refusal}
+          </p>
+        )}
+      </div>
       <ConfirmButton
-        label={t('app.equipment.desk.reopen')}
-        confirm={t('app.equipment.desk.reopenConfirm')}
+        label={t(begun ? 'app.equipment.desk.reopen' : 'app.equipment.desk.callOff')}
+        confirm={t(begun ? 'app.equipment.desk.reopenConfirm' : 'app.equipment.desk.callOffConfirm')}
         disabled={busy}
         onConfirm={() => void reopen()}
       />
-      {refusal && (
-        <p className="notice problem" role="alert">
-          {refusal}
-        </p>
-      )}
     </li>
   );
 }
@@ -498,8 +493,10 @@ function InTheWay(props: { organization: string; zone: string; outage: Outage; m
   const { t, tag } = useI18n();
   const id = useId();
   return (
-    <div>
-      <p id={id}>{t('app.equipment.desk.inTheWay')}</p>
+    <div className="equipment-outage-way">
+      <p id={id} className="equipment-outage-line">
+        {t('app.equipment.desk.inTheWay')}
+      </p>
       <ul aria-labelledby={id}>
         {props.outage.overlapping.map((other) => (
           <li key={other.id}>
@@ -510,7 +507,7 @@ function InTheWay(props: { organization: string; zone: string; outage: Outage; m
           </li>
         ))}
       </ul>
-      {props.more > 0 && <p>{t('app.equipment.desk.more', { count: props.more })}</p>}
+      {props.more > 0 && <p className="equipment-outage-line">{t('app.equipment.desk.more', { count: props.more })}</p>}
     </div>
   );
 }

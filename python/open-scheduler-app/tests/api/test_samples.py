@@ -4,6 +4,7 @@ every offered product and its sample data; the others see who to ask, never its 
 import threading
 import uuid
 from collections.abc import Iterator, Mapping
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -303,3 +304,30 @@ def test_the_sample_has_people(place: Place) -> None:
     sample = place.make()
     answer = place.world.call("GET", "/api/v1/plugins/products/directory", session=place.session, organization=sample)
     assert answer.json()["ready"] is True, answer.text
+
+
+def test_the_samples_budgets_are_their_planned_hours(place: Place) -> None:
+    """Resource planning's budgets in the sample organization count what their people and open roles are planned for:
+    each project's `used` is its planned hours, the sum of its people's and open roles'; an open role counts its
+    working days only, not round the clock (Bavaria, January 1 to 28 2027: 20 weekdays, New Year's Day and Epiphany
+    off, so 18 days of 8 hours)."""
+    sample = place.make()
+
+    def get(path: str) -> Any:
+        answer = place.world.call("GET", f"/api/v1{path}", session=place.session, organization=sample)
+        assert answer.status_code == 200, answer.text
+        return answer.json()
+
+    plan = get("/plugins/products/planning")
+    developer = next(role["id"] for role in plan["roles"] if role["name"] == "Developer")
+    planned: dict[str, Decimal] = {}
+    for project in plan["projects"]:
+        window = f"from=2026-11-01&to=2027-03-01&step=month&project={project['booking_type_id']}"
+        hours = get(f"/plugins/products/planning/hours?{window}")
+        (balance,) = get(f"/quotas/{project['budget']['quota_id']}/balances")["items"]
+        rows = {r["resource_id"]: sum((Decimal(str(h)) for h in r["hours"]), Decimal(0)) for r in hours["people"]}
+        (own,) = hours["projects"]
+        total = sum((Decimal(str(h)) for h in own["hours"]), Decimal(0))
+        assert Decimal(str(balance["used"])) == total == sum(rows.values(), Decimal(0)), project["name"]
+        planned |= {project["name"]: rows.get(developer, Decimal(0))}
+    assert planned["Data migration"] == 144

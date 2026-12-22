@@ -163,6 +163,29 @@ describe('a person’s page', () => {
     fireEvent.click(within(section).getByRole('button', { name: 'Save the week' }));
     await waitFor(() => expect(sentTo(api, 'PUT')[0]?.body).toEqual({ weeks: [] }));
   });
+
+  it('shows the hours a day Planning counts, which follow a saved week', async () => {
+    const api = world({ ...ANA, hours_per_day: 8 }, MANAGER, {
+      'PUT /api/v1/plugins/products/people/{person_id}/weeks': (request) =>
+        json({ ...ANA, weeks: (request.body as { weeks: unknown }).weeks, hours_per_day: 6 }),
+    });
+    renderApp('/o/a/people/p-ana', api);
+    const section = (await screen.findByRole('heading', { name: 'Working week' })).parentElement as HTMLElement;
+    expect(within(section).getByText('Hours a day: 8')).toBeTruthy();
+    fireEvent.click(within(section).getByRole('checkbox', { name: 'Their location’s week' }));
+    fireEvent.click(within(section).getByRole('button', { name: 'Save the week' }));
+    expect(await screen.findByText('Hours a day: 6')).toBeTruthy();
+  });
+
+  it('shows anyone the hours a day where Planning is added, and nothing without it', async () => {
+    const { unmount } = renderApp('/o/a/people/p-ana', world({ ...ANA, hours_per_day: 7.5 }, ['products.people_plan']));
+    expect(await screen.findByText('Hours a day: 7.5')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Save the week' })).toBeNull();
+    unmount();
+    renderApp('/o/a/people/p-ana', world({ ...ANA, hours_per_day: null }, MANAGER));
+    expect(await screen.findByRole('heading', { name: 'Working week' })).toBeTruthy();
+    expect(screen.queryByText(/Hours a day/)).toBeNull();
+  });
 });
 
 describe('a person’s account', () => {

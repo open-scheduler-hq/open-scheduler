@@ -1,5 +1,31 @@
 /* <os-calendar>'s own rules (M5 spec §11), after the elements' (styles.css). */
 
+/* The workspace's own entries keep Bryntum's colors, but for their text's contrast: an all-day bar isn't faded as a
+   whole (Bryntum's 0.8 took its text to about 3:1), and the text of an all-day bar or a day view's block is the type's
+   color in black or white, at 4.5:1 or more for any color in light and dark (Bryntum's read at about 1.5:1 for a very
+   light or very dark one). Selected, a bar or block keeps that text on a stronger tint (half the type's color, 38% in
+   dark mode) instead of Bryntum's white on the type's color (about 3:1 for yellow). Set through Bryntum's own
+   properties. test/other-bars.test.ts measures it. */
+.b-cal-event-wrap {
+  --b-calendar-solid-bar-opacity: 1;
+}
+
+.b-cal-event-wrap.b-colorize,
+.b-cal-event-wrap .b-colorize {
+  --b-calendar-solid-bar-color: color-mix(in srgb, var(--b-primary) 45%, var(--b-opposite));
+  --b-day-view-event-color: color-mix(in srgb, var(--b-primary) 45%, var(--b-opposite));
+  --b-calendar-solid-bar-selected-background: light-dark(
+    color-mix(in srgb, var(--b-primary) 50%, var(--b-mix)),
+    color-mix(in srgb, var(--b-primary) 38%, var(--b-mix))
+  );
+  --b-calendar-solid-bar-selected-color: color-mix(in srgb, var(--b-primary) 45%, var(--b-opposite));
+  --b-day-view-event-selected-body-background: light-dark(
+    color-mix(in srgb, var(--b-primary) 50%, var(--b-mix)),
+    color-mix(in srgb, var(--b-primary) 38%, var(--b-mix))
+  );
+  --b-day-view-event-selected-color: color-mix(in srgb, var(--b-primary) 45%, var(--b-opposite));
+}
+
 /* Busy entries and other workspaces' bookings (with one resource picked) and private bookings, as on the timeline: Busy
    grey and hatched, private grey, another workspace's faded; none of them is dragged or offers a menu. A booking that
    waits for approval is hatched. The classes are the event's `cls`, which Calendar puts on the entry's wrap. */
@@ -21,12 +47,40 @@
   cursor: default;
 }
 
-.b-cal-event-wrap.os-other {
-  opacity: var(--os-other-opacity, 0.6);
+/* Another workspace's entry, as on the timeline: only its fill fades (`--os-other-opacity`), a tint of its type's
+   color; its text is that color mixed into the element's (`--os-other-text-color`), at least 4.5:1 on the fill in
+   light and dark, in normal weight (test/other-bars.test.ts measures it). Faded as a whole, its text read at about
+   3:1. Each view draws an entry its own way, so: the day and week views' block lets the fill through (hovered too),
+   and the lines an all-day bar colors itself take the entry's color. */
+.b-cal-event-wrap.os-other .b-cal-event {
+  background-color: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--b-primary) 14%, var(--b-mix)) calc(var(--os-other-opacity, 0.6) * 100%),
+    transparent
+  );
+  color: var(--os-other-text-color, color-mix(in srgb, var(--b-primary) 30%, var(--os-text)));
+  font-weight: 400;
+  cursor: default;
 }
 
-.b-cal-event-wrap.os-other .b-cal-event {
-  cursor: default;
+.b-cal-event-wrap.os-other .b-cal-event-body {
+  --b-day-view-event-hover-body-background: transparent;
+  background: transparent;
+  border-inline-start-color: color-mix(
+    in srgb,
+    var(--b-primary) calc(var(--os-other-opacity, 0.6) * 100%),
+    transparent
+  );
+}
+
+/* An all-day bar colors its lines itself: a busy, private or other workspace's one takes the entry's color. */
+.b-cal-event-wrap:is(.os-busy, .os-private, .os-other) :is(.b-cal-event-desc, .b-event-time) {
+  color: inherit;
+}
+
+/* The month's and the agenda's bullet of its type's color fades with the fill. */
+.b-cal-event-wrap.os-other .b-icon-circle {
+  opacity: var(--os-other-opacity, 0.6);
 }
 
 .b-cal-event-wrap.os-pending .b-cal-event {
@@ -86,21 +140,37 @@
   );
 }
 
-/* A timed entry in the day and week views is pale: a white hatch hardly shows on it, so a request's is dark there,
-   alone or under a tentative one's. Last: no rule above may follow it with a lower specificity. */
-.b-day-view-day-container .b-cal-event-wrap.os-pending .b-cal-event {
+/* Another workspace's late loan shows it by its red edge alone: on its pale fill, the red stripes would take its
+   text to about 3.3:1. */
+.b-cal-event-wrap.os-other.os-overdue .b-cal-event {
+  background-image: none;
+}
+
+/* In the day and week views, Bryntum paints a timed entry's block (its body) opaque over the entry, where a request's
+   or a tentative booking's hatch lay unseen: the workspace's own carry theirs on the block, the other views' light
+   hatch, which keeps their text at 4.5:1 (a dark one took it to about 3:1). Another workspace's block is transparent,
+   and its entry's hatch shows through. Last: no rule above may follow it with a lower specificity. */
+.b-day-view-day-container .b-cal-event-wrap.os-pending:not(.os-other) .b-cal-event-body {
   background-image: repeating-linear-gradient(
     135deg,
-    var(--os-pending-timed-stripe, light-dark(rgb(0 0 0 / 18%), rgb(255 255 255 / 22%))) 0 6px,
+    var(--os-pending-stripe, light-dark(rgb(255 255 255 / 45%), rgb(0 0 0 / 35%))) 0 6px,
     transparent 6px 12px
   );
 }
 
-.b-day-view-day-container .b-cal-event-wrap.os-pending.os-tentative .b-cal-event {
+.b-day-view-day-container .b-cal-event-wrap.os-tentative:not(.os-other) .b-cal-event-body {
+  background-image: repeating-linear-gradient(
+    45deg,
+    var(--os-tentative-stripe, light-dark(rgb(255 255 255 / 45%), rgb(0 0 0 / 35%))) 0 6px,
+    transparent 6px 12px
+  );
+}
+
+.b-day-view-day-container .b-cal-event-wrap.os-pending.os-tentative:not(.os-other) .b-cal-event-body {
   background-image:
     repeating-linear-gradient(
       135deg,
-      var(--os-pending-timed-stripe, light-dark(rgb(0 0 0 / 18%), rgb(255 255 255 / 22%))) 0 6px,
+      var(--os-pending-stripe, light-dark(rgb(255 255 255 / 45%), rgb(0 0 0 / 35%))) 0 6px,
       transparent 6px 12px
     ),
     repeating-linear-gradient(

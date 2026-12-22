@@ -1,6 +1,6 @@
 /** Leave's Settings (M10 spec §5.3): HR's approval, the most of a team away at once, and blocked periods. */
 import type { Schemas } from '@open-scheduler/core';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { hrStage } from '../src/products/leave/settings-approval';
 import { STAMPS } from './admin';
@@ -208,6 +208,58 @@ describe('Most of a team away at once', () => {
     expect(sent(api)).toEqual([
       ['PATCH', '/booking-types/t-vacation', { rules: [WORKING, OVERLAP, { ...CONCURRENT, max: 5 }] }],
     ]);
+  });
+
+  it('says that more warns when the rule warns, and when there is none yet', async () => {
+    const said = 'More gives a warning; it doesn’t refuse the request. Empty: no limit.';
+    expect((await start()).part.getByText(said)).toBeTruthy();
+  });
+
+  it('says that more is refused when the rule refuses, and adds a new rule that refuses too', async () => {
+    const refusing = { ...CONCURRENT, on_violation: 'reject' } as typeof CONCURRENT;
+    const vacation = { ...VACATION, rules: [OVERLAP] } as BookingTypeOut;
+    const unpaid = { ...UNPAID, rules: [refusing] } as BookingTypeOut;
+    const { api, part, field } = await start([vacation, SICK, unpaid]);
+    expect(part.getByText('More refuses the request. Empty: no limit.')).toBeTruthy();
+    expect(part.queryByText(/gives a warning/)).toBeNull();
+    fireEvent.change(field, { target: { value: '3' } });
+    save(part);
+    await part.findByText('Saved.');
+    expect(sent(api)).toEqual([
+      [
+        'PATCH',
+        '/booking-types/t-vacation',
+        {
+          rules: [
+            OVERLAP,
+            {
+              kind: 'concurrent',
+              max: 3,
+              scope: 'group',
+              on_violation: 'reject',
+              booking_type_ids: ['t-vacation', 't-sick', 't-unpaid'],
+            },
+          ],
+        },
+      ],
+      ['PATCH', '/booking-types/t-unpaid', { rules: [{ ...refusing, max: 3 }] }],
+    ]);
+  });
+
+  it('says when some leave types refuse and others warn, in English and German', async () => {
+    const refusing = { ...UNPAID, rules: [{ ...CONCURRENT, on_violation: 'reject' }] } as BookingTypeOut;
+    const { part } = await start([VACATION, SICK, refusing]);
+    expect(
+      part.getByText('More refuses the request for some leave types and gives a warning for others. Empty: no limit.'),
+    ).toBeTruthy();
+    cleanup();
+    renderApp('/o/a/leave/settings', world({ language: 'de', types: [VACATION, SICK, refusing] }));
+    const german = await section('Höchstens gleichzeitig abwesend je Team');
+    expect(
+      german.getByText(
+        'Bei mehr wird der Antrag je nach Abwesenheitsart abgelehnt oder es gibt eine Warnung. Leer: keine Grenze.',
+      ),
+    ).toBeTruthy();
   });
 
   it('refuses what isn’t a whole number', async () => {

@@ -2,15 +2,17 @@
  * A booking's page (`/o/:org/bookings/:id`): the booking, its history, a link to its
  * workspace at its date, and approve, decline and cancel as `include=allowed` says on the list around it (* the server
  * still decides, and a refusal shows). A private booking answers 403: the page says the person can't see it. A loan
- * shows its handover, and "Check out" / "Return" when allowed. A product's booking is said in the product's words.
+ * shows its handover, and "Check out" / "Return" when allowed. A product's booking is said in the product's words, and
+ * its times are in the product's zone (M10 spec §6.3), not the viewer's: named at the top when it isn't the viewer's,
+ * as an item's page does.
  */
-import type { ApiClient, Booking, BookingAction, BookingType, User } from '@open-scheduler/core';
+import type { ApiClient, Booking, BookingAction, BookingType, Messages, User } from '@open-scheduler/core';
 import { useState } from 'react';
 import { useParams } from 'react-router';
 import { unwrap } from '../api/problems';
 import { type ApiState, useApi } from '../api/use-api';
-import { useI18n } from '../i18n/provider';
-import { ProductWords, useProductOf } from '../products/words';
+import { useI18n, WordsProvider } from '../i18n/provider';
+import { productWords, useProductOf } from '../products/words';
 import { decideBooking } from '../reads/decide';
 import { DecisionActions } from '../reads/decision-actions';
 import { Described } from '../reads/describe';
@@ -94,15 +96,46 @@ async function readBooking(library: ApiClient, id: string, signal: AbortSignal) 
   return { booking, history, names, allowed };
 }
 
+const NO_WORDS: Messages = {};
+
+/** A product's zone: its workspace's; null when that can't be read (the viewer's zone then). */
+async function zoneOf(library: ApiClient, workspace: string, signal: AbortSignal): Promise<string | null> {
+  try {
+    const read = library.GET('/v1/workspaces/{workspace_id}', {
+      params: { path: { workspace_id: workspace } },
+      signal,
+    });
+    return (await unwrap(read)).time_zone;
+  } catch {
+    return null;
+  }
+}
+
 export function BookingPage() {
   const { org = '', booking: id = '' } = useParams();
   const { library } = useClients();
+  const { language, zone: own } = useI18n();
   const state = useApi((signal) => readBooking(library, id, signal), [library, id]);
+  const workspace = state.data?.booking.workspace_id;
+  const product = useProductOf(workspace);
+  // Only a product's booking reads its zone: a workspace of the organization's own stays in the viewer's.
+  const zoned = product && workspace !== undefined ? workspace : null;
+  const zone = useApi(
+    async (signal) => ({ workspace: zoned, zone: zoned ? await zoneOf(library, zoned, signal) : null }),
+    [library, zoned],
+  );
+  const known = zone.data?.workspace === zoned && !zone.loading;
+  const shown = (known && zone.data?.zone) || undefined;
   if (state.problem?.status === 404) return <NotFound />;
   return (
-    <ProductWords workspace={state.data?.booking.workspace_id}>
-      <BookingView id={id} organization={org} state={state} />
-    </ProductWords>
+    <WordsProvider messages={product ? productWords(product, language) : NO_WORDS} timeZone={shown}>
+      <BookingView
+        id={id}
+        organization={org}
+        state={zoned && !known ? { ...state, loading: true } : state}
+        {...(shown !== undefined && shown !== own ? { zone: shown } : {})}
+      />
+    </WordsProvider>
   );
 }
 
@@ -110,6 +143,8 @@ function BookingView(props: {
   id: string;
   organization: string;
   state: ApiState<Awaited<ReturnType<typeof readBooking>>>;
+  /** The product's zone its times are in, when it isn't the viewer's: the page names it. */
+  zone?: string;
 }) {
   const { id, organization: org, state } = props;
   const { t } = useI18n();
@@ -141,6 +176,7 @@ function BookingView(props: {
       <Loaded loading={state.loading} problem={state.problem} reload={state.reload}>
         {booking && data && (
           <>
+            {props.zone && <p className="field-hint">{t('app.booking.zone', { zone: props.zone })}</p>}
             <p>
               <span className={`booking-status status-${booking.status}`}>{t(`app.status.${booking.status}`)}</span>
               {booking.tentative === true && <span className="tag">{t('app.booking.tentative')}</span>}

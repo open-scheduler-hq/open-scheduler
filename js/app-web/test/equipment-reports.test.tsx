@@ -5,6 +5,7 @@
 import type { Schemas } from '@open-scheduler/core';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { dayIn, dayStart, nextDay } from '../src/admin/zoned';
 import { forbiddenIn } from '../src/products/equipment/admin-words';
 import { periodOf, type ReportLine, reportCsv } from '../src/products/equipment/reports';
 import { resourceOut } from './admin';
@@ -98,9 +99,10 @@ function world(values: Record<string, Value[]> = NOVEMBER, language: 'en' | 'de'
   });
 }
 
+/** The reads by month; those by day are `dayReads`. */
 const reads = (api: ReturnType<typeof world>) =>
   api.requests
-    .filter((request) => request.path.endsWith('/utilization'))
+    .filter((request) => request.path.endsWith('/utilization') && request.query.get('step') === 'month')
     .map((request) => Object.fromEntries(request.query));
 
 /** Each row's cells, by its first two: the category's row says "All items". */
@@ -356,6 +358,134 @@ describe('Reports', () => {
     expect(forbiddenIn(pageText(document.body), 'en')).toEqual([]);
     const cells = screen.getAllByRole('cell');
     expect(cells.filter((cell) => !cell.getAttribute('data-label'))).toEqual([]);
+  });
+});
+
+describe('an item’s days in use', () => {
+  const ZONE = 'Europe/Berlin';
+  type Daily = Record<string, (day: string) => Value>;
+
+  /** `values` added up as the core adds a bucket's days. */
+  function summed(values: readonly Value[]): Value {
+    const sum = (key: 'present' | 'available' | 'booked') => values.reduce((total, one) => total + Number(one[key]), 0);
+    const state = values.some((one) => one.state === 'working')
+      ? 'working'
+      : values.some((one) => one.state === 'away')
+        ? 'away'
+        : 'off';
+    const available = sum('available');
+    return { ...OFF, state, present: sum('present'), available, booked: sum('booked'), ratio: null };
+  }
+
+  /** The core's utilization from each resource's days, by month or by day as asked, in Equipment's zone. */
+  function byDay(daily: Daily): Handler {
+    return (request: FakeRequest) => {
+      const from = request.query.get('from') ?? '';
+      const to = request.query.get('to') ?? '';
+      const step = request.query.get('step') ?? 'day';
+      const days: { day: string; start: string; end: string }[] = [];
+      for (let day = dayIn(from, ZONE); Date.parse(dayStart(day, ZONE)) < Date.parse(to); day = nextDay(day)) {
+        days.push({ day, start: dayStart(day, ZONE), end: dayStart(nextDay(day), ZONE) });
+      }
+      const groups: (typeof days)[] = [];
+      for (const day of days) {
+        const last = groups.at(-1);
+        if (step === 'month' && last && last[0]?.day.slice(0, 7) === day.day.slice(0, 7)) last.push(day);
+        else groups.push([day]);
+      }
+      return json({
+        step,
+        time_zone: ZONE,
+        buckets: groups.map((group) => ({ start: group[0]?.start, end: group.at(-1)?.end })),
+        resources: Object.entries(daily).map(([id, of]) => ({
+          resource_id: id,
+          capacity: CAPACITY.get(id) ?? 1,
+          capacity_unit: '',
+          capacity_unit_texts: {},
+          values: groups.map((group) => summed(group.map(({ day }) => of(day)))),
+        })),
+      });
+    };
+  }
+
+  /** Eight hours open every day, `booked` of them on the days it names. */
+  const open =
+    (booked: Record<string, number> = {}) =>
+    (day: string) =>
+      working(8, booked[day] ?? 0, 8);
+
+  function world(daily: Daily, resources: Schemas['ResourceOut'][]) {
+    return adminWorld({
+      more: {
+        'GET /api/v1/workspaces/{workspace_id}/nodes': () => json(NODES),
+        'GET /api/v1/resources': resourcesAnswer(resources),
+        'GET /api/v1/workspaces/{workspace_id}/utilization': byDay(daily),
+      },
+    });
+  }
+
+  const dayReads = (api: ReturnType<typeof world>) =>
+    api.requests
+      .filter((request) => request.path.endsWith('/utilization') && request.query.get('step') === 'day')
+      .map((request) => [request.query.get('from'), request.query.get('to')]);
+
+  const EVERY: Daily = Object.fromEntries(RESOURCES.map((resource) => [resource.id, open()]));
+  /** The projector made on Nov 21 and booked on the 23rd and 24th; the spectrometer's last day Nov 10, booked the 5th. */
+  const MADE = { ...PROJECTOR, created_at: '2026-11-21T10:00:00Z' };
+  const ENDED = { ...SPECTROMETER, active_until: '2026-11-10' };
+  const BOOKED: Daily = {
+    ...EVERY,
+    'r-projector': open({ '2026-11-23': 8, '2026-11-24': 8 }),
+    'r-spectrometer': open({ '2026-11-05': 8 }),
+  };
+  const others = RESOURCES.filter((resource) => resource.id !== PROJECTOR.id && resource.id !== SPECTROMETER.id);
+
+  it('counts an item’s open hours from the day it was made and until its last day, reading that month by day', async () => {
+    const api = world(BOOKED, [...others, MADE, ENDED]);
+    renderApp('/o/a/equipment/reports', api);
+    await shown();
+    // Ten days of eight hours each, not the month's thirty.
+    await waitFor(() =>
+      expect(rowOf('Loan items', 'Projector')).toEqual(['Loan items', 'Projector', '80', '16', '20%']),
+    );
+    expect(rowOf('Instruments', 'Spectrometer')).toEqual(['Instruments', 'Spectrometer', '80', '8', '10%']);
+    // The microscope, there all month: 240 hours, nothing booked.
+    expect(rowOf('Instruments', 'All items')).toEqual(['Instruments', 'All items', '320', '8', '2.5%']);
+    expect(dayReads(api)).toEqual([['2026-10-31T23:00:00.000Z', '2026-11-30T23:00:00.000Z']]);
+  });
+
+  it('counts a day after its last one where it was still booked (through the API)', async () => {
+    const daily = { ...BOOKED, 'r-spectrometer': open({ '2026-11-05': 8, '2026-11-20': 4 }) };
+    renderApp('/o/a/equipment/reports', world(daily, [...others, ENDED]));
+    await shown();
+    await waitFor(() =>
+      expect(rowOf('Instruments', 'Spectrometer')).toEqual(['Instruments', 'Spectrometer', '88', '12', '13.6%']),
+    );
+  });
+
+  it('leaves out an item made after the period, and reads no month by day for it', async () => {
+    const later = { ...PROJECTOR, created_at: '2026-12-05T09:00:00Z' };
+    const api = world(EVERY, [...others, SPECTROMETER, later]);
+    renderApp('/o/a/equipment/reports', api);
+    await shown();
+    await waitFor(() => expect(rowOf('Loan items', 'Laptop')).toBeTruthy());
+    expect(rowOf('Loan items', 'Projector')).toBeUndefined();
+    expect(dayReads(api)).toEqual([]);
+  });
+
+  it('reads by day only the months an item was made or retired in', async () => {
+    const api = world(BOOKED, [...others, MADE, SPECTROMETER]);
+    renderApp('/o/a/equipment/reports', api);
+    await shown();
+    fireEvent.change(screen.getByLabelText('Period'), { target: { value: 'thisQuarter' } });
+    // Nov 21 – Dec 15: 25 days.
+    await waitFor(() =>
+      expect(rowOf('Loan items', 'Projector')).toEqual(['Loan items', 'Projector', '200', '16', '8%']),
+    );
+    expect(dayReads(api)).toEqual([
+      ['2026-10-31T23:00:00.000Z', '2026-11-30T23:00:00.000Z'],
+      ['2026-10-31T23:00:00.000Z', '2026-11-30T23:00:00.000Z'],
+    ]);
   });
 });
 

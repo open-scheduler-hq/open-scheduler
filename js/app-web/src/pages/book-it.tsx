@@ -85,7 +85,18 @@ export function draftLine(
   return draft.rule ? `${line}, ${t('app.bookIt.repeats')}` : line;
 }
 
-export function BookIt(props: { workspace: string; onDraft(answer: AiProposeOut): void }) {
+export function BookIt(props: {
+  workspace: string;
+  /** The field's label and its example, when a page says them its own way (Find & book); the defaults otherwise. */
+  label?: string;
+  placeholder?: string;
+  /**
+   * A page's own sentence for a reason the server gives a draft it can't make (`ai.booking_unclear`'s `reason`), said
+   * instead of the server's; undefined keeps the server's (Find & book's item the person can't book).
+   */
+  unclear?(reason: string): string | undefined;
+  onDraft(answer: AiProposeOut): void;
+}) {
   const { t, tag, translator } = useI18n();
   const { ai } = useClients();
   const id = useId();
@@ -127,9 +138,11 @@ export function BookIt(props: { workspace: string; onDraft(answer: AiProposeOut)
     } catch (error) {
       if (!live.current) return;
       const found = problemOf(error);
-      const sentence = found.problem.params?.text;
+      const reason = found.problem.params?.reason;
+      const own = typeof reason === 'string' ? latest.current.unclear?.(reason) : undefined;
+      const sentence = own ?? found.problem.params?.text;
       if (found.problem.code === 'ai.not_configured') setHidden(true);
-      // The server's sentence for its reason, in the person's language.
+      // The page's sentence for the server's reason, else the server's, in the person's language.
       else if (found.problem.code === 'ai.booking_unclear' && typeof sentence === 'string') setNotice(sentence);
       else if (!found.handled) setNotice(translator.formatProblem(found.problem));
     } finally {
@@ -146,13 +159,13 @@ export function BookIt(props: { workspace: string; onDraft(answer: AiProposeOut)
   return (
     <div className="book-it">
       <form className="book-it-form" onSubmit={submit}>
-        <label htmlFor={id}>{t('app.bookIt.label')}</label>
+        <label htmlFor={id}>{props.label ?? t('app.bookIt.label')}</label>
         <input
           id={id}
           type="text"
           value={text}
           maxLength={MAX_TEXT}
-          placeholder={t('app.bookIt.placeholder')}
+          placeholder={props.placeholder ?? t('app.bookIt.placeholder')}
           onChange={(event) => setText(event.target.value)}
         />
         <button type="submit" className="button" disabled={busy || !text.trim()}>

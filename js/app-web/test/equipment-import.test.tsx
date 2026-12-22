@@ -13,6 +13,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Schemas } from '@open-scheduler/core';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAppTranslator } from '../src/i18n';
 import { readCsv } from '../src/people/csv';
@@ -20,7 +21,7 @@ import { forbiddenIn } from '../src/products/equipment/admin-words';
 import type { EquipmentCategory } from '../src/products/equipment/data';
 import { itemsCsv } from '../src/products/equipment/items-csv';
 import { DownloadItemsButton } from '../src/products/equipment/items-download';
-import { buildTree } from '../src/products/equipment/tree';
+import { buildTree, type EquipmentTree } from '../src/products/equipment/tree';
 import { resourceOut, resourceTypeOut } from './admin';
 import { adminWorld, EQUIPMENT_DATA, pageText, resourcesAnswer } from './equipment-admin';
 import { type FakeRequest, json, refused } from './fake-api';
@@ -623,6 +624,24 @@ describe('the round trip, held to the files the server’s test imports', () => 
   });
 });
 
+/** The Catalogue's tree as `DownloadItemsButton` gets it: shown or not (a phone's menu), read again on "Read again". */
+function Catalogue(props: { trees: EquipmentTree[] }) {
+  const [read, setRead] = useState(0);
+  const [shown, setShown] = useState(true);
+  const tree = props.trees[Math.min(read, props.trees.length - 1)] as EquipmentTree;
+  return (
+    <>
+      {shown && <DownloadItemsButton category={LOANS} tree={tree} />}
+      <button type="button" onClick={() => setShown((was) => !was)}>
+        Menu
+      </button>
+      <button type="button" onClick={() => setRead((was) => was + 1)}>
+        Read again
+      </button>
+    </>
+  );
+}
+
 describe('“Download CSV” gives every item an ID first', () => {
   const BARE = { ...PANEL, external_id: null };
   const GIVEN = { ...PANEL, external_id: 'eq-00000fffff' };
@@ -643,6 +662,46 @@ describe('“Download CSV” gives every item an ID first', () => {
     );
     expect(given).toBeGreaterThanOrEqual(0);
     expect(read).toBeGreaterThan(given);
+  });
+
+  const asked = (api: ReturnType<typeof world>) => ({
+    ids: api.requests.filter((request) => request.method === 'POST' && request.path.endsWith('/ids')).length,
+    items: api.requests.filter(
+      (request) => request.path === '/api/v1/resources' && request.query.get('resource_type_id') === 'rt-loan',
+    ).length,
+  });
+
+  async function downloadOnce(count: number) {
+    fireEvent.click(await screen.findByRole('button', { name: 'Download CSV' }));
+    await waitFor(() => expect(downloads).toHaveLength(count));
+    await waitFor(() =>
+      expect((screen.getByRole('button', { name: 'Download CSV' }) as HTMLButtonElement).disabled).toBe(false),
+    );
+  }
+
+  it('reuses the IDs it gave, also once its menu closed and opened, and asks again after the tree is read', async () => {
+    const api = world('en', cannedImport(), { resources: [LAPTOP, ADAPTER, GIVEN, CABLE] });
+    api.route(IDS, () => json({ given: 1 }));
+    const bare = () => buildTree(NODES, [LAPTOP, ADAPTER, BARE, CABLE], EQUIPMENT_DATA);
+    renderTree(PAGE, api, <Catalogue trees={[bare(), bare()]} />);
+    await downloadOnce(1);
+    expect(asked(api)).toEqual({ ids: 1, items: 1 });
+    await downloadOnce(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
+    await downloadOnce(3);
+    expect(asked(api)).toEqual({ ids: 1, items: 1 });
+    const texts = await Promise.all(
+      downloads.map(async (download) =>
+        new TextDecoder('utf-8', { ignoreBOM: true }).decode(await download.blob.arrayBuffer()),
+      ),
+    );
+    expect(new Set(texts).size).toBe(1);
+    expect(texts[0]).toContain('eq-00000fffff');
+    // After a change the Catalogue reads its tree again: that one is asked about anew.
+    fireEvent.click(screen.getByRole('button', { name: 'Read again' }));
+    await downloadOnce(4);
+    expect(asked(api)).toEqual({ ids: 2, items: 2 });
   });
 
   it.each(LANGUAGES)('says a refusal beside the button, and saves nothing (%s)', async (language) => {

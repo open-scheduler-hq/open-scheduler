@@ -117,6 +117,12 @@ describe('the timeline', () => {
     await waitFor(() => expect(view.location()).toBe('/o/a/leave/calendar?scale=year&date=2027-05-01'));
   });
 
+  it('offers no Utilization in its toolbar: that is Planning’s (its strip stays off too)', async () => {
+    renderApp('/o/a/leave/calendar', world());
+    await screen.findByTestId('timeline');
+    expect(seen.props.utilization).toBe('none');
+  });
+
   it('asks with Leave’s form for the person and days drawn; leave without an account isn’t HR’s own', async () => {
     const api = world({
       held: HR,

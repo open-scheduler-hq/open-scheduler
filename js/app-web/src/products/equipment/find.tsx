@@ -14,22 +14,33 @@
  * - Desk staff keep "Book" on an item refused to them only for their own missing qualification: they book it for
  *   someone who has it (`BookDialog` then requires "For"). The server's "only what is free" leaves such items out, so
  *   for desk staff the page asks for everything and keeps what they may book itself.
+ * - "Describe it" (§10), when the organization's AI books: the draft's time is written into the page's own fields first,
+ *   so a time that is over or off the category's step is seen and fixed there, with the item's category. The item is
+ *   the first the draft names (more are said to be left out, as the dates after a repeat's first are), booked in its
+ *   own category whatever type the draft carries, Maintenance too, as many as the description says, else one (an
+ *   earlier search's number doesn't carry over). The dialog opens filled in, the description its note, only once its
+ *   own dry run allows it (`checkFirst`); otherwise a sentence under the field says why: no item named, one no longer
+ *   offered or of no category here, a time that is over, or the dry run's own refusal.
  */
-import type { Booking, Problem, Translator } from '@open-scheduler/core';
+import type { Booking, Problem, Schemas, Translator } from '@open-scheduler/core';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { unwrap } from '../../api/problems';
+import { formatDay } from '../../admin/numbers';
+import { problemOf, unwrap } from '../../api/problems';
 import type { components } from '../../api/products-schema';
+import type { AiProposeOut } from '../../api/types';
+import { useApi } from '../../api/use-api';
 import { useImages } from '../../api/use-images';
 import { usePaged } from '../../api/use-paged';
 import { useI18n } from '../../i18n/provider';
+import { BookIt } from '../../pages/book-it';
 import { MAX_PAGES } from '../../reads/pages';
 import { useClients } from '../../session/session';
 import { Loaded, ShowMore } from '../../ui/loaded';
 import { Page } from '../../ui/page';
 import type { BuiltinPageProps } from '../builtin';
 import { instantOf, localOf } from '../times';
-import { BookDialog, InEquipmentZone } from './book';
+import { BookDialog, type BookItem, checkFirst, InEquipmentZone } from './book';
 import { type EquipmentData, linkedDay, useEquipment } from './data';
 
 type FoundItem = components['schemas']['FoundItem'];
@@ -176,7 +187,7 @@ export function FindPage(props: BuiltinPageProps) {
       <Loaded loading={equipment.loading && !equipment.data} problem={equipment.problem} reload={equipment.reload}>
         {equipment.data && (
           <InEquipmentZone zone={equipment.data.zone}>
-            <Finder data={equipment.data} organization={props.organization} />
+            <Finder data={equipment.data} organization={props.organization} workspace={props.workspace} />
           </InEquipmentZone>
         )}
       </Loaded>
@@ -184,7 +195,14 @@ export function FindPage(props: BuiltinPageProps) {
   );
 }
 
-function Finder(props: { data: EquipmentData; organization: string }) {
+/** What the booking dialog opens on: from the list, the item and what is free of it; from a description, its own. */
+interface Opening {
+  item: BookItem;
+  left?: number;
+  described?: { start: string; end: string; amount: number; note?: string; intro?: string };
+}
+
+function Finder(props: { data: EquipmentData; organization: string; workspace: string }) {
   const { t } = useI18n();
   const { products } = useClients();
   const { data } = props;
@@ -308,16 +326,37 @@ function Finder(props: { data: EquipmentData; organization: string }) {
   const over = saysOver(found.problem);
   if (over && !errors.start) errors.start = t('app.equipment.find.over');
 
-  const [booking, setBooking] = useState<FoundItem | null>(null);
+  const [booking, setBooking] = useState<Opening | null>(null);
   const [done, setDone] = useState<Booking | null>(null);
   const [doneName, setDoneName] = useState('');
   const status = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
     if (done) status.current?.focus();
   }, [done]);
+  const opened =
+    booking?.described ?? (booking && query ? { start: query.start, end: query.end, amount: query.amount ?? 1 } : null);
+
+  // A description's answer comes after reads: it writes the address as it is then.
+  const latest = useRef({ choice, setSearch });
+  latest.current = { choice, setSearch };
+  const write = (next: Partial<Choice>): Choice => {
+    const merged = { ...latest.current.choice, ...next };
+    latest.current.setSearch(addressOf(merged), { replace: true });
+    return merged;
+  };
 
   return (
     <>
+      <Describe
+        data={data}
+        workspace={props.workspace}
+        write={write}
+        onStart={() => {
+          setDone(null);
+          setBooking(null);
+        }}
+        onOpen={setBooking}
+      />
       <FindForm data={data} choice={choice} step={step} errors={errors} onChange={change} />
       {done && (
         <p className="list-note equipment-done" role="status" tabIndex={-1} ref={status}>
@@ -338,26 +377,33 @@ function Finder(props: { data: EquipmentData; organization: string }) {
             items={found.items ?? []}
             organization={props.organization}
             bookable={bookable}
-            onBook={setBooking}
+            onBook={(found) =>
+              setBooking({
+                item: {
+                  id: found.resource_id,
+                  name: found.name,
+                  category: found.category_id,
+                  capacity: found.capacity,
+                },
+                left: found.left,
+              })
+            }
           />
           <ShowMore more={found.more} loading={found.loading} onMore={found.showMore} />
         </Loaded>
       )}
-      {booking && query && (
+      {booking && opened && (
         <BookDialog
           data={data}
-          item={{
-            id: booking.resource_id,
-            name: booking.name,
-            category: booking.category_id,
-            capacity: booking.capacity,
-          }}
-          start={query.start}
-          end={query.end}
-          amount={query.amount ?? 1}
-          left={booking.left}
+          item={booking.item}
+          start={opened.start}
+          end={opened.end}
+          amount={opened.amount}
+          {...(booking.left === undefined ? {} : { left: booking.left })}
+          {...(booking.described?.note ? { note: booking.described.note } : {})}
+          {...(booking.described?.intro ? { intro: booking.described.intro } : {})}
           onBooked={(made) => {
-            setDoneName(booking.name);
+            setDoneName(booking.item.name);
             setDone(made);
             setBooking(null);
             found.reload();
@@ -367,6 +413,149 @@ function Finder(props: { data: EquipmentData; organization: string }) {
         />
       )}
     </>
+  );
+}
+
+/** Why a described booking of `resource` isn't checked at all, as Find & book's own list would leave it out; or null. */
+function whyNot(
+  t: Translator['t'],
+  tag: string,
+  data: EquipmentData,
+  resource: Schemas['ResourceOut'],
+  start: string,
+  end: string,
+): string | null {
+  if (!data.categories.some((one) => one.id === resource.resource_type_id)) return t('app.equipment.book.noCategory');
+  // An item retired before the booking's last day isn't offered (§3.15).
+  const lastDay = localOf(new Date(Date.parse(end) - 1).toISOString(), data.zone).day;
+  const until = resource.active_until ?? null;
+  if (until !== null && until < lastDay) {
+    return t('app.equipment.item.retired', { date: formatDay(nextDay(until), tag) });
+  }
+  if (Date.parse(start) < Date.now()) return t('app.equipment.find.over');
+  if (Date.parse(end) <= Date.parse(start)) return t('app.equipment.find.endBeforeStart');
+  return null;
+}
+
+/**
+ * "Describe it" (§10) and, under it, why a draft opened nothing. `write` puts a draft's time, the item's category and
+ * how many into the page's address, merged with what it holds then; `onOpen` opens the dialog once its dry run allows.
+ * Only the latest draft counts. An item the AI named that the person can't book (the plugin's `unknown_id`: it isn't
+ * among theirs, for want of a qualification or as it isn't in the catalogue) is said in Equipment's words, not types.
+ */
+function Describe(props: {
+  data: EquipmentData;
+  workspace: string;
+  write(next: Partial<Choice>): Choice;
+  /** A draft came: the page's "Booked" line and any dialog go. */
+  onStart(): void;
+  onOpen(opening: Opening): void;
+}) {
+  const { t, tag, translator } = useI18n();
+  const { library, products, ai } = useClients();
+  const { data } = props;
+  const aiStatus = useApi((signal) => unwrap(ai.GET('/v1/plugins/ai/status', { signal })), [ai]);
+  const [said, setSaid] = useState<string[]>([]);
+  const asking = useRef(0);
+  const latest = useRef(props);
+  latest.current = props;
+
+  const drafted = async ({ draft, labels }: AiProposeOut) => {
+    if (!draft) return;
+    asking.current += 1;
+    const asked = asking.current;
+    const stale = () => asked !== asking.current;
+    setSaid([]);
+    latest.current.onStart();
+    const from = localOf(draft.start, data.zone);
+    const to = localOf(draft.end, data.zone);
+    const times = { startDay: from.day, startTime: from.time, endDay: to.day, endTime: to.time };
+    // What of the description is left out: the dates after a repeat's first, the items after the first.
+    const notes = draft.rule ? [t('app.equipment.find.describeFirstDates')] : [];
+    const named = [...new Set(draft.resources.map((one) => one.resource_id))];
+    const first = named[0];
+    if (first === undefined) {
+      latest.current.write(times);
+      setSaid([...notes, t('app.equipment.find.describeNoItem')]);
+      return;
+    }
+    const refused = (name: string, reasons: string[]) =>
+      setSaid([...notes, t('app.equipment.find.describeRefused', { name }), ...reasons]);
+    const linesOf = (problem: Problem) => translator.formatProblem(problem).split('\n');
+    let resource: Schemas['ResourceOut'];
+    try {
+      resource = await unwrap(library.GET('/v1/resources/{resource_id}', { params: { path: { resource_id: first } } }));
+    } catch (error) {
+      if (stale()) return;
+      latest.current.write(times);
+      const found = problemOf(error);
+      // The draft's own name for it, else "This item": never a sentence without its subject.
+      const label = labels?.resources[first] || t('app.equipment.find.describeThisItem');
+      if (!found.handled) refused(label, linesOf(found.problem));
+      return;
+    }
+    if (stale()) return;
+    const { name } = resource;
+    const capacity = Number(resource.capacity);
+    const category = data.categories.find((one) => one.id === resource.resource_type_id);
+    const wanted = draft.resources.find((one) => one.resource_id === first)?.amount;
+    // How many is the description's, else none: an earlier search's number doesn't carry over to it.
+    const written = latest.current.write({
+      ...times,
+      ...(category ? { category: category.id } : {}),
+      amount: capacity > 1 && wanted ? String(Math.max(1, Math.round(wanted))) : '',
+    });
+    if (named.length > 1) notes.unshift(t('app.equipment.find.describeFirstItem', { name }));
+    const start = instantOf(times.startDay, times.startTime, data.zone);
+    const end = instantOf(times.endDay, times.endTime, data.zone);
+    const reason = whyNot(t, tag, data, resource, start, end);
+    if (reason !== null || !category) {
+      refused(name, [reason ?? t('app.equipment.book.noCategory')]);
+      return;
+    }
+    const item: BookItem = { id: resource.id, name, category: category.id, capacity };
+    // How many the description says (now the address's too), else one.
+    const amount = written.amount ? Number(written.amount) : 1;
+    const note = draft.description ?? '';
+    let problem: Problem | null;
+    try {
+      problem = await checkFirst({ library, products }, data, category, { item, start, end, amount, note });
+    } catch (error) {
+      if (stale()) return;
+      const found = problemOf(error);
+      if (!found.handled) refused(name, linesOf(found.problem));
+      return;
+    }
+    if (stale()) return;
+    if (problem) {
+      refused(name, linesOf(problem));
+      return;
+    }
+    latest.current.onOpen({
+      item,
+      described: { start, end, amount, ...(note ? { note } : {}), ...(notes.length ? { intro: notes.join(' ') } : {}) },
+    });
+  };
+
+  if (aiStatus.data?.booking !== true) return null;
+  return (
+    <div className="equipment-describe">
+      <BookIt
+        workspace={props.workspace}
+        label={t('app.equipment.find.describeLabel')}
+        placeholder={t('app.equipment.find.describePlaceholder')}
+        unclear={(reason) => (reason === 'unknown_id' ? t('app.equipment.find.describeUnknown') : undefined)}
+        onDraft={(answer) => void drafted(answer)}
+      />
+      <div className="equipment-describe-said" role="status">
+        {said.map((line, index) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: the lines are said anew as a whole; two may be alike.
+          <p key={index} className="equipment-describe-line">
+            {line}
+          </p>
+        ))}
+      </div>
+    </div>
   );
 }
 

@@ -270,9 +270,9 @@ def test_a_stand_in_of_the_manager_approves_the_first_stage(place: Place) -> Non
 def test_leave_notices_use_the_products_words(place: Place) -> None:
     office = Office(place)
     asked = office.request("Vacation", *JUNE)
-    assert "A Vacation request is waiting for you" in office.titles("u-ben")
+    assert "Anna asked for Vacation" in office.titles("u-ben")
     office.approve(asked, "u-ben")
-    assert "A Vacation request is waiting for you" in office.titles("hr")
+    assert "Anna asked for Vacation" in office.titles("hr")  # whose it is, not the manager who approved before
     assert "U-Ben approved the first stage of a Vacation request" in office.titles("u-anna")
 
 

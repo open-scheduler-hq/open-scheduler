@@ -49,6 +49,8 @@ export interface EquipmentItem {
   calendarId: string | null;
   /** Its node in Equipment's tree; null when it is in no place of it. */
   node: string | null;
+  /** When it was made (an instant): Reports count its open hours from that day on. */
+  createdAt: string;
 }
 
 export interface EquipmentTree {
@@ -75,6 +77,7 @@ function itemOf(resource: ResourceOut, required: boolean, path: string[], node: 
     description: resource.description,
     calendarId: resource.calendar_id,
     node,
+    createdAt: resource.created_at,
   };
 }
 

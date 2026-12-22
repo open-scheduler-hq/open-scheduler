@@ -3,7 +3,8 @@
  * organization's pages, when the person sees more than one product), approvals with their count (for approvers,
  * beside the bell), the bell and the person's menu. On an account page it names the session's current organization;
  * without one only the person's menu shows, and nothing is polled. Under 600 px all but the name, approvals and the
- * bell fold behind "Menu".
+ * bell fold behind "Menu", and the header keeps one line: approvals become an icon with the count, as the bell is,
+ * and the instance's name ends in an ellipsis (app.css).
  */
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
@@ -121,7 +122,7 @@ export function Header(props: { organization: string | null; products?: boolean 
         )}
         <UserMenu organization={organization} admin={admin} />
       </nav>
-      {organization && approver && <ApprovalsLink organization={organization} count={approvals} />}
+      {organization && approver && <ApprovalsLink organization={organization} count={approvals} narrow={narrow} />}
       {organization && <Bell organization={organization} unread={unread} />}
     </header>
   );

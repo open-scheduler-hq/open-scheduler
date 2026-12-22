@@ -1,12 +1,16 @@
 /**
  * The leave types in Leave's Settings (M10 spec §5.2, §5.3): each with what holds for it, edited in its place, archived
  * and restored; a new one in one request. An edit may be two (the type, then whether it counts): when the second is
- * refused, the form shows what is stored now, with the refusal.
+ * refused, the form shows what is stored now, with the refusal. Turning "Needs approval" off leaves the type's waiting
+ * requests waiting: the form says how many, and so does "Saved.".
  */
+import type { ApiClient, Booking } from '@open-scheduler/core';
 import { useEffect, useRef, useState } from 'react';
 import { problemOf, unwrap } from '../../api/problems';
 import type { BookingTypeOut, BookingTypePatch } from '../../api/types';
+import { useApi } from '../../api/use-api';
 import { useI18n } from '../../i18n/provider';
+import { readAll } from '../../reads/pages';
 import { useClients } from '../../session/session';
 import { CheckboxField, Field } from '../../ui/field';
 import { Form } from '../../ui/form';
@@ -19,6 +23,26 @@ type Translate = (code: string, params?: Record<string, unknown>) => string;
 /** The allowance "counts" is about: the product's own (`PUT …/counts` changes that one). */
 export const vacationQuota = (data: LeaveData) =>
   data.quotas.find((quota) => quota.external_id === 'products.leave.vacation_days') ?? null;
+
+/** How many requests in Leave wait that `keep` takes, a series once. */
+export async function countWaiting(
+  library: ApiClient,
+  workspace: string,
+  keep: (item: Booking) => boolean,
+  signal?: AbortSignal,
+): Promise<number> {
+  const requested = await readAll((cursor) =>
+    unwrap(
+      library.GET('/v1/bookings', {
+        params: {
+          query: { workspace_id: workspace, status: ['requested'], limit: 200, ...(cursor ? { cursor } : {}) },
+        },
+        signal,
+      }),
+    ),
+  );
+  return new Set(requested.filter(keep).map((item) => item.series_id ?? item.id)).size;
+}
 
 export const HR_STAGE_KEY = 'hr';
 export const managerStage = (t: Translate): Stages[number] => ({
@@ -69,9 +93,14 @@ function typeChanges(
   return changes;
 }
 
-function Switches(props: { type: BookingTypeOut | null; counts: boolean | null }) {
+function Switches(props: {
+  type: BookingTypeOut | null;
+  counts: boolean | null;
+  /** The type's requests waiting now; null when unknown. */
+  waiting?: number | null;
+}) {
   const { t } = useI18n();
-  const { type } = props;
+  const { type, waiting } = props;
   const [approval, setApproval] = useState(type ? type.approval === 'required' : true);
   const [secret, setSecret] = useState(type?.privacy === 'private');
   return (
@@ -82,6 +111,11 @@ function Switches(props: { type: BookingTypeOut | null; counts: boolean | null }
         defaultChecked={approval}
         onChange={setApproval}
       />
+      <p className="field-hint" role="status">
+        {!approval && type?.approval === 'required' && waiting
+          ? t('app.leave.settings.waiting', { count: waiting })
+          : null}
+      </p>
       {props.counts !== null && (
         <CheckboxField name="counts" label={t('app.leave.settings.fact.counts')} defaultChecked={props.counts} />
       )}
@@ -118,6 +152,16 @@ export function TypesSection(props: SectionProps) {
   useEffect(() => {
     if (refusal) alert.current?.focus();
   }, [refusal]);
+  // The requests waiting for the type being edited, when it needs approval: they stay waiting if that's turned off.
+  const asked = data.types.find((type) => type.id === editing && type.approval === 'required')?.id ?? null;
+  const waiting = useApi(
+    (signal) =>
+      asked
+        ? countWaiting(library, props.workspace, (item) => item.booking_type_id === asked, signal)
+        : Promise.resolve(null),
+    [library, props.workspace, asked],
+  );
+  const count = waiting.loading ? null : (waiting.data ?? null);
 
   const patch = (type: BookingTypeOut, body: BookingTypePatch) =>
     unwrap(
@@ -159,7 +203,8 @@ export function TypesSection(props: SectionProps) {
       }
     }
     setEditing(null);
-    status.say(t('app.admin.saved'), true);
+    const left = changes.approval === 'none' ? count : null;
+    status.say(left ? t('app.leave.settings.savedWaiting', { count: left }) : t('app.admin.saved'), true);
     reload();
   };
 
@@ -240,7 +285,11 @@ export function TypesSection(props: SectionProps) {
                   label={t('app.leave.settings.color')}
                   defaultValue={type.color.toLowerCase()}
                 />
-                <Switches type={type} counts={quota ? quota.booking_type_ids.includes(type.id) : null} />
+                <Switches
+                  type={type}
+                  counts={quota ? quota.booking_type_ids.includes(type.id) : null}
+                  waiting={count}
+                />
               </Form>
             ) : (
               <div className="row-actions">

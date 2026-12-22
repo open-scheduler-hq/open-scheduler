@@ -56,10 +56,10 @@ re-seals the AI keys too; the app's does so even while the plugin is switched of
 
 ## AI workspace setup
 
-On **New workspace**, an organization's admin chooses **Describe it** (offered when setup is on), writes what they
-schedule in a few sentences (at most 4,000 characters), picks the workspace's language and whether to add a few sample
-bookings, and presses **Write it**. The AI writes a template, in the same format as a template file, and a short
-summary.
+Under Advanced → Workspaces, on **New workspace**, an organization's admin chooses **Describe it** (offered when setup
+is on), writes what they schedule in a few sentences (at most 4,000 characters), picks the workspace's language and
+whether to add a few sample bookings, and presses **Write it**. The AI writes a template, in the same format as a
+template file, and a short summary.
 
 - **Checked before it's shown.** Each answer is checked as applying it would check it: the document's shape,
   `describe`, and a dry run as the admin, so it keeps to the rules and to the admin's permissions. An answer that fails
@@ -90,10 +90,20 @@ summary.
 
 ## Booking from a sentence
 
-With the feature on (Organization → AI, "Booking from a sentence"), a workspace's page shows a field, **Describe a
-booking**: "I'm off Dec 23 – Jan 2", "the confocal microscope every Tuesday 9–11 in March". The booking form opens
-filled in, with a line above it saying what the AI understood; the form's own check shows conflicts, rules and quota
-use as it opens, and nothing is saved until the person saves it. Hosts call the same route:
+With the feature on (Organization → AI, "Booking from a sentence"), a field to describe a booking shows in three
+places:
+
+- **Leave's My leave**, "Describe your leave": "I'm off Dec 23 – Jan 2". Leave's request form opens filled in; an
+  employee's draft is always their own leave. See [the Leave guide](products/leave.md#describe-it).
+- **Equipment & rooms' Find & book**, "Describe what you need": "the microscope next Monday from 10 to 12". The time
+  goes into Find & book's own fields, and the booking dialog opens filled in when the item can be booked then;
+  otherwise a sentence says why. See [the Equipment & rooms guide](products/equipment.md#describe-it).
+- **A workspace's page under Advanced**, "Describe a booking": "the confocal microscope every Tuesday 9–11 in March".
+  The booking form opens filled in.
+
+My leave's form and a workspace's booking form open with a line saying what the AI understood, and Find & book's
+dialog with a line for whatever it left out (further items, repeated dates); the form's own check shows conflicts, rules and quota use as it opens, and
+nothing is saved until the person saves it. Resource planning has no such field. Hosts call the same route:
 `POST /v1/plugins/ai/bookings/propose` with `{workspace_id, text, locale}` (see the guide's recipe).
 
 - **What is sent:** the workspace's name and time zone, today's date, weekday and time there, the language, the booking

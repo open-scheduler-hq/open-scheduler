@@ -30,7 +30,10 @@ export interface Units {
 /** The most ids one read of the items asks for: the library's limit. */
 const IDS_A_READ = 100;
 
-/** The items of `ids` by id, at most `IDS_A_READ` ids a read; the library leaves unknown ones out. */
+/**
+ * The items of `ids` by id, at most `IDS_A_READ` ids a read; the library leaves unknown ones out. Today at the desk and
+ * an item's page name their loans' items with it.
+ */
 export async function readDeskItems(
   library: ApiClient,
   ids: Iterable<string>,

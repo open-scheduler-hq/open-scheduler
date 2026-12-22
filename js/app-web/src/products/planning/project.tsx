@@ -345,7 +345,12 @@ function People(props: { found: Hours; rows: readonly PlanRow[]; zone: string })
           cell: (person) => (
             <>
               {person.name}
-              {person.role && <span className="booking-status">{t('app.planning.shared.openRole')}</span>}
+              {person.role && (
+                <>
+                  {' '}
+                  <span className="booking-status">{t('app.planning.shared.openRole')}</span>
+                </>
+              )}
             </>
           ),
         },

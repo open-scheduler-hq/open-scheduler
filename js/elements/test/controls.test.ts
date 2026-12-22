@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { createTranslator } from '@open-scheduler/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Controls, type ControlsHandlers, type ControlsState } from '../src/controls';
+import { Controls, type ControlsHandlers, type ControlsState, timelineParts } from '../src/controls';
 
 const STATE: ControlsState = {
   view: 'week',
@@ -156,6 +156,23 @@ describe('Controls (M5 spec §8.2, §9, §10)', () => {
     translator = createTranslator('de');
     controls.render(STATE);
     expect(button.textContent).toBe('Auslastung');
+  });
+
+  it('leaves the Utilization toggle out of a timeline whose page says it has none (a leave calendar)', () => {
+    const button = named<HTMLButtonElement>('utilization');
+    controls.parts = timelineParts({ narrow: false, utilization: false });
+    controls.render(STATE);
+    expect(button.hidden).toBe(true);
+    expect(named('filter').hidden).toBe(false);
+    expect(named('today').hidden).toBe(false);
+    controls.parts = timelineParts({ narrow: true, utilization: true });
+    controls.render(STATE);
+    expect(button.hidden).toBe(false);
+    expect([...named<HTMLSelectElement>('view').options].map((option) => option.value)).toEqual([
+      'day',
+      'week',
+      'month',
+    ]); // narrow: the year left out
   });
 
   it('speaks German when the translator does', () => {

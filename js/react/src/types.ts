@@ -68,8 +68,8 @@ export type TimelineProps = CommonProps &
   EventProps<OsTimelineEventMap> & {
     view?: View;
     date?: string;
-    /** `percent` or `left`; a flag still means percent or off. */
-    utilization?: Flag | 'percent' | 'left';
+    /** `percent` or `left`; a flag still means percent or off; `none`: no strip and no toggle in the toolbar. */
+    utilization?: Flag | 'percent' | 'left' | 'none';
     groupBy?: GroupBy;
   };
 

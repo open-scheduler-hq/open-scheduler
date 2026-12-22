@@ -22,6 +22,7 @@ describe('readOptions', () => {
         live: true,
         controls: true,
         utilization: null,
+        utilizationToggle: true,
         viewGiven: false,
       },
     });
@@ -59,6 +60,7 @@ describe('readOptions', () => {
         live: false,
         controls: false,
         utilization: 'percent',
+        utilizationToggle: true,
         viewGiven: true,
       },
     });
@@ -73,6 +75,25 @@ describe('readOptions', () => {
     expect(
       [undefined, '', 'on', 'true', 'off', 'FALSE', ' Left ', 'percent', 'nonsense'].map((value) => utilization(value)),
     ).toEqual([null, 'percent', 'percent', 'percent', 'off', 'off', 'left', 'percent', 'percent']);
+  });
+
+  it('reads utilization `none` as no strip and no toggle, whatever the workspace says; else the toggle shows', () => {
+    const base = { 'api-base': '/scheduler', workspace: 'w1' };
+    const read = (value?: string) => {
+      const found = readOptions(reader(value === undefined ? base : { ...base, utilization: value }), TODAY);
+      return 'options' in found ? [found.options.utilization, found.options.utilizationToggle] : undefined;
+    };
+    expect([' None ', 'none'].map(read)).toEqual([
+      ['off', false],
+      ['off', false],
+    ]);
+    expect([undefined, '', 'off', 'left', 'percent'].map(read)).toEqual([
+      [null, true],
+      ['percent', true],
+      ['off', true],
+      ['left', true],
+      ['percent', true],
+    ]);
   });
 
   it('follows the workspace’s changes unless `live` is false or off', () => {

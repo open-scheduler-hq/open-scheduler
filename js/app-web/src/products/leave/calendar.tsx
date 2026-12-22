@@ -2,7 +2,7 @@
  * Leave's Team calendar (M10 spec §5.3): who is off today, and everyone's leave on the timeline, by month at first, in
  * the company's zone. A phone gets the timeline too, under the list. Drawing on it asks with Leave's own form, which
  * says the working days and records leave for the person drawn on, never for whoever draws. The toolbar's Subscribe is
- * the ICS plugin's.
+ * the ICS plugin's; it has no Utilization, which is Planning's (§7.2).
  */
 import type { Booking, Filter, Problem } from '@open-scheduler/core';
 import { Timeline } from '@open-scheduler/react';
@@ -133,6 +133,7 @@ function Calendar(props: BuiltinPageProps & { data: LeaveData }) {
         registry={leaveRegistry(registry)}
         getHeaders={getHeaders}
         filter={filter}
+        utilization="none"
         className="workspace-view"
         view={(url.scale ?? 'month') as 'month'}
         {...(url.date ? { date: url.date } : {})}

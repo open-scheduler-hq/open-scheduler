@@ -29,7 +29,9 @@ from open_scheduler.service import SchedulerSession
 from .directory import directory, locked_directory, standard_week
 from .leave.allowances import copy_defaults, drop_location
 from .models import LocationRow
-from .sync import CALENDAR_PREFIX
+from .planning.capacity import follow_plan_day, follow_working_day, hold_quotas
+from .planning.roles import move_open_roles
+from .sync import CALENDAR_PREFIX, people
 
 __all__ = [
     "LOCATION_FIELD",
@@ -202,7 +204,8 @@ def create_location(session: SchedulerSession, data: LocationIn) -> LocationOut:
 def update_location(session: SchedulerSession, id: uuid.UUID, patch: LocationPatch) -> LocationOut:
     with session.write() as s:
         session.authorize("products.location_write")
-        kind = locked_directory(s).person_type_id
+        found = locked_directory(s)
+        kind = found.person_type_id
         rows = _rows(s)
         row = next((r for r in rows if r.calendar_id == id), None)
         if row is None:
@@ -227,6 +230,15 @@ def update_location(session: SchedulerSession, id: uuid.UUID, patch: LocationPat
                 given["holidays"] = _holidays(country, region)
             calendar = session.calendars.update(id, CalendarPatch.model_validate(given))
             counts = people_by_location(session, kind)
+            # its working time changed (holidays and days off aren't working time): where Planning is added, its
+            # people's hours a day follow and their budgets are counted again from today (spec §7.2)
+            if {"weeks", "days_off", "country", "region"} & sent:
+                here = [p.id for p in people(session, kind) if p.fields.get("location") == str(id)]
+                first = found.first_location_id == id  # and the plan's day, which its open roles work (spec §7.1)
+                hold_quotas(session, here, open_roles=first)  # all of them before any row, in id order
+                follow_working_day(session, here, weeks_changed=True)
+                if first:
+                    follow_plan_day(session, week_changed=True)
         if patch.position is not None:
             _renumber(rows, row, patch.position)
         s.flush()
@@ -248,7 +260,8 @@ def _own_calendars_under(session: SchedulerSession, parent: uuid.UUID) -> list[u
 
 def delete_location(session: SchedulerSession, id: uuid.UUID) -> None:
     """Delete a location no person has, and its calendar; not the last one. The first location (people's default)
-    moves to the next in the list, and the Person type's calendar with it."""
+    moves to the next in the list, and the Person type's calendar with it, and Planning's Role type and open roles,
+    which work the first location's week (spec §7.1), whose hours a day become the plan's new day."""
     with session.write() as s:
         session.authorize("products.location_write")
         found = locked_directory(s)
@@ -260,16 +273,22 @@ def delete_location(session: SchedulerSession, id: uuid.UUID) -> None:
             raise LastLocation("the organization's only location can't be deleted")
         rest = [r for r in rows if r is not row]
         first = found.first_location_id if found.first_location_id != id else rest[0].calendar_id
+        moved = first != found.first_location_id
         with session.as_plugin():
             if people_by_location(session, found.person_type_id).get(str(id)):
                 raise LocationInUse("people work at this location")
+            hold_quotas(session, [], open_roles=True)  # before the open roles' rows, as booking writes lock them
             for calendar in _own_calendars_under(session, id):  # former staff's, kept for their bookings
                 session.calendars.update(calendar, CalendarPatch(parent_id=first))
             if session.resource_types.get(found.person_type_id).calendar_id == id:  # the Person type follows it
                 session.resource_types.update(found.person_type_id, ResourceTypePatch(calendar_id=first))
+            moved = move_open_roles(session, id, first) or moved
             session.calendars.delete(id)
         s.delete(row)
         drop_location(s, id)
         _renumber(rest)
         found.first_location_id = first
         s.flush()
+        if moved:  # the open roles work another week: the plan's day follows, their budgets are counted again
+            with session.as_plugin():
+                follow_plan_day(session, week_changed=True)

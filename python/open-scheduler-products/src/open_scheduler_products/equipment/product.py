@@ -6,7 +6,7 @@ import copy
 from collections.abc import Mapping
 from typing import Any, Final, cast
 
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 
 from open_scheduler.engine.fields import Issue
 from open_scheduler.errors import ValidationFailed
@@ -21,9 +21,11 @@ from open_scheduler.schemas import (
     WorkspaceOut,
 )
 from open_scheduler.service import SchedulerSession
+from open_scheduler.storage.models import ResourceType
 
+from ..leave.presets import fold
 from ..models import EquipmentCategoryRow, EquipmentItemRow, EquipmentReminderRow, QualificationRow
-from .categories import EQUIPMENT, MAINTENANCE_ID, add_category, category_external_id
+from .categories import EQUIPMENT, MAINTENANCE_ID, add_category, adopt_categories, category_external_id
 from .hours import HOURS_ID
 from .presets import PRESET_NAMES, Preset, booking_type, category_names, match_categories, resource_type
 
@@ -226,7 +228,9 @@ def _names(answers: Mapping[str, Any], key: str) -> list[str]:
 
 def setup(session: SchedulerSession, workspace: WorkspaceOut, answers: Mapping[str, Any]) -> None:
     """Turn the wizard's answers into Equipment's records, as the activating tenant admin: the opening hours (also when
-    an earlier Equipment left the calendar), the categories, a group per site, and everyone a borrower."""
+    an earlier Equipment left the calendar), the categories, a group per site, and everyone a borrower. The categories
+    an earlier Equipment left are taken first; a category the wizard names that one of them is (by its name, or for a
+    preset's name by its preset's id) isn't made again."""
     opening, closing = str(answers["opening"]), str(answers["closing"])
     if closing <= opening:
         raise ValidationFailed(
@@ -238,9 +242,22 @@ def setup(session: SchedulerSession, workspace: WorkspaceOut, answers: Mapping[s
     week = WeekPatternIn(days={"mon": day, "tue": day, "wed": day, "thu": day, "fri": day})
     session.calendars.update(hours.id, CalendarPatch(weeks=[week]))
     language = "de" if workspace.name == NAME["de"] else "en"
+    adopt_categories(session, workspace.id, language=language)
+    with session.read() as s:
+        held = s.execute(
+            select(ResourceType.name, ResourceType.external_id).join(
+                EquipmentCategoryRow, EquipmentCategoryRow.resource_type_id == ResourceType.id
+            )
+        )
+        names, ids = set[str](), set[str | None]()
+        for held_name, held_id in held:
+            names.add(fold(held_name))
+            ids.add(held_id)
     for name, preset in match_categories(_names(answers, "categories")):
         known = name.casefold() in {n.casefold() for n in PRESET_NAMES[preset].values()}
         external_id = category_external_id(preset) if known else None
+        if fold(name) in names or (external_id is not None and external_id in ids):
+            continue
         add_category(session, workspace.id, name, preset, language=language, external_id=external_id)
     groups = {n.label for n in session.nodes.list(workspace.id) if n.parent_id is None}
     for site in _names(answers, "sites"):

@@ -1,9 +1,8 @@
 # Open Scheduler: project context
 
-> **Status: M1–M9 are done; M10 (products) is specified; not yet released** (0.1.0 follows M10:
-> [`CHANGELOG.md`](CHANGELOG.md)). This file is the agreed technical design. v1 was built in milestones, each with
-> its own spec; the milestones are in [`docs/roadmap.md`](docs/roadmap.md), each milestone's spec in
-> [`docs/specs/`](docs/specs/).
+> **Status: M1–M10 are done; 0.1.0 is being prepared, not yet released** ([`CHANGELOG.md`](CHANGELOG.md)). This file
+> is the agreed technical design. v1 was built in milestones, each with its own spec; the milestones are in
+> [`docs/roadmap.md`](docs/roadmap.md), each milestone's spec in [`docs/specs/`](docs/specs/).
 
 ## 1. Vision
 
@@ -56,7 +55,9 @@ Every template needs:
 **Products** (M10, [spec](docs/specs/2026-12-18-m10-products.md)): the three templates grow into products an
 organization adds from the app, each a template plus a wizard, its roles, pages and notice texts. A plugin declares
 them; the library activates one per tenant in one write, and a workspace records its product. Writing one:
-[docs/developers/products.md](docs/developers/products.md).
+[docs/developers/products.md](docs/developers/products.md). The guides for their admins:
+[Leave](docs/products/leave.md), [Equipment & rooms](docs/products/equipment.md),
+[Resource planning](docs/products/planning.md).
 
 **Critical-path platform code** (Bryntum Community lacks it): availability blocks, filtering, tree grouping, recurrence
 expanded on the server, and time zones. Staffing also needs a custom utilization row.

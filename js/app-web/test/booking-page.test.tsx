@@ -1,8 +1,15 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { booking, page, ROOM, series, VACATION, WORKSPACE } from './bookings';
+import { EQUIPMENT_WORKSPACE, equipmentBooking, equipmentWorld } from './equipment';
 import { type FakeRequest, json, refused } from './fake-api';
+import { ALLOCATIONS, PLANNING_WORKSPACE, planningWorld } from './planning';
 import { apiFor, renderApp, sessionOut } from './render';
+
+const ZONE = process.env.TZ;
+afterEach(() => {
+  process.env.TZ = ZONE;
+});
 
 function api(routes: Parameters<typeof apiFor>[2] = {}) {
   return apiFor(sessionOut(), undefined, {
@@ -351,5 +358,75 @@ describe('handover on a booking’s page', () => {
     expect(await screen.findByText(/^Overdue: it was due back /)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Return' })).toBeTruthy();
     expect(screen.queryByLabelText(/End the booking now/)).toBeNull();
+  });
+});
+
+describe('a product’s booking', () => {
+  const pageOf = (item: { id: string }) => ({
+    'GET /api/v1/bookings/{booking_id}': () => json(item),
+    'GET /api/v1/bookings/{booking_id}/history': () =>
+      json({
+        items: [
+          { id: 'h-1', booking_id: item.id, status: 'confirmed', user_id: null, created_at: '2027-03-01T23:30:00Z' },
+        ],
+        next_cursor: null,
+        users: [],
+      }),
+  });
+  const zoneReads = (api: { requests: FakeRequest[] }, workspace: string) =>
+    api.requests.filter((request) => request.path === `/api/v1/workspaces/${workspace}`);
+  const historyTime = () =>
+    (screen.getByRole('heading', { level: 2, name: 'History' }).closest('section') as HTMLElement).querySelector('time')
+      ?.textContent;
+
+  it('shows an Equipment booking’s times and history in Equipment’s zone, not the browser’s', async () => {
+    process.env.TZ = 'America/Los_Angeles';
+    const item = equipmentBooking({ id: 'b-loan' }); // 10 to 11 on 22 March in Berlin; 2 to 3 AM in Los Angeles
+    const api = equipmentWorld({ more: pageOf(item) });
+    renderApp('/o/a/bookings/b-loan', api);
+    expect(await screen.findByText(/^Mar 22, 2027, 10:00\s–\s11:00\sAM$/)).toBeTruthy();
+    expect(historyTime()).toMatch(/^Mar 2, 2027, 12:30\sAM$/);
+    expect(zoneReads(api, EQUIPMENT_WORKSPACE)).toHaveLength(1);
+  });
+
+  it('shows a Planning allocation’s days and history in Planning’s zone, not the browser’s', async () => {
+    process.env.TZ = 'Asia/Tokyo';
+    const [item] = ALLOCATIONS as [(typeof ALLOCATIONS)[number]]; // 8 to 12 March, whole days in Berlin
+    const api = planningWorld({ more: pageOf(item) });
+    renderApp(`/o/a/bookings/${item.id}`, api);
+    expect(await screen.findByText(/^Mar 8\s–\s12, 2027$/)).toBeTruthy();
+    expect(historyTime()).toMatch(/^Mar 2, 2027, 12:30\sAM$/);
+    expect(zoneReads(api, PLANNING_WORKSPACE)).toHaveLength(1);
+  });
+
+  it('names the product’s zone to a reader in another one, as an item’s page does', async () => {
+    process.env.TZ = 'America/Los_Angeles';
+    renderApp('/o/a/bookings/b-loan', equipmentWorld({ more: pageOf(equipmentBooking({ id: 'b-loan' })) }));
+    expect(await screen.findByText(/^Mar 22, 2027, 10:00\s–\s11:00\sAM$/)).toBeTruthy();
+    expect(screen.getByText('Times here are in Europe/Berlin time.')).toBeTruthy();
+  });
+
+  it('names it for every product: a Planning allocation’s page, in German', async () => {
+    process.env.TZ = 'Asia/Tokyo';
+    const [item] = ALLOCATIONS as [(typeof ALLOCATIONS)[number]];
+    renderApp(`/o/a/bookings/${item.id}`, planningWorld({ language: 'de', more: pageOf(item) }));
+    expect(await screen.findByText('Die Zeiten hier gelten in der Zeitzone Europe/Berlin.')).toBeTruthy();
+  });
+
+  it('names no zone to a reader in the product’s own', async () => {
+    process.env.TZ = 'Europe/Berlin';
+    renderApp('/o/a/bookings/b-loan', equipmentWorld({ more: pageOf(equipmentBooking({ id: 'b-loan' })) }));
+    expect(await screen.findByText(/^Mar 22, 2027, 10:00\s–\s11:00\sAM$/)).toBeTruthy();
+    expect(screen.queryByText(/Times here are in/)).toBeNull();
+  });
+
+  it('reads no zone for a workspace without a product: its times stay in the viewer’s', async () => {
+    process.env.TZ = 'Asia/Tokyo';
+    const plain = api();
+    renderApp('/o/a/bookings/b-1', plain);
+    expect(await screen.findByText('Enjoy')).toBeTruthy();
+    expect(zoneReads(plain, WORKSPACE.id)).toEqual([]);
+    expect(historyTime()).toMatch(/^Dec 1, 2026, 6:00\sPM$/); // 09:00 UTC in Tokyo
+    expect(screen.queryByText(/Times here are in/)).toBeNull();
   });
 });

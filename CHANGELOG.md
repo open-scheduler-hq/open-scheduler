@@ -7,7 +7,17 @@ packages, the npm packages, the container images and the Helm chart share one ve
 
 ## [Unreleased]
 
-Everything below will be the first release, 0.1.0: the v1 roadmap ([docs/roadmap.md](docs/roadmap.md), M1–M9).
+Everything below will be the first release, 0.1.0: the v1 roadmap ([docs/roadmap.md](docs/roadmap.md), M1–M10).
+
+0.1.0 offers three products, which an organization adds from the app at setup or later. Each has its own pages,
+roles, setup questions and emails; Leave and Resource planning share one list of people and locations:
+
+- **Leave** ([guide](docs/products/leave.md)): requests approved by the manager, then HR; allowances per location
+  with carry-over and pro-rating; the team calendar; reports.
+- **Equipment & rooms** ([guide](docs/products/equipment.md)): finding and booking items and meeting rooms;
+  qualifications; check-out, return and overdue loans at the desk; the catalogue with CSV files and QR codes.
+- **Resource planning** ([guide](docs/products/planning.md)): people and open roles by team, allocations to projects
+  with budgets, utilization, reports.
 
 ### Changed
 
@@ -47,6 +57,15 @@ Everything below will be the first release, 0.1.0: the v1 roadmap ([docs/roadmap
 
 ### Fixed
 
+- **The workspace's own bookings read on any type color:** a timeline's bar, a calendar's all-day bar and block, and a
+  request drew their text in so much of the type's color, or faded, that a very light or very dark color read at
+  under 3:1. Now their text is the type's color mixed into black or white, at 4.5:1 or more in light and dark, and
+  neither all-day bars nor requests fade as a whole. Selected bars keep that contrast too.
+- **Requests in the calendar's day and week views look like requests:** their hatch lay under the entry's block and
+  never showed. It's on the block now, as light as in the other views, so the text keeps its contrast.
+- **Another workspace's bars on a timeline and entries in a calendar read in dark mode:** the whole bar was faded, its
+  text too (about 3:1, dark green "Vacation" on a dark green fill). Now only the fill fades (`--os-other-opacity`), and the text, the type's
+  color mixed into the element's in normal weight, reads at 4.5:1 or more in light and dark (`--os-other-text-color`).
 - **Going back to an older version with PostgreSQL:** the documented restore, `pg_restore --clean`, failed when the
   newer version had added tables, and the next upgrade then stopped. [docs/self-hosting.md](docs/self-hosting.md) now
   restores into a new database, and says how to go back.
@@ -60,6 +79,16 @@ Everything below will be the first release, 0.1.0: the v1 roadmap ([docs/roadmap
   ignores a stop signal it has no handler for, and the server sets one only after loading its code and settings. Both
   images now run tini as process 1, which hands the signal on.
 - **The timeline asks once when it opens:** on a connection slower than a fifth of a second it loaded everything twice.
+- **The sample company's project budgets counted open roles round the clock:** its allocations were counted before
+  the Role type had a working week, so "Data migration" read 826 h used where 298 h were planned. Planning's setup
+  counts the budgets again once the week is there, and the daily check gives a Role type left without one its week back.
+- **Leave's emails:** an approval or a decline left out the approver's comment, and a request didn't say whose it was.
+- **Today at the desk** listed maintenance that hadn't begun under "Out of service", with "Back in service": it's in
+  "Out of service later" now, where it can be called off. The folded list of loans due later says so.
+- **Adding Equipment & rooms again** takes up the categories left behind, those renamed too; a per-person limit shared
+  by categories forgets a deleted one and keeps up with a rename. Categories sort by name, accents and case aside.
+- **"Also away then"** in Approvals counts the whole team, its sub-teams too; a booking's own page shows its times in
+  its product's time zone and says which when it isn't the reader's.
 - **A budget's page in the app counted hours still waiting for approval twice:** the balance's used figure already holds
   them.
 - **A week's first day asked for in a locale tag** (`en-US-u-fw-mon`) is honoured by browsers without week data, such
@@ -128,14 +157,18 @@ Everything below will be the first release, 0.1.0: the v1 roadmap ([docs/roadmap
   of service; a return with a problem note that takes the loan's units out of service), and an item's page, which its
   QR code opens, with what is out of service and the desk's loans and hand-overs. Approvals say when a request's item is
   out of service. Today at the desk also lists, folded, the loans out and due later, and names only the items it shows.
-  In English and German, without the library's words.
+  "Describe what you need" on Find & book, when AI is on: a sentence puts its time in Find & book's fields and opens
+  the booking dialog filled in, for an item the person may book; nothing is booked before they confirm. In English and
+  German, without the library's words.
 - **Resource planning** (M10 spec §7), the third product: projects with a client, dates, a status and an hour budget,
   made by planners who aren't admins; open roles; the Schedule (people by team and open roles, the utilization row,
   filters by team, job role, skill, project, client and location; planners draw to allocate in hours a day or percent,
   with the hours it adds to the budget shown first); Swap in a person, for all of a role's allocations or a period;
   Projects and a project's page (who's on it, hours by week against the budget); My schedule; Reports (utilization per
   person, team and job role as a table and a heatmap, planned hours per project and client, CSV); Settings (clients,
-  the default allocation). In English and German, on desktop and phone.
+  the default allocation). A person's hours a day follow their working week (the length most of their working days
+  have), and open roles the first location's, unless an admin set them; budgets are then counted again from today. In
+  English and German, on desktop and phone.
 - **Equipment & rooms' admin pages** (M10 spec §6.3): the Catalogue (the tree of sites, groups and items, categories
   and their fields, an item's form with its picture, place, retiring and deleting; each category's items downloaded and
   imported as CSV in Equipment's words; QR sheets of a group or of everything), Qualifications (ending in the next 30
@@ -154,11 +187,15 @@ Everything below will be the first release, 0.1.0: the v1 roadmap ([docs/roadmap
   (`"admins"`). Notice kinds name the values that are dates or users (`date_values`, `user_values`), written out for
   each reader. A webhook on `workspace.*` gets the event too, without its `about`.
 - **The notification settings name a plugin's notices** by the plugin's own text `<kind>.name`; they showed the kind's id.
+- **Every built-in booking and series notice offers `{resource}`**, the names of the booking's resources, so a text can
+  say whose leave or which item it is. Leave's request email names the person: "Anna asked for Vacation".
 - **For plugins:** inside `as_plugin()`, a booking with `override_rules` is saved over a capacity conflict too, which
   comes back as an overridden warning; `RefusalCheck` has the time (`now`) and the workspace's `time_zone`.
 - **`<os-balances>` and `<Balances>` take a `registry`**, as the other elements do: a page can replace their texts.
 - **`os-new-booking`**, sent by `<os-timeline>` and `<os-calendar>` when a new booking is drawn: a page with a form of its
   own calls `preventDefault()` and opens that instead.
+- **`<os-timeline utilization="none">`** keeps the strip off and leaves "Utilization" out of the toolbar, for a page
+  where capacity means nothing (Leave's team calendar).
 - **A person's page says when their Email isn't their account's verified email** (`PersonOut.email_differs`, for
   people managers), and the host says whether it can tell (`SchedulerSession.finds_members()`).
 - **The products plugin's own OpenAPI document** (`python/open-scheduler-products/openapi.json`), from which the web

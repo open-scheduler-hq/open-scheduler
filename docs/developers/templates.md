@@ -1,10 +1,16 @@
 # Templates
 
+This page is for developers. The app's three products, [Leave](../products/leave.md),
+[Equipment & rooms](../products/equipment.md) and [Resource planning](../products/planning.md), are made from these
+templates; their guides are for the admins who use them, and [Writing a product plugin](products.md) shows how a
+plugin turns a template into a product.
+
 Open Scheduler ships three ready-made workspaces in the `open-scheduler-products` package: vacation and absence,
 equipment booking, and project staffing. Each is a template (a workspace's setup as a JSON document, see
 [the guide's §15](../getting-started.md#15-templates)) with sample people, things and bookings, so a new installation has
-something to look at and to change. Nothing in the engine knows a vacation, a microscope or a project: the templates
-only switch on general features, and a template of your own can do the same.
+something to look at and to change. In the app, an admin applies one under Advanced → Workspaces → "New workspace".
+Nothing in the engine knows a vacation, a microscope or a project: the templates only switch on general features, and
+a template of your own can do the same.
 
 ## Where a template's workspace is
 

@@ -6,7 +6,9 @@ import { json, refused } from './fake-api';
 import {
   expectLeaveWords,
   HR,
+  LEAVE_WORKSPACE,
   type LeaveWorld,
+  leave,
   leaveWorld,
   SICK,
   TYPES,
@@ -169,6 +171,79 @@ describe('Leave types', () => {
         { key: 'hr', label: 'HR', approvers: { permission: 'booking.approve' } },
       ],
     });
+  });
+
+  it('says how many requests wait when approval is turned off, and that they stay waiting', async () => {
+    const waiting = (id: string, type: string, series: string | null = null) =>
+      leave('p-ben', '2027-01-18T23:00:00Z', '2027-01-19T23:00:00Z', {
+        id,
+        status: 'requested',
+        approval_stage: 'manager',
+        booking_type_id: type,
+        series_id: series,
+      });
+    const api = world({
+      // Two of Vacation's: one alone, and a series of two dates; one of Unpaid leave's.
+      bookings: [
+        waiting('b-1', 't-vacation'),
+        waiting('b-2', 't-vacation', 's-1'),
+        waiting('b-3', 't-vacation', 's-1'),
+        waiting('b-4', 't-unpaid'),
+      ],
+      more: { 'PATCH /api/v1/booking-types/{booking_type_id}': () => json({ ...VACATION, approval: 'none' }) },
+    });
+    renderApp('/o/a/leave/settings', api);
+    const form = await edit('Vacation');
+    const said = '2 requests for this leave type are waiting. They stay waiting until they’re approved or declined.';
+    await waitFor(() => expect(api.requests.some((request) => request.query.get('status') === 'requested')).toBe(true));
+    expect(form.queryByText(said)).toBeNull();
+    fireEvent.click(box(form, 'Needs approval'));
+    expect(await form.findByText(said)).toBeTruthy();
+    fireEvent.click(box(form, 'Needs approval'));
+    expect(form.queryByText(said)).toBeNull();
+    fireEvent.click(box(form, 'Needs approval'));
+    fireEvent.click(form.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Saved. 2 requests still wait until they’re approved or declined.')).toBeTruthy();
+    expect(sent(api)).toEqual([['PATCH', '/booking-types/t-vacation', { approval: 'none' }]]);
+    const asked = api.requests.find((request) => request.query.get('status') === 'requested');
+    expect(asked?.query.get('workspace_id')).toBe(LEAVE_WORKSPACE);
+  });
+
+  it('says nothing of waiting requests when none waits, or for a type that needs no approval', async () => {
+    const api = world({
+      more: { 'PATCH /api/v1/booking-types/{booking_type_id}': () => json({ ...VACATION, approval: 'none' }) },
+    });
+    renderApp('/o/a/leave/settings', api);
+    const form = await edit('Vacation');
+    fireEvent.click(box(form, 'Needs approval'));
+    await waitFor(() => expect(api.requests.some((request) => request.query.get('status') === 'requested')).toBe(true));
+    expect(form.queryByText(/waiting/)).toBeNull();
+    fireEvent.click(form.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Saved.')).toBeTruthy();
+    // Sick leave needs no approval: nothing waits for it, so nothing is read.
+    const reads = api.requests.length;
+    await edit('Sick leave');
+    expect(api.requests.slice(reads).some((request) => request.query.get('status') === 'requested')).toBe(false);
+  });
+
+  it('says in German how many wait', async () => {
+    const api = world({
+      language: 'de',
+      bookings: [leave('p-ben', '2027-01-18T23:00:00Z', '2027-01-19T23:00:00Z', { status: 'requested' })],
+    });
+    renderApp('/o/a/leave/settings', api);
+    const row = within(
+      (await screen.findByRole('heading', { level: 3, name: 'Vacation' })).closest('li') as HTMLElement,
+    );
+    fireEvent.click(row.getByRole('button', { name: 'Vacation bearbeiten' }));
+    const form = within(await screen.findByRole('form', { name: 'Vacation bearbeiten' }));
+    fireEvent.click(box(form, 'Mit Genehmigung'));
+    expect(
+      await form.findByText(
+        'Ein Antrag für diese Abwesenheitsart wartet. Er wartet weiter, bis er genehmigt oder abgelehnt wird.',
+      ),
+    ).toBeTruthy();
+    expectLeaveWords(screen.getByRole('main'));
   });
 
   it('says that HR approves what managers can’t see', async () => {

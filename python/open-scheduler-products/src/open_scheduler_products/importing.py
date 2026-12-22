@@ -20,6 +20,7 @@ from open_scheduler.service import SchedulerSession
 from .directory import locked_directory
 from .leave.allowances import sync_allowances
 from .models import LocationRow
+from .planning.capacity import follow_working_day, hold_quotas
 from .sync import sync_person, sync_trees
 
 __all__ = ["BODY_LIMIT", "PeopleImportIn", "import_people"]
@@ -91,6 +92,8 @@ def import_people(session: SchedulerSession, data: PeopleImportIn) -> ResourceIm
         with session.as_plugin():
             rows = s.scalars(select(LocationRow).order_by(LocationRow.position, LocationRow.created_at))
             names = _location_names(session, [r.calendar_id for r in rows])
+            if not data.dry_run:  # the rows it changes aren't known yet: everyone's, before any of them is written
+                hold_quotas(session)
         answer = import_resources(
             session,
             csv=_prepared(data.csv, columns, names),
@@ -106,4 +109,5 @@ def import_people(session: SchedulerSession, data: PeopleImportIn) -> ResourceIm
                     sync_person(session, person_id)
                 sync_trees(session, changed)
                 sync_allowances(session, changed)
+                follow_working_day(session, changed)  # where Planning is added (spec §7.2)
         return answer

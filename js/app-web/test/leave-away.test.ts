@@ -1,7 +1,8 @@
 /** Who is away in a span (M10 spec §5.3): for "Off today" and an approval's "Also away then". */
 import { describe, expect, it } from 'vitest';
 import { awayIn } from '../src/products/leave/away';
-import { leave, timelineOut } from './leave';
+import { resourceOut } from './admin';
+import { LEAVE_WORKSPACE, leave, NODES, RESOURCES, timelineOut } from './leave';
 
 const day = { start: '2027-01-10T23:00:00Z', end: '2027-01-11T23:00:00Z' }; // Monday 11 January in Berlin
 const names = (read: ReturnType<typeof timelineOut>, options?: Parameters<typeof awayIn>[2]) =>
@@ -40,6 +41,37 @@ describe('awayIn', () => {
     });
     expect(names(read)).toEqual(['Alice', 'Ben', 'Cleo', 'Dan']);
     expect(names(read, { teamOf: 'p-alice' })).toEqual(['Ben']);
+    expect(names(read, { teamOf: 'p-dan' })).toEqual([]);
+  });
+
+  it('counts a team as the "most of a team away" rule does: everyone in it, its sub-teams too', () => {
+    // Eve is in Platform, a team inside Engineering; Fay in Mobile, inside Platform.
+    const nodes = [
+      ...NODES,
+      { id: 'n-platform', workspace_id: LEAVE_WORKSPACE, parent_id: 'n-eng', resource_id: null, label: 'Platform' },
+      { id: 'n-mobile', workspace_id: LEAVE_WORKSPACE, parent_id: 'n-platform', resource_id: null, label: 'Mobile' },
+      { id: 'n-eve', workspace_id: LEAVE_WORKSPACE, parent_id: 'n-platform', resource_id: 'p-eve', label: null },
+      { id: 'n-fay', workspace_id: LEAVE_WORKSPACE, parent_id: 'n-mobile', resource_id: 'p-fay', label: null },
+    ].map((node, position) => ({ position, ...node }));
+    const resources = [
+      ...RESOURCES,
+      resourceOut({ id: 'p-eve', name: 'Eve', resource_type_id: 'type-person' }),
+      resourceOut({ id: 'p-fay', name: 'Fay', resource_type_id: 'type-person' }),
+    ];
+    const read = timelineOut({
+      nodes,
+      resources,
+      bookings: ['p-ben', 'p-cleo', 'p-dan', 'p-eve', 'p-fay'].map((person) => leave(person, day.start, day.end)),
+    });
+    expect(names(read, { teamOf: 'p-alice' })).toEqual(['Ben', 'Eve', 'Fay']);
+    expect(awayIn(read, day, { teamOf: 'p-alice' }).map((item) => item.team)).toEqual([
+      'Engineering',
+      'Platform',
+      'Mobile',
+    ]);
+    // Eve's team is Platform: Engineering's others aren't in it.
+    expect(names(read, { teamOf: 'p-eve' })).toEqual(['Fay']);
+    expect(names(read, { teamOf: 'p-fay' })).toEqual([]);
     expect(names(read, { teamOf: 'p-dan' })).toEqual([]);
   });
 

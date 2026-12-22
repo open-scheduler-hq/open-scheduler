@@ -4,6 +4,7 @@ roles and allocations; adding it to an organization with Leave and people (Revie
 
 from collections.abc import Iterator
 from datetime import UTC, datetime
+from decimal import Decimal
 
 import pytest
 from sqlalchemy import select
@@ -15,8 +16,8 @@ from open_scheduler_products.models import PlanningClientRow, PlanningPlanRow, P
 from open_scheduler_products.planning import planning_product
 
 from .leave_helpers import activate_leave, linked, types_of
-from .people_helpers import PEOPLE, Place, place_at
-from .planning_helpers import PLANNING, Plan, activate_planning, working_week
+from .people_helpers import LOCATIONS, PEOPLE, Place, place_at
+from .planning_helpers import API, PLANNING, Plan, activate_planning, run_check, working_week
 
 NOW = datetime(2027, 3, 10, 8, tzinfo=UTC)
 
@@ -131,6 +132,62 @@ def test_samples_make_clients_projects_budgets_open_roles_and_allocations(place:
     assert place.call("GET", "/bookings", status=200, params={**window, "limit": 200})["items"]
     people = place.call("GET", PEOPLE, status=200)["items"]
     assert not {"Developer", "Designer"} & {p["name"] for p in people}  # roles aren't people
+
+
+def _sample_budgets(plan: Plan) -> dict[str, tuple[Decimal, Decimal, dict[str, Decimal]]]:
+    """Each sample project's budget `used`, its planned hours, and those per person or open role, by its name."""
+    found: dict[str, tuple[Decimal, Decimal, dict[str, Decimal]]] = {}
+    for project in plan.state()["projects"]:
+        window = {"from": "2027-02-01", "to": "2027-06-01", "step": "month", "project": project["booking_type_id"]}
+        hours = plan.call("GET", f"{API}/hours", status=200, params=window)
+        quota = project["budget"]["quota_id"]
+        (balance,) = plan.call("GET", f"/quotas/{quota}/balances", status=200)["items"]
+        (own,) = hours["projects"]
+        rows = {r["resource_id"]: sum((Decimal(str(h)) for h in r["hours"]), Decimal(0)) for r in hours["people"]}
+        total = sum((Decimal(str(h)) for h in own["hours"]), Decimal(0))
+        found[project["name"]] = (Decimal(str(balance["used"])), total, rows)
+    return found
+
+
+@pytest.mark.parametrize("people_first", [True, False], ids=["people_set_up_first", "people_set_up_by_planning"])
+def test_the_samples_budgets_count_the_working_hours_of_people_and_open_roles(place: Place, people_first: bool) -> None:
+    """The samples' allocations are counted against their budgets while the template is applied, before setup gives
+    the Role type the first location's week (and, when Planning sets People up, the Person type too): each budget's
+    `used` is still its people's and open roles' planned hours, and the open Developer works its location's days, not
+    round the clock (April 1 to 28 2027: 20 weekdays, Easter falls in March, so 20 days of 8 hours)."""
+    if people_first:
+        plan = activate_planning(place, samples=True)
+    else:  # given basics, Planning's setup sets People up itself, after the template made the Person type
+        plan = activate_planning(place, samples=True, time_zone="Europe/Berlin")
+    (first, *_) = place.call("GET", LOCATIONS, status=200)["items"]
+    assert place.call("GET", f"/resource-types/{plan.role_type}", status=200)["calendar_id"] == first["id"]
+    assert place.call("GET", f"/resource-types/{plan.person_type}", status=200)["calendar_id"] == first["id"]
+    budgets = _sample_budgets(plan)
+    assert set(budgets) == {"Website relaunch", "Mobile app", "Data migration"}
+    for name, (used, total, rows) in budgets.items():
+        assert used == total == sum(rows.values(), Decimal(0)), name
+    developer = next(r["id"] for r in plan.state()["roles"] if r["name"] == "Developer")
+    assert budgets["Data migration"][2][developer] == 160
+
+
+def test_the_daily_check_gives_the_role_type_its_week_again_and_counts_its_budgets_again(place: Place) -> None:
+    """A Role type without a calendar (cleared under Advanced) counts an open role's allocations round the clock: the
+    daily check gives it the first location's week again and counts the budgets that count an open role's allocations
+    again, from their first day, so they're their people's and open roles' planned hours once more."""
+    plan = activate_planning(place, samples=True)
+    right = _sample_budgets(plan)
+    place.call("PATCH", f"/resource-types/{plan.role_type}", {"calendar_id": None}, status=200)
+    for project in plan.state()["projects"]:
+        place.call("POST", f"/quotas/{project['budget']['quota_id']}/recompute", status=200)
+    assert _sample_budgets(plan)["Data migration"][0] > right["Data migration"][0]  # the Developer round the clock
+    run_check(place)
+    (first, *_) = place.call("GET", LOCATIONS, status=200)["items"]
+    assert place.call("GET", f"/resource-types/{plan.role_type}", status=200)["calendar_id"] == first["id"]
+    assert _sample_budgets(plan) == right
+    for name, (used, total, rows) in right.items():
+        assert used == total == sum(rows.values(), Decimal(0)), name
+    run_check(place)  # nothing more to do: the calendar stays
+    assert place.call("GET", f"/resource-types/{plan.role_type}", status=200)["calendar_id"] == first["id"]
 
 
 def test_the_product_alone_has_no_samples(place: Place) -> None:

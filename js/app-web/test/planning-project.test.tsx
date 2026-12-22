@@ -271,7 +271,7 @@ describe('a project’s page', () => {
     expect(personRow('p-ben')).toBeNull();
     const role = personRow('r-designer')?.textContent ?? '';
     expect(role).toContain('Senior designer');
-    expect(role).toContain('Open role');
+    expect(role).toContain('Senior designer Open role'); // a space between the name and its chip
     expect(role).toContain('Mar 15, 2027 – Mar 26, 2027, 8 h a day');
     expect(role).toContain('40 h');
     // People first, by name; then the open roles.

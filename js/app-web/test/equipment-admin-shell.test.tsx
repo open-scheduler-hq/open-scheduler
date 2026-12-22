@@ -257,6 +257,7 @@ describe('buildTree', () => {
       description: null,
       calendarId: null,
       node: 'n-laptop',
+      createdAt: '2026-01-01T00:00:00Z',
     });
     expect(tree.items.get('r-microscope')).toMatchObject({ required: false, path: ['Main', 'Lab'], capacity: 1 });
     expect(tree.items.get('r-old')).toMatchObject({ activeUntil: '2026-06-30', path: ['Main', 'Lab'], node: 'n-old' });

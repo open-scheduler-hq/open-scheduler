@@ -5,8 +5,9 @@
  * imports it back with three more items, which a Place puts in a new group of the site (a dry run first: the
  * downloaded item unchanged, three new); opens that group's QR codes; gives a borrower a qualification for the
  * category; and sets a closed day in Settings' opening hours. A borrower then books a meeting room on Rooms: on the
- * desktop by drawing an hour on the calendar and with "Book" (with a note, which then names the booking there), on the
- * phone with "Book" and the day and times picked in its dialog, opened before the calendar is done. Every page speaks
+ * desktop by drawing on the calendar, in the room's 15-minute steps (§1.4 item 4), and with "Book" (with a note, which
+ * then names the booking there), on the phone with "Book" and the day and times picked in its dialog, opened before
+ * the calendar is done. Every page speaks
  * of items, categories and sites (§9). Equipment is open all week, all day, without public holidays, and the bookings
  * are a week ahead, so the test doesn't depend on the day or the hour it runs.
  */
@@ -450,21 +451,23 @@ for (const run of RUNS) {
       };
       const wanted: string[] = [];
       if (desktop) {
-        // A week on: an hour drawn on its first day, then "Book", which starts at 9 on the day shown.
+        // A week on: 08:18–08:42 drawn on its first day books the room in its category's 15-minute steps, the start
+        // rounded down and the end up: 08:15–08:45 (an hour's steps would make it 08:00–09:00). Then "Book", which
+        // starts at 9 on the day shown, for an hour.
         await ben.getByRole('button', { name: t('app.equipment.rooms.forward'), exact: true }).click();
         await expect(ben).toHaveURL(new RegExp(`date=${roomDay}`));
         await expect(async () => {
-          await draw(ben, roomDay, 8.1, 8.9);
+          await draw(ben, roomDay, 8.3, 8.7);
           await expect(dialog).toBeVisible({ timeout: 1_000 });
         }).toPass({ timeout: 15_000 });
         await book();
-        wanted.push(`${roomDay} 08:00`);
+        wanted.push(`${roomDay} 08:15–08:45`);
         await bookButton.click();
         await expect(dialog.getByLabel(t('app.equipment.book.day'), { exact: true })).toHaveValue(roomDay);
         await expect(dialog.getByLabel(t('app.equipment.book.from'), { exact: true })).toHaveValue('09:00');
         await dialog.getByLabel(t('app.equipment.book.note'), { exact: true }).fill(words.note);
         await book();
-        wanted.push(`${roomDay} 09:00`);
+        wanted.push(`${roomDay} 09:00–10:00`);
         // Each booking says what it is for: its note, else whom it is for.
         const entries = ben.locator('os-calendar .b-cal-event-wrap');
         await expect(entries).toHaveCount(2);
@@ -477,7 +480,7 @@ for (const run of RUNS) {
         await dialog.getByLabel(t('app.equipment.book.from'), { exact: true }).fill('10:00');
         await dialog.getByLabel(t('app.equipment.book.to'), { exact: true }).fill('11:00');
         await book();
-        wanted.push(`${roomDay} 10:00`);
+        wanted.push(`${roomDay} 10:00–11:00`);
       }
       // The calendar's toolbar (Export CSV, Subscribe) doesn't show: Rooms is for booking.
       await expect(ben.locator('os-calendar .b-day-view-day-detail').first()).toBeVisible();
@@ -487,11 +490,10 @@ for (const run of RUNS) {
         'GET',
         `/bookings?resource_id=${made.room}&from=${addDays(roomDay, -1)}T00:00:00Z&to=${addDays(roomDay, 2)}T00:00:00Z`,
       );
-      expect(bookings.items.map((booking) => localIn(booking.start, ZONE)).sort()).toEqual(wanted);
-      for (const booking of bookings.items) {
-        expect(Date.parse(booking.end) - Date.parse(booking.start)).toBe(3_600_000);
-        expect(booking.status).toBe('confirmed');
-      }
+      const span = (booking: { start: string; end: string }) =>
+        `${localIn(booking.start, ZONE)}–${localIn(booking.end, ZONE).slice(11)}`;
+      expect(bookings.items.map(span).sort()).toEqual(wanted);
+      for (const booking of bookings.items) expect(booking.status).toBe('confirmed');
 
       expect(problems(ben)).toEqual([]);
       await ben.context().close();

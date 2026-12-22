@@ -218,16 +218,18 @@ function Details(props: { person: Person; type: ResourceTypeOut; locations: read
 
 /**
  * The working week: a people manager gives the person a week of their own or goes back to their location's; anyone
- * else reads the person's own week where the server sends it.
+ * else reads the person's own week where the server sends it. Where Planning is added, everyone reads the hours a day
+ * it counts for the person, which follow their week (M10 spec §7.2).
  */
 function WorkingWeek(props: { person: Person; manage: boolean; onSaved(person: Person): void }) {
   const { t, tag, translator } = useI18n();
   const { products } = useClients();
   const own = props.person.weeks ?? null;
+  const hours = props.person.hours_per_day ?? null;
   const [fromLocation, setFromLocation] = useState(own === null || own.length === 0);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  if (!props.manage && (own === null || own.length === 0)) return null;
+  if (!props.manage && (own === null || own.length === 0) && hours === null) return null;
 
   const save = async (form: HTMLFormElement) => {
     setBusy(true);
@@ -253,6 +255,7 @@ function WorkingWeek(props: { person: Person; manage: boolean; onSaved(person: P
   return (
     <section className="person-week">
       <h2>{t('app.people.week')}</h2>
+      {hours !== null && <p className="person-hours">{t('app.people.hoursPerDay', { hours })}</p>}
       {props.manage ? (
         <form
           className="form"
@@ -278,9 +281,9 @@ function WorkingWeek(props: { person: Person; manage: boolean; onSaved(person: P
             </button>
           </div>
         </form>
-      ) : (
+      ) : own !== null && own.length > 0 ? (
         <ul>
-          {(own ?? []).flatMap((week, index) =>
+          {own.flatMap((week, index) =>
             DAYS.filter((day) => (week.days?.[day] ?? []).length > 0).map((day) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: a week's place is its key.
               <li key={`${index}:${day}`}>
@@ -291,7 +294,7 @@ function WorkingWeek(props: { person: Person; manage: boolean; onSaved(person: P
             )),
           )}
         </ul>
-      )}
+      ) : null}
     </section>
   );
 }

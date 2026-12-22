@@ -21,7 +21,9 @@
   day (spec §7.1). Read `FOR UPDATE` before a client or project is made or renamed, so names stay unique.
 - `osp_products_planning_client`: Planning's clients, each a name and a color (spec §7.1).
 - `osp_products_planning_project`: a project's client, dates, status and budget (the quota that is its budget: no other
-  quota counting the project is), keyed by its booking type (spec §7.1)."""
+  quota counting the project is), keyed by its booking type (spec §7.1).
+- `osp_products_person_capacity`: the hours a day Planning last gave a person, their working day (spec §7.2), so a
+  capacity an admin set otherwise under Advanced is told apart and kept."""
 
 import uuid
 from datetime import date, datetime
@@ -32,7 +34,7 @@ from sqlalchemy import Boolean, Date, Index, Integer, Numeric, String, UniqueCon
 from sqlalchemy.orm import Mapped, mapped_column
 
 from open_scheduler.storage import Base, Record
-from open_scheduler.storage.types import JSONType, UTCDateTime
+from open_scheduler.storage.types import DecimalType, JSONType, UTCDateTime
 
 __all__ = [
     "DirectoryRow",
@@ -46,6 +48,7 @@ __all__ = [
     "LinkConflictRow",
     "LocationRow",
     "PeopleCheckRow",
+    "PersonCapacityRow",
     "PlanningClientRow",
     "PlanningPlanRow",
     "PlanningProjectRow",
@@ -215,3 +218,11 @@ class PlanningProjectRow(Record, Base):
     end: Mapped[date | None] = mapped_column("end_date", Date, nullable=True)
     status: Mapped[str] = mapped_column(String(16))  # "tentative", "active" or "done"
     budget_quota_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)  # its budget, an hours quota
+
+
+class PersonCapacityRow(Record, Base):
+    __tablename__ = "osp_products_person_capacity"
+    __table_args__ = (UniqueConstraint("tenant_id", "person_id", name="uq_osp_products_person_capacity_person"),)
+
+    person_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    hours: Mapped[Decimal] = mapped_column(DecimalType)  # the capacity the plugin last set: their working day

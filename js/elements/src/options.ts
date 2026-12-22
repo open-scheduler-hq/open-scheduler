@@ -31,15 +31,20 @@ export interface TimelineOptions {
    * empty, `on` or `true`) or `left`; null without the attribute: the workspace's `views.utilization`, else off.
    */
   utilization: UtilizationMode | null;
+  /**
+   * Whether the toolbar offers the Utilization toggle: not when `utilization` is `none`, for a page where capacity
+   * means nothing (a leave calendar), which also keeps the strip off.
+   */
+  utilizationToggle: boolean;
   /** Whether the page named a `view`: without one, the workspace's `views.range` picks it (decision 21). */
   viewGiven: boolean;
 }
 
-/** The `utilization` attribute's value as a mode; null when it's absent. */
+/** The `utilization` attribute's value as a mode (`none`: off); null when it's absent. */
 export function parseUtilization(value: string | null): UtilizationMode | null {
   if (value === null) return null;
   const text = value.trim().toLowerCase();
-  if (text === 'false' || text === 'off') return 'off';
+  if (text === 'false' || text === 'off' || text === 'none') return 'off';
   return text === 'left' ? 'left' : 'percent';
 }
 
@@ -102,6 +107,7 @@ export function readOptions(read: (name: string) => string | null, today: Date =
       live: !['false', 'off'].includes(text('live').toLowerCase()),
       controls: !['false', 'off'].includes(text('controls').toLowerCase()),
       utilization: parseUtilization(read('utilization')),
+      utilizationToggle: text('utilization').toLowerCase() !== 'none',
       viewGiven: VIEWS.some((view) => view === text('view').toLowerCase()),
     },
   };

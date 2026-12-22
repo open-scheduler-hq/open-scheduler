@@ -395,6 +395,31 @@ describe('out of service then', () => {
     expect(form.queryByText(/Over capacity/)).toBeNull();
   });
 
+  it('says out of service when the item went out of service after the check, as Book is pressed', async () => {
+    const { form, api } = await open({
+      answer: (request) => (isDryRun(request) ? json(equipmentBooking(), 201) : conflict()),
+      more: { [ITEM]: itemAnswer([{ start: '2027-03-22T08:00:00Z', end: '2027-03-22T12:00:00Z' }]) },
+    });
+    await waitFor(() => expect(form.queryByText('Checking…')).toBeNull());
+    expect(itemReads(api)).toHaveLength(0);
+    await act(async () => fireEvent.click(form.getByRole('button', { name: 'Book' })));
+    expect(await form.findByText('Microscope is out of service then.')).toBeTruthy();
+    expect(form.queryByText(/already booked/)).toBeNull();
+    expect(refusedNow).toHaveBeenCalled();
+    expect(booked).not.toHaveBeenCalled();
+  });
+
+  it('keeps “already booked” as Book is pressed when nothing is out of service then', async () => {
+    const { form } = await open({
+      answer: (request) => (isDryRun(request) ? json(equipmentBooking(), 201) : conflict()),
+      more: { [ITEM]: itemAnswer([]) },
+    });
+    await waitFor(() => expect(form.queryByText('Checking…')).toBeNull());
+    await act(async () => fireEvent.click(form.getByRole('button', { name: 'Book' })));
+    expect(await form.findByText(/Microscope is already booked/)).toBeTruthy();
+    expect(form.queryByText(/out of service/)).toBeNull();
+  });
+
   it('reads nothing of the item while the time is free', async () => {
     const { api, posts } = await open();
     await waitFor(() => expect(posts()).toHaveLength(1));

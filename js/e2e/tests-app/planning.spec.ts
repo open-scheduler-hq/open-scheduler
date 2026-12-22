@@ -12,7 +12,8 @@
  *
  * Later, in an organization with Leave, people in two teams and an approved vacation: the admin adds Planning from
  * Admin → Products, whose wizard opens the Schedule. The people are on it, by team, and the vacation is on the
- * person's row, away on the strip, and takes its days off their available hours.
+ * person's row, away on the strip, and takes its days off their available hours. The header's product switcher, which
+ * a one-product organization hasn't (first-run.spec.ts), goes from Planning to Leave.
  *
  * The weeks used are the first from next week on with five working days, so neither the day the test runs nor a
  * public holiday changes the hours.
@@ -20,7 +21,8 @@
 import type { Locator, Page } from '@playwright/test';
 import { type Api, addDays, every, invite, mondayIn, PEOPLE, type Person, person, signedIn } from './api';
 import { expect, test } from './fixtures';
-import { signIn } from './session';
+import { productSwitcher } from './products';
+import { navigation, signIn } from './session';
 import { type Language, textsOf } from './texts';
 import { dayCell, drawDays, row, treeRows } from './timeline';
 
@@ -33,6 +35,7 @@ const PLANNING = 'products.planning';
 const WORDS = {
   en: {
     product: 'Resource planning',
+    leave: 'Leave',
     teams: ['Engineering', 'Design', 'Data'],
     hoursLabel: 'Hours of a working day',
     teamsLabel: 'Teams',
@@ -49,6 +52,7 @@ const WORDS = {
   },
   de: {
     product: 'Ressourcenplanung',
+    leave: 'Urlaub',
     teams: ['Entwicklung', 'Design', 'Daten'],
     hoursLabel: 'Stunden eines Arbeitstags',
     teamsLabel: 'Teams',
@@ -642,6 +646,18 @@ for (const run of RUNS) {
       const of = (id: string) => utilization.resources.find((found) => found.resource_id === id)?.values[0];
       expect([of(emma.id)?.present, of(max.id)?.present]).toEqual([16, 40]);
       expect((of(emma.id)?.available ?? 0) * 5).toBeCloseTo((of(max.id)?.available ?? 0) * 2);
+
+      // Two products now: the header's product switcher (on a phone, in its Menu) names Planning and offers Leave.
+      const header = await navigation(page, t);
+      const switcher = productSwitcher(header, t);
+      await expect(switcher).toHaveAccessibleName(t('app.nav.switchProduct', { product: words.product }));
+      await switcher.click();
+      await expect(header.getByRole('link', { name: words.product, exact: true })).toHaveAttribute(
+        'aria-current',
+        'true',
+      );
+      await header.getByRole('link', { name: words.leave, exact: true }).click();
+      await expect(page).toHaveURL(new RegExp(`/o/${organization}/leave$`));
       await alice.request.dispose();
     });
   });

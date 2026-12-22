@@ -1,0 +1,266 @@
+# Equipment & rooms
+
+Equipment & rooms is for things people book: instruments, loan items such as laptops and projectors, and meeting
+rooms. People find what is free and book it. Items that need training are booked only by those qualified for them.
+The person responsible for an item approves its bookings where that's needed, and loans are checked out and taken back
+at the desk, with notices when they're overdue.
+
+This guide is for the admins who set Equipment & rooms up and look after it. Developers who want to build a product of
+their own read [Writing a product plugin](../developers/products.md).
+
+![Find & book: a time, a category and a site, and the items free then, by category](../images/products/equipment-find.png)
+
+- [Adding Equipment & rooms](#adding-equipment--rooms)
+- [People and accounts](#people-and-accounts)
+- [Roles](#roles)
+- [Everyday use](#everyday-use)
+- [Pages](#pages)
+- [The catalogue](#the-catalogue)
+- [Qualifications](#qualifications)
+- [Out of service](#out-of-service)
+- [Settings](#settings)
+- [Notices and emails](#notices-and-emails)
+- [Data out](#data-out)
+- [Describe it](#describe-it)
+- [Known limits](#known-limits)
+
+## Adding Equipment & rooms
+
+An organization's admin adds Equipment & rooms in one of two places:
+
+- **At the first run.** After you create your account, "Set up your organization" asks for your company (country and
+  region, time zone, language), then lists the products. Press "Add" under Equipment & rooms.
+- **Later.** Open **Products** in the sidebar (Admin → Products) and press "Add" under Equipment & rooms.
+
+It asks four questions. You can change each answer later in its Settings and Catalogue.
+
+| Question | Default | What it sets |
+|---|---|---|
+| Sites | Main site | the buildings or places your items are at, one per line; rooms and labs go inside them later |
+| Opens at | 08:00 | the opening hours, Monday to Friday; bookings start and end while it's open |
+| Closes at | 18:00 | |
+| Categories | Instruments, Loan items, Meeting rooms | the kinds of things you book, one per line |
+
+**Categories.** Keep a name to keep its rules. A name you add starts like loan items. The three kinds start with
+these rules, which you change per category in Settings:
+
+| Kind | Times in steps of | Approval | Hand-over | How long | How far ahead |
+|---|---|---|---|---|---|
+| Instruments | 30 minutes | needed | at the desk | 1 hour to 2 days | 1 to 60 days ahead |
+| Loan items | 30 minutes | not needed | at the desk | at most 14 days | at most 180 days ahead |
+| Meeting rooms | 15 minutes | not needed | none | at most 1 day | at most 365 days ahead |
+
+Each category books only its own items, so a meeting room's booking can't take a microscope. The opening hours have
+your company's public holidays.
+
+When you press "Add", Equipment & rooms makes its pages, its roles, the categories and a group for each site, and
+everyone in the organization becomes a Borrower. At the first run, the next step is People. The catalogue is empty:
+add your items next ([The catalogue](#the-catalogue)).
+
+Under Admin → Products you can also switch it off ("Switch off" hides its pages from everyone and keeps its data;
+"Switch on" brings them back) or delete it ("Delete the product's data", after you type its name). Deleting removes
+its workspace with all bookings, the catalogue's tree and the qualifications; the roles stay. The categories and items
+stay in the organization: adding the product again takes up the categories, and the Catalogue lists the items as "Not
+placed" until you give each a place.
+
+## People and accounts
+
+Equipment & rooms works with **accounts**: whoever signs in can book, and qualifications, approvals and loans belong
+to accounts. It doesn't need anyone in People.
+
+- **Inviting.** If your staff are in People (sidebar), tick the people to invite and press "Invite": each gets an email
+  with a link that joins the organization. Otherwise invite each person from Organization admin → Members, "Invite
+  someone". When the server sends no email, an organization admin passes each invitation's link on from Members.
+- **Students and guests** who only borrow can have an account without being in People.
+- **Responsible** on an item, and the person a desk booking is "For", are picked from the organization's accounts.
+
+People in People and accounts are linked by a verified email; see [the Leave guide](leave.md#people) for People itself
+and how linking works.
+
+## Roles
+
+| Role | Who has it | What it allows |
+|---|---|---|
+| Borrower | everyone in the organization, from the moment the product is added; invited people too | finding and booking items and rooms (those they're qualified for), their own bookings and loans |
+| Desk staff | those you give it | booking for others, checking items out and taking them back, taking items out of service and back in, Today at the desk |
+| Equipment admin | those you give it | everything in Equipment & rooms: the catalogue, categories, qualifications, Reports and Settings; approving bookings of items without a Responsible person |
+| Organization admins | the organization's admins | everything |
+
+**Responsible isn't a role.** The account named Responsible on an item approves its bookings, where its category
+needs approval. For an item without one, the equipment admins approve.
+
+**Giving someone a role.** Desk staff and Equipment admin each have two parts, and people need both. Open
+Organization admin → Assignments and press "Add an assignment":
+
+1. Role **Desk staff** (or **Equipment admin**), Who: the member or a group, Where: **Equipment & rooms**. Press "Add".
+2. Again with **Desk staff (organization-wide)** (or **Equipment admin (organization-wide)**) and Where: **Whole
+   organization**.
+
+The organization-wide part lets desk staff find the person a booking is for, and lets equipment admins add and change
+categories and items.
+
+## Everyday use
+
+1. **A borrower books.** On Find & book they pick the day and times, and if they like a category, a site and how many.
+   "Only what is free" is on, so the list shows what they can book then; turned off, it shows the rest, with why. They
+   press "Book" on an item, add a note if they like, and press "Book", or "Request" when the category needs approval.
+2. **Approval.** The item's Responsible person, or the equipment admins, find the request under Approvals in the
+   header and approve or decline it. If the item is out of service then, the request says so.
+3. **Check out.** On the day, the loan is under "To hand over" on Today at the desk. Desk staff press "Check out".
+   On a phone they can scan the item's QR code instead: its page lists what to hand over today, with the same button.
+4. **Return.** Desk staff press "Return" on Today at the desk ("Due back today") or on the item's page. "It's free
+   again from now" is ticked, so a loan that comes back early frees the rest of its time. They can note a problem, and
+   tick "Take it out of service". "Confirm return" ends the loan.
+5. **Overdue.** A loan that was checked out and isn't back after its end is "Overdue" on Today at the desk and on the
+   borrower's My bookings, and both the borrower and the desk get a notice.
+
+A **meeting room** is booked on Rooms: pick the room and draw a time on its day or week, or press "Book" and give
+the times.
+
+## Pages
+
+| Page | Who sees it | What it's for |
+|---|---|---|
+| Find & book | everyone | the items free at a time, by category, and "Book"; "Describe what you need" when AI is on |
+| Rooms | everyone | a meeting room's day or week; drawing on it books the room |
+| My bookings | everyone | their loans out (due back, or overdue since), their bookings to come, their qualifications |
+| Today at the desk | desk staff | loans overdue, to hand over, due back today and (folded) due back later; items out of service now with the bookings in the way, and (folded) those planned to go out of service later |
+| Catalogue | equipment admins | sites, groups and items; categories and their fields; CSV files; QR codes |
+| Qualifications | equipment admins | who may use what, until when |
+| Reports | equipment admins | how much each item and category was used over a period |
+| Settings | equipment admins | opening hours, sites, each category's and item's rules and hours |
+
+**An item's page** opens from its name and from its QR code. It shows the picture and details, whether it's out of
+service, what someone needs to book it, and "Book". For desk staff it adds "At the desk": what of it is on loan, what
+to hand over today, and "Take out of service". Times on it, and on a booking's own page, are in Equipment's time zone
+(the company's); the item's page names it when yours differs.
+
+**Reports** show, per category and item, the open hours (open and in service), the booked unit hours (two of five
+laptops booked for an hour make 2), and the use: the share of the open hours that was booked, or "Out of service" or
+"Closed" for an item with no open hours in the period. An item counts from the day it was added until its last day
+offered. A report covers at most 400 days; "Export CSV" saves it.
+
+![Today at the desk: loans overdue, to hand over and due back today, and items out of service](../images/products/equipment-desk.png)
+
+## The catalogue
+
+The Catalogue holds what people book, in a tree: sites at the top, then groups such as rooms or labs, then items.
+
+- **Items.** "Add an item" asks for its category, name, how many identical pieces it has, a description, the
+  category's fields (Picture, Serial number, Location and Responsible; a meeting room has Seats instead of a serial
+  number) and its place in the tree. An item of several pieces is one entry, booked a piece at a time: Find & book
+  says "3 of 5 free".
+- **Moving and grouping.** Each entry's actions move it up, down, into the entry above or out of its group. A group can
+  get groups and items inside it ("Add a group inside", "Add an item inside"). Only an empty group can be removed.
+- **Retiring.** An item with bookings can't be deleted: "No longer offer it after this day" takes it out of Find & book
+  and Rooms from then on and keeps its history.
+- **Categories.** "Add a category" asks for a name and a kind: Instruments, Loan items or Meeting rooms. The kind
+  gives its first fields and rules. A category's page renames it and changes its fields; Picture and Responsible stay
+  on every category. A category is deleted only when it has no items or bookings left; its rules, opening hours,
+  qualifications and limit per person go with it.
+- **CSV files.** "Download CSV" on a category saves its items (ID, Name, Place, How many, Description, and the
+  category's text, number and choice fields). "Import CSV" reads such a file back: rows are matched by ID, a row
+  without one is a new item, and the check shows every row before anything is changed. All rows are imported, or none.
+  Pictures and Responsible aren't in the files.
+- **QR codes.** "Print QR codes" prints a code for every item, or for a site's or group's. Scanning one opens the
+  item's page, after signing in. Set the server's public address before printing
+  ([Pictures and QR codes](../self-hosting.md#pictures-and-qr-codes)), or the codes won't open on a phone.
+
+![The Catalogue: sites, groups and items in a tree, and the categories](../images/products/equipment-catalogue.png)
+
+## Qualifications
+
+Some items should be used only by people who were trained on them.
+
+- **Which items need one.** Mark an item "Needs a qualification" in its form, or a whole category in Settings ("Every
+  item needs a qualification").
+- **Giving one.** On Qualifications, "Give a qualification": find the person, choose a category or an item, and
+  optionally a last day. It's valid through that day.
+- **Checking.** A qualification must last until the end of a booking. Find & book marks the items a person can't book
+  and says why. Desk staff who aren't qualified themselves book such an item "For" someone who is.
+- **Ending.** Qualifications ending in the next 30 days are listed first. Changing the last day or removing one leaves
+  the bookings ahead that it no longer covers; the page says how many there are. Moving or extending them is checked
+  again.
+- **Borrowers** see their own on My bookings.
+
+## Out of service
+
+- **Taking an item out of service.** On its page, desk staff press "Take out of service": from now or a planned start,
+  until it's back in service or until an end; for an item of several pieces, how many; and a note, which everyone who
+  can see the item reads. A return can do the same for the pieces of that loan.
+- **Bookings in the way** stay. Today at the desk lists them under the item, so the desk can contact the borrower or
+  cancel the booking.
+- **Back in service.** "Back in service" on Today at the desk ends it. One planned for later is listed there under
+  "Out of service later" until it begins, where "Call it off" cancels it.
+- Find & book, the booking form, an item's page and Approvals say when an item is out of service at the time asked.
+
+## Settings
+
+Settings are for equipment admins. Each section saves on its own.
+
+- **Opening hours.** The times of each weekday, the public holidays, and closed days such as a company holiday.
+  Days with other hours set under Advanced are listed and kept.
+- **Sites.** The top of the catalogue's tree: added, renamed, ordered and removed when empty.
+- **A category's settings:**
+  - **Booking limits:** how far ahead a booking can be made and how long it may last, each at least and at most.
+  - **Bookings:** the steps times are in, whether bookings need approval, and the hand-over: at the desk, by the
+    borrower, or none. Turning approval off leaves the requests already waiting: decide them as before.
+  - **Qualifications:** whether every item needs one.
+  - **Limit per person:** how many hours one person may book per week or month.
+  - **Which opening hours:** the general ones, or its own. Public holidays and closed days apply either way.
+  - **Items with their own limits or hours** are listed below.
+- **An item's settings** (from its category's list): its category's limits or its own, its category's opening hours or
+  its own.
+
+## Notices and emails
+
+Notices appear in the bell, and by email when the server sends email. Each person chooses, kind by kind, whether email
+is wanted: Notification settings, in the account menu.
+
+| When | Who hears | What it says |
+|---|---|---|
+| a booking needs approval | the item's Responsible person, else the equipment admins | "A request to book is waiting for you: Instruments" |
+| the desk books for someone | the person it's for | "Booked for you: Loan items" |
+| a booking is approved or declined | the person, with the comment | "Booking approved: Instruments" |
+| a loan is overdue | the borrower and the desk | "Overdue: Projector 2 was due back …" |
+| a loan that is out is due back the next working day | the person who has it | "Projector 2 is due back" |
+| a qualification ends within 30 days | the person; the equipment admins get a summary | "Your qualification for Confocal ends soon" |
+
+## Data out
+
+- **"Export CSV"** on Reports saves the use per item and category over the period.
+- **"Download CSV"** on a category in the Catalogue saves its items, and imports back.
+- Equipment & rooms' pages offer no calendar feed.
+
+## Describe it
+
+When the organization's AI books from a sentence (Organization admin → AI, "Booking from a sentence"; see
+[the AI guide](../ai.md#booking-from-a-sentence)), Find & book shows "Describe what you need". Someone writes "the
+microscope next Monday from 10 to 12" and presses "Go".
+
+- **The time goes into Find & book's own fields**, with the item's category and, for an item of several pieces, how
+  many. The list shows what is free then, and a time in the past or off the category's steps can be fixed there.
+- **The booking dialog opens filled in** when the item it names can be booked then, with the booking's description,
+  as the AI wrote it, as the note. Nothing is booked until the person presses "Book" or "Request".
+- **Otherwise a sentence says why.** With no item named: "Which item? Your time is filled in: name the item, or book
+  one from the list." With an item that can't be booked then: "Microscope can't be booked then:" and the reason, such
+  as a missing qualification, the item being out of service or taken, or a time that is over. When the AI names
+  something the person can't book at all: "Nothing you can book matches that: it may need a qualification you don't
+  have, or it isn't in the catalogue."
+- **One booking at a time.** When the sentence names several items, only the first is taken ("Only Microscope was
+  taken: book the others one at a time."); when it repeats, only the first time.
+
+## Known limits
+
+- Find & book asks for all the items it may show at once. It's made for catalogues of hundreds to a few thousand
+  items; a much larger catalogue makes it slow.
+- If an item is renamed while someone pages through Find & book's list, the next page may show an item twice or skip
+  one. Reload the page to see the list again.
+- A booking can't start in the past, not even a room for a meeting already under way: book it from the next step on.
+- Booking limits are in minutes, hours, days, weeks or months. A limit stored in years (from Advanced or an imported
+  setup) shows as "As saved" and is kept as it is.
+- An item's own limits need at least a minimum or a maximum: an item can't drop a limit of its category altogether.
+- A few texts that come with the Rooms calendar itself weren't reviewed for Equipment's words.
+- Outside an item's form, a message about a required field left empty names the field by its key, such as
+  "serial_number".
+- Not in this version: billing, kiosk check-in, instrument interlocks, sync with room booking systems.

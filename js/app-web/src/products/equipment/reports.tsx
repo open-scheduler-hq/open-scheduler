@@ -7,14 +7,19 @@
  * months count: open hours add up `present`, booked unit hours `booked` × capacity, and use is those over `available`
  * × capacity, so a five-unit item weighs five times a one-unit one in its category. Time out of service is never use
  * nor unused: the core leaves it out of `present` and `available`, and a month wholly out of service leaves the sums.
- * Hours before an item existed or after it retired count as open.
+ *
+ * An item counts from the day it was made until its last day (`active_until`, §3.15), in Equipment's zone: the core
+ * counts every day open, so a month the item was made or retired in is read again by day (one read per such month, for
+ * every item), and a month wholly outside those days is left out. A day outside them still counts where it was booked
+ * then (the API books a retired item), so such a month is read by day too. An item whose days miss the period, with
+ * nothing booked in it, isn't listed.
  */
 import { dateFormat, type Schemas } from '@open-scheduler/core';
 import { csvQuery, saveDownload } from '@open-scheduler/elements/plugins';
 import { useId, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { AdminList, type Column } from '../../admin/list';
-import { dayStart, nextDay } from '../../admin/zoned';
+import { dayIn, dayStart, nextDay } from '../../admin/zoned';
 import { unwrap } from '../../api/problems';
 import { useApi } from '../../api/use-api';
 import { useI18n } from '../../i18n/provider';
@@ -29,6 +34,8 @@ import { type EquipmentCategory, type EquipmentData, useEquipment } from './data
 import { type EquipmentItem, type EquipmentTree, useEquipmentTree } from './tree';
 
 type UtilizationOut = Schemas['UtilizationOut'];
+type UtilizationValue = Schemas['UtilizationValueOut'];
+type Span = Schemas['UtilizationBucketOut'];
 
 /** The periods offered; `custom` is from one day to another. */
 const CHOICES = ['lastMonth', 'thisMonth', 'thisQuarter', 'thisYear', 'lastQuarter', 'lastYear'] as const;
@@ -114,6 +121,16 @@ interface Sums {
 
 const noSums = (): Sums => ({ open: 0, booked: 0, available: 0, working: false, away: false });
 
+/** `value`, of an item of `capacity` units, added to `sums`. */
+function count(sums: Sums, value: UtilizationValue, capacity: number): void {
+  if (value.state === 'away') sums.away = true;
+  if (value.state !== 'working') return;
+  sums.working = true;
+  sums.open += Number(value.present);
+  sums.booked += Number(value.booked) * capacity;
+  sums.available += Number(value.available) * capacity;
+}
+
 function added(sums: readonly Sums[]): Sums {
   return sums.reduce(
     (total, one) => ({
@@ -136,34 +153,115 @@ function measured(sums: Sums): Pick<ReportLine, 'openHours' | 'bookedUnitHours' 
   };
 }
 
+/** An item's days in use, as instants: from the start of the day it was made to the start of the day after its last. */
+interface Life {
+  from: number;
+  /** Null: no last day. */
+  to: number | null;
+}
+
+function lifeOf(item: EquipmentItem, zone: string): Life {
+  return {
+    from: Date.parse(dayStart(dayIn(item.createdAt, zone), zone)),
+    to: item.activeUntil === null ? null : Date.parse(dayStart(nextDay(item.activeUntil), zone)),
+  };
+}
+
+/** Where `span` lies against `life`: wholly in it, wholly out of it, or across its start or its end. */
+function placeOf(span: Span, life: Life): 'in' | 'out' | 'across' {
+  const start = Date.parse(span.start);
+  const end = Date.parse(span.end);
+  if (end <= life.from || (life.to !== null && start >= life.to)) return 'out';
+  return start >= life.from && (life.to === null || end <= life.to) ? 'in' : 'across';
+}
+
+/** Whether `value`, outside an item's days in use, counts all the same: something was booked then. */
+const bookedThen = (value: UtilizationValue) => Number(value.booked) > 0;
+
 /**
- * The report's lines from `utilization` over the period starting on `first`: categories by name, each one's row, then
- * its items by name. The tree's accounts aren't items; an item retired before `first` with nothing booked in the
- * period is left out, and so is a category without items.
+ * The buckets of `utilization` (their indexes) to read again by day: those an item of `tree` was made or retired in,
+ * and those wholly outside an item's days in use with something booked in them.
+ */
+function bucketsByDay(utilization: UtilizationOut, tree: EquipmentTree, zone: string): number[] {
+  const wanted = new Set<number>();
+  for (const resource of utilization.resources) {
+    const item = tree.items.get(resource.resource_id);
+    if (!item) continue;
+    const life = lifeOf(item, zone);
+    for (const [index, value] of resource.values.entries()) {
+      const bucket = utilization.buckets[index];
+      const place = bucket ? placeOf(bucket, life) : 'in';
+      if (place === 'across' || (place === 'out' && bookedThen(value))) wanted.add(index);
+    }
+  }
+  return [...wanted].sort((a, b) => a - b);
+}
+
+/** A month read by day: its days, and each resource's values for them, by the resource's id. */
+export interface ByDay {
+  buckets: readonly Span[];
+  values: ReadonlyMap<string, readonly UtilizationValue[]>;
+}
+
+function byDayOf(utilization: UtilizationOut): ByDay {
+  return {
+    buckets: utilization.buckets,
+    values: new Map(utilization.resources.map((resource) => [resource.resource_id, resource.values])),
+  };
+}
+
+/** What a report is made of. */
+export interface ReportRead {
+  /** The core's utilization by month over the period. */
+  utilization: UtilizationOut;
+  /** Each bucket `bucketsByDay` names, by its index, read by day. */
+  days: ReadonlyMap<number, ByDay>;
+}
+
+/** An item's sums: its months within its days in use, the days that count of the months read by day. */
+function itemSums(read: ReportRead, resource: UtilizationOut['resources'][number], life: Life): Sums {
+  const capacity = Number(resource.capacity);
+  const sums = noSums();
+  for (const [index, value] of resource.values.entries()) {
+    const bucket = read.utilization.buckets[index];
+    const place = bucket ? placeOf(bucket, life) : 'in';
+    if (place === 'out' && !bookedThen(value)) continue;
+    const days = place === 'in' ? undefined : read.days.get(index);
+    const daily = days?.values.get(resource.resource_id);
+    if (!days || !daily) {
+      // Wholly in its days in use, or not read by day: as the month says.
+      count(sums, value, capacity);
+      continue;
+    }
+    for (const [at, day] of daily.entries()) {
+      const span = days.buckets[at];
+      if (span && (placeOf(span, life) !== 'out' || bookedThen(day))) count(sums, day, capacity);
+    }
+  }
+  return sums;
+}
+
+/**
+ * The report's lines from `read` over the period from `period.from` to `period.to` (instants), in `zone`: categories by
+ * name, each one's row, then its items by name. The tree's accounts aren't items; an item whose days in use miss the
+ * period, with nothing booked in it, is left out, and so is a category without items.
  */
 export function reportLines(
-  utilization: UtilizationOut,
+  read: ReportRead,
   tree: EquipmentTree,
   categories: readonly EquipmentCategory[],
-  first: string,
+  period: { from: string; to: string },
+  zone: string,
   tag: string,
 ): ReportLine[] {
   const collator = new Intl.Collator(tag);
   const found = new Map<string, { item: EquipmentItem; sums: Sums }[]>();
-  for (const resource of utilization.resources) {
+  for (const resource of read.utilization.resources) {
     const item = tree.items.get(resource.resource_id);
     if (!item) continue;
-    const capacity = Number(resource.capacity);
-    const sums = noSums();
-    for (const value of resource.values) {
-      if (value.state === 'away') sums.away = true;
-      if (value.state !== 'working') continue;
-      sums.working = true;
-      sums.open += Number(value.present);
-      sums.booked += Number(value.booked) * capacity;
-      sums.available += Number(value.available) * capacity;
-    }
-    if (item.activeUntil !== null && item.activeUntil < first && sums.booked === 0) continue;
+    const life = lifeOf(item, zone);
+    const sums = itemSums(read, resource, life);
+    if (placeOf({ start: period.from, end: period.to }, life) === 'out' && sums.booked === 0) continue;
     const list = found.get(item.categoryId);
     if (list) list.push({ item, sums });
     else found.set(item.categoryId, [{ item, sums }]);
@@ -262,13 +360,34 @@ function Report(props: { organization: string; workspace: string; data: Equipmen
   );
   // The numbers of another period never stand under this one's name.
   const current = read.data && read.data.from === from && read.data.to === to ? read.data : null;
-  const first = period?.first ?? '';
+  // The months an item was made or retired in, read again by day.
+  const split = useApi(
+    async (signal) => {
+      if (!current || !tree.data) return null;
+      const days = await Promise.all(
+        bucketsByDay(current.found, tree.data, data.zone).map(async (index) => {
+          const bucket = current.found.buckets[index] as Span;
+          const found = await unwrap(
+            library.GET('/v1/workspaces/{workspace_id}/utilization', {
+              params: { path: { workspace_id: workspace }, query: { from: bucket.start, to: bucket.end, step: 'day' } },
+              signal,
+            }),
+          );
+          return [index, byDayOf(found)] as const;
+        }),
+      );
+      return { of: current, tree: tree.data, read: { utilization: current.found, days: new Map(days) } };
+    },
+    [library, workspace, current, tree.data, data.zone],
+  );
+  const ready = split.data && split.data.of === current && split.data.tree === tree.data ? split.data.read : null;
   const lines = useMemo(
-    () => (current && tree.data ? reportLines(current.found, tree.data, data.allCategories, first, tag) : []),
-    [current, tree.data, data.allCategories, first, tag],
+    () =>
+      ready && tree.data && current ? reportLines(ready, tree.data, data.allCategories, current, data.zone, tag) : [],
+    [ready, tree.data, current, data.allCategories, data.zone, tag],
   );
   const shown = category === '' ? lines : lines.filter((line) => line.categoryId === category);
-  const loading = !tree.data || !current;
+  const loading = !tree.data || !current || !ready;
   const collator = new Intl.Collator(tag);
   const categories = [...data.allCategories].sort((a, b) => collator.compare(a.name, b.name));
 
@@ -392,10 +511,11 @@ function Report(props: { organization: string; workspace: string; data: Equipmen
       {from && to && (
         <Loaded
           loading={loading}
-          problem={tree.problem ?? read.problem}
+          problem={tree.problem ?? read.problem ?? split.problem}
           reload={() => {
             if (tree.problem) tree.reload();
             if (read.problem) read.reload();
+            if (split.problem) split.reload();
           }}
         >
           <AdminList

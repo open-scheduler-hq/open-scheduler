@@ -1,15 +1,22 @@
 /**
  * The products in the shell (M10 spec §2.4, §2.5, §8.2), on the e2e plugin's two products (tests/e2e_products.py):
  * Alice tries the sample company from Admin → Products, which adds both; its pages are in the sidebar (on a phone, the
- * bar at the bottom), the switcher goes to the board, whose page is the plugin's own element; a member sees neither
- * Products, Advanced nor the page for the workspace's administrators, which is the not-found page at its address. The
- * sample company is the installation's one: the browser that comes second opens it instead.
+ * bar at the bottom), the switcher (on a phone, in the header's Menu) goes to the board, whose page is the plugin's own
+ * element; a member sees neither Products, Advanced nor the page for the workspace's administrators, which is the
+ * not-found page at its address. The sample company is the installation's one: the browser that comes second opens it
+ * instead.
+ *
+ * A plugin product added later (§1.4 item 11): in a new organization, Admin → Products → Desks runs its wizard, whose
+ * rows become desks; its home is the generic timeline (on a phone, the calendar) and "Book a desk" the generic list,
+ * each showing the desks and a booking, neither with the workspace page's switch of views.
  */
 import type { Page } from '@playwright/test';
 import { invite, PEOPLE, person, readSeed, signedIn } from './api';
 import { expect, test } from './fixtures';
-import { signIn } from './session';
+import { germanOrganization, productWorkspace, startOfDay, todayIn } from './products';
+import { navigation, signIn } from './session';
 import { textsOf } from './texts';
+import { treeRows } from './timeline';
 
 const t = textsOf('en');
 
@@ -51,13 +58,10 @@ test('the sample company’s products: their pages, the switcher, an element pag
   await expect(page).toHaveURL(new RegExp(`/o/${sample}/p/shelf\\.desk/book$`));
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Book a desk');
 
-  // The board: the plugin's own element draws its page.
-  if (narrow) {
-    await page.goto(`/o/${sample}/p/shelf.board`);
-  } else {
-    await page.getByRole('button', { name: t('app.nav.switchProduct', { product: 'Desks' }) }).click();
-    await page.getByRole('link', { name: 'Board', exact: true }).click();
-  }
+  // The board, through the product switcher (on a phone, in the header's Menu): the plugin's own element draws its page.
+  const header = await navigation(page, t);
+  await header.getByRole('button', { name: t('app.nav.switchProduct', { product: 'Desks' }) }).click();
+  await header.getByRole('link', { name: 'Board', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/o/${sample}/p/shelf\\.board$`));
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Board');
   await expect(page.getByText('The board, drawn by the plugin.')).toBeVisible();
@@ -107,4 +111,78 @@ test('the sample company’s products: their pages, the switcher, an element pag
   await theirs.goto(`/o/${sample}/p/shelf.desk/keep`);
   await expect(theirs.getByRole('heading', { level: 1 })).toHaveText(t('app.notFound.title'));
   await context.close();
+});
+
+test('a plugin product added from Admin → Products through its wizard: its generic timeline and list, with data', async ({
+  page,
+}, info) => {
+  test.slow();
+  const zone = 'Europe/Berlin';
+  const alice = await signedIn(PEOPLE.alice);
+  const tag = `${info.project.name}${info.retry}-${info.repeatEachIndex}`;
+  const organization = await germanOrganization(alice, `Desks ${tag}`, 'en', zone);
+  const library = <R>(method: string, path: string, body?: unknown) =>
+    alice.library<R>(method, path, body, organization);
+
+  // Admin → Products → Desks → Add: its wizard asks for the rows, a desk each, and opens its home.
+  await signIn(page, PEOPLE.alice, t);
+  await page.goto(`/o/${organization}/admin/products`);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('app.products.title'));
+  const card = page
+    .getByRole('listitem')
+    .filter({ has: page.getByRole('heading', { level: 2, name: 'Desks', exact: true }) });
+  await card.getByRole('button', { name: t('app.products.add'), exact: true }).click();
+  const wizard = card.getByRole('form', { name: 'Desks' });
+  const rows = wizard.getByLabel('Rows', { exact: true });
+  await expect(rows).toHaveValue('North');
+  await rows.fill('North\nSouth');
+  await wizard.getByRole('button', { name: t('app.products.add'), exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/o/${organization}/p/shelf\\.desk$`), { timeout: 30_000 });
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Desks');
+
+  // The wizard's rows are desks. The test plugin's template has no tree and its setup places nothing: the test places
+  // the desks, as an admin would under Advanced, and adds a type (the template has none) and a booking today.
+  const workspace = await productWorkspace(alice, organization, 'shelf.desk');
+  const { items: desks } = await library<{ items: { id: string; name: string }[] }>('GET', '/resources?limit=100');
+  const names = ['Desk A', 'Desk North', 'Desk South'];
+  expect(desks.map((desk) => desk.name).sort()).toEqual(names);
+  const idOf = (name: string) => desks.find((desk) => desk.name === name)?.id ?? '';
+  for (const [position, name] of names.entries()) {
+    await library('POST', `/workspaces/${workspace}/nodes`, { resource_id: idOf(name), position });
+  }
+  const north = idOf('Desk North');
+  const type = await library<{ id: string }>('POST', '/booking-types', {
+    workspace_id: workspace,
+    name: 'Hot desk',
+    approval: 'none',
+    color: '#0d9488',
+  });
+  const midnight = Date.parse(startOfDay(todayIn(zone), zone));
+  await library('POST', '/bookings', {
+    booking_type_id: type.id,
+    start: new Date(midnight + 10 * 3_600_000).toISOString(),
+    end: new Date(midnight + 12 * 3_600_000).toISOString(),
+    resources: [{ resource_id: north }],
+  });
+
+  // Its home is the generic timeline, without the workspace page's switch of views: a row per desk, the booking on the
+  // north desk's. A phone shows the calendar instead, as the workspace page does for a timeline (workspace-url.ts).
+  await page.reload();
+  if ((page.viewportSize()?.width ?? 1400) < 600) {
+    await expect(page.locator('os-calendar').getByRole('button', { name: /^Hot desk\b/ })).toBeVisible();
+  } else {
+    await expect(treeRows(page)).toHaveText(names);
+    await expect(page.locator(`os-timeline .b-sch-event-wrap[data-resource-id="${north}"]`)).toHaveCount(1);
+  }
+  await expect(page.getByRole('group', { name: t('app.workspace.views') })).toHaveCount(0);
+
+  // "Book a desk" is the generic list, with the booking.
+  await pages(page).getByRole('link', { name: 'Book a desk', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/o/${organization}/p/shelf\\.desk/book$`));
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Book a desk');
+  const listed = page.locator('os-list .b-grid-row').filter({ hasText: 'Hot desk' });
+  await expect(listed).toHaveCount(1);
+  await expect(listed).toContainText('Desk North');
+  await expect(page.getByRole('group', { name: t('app.workspace.views') })).toHaveCount(0);
+  await alice.request.dispose();
 });

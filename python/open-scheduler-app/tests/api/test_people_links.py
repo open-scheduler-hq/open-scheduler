@@ -4,6 +4,7 @@ holder, an emailed invitation accepted, a confirmed email change, an instance ad
 leaves. Verifying a member's email, or confirming a member's new email, needs the account's holder signed in (the
 owner's decision, 2026-12-20): a click proves the mailbox, not the account."""
 
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -262,3 +263,48 @@ def test_a_first_run_whose_people_setup_fails_still_finishes(
     assert done.status_code == 200, done.text
     assert world.client.get(f"{APP}/status").json()["setup_required"] is False
     assert "couldn't set People up" in caplog.text
+
+
+# --- done-when 7 (M10 spec §1.4): a verified account that isn't a member is never linked -----------------------------
+
+
+def nightly(world: World, org: Org) -> None:
+    """A day on, the jobs due run, People's nightly check among them (it links who it can): seen to have run."""
+    before = org.lib("GET", "/plugins/products/people/check", expect=200)["ran_at"]
+    world.clock.advance(timedelta(days=1, hours=1))
+    world.state.scheduler.run_due_jobs()
+    ran = org.lib("GET", "/plugins/products/people/check", expect=200)["ran_at"]
+    assert ran is not None and ran != before
+
+
+def test_an_import_doesnt_link_a_verified_account_that_isnt_a_member(world: World) -> None:
+    """The import asks the app's hook, which answers members only: Olga's verified account is Beta's member, not
+    Acme's, so Acme's Olga stays unlinked, through the import and the nightly check; Pia, a verified member, in the
+    same file, is linked."""
+    acme, beta = Org(world, "Acme", "alice@x.example"), Org(world, "Beta", "bert@x.example")
+    olga = beta.member("olga@x.example")
+    pia = acme.member("pia@x.example")
+    csv = "name,field.email\nOlga,olga@x.example\nPia,pia@x.example\n"
+    assert acme.lib("POST", "/plugins/products/people/import", {"csv": csv}, expect=200)["applied"] is True
+    people = {p["name"]: p for p in acme.lib("GET", "/plugins/products/people", expect=200)["items"]}
+    assert acme.user_of(people["Pia"]) == str(pia.id)
+    assert acme.user_of(people["Olga"]) is None
+    nightly(world, acme)
+    assert acme.user_of(people["Olga"]) is None
+    assert beta.user_of(beta.person("Olga", "olga@x.example")) == str(olga.id)  # where she is a member
+
+
+def test_verifying_doesnt_link_where_the_account_isnt_a_member(world: World) -> None:
+    """Olga, Beta's member, verifies her email after Acme and Beta each made a person with it: Beta's is linked,
+    Acme's isn't, then or after the nightly check."""
+    acme, beta = Org(world, "Acme", "alice@x.example"), Org(world, "Beta", "bert@x.example")
+    in_acme, in_beta = acme.person("Olga", "olga@x.example"), beta.person("Olga", "olga@x.example")
+    olga = beta.member("olga@x.example", verified=False)
+    code = verify_code(world, olga)
+    answer = world.call("POST", f"{APP}/auth/verify-email", {"code": code}, session=world.sessions[olga.id])
+    assert answer.status_code == 200, answer.text
+    assert verified(world, olga)
+    assert beta.user_of(in_beta) == str(olga.id)
+    assert acme.user_of(in_acme) is None
+    nightly(world, acme)
+    assert acme.user_of(in_acme) is None

@@ -162,6 +162,16 @@ def test_a_stage_approval_goes_to_the_next_stage_and_the_people(db: Database, sc
     assert told(db, scheduler) == [("booking.approved", {"bob"})]
 
 
+def test_the_next_stages_request_names_whose_it_is(db: Database, scheduler: Scheduler, team: Team) -> None:
+    """At HR's stage the actor is the manager who approved the first: `{resource}` still names Bob (M10 spec §5.4)."""
+    id = request(scheduler, team)
+    clear(db, scheduler)
+    act(scheduler, "carol", "approve", id)
+    nb.make_notices(scheduler)
+    asked = next(notice for notice in nb.notices(db) if notice.kind == "booking.requested")
+    assert (asked.actor, asked.values) == ("carol", {"resource": "Bob"})
+
+
 def test_a_group_in_the_field_reaches_its_members(db: Database, scheduler: Scheduler, team: Team) -> None:
     request(scheduler, team, team.hal)
     assert told(db, scheduler) == [("booking.requested", {"gus"})]
@@ -196,7 +206,7 @@ def test_a_substitutes_approval_says_for_whom(db: Database, scheduler: Scheduler
     act(scheduler, "ed", "approve", id)
     nb.make_notices(scheduler)
     notice = next(notice for notice in nb.notices(db) if notice.kind == "booking.stage_approved")
-    assert notice.values == {"on_behalf_of": "carol"}
+    assert notice.values == {"on_behalf_of": "carol", "resource": "Bob"}
     for locale, said in (("en", "Acting for: Carol Example"), ("de", "In Vertretung für: Carol Example")):
         with as_user(scheduler, "bob") as bob:
             (item,) = bob.notices.list(locale=locale).items
