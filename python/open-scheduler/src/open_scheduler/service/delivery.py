@@ -4,8 +4,11 @@ A delivery (`webhook.delivery`, payload `webhook_id` and `event_id`) builds its 
 the log and the webhook as they are then: a webhook deleted, switched off or no longer interested ends the job without
 an attempt, and an event pruned since fails it. Each attempt is signed afresh, POSTed to an address checked first, and
 logged in `os_webhook_attempt`. A 2xx answer is done, 410 switches the webhook off, and anything else runs again on the
-schedule, or at the receiver's `Retry-After`. A ping (`webhook.ping`) is tried once, whether the webhook is on or not.
-Nothing is sent from inside a transaction: the webhook and the event are read first, and the attempt written after.
+schedule, or at the receiver's `Retry-After`; once 20 attempts in a row failed, the first of them a day or more before,
+the webhook is switched off too, so a receiver gone for good stops taking the worker's time. A ping (`webhook.ping`) is
+tried once, whether the webhook is on or not. Nothing is sent from inside a transaction: the webhook and the event are
+read first, and the attempt written after. The secret is opened with the scheduler's key when it is sealed (M9 spec
+§2.5): a process without the key sends nothing, and the delivery waits for one with it, on its schedule.
 """
 
 import base64
@@ -15,6 +18,7 @@ import hashlib
 import hmac
 import http.client
 import ipaddress
+import logging
 import re
 import socket
 import ssl
@@ -29,19 +33,21 @@ from typing import Any, Final
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel
-from sqlalchemy import CursorResult, delete, select
+from sqlalchemy import CursorResult, delete, func, select
 
 from .. import __version__
 from ..ids import uuid7
 from ..retries import WEBHOOK_RETRIES
+from ..secrets import SecretError
 from ..storage import Database
 from ..storage.base import utcnow
 from ..storage.models import Event, Webhook, WebhookAttempt
 from ..storage.tenant import OSSession
 from . import events, jobs
 from .convert import webhook_out
-from .event_reads import changed_fields, event_out, without_fields
+from .event_reads import changed_fields, event_out, without_active_until, without_fields
 from .webhook_rules import DELIVERY, PING, matches, private_subject
+from .webhooks import open_secret
 
 __all__ = [
     "DEFAULT_TIMEOUT",
@@ -50,6 +56,9 @@ __all__ = [
     "MAX_RETRY_AFTER",
     "MAX_TIMEOUT",
     "RETRIES",
+    "SHARE",
+    "SWITCH_OFF_AFTER",
+    "SWITCH_OFF_FAILURES",
     "USER_AGENT",
     "Answer",
     "Unreachable",
@@ -70,6 +79,9 @@ MAX_RETRY_AFTER: Final = timedelta(hours=24)  # the furthest a receiver's `Retry
 KEEP_ATTEMPTS: Final = timedelta(days=30)
 MAX_ANSWER: Final = 1024  # bytes of the answer's body read, and kept with the attempt
 USER_AGENT: Final = f"open-scheduler/{__version__}"
+SWITCH_OFF_FAILURES: Final = 20  # failed attempts in a row that switch a webhook off, when they span
+SWITCH_OFF_AFTER: Final = timedelta(days=1)  # at least this long
+SHARE: Final = "webhooks"  # a tenant's deliveries and pings take at most half of a worker's threads (M3 spec §7.2)
 
 _GLOBAL_UNICAST: Final = ipaddress.IPv6Network("2000::/3")
 _NAT64: Final = ipaddress.IPv6Network("64:ff9b::/96")  # the well-known prefix; its last 32 bits are the IPv4 address
@@ -77,6 +89,8 @@ _SECONDS: Final = re.compile(r"[0-9]{1,12}")
 
 IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
 Address = tuple[socket.AddressFamily, tuple[Any, ...]]  # a family and a socket address of it, as `getaddrinfo` gives
+
+_log = logging.getLogger(__name__)
 
 
 # --- where a delivery may go (§7.6) --------------------------------------------------------------------------------
@@ -338,6 +352,8 @@ def _public(row: Event) -> bytes | None:
     if hidden:
         data = without_fields(data, hidden)
         changes = None if changes is None else changed_fields(changes, data, hidden)
+    if kind == "resource" and facts.get("people"):  # a person's last day, private as their private fields
+        data, changes = without_active_until(data, changes)
     return _body(row, data, changes, None)
 
 
@@ -386,7 +402,7 @@ def _deliver(running: jobs.Running) -> None:
         built = message(row, include_private=webhook.include_private)
         if built is None:
             return  # nothing of it may go to the webhook now
-        target, event_type = _Target(webhook.id, webhook.url, webhook.secret), row.type
+        target, event_type = _target(running, webhook), row.type
     body, private = built
     _attempt(running, target, event_id, event_type, body, private=private, at=running.ctx.now())
 
@@ -398,10 +414,21 @@ def _ping(running: jobs.Running) -> None:
         webhook = s.get(Webhook, webhook_id)
         if webhook is None:
             return
-        target = _Target(webhook.id, webhook.url, webhook.secret)
+        target = _target(running, webhook)
     at = running.ctx.now()
     body = _Ping(id=message_id, type=PING, occurred_at=at, webhook_id=webhook_id).model_dump_json().encode()
     _attempt(running, target, message_id, PING, body, private=False, at=at)
+
+
+def _target(running: jobs.Running, webhook: Webhook) -> _Target:
+    """Where the attempt goes, with the secret opened. Without the key a sealed secret needs, nothing is sent: the job
+    runs again on its schedule, and the log says what the process lacks (never a key)."""
+    try:
+        secret = open_secret(running.scheduler.secrets, webhook.secret, webhook.id)
+    except SecretError as error:
+        _log.error("webhook %s of tenant %r can't be signed: %s", webhook.id, running.job.tenant_id, error)
+        raise jobs.Retry(f"the secret can't be opened: {error}") from None
+    return _Target(webhook.id, webhook.url, secret)
 
 
 def _attempt(
@@ -414,8 +441,9 @@ def _attempt(
     private: bool,
     at: datetime,
 ) -> None:
-    """Sign and send one attempt, log it, then settle the job: return when the receiver took it; on 410, switch the
-    webhook off and give up; otherwise run again (when `Retry-After` says, if later than the schedule)."""
+    """Sign and send one attempt, log it, then settle the job: return when the receiver took it; on 410, or when the
+    attempt is the 20th failure in a row and the first of them was a day or more before, switch the webhook off and give
+    up; otherwise run again (when `Retry-After` says, if later than the schedule)."""
     scheduler = running.scheduler
     timestamp = int(at.timestamp())
     headers = {
@@ -435,8 +463,9 @@ def _attempt(
     )
     duration_ms = round((time.monotonic() - started) * 1000)
     gone = answer.status == 410
+    switched_off = False
     with running.ctx.write() as s:
-        webhook = lock_webhook(s, target.webhook_id, update=gone)
+        webhook = lock_webhook(s, target.webhook_id, update=not answer.succeeded)
         if webhook is None:
             return  # deleted while the attempt was out
         s.add(
@@ -455,7 +484,10 @@ def _attempt(
                 private=private,
             )
         )
-        if gone and webhook.active:
+        if not answer.succeeded and not gone and webhook.active:
+            s.flush()
+            switched_off = _failing_for_a_day(s, webhook.id, at)
+        if (gone or switched_off) and webhook.active:
             before = webhook_out(webhook)
             webhook.active = False
             webhook.updated_at = utcnow()
@@ -464,9 +496,22 @@ def _attempt(
         return
     if gone:
         raise jobs.GiveUp("the receiver answered 410 Gone: the webhook is switched off")
+    if switched_off:
+        failed = f"{SWITCH_OFF_FAILURES} attempts in a row failed, the first more than a day ago"
+        raise jobs.GiveUp(f"{failed}: the webhook is switched off")
     raise jobs.Retry(
         answer.error or f"the receiver answered {answer.status}", not_before=retry_at(answer.retry_after, at)
     )
+
+
+def _failing_for_a_day(s: OSSession, webhook_id: uuid.UUID, now: datetime) -> bool:
+    """Whether the webhook's attempts since its last success (all those kept, without one) are 20 or more failures, the
+    first of them a day or more before `now`."""
+    mine = WebhookAttempt.webhook_id == webhook_id
+    succeeded = s.scalar(select(func.max(WebhookAttempt.attempted_at)).where(mine, WebhookAttempt.succeeded))
+    since = [mine, WebhookAttempt.attempted_at > succeeded] if succeeded is not None else [mine]
+    count, first = s.execute(select(func.count(), func.min(WebhookAttempt.attempted_at)).where(*since)).one()
+    return count >= SWITCH_OFF_FAILURES and now - first >= SWITCH_OFF_AFTER  # with a count, a first
 
 
 def lock_webhook(s: OSSession, id: uuid.UUID, *, update: bool) -> Webhook | None:
@@ -496,5 +541,5 @@ def _lane(payload: dict[str, Any]) -> str:
     return f"webhook:{payload['webhook_id']}"
 
 
-jobs.KINDS[DELIVERY] = jobs.Kind(_deliver, retries=RETRIES, jitter=0.1, lane=_lane)
-jobs.KINDS[PING] = jobs.Kind(_ping, lane=_lane)  # tried once
+jobs.KINDS[DELIVERY] = jobs.Kind(_deliver, retries=RETRIES, jitter=0.1, lane=_lane, share=SHARE)
+jobs.KINDS[PING] = jobs.Kind(_ping, lane=_lane, share=SHARE)  # tried once

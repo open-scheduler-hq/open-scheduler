@@ -71,6 +71,7 @@ const CODES = [
   'files.store_failed',
   'unsupported',
   'webhook.url_invalid',
+  'webhook.too_many',
   'booking.end_before_start',
   'booking.no_resources',
   'booking.duplicate_resource',
@@ -84,6 +85,7 @@ const CODES = [
   'node.duplicate_resource',
   'node.parent_other_workspace',
   'node.invalid_kind',
+  'node.too_deep',
   'time.unknown_zone',
   'calendar.duplicate_week',
   'calendar.hours_overlap',
@@ -96,6 +98,7 @@ const CODES = [
   'booking.misaligned',
   'booking.too_short',
   'booking.too_long',
+  'booking.too_large',
   'booking.too_soon',
   'booking.too_far_ahead',
   'booking.outside_working_time',
@@ -125,6 +128,8 @@ const CODES = [
   'bridge.window',
   'series.invalid_rule',
   'series.too_long',
+  'series.too_long_together',
+  'series.too_large',
   'series.empty',
   'series.all_started',
   'series.start_in_past',
@@ -527,6 +532,10 @@ describe('messages', () => {
       'Diese Buchung liegt zu weit in der Zukunft: Buchen Sie höchstens 6 Monate im Voraus.',
     );
     expect(en.t('booking.too_long', { max: 'a while' })).toBe('This booking is too long: it may last at most a while.');
+    expect(de.t('booking.too_large', { max: 'P10Y' })).toBe(
+      'Diese Buchung umfasst zu viel: Ihre Dauer mal die Zahl ihrer Ressourcen darf höchstens 10 Jahre ergeben. ' +
+        'Buchen Sie weniger Ressourcen oder eine kürzere Zeit.',
+    );
   });
 
   it.each(LOCALES)('%s explains each grid and each working-time scope', (locale) => {
@@ -1018,6 +1027,14 @@ describe('value.invalid by its reason', () => {
       'approval',
     );
     expect(formatProblem(problem(409, 'booking.checked_out'))).toBe('This booking is checked out: return it first.');
+  });
+
+  it('says how long a list may be, not a number of days', () => {
+    const tooLong = problem(422, 'validation_failed', {
+      errors: [{ code: 'value.invalid', path: ['resources'], params: { reason: 'too_long', max_length: 100 } }],
+    });
+    expect(createTranslator('en').formatProblem(tooLong)).toBe('This list is too long: at most 100 entries.');
+    expect(createTranslator('de').formatProblem(tooLong)).toBe('Diese Liste ist zu lang: höchstens 100 Einträge.');
   });
 
   it('says what is wrong in words a form’s reader understands', () => {

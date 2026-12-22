@@ -5,10 +5,12 @@ outside any write, and `get_user` must know the answer. A match that would make 
 the organization is unlinked (`request_unlink`, the app's entry point, as `request_link` is when an email is
 verified or an account joins). Every link is written as the plugin: the core refuses `user_id` to people managers."""
 
+import unicodedata
 import uuid
 from collections.abc import Collection
 from typing import Literal
 
+import idna
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
@@ -51,7 +53,28 @@ class AccountLinked(SchedulerError):
 
 
 def _same(stored: object, email: str) -> bool:
-    return isinstance(stored, str) and stored.strip().casefold() == email.strip().casefold()
+    """Whether a person's Email is `email`: their local parts equal ignoring case, their domains equal under IDNA 2008
+    (no UTS #46 mapping), as the app compares domains, so `ß` and `ς` stay letters of their own: `x@straße.de` isn't
+    `x@strasse.de`, which casefolding the whole address would make it."""
+    if not isinstance(stored, str):
+        return False
+    first = _address(stored)
+    return first is not None and first == _address(email)
+
+
+def _address(email: str) -> tuple[str, str] | None:
+    """The address's local part in lowercase and its domain as IDNA 2008's A-labels (`xn--…`); None for what isn't
+    an address or a domain IDNA 2008 allows."""
+    local, at_sign, domain = unicodedata.normalize("NFC", email.strip()).rpartition("@")
+    if not at_sign or not local or not domain:
+        return None
+    domain = domain.lower()
+    if not domain.isascii():
+        try:
+            domain = idna.encode(domain, uts46=False).decode("ascii")
+        except (idna.IDNAError, UnicodeError):
+            return None
+    return local.lower(), domain
 
 
 def request_link(session: SchedulerSession, user_id: str, email: str) -> None:
@@ -145,8 +168,12 @@ def link_people(session: SchedulerSession, person_ids: Collection[uuid.UUID] | N
 
 
 def link_account(session: SchedulerSession, user_id: str, email: str) -> None:
-    """As the plugin: the account the app checked becomes the unlinked person whose Email is `email`."""
+    """As the plugin: the account the app checked becomes the unlinked person whose Email is `email`, if the host
+    still answers that email with that account when the job runs (it may have changed since the job was queued); a
+    host that doesn't answer `verified_member_by_email` is trusted with what it queued."""
     if not email.strip() or not session.known_user(user_id):
+        return
+    if session.finds_members() and session.verified_member_by_email(email.strip()) != user_id:
         return
     for person_id, stored in _candidates(session, None):
         if _same(stored, email):

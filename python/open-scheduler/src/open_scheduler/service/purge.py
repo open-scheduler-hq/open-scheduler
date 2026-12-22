@@ -89,9 +89,8 @@ def _remove_from_principal_fields(s: OSSession, entry: dict[str, str]) -> int:
             before = resource_out(resource, defs)
             resource.fields = values
             s.flush()
-            events.updated(
-                s, "resource", before, resource_out(resource, defs), workspace_id=None, facts=resource_event_facts(defs)
-            )
+            facts = resource_event_facts(defs, people=kind.people)
+            events.updated(s, "resource", before, resource_out(resource, defs), workspace_id=None, facts=facts)
             changed += 1
     return changed
 

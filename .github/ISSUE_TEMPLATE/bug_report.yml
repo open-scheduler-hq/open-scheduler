@@ -1,0 +1,65 @@
+name: Bug report
+description: Something doesn't work as it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time. A vulnerability doesn't belong here: report it privately in the Security tab, as SECURITY.md describes.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead. Screenshots help.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open Leave → My leave
+        2. …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The release, or the commit for a checkout.
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: runs
+    attributes:
+      label: How it runs
+      options:
+        - The app's image, with Docker or Docker Compose
+        - The Helm chart
+        - The engine's image (service mode)
+        - The library inside another app
+        - The UI packages (@open-scheduler/elements or react)
+        - From a checkout (just demo, just app)
+    validations:
+      required: true
+  - type: dropdown
+    id: database
+    attributes:
+      label: Database
+      options:
+        - SQLite
+        - PostgreSQL
+        - Not sure
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and device
+      description: For a problem in the web app or the elements.
+      placeholder: Firefox on Windows, Safari on an iPhone
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Remove passwords, tokens, setup codes and personal data first.
+      render: text

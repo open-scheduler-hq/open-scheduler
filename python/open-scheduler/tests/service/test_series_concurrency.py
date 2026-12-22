@@ -10,11 +10,12 @@ from datetime import timedelta
 
 import pytest
 
-from open_scheduler.schemas import SeriesPatch
+from open_scheduler.engine import OnConflict
+from open_scheduler.schemas import AllocationIn, BookingPatch, SeriesPatch
 from open_scheduler.service import Scheduler, SchedulerSession
 from open_scheduler.storage import Database
 
-from .build import book
+from .build import book, booking_type, place, resource
 from .conftest import ALICE
 from .series_build import Clock, Lab, make_lab, repeat, sessions, week
 from .test_concurrency import race
@@ -106,3 +107,25 @@ def test_a_series_approve_racing_a_template_change_both_finish(
     assert results == ["ok", "ok"]
     assert s.series.get(made.id).version == 3
     assert {b.status for b in s.bookings.list(lab.ws.id, series_id=made.id).items} == {"confirmed"}
+
+
+def test_two_occurrences_lengthened_at_once_count_each_other(
+    scheduler: Scheduler, s: SchedulerSession, lab: Lab
+) -> None:
+    """Six years each is within the limit, but not twelve together: changing an occurrence's times locks its series'
+    row before reading the others, so the second write counts the first and is refused. The occurrences hold
+    different rows, whose locks don't make them take turns."""
+    warning = booking_type(s, lab.ws, "Warning", on_conflict=OnConflict.WARN)
+    made = repeat(s, warning, week(1), week(1, 11), lab.microscope, rule="FREQ=WEEKLY;COUNT=4")
+    other_row = resource(s, "Second microscope")
+    place(s, lab.ws, other_row)
+    first = made.bookings[0]
+    second = s.bookings.update(made.bookings[1].id, BookingPatch(resources=[AllocationIn(resource_id=other_row.id)]))
+    results = race(
+        scheduler,
+        [
+            lambda other: other.bookings.update(first.id, BookingPatch(end=first.end + timedelta(days=6 * 365))),
+            lambda other: other.bookings.update(second.id, BookingPatch(end=second.end + timedelta(days=6 * 365))),
+        ],
+    )
+    assert results == ["ValidationFailed", "ok"], results

@@ -10,6 +10,14 @@ past that event.
 
 The stream's idea of the workspace's tree is read when it opens, and again after each change of the tree's nodes or
 of the resources on it, when the client loads the timeline again too.
+
+An event's facts are what was true when it happened. While the stream catches up on the log (`Live.changes`), whose
+events may be older than what the user may see now, each op that shows a booking goes out only when the booking as
+it is now gives the user the same op: of the same version, with the same fields, and another workspace's named as
+now; otherwise `reload`. So a booking deleted before the user could view it, one of a type made private since, a field
+made private since, an older version of one, or a type's or workspace's name changed since, never comes back from the
+log. The events the hub's feed reads as they happen (`Live.look_at`) are
+told as they are.
 """
 
 import logging
@@ -38,12 +46,12 @@ from ..schemas import (
     OtherWorkspaceOut,
     WorkspaceOut,
 )
-from ..storage.models import Event, Workspace, WorkspaceNode
+from ..storage.models import Booking, Event, Workspace, WorkspaceNode
 from ..storage.tenant import OSSession
 from . import access, events
 from .context import Context, get_or_404
-from .convert import workspace_out
-from .event_facts import asked
+from .convert import booking_out, workspace_out
+from .event_facts import asked, of_booking
 from .timeline import Place, booking_actions, place
 from .visibility import Visibility, private_block, private_block_id
 
@@ -61,6 +69,7 @@ MAX_BEHIND = 1000
 _RELOAD_ANYWHERE = frozenset({"booking_type", "calendar", "resource_type"})  # another workspace's types name `others`
 _ROLES = frozenset({"role", "role_assignment"})
 _QUOTAS = frozenset({"quota", "quota_grant", "quota_allowance"})
+_SHOWING = (LiveBookingOp, LivePrivateOp, LiveOtherOp)  # the ops that show a booking, not only its id
 
 
 @dataclass
@@ -126,7 +135,7 @@ class Live:
                     f"{last - after} events behind, more than {MAX_BEHIND}: start again from now",
                     params={"after": after},
                 )
-            return _look(self._ctx, s, viewer, rows, after)
+            return _look(self._ctx, s, viewer, rows, after, catching_up=True)
 
     def look_at(self, viewer: ViewerState, rows: Sequence[Event], after: int) -> LiveBatch:
         """What events read elsewhere change for the user, as `changes` (the hub's feed read them, once for all its
@@ -141,11 +150,18 @@ class Live:
             return events.position(s, self._ctx.tenant_id)[0]
 
 
-def _look(ctx: Context, s: OSSession, viewer: ViewerState, rows: Sequence[Event], after: int) -> LiveBatch:
-    """What each event changes for the user, up to the first ending; `last_seq`: the last seq looked at."""
+def _look(
+    ctx: Context, s: OSSession, viewer: ViewerState, rows: Sequence[Event], after: int, *, catching_up: bool = False
+) -> LiveBatch:
+    """What each event changes for the user, up to the first ending; `last_seq`: the last seq looked at.
+    `catching_up`: the rows come from the log, and a booking shows only as it is now."""
     if viewer.assignments is not None:
         ctx.use_assignments(s, viewer.assignments)  # role events among the rows make it read them again
-    looking = _Looking(ctx, s, viewer)
+    current: dict[uuid.UUID, Booking] | None = None
+    if catching_up:
+        ids = {row.subject_id for row in rows if row.subject_kind == "booking"}
+        current = {b.id: b for b in s.scalars(select(Booking).where(Booking.id.in_(ids)))} if ids else {}
+    looking = _Looking(ctx, s, viewer, current)
     items: list[tuple[int, Change]] = []
     looked = after
     for row in rows:
@@ -173,11 +189,14 @@ def _look(ctx: Context, s: OSSession, viewer: ViewerState, rows: Sequence[Event]
 class _Looking:
     """One call's look at the events, in one read."""
 
-    def __init__(self, ctx: Context, s: OSSession, viewer: ViewerState) -> None:
+    def __init__(
+        self, ctx: Context, s: OSSession, viewer: ViewerState, current: Mapping[uuid.UUID, Booking] | None = None
+    ) -> None:
         self._ctx = ctx
         self._s = s
         self._viewer = viewer
         self._visibility = Visibility(ctx, s)
+        self._current = current  # while catching up: the events' bookings that still exist, as they are now
 
     def change(self, row: Event) -> Change | None:
         """What the event changes for the user: ops, an ending, or nothing."""
@@ -251,30 +270,52 @@ class _Looking:
             ops.append(LivePrivateRemovedOp(op="private_removed", id=private_block_id(row.subject_id)))
         if was == "others" and now != "others":
             ops.append(LiveOtherRemovedOp(op="other_removed", id=row.subject_id))
-        if after is not None and known_after is not None:
-            facts = asked(self._ctx.user.id, after, known_after, self._ctx.user.groups)
-            if now == "bookings":
-                keys: list[str] = known_after["private_keys"]
-                sees = self._visibility.private_fields(after, keys, facts=facts)
-                shown = self._redacted(after, known_after, facts, sees=sees)
-                allowed = booking_actions(
-                    self._ctx, shown, facts=facts, view_private=bool(keys) and sees, substitute=True
-                )
-                ops.append(LiveBookingOp(op="booking", booking=shown, allowed=allowed))
-            elif now == "private_bookings":
-                block = private_block(after, known_after["label"])
-                if (
-                    was != "private_bookings"
-                    or before is None
-                    or known_before is None
-                    or block != private_block(before, known_before["label"])
-                ):
-                    ops.append(LivePrivateOp(op="private", block=block))
-            elif now == "others":
-                ops.append(self._other(after, known_after, facts))
+        if after is not None and known_after is not None and (shown := self._shown(after, known_after, now)):
+            unchanged = (
+                isinstance(shown, LivePrivateOp)
+                and was == "private_bookings"
+                and before is not None
+                and known_before is not None
+                and shown.block == private_block(before, known_before["label"])
+            )
+            if not unchanged:
+                ops.append(shown)
         if self._share(before, was) != self._share(after, now):
             ops.append(LiveReloadOp(op="reload", reason="busy"))  # the tree's busy load changed: the client sums it
+        if self._current is not None:
+            return self._as_now(row.subject_id, ops)
         return ops
+
+    def _shown(self, booking: BookingOut, known: Mapping[str, Any], placed: Place | None) -> LiveOp | None:
+        """The op that puts the booking where the user sees it (`placed`), with the event's facts (`known`); None
+        where it isn't shown."""
+        facts = asked(self._ctx.user.id, booking, known, self._ctx.user.groups)
+        if placed == "bookings":
+            keys: list[str] = known["private_keys"]
+            sees = self._visibility.private_fields(booking, keys, facts=facts)
+            shown = self._redacted(booking, known, facts, sees=sees)
+            allowed = booking_actions(self._ctx, shown, facts=facts, view_private=bool(keys) and sees, substitute=True)
+            return LiveBookingOp(op="booking", booking=shown, allowed=allowed)
+        if placed == "private_bookings":
+            return LivePrivateOp(op="private", block=private_block(booking, known["label"]))
+        if placed == "others":
+            return self._other(booking, known, facts)
+        return None
+
+    def _as_now(self, id: uuid.UUID, ops: list[LiveOp]) -> list[LiveOp]:
+        """While catching up: `ops` with each op that shows the booking kept only when it still holds (`_holds`) for
+        the booking as it is now, with its facts now; otherwise the client loads the timeline again."""
+        if not any(isinstance(op, _SHOWING) for op in ops):
+            return ops
+        stored = self._current.get(id) if self._current is not None else None
+        now: LiveOp | None = None
+        if stored is not None:
+            booking, known = booking_out(stored), of_booking(self._s, stored)
+            now = self._shown(booking, known, self._place(booking, known))
+        kept = [op for op in ops if not isinstance(op, _SHOWING) or _holds(op, now)]
+        if len(kept) < len(ops):
+            kept.append(LiveReloadOp(op="reload", reason="booking"))
+        return kept
 
     def _place(self, booking: BookingOut | None, known: Mapping[str, Any] | None) -> Place | None:
         """Where the user saw (or sees) the booking, with the event's facts."""
@@ -316,6 +357,22 @@ class _Looking:
         tree = self._viewer.tree
         taken = sorted(((a.resource_id, a.amount) for a in booking.resources if a.resource_id in tree), key=_first)
         return (booking.start, booking.end, taken)
+
+
+def _holds(op: LiveOp, now: LiveOp | None) -> bool:
+    """Whether an op built from an event shows nothing the booking as it is now (`now`, the op it gives the user)
+    doesn't: the same list, the same version of the booking, the same fields after redaction, the same private block;
+    for another workspace's booking, its type and workspace named as they are now (a name changed since isn't the
+    booking's version). Properties a later release added, which an older event reads with their defaults, and what
+    the user may do with it, don't count: they tell nothing a timeline read now wouldn't."""
+    if isinstance(op, LivePrivateOp):
+        return isinstance(now, LivePrivateOp) and op.block == now.block
+    if isinstance(op, LiveBookingOp) and isinstance(now, LiveBookingOp):
+        return (op.booking.version, op.booking.fields) == (now.booking.version, now.booking.fields)
+    if isinstance(op, LiveOtherOp) and isinstance(now, LiveOtherOp):
+        shown = (op.booking.version, op.booking.fields, op.booking_type, op.workspace)
+        return shown == (now.booking.version, now.booking.fields, now.booking_type, now.workspace)
+    return False
 
 
 def _first(pair: tuple[uuid.UUID, object]) -> uuid.UUID:

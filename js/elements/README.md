@@ -19,8 +19,9 @@ import '@open-scheduler/elements';
 <os-timeline api-base="/scheduler" workspace="WORKSPACE-ID" locale="de" view="week"></os-timeline>
 ```
 
-Bryntum's Community packages (`@bryntum/core-community`, `@bryntum/grid-community` and `@bryntum/scheduler-community`
-8.0.2; `@bryntum/calendar-community` for `<os-calendar>`) are peer dependencies, so a page has one copy of Bryntum.
+Bryntum's Community packages (`@bryntum/core-community`, `@bryntum/grid-community` and `@bryntum/scheduler-community`,
+8.0.2 or a later 8.0 patch, all at one version; `@bryntum/calendar-community` for `<os-calendar>`) are peer
+dependencies, so a page has one copy of Bryntum.
 `dist/standalone/os-elements.js` is a single file with Bryntum inside, for a page without a bundler.
 
 The package bundles Bryntum's styles and Font Awesome Free's icon font (the standalone file all of Bryntum): their

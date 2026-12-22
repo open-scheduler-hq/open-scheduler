@@ -1,12 +1,16 @@
 """`Database` itself: the engine it makes for a URL."""
 
+import os
 import sqlite3
+import stat
+import traceback
+from collections.abc import Iterator
 from contextlib import closing
 from pathlib import Path
 
 import pytest
 from sqlalchemy import create_engine, text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from open_scheduler.storage import Database
 from open_scheduler.storage.db import engine_url
@@ -27,11 +31,40 @@ def test_hide_parameters_keeps_a_failed_statements_values_out_of_its_error(tmp_p
             database.engine.dispose()
 
 
+def test_a_failed_statements_values_stay_out_of_its_error_by_default(tmp_path: Path) -> None:
+    """Security review L1: the engine's log showed a failed insert's values, a webhook's signing secret among them.
+    Every engine the library makes from a URL hides them, so no host, nor the engine or a command, has to ask."""
+    secret = "whsec_" + "MARKER"  # as the log would show it: the traceback's source lines don't hold it whole
+    database = Database(f"sqlite:///{tmp_path / 'ours.db'}")
+    try:
+        assert database.engine.hide_parameters
+        with database.engine.begin() as connection:
+            connection.execute(text("CREATE TABLE t (v TEXT UNIQUE)"))
+            connection.execute(text("INSERT INTO t VALUES (:v)"), {"v": secret})
+        with pytest.raises(IntegrityError) as raised, database.engine.begin() as connection:
+            connection.execute(text("INSERT INTO t VALUES (:v)"), {"v": secret})
+        logged = "".join(traceback.format_exception(raised.value))
+        assert "UNIQUE constraint failed: t.v" in logged  # it still says what failed
+        assert secret not in logged
+    finally:
+        database.engine.dispose()
+
+
+def test_a_failed_statement_on_either_database_names_no_value(db: Database) -> None:
+    secret = "whsec_" + "MARKER"
+    with pytest.raises(DBAPIError) as raised, db.engine.connect() as connection:
+        connection.execute(text("SELECT :v FROM os_no_such_table"), {"v": secret})
+    logged = "".join(traceback.format_exception(raised.value))
+    assert "os_no_such_table" in logged
+    assert secret not in logged
+
+
 def test_hide_parameters_is_for_the_engine_it_makes(tmp_path: Path) -> None:
     engine = create_engine(f"sqlite:///{tmp_path / 'host.db'}")
     try:
         with pytest.raises(ValueError, match="hide_parameters"):
             Database(engine, hide_parameters=True)
+        assert Database(engine).engine.hide_parameters is False  # the host's engine, as it made it
     finally:
         engine.dispose()
 
@@ -122,6 +155,98 @@ def test_a_file_locked_at_the_first_connect_gets_wal_at_the_next_without_a_warni
             assert caplog.records == []
         finally:
             database.engine.dispose()
+
+
+# --- the file's mode (security review L2) ----------------------------------------------------------------------------
+
+posix_only = pytest.mark.skipif(os.name != "posix", reason="file modes are POSIX's")
+
+
+@pytest.fixture
+def umask() -> Iterator[None]:
+    """The usual umask, which leaves a new file readable by everyone."""
+    before = os.umask(0o022)
+    try:
+        yield
+    finally:
+        os.umask(before)
+
+
+def _modes(directory: Path) -> dict[str, int]:
+    return {found.name: stat.S_IMODE(found.stat().st_mode) for found in directory.iterdir()}
+
+
+@posix_only
+@pytest.mark.usefixtures("umask")
+def test_a_new_sqlite_file_and_its_wal_and_shm_are_the_owners_alone(tmp_path: Path) -> None:
+    """The file holds bookings, and webhooks' and plugins' secrets: it was made 0644, so anyone on the host read it."""
+    database = Database(f"sqlite:///{tmp_path / 'ours.db'}")
+    try:
+        with database.engine.begin() as connection:
+            connection.execute(text("CREATE TABLE t (v TEXT)"))
+            connection.execute(text("INSERT INTO t VALUES ('x')"))
+        with database.engine.connect():
+            modes = _modes(tmp_path)
+    finally:
+        database.engine.dispose()
+    assert modes == {"ours.db": 0o600, "ours.db-wal": 0o600, "ours.db-shm": 0o600}
+
+
+@posix_only
+@pytest.mark.usefixtures("umask")
+def test_an_existing_sqlite_file_others_may_read_is_set_to_the_owners_alone(tmp_path: Path) -> None:
+    """As an older engine, a copy or a stopped one left them: the file, and its `-wal` and `-shm` beside it."""
+    path = tmp_path / "old.db"
+    with closing(sqlite3.connect(path)) as holder:
+        holder.execute("PRAGMA journal_mode=WAL")
+        holder.execute("CREATE TABLE t (v TEXT)")
+        holder.commit()
+        for found in tmp_path.iterdir():
+            found.chmod(0o644)
+        assert set(_modes(tmp_path)) == {"old.db", "old.db-wal", "old.db-shm"}
+        database = Database(f"sqlite:///{path}")
+        try:
+            database.engine.connect().close()
+            modes = _modes(tmp_path)
+        finally:
+            database.engine.dispose()
+    assert modes == {"old.db": 0o600, "old.db-wal": 0o600, "old.db-shm": 0o600}
+
+
+@posix_only
+def test_a_file_whose_mode_cant_be_changed_still_opens_and_warns_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    path = tmp_path / "theirs.db"
+    sqlite3.connect(path).close()
+    path.chmod(0o644)
+
+    def refuse(self: Path, mode: int) -> None:
+        raise PermissionError(1, "Operation not permitted", str(self))
+
+    monkeypatch.setattr(Path, "chmod", refuse)
+    database = Database(f"sqlite:///{path}")
+    try:
+        with database.engine.connect() as first, database.engine.connect() as second:
+            assert first.exec_driver_sql("SELECT 1").scalar() == second.exec_driver_sql("SELECT 1").scalar() == 1
+    finally:
+        database.engine.dispose()
+    (warning,) = caplog.records
+    assert warning.levelname == "WARNING"
+    assert str(path) in warning.getMessage() and "read by others" in warning.getMessage()
+
+
+@posix_only
+@pytest.mark.usefixtures("umask")
+def test_a_hosts_own_engine_keeps_its_files_mode(tmp_path: Path) -> None:
+    path = tmp_path / "host.db"
+    sqlite3.connect(path).close()
+    engine = create_engine(f"sqlite:///{path}")
+    try:
+        Database(engine).engine.connect().close()
+    finally:
+        engine.dispose()
+    assert _modes(tmp_path) == {"host.db": 0o644}
 
 
 def test_a_hosts_own_engine_keeps_its_journal_mode(tmp_path: Path) -> None:

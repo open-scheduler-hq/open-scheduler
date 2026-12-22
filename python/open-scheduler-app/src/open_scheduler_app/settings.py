@@ -41,6 +41,7 @@ _THROTTLES: Final = {
     "THROTTLE_SIGN_UPS": "sign_ups",
     "THROTTLE_OIDC": "oidc_start",
     "THROTTLE_LOOKUPS": "member_lookups",
+    "THROTTLE_SECOND_FACTOR": "second_factor_day",
 }
 _NAMES: Final = (
     "DATA_DIR",
@@ -92,6 +93,7 @@ class ThrottleLimits:
     sign_ups: Limit = Limit(20, timedelta(hours=1))  # accounts made without an invitation, per address (part D)
     oidc_start: Limit = Limit(300, timedelta(minutes=10))  # provider sign-ins started, per address (part E)
     member_lookups: Limit = Limit(30, timedelta(hours=1))  # colleagues looked up by email, per user (M8 part B)
+    second_factor_day: Limit = Limit(20, timedelta(days=1))  # a user's wrong second-factor codes, then a day's wait
 
 
 @dataclass(frozen=True)

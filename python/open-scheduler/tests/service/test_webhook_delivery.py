@@ -23,6 +23,7 @@ from open_scheduler.engine.fields import FieldDef, FieldType
 from open_scheduler.hooks import User
 from open_scheduler.ids import uuid7
 from open_scheduler.schemas import WebhookIn, WebhookPatch, WebhookSecretOut, WorkspacePatch
+from open_scheduler.secrets import SecretBox
 from open_scheduler.service import JobsRun, Scheduler, SchedulerSession, delivery
 from open_scheduler.storage import Database
 from open_scheduler.storage.models import Event, Job, Webhook, WebhookAttempt
@@ -447,3 +448,104 @@ def test_attempts_are_kept_30_days(s: SchedulerSession, receiver: Receiver, db: 
             session.commit()
     assert delivery.prune_attempts(db, clock.now) == 1
     assert [a.attempted_at for a in s.webhooks.attempts(made.id).items] == [clock.now - timedelta(days=29)]
+
+
+# --- switched off after failing for a day, sealed secrets ------------------------------------------------------------
+
+
+def test_a_webhook_whose_attempts_fail_20_times_in_a_row_for_a_day_is_switched_off(
+    s: SchedulerSession, scheduler: Scheduler, clock: Clock, receiver: Receiver
+) -> None:
+    """A receiver gone for good stops taking the worker's time: after 20 failed attempts in a row, the first of them a
+    day or more before, the webhook is switched off as by a 410 (its admin sees it off, and why in its attempts); each
+    delivery's own schedule is kept until then."""
+    receiver.replies = [Reply(500) for _ in range(100)]
+    made = hook(s, receiver, events=["workspace.*"])
+    for n in range(20):
+        workspace(s, f"W{n}")
+    assert scheduler.run_due_jobs() == JobsRun(done=0, retried=20, failed=0)
+    assert s.webhooks.get(made.id).active is True  # 20 failures, but within a day
+    clock.advance(timedelta(hours=23))
+    assert scheduler.run_due_jobs() == JobsRun(done=0, retried=20, failed=0)
+    assert s.webhooks.get(made.id).active is True  # 40, over 23 hours
+    clock.advance(timedelta(hours=2))
+    assert scheduler.run_due_jobs() == JobsRun(done=19, retried=0, failed=1)  # the first failure switched it off
+    assert s.webhooks.get(made.id).active is False
+    last = s.events.list(after=0).items[-1]
+    assert (last.type, last.actor, last.subject_id, last.changes) == (
+        "webhook.updated",
+        "open-scheduler",
+        made.id,
+        {"active": True},
+    )
+    assert len(s.webhooks.attempts(made.id).items) == 41
+    failed = [job for job in jobs_of(scheduler.db) if job.status == "failed"]
+    assert [job.last_error for job in failed] == [
+        "20 attempts in a row failed, the first more than a day ago: the webhook is switched off"
+    ]
+
+
+def test_a_success_starts_the_count_of_failures_again(
+    s: SchedulerSession, scheduler: Scheduler, clock: Clock, receiver: Receiver
+) -> None:
+    receiver.replies = [Reply(500) for _ in range(20)]
+    made = hook(s, receiver, events=["workspace.*"])
+    for n in range(20):
+        workspace(s, f"W{n}")
+    assert scheduler.run_due_jobs() == JobsRun(done=0, retried=20, failed=0)
+    clock.advance(timedelta(hours=23))
+    receiver.replies = [Reply(200), *(Reply(500) for _ in range(19))]
+    assert scheduler.run_due_jobs() == JobsRun(done=1, retried=19, failed=0)  # the receiver answered once
+    clock.advance(timedelta(hours=2))
+    receiver.replies = [Reply(500) for _ in range(19)]
+    assert scheduler.run_due_jobs() == JobsRun(done=0, retried=19, failed=0)
+    assert s.webhooks.get(made.id).active is True  # 38 failures since the success, over two hours
+
+
+KEY = b"k" * 32
+
+
+def keyed(db: Database, clock: Clock, key: bytes | None = KEY) -> Scheduler:
+    found = Scheduler(db, load_entry_points=False, clock=clock, webhooks_allow_private_networks=True)
+    found.secrets = SecretBox(key) if key is not None else None
+    return found
+
+
+def test_a_sealed_secret_signs_as_the_secret_that_was_shown(db: Database, clock: Clock, receiver: Receiver) -> None:
+    scheduler = keyed(db, clock)
+    with scheduler.session("acme", ALICE) as s:
+        made = hook(s, receiver, events=["workspace.*"])
+        workspace(s)
+    with db.session("acme") as session:
+        assert session.scalars(select(Webhook.secret)).one().startswith("v1.")
+    assert scheduler.run_due_jobs() == JobsRun(done=1, retried=0, failed=0)
+    [got] = receiver.received
+    assert StandardWebhook(made.secret).verify(got.body, got.headers)["type"] == "workspace.created"
+
+
+def test_a_secret_kept_before_there_was_a_key_still_signs(db: Database, clock: Clock, receiver: Receiver) -> None:
+    with keyed(db, clock, None).session("acme", ALICE) as s:
+        made = hook(s, receiver, events=["workspace.*"])
+        workspace(s)
+    assert keyed(db, clock).run_due_jobs() == JobsRun(done=1, retried=0, failed=0)
+    [got] = receiver.received
+    assert StandardWebhook(made.secret).verify(got.body, got.headers)["type"] == "workspace.created"
+
+
+def test_a_process_without_the_key_sends_nothing_and_says_why(
+    db: Database, clock: Clock, receiver: Receiver, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A worker started without the host's key (`OPEN_SCHEDULER_SECRET_KEY`) can't sign: the delivery waits for one that
+    has it, on its schedule, and the log says why; the receiver gets nothing unsigned."""
+    with keyed(db, clock).session("acme", ALICE) as s:
+        made = hook(s, receiver, events=["workspace.*"])
+        workspace(s)
+    assert keyed(db, clock, None).run_due_jobs() == JobsRun(done=0, retried=1, failed=0)
+    assert receiver.received == []
+    with keyed(db, clock).session("acme", ALICE) as s:
+        assert s.webhooks.attempts(made.id).items == []
+    [job] = jobs_of(db)
+    assert job.last_error is not None and "OPEN_SCHEDULER_SECRET_KEY" in job.last_error
+    assert "OPEN_SCHEDULER_SECRET_KEY" in caplog.text
+    clock.advance(timedelta(seconds=6))
+    assert keyed(db, clock).run_due_jobs() == JobsRun(done=1, retried=0, failed=0)

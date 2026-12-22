@@ -290,6 +290,8 @@ class OidcProviderRow(Base):
     default_groups: Mapped[list[str]] = mapped_column(JSONType, default=list)  # group ids, as text
     groups_claim: Mapped[str | None] = mapped_column(String(255))
     sync_groups: Mapped[bool] = mapped_column(Boolean, default=False)
+    # The only domains whose addresses it's trusted for (IDNA 2008, lowercase); none: any.
+    email_domains: Mapped[list[str]] = mapped_column(JSONType, default=list, server_default=text("'[]'"))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime)
 

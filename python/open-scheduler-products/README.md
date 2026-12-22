@@ -1,17 +1,27 @@
 # open-scheduler-products
 
-The template packs of [Open Scheduler](https://github.com/open-scheduler-hq/open-scheduler): ready-made workspaces
-in English and German, as a built-in plugin named `templates`.
+The products of [Open Scheduler](https://github.com/open-scheduler-hq/open-scheduler), in English and German, as the
+built-in plugin `products`. A product is a complete system an organization adds in one step: a workspace made from a
+template, its roles, its setup questions, its pages and its emails.
 
-- `products.leave`: vacation and absence planning, with two-stage approval, allowances with carry-over and
-  pro-rating, and a "max N away" warning.
-- `products.equipment`: equipment booking, with qualified users, approval by the responsible person, check-out and
-  return, and loans of consumables by quantity.
-- `products.planning`: project staffing, with allocations in hours a day, tentative bookings, clients as categories
-  and project budgets.
+- **Leave**: requests approved by the manager, then HR, with stand-ins; allowances per location with carry-over and
+  pro-rating; half days; public holidays by country and region; a warning when too many of a team are away.
+- **Equipment & rooms**: finding and booking items and meeting rooms; approval by the person responsible; items only
+  qualified people may book; loans by the piece, checked out and returned at the desk, with overdue notices.
+- **Resource planning**: people and open roles by team, allocations in hours a day to projects with clients and hour
+  budgets, and utilization by person, team and job role.
+- **People**: the organization's people and locations, which Leave and Resource planning share: a staff directory,
+  CSV import, and invitations.
 
-Install it beside `open-scheduler`, and `GET /v1/templates` lists them. The Open Scheduler app includes it. The
-package isn't published yet: until then, install it from a checkout of the repository. See
-[the templates guide](https://github.com/open-scheduler-hq/open-scheduler/blob/main/docs/developers/templates.md).
+Each product's template, `products.leave`, `products.equipment` or `products.planning`, comes with sample people,
+things and bookings; `GET /v1/templates` lists them. The Open Scheduler app includes this package. It isn't published
+yet: until then, install it from a checkout of the repository.
+
+The guides: [Leave](https://github.com/open-scheduler-hq/open-scheduler/blob/main/docs/products/leave.md),
+[Equipment & rooms](https://github.com/open-scheduler-hq/open-scheduler/blob/main/docs/products/equipment.md) and
+[Resource planning](https://github.com/open-scheduler-hq/open-scheduler/blob/main/docs/products/planning.md), for the
+admins who set them up; for developers,
+[the templates](https://github.com/open-scheduler-hq/open-scheduler/blob/main/docs/developers/templates.md) and
+[writing a product plugin](https://github.com/open-scheduler-hq/open-scheduler/blob/main/docs/developers/products.md).
 
 MIT licensed.

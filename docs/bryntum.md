@@ -27,7 +27,9 @@ paid-tier code; Bryntum is a peer dependency of our TypeScript packages.
   `@bryntum/grid-community`. Strict package managers (pnpm) only resolve declared dependencies, so declare every
   `@bryntum` package you import from, at the same version as the others.
 - **One tier and one version per application.** Mixing tiers or versions installs two copies of the Bryntum core,
-  which breaks themes, locales and shared state.
+  which breaks themes, locales and shared state. Our packages take Bryntum as peer dependencies at `~8.0.2`, any 8.0
+  patch from the one we test, so a host on a later patch installs without a conflict; the workspace installs 8.0.2
+  exactly.
 - Bryntum also publishes framework wrappers (`@bryntum/scheduler-react-community`, `-angular-community`,
   `-vue-community`). Consider them when building `@open-scheduler/react` in M5.
 

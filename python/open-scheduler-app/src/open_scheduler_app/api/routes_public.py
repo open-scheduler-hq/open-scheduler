@@ -6,7 +6,6 @@ import uuid
 from datetime import datetime
 
 from fastapi import APIRouter, BackgroundTasks, Request, Response
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import invitations
@@ -20,6 +19,7 @@ from ..accounts import (
     password_changed,
     prepare_reset,
     reset_password,
+    unproven,
     user_by_email,
     verify_email,
 )
@@ -30,7 +30,7 @@ from ..instance import instance, setup_step
 from ..mail.config import smtp_config
 from ..oidc.registry import all_providers
 from ..org_settings import accepted_language
-from ..organizations import auto_join, claiming, memberships
+from ..organizations import auto_join, memberships
 from ..outbox import OutgoingEmail, outgoing
 from ..passwords import verify_password
 from ..people import link_everywhere
@@ -46,7 +46,7 @@ from ..sessions import (
 )
 from ..setup import run_setup
 from ..state import AppState
-from ..storage import MembershipRow, OrganizationRow, UserRow, reading, writing
+from ..storage import OrganizationRow, UserRow, reading, writing
 from ..throttle import Key, account_keys, code_keys, second_factor_keys
 from ..users import end_feed_addresses
 from .deps import CallerDep, State, cookie_of, throttled
@@ -320,24 +320,15 @@ def _sign_up_invited(
 
 def _needs_holder(s: Session, code: str, clock: Clock) -> uuid.UUID | None:
     """The account whose holder must be signed in to use this code, as a click proves the mailbox, not the account:
-    a sign-up's verification that would join an organization (auto-join: an active, unverified account, the code sent
-    to its address, which some organization claims); a verification of an active, unverified member of any
-    organization; and a confirmed email change of a member of any organization. A verified member's email links the
-    account to a person in People, with their private data (M10 spec §4.2). None otherwise."""
-    changing = find(s, "change_email", code, clock=clock)
-    if changing is not None and changing.user_id is not None:
-        return changing.user_id if _is_member(s, changing.user_id) else None
-    found = find(s, "verify_email", code, clock=clock)
-    user = s.get(UserRow, found.user_id) if found is not None and found.user_id is not None else None
-    if user is None or user.email_verified_at is not None or user.disabled_at is not None:
-        return None
-    if found is None or found.email is None or email_key(found.email) != user.email_key:
-        return None
-    return user.id if claiming(s, user) or _is_member(s, user.id) else None
-
-
-def _is_member(s: Session, user_id: uuid.UUID) -> bool:
-    return s.scalar(select(MembershipRow.user_id).where(MembershipRow.user_id == user_id).limit(1)) is not None
+    every sign-up's verification and every confirmed email change. Whoever made an account with someone else's
+    address holds its password, so a click by the address's owner would hand them a verified account, which joins
+    organizations (auto-join), links to a person in People (M10 spec §4.2) and is trusted for the address; the owner
+    takes the account with a reset instead, then verifies. None for a code that isn't one (it's refused after)."""
+    for kind in ("change_email", "verify_email"):
+        found = find(s, kind, code, clock=clock)
+        if found is not None and found.user_id is not None:
+            return found.user_id
+    return None
 
 
 @public.post("/auth/verify-email")
@@ -345,10 +336,10 @@ def verify(body: CodeIn, request: Request, state: State, caller: CallerDep) -> V
     """Verify the email a code was sent to (400 `code.invalid` for one that isn't, used or ended). A code sent to a
     new address (`PATCH /me {email}`) changes the account's email to it, while it's free (409 `email.taken`), and
     tells the old address. The sign-up's verification joins the organizations that claim the address's domain
-    (auto-join); nothing else does. Where it joins an organization or the account is a member of one, only the
-    account's holder may: a click on the link proves the mailbox, not the account, so a request without the account's
-    session is 403 `verification.sign_in_required`, and the code stays usable for when they've signed in. A verified
-    member is then linked to their person in People (M10 spec §4.2)."""
+    (auto-join); nothing else does. Only the account's holder may verify: a click on the link proves the mailbox, not
+    the account, so a request without the account's session is 403 `verification.sign_in_required`, and the code
+    stays usable for when they've signed in (the address's owner who didn't make the account resets its password
+    first). A verified member is then linked to their person in People (M10 spec §4.2)."""
     keys = code_keys("verify_email", caller.address)
     attempted_at = throttled(state, keys)
     first = False
@@ -398,7 +389,8 @@ def _send_reset_link(state: AppState, email: str, language: str | None) -> None:
 @public.post("/auth/reset-password", response_model_exclude_none=True)
 def reset(body: ResetIn, request: Request, response: Response, state: State, caller: CallerDep) -> SignedInOut:
     """Set the password with a reset code: every session, API token and calendar feed address of the account ends, and
-    this session begins.
+    this session begins. An account whose email is unverified loses its identities at providers and its second factor
+    too, which isn't asked for: whoever made it may not be the address's owner, whose mailbox the code reached.
     An account with a second factor gives its code or a recovery code in the same request:
     without, 403 `second_factor.required`, the reset code left alone; each guess takes one of the reset code's five
     slots and counts on the user's limits, and a wrong one is 403 `second_factor.invalid`."""
@@ -428,16 +420,18 @@ def reset(body: ResetIn, request: Request, response: Response, state: State, cal
     state.throttle.succeeded(keys, attempted_at)
     if checked is not None:
         state.throttle.succeeded(checked[1], checked[2])
+    state.throttle.end_second_factor_lockout(user.id)  # whoever guessed codes knew the old password, not the new one
     return SignedInOut.model_validate(signed_in(response, state.settings, started, clock=state.clock))
 
 
 def _reset_proof(state: AppState, body: ResetIn, address: str) -> tuple[Checked, list[Key], datetime] | None:
     """The second factor a reset needs, checked (with its throttle keys and when they were counted); None for an
-    account without one."""
+    account without one, or whose email is unverified: its reset removes the second factor (`reset_password`). Should
+    it be verified by the write, `start_session` finds the second factor still there and the reset is refused."""
     with reading(state.database) as s:
         found = find(s, "reset_password", body.code, clock=state.clock)
         user = s.get(UserRow, found.user_id) if found is not None and found.user_id is not None else None
-    if user is None or not has_second_factor(user):
+    if user is None or not has_second_factor(user) or unproven(user):
         return None
     proof = Proof(code=body.totp_code, recovery_code=body.recovery_code)
     if proof.code is None and proof.recovery_code is None:
@@ -446,7 +440,7 @@ def _reset_proof(state: AppState, body: ResetIn, address: str) -> tuple[Checked,
         slot = take_attempt(s, "reset_password", body.code, clock=state.clock, tries=PENDING_TRIES)
     if slot is None:
         raise AppError(400, "code.invalid")
-    keys = second_factor_keys(user.id, address)
+    keys = second_factor_keys(user.id, address, daily=False)  # the reset code proved the mailbox: no day's lockout
     attempted_at = throttled(state, keys)
     return check(state.database, user.id, proof, box=state.box, clock=state.clock), keys, attempted_at
 

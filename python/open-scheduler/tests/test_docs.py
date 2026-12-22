@@ -7,10 +7,18 @@ import re
 from pathlib import Path
 
 import pytest
+from fastapi import FastAPI, Request
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+
+from open_scheduler.storage import migrate
 
 GUIDE = Path(__file__).resolve().parents[3] / "docs" / "getting-started.md"
+README = GUIDE.parents[1] / "README.md"
 PYTHON_BLOCK = re.compile(r"^```python\n(.*?)^```", re.DOTALL | re.MULTILINE)
 PRINT_WITH_OUTPUT = re.compile(r"^\s*print\(.*\)  # (.*)$", re.MULTILINE)
+# The line right above the example of mounting the API, in the guide and in the README.
+EMBEDDING_MARKER = "<!-- The embedding example: python/open-scheduler/tests/test_docs.py runs it and calls it. -->"
 
 
 def test_the_getting_started_examples_run(
@@ -29,11 +37,47 @@ def test_the_getting_started_examples_run(
         "pieces, purging)"
     )
     monkeypatch.chdir(tmp_path)  # the examples use sqlite:///scheduler.db, a file in the working directory
+    monkeypatch.setenv("SESSION_SECRET", "a secret for the tests only")  # the mounting example signs its cookie
     namespace: dict[str, object] = {"__name__": "getting_started"}
     for number, block in enumerate(blocks, 1):
         exec(compile(block, f"{GUIDE.name}, Python example {number}", "exec"), namespace)
         printed = capsys.readouterr().out.splitlines()
         assert printed == PRINT_WITH_OUTPUT.findall(block), f"Python example {number} printed something else"
+
+
+def _embedding_example(path: Path) -> str:
+    """The Python example right under `EMBEDDING_MARKER` in `path`."""
+    text = path.read_text(encoding="utf-8")
+    assert text.count(EMBEDDING_MARKER) == 1, f"{path.name} marks its embedding example once"
+    found = PYTHON_BLOCK.match(text.split(EMBEDDING_MARKER, 1)[1].lstrip("\n"))
+    assert found, f"{path.name}: the embedding example comes right after its marker"
+    return found.group(1)
+
+
+@pytest.mark.parametrize("path", [GUIDE, README], ids=["getting-started", "README"])
+def test_the_embedding_example_answers_as_the_docs_say(
+    path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Copied as it stands, the example answers 401 to a caller nobody signed in, and serves one the login did."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("SESSION_SECRET", "a secret for the tests only")
+    engine = create_engine("sqlite:///scheduler.db")
+    migrate(engine)  # "Create the tables" comes first in both
+    engine.dispose()
+    namespace: dict[str, object] = {"__name__": "embedding_example"}
+    exec(compile(_embedding_example(path), f"{path.name}, the embedding example", "exec"), namespace)
+    app = namespace["app"]
+    assert isinstance(app, FastAPI)
+
+    @app.post("/login", status_code=204)  # the host's own login, which the example leaves to it
+    def login(request: Request) -> None:
+        request.session["user_id"] = "alice"
+
+    with TestClient(app) as client:
+        assert client.get("/scheduler/v1/workspaces").status_code == 401
+        assert client.post("/login").status_code == 204
+        signed_in = client.get("/scheduler/v1/workspaces")
+        assert signed_in.status_code == 200, signed_in.text
 
 
 def test_the_guide_tells_hosts_what_the_spec_asks_it_to() -> None:
@@ -611,7 +655,7 @@ def _django_and_flask(guide: str) -> str:
 
 def test_the_guide_tells_hosts_in_other_languages_about_the_spring_boot_example() -> None:
     guide = GUIDE.read_text(encoding="utf-8")
-    assert "> **Status:** the v1 roadmap (M1–M9) is done" in guide
+    assert "> **Status:** the v1 roadmap (M1–M10) is done" in guide
     section = guide[guide.index("### A backend in another language: the Spring Boot example") : guide.index("## 19.")]
     for words in (
         "`examples/spring-boot`",  # M6 spec §7

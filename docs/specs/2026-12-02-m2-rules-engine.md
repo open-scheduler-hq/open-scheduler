@@ -273,6 +273,11 @@ Booking types get `rules`: a list of up to 20 rules, each with a `kind` and `on_
   (§8.1).
 - In M2 nobody can get around a rule; M3's permission model can add a way for admins (done: `override_rules`,
   M3 spec §3.7).
+- Whatever its type's rules, a booking lasts at most ten years and lists at most 100 resources: the checks, quotas
+  and a dry run's working time walk a booking day by day, once for each resource. A longer one is `booking.too_long`
+  (`max` `P10Y`, path `end`); one whose length times its resources comes to more than ten years is
+  `booking.too_large` (`max` `P10Y`, path `resources`): a year on ten resources goes, on eleven it doesn't. Both are
+  refused before any calendar is read, on a create, a change and a dry run alike; nothing overrides them.
 
 Examples: a microscope is booked in 30-minute steps, for 30 minutes to 8 hours, at least 1 hour and at most 90 days
 ahead, within the lab's hours. A laptop loan starts and ends while the counter is open (`endpoints`). A vacation is
@@ -500,6 +505,13 @@ it, which keeps identifying the occurrence after it's moved. A booking never mov
 - As RFC 5545 says, a monthly series from the 31st skips months without one; `BYMONTHDAY=-1` means the last day.
 - At most 500 occurrences, the last one starting within 3 years of the first (`series.too_long`). A rule that gives no
   occurrence within 3 years of the start is `series.empty`.
+- An occurrence lasts at most ten years, as any booking (`booking.too_long` at `end`, §4.2), and the occurrences
+  together at most ten years too (`series.too_long_together` at `rule`, params `max_years`): each is checked and
+  counted against quotas day by day. Their lengths, each counted as at least a day, times their resources come to
+  ten years at most as well (`series.too_large` at `rule`, params `max_years`). A series' change counts its
+  requested and confirmed occurrences as they would be after it, those it leaves too; so does a change of one
+  occurrence's times or resources (at `end`, or `resources` for `series.too_large` when it changes them), which locks
+  the series' row first.
 
 ### 7.3 Creating
 
@@ -627,7 +639,7 @@ New codes:
 | Kind | Codes |
 |---|---|
 | 409 problems | `calendar.in_use`; (B) `booking.inactive`, `booking.invalid_transition`; (C) `series.rejected` |
-| 422 items | `time.unknown_zone`; `calendar.duplicate_week`, `calendar.hours_overlap`, `calendar.exceptions_overlap`, `calendar.unknown_region`, `calendar.cycle`, `calendar.too_deep`; `booking.misaligned`, `booking.too_short`, `booking.too_long`, `booking.too_soon`, `booking.too_far_ahead`, `booking.outside_working_time`, `booking.overlap`, `booking.blocked`; (B) `quota.exceeded`; (C) `series.invalid_rule`, `series.too_long`, `series.empty` |
+| 422 items | `time.unknown_zone`; `calendar.duplicate_week`, `calendar.hours_overlap`, `calendar.exceptions_overlap`, `calendar.unknown_region`, `calendar.cycle`, `calendar.too_deep`; `booking.misaligned`, `booking.too_short`, `booking.too_long`, `booking.too_large`, `booking.too_soon`, `booking.too_far_ahead`, `booking.outside_working_time`, `booking.overlap`, `booking.blocked`; (B) `quota.exceeded`; (C) `series.invalid_rule`, `series.too_long`, `series.empty`, `series.too_long_together`, `series.too_large` |
 | Warnings | each rule code above when its `on_violation` is `warn`; (B) `quota.exceeded` |
 
 Each code has an English and a German message (M1 §6.4; a test checks it).

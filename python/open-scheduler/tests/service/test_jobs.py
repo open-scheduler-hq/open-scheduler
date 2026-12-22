@@ -525,3 +525,53 @@ def test_a_scheduler_claims_with_its_kinds_limits(
     assert scheduler.run_due_jobs() == JobsRun(done=0, retried=0, failed=0)
     assert jobs.finish(scheduler.db, held, T0)
     assert scheduler.run_due_jobs() == JobsRun(done=1, retried=0, failed=0)
+
+
+# --- fairness between tenants (M3 spec §7.2) -------------------------------------------------------------------------
+
+
+def test_a_claim_takes_turns_between_tenants_the_least_busy_first(scheduler: Scheduler, recorder: Recorder) -> None:
+    """Of the due jobs, a claim takes each tenant's earliest in turn, the tenants with the fewest jobs running first, so
+    one tenant's backlog never holds up another's jobs."""
+    db = scheduler.db
+    for n in range(4):
+        queue(scheduler, "acme", {"n": n}, run_at=T0 - (10 - n) * MINUTE)
+    queue(scheduler, "globex", {"n": 10}, run_at=T0 - MINUTE)
+    queue(scheduler, "initech", {"n": 20}, run_at=T0)
+    first = {c.payload["n"]: c for c in jobs.claim(db, T0, limit=3, kinds=jobs.KINDS)}
+    assert sorted(first) == [0, 10, 20]
+    assert jobs.finish(db, first[10], T0)
+    assert jobs.finish(db, first[20], T0)
+    queue(scheduler, "globex", {"n": 11}, run_at=T0)
+    [then] = jobs.claim(db, T0, limit=1, kinds=jobs.KINDS)
+    assert then.payload["n"] == 11  # acme runs one already, globex none: globex's goes before acme's earlier ones
+    assert [c.payload["n"] for c in jobs.claim(db, T0, limit=10, kinds=jobs.KINDS)] == [1, 2, 3]
+
+
+def test_a_share_keeps_one_tenants_jobs_to_their_room_on_the_worker(
+    scheduler: Scheduler, recorder: Recorder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`Kind.share`: of a share's kinds, a worker runs at most `most` jobs of one tenant at once (`held` counts those it
+    runs); the claim leaves the rest queued, with their attempts, and takes other tenants' and other kinds' jobs."""
+    monkeypatch.setitem(jobs.KINDS, KIND, jobs.Kind(recorder, share="test"))
+    monkeypatch.setitem(jobs.KINDS, "test.other", jobs.Kind(recorder))
+    db = scheduler.db
+    for n in range(4):
+        queue(scheduler, "acme", {"n": n}, run_at=T0 - (10 - n) * MINUTE)
+    queue(scheduler, "acme", {"n": 9}, kind="test.other", run_at=T0)
+    queue(scheduler, "globex", {"n": 10}, run_at=T0)
+    assert jobs.shares_of(jobs.KINDS)["test"] == [KIND]
+    shares = jobs.Shares(kinds=jobs.shares_of(jobs.KINDS), most=2, held={("acme", "test"): 1})
+    taken = jobs.claim(db, T0, limit=10, kinds=jobs.KINDS, shares=shares)
+    assert [c.payload["n"] for c in taken] == [0, 9, 10]  # acme's share had room for one more
+    waiting = [job for job in stored(db) if job.payload["n"] in (1, 2, 3)]
+    assert [(job.status, job.attempts) for job in waiting] == [("queued", 0)] * 3
+    shares = jobs.Shares(kinds=jobs.shares_of(jobs.KINDS), most=2, held={("acme", "test"): 2})
+    assert jobs.claim(db, T0, limit=10, kinds=jobs.KINDS, shares=shares) == []
+    shares = jobs.Shares(kinds=jobs.shares_of(jobs.KINDS), most=2)
+    assert [c.payload["n"] for c in jobs.claim(db, T0, limit=10, kinds=jobs.KINDS, shares=shares)] == [1, 2]
+
+
+def test_webhook_jobs_share_one_room_per_tenant() -> None:
+    """A tenant's deliveries and pings, which wait on other servers, take at most half of a worker's threads."""
+    assert jobs.shares_of(jobs.KINDS) == {"webhooks": ["webhook.delivery", "webhook.ping"]}

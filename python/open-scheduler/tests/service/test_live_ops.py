@@ -12,7 +12,7 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import event
+from sqlalchemy import event, select
 from sqlalchemy.orm import ORMExecuteState
 
 from open_scheduler.engine import Blocks
@@ -49,7 +49,7 @@ from open_scheduler.service import Scheduler, SchedulerSession
 from open_scheduler.service.live import Ending
 from open_scheduler.service.visibility import PRIVATE_BLOCK_NAMESPACE
 from open_scheduler.storage import Database
-from open_scheduler.storage.models import Workspace
+from open_scheduler.storage.models import Event, Workspace
 from open_scheduler.storage.tenant import OSSession
 
 from .build import alloc, at, book, booking_type, place, resource, workspace
@@ -132,9 +132,13 @@ def now(s: SchedulerSession) -> int:
 
 
 def watch(s: SchedulerSession, ws: WorkspaceOut, after: int) -> list[list[LiveOp] | Ending]:
-    """What the user's stream of the workspace sends for the events after `after`: each event's ops, or its ending."""
+    """What the user's stream of the workspace sends for the events after `after` as they happen, when the hub's feed
+    reads them (`Live.look_at`): each event's ops, or its ending. Catching up on the log (`Live.changes`) shows a
+    booking only as it is now (tests/api/test_stream_catch_up.py)."""
     viewer = s.live.open(ws.id)
-    return [found for _, found in s.live.changes(viewer, after).items]
+    with s._ctx.read() as raw:  # pyright: ignore[reportPrivateUsage]
+        rows = list(raw.scalars(select(Event).where(Event.seq > after).order_by(Event.seq)))
+    return [found for _, found in s.live.look_at(viewer, rows, after).items]
 
 
 def brief(sent: list[list[LiveOp] | Ending]) -> list[list[tuple[str, object]] | Ending]:

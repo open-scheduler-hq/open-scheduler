@@ -17,7 +17,6 @@ from open_scheduler_app.oidc.registry import delete_provider
 from open_scheduler_app.org_settings import OrganizationSettings, organization_settings, store_settings
 from open_scheduler_app.storage import (
     IdentityRow,
-    MembershipRow,
     OidcProviderRow,
     OrganizationRow,
     UserRow,
@@ -130,9 +129,9 @@ def test_a_provider_open_to_sign_ups_makes_an_account_in_its_organization(up: Si
     assert acme.members_of(joined) == {dave.id} and acme.members_of(team if joined == others else others) == set()
 
 
-def test_an_invitation_elsewhere_doesnt_join_the_providers_organization(up: SignUp) -> None:
-    """A provider closed to sign-ups joins its organization only for that organization's own invitations;
-    another organization's invitation lets the account into that organization alone."""
+def test_an_invitation_elsewhere_isnt_the_providers_to_accept(up: SignUp) -> None:
+    """A provider bound to an organization acts only within it: another organization's invitation isn't one it may
+    accept (its admin could make it assert any address), so Dave isn't let in through it, nor into Acme's groups."""
     acme, world = up.acme, up.world
     team = acme.group("Everyone at Acme")
     up.provider(organization_id=str(acme.id), default_groups=[str(team)])  # closed to sign-ups
@@ -144,10 +143,9 @@ def test_an_invitation_elsewhere_doesnt_join_the_providers_organization(up: Sign
         "POST", f"{APP}/organization/invitations", body, session=world.sign_in(mallory, other), organization=other
     )
     assert invited.status_code == 201, invited.text
-    dave = up.signed_up()
-    with reading(world.database) as s:
-        joined = set(s.scalars(select(MembershipRow.organization_id).where(MembershipRow.user_id == dave.id)))
-    assert joined == {other}
+    world.client.cookies.clear()
+    landed(up.oidc.sign_in(), "oidc.not_allowed", next=NEXT)
+    assert up.dave() is None and identities(up) == []
     assert acme.members_of(team) == set()
 
 

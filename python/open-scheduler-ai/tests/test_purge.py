@@ -36,6 +36,7 @@ def test_purging_a_person_removes_their_setups(db: Database) -> None:
             call(env.client, "PUT", "/settings", own_key(), status=200, headers=headers)
             made = call(env.client, "POST", "/setup", {"description": "A lab"}, status=202, headers=headers)
             mine[(tenant, user)] = made["id"]
+            env.scheduler.run_due_jobs()  # an organization's setups run one at a time
         answer = env.client.delete("/v1/users", params={"id": "bob"})
         assert answer.status_code in (200, 204), answer.text
         with env.scheduler.db.engine.connect() as connection:  # every tenant's

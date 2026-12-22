@@ -1,11 +1,14 @@
 """The worker (M3 spec §7.2): runs the due jobs of every tenant on a small pool of threads.
 
 One thread claims jobs of its scheduler's kinds, at most as many as the pool has free threads, and hands them to the
-pool, which runs each with `jobs.run`. It claims again when a job ends, when a commit through its scheduler's database
-queued jobs, and at least every `poll_every` (5 seconds), which finds the jobs other processes queue and those whose
-time came. When it starts, then every 24 hours, it prunes events, notices, jobs and webhook attempts, and fails the jobs
-whose kind no worker has known for 30 days (M4 spec §4.3). An unexpected error in a cycle is logged, and the loop goes
-on `RECOVER_AFTER` later; a `BaseException` (`SystemExit`, `KeyboardInterrupt`) ends it.
+pool, which runs each with `jobs.run`. Tenants take turns (`jobs.claim`), and of a share's kinds (`Kind.share`:
+webhooks' deliveries and pings), one tenant's jobs take at most half of the threads (at least one), so receivers that
+never answer leave threads for the other tenants. It claims again when a job ends, when a commit through its scheduler's
+database queued jobs, and at least every `poll_every` (5 seconds), which finds the jobs other processes queue and those
+whose time came. When it starts, then every 24 hours, it prunes events, notices, jobs and webhook attempts, fails the
+jobs whose kind no worker has known for 30 days (M4 spec §4.3), and, with the host's key, seals the webhook secrets
+kept as they were shown (M9 spec §2.5). An unexpected error in a cycle is logged, and the loop goes on `RECOVER_AFTER`
+later; a `BaseException` (`SystemExit`, `KeyboardInterrupt`) ends it.
 
 Its threads are daemon threads, since a mounted app gets no shutdown event: they end with the process, and a job cut
 short keeps its claim until the lease runs out, then runs again (at least once, §7.1).
@@ -15,10 +18,11 @@ import logging
 import queue
 import threading
 import time
+from collections import Counter
 from datetime import timedelta
 from typing import TYPE_CHECKING, Final
 
-from . import delivery, jobs, notices
+from . import delivery, jobs, notices, webhooks
 
 if TYPE_CHECKING:
     from . import Scheduler
@@ -50,6 +54,7 @@ class Worker:
         self._ended = threading.Event()  # the claiming loop ended
         self._idle = threading.Condition()
         self._busy = 0  # jobs claimed and not yet ended
+        self._held = Counter[tuple[str, str]]()  # of those, the jobs of shares, by tenant and share
         self._todo: queue.SimpleQueue[jobs.Claimed | None] = queue.SimpleQueue()
         self._pool: list[threading.Thread] = []
         self._thread: threading.Thread | None = None
@@ -117,12 +122,15 @@ class Worker:
     def _claim(self) -> None:
         with self._idle:
             free = self._size - self._busy
+            held = dict(self._held)
         if free <= 0 or self._stopping.is_set():
             return
         scheduler = self._scheduler
+        kinds = scheduler.kinds
+        shares = jobs.Shares(kinds=jobs.shares_of(kinds), most=max(1, self._size // 2), held=held)
         try:
             claimed = jobs.claim(
-                scheduler.db, scheduler.clock(), limit=free, kinds=scheduler.kinds, limits=scheduler.job_limits
+                scheduler.db, scheduler.clock(), limit=free, kinds=kinds, limits=scheduler.job_limits, shares=shares
             )
         except Exception:
             self._trouble("could not claim jobs")
@@ -130,8 +138,16 @@ class Worker:
         self._fine("could not claim jobs")
         with self._idle:
             self._busy += len(claimed)
+            for job in claimed:
+                if (share := self._share(job)) is not None:
+                    self._held[share] += 1
         for job in claimed:
             self._todo.put(job)
+
+    def _share(self, job: jobs.Claimed) -> tuple[str, str] | None:
+        """The tenant and share the job counts for, if its kind is in one."""
+        kind = self._scheduler.kinds.get(job.kind)
+        return None if kind is None or kind.share is None else (job.tenant_id, kind.share)
 
     def _schedule(self) -> None:
         """Queue the periodic schedules' jobs whose slot came (M8 spec §4.1)."""
@@ -143,8 +159,9 @@ class Worker:
         self._fine("could not queue the periodic schedules")
 
     def _maintain(self) -> None:
-        """Prune events (M3 spec §5.4), notices (M7 spec §2.6), jobs (§7.1) and webhook attempts (§7.5), and fail the
-        jobs no worker has known for 30 days (M4 spec §4.3), when it's time: at start, then daily."""
+        """Prune events (M3 spec §5.4), notices (M7 spec §2.6), jobs (§7.1) and webhook attempts (§7.5), fail the jobs
+        no worker has known for 30 days (M4 spec §4.3), and seal the webhook secrets kept as shown (M9 spec §2.5), when
+        it's time: at start, then daily."""
         if time.monotonic() < self._maintain_at:
             return
         scheduler = self._scheduler
@@ -154,6 +171,7 @@ class Worker:
             pruned_jobs = jobs.prune(scheduler.db, scheduler.clock())
             attempts = delivery.prune_attempts(scheduler.db, scheduler.clock())
             unknown = jobs.fail_unknown(scheduler.db, scheduler.clock(), scheduler.kinds)
+            sealed = webhooks.seal_kept_secrets(scheduler.db, scheduler.secrets) if scheduler.secrets else 0
         except Exception:
             self._trouble("could not prune")
             return
@@ -165,6 +183,8 @@ class Worker:
         )  # fmt: skip
         if unknown:
             _log.warning("the worker failed %d jobs whose kind no worker has known for 30 days", unknown)
+        if sealed:
+            _log.info("the worker sealed %d webhook secrets with the host's key", sealed)
         if not scheduler.notices:
             self._say_notices_wait()
 
@@ -192,6 +212,10 @@ class Worker:
             finally:
                 with self._idle:
                     self._busy -= 1
+                    if (share := self._share(job)) is not None:
+                        self._held[share] -= 1
+                        if self._held[share] <= 0:
+                            del self._held[share]
                     self._idle.notify_all()
                 self._wake.set()  # a thread is free
 

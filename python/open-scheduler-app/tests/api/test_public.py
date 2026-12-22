@@ -78,9 +78,13 @@ def test_the_verification_code_verifies_once(world: World) -> None:
     sign_up(world, "new@x.example")
     code = fragment_code(world.outbox.last("verify_email").values["link"])
     assert world.outbox.last("verify_email").values["link"].startswith(f"{LOCAL}/verify-email#code=")
-    done = world.call("POST", "/api/app/v1/auth/verify-email", {"code": code})
+    with reading(world.database) as s:
+        made = s.scalar(select(UserRow).where(UserRow.email == "new@x.example"))
+    assert made is not None
+    session = world.sign_in(made)
+    done = world.call("POST", "/api/app/v1/auth/verify-email", {"code": code}, session=session)  # its holder's
     assert (done.status_code, done.json()) == (200, {"status": "verified"})
-    problem(world.call("POST", "/api/app/v1/auth/verify-email", {"code": code}), 400, "code.invalid")
+    problem(world.call("POST", "/api/app/v1/auth/verify-email", {"code": code}, session=session), 400, "code.invalid")
     with reading(world.database) as s:
         assert s.scalar(select(UserRow.email_verified_at).where(UserRow.email == "new@x.example")) is not None
 

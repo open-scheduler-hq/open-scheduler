@@ -58,8 +58,9 @@ class Templates:
 
     def describe(self, data: TemplateDescriptionIn) -> TemplateDescriptionOut:
         """A template's name, description and parameters in `data.locale`, after the checks `apply` makes, and its
-        preview with `data.parameters` (M9 spec §3.5); a pack's by id or a whole document. Asks no permission and
-        touches no tenant data. The parameters are checked as values: an unknown key or
+        preview with `data.parameters` (M9 spec §3.5); a pack's by id, for any signed-in user, or a whole document,
+        for one who may apply it (`tenant.admin`), refused before the document is read, which takes time and memory.
+        Touches no tenant data. The parameters are checked as values: an unknown key or
         an invalid value is refused at `parameters.<key>`; a required one may be missing, and shows as absent."""
         if isinstance(data.template, str):
             found = self._ctx.plugins.templates.get(data.template)
@@ -67,6 +68,8 @@ class Templates:
                 raise ValidationFailed([Issue("reference.not_found", ("template",))])
             document: dict[str, Any] = found
         else:
+            with self._ctx.read():
+                self._ctx.authorize("tenant.admin", None)
             issues = check_document(data.template, field_types=self._ctx.plugins.field_types)
             if issues:
                 raise ValidationFailed(issues)

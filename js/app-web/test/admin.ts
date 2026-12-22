@@ -198,6 +198,7 @@ export function resourceTypeOut(
     default_capacity: 1,
     field_defs: [],
     calendar_id: null,
+    people: false,
     description: null,
     metadata: {},
     external_id: null,

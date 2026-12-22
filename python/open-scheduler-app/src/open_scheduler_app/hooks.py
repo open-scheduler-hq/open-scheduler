@@ -16,6 +16,7 @@ from open_scheduler.permissions import decide
 from open_scheduler.storage import Database, lowercase
 
 from .accounts import check_email, email_key
+from .domains import same_domain
 from .errors import AppError
 from .org_settings import organization_settings
 from .storage import GroupMemberRow, GroupRow, MembershipRow, OrganizationRow, UserRow, reading
@@ -132,7 +133,8 @@ class AppHooks:
         }
 
     def verified_member_by_email(self, tenant_id: str, email: str) -> str | None:
-        """The organization's enabled member whose email is `email` (compared as accounts are) and verified, for
+        """The organization's enabled member whose email is `email` (compared as accounts are, and at the very same
+        domain under IDNA 2008: the key casefolds, so `straße.de` and `strasse.de` share one) and verified, for
         People's linking (M10 spec §4.2); None otherwise, also for what can't be an email. An unverified email never
         answers: anyone could register with a colleague's address."""
         organization = _organization(tenant_id)
@@ -143,8 +145,8 @@ class AppHooks:
         except AppError:
             return None
         with reading(self._database) as s:
-            found = s.scalar(
-                select(UserRow.id)
+            found = s.execute(
+                select(UserRow.id, UserRow.email)
                 .join(MembershipRow, MembershipRow.user_id == UserRow.id)
                 .where(
                     MembershipRow.organization_id == organization,
@@ -152,8 +154,10 @@ class AppHooks:
                     UserRow.email_verified_at.is_not(None),
                     UserRow.disabled_at.is_(None),
                 )
-            )
-        return str(found) if found is not None else None
+            ).first()
+        if found is None or not same_domain(found.email, address):
+            return None
+        return str(found.id)
 
     def group_members(self, tenant_id: str, group: str) -> Iterable[str]:
         organization, group_id = _organization(tenant_id), _uuid(group)

@@ -45,13 +45,32 @@ def test_a_member_sees_the_leave_types_and_no_other_users_person(db: Database) -
         got = context(w, "vacation")
         assert [t.name for t in got.types] == ["Vacation", "Unpaid leave", "Training"]  # Sick leave is private
         assert {t.granularity for t in got.types} == {"half_day"}
-        names = [r.name for r in got.resources]
-        assert "Ben Okafor" not in names and len(names) == 7  # people without a user are anyone's to book
-        own = got.resources[names.index("Anna Schmidt")]
-        assert (own.yours, own.id) == (True, w.resources["vacation"]["Anna Schmidt"])
-        assert got.own == own.id and not any(r.yours for r in got.resources if r is not own)
+        [own] = got.resources  # neither Ben's row nor a colleague's no one is linked to: their names stay here
+        assert (own.name, own.yours, own.id) == ("Anna Schmidt", True, w.resources["vacation"]["Anna Schmidt"])
+        assert got.own == own.id
         everyone = context(w, "vacation", user=ADMIN)
         assert len(everyone.resources) == 8 and everyone.own is None
+
+
+def test_without_book_others_items_stay_and_other_peoples_rows_go(db: Database) -> None:
+    """A row is a person's when its type has a row linked to someone in the workspace; the rest are items, which
+    anyone who may book may book."""
+    with world(db) as w:
+        assert {r.name for r in context(w, "equipment").resources} == set(w.resources["equipment"])
+        staffing = {r.name for r in context(w, "staffing").resources}
+        everyone = {r.name for r in context(w, "staffing", user=ADMIN).resources}
+        assert "Anna Schmidt" in staffing and "Ben Okafor" not in staffing and "Chiara Rossi" not in staffing
+        assert {"Ben Okafor", "Chiara Rossi"} <= everyone
+
+
+def test_a_type_of_people_keeps_its_rows_out_even_with_no_one_linked(db: Database) -> None:
+    """The core's `people` flag (M3 spec §2.3) says whose rows are persons, before anyone is linked."""
+    with world(db) as w:
+        scope = w.resources["equipment"]["Confocal microscope"]
+        kind = w.env.client.get(f"/v1/resources/{scope}").json()["resource_type_id"]
+        assert w.env.client.patch(f"/v1/resource-types/{kind}", json={"people": True}).status_code == 200
+        assert "Confocal microscope" not in {r.name for r in context(w, "equipment").resources}
+        assert "Confocal microscope" in {r.name for r in context(w, "equipment", user=ADMIN).resources}
 
 
 def test_a_private_type_is_sent_only_when_the_organization_includes_it(db: Database) -> None:

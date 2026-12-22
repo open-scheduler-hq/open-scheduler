@@ -413,10 +413,13 @@ def grants_of(s: Session, invitation_id: uuid.UUID, *, clock: Clock) -> Grants |
     )
 
 
-def accept_by_email(s: Session, invitation_id: uuid.UUID, user: UserRow, *, clock: Clock) -> MembershipRow | None:
+def accept_by_email(
+    s: Session, invitation_id: uuid.UUID, user: UserRow, *, verifies: bool, clock: Clock
+) -> MembershipRow | None:
     """Accept the invitation for `user`, whose verified email (a provider's) is the invited one, without its code:
     the code is used up by one conditional update (a racing acceptance loses), then as `accept`; the email counts as
-    verified. None, with nothing changed, when it can't be accepted (used, withdrawn, ended, another email)."""
+    verified when `verifies` (the provider vouches for its address). None, with nothing changed, when it can't be
+    accepted (used, withdrawn, ended, another email)."""
     invitation = s.get(InvitationRow, invitation_id)
     if invitation is None or invitation.email_key != user.email_key or _open(s, invitation, clock) is None:
         return None
@@ -437,7 +440,7 @@ def accept_by_email(s: Session, invitation_id: uuid.UUID, user: UserRow, *, cloc
     )
     if result.rowcount != 1:
         return None
-    return _join(s, invitation, user, verifies=True, clock=clock)
+    return _join(s, invitation, user, verifies=verifies, clock=clock)
 
 
 def assign(state: "AppState", grants: Grants, user_id: uuid.UUID) -> None:

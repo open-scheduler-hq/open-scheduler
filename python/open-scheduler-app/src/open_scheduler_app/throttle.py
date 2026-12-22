@@ -10,6 +10,9 @@ them only locks, reads and writes the rows.
 - `a` (an account from anywhere): after `limit`, a minute between guesses. A pair that signed in within 30 days skips
   it, so an attacker rotating addresses slows sign-ins from new places, never from the owner's.
 - `ip` (an address, whatever it guesses): after `limit`, a quarter hour.
+- `sfd` (a user's second-factor guesses, from anywhere): after `limit` (20 a day), a day; the owner hears of it once
+  by email. A pair that passed the second factor within 30 days skips it, as `a`, so the owner's usual place keeps
+  working; a password reset (its code proves the mailbox) ends it.
 - `mail` (emails to an address), `inv` (invitations of an organization), `su` (accounts made without an invitation
   from an address) and `oidc` (provider sign-ins started from an address): at most `limit` a window, then refused.
 
@@ -56,7 +59,7 @@ __all__ = [
     "sign_up_keys",
 ]
 
-KeyKind = Literal["aa", "a", "ip", "mail", "inv", "code", "su", "oidc", "ml"]
+KeyKind = Literal["aa", "a", "ip", "mail", "inv", "code", "su", "oidc", "ml", "sfd"]
 _log: Final = logging.getLogger("open_scheduler_app.throttle")
 _HOUR: Final = timedelta(hours=1)
 _REMEMBERED: Final = timedelta(days=30)  # how long a pair's success skips the account's key
@@ -109,11 +112,17 @@ def email_keys(email_key: str) -> list[Key]:
     return [Key("mail", email_key)]
 
 
-def second_factor_keys(user_id: uuid.UUID, address: str | None) -> list[Key]:
-    """The keys of a guess at a user's second factor: the user from this address, the user,
-    the address. By the user's id, not the email: the guess comes after the password, and the email may change."""
+def second_factor_keys(user_id: uuid.UUID, address: str | None, *, daily: bool = True) -> list[Key]:
+    """The keys of a guess at a user's second factor: the user from this address, the user, the address, and (unless
+    `daily` is False: a reset, whose code proves the mailbox) the user's day. By the user's id, not the email: the
+    guess comes after the password, and the email may change."""
     where = address_key(address)
-    return [Key("aa", f"2fa|{user_id}|{where}"), Key("a", f"2fa|{user_id}"), Key("ip", where)]
+    keys = [Key("aa", f"2fa|{user_id}|{where}"), Key("a", f"2fa|{user_id}"), Key("ip", where)]
+    return [*keys, _second_factor_day(user_id)] if daily else keys
+
+
+def _second_factor_day(user_id: uuid.UUID) -> Key:
+    return Key("sfd", str(user_id))
 
 
 def sign_up_keys(address: str | None) -> list[Key]:
@@ -158,6 +167,7 @@ RULES: Final[dict[str, Callable[[ThrottleLimits], Rule]]] = {
     "su": lambda limits: Rule("su", limits.sign_ups, None),
     "oidc": lambda limits: Rule("oidc", limits.oidc_start, None),
     "ml": lambda limits: Rule("ml", limits.member_lookups, None),
+    "sfd": lambda limits: Rule("sfd", limits.second_factor_day, _fixed(timedelta(days=1))),
 }
 
 
@@ -241,6 +251,7 @@ class Throttle:
         self._clock = clock
         self._rules = {kind: make(limits) for kind, make in RULES.items()}
         self._warned = False
+        self._lockout: Callable[[uuid.UUID], None] | None = None
 
     def _locked(self, s: Session, keys: Sequence[Key], now: datetime) -> dict[str, ThrottleRow]:
         """Each key's row, made if missing, locked in the order of their hashes (so two writers never deadlock)."""
@@ -256,20 +267,22 @@ class Throttle:
         return {row.key_hash: row for row in found}
 
     def _counted(self, keys: Sequence[Key], rows: dict[str, ThrottleRow], now: datetime) -> list[Key]:
-        """The keys that count: without the account's when the pair signed in within 30 days."""
+        """The keys that count: without the account's (and its second factor's day) when the pair signed in within
+        30 days."""
         remembered = any(
             key.kind == "aa"
             and (succeeded := rows[key.hashed].succeeded_at) is not None
             and now - succeeded < _REMEMBERED
             for key in keys
         )
-        return [key for key in keys if not (remembered and key.kind == "a")]
+        return [key for key in keys if not (remembered and key.kind in ("a", "sfd"))]
 
     def attempt(self, keys: Sequence[Key]) -> timedelta | None:
         """Count a guess before checking it: None to go ahead, or the longest wait among the keys (nothing counted)."""
         return self._attempt(keys, self._clock.now())
 
     def _attempt(self, keys: Sequence[Key], now: datetime) -> timedelta | None:
+        locked: list[str] = []
         with writing(self._database) as s:
             rows = self._locked(s, keys, now)
             counted = self._counted(keys, rows, now)
@@ -280,8 +293,30 @@ class Throttle:
             for key, (state, _) in outcomes.items():
                 if key.kind == "ip" and state.blocked_until is not None and state.blocked_until > now:
                     self._warn()
+                if key.kind == "sfd" and state.failures == self._rules["sfd"].limit.count:
+                    locked.append(key.value)  # this guess reached the day's limit: the lockout begins
                 _store(rows[key.hashed], state)
+        for value in locked:  # after the count committed: whoever hears of it may write
+            self._tell_lockout(uuid.UUID(value))
         return None
+
+    def on_second_factor_lockout(self, callback: Callable[[uuid.UUID], None]) -> None:
+        """Call `callback` with the user's id when their second factor's guesses reach the day's limit (once a
+        lockout: the guess that reaches it), after the count is stored; its errors are logged, never raised."""
+        self._lockout = callback
+
+    def _tell_lockout(self, user_id: uuid.UUID) -> None:
+        if self._lockout is None:
+            return
+        try:
+            self._lockout(user_id)
+        except Exception:
+            _log.exception("telling a user of their second factor's lockout failed")
+
+    def end_second_factor_lockout(self, user_id: uuid.UUID) -> None:
+        """Forget the user's second-factor guesses of the day (a reset proved the mailbox and set a new password)."""
+        with writing(self._database) as s:
+            s.execute(delete(ThrottleRow).where(ThrottleRow.key_hash == _second_factor_day(user_id).hashed))
 
     def check(self, keys: Sequence[Key]) -> datetime:
         """`attempt`, refusing with 429 `throttle.wait` and `Retry-After` while a key waits; the time the guess was

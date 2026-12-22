@@ -1,6 +1,7 @@
 """The app's assembly (M7 spec §4): the library's API under `/api/v1`, the app's
 under `/api/app/v1`, health and readiness, and a start that opens nothing until it's served."""
 
+import logging
 import threading
 from collections.abc import Iterator
 from datetime import timedelta
@@ -74,7 +75,7 @@ def test_until_migrated_the_app_answers_503_then_starts_without_a_restart(
     settings = read_app_settings(app_environ(empty_database, tmp_path / "data"))[0]
     with TestClient(create_app(settings, clock=clock), base_url=LOCAL) as client:
         ready = client.get("/readyz")
-        assert ready.status_code == 503 and "app" in ready.json()["reason"]
+        assert ready.status_code == 503 and ready.json()["reason"] == "the database isn't up to date"
         for path in ("/api/app/v1/status", "/api/v1/me"):
             refused = problem(client.get(path), 503, "app.not_ready")
             assert "open-scheduler app migrate" in refused["detail"]
@@ -83,6 +84,29 @@ def test_until_migrated_the_app_answers_503_then_starts_without_a_restart(
         assert client.get("/readyz").json() == {"status": "ready"}
         status = client.get("/api/app/v1/status")
         assert status.status_code == 200 and status.json()["setup_required"] is True
+
+
+def test_readyz_tells_anyone_only_a_coarse_reason_and_logs_the_histories_once(
+    empty_database: Database, clock: FakeClock, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """`/readyz` asks for no sign-in: its answer names no history or revision; the log does, once per reason."""
+    settings = read_app_settings(app_environ(empty_database, tmp_path / "data"))[0]
+    with caplog.at_level(logging.WARNING), TestClient(create_app(settings, clock=clock), base_url=LOCAL) as client:
+        answers = [client.get("/readyz") for _ in range(3)]
+    for answer in answers:
+        assert answer.status_code == 503 and answer.headers["cache-control"] == "no-store"
+        assert answer.json() == {"status": "not_ready", "reason": "the database isn't up to date"}
+    logged = [record.getMessage() for record in caplog.records if "/readyz" in record.getMessage()]
+    assert len(logged) == 1 and "app: not migrated" in logged[0]
+
+
+def test_readyz_says_when_the_database_doesnt_answer(clock: FakeClock, tmp_path: Path) -> None:
+    gone = Database(f"sqlite:///{tmp_path / 'missing' / 'app.db'}")  # a directory that isn't there: no connection
+    settings = read_app_settings(app_environ(gone, tmp_path / "data"))[0]
+    with TestClient(create_app(settings, clock=clock), base_url=LOCAL) as client:
+        answer = client.get("/readyz")
+    assert answer.status_code == 503
+    assert answer.json() == {"status": "not_ready", "reason": "the database doesn't answer"}
 
 
 def test_a_database_set_up_with_another_key_stops_the_start(

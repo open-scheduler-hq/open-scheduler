@@ -58,6 +58,7 @@ const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
 const DURATION_PARAMS = new Map([
   ['booking.too_short', 'min'],
   ['booking.too_long', 'max'],
+  ['booking.too_large', 'max'],
   ['booking.too_soon', 'min'],
   ['booking.too_far_ahead', 'max'],
 ]);

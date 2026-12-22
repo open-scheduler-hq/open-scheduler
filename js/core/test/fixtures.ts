@@ -88,6 +88,7 @@ export function resourceType(id: string, calendarId: string | null = null): Reso
     default_capacity: 100,
     field_defs: [],
     calendar_id: calendarId,
+    people: false,
     description: null,
     metadata: {},
     external_id: null,

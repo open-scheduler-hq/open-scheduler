@@ -503,6 +503,7 @@ def test_the_worker_runs_the_jobs_with_the_apps_hooks_and_the_housekeeping(
     monkeypatch.setattr(Scheduler, "run_worker", run_worker)
     assert run("app", "worker") == 0
     assert len(seen) == 1 and isinstance(seen[0].hooks, AppHooks)
+    assert seen[0].secrets is not None  # the app's key, which opens webhooks' and plugins' sealed secrets
     with reading(database) as s:
         assert s.scalar(select(SessionRow.id).where(SessionRow.user_id == alice.id)) is None  # the housekeeping ran
     with seen[0].session(tenant, User(id=str(alice.id))) as s:

@@ -53,7 +53,9 @@ def _length(text: str) -> Duration:
     if span <= timedelta(0):
         raise ValidationFailed([_invalid(("length",), "not_positive")])
     if span > MAX_FREE_WINDOW:
-        raise ValidationFailed([_invalid(("length",), "too_long")])
+        raise ValidationFailed(
+            [Issue("value.invalid", ("length",), {"reason": "window_too_long", "max_days": MAX_FREE_WINDOW.days})]
+        )
     return length
 
 

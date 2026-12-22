@@ -339,6 +339,28 @@ def test_a_session_from_a_proven_link_counts_as_the_providers(exempt: Exempt) ->
     exempt.refused(session)
 
 
+# --- a provider bound to an organization ------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("password", [False, True])
+def test_a_provider_bound_to_another_organization_exempts_nobody_here(exempt: Exempt, password: bool) -> None:
+    """A provider bound to an organization speaks for that organization alone: its word that it checked a second
+    factor passes that organization's `require_2fa`, never another's; an instance-wide one's passes every one."""
+    if password:
+        exempt.password()
+    world = exempt.world
+    other = world.organization("Other", world.user("olga@other.example", "Olga"))
+    exempt.set("corp", organization_id=str(other))
+    through = exempt.through()
+    token = make_token(world, through)
+    exempt.refused(through, token)
+    exempt.set("corp", organization_id=str(exempt.acme))
+    exempt.passes(through)
+    (exempt.refused if password else exempt.passes)(token)
+    exempt.set("corp", organization_id=None)
+    exempt.passes(through)
+
+
 # --- the environment's providers, and the cost ------------------------------------------------------------------------
 
 
@@ -357,6 +379,8 @@ def test_the_environments_providers_count_and_shadow_the_saved(
         (corp, False),  # the saved one checks, but isn't used
         (corp | {"checks_second_factor": True, "enabled": False}, False),
         (corp | {"checks_second_factor": True, "issuer": OTHER}, False),
+        (corp | {"checks_second_factor": True, "organization_id": str(uuid.uuid4())}, False),  # another's
+        (corp | {"checks_second_factor": True, "organization_id": str(exempt.acme)}, True),  # Acme's own
     ):
         with make_world(
             database, clock, tmp_path / "data", monkeypatch, secrets, fetch=exempt.flow.fetches,

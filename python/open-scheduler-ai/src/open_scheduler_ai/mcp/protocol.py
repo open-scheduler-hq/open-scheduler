@@ -82,6 +82,9 @@ def handle(message: object, caller: ToolCaller) -> dict[str, Any] | None:
     if not isinstance(message, dict):
         return error(None, INVALID_REQUEST, "Invalid request: send one JSON-RPC object")
     found = cast(dict[str, Any], message)
+    unfit = _unfit(found)
+    if unfit is not None:  # not even its id can be echoed
+        return error(None, INVALID_REQUEST, f"Invalid request: {unfit}")
     id: object = found.get("id")
     if found.get("jsonrpc") != "2.0":
         return error(id if _valid_id(id) else None, INVALID_REQUEST, 'Invalid request: jsonrpc must be "2.0"')
@@ -121,6 +124,19 @@ def handle(message: object, caller: ToolCaller) -> dict[str, Any] | None:
             return _result(id, answer)
         case _:
             return error(id, METHOD_NOT_FOUND, f"Method not found: {method[:100]}")
+
+
+def _unfit(message: object) -> str | None:
+    """Why no answer could carry the message's strings, or None: a string, a key too, that isn't valid Unicode (JSON
+    may escape half of a UTF-16 pair, `"\\ud800"`, which no UTF-8 answer, log line or database holds), or nesting
+    deeper than Python recurses."""
+    try:
+        json.dumps(message, ensure_ascii=False).encode()
+    except UnicodeEncodeError:
+        return "a string isn't valid Unicode (a lone surrogate)"
+    except RecursionError:
+        return "the message is nested too deeply"
+    return None
 
 
 def _valid_id(id: object) -> bool:

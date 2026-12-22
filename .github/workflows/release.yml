@@ -1,14 +1,15 @@
 # A release (M6 spec §4.2). On a tag v<version>: checks that every Python and TypeScript package and the Helm chart have
 # that version and that CI and the PostgreSQL tests (postgres.yml) passed for the tagged commit, builds the engine's
 # image and the app's for linux/amd64 and linux/arm64, pushes both to GHCR as <version> (and as latest unless it's a
-# pre-release), attests their build provenance, and makes the GitHub release with openapi.json attached. The chart isn't
-# published to a chart repository yet: people install it from the repository's folder. Run by hand, it's a dry run, even
-# on a tag: it checks that every package has one version and builds both architectures, pushing and releasing nothing.
-# Nothing publishes to PyPI or npm (spec decision 10). For npm by hand (a first version, which reserves a name): `pnpm
-# publish --provenance=false` in the package's folder, since its publishConfig asks for provenance, which npm signs only
-# in CI and only for a public repository. Never with --ignore-scripts: the LICENSE and the notices come from `prepack`,
-# and a tarball without them packs without an error. A job that publishes should check the tarballs for both. Actions
-# are pinned to commit SHAs, with the release they belong to in a comment.
+# pre-release), attests their build provenance, and makes the GitHub release, its text the tag's section of CHANGELOG.md
+# (scripts/release_notes.py), with openapi.json attached. The chart isn't published to a chart repository yet: people
+# install it from the repository's folder. Run by hand, it's a dry run, even on a tag: it checks that every package has
+# one version and builds both architectures, pushing and releasing nothing. Nothing publishes to PyPI or npm (spec
+# decision 10). For npm by hand (a first version, which reserves a name): `pnpm publish --provenance=false` in the
+# package's folder, since its publishConfig asks for provenance, which npm signs only in CI and only for a public
+# repository. Never with --ignore-scripts: the LICENSE and the notices come from `prepack`, and a tarball without them
+# packs without an error. A job that publishes should check the tarballs for both. Actions are pinned to commit SHAs,
+# with the release they belong to in a comment.
 name: Release
 
 on:
@@ -25,7 +26,11 @@ concurrency:
 env:
   FORCE_COLOR: "1"
   UV_LOCKED: "1"
-  UV_VERSION: "0.13.12"
+  UV_VERSION: "0.13.12" # the same as the Dockerfiles' uv image
+  # The images setup-qemu-action and setup-buildx-action run, privileged, to build what this publishes: pinned by digest
+  # (their defaults are binfmt:latest and buildkit:buildx-stable-1), by hand, since Dependabot moves only FROM lines.
+  BINFMT_IMAGE: tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+  BUILDKIT_IMAGE: moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
   IMAGE: ghcr.io/open-scheduler-hq/open-scheduler-engine
   APP_IMAGE: ghcr.io/open-scheduler-hq/open-scheduler
 
@@ -74,8 +79,17 @@ jobs:
               exit 1
             fi
           done
+      - name: CHANGELOG.md has the tag's section, the release's text
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        env:
+          TAG: ${{ github.ref_name }}
+        run: python3 scripts/release_notes.py "$TAG" > /dev/null
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          image: ${{ env.BINFMT_IMAGE }}
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=${{ env.BUILDKIT_IMAGE }}
       - name: Build the engine's image for both architectures
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -83,7 +97,6 @@ jobs:
           file: deploy/engine/Dockerfile
           platforms: linux/amd64,linux/arm64
           build-args: |
-            UV_VERSION=${{ env.UV_VERSION }}
             VERSION=${{ steps.check.outputs.version }}
             REVISION=${{ github.sha }}
           push: false
@@ -96,7 +109,6 @@ jobs:
           file: deploy/app/Dockerfile
           platforms: linux/amd64,linux/arm64
           build-args: |
-            UV_VERSION=${{ env.UV_VERSION }}
             VERSION=${{ steps.check.outputs.version }}
             REVISION=${{ github.sha }}
           push: false
@@ -107,6 +119,8 @@ jobs:
     name: Publish
     if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: build
+    # Its required reviewers and the tags it accepts are set in the repository's settings (Environments, "release").
+    environment: release
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -119,7 +133,11 @@ jobs:
         with:
           persist-credentials: false
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          image: ${{ env.BINFMT_IMAGE }}
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=${{ env.BUILDKIT_IMAGE }}
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
@@ -148,7 +166,6 @@ jobs:
           file: deploy/engine/Dockerfile
           platforms: linux/amd64,linux/arm64
           build-args: |
-            UV_VERSION=${{ env.UV_VERSION }}
             VERSION=${{ needs.build.outputs.version }}
             REVISION=${{ github.sha }}
           tags: ${{ steps.tags.outputs.IMAGE }}
@@ -167,7 +184,6 @@ jobs:
           file: deploy/app/Dockerfile
           platforms: linux/amd64,linux/arm64
           build-args: |
-            UV_VERSION=${{ env.UV_VERSION }}
             VERSION=${{ needs.build.outputs.version }}
             REVISION=${{ github.sha }}
           tags: ${{ steps.tags.outputs.APP_IMAGE }}
@@ -178,12 +194,13 @@ jobs:
           subject-name: ${{ env.APP_IMAGE }}
           subject-digest: ${{ steps.push-app.outputs.digest }}
           push-to-registry: true
-      - name: The GitHub release, with openapi.json
+      - name: The GitHub release, its text from CHANGELOG.md, with openapi.json
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           PRERELEASE: ${{ needs.build.outputs.prerelease }}
         run: |
-          flags=(--verify-tag --generate-notes --title "$TAG")
+          python3 scripts/release_notes.py "$TAG" > "$RUNNER_TEMP/notes.md"
+          flags=(--verify-tag --notes-file "$RUNNER_TEMP/notes.md" --title "$TAG")
           if [ "$PRERELEASE" = true ]; then flags+=(--prerelease); fi
           gh release create "$TAG" "${flags[@]}" --repo "$GITHUB_REPOSITORY" openapi.json

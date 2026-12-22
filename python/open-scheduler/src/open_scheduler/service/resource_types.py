@@ -74,6 +74,7 @@ class ResourceTypes:
                 default_capacity=data.default_capacity,
                 field_defs=dump_field_defs(data.field_defs),
                 calendar_id=data.calendar_id,
+                people=data.people,
                 description=data.description,
                 meta=data.metadata,
                 external_id=data.external_id,
@@ -97,6 +98,9 @@ class ResourceTypes:
                 # Making a private field public, or removing one (adding it back public would show the stored values),
                 # or adding a public one where values of a removed field remain, shows private data to more users
                 # (M3 spec §4.8): `tenant.admin` itself, which no plugin widens (M10 spec §3.2).
+                self._ctx.authorize("tenant.admin", None)
+            if resource_type.people and changes.get("people") is False:
+                # Its rows' last days show to everyone then, and a row without a user becomes anyone's own to book.
                 self._ctx.authorize("tenant.admin", None)
             issues: list[Issue] = []
             if "field_defs" in changes and patch.field_defs is not None:

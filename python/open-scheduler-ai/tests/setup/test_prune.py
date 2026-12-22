@@ -36,16 +36,16 @@ def test_an_hour_after_it_ends_a_setup_is_gone(db: Database) -> None:
 def test_a_day_after_it_was_made_a_setup_that_never_ended_is_gone(db: Database) -> None:
     with client_for(db, fake=FakeProvider()) as env:
         now = env.clock()
-        rows = {
-            "stuck": now - timedelta(hours=25),
-            "recent": now - timedelta(hours=23),
+        rows = {  # an organization has one setup queued or running at a time
+            "stuck": ("acme", now - timedelta(hours=25)),
+            "recent": ("globex", now - timedelta(hours=23)),
         }
         ids: dict[str, uuid.UUID] = {}
-        with db.session("acme") as s, s.begin():
-            for name, made in rows.items():
+        for name, (tenant, made) in rows.items():
+            with db.session(tenant) as s, s.begin():
                 row = AiSetup(
                     id=uuid.uuid4(),
-                    tenant_id="acme",
+                    tenant_id=tenant,
                     user_id=ADMIN,
                     groups=[],
                     description=name,

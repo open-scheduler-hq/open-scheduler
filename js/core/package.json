@@ -2,6 +2,14 @@
   "name": "@open-scheduler/core",
   "version": "0.1.0-dev.0",
   "description": "Headless Open Scheduler client: typed REST client, timeline data for Bryntum Scheduler, translations.",
+  "keywords": [
+    "scheduling",
+    "scheduler",
+    "timeline",
+    "resource planning",
+    "booking",
+    "bryntum"
+  ],
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
@@ -38,7 +46,7 @@
     "openapi-fetch": "^0.17.0"
   },
   "peerDependencies": {
-    "@bryntum/scheduler-community": "8.0.2"
+    "@bryntum/scheduler-community": "~8.0.2"
   },
   "peerDependenciesMeta": {
     "@bryntum/scheduler-community": {
@@ -46,6 +54,7 @@
     }
   },
   "devDependencies": {
+    "@bryntum/scheduler-community": "8.0.2",
     "@types/node": "^24.19.4",
     "openapi-typescript": "^7.13.0",
     "typescript": "~5.9.3",

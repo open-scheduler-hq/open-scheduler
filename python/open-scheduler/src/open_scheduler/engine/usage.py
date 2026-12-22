@@ -59,17 +59,23 @@ def booking_usage(
         case QuotaPer.WORKSPACE:
             groups = {"": [calendars.get(resource) for resource in resources]}
     result: dict[str, dict[date, Decimal]] = {}
+    measured: dict[tuple[int, ...], dict[date, Decimal]] = {}
+
+    def measure(group: Sequence[Calendar | None]) -> dict[date, Decimal]:
+        """The walk over the booking's days for `group`, once per set of calendars: resources that share a calendar
+        count alike, and a calendar listed twice counts as once."""
+        distinct = list({id(calendar): calendar for calendar in group}.values())
+        key = tuple(id(calendar) for calendar in distinct)
+        if key not in measured:
+            measured[key] = _measure(quota.unit, booking.start, booking.end, distinct, tz, holidays)
+        return measured[key]
+
     if quota.weight == "share" and quota.unit in (QuotaUnit.HOURS, QuotaUnit.WORKING_HOURS):
         shares = _shares(booking, capacities or {})
         for subject in groups:
             members = [subject] if quota.per is QuotaPer.RESOURCE else resources
             parts = [
-                {
-                    day: amount * shares[resource]
-                    for day, amount in _measure(
-                        quota.unit, booking.start, booking.end, [calendars.get(resource)], tz, holidays
-                    ).items()
-                }
+                {day: amount * shares[resource] for day, amount in measure([calendars.get(resource)]).items()}
                 for resource in members
             ]
             total: dict[date, Decimal] = {}
@@ -82,8 +88,8 @@ def booking_usage(
                 result[subject] = amounts
         return result
     for subject, group in groups.items():
-        if amounts := _measure(quota.unit, booking.start, booking.end, group, tz, holidays):
-            result[subject] = amounts
+        if amounts := measure(group):
+            result[subject] = dict(amounts)
     return result
 
 
@@ -100,8 +106,8 @@ def working_time_used(
 ) -> WorkingTimeUse:
     """What a `days` and a `working_hours` quota would count of `[start, end)` on `calendar` (None: always working),
     day by day in `tz`; a booking that counts against no quota is measured the same way."""
-    days = _measure(QuotaUnit.DAYS, start, end, [calendar], tz, holidays)
-    hours = _measure(QuotaUnit.WORKING_HOURS, start, end, [calendar], tz, holidays)
+    found = _measure_units((QuotaUnit.DAYS, QuotaUnit.WORKING_HOURS), start, end, [calendar], tz, holidays)
+    days, hours = found[QuotaUnit.DAYS], found[QuotaUnit.WORKING_HOURS]
     return WorkingTimeUse(sum(days.values(), Decimal(0)), sum(hours.values(), Decimal(0)))
 
 
@@ -127,29 +133,47 @@ def _measure(
     tz: ZoneInfo,
     holidays: HolidayLookup,
 ) -> dict[date, Decimal]:
+    return _measure_units((unit,), start, end, calendars, tz, holidays)[unit]
+
+
+def _measure_units(
+    units: Sequence[QuotaUnit],
+    start: datetime,
+    end: datetime,
+    calendars: Sequence[Calendar | None],
+    tz: ZoneInfo,
+    holidays: HolidayLookup,
+) -> dict[QuotaUnit, dict[date, Decimal]]:
+    """What `[start, end)` counts in each of `units`, per local date in `tz`, in one walk over its days: each day's
+    working time is read once for all of them."""
     first, last = local_date(start, tz), local_date(end - _INSTANT, tz)
-    if unit is QuotaUnit.BOOKINGS:
-        return {first: Decimal(1)}
-    result: dict[date, Decimal] = {}
+    results: dict[QuotaUnit, dict[date, Decimal]] = {unit: {} for unit in units}
+    if QuotaUnit.BOOKINGS in results:
+        results[QuotaUnit.BOOKINGS] = {first: Decimal(1)}
+    walking = [unit for unit in results if unit is not QuotaUnit.BOOKINGS]
     day = first
-    while day <= last:
+    while walking and day <= last:
         span = (at(day, 0, tz), at(day + _DAY, 0, tz))
         mine = intersect([(start, end)], [span])
         if mine:
-            if unit is QuotaUnit.HOURS:
-                amount = _hours(mine)
-            else:
-                pieces = _pieces(calendars, span, holidays)
-                works = normalize((first_, until) for first_, until, _ in pieces)
-                if unit is QuotaUnit.WORKING_HOURS:
-                    amount = _hours(intersect(works, mine))
+            read: tuple[list[ValuedPiece], list[Interval]] | None = None
+            for unit in walking:
+                if unit is QuotaUnit.HOURS:
+                    amount = _hours(mine)
                 else:
-                    amount = _days(day, mine, works, pieces, tz)
-            amount = amount.quantize(QUANTUM, rounding=ROUND_HALF_UP)
-            if amount:
-                result[day] = amount
+                    if read is None:
+                        pieces = _pieces(calendars, span, holidays)
+                        read = pieces, normalize((first_, until) for first_, until, _ in pieces)
+                    pieces, works = read
+                    if unit is QuotaUnit.WORKING_HOURS:
+                        amount = _hours(intersect(works, mine))
+                    else:
+                        amount = _days(day, mine, works, pieces, tz)
+                amount = amount.quantize(QUANTUM, rounding=ROUND_HALF_UP)
+                if amount:
+                    results[unit][day] = amount
         day += _DAY
-    return result
+    return results
 
 
 def _pieces(calendars: Sequence[Calendar | None], span: Interval, holidays: HolidayLookup) -> list[ValuedPiece]:

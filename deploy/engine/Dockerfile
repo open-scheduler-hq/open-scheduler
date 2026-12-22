@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # The headless engine (M6 spec §3.8): the library's API with its built-in plugins, `open-scheduler serve` on port 8080.
 # The AI plugin (`open-scheduler-ai`, M9 spec §2.1) is built in with both providers' SDKs, off until a key is set.
 # Build from the repository's root (`just engine-image` does):
@@ -10,13 +10,13 @@
 # Without PostgreSQL's driver: psycopg is LGPL-3.0, and the project never bundles it. For PostgreSQL, build with
 #   --build-arg EXTRAS=jwt,server,postgres
 
-ARG UV_VERSION=0.13.12
-ARG PYTHON_IMAGE=python:3.14-slim
+# Every image is pinned by digest, its tag kept for the reader: a tag can be moved to other contents. Dependabot
+# (.github/dependabot.yml) proposes new digests; uv's version moves with the workflows' UV_VERSION.
 
-FROM ghcr.io/astral-sh/uv:${UV_VERSION} AS uv
+FROM ghcr.io/astral-sh/uv:0.13.12@sha256:9a080616fc96583cc7014041433121eec66b0e00d255a25b4d9ba81397716fbb AS uv
 
 # --- the engine's packages, installed under /install: the locked requirements of the extras asked for, and the wheels -
-FROM ${PYTHON_IMAGE} AS build
+FROM python:3.14-slim@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76 AS build
 SHELL ["/bin/bash", "-e", "-u", "-o", "pipefail", "-c"]
 # hadolint ignore=DL3008
 RUN apt-get update \
@@ -40,7 +40,7 @@ RUN set --; \
     find /install -name '*.so' -exec strip --strip-unneeded {} +
 
 # --- the engine ---------------------------------------------------------------------------------------------------
-FROM ${PYTHON_IMAGE}
+FROM python:3.14-slim@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76
 ARG VERSION=dev
 ARG REVISION=unknown
 LABEL org.opencontainers.image.title="Open Scheduler engine" \
@@ -63,7 +63,8 @@ RUN apt-get update \
 COPY --from=build /install /usr/local
 RUN useradd --system --uid 10001 --user-group --home-dir /data --no-create-home --shell /usr/sbin/nologin open-scheduler \
  && mkdir /data \
- && chown 10001:10001 /data
+ && chown 10001:10001 /data \
+ && chmod 0700 /data
 # A single engine runs with nothing but a key source, an issuer and an audience; OPEN_SCHEDULER_DATABASE_URL or
 # OPEN_SCHEDULER_DATABASE_URL_FILE replaces the default database.
 ENV OPEN_SCHEDULER_HOST=0.0.0.0 \

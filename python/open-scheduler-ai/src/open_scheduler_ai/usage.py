@@ -1,5 +1,6 @@
-"""Use counts (M9 spec §2.7): requests, tokens as the provider reported them, and errors, per organization, day and
-feature. No prompt or answer is kept."""
+"""Use counts (M9 spec §2.7): requests, tokens as the provider reported them, and errors, per organization, day,
+feature and key. No prompt or answer is kept. The use of an organization's own key is its own: the organization sees
+it, the instance's admin never does (CLAUDE.md §5: never metered)."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -29,8 +30,11 @@ class MonthUse:
     errors: int
 
 
-def record_usage(scheduler: Scheduler, tenant_id: str, feature: str, usage: Usage | None, *, error: bool) -> None:
-    """Adds one request (and its tokens, and an error if it failed) to today's count, in a transaction of its own."""
+def record_usage(
+    scheduler: Scheduler, tenant_id: str, feature: str, usage: Usage | None, *, error: bool, own_key: bool = False
+) -> None:
+    """Adds one request (and its tokens, and an error if it failed) to today's count of the key it ran on (`own_key`:
+    the organization's own), in a transaction of its own."""
     day = scheduler.clock().astimezone(UTC).date()
     tokens_in = usage.input_tokens if usage else 0
     tokens_out = usage.output_tokens if usage else 0
@@ -41,13 +45,14 @@ def record_usage(scheduler: Scheduler, tenant_id: str, feature: str, usage: Usag
         tenant_id=tenant_id,
         day=day,
         feature=feature,
+        own_key=own_key,
         requests=1,
         input_tokens=tokens_in,
         output_tokens=tokens_out,
         errors=failed,
     )
     upsert = insert.on_conflict_do_update(
-        index_elements=[_USAGE.c.tenant_id, _USAGE.c.day, _USAGE.c.feature],
+        index_elements=[_USAGE.c.tenant_id, _USAGE.c.day, _USAGE.c.feature, _USAGE.c.own_key],
         set_={
             "requests": _USAGE.c.requests + 1,
             "input_tokens": _USAGE.c.input_tokens + tokens_in,
@@ -66,12 +71,15 @@ def first_month(today: date, months: int) -> date:
 
 
 def _months(scheduler: Scheduler, tenant_id: str | None, months: int) -> list[tuple[str, MonthUse]]:
+    """With `tenant_id`, that organization's use on either key; without, every organization's on the instance's."""
     since = first_month(scheduler.clock().astimezone(UTC).date(), months)
     rows: Sequence[AiUsage]
     with scheduler.system_read() as s:
         statement = select(AiUsage).where(AiUsage.day >= since)
         if tenant_id is not None:
             statement = statement.where(AiUsage.tenant_id == tenant_id)
+        else:
+            statement = statement.where(AiUsage.own_key.is_(False))
         rows = s.scalars(statement).all()
     sums: dict[tuple[str, str, str], list[int]] = {}
     for row in rows:
@@ -90,12 +98,13 @@ def _months(scheduler: Scheduler, tenant_id: str | None, months: int) -> list[tu
 
 
 def tenant_usage(scheduler: Scheduler, tenant_id: str, months: int) -> list[MonthUse]:
-    """The organization's counts per month and feature, this month and the `months - 1` before it."""
+    """The organization's counts per month and feature, this month and the `months - 1` before it, on either key."""
     return [use for _, use in _months(scheduler, tenant_id, months)]
 
 
 def usage_by_tenant(scheduler: Scheduler, months: int) -> dict[str, list[MonthUse]]:
-    """Every organization's counts, for the instance's admin (spec §2.7)."""
+    """Every organization's counts on the instance's key, for the instance's admin (spec §2.7); never the use of an
+    organization's own key."""
     found: dict[str, list[MonthUse]] = {}
     for tenant, use in _months(scheduler, None, months):
         found.setdefault(tenant, []).append(use)

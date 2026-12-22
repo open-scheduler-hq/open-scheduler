@@ -1,18 +1,23 @@
-"""Webhooks (M3 spec §7.3–§7.5): where the tenant's events go. Tenant admins manage them. The secret is returned on
-create and on rotate only; no read and no event holds it. A webhook that delivers private data may be pointed
-somewhere only by those who may see that data: `workspace.view_private` in every workspace it reaches, and
-tenant-wide when it reaches all of them, since workspaces made later join it."""
+"""Webhooks (M3 spec §7.3–§7.5): where the tenant's events go. Tenant admins manage them, at most 20 a tenant: each is a
+lane of deliveries the worker runs (§7.2). The secret is returned on create and on rotate only; no read and no event
+holds it. It is kept sealed with the host's key (M9 spec §2.5), bound to its row; without a key it is kept as it was
+shown, and a process with the key seals those it finds (`seal_kept_secrets`) and rotates them with the rest
+(`SecretRotator`). A webhook that delivers private data may be pointed somewhere only by those who may see that data:
+`workspace.view_private` in every workspace it reaches, and tenant-wide when it reaches all of them, since workspaces
+made later join it."""
 
 import base64
 import secrets
 import uuid
 from collections.abc import Sequence
+from typing import Final
 
-from sqlalchemy import delete, select
+from sqlalchemy import Connection, delete, func, select, update
 
 from ..engine.fields import Issue
-from ..errors import NotFound
+from ..errors import NotFound, ValidationFailed
 from ..ids import uuid7
+from ..plugins.declarations import EncryptedColumn
 from ..schemas import (
     Page,
     WebhookAttemptOut,
@@ -22,6 +27,8 @@ from ..schemas import (
     WebhookPingOut,
     WebhookSecretOut,
 )
+from ..secrets import SecretError, SecretStore
+from ..storage import Database
 from ..storage.base import utcnow
 from ..storage.models import Webhook, WebhookAttempt, Workspace
 from ..storage.tenant import OSSession
@@ -30,9 +37,21 @@ from .context import Context, check_filters, ensure_external_id_free, get_or_404
 from .convert import webhook_attempt_out, webhook_out, workspace_out
 from .webhook_rules import PING, pattern_issues, url_issues
 
-__all__ = ["Webhooks", "new_secret"]
+__all__ = [
+    "MAX_WEBHOOKS",
+    "PLAIN_PREFIX",
+    "SECRET_COLUMN",
+    "SecretRotator",
+    "Webhooks",
+    "new_secret",
+    "open_secret",
+    "seal_kept_secrets",
+]
 
 _ROUTING = frozenset({"url", "events", "workspace_ids"})  # where private data goes, and which
+SECRET_COLUMN: Final = EncryptedColumn("os_webhook", "secret")
+MAX_WEBHOOKS: Final = 20  # a tenant's
+PLAIN_PREFIX: Final = "whsec_"  # how a secret kept as it was shown starts; a sealed one never does
 
 
 def new_secret() -> str:
@@ -41,8 +60,11 @@ def new_secret() -> str:
 
 
 class Webhooks:
-    def __init__(self, ctx: Context) -> None:
+    """`secrets`: the host's store, which seals the secrets (None: kept as shown)."""
+
+    def __init__(self, ctx: Context, secrets: SecretStore | None = None) -> None:
         self._ctx = ctx
+        self._secrets = secrets
 
     def get(self, id: uuid.UUID) -> WebhookOut:
         with self._ctx.read() as s:
@@ -50,9 +72,13 @@ class Webhooks:
             return webhook_out(get_or_404(s, Webhook, id))
 
     def create(self, data: WebhookIn) -> WebhookSecretOut:
-        """The answer holds the secret; nothing else ever will."""
+        """The answer holds the secret; nothing else ever will. 422 `webhook.too_many` past the tenant's 20."""
         with self._ctx.write() as s:
             self._ctx.authorize("tenant.admin", None)
+            if (s.scalar(select(func.count()).select_from(Webhook)) or 0) >= MAX_WEBHOOKS:
+                raise ValidationFailed(
+                    [Issue("webhook.too_many", (), {"max": MAX_WEBHOOKS})], f"a tenant has at most {MAX_WEBHOOKS}"
+                )
             raise_issues(
                 [*url_issues(data.url), *pattern_issues(data.events), *_workspace_issues(s, data.workspace_ids, ())]
             )
@@ -60,6 +86,7 @@ class Webhooks:
                 self._authorize_private(s, data.workspace_ids)
             ensure_external_id_free(s, Webhook, data.external_id)
             now = utcnow()
+            secret = new_secret()
             webhook = Webhook(
                 id=uuid7(),
                 url=data.url,
@@ -67,7 +94,7 @@ class Webhooks:
                 workspace_ids=[str(id) for id in data.workspace_ids],
                 include_private=data.include_private,
                 active=data.active,
-                secret=new_secret(),
+                secret="",
                 secret_rotated_at=None,
                 description=data.description,
                 meta=data.metadata,
@@ -75,11 +102,12 @@ class Webhooks:
                 created_at=now,
                 updated_at=now,
             )
+            webhook.secret = _sealed(self._secrets, secret, webhook.id)
             s.add(webhook)
             s.flush()
             out = webhook_out(webhook)
             events.created(s, "webhook", out, workspace_id=None)
-            return WebhookSecretOut(**out.model_dump(), secret=webhook.secret)
+            return WebhookSecretOut(**out.model_dump(), secret=secret)
 
     def update(self, id: uuid.UUID, patch: WebhookPatch) -> WebhookOut:
         """With `include_private` on after the update, an active webhook whose url, events or workspaces change, or
@@ -138,13 +166,14 @@ class Webhooks:
             webhook = get_or_404(s, Webhook, id)
             before = webhook_out(webhook)
             now = utcnow()
-            webhook.secret = new_secret()
+            secret = new_secret()
+            webhook.secret = _sealed(self._secrets, secret, webhook.id)
             webhook.secret_rotated_at = now
             webhook.updated_at = now
             s.flush()
             out = webhook_out(webhook)
             events.updated(s, "webhook", before, out, workspace_id=None)
-            return WebhookSecretOut(**out.model_dump(), secret=webhook.secret)
+            return WebhookSecretOut(**out.model_dump(), secret=secret)
 
     def ping(self, id: uuid.UUID) -> WebhookPingOut:
         """Queue a `webhook.ping` message to this webhook alone, also while it's off, so a receiver can be tested before
@@ -213,3 +242,57 @@ def _workspace_issues(s: OSSession, ids: Sequence[uuid.UUID], kept: Sequence[str
             issues.append(Issue("reference.not_found", ("workspace_ids", position), {"id": str(id)}))
         seen.add(id)
     return issues
+
+
+# --- the secret at rest (M9 spec §2.5) --------------------------------------------------------------------------------
+
+
+def _sealed(store: SecretStore | None, secret: str, row_id: uuid.UUID) -> str:
+    """What `os_webhook.secret` keeps: the secret sealed with the host's key, bound to its row; without a key, the
+    secret as it was shown."""
+    return secret if store is None else store.seal(secret.encode(), where=SECRET_COLUMN, row_id=row_id)
+
+
+def open_secret(store: SecretStore | None, kept: str, row_id: uuid.UUID) -> str:
+    """The secret `os_webhook.secret` keeps for the row: one kept as shown, or one the store opens. `SecretError` for a
+    sealed one without a store, or one the store can't open (another key, another row)."""
+    if kept.startswith(PLAIN_PREFIX):
+        return kept
+    if store is None:
+        raise SecretError(
+            "the webhook's secret is sealed with the host's key, and this process has none: give it as "
+            "OPEN_SCHEDULER_SECRET_KEY (create_app(secret_key=…))"
+        )
+    return store.open(kept, where=SECRET_COLUMN, row_id=row_id).decode()
+
+
+def _reseal(connection: Connection, store: SecretStore, *, rotate: bool) -> int:
+    """Seal the secrets kept as shown, and with `rotate` re-seal those not under the store's current key, across
+    tenants (a system query); how many changed."""
+    found = 0
+    for row_id, kept in connection.execute(select(Webhook.id, Webhook.secret)).all():
+        if kept.startswith(PLAIN_PREFIX):
+            plain = kept
+        elif rotate and store.needs_rotation(kept):
+            plain = store.open(kept, where=SECRET_COLUMN, row_id=row_id).decode()
+        else:
+            continue
+        sealed = _sealed(store, plain, row_id)
+        connection.execute(update(Webhook).where(Webhook.id == row_id, Webhook.secret == kept).values(secret=sealed))
+        found += 1
+    return found
+
+
+def seal_kept_secrets(db: Database, store: SecretStore) -> int:
+    """Seal the secrets of every tenant that are kept as they were shown (before this version, or while the host had no
+    key); how many. The worker runs it at its start and daily, when its scheduler has the key."""
+    with db.system_write() as connection:
+        return _reseal(connection, store, rotate=False)
+
+
+class SecretRotator:
+    """`rotate-secrets` for webhook secrets (M9 spec §2.5): seals those kept as shown, and re-seals those not under the
+    current key, in the rotation's transaction."""
+
+    def rotate(self, connection: Connection, box: SecretStore) -> int:
+        return _reseal(connection, box, rotate=True)

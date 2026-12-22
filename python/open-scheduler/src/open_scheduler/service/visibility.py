@@ -164,11 +164,29 @@ class Visibility:
         return target.model_copy(update={"fields": redact_fields(target.fields, defs)})
 
     def redacted_resource(self, resource: ResourceOut, defs: Sequence[FieldDef]) -> ResourceOut:
-        """The resource without its private fields' values, unless the user may see them (`resource.view_private`,
-        asked only when its type has private fields)."""
-        if self.resource_fields(resource, [d.key for d in defs if d.private]):
+        """The resource without its private fields' values, nor a person's `active_until` (a resource of a type that
+        holds people, M3 spec §2.3), unless the user may see them (`resource.view_private`, asked only when there's
+        something to hide)."""
+        dated = resource.active_until is not None and self.holds_people(resource.resource_type_id)
+        keys = [d.key for d in defs if d.private]
+        if (not keys and not dated) or self._ask("resource.view_private", resource):
             return resource
-        return resource.model_copy(update={"fields": redact_fields(resource.fields, defs)})
+        update: dict[str, object] = {"fields": redact_fields(resource.fields, defs)}
+        if dated:
+            update["active_until"] = None
+        return resource.model_copy(update=update)
+
+    def sees_last_day(self, resource: ResourceOut) -> bool:
+        """Whether the user may see the resource's `active_until`, whatever it holds (None or a date), so that what
+        a read or a write does with it tells nothing of it: unless its type holds people, or they may see its private
+        fields (`resource.view_private`, the question `redacted_resource` asks)."""
+        return not self.holds_people(resource.resource_type_id) or self._ask("resource.view_private", resource)
+
+    def holds_people(self, resource_type_id: uuid.UUID) -> bool:
+        """Whether the resource type's rows are people (`people`); without hooks, nothing is hidden: False."""
+        if self._ctx.hooks is None:
+            return False
+        return self._ctx.people_types(self._s, [resource_type_id]).get(resource_type_id, False)
 
     def written_resource_fields(
         self,

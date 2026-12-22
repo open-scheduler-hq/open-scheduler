@@ -21,7 +21,7 @@ concurrency:
 env:
   FORCE_COLOR: "1"
   UV_LOCKED: "1" # fail when a uv.lock doesn't match its pyproject.toml
-  UV_VERSION: "0.13.12"
+  UV_VERSION: "0.13.12" # the same as the Dockerfiles' uv image
 
 jobs:
   lint:
@@ -280,7 +280,6 @@ jobs:
           context: .
           file: deploy/engine/Dockerfile
           build-args: |
-            UV_VERSION=${{ env.UV_VERSION }}
             REVISION=${{ github.sha }}
           tags: open-scheduler-engine:ci
           load: true
@@ -306,7 +305,6 @@ jobs:
           context: .
           file: deploy/app/Dockerfile
           build-args: |
-            UV_VERSION=${{ env.UV_VERSION }}
             REVISION=${{ github.sha }}
           tags: open-scheduler-app:ci
           load: true
@@ -318,7 +316,6 @@ jobs:
           context: .
           file: deploy/app/Dockerfile
           build-args: |
-            UV_VERSION=${{ env.UV_VERSION }}
             REVISION=${{ github.sha }}
             EXTRAS=postgres
           tags: open-scheduler-app:ci-postgres

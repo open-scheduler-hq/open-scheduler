@@ -128,10 +128,10 @@ export interface paths {
          * @description Verify the email a code was sent to (400 `code.invalid` for one that isn't, used or ended). A code sent to a
          *     new address (`PATCH /me {email}`) changes the account's email to it, while it's free (409 `email.taken`), and
          *     tells the old address. The sign-up's verification joins the organizations that claim the address's domain
-         *     (auto-join); nothing else does. Where it joins an organization or the account is a member of one, only the
-         *     account's holder may: a click on the link proves the mailbox, not the account, so a request without the account's
-         *     session is 403 `verification.sign_in_required`, and the code stays usable for when they've signed in. A verified
-         *     member is then linked to their person in People (M10 spec §4.2).
+         *     (auto-join); nothing else does. Only the account's holder may verify: a click on the link proves the mailbox, not
+         *     the account, so a request without the account's session is 403 `verification.sign_in_required`, and the code
+         *     stays usable for when they've signed in (the address's owner who didn't make the account resets its password
+         *     first). A verified member is then linked to their person in People (M10 spec §4.2).
          */
         post: operations["verify"];
         delete?: never;
@@ -173,7 +173,8 @@ export interface paths {
         /**
          * Reset
          * @description Set the password with a reset code: every session, API token and calendar feed address of the account ends, and
-         *     this session begins.
+         *     this session begins. An account whose email is unverified loses its identities at providers and its second factor
+         *     too, which isn't asked for: whoever made it may not be the address's owner, whose mailbox the code reached.
          *     An account with a second factor gives its code or a recovery code in the same request:
          *     without, 403 `second_factor.required`, the reset code left alone; each guess takes one of the reset code's five
          *     slots and counts on the user's limits, and a wrong one is 403 `second_factor.invalid`.
@@ -388,7 +389,9 @@ export interface paths {
         /**
          * Enroll Totp
          * @description Set up a second factor, step one: a new secret, shown once as text, an `otpauth://` URI and a QR code; it's
-         *     pending until `POST /me/totp/confirm`. A second call replaces it. 409 `totp.enabled` when one is on.
+         *     pending until `POST /me/totp/confirm`. A second call replaces it. 409 `totp.enabled` when one is on, 409
+         *     `email.unverified` until the account's email is verified (an unverified account may not be its address's
+         *     owner's, whom a second factor would keep from a reset).
          */
         post: operations["enroll_totp"];
         /**
@@ -413,7 +416,8 @@ export interface paths {
         /**
          * Confirm Totp
          * @description Set up a second factor, step two: a code from the app turns it on, the user's other sessions and pending
-         *     sign-ins end, and the ten recovery codes are shown, once. Wrong codes are counted on the user's limits.
+         *     sign-ins end, and the ten recovery codes are shown, once. Wrong codes are counted on the user's limits. 409
+         *     `email.unverified` until the account's email is verified.
          */
         post: operations["confirm_totp"];
         delete?: never;
@@ -1145,7 +1149,9 @@ export interface paths {
         /**
          * Reset Link
          * @description A link that sets the account's password once, within an hour, for an installation without email: as the
-         *     CLI's. Its holder still needs the account's second factor, and it verifies nothing. 409 `user.disabled`.
+         *     CLI's. Its holder still needs the account's second factor, unless the account's email is unverified: then the
+         *     second factor and its identities at providers go, as with an emailed reset. It verifies nothing. 409
+         *     `user.disabled`.
          */
         post: operations["reset_link"];
         delete?: never;
@@ -2287,6 +2293,8 @@ export interface components {
             groups_claim: string | null;
             /** Sync Groups */
             sync_groups: boolean;
+            /** Email Domains */
+            email_domains: string[];
             /**
              * Source
              * @enum {string}
@@ -2555,7 +2563,8 @@ export interface components {
          * ProviderIn
          * @description A provider as the API saves it and the environment gives it. `client_secret` is never shown; a public client
          *     (PKCE only) has none. `default_groups` are groups of `organization_id`; `sync_groups` needs a `groups_claim` and an
-         *     `organization_id`.
+         *     `organization_id`. With an `organization_id` the provider acts only within that organization; `email_domains`,
+         *     when given, are the only domains whose addresses it's trusted for (`identities.resolve`).
          */
         ProviderIn: {
             /** Slug */
@@ -2606,6 +2615,8 @@ export interface components {
              * @default false
              */
             sync_groups?: boolean;
+            /** Email Domains */
+            email_domains?: string[];
         };
         /** ProviderOut */
         ProviderOut: {
@@ -2651,6 +2662,8 @@ export interface components {
             groups_claim?: string | null;
             /** Sync Groups */
             sync_groups?: boolean | null;
+            /** Email Domains */
+            email_domains?: string[] | null;
         };
         /**
          * RecoveryCodesOut

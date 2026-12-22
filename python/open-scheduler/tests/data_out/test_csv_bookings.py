@@ -163,6 +163,51 @@ def test_keys_give_stable_column_names_raw_values_and_no_guard(client: TestClien
     assert table(export(client, w, headers="keys", guard="true"))[1][KEYS.index("field.project")] == "'=cmd"
 
 
+def project(response: Any) -> str:
+    """The first row's project, under its key or its title."""
+    header, first, *_ = table(response)
+    return first[header.index("field.project" if "field.project" in header else "Project")]
+
+
+@pytest.mark.parametrize("asked", [{"guard": "false"}, {"headers": "keys"}, {"headers": "keys", "guard": "false"}])
+@pytest.mark.parametrize(
+    "browser",
+    [
+        {"Cookie": "session=s"},
+        {"Sec-Fetch-Site": "cross-site"},
+        {"Sec-Fetch-Site": "same-site"},
+        {"Sec-Fetch-Site": "none"},
+    ],
+    ids=["cookie", "cross-site", "same-site", "none"],
+)
+def test_the_guard_stays_on_for_a_request_a_browser_may_send_by_itself(
+    client: TestClient, asked: dict[str, str], browser: dict[str, str]
+) -> None:
+    """A link can make a signed-in browser fetch a GET with its cookies: the guard comes off only for a request without
+    cookies that no other site started (nor a link from outside the browser), as programs send them."""
+    w = week(client)
+    assert project(export(client, w, **asked)) == "=cmd"
+    assert (
+        project(
+            client.get(
+                "/v1/plugins/csv/bookings", params={"workspace_id": w.lab.workspace, **WEEK, **asked}, headers=browser
+            )
+        )
+        == "'=cmd"
+    )
+    same_origin = {"Sec-Fetch-Site": "same-origin"}
+    assert (
+        project(
+            client.get(
+                "/v1/plugins/csv/bookings",
+                params={"workspace_id": w.lab.workspace, **WEEK, **asked},
+                headers=same_origin,
+            )
+        )
+        == "=cmd"
+    )
+
+
 def test_german_titles_and_statuses(client: TestClient) -> None:
     w = week(client)
     create(

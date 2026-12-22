@@ -11,7 +11,6 @@ import pytest
 from sqlalchemy import delete, func, select
 
 from open_scheduler.storage.models import RoleAssignment
-from open_scheduler_app.api import routes_public
 from open_scheduler_app.codes import find, issue
 from open_scheduler_app.org_settings import OrganizationSettings
 from open_scheduler_app.storage import (
@@ -622,19 +621,22 @@ def test_only_the_accounts_holder_verifying_lets_it_join(inst: Inst) -> None:
     assert account.id in inst.member_ids(inst.acme)
 
 
-def test_a_verification_without_the_holder_joins_nothing(inst: Inst, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The join checks who verified too: a domain claimed after the route looked lets nobody in either."""
+def test_a_verification_without_the_holder_verifies_nothing(inst: Inst) -> None:
+    """Claimed or not, a click without the account's session verifies nothing (whoever signed up may not be the
+    address's owner); a domain claimed meanwhile is joined once the holder verifies."""
     world = inst.world
-    claimed(inst)
-    assert sign_up(world, "dave@acme.example").status_code == 202
-
-    def unclaimed(s: Any, user: Any) -> list[uuid.UUID]:  # as if nothing claimed it when the route looked
-        return []
-
-    monkeypatch.setattr(routes_public, "claiming", unclaimed)
-    verified(world, "dave@acme.example")
+    open_sign_up(inst)
+    assert sign_up(world, "dave@acme.example").status_code == 202  # nothing claims acme.example yet
     dave = user_by(world, "dave@acme.example")
-    assert dave is not None and dave.email_verified_at is not None and dave.id not in inst.member_ids(inst.acme)
+    assert dave is not None
+    [mail] = mailed(world, "verify_email", "dave@acme.example")
+    code = code_in(world, mail.values["link"], "verify-email")
+    problem(world.call("POST", f"{APP}/auth/verify-email", {"code": code}), 403, "verification.sign_in_required")
+    stored = user_by(world, "dave@acme.example")
+    assert stored is not None and stored.email_verified_at is None
+    claimed(inst)
+    verified(world, "dave@acme.example", dave)
+    assert dave.id in inst.member_ids(inst.acme)
 
 
 def test_auto_join_forgets_what_a_removal_left(inst: Inst) -> None:
@@ -658,7 +660,10 @@ def test_what_doesnt_auto_join(inst: Inst) -> None:
     assert asked.status_code == 200, asked.text
     [mail] = mailed(world, "change_email", "erin@acme.example")
     changed = world.call(
-        "POST", f"{APP}/auth/verify-email", {"code": code_in(world, mail.values["link"], "verify-email")}
+        "POST",
+        f"{APP}/auth/verify-email",
+        {"code": code_in(world, mail.values["link"], "verify-email")},
+        session=world.sign_in(erin),
     )
     assert changed.status_code == 200, changed.text
     # an instance admin setting `email_verified`
@@ -684,9 +689,9 @@ def test_what_doesnt_auto_join(inst: Inst) -> None:
     )
     # a subdomain
     assert sign_up(world, "hugo@sub.acme.example").status_code == 202
-    verified(world, "hugo@sub.acme.example")
     hugo = user_by(world, "hugo@sub.acme.example")
     assert hugo is not None
+    verified(world, "hugo@sub.acme.example", hugo)
     for user in (erin, frank, gina, hugo):
         assert user.id not in inst.member_ids(inst.acme), user.email
     assert gina.id in inst.member_ids(globex)

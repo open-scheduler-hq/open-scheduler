@@ -77,7 +77,7 @@ describe('the header', () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
     await waitFor(() => expect(app.location()).toBe('/o/a'));
     fireEvent.click(screen.getByRole('button', { name: 'Switch organization' }));
-    await waitFor(() => expect(app.location()).toBe('/o/b'));
+    await waitFor(() => expect(app.location()).toBe('/o/b'), { timeout: 5000 }); // a request first: slow under load
     await waitFor(() =>
       expect((screen.getByRole('combobox', { name: 'Organization' }) as HTMLSelectElement).value).toBe('b'),
     );

@@ -115,6 +115,7 @@ def resource_type_out(t: ResourceType) -> ResourceTypeOut:
         default_capacity=t.default_capacity,
         field_defs=field_defs(t.field_defs),
         calendar_id=t.calendar_id,
+        people=t.people,
         description=t.description,
         metadata=t.meta,
         external_id=t.external_id,

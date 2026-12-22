@@ -2,8 +2,9 @@
 #
 #   docker compose -f compose.yaml -f compose.mail.yaml up -d --build
 #
-# Its inbox is on http://localhost:8025 (MAIL_PORT). Nothing leaves the machine. For real email, set
-# OPEN_SCHEDULER_SMTP_* in .env instead.
+# Its inbox is on http://localhost:8025 (MAIL_PORT). Nothing leaves the machine. For trying the app only, never in
+# production: the inbox has no password and keeps every email, invitations and password-reset links included. For
+# real email, set OPEN_SCHEDULER_SMTP_* in .env instead.
 services:
   mail:
     image: axllent/mailpit:v1.34

@@ -93,16 +93,25 @@ class InstanceView:
 
 @dataclass(frozen=True)
 class Effective:
-    """What an organization's requests use: `provider` None when AI is off for it."""
+    """What an organization's requests use: `provider` None when AI is off for it. `ceiling`: its tokens a day on that
+    provider: on the instance's key the instance's ceiling, or the organization's when lower; on its own key only its
+    own, None without one (CLAUDE.md §5: the use of one's own key is never metered). `own_ceiling`: the
+    organization's own, for a test of a key it hasn't saved yet."""
 
     provider: ProviderSettings | None
     mode: Mode
     features: frozenset[str]
     mcp: bool
-    ceiling: int
+    ceiling: int | None
     throttle: dict[str, int]
     private_types: bool
     private_networks: bool
+    own_ceiling: int | None = None
+
+    @property
+    def own_key(self) -> bool:
+        """Whether the provider is the organization's own: its use is the organization's, never the instance's."""
+        return self.mode == "own"
 
 
 # Providers whose address is their own: a base URL beside them is never used, so a key saved for them can't be sent
@@ -240,9 +249,8 @@ def effective(scheduler: Scheduler, ai: AiPlugin, tenant_id: str) -> Effective:
         features.discard("setup")
     if row is not None and not row.booking_on:
         features.discard("booking")
-    ceiling = instance.ceiling
-    if row is not None and row.ceiling:
-        ceiling = min(ceiling, row.ceiling)
+    own_ceiling = row.ceiling if row is not None and row.ceiling else None
+    ceiling = own_ceiling if mode == "own" else min(instance.ceiling, own_ceiling or instance.ceiling)
     return Effective(
         provider=provider,
         mode=mode,
@@ -252,6 +260,7 @@ def effective(scheduler: Scheduler, ai: AiPlugin, tenant_id: str) -> Effective:
         throttle=instance.throttle,
         private_types=bool(row and row.private_types),
         private_networks=instance.private_networks,
+        own_ceiling=own_ceiling,
     )
 
 

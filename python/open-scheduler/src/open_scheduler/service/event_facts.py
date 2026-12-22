@@ -24,17 +24,19 @@ Facts = dict[str, Any]
 
 def facts(s: OSSession, booking_type: BookingType, resource_ids: Iterable[uuid.UUID]) -> Facts:
     """A booking's or a series' facts: its resources; its type's `blocks`, `privacy`, private label, private fields'
-    keys, name and color; the users its resources are; its workspace's name (the last three name it in another
-    workspace's timeline); its type's approval stages, each with its permission, or the users and groups its field
-    names on these resources. Computed once per type and resources in a write, which
-    never changes them; the same object may be returned again, so it's never changed."""
+    keys, name and color; the users its resources are, and those that are people without one (`unlinked`, only when
+    there are any); its workspace's name (the last three name it in another workspace's timeline); its type's approval
+    stages, each with its permission, or the users and groups its field names on these resources. Computed once per
+    type and resources in a write, which never changes them; the same object may be returned again, so it's never
+    changed."""
     ids = list(dict.fromkeys(resource_ids))
     cache: dict[tuple[uuid.UUID, tuple[uuid.UUID, ...]], Facts] = s.info.setdefault(_CACHE, {})
     key = (booking_type.id, tuple(ids))
     if key not in cache:
         users = access.users_of(s, ids)
+        unlinked = access.unlinked_people(s, [id for id in ids if id not in users])
         workspace = s.get(Workspace, booking_type.workspace_id)
-        cache[key] = {
+        found: Facts = {
             "resources": [str(id) for id in ids],
             "blocks": booking_type.blocks,
             "privacy": booking_type.privacy,
@@ -47,6 +49,9 @@ def facts(s: OSSession, booking_type: BookingType, resource_ids: Iterable[uuid.U
             "workspace_name": workspace.name if workspace is not None else "",
             "stages": _stages(s, booking_type, ids),
         }
+        if unlinked:  # a booking on a person without a user is nobody's own (M3 spec §2.3)
+            found["unlinked"] = [str(id) for id in ids if id in unlinked]
+        cache[key] = found
     return cache[key]
 
 
@@ -91,8 +96,15 @@ def asked(
     listed = list(dict.fromkeys(users[id] for id in known["resources"] if id in users))
     private = known["privacy"] == "private"
     handover_self = known.get("handover") == "self"  # facts logged before M8 part D have none
+    unlinked = bool(known.get("unlinked"))  # facts logged before M10's fixes have none
     base = access.booking_facts(
-        user_id, target.booked_for, target.created_by, listed, private=private, handover_self=handover_self
+        user_id,
+        target.booked_for,
+        target.created_by,
+        listed,
+        private=private,
+        handover_self=handover_self,
+        unlinked=unlinked,
     )
     stages: list[Mapping[str, Any]] = known.get("stages", [])
     involved = {target.created_by, target.booked_for, *listed}

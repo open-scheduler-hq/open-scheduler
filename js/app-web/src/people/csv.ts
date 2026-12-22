@@ -110,15 +110,21 @@ export function readCsv(input: string): CsvTable | null {
   return header ? { header, rows } : null;
 }
 
+/** What RFC 4180 quotes, and what a reader that takes another delimiter could split on: `,`, `;` and a tab. */
+const SPECIAL = /[",;\t\r\n]/;
+/** A plain number: a decimal comma in it splits into digits alone, so it may stay unquoted for a spreadsheet. */
+const PLAIN_NUMBER = /^-?\d+(?:[.,]\d+)?$/;
+
 /** A file the server reads back as `header` and `rows`: RFC 4180 with `delimiter` and CRLF, quoted where needed. */
 export function writeCsv(
   header: readonly string[],
   rows: readonly (readonly string[])[],
   delimiter: ',' | ';' = ',',
 ): string {
-  // A `;` in a `,` file is quoted too, for readers that guess the delimiter; a decimal comma in a `;` file isn't.
-  const special = delimiter === ',' ? /[",;\r\n]/ : /[";\r\n]/;
-  const cell = (value: string) => (special.test(value) ? `"${value.replaceAll('"', '""')}"` : value);
+  // Text with a `,`, `;` or tab is quoted whatever the delimiter: a spreadsheet in another language splits on its
+  // own, and would start a cell at `=` in `x,=cmd…` (guardCell guards only the start). A decimal comma isn't.
+  const quoted = (value: string) => value.includes(delimiter) || (SPECIAL.test(value) && !PLAIN_NUMBER.test(value));
+  const cell = (value: string) => (quoted(value) ? `"${value.replaceAll('"', '""')}"` : value);
   const line = (values: readonly string[]) =>
     values.length === 1 && values[0] === '' ? '""' : values.map(cell).join(delimiter);
   return [header, ...rows].map((values) => `${line(values)}\r\n`).join('');

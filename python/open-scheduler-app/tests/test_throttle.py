@@ -6,6 +6,7 @@ import logging
 import threading
 import time
 import uuid
+from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -171,7 +172,7 @@ def test_prune_keeps_what_still_counts(database: Database, clock: FakeClock) -> 
     for _ in range(6):
         gate.attempt(account_keys("bob@x.example", "192.0.2.7"))
     assert gate.prune() == 0
-    clock.advance(timedelta(hours=1, minutes=1))
+    clock.advance(timedelta(days=1, minutes=1))  # the longest window: a second factor's day (`sfd`)
     assert gate.prune() > 0
     with reading(database) as s:
         assert s.scalar(select(func.count()).select_from(ThrottleRow)) == 1  # Alice's pair, signed in recently
@@ -274,9 +275,10 @@ def test_twenty_sign_ups_an_hour_from_an_address(database: Database, clock: Fake
 def test_second_factor_keys_are_the_users_not_the_emails() -> None:
     user = uuid.UUID("01900000-0000-7000-8000-000000000001")
     keys = second_factor_keys(user, "203.0.113.5")
-    assert [key.kind for key in keys] == ["aa", "a", "ip"]
+    assert [key.kind for key in keys] == ["aa", "a", "ip", "sfd"]
     assert keys[1].value == f"2fa|{user}" and keys[0].value == f"2fa|{user}|{keys[2].value}"
-    assert keys[2] == Key("ip", address_key("203.0.113.5"))
+    assert keys[2] == Key("ip", address_key("203.0.113.5")) and keys[3] == Key("sfd", str(user))
+    assert second_factor_keys(user, "203.0.113.5", daily=False) == keys[:3]
 
 
 def test_oidc_starts_from_an_address_are_limited_in_a_fixed_window(database: Database, clock: FakeClock) -> None:
@@ -292,3 +294,73 @@ def test_oidc_starts_from_an_address_are_limited_in_a_fixed_window(database: Dat
     gate.oidc_start("203.0.113.6")  # another address
     clock.advance(timedelta(minutes=10))
     gate.oidc_start("203.0.113.5")
+
+
+# --- a user's second factor in a day (the reviewer's L1) --------------------------------------------------------------
+
+
+def _guess_from_rotating_addresses(gate: Throttle, clock: FakeClock, user: uuid.UUID, span: timedelta) -> int:
+    """Four second-factor guesses an address (below its pair's five), a new address each time, for `span`, waiting
+    out every refusal: how many guesses were let through."""
+    allowed, address, start = 0, 0, clock.now()
+    while clock.now() - start < span:
+        address += 1
+        spent = 0
+        for _ in range(4):
+            try:
+                gate.check(second_factor_keys(user, f"203.0.{address // 250 % 250}.{address % 250}"))
+                allowed += clock.now() - start < span  # a guess after the span, once a wait is over, isn't its
+                spent += 1
+            except AppError as refused:
+                clock.advance(timedelta(seconds=int(refused.params["seconds"])))
+        if spent == 0:
+            clock.advance(timedelta(seconds=1))
+    return allowed
+
+
+def test_second_factor_guesses_from_rotating_addresses_stop_at_twenty_a_day(
+    database: Database, clock: FakeClock
+) -> None:
+    """The account's key lets 50 an hour, then one a minute: over a thousand guesses a day at a 6-digit code from
+    rotating addresses. A day's key stops them at 20, for a day."""
+    gate = throttle(database, clock)
+    assert _guess_from_rotating_addresses(gate, clock, uuid.uuid4(), timedelta(days=1)) <= 20
+
+
+def test_after_the_days_lockout_a_guess_a_day_at_most(database: Database, clock: FakeClock) -> None:
+    gate = throttle(database, clock)
+    assert _guess_from_rotating_addresses(gate, clock, uuid.uuid4(), timedelta(days=30)) <= 20 + 30
+
+
+def test_the_owners_own_place_still_passes_while_the_account_is_locked(database: Database, clock: FakeClock) -> None:
+    gate = throttle(database, clock)
+    user = uuid.uuid4()
+    home = second_factor_keys(user, "192.0.2.7")
+    gate.succeeded(home, gate.check(home))  # the owner signed in from home with her code
+    for n in range(5):
+        for _ in range(4):
+            gate.check(second_factor_keys(user, f"203.0.113.{n}"))
+    with pytest.raises(AppError) as raised:
+        gate.check(second_factor_keys(user, "203.0.113.99"))
+    assert raised.value.code == "throttle.wait" and raised.value.params["seconds"] > 23 * 3600
+    gate.succeeded(home, gate.check(home))  # home isn't locked out
+
+
+def test_the_lockout_is_told_once_and_a_reset_ends_it(database: Database, clock: FakeClock) -> None:
+    gate = throttle(database, clock)
+    told: list[uuid.UUID] = []
+    gate.on_second_factor_lockout(told.append)
+    user = uuid.uuid4()
+    for n in range(10):
+        for _ in range(4):
+            with suppress(AppError):
+                gate.check(second_factor_keys(user, f"203.0.113.{n}"))
+    assert told == [user]
+    with pytest.raises(AppError):
+        gate.check(second_factor_keys(user, "203.0.113.99"))
+    reset = second_factor_keys(user, "203.0.113.98", daily=False)
+    assert "sfd" not in {key.kind for key in reset}
+    gate.succeeded(reset, gate.check(reset))  # a reset's code: the reset code proved the mailbox
+    gate.end_second_factor_lockout(user)
+    gate.check(second_factor_keys(user, "203.0.113.97"))
+    assert told == [user]

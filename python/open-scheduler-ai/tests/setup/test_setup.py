@@ -4,20 +4,23 @@ each answer checked as applying would check it, repaired with the errors at most
 import copy
 import json
 import logging
+import re
 import uuid
 from pathlib import Path
 from typing import Any
 
 import pytest
 from sqlalchemy import update
+from sqlalchemy.exc import IntegrityError
 
 from open_scheduler.hooks import User
 from open_scheduler.service import jobs
 from open_scheduler.service.plugin_jobs import queue
 from open_scheduler.storage import Database
-from open_scheduler_ai.models import AiSetup
+from open_scheduler_ai.models import RUNNING_SQL, AiSetup
 from open_scheduler_ai.providers import Completion, ProviderError, ProviderSettings
 from open_scheduler_ai.providers.openai import OpenAIProvider
+from open_scheduler_ai.setup.turns import RUNNING
 from open_scheduler_ai.testing import FakeProvider
 
 from ..helpers import ADMIN, Env, call, client_for, own_key
@@ -255,9 +258,58 @@ def test_the_sixth_setup_in_ten_minutes_is_throttled_whatever_the_repairs(db: Da
         ready(env)
         for _ in range(5):
             start(env)
-        env.scheduler.run_due_jobs()  # 15 turns: repairs don't count against the throttle
+            env.scheduler.run_due_jobs()  # 3 turns each: repairs don't count against the throttle
         response = env.client.post("/v1/plugins/ai/setup", json={"description": DESCRIPTION, "locale": "en"})
         assert (response.status_code, response.json()["code"]) == (429, "ai.throttled")
+
+
+def test_an_organization_has_one_setup_at_a_time(db: Database) -> None:
+    """Turns run earliest first, two at once in the whole instance: an organization that queued setups by the dozen
+    held everyone else's back. While one of its setups is queued or running, another is 409 `ai.setup_busy`,
+    counted against nothing; another organization's isn't held up."""
+    with client_for(db, fake=FakeProvider(replies=[answer()])) as env:
+        ready(env)
+        first = start(env)
+        env.hooks.admins.add("oscar")  # a second admin of the same organization
+        for who in (ADMIN, "oscar"):
+            busy = env.client.post("/v1/plugins/ai/setup", json={"description": DESCRIPTION}, headers={"X-User": who})
+            assert (busy.status_code, busy.json()["code"]) == (409, "ai.setup_busy")
+        call(env.client, "PUT", "/settings", own_key(), status=200, headers={"X-Tenant": "globex"})
+        theirs = start(env, headers={"X-Tenant": "globex"})
+        env.scheduler.run_due_jobs()
+        assert (
+            got(env, first)["state"] == "done" and got(env, theirs, headers={"X-Tenant": "globex"})["state"] == "done"
+        )
+        second = start(env)  # the first is done: the next may start
+        call(env.client, "DELETE", f"/setup/{second}", status=204)
+        start(env)  # a cancelled one holds nothing up
+        for _ in range(3):
+            start(env, status=409)
+        env.scheduler.run_due_jobs()
+        start(env)  # 409s weren't counted: this is the person's fourth of five
+
+
+def test_two_setups_of_one_organization_at_the_same_moment_make_one(db: Database) -> None:
+    """The check and the insert race: the database holds one queued or running setup per organization."""
+    assert set(re.findall(r"'(\w+)'", RUNNING_SQL)) == RUNNING
+    with client_for(db, fake=FakeProvider(replies=[answer()])) as env:
+        ready(env)
+        start(env)
+        with pytest.raises(IntegrityError), env.scheduler.db.session("acme") as s, s.begin():
+            now = env.clock()
+            s.add(
+                AiSetup(
+                    id=uuid.uuid4(),
+                    tenant_id="acme",
+                    user_id=ADMIN,
+                    description="d",
+                    locale="en",
+                    state="repairing",
+                    turn=2,
+                    created_at=now,
+                    updated_at=now,
+                )
+            )
 
 
 def test_a_setup_cancelled_mid_turn_writes_nothing(db: Database) -> None:

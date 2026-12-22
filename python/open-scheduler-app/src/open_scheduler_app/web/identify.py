@@ -279,14 +279,15 @@ class Identify:
         self, s: Session, organization_id: uuid.UUID, user: UserRow, session: SessionRow | None = None
     ) -> str | None:
         """Whom the organization asks to set up a second factor first, if `user` has none: `everyone`, `admins`, or
-        None (it asks nobody, the user has one, or their provider checks one: `session`, None for an API token)."""
+        None (it asks nobody, the user has one, or their provider, acting for this organization, checks one:
+        `session`, None for an API token)."""
         if has_second_factor(user):
             return None
         organization = s.get(OrganizationRow, organization_id)
         if organization is None:
             return None
         asked = organization_settings(organization).require_2fa
-        if asked == "off" or checked_by_provider(s, self.settings.oidc_providers, user, session):
+        if asked == "off" or checked_by_provider(s, self.settings.oidc_providers, user, organization_id, session):
             return None
         return asked
 

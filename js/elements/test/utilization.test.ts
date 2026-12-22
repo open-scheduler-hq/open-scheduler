@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { createTranslator, type UtilizationCell, type UtilizationValue } from '@open-scheduler/core';
+import { createTranslator, type UtilizationCell, type UtilizationValue, utilizationLeft } from '@open-scheduler/core';
 import { describe, expect, it } from 'vitest';
 import { utilizationHtml, utilizationPeriod } from '../src/utilization';
 
@@ -100,6 +100,36 @@ describe('utilizationHtml (M5 spec §14: the strip)', () => {
 
   it('marks a group’s strip, which covers the row', () => {
     expect(drawn([cell(0, working(0.85))], true).strip).toBe('os-utilization os-utilization-group');
+  });
+
+  it('shows markup in a translation override as text, never as elements', () => {
+    const overridden = createTranslator('en', {
+      messages: [{ 'ui.utilization.left': '<img src=x onerror=alert(1)><b>{left}</b> of {capacity}' }],
+    });
+    const markup = utilizationLeft(overridden, 3, 5);
+    expect(markup).toBe('<img src=x onerror=alert(1)><b>3</b> of 5');
+    const layer = document.createElement('div');
+    layer.innerHTML = utilizationHtml([cell(0, working(0.6))], AXIS, x, {
+      group: false,
+      minText: 36,
+      text: () => markup,
+      alt: () => '',
+    });
+    expect([layer.querySelector('img'), layer.querySelector('b')]).toEqual([null, null]);
+    expect(layer.querySelector('.os-u')?.textContent).toBe(markup);
+  });
+
+  it('keeps a day from the server in its attribute, escaped', () => {
+    const day = '2027-01-11"><img src=x onerror=alert(1)>';
+    const layer = document.createElement('div');
+    layer.innerHTML = utilizationHtml([{ ...cell(0, working(0.6)), day }], AXIS, x, {
+      group: false,
+      minText: 36,
+      text: () => '60%',
+      alt: () => '',
+    });
+    expect(layer.querySelector('img')).toBeNull();
+    expect(layer.querySelector('.os-u')?.getAttribute('data-start')).toBe(day);
   });
 
   it('draws nothing at all without cells', () => {

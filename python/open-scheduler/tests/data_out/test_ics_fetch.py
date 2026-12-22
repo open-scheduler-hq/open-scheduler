@@ -502,6 +502,15 @@ def test_an_etag_lets_a_calendar_app_skip_an_unchanged_feed(client: TestClient) 
     assert changed.status_code == 200 and changed.headers["etag"] != etag
 
 
+def test_a_feed_is_never_sniffed_as_another_type(client: TestClient) -> None:
+    week(client)
+    path = subscribe(client)
+    got = fetch(client, path)
+    same = fetch(client, path, **{"If-None-Match": got.headers["etag"]})
+    head = TestClient(client.app).head(path)
+    assert [r.headers["x-content-type-options"] for r in (got, same, head)] == ["nosniff"] * 3
+
+
 def test_head_answers_the_headers_without_the_body(client: TestClient) -> None:
     week(client)
     path = subscribe(client)

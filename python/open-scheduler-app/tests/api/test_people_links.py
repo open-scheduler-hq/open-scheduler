@@ -127,10 +127,14 @@ def test_verifying_a_member_needs_its_holder(world: World) -> None:
     assert acme.user_of(person) == str(pia.id)
 
 
-def test_an_account_in_no_organization_still_verifies_signed_out(world: World) -> None:
+def test_an_account_in_no_organization_verifies_only_signed_in_too(world: World) -> None:
+    """A click proves the mailbox, not the account: whoever made the account may not be the address's owner."""
     loner = world.user("loner@x.example", verified=False)
     code = verify_code(world, loner)
-    assert world.call("POST", f"{APP}/auth/verify-email", {"code": code}).status_code == 200
+    problem(world.call("POST", f"{APP}/auth/verify-email", {"code": code}), 403, "verification.sign_in_required")
+    assert not verified(world, loner)
+    session = world.sign_in(loner)
+    assert world.call("POST", f"{APP}/auth/verify-email", {"code": code}, session=session).status_code == 200
     assert verified(world, loner)
 
 

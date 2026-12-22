@@ -272,3 +272,43 @@ def test_a_reset_deletes_the_tokens(world: World) -> None:
     assert tokens_of(world, alice) == 0
     with reading(world.database) as s:
         assert s.get(OrganizationRow, organization) is not None
+
+
+def test_twenty_wrong_codes_from_rotating_addresses_lock_the_second_factor_for_a_day(world: World) -> None:
+    """Past 20 wrong codes in a day the account takes no code from a place it hasn't passed the second factor from
+    (the reviewer's L1: rotating addresses had over a thousand guesses a day); its owner hears of it once, her own
+    place still signs in, and a reset with her code ends the lockout."""
+    alice = world.user("alice@x.example")
+    world.totp_for(alice)
+    home = "192.0.2.7"
+    world.second_factor(
+        pending_of(world.login("alice@x.example", address=home)), {"code": world.next_code(alice)}, address=home
+    )
+    answers: list[int] = []
+    for n in range(6):
+        where = f"198.51.100.{n}"
+        pending = pending_of(world.login("alice@x.example", address=where))
+        for _ in range(4):
+            answers.append(world.second_factor(pending, {"code": wrong(world, alice)}, address=where).status_code)
+    assert answers.count(403) == 20 and answers.count(429) == 4
+    locked = [message for message in world.outbox.sent if message.kind == "second_factor_locked"]
+    assert [message.to for message in locked] == ["alice@x.example"]
+    assert locked[0].values["link"].endswith("/settings/password")
+    where = "198.51.100.77"
+    refused = world.second_factor(
+        pending_of(world.login("alice@x.example", address=where)), {"code": world.next_code(alice)}, address=where
+    )
+    problem(refused, 429, "throttle.wait")
+    assert int(refused.headers["Retry-After"]) > 23 * 3600
+    signed = world.second_factor(
+        pending_of(world.login("alice@x.example", address=home)), {"code": world.next_code(alice)}, address=home
+    )
+    assert signed.status_code == 200, signed.text  # her own place
+    body = {"code": reset_code(world, "alice@x.example"), "password": NEW_PASSWORD, "totp_code": world.next_code(alice)}
+    reset = world.call("POST", "/api/app/v1/auth/reset-password", body, address="198.51.100.88")
+    assert reset.status_code == 200, reset.text  # the reset code proved the mailbox: no lockout for it
+    where = "198.51.100.99"
+    pending = pending_of(world.login("alice@x.example", NEW_PASSWORD, address=where))
+    signed = world.second_factor(pending, {"code": world.next_code(alice)}, address=where)
+    assert signed.status_code == 200, signed.text  # the reset ended the lockout
+    assert len([message for message in world.outbox.sent if message.kind == "second_factor_locked"]) == 1

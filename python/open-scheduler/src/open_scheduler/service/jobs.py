@@ -11,9 +11,14 @@ is `failed`. Done jobs are deleted after 7 days, failed ones after 30 (`prune`).
 Each kind of job registers in `KINDS`: the function that runs one attempt, its retry schedule, and the lane its jobs run
 in, if any. A tenant's jobs in one lane run one at a time, the earliest due first: a webhook's deliveries share a lane,
 so a receiver that doesn't answer holds one of the worker's threads, not all of them. A kind may also limit how many of
-its jobs run at once in all, whoever's they are and whichever workers run them (`max_running`). Plugins' kinds belong to
-the scheduler that has the plugin (`Scheduler.kinds`, M4 spec §4.1): a worker claims only the kinds its scheduler knows,
-so a process without a plugin leaves that plugin's jobs to one with it (§4.3).
+its jobs run at once in all, whoever's they are and whichever workers run them (`max_running`), and name a share of
+kinds whose jobs of one tenant take at most part of a worker's threads (`share`: webhooks' deliveries and pings, which
+wait on other servers). Plugins' kinds belong to the scheduler that has the plugin (`Scheduler.kinds`, M4 spec §4.1): a
+worker claims only the kinds its scheduler knows, so a process without a plugin leaves that plugin's jobs to one with it
+(§4.3).
+
+Tenants take turns (M3 spec §7.2): a claim takes the due jobs of the tenants with the fewest jobs running first, each
+tenant's earliest due first, so one tenant's backlog never holds up another's jobs.
 """
 
 import logging
@@ -21,12 +26,12 @@ import random
 import threading
 import uuid
 from collections.abc import Callable, Collection, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, Final, Literal
 
-from sqlalchemy import ColumnElement, Connection, and_, delete, func, or_, select, text, update
+from sqlalchemy import ColumnElement, Connection, and_, case, delete, func, literal, or_, select, text, update
 from sqlalchemy.orm import Session, aliased
 
 from ..hooks import SYSTEM_USER_ID, User
@@ -54,6 +59,7 @@ __all__ = [
     "Outcome",
     "Retry",
     "Running",
+    "Shares",
     "claim",
     "fail",
     "fail_unknown",
@@ -65,6 +71,7 @@ __all__ = [
     "queued",
     "retry",
     "run",
+    "shares_of",
 ]
 
 LEASE: Final = timedelta(minutes=5)
@@ -116,7 +123,7 @@ class Running:
         context's user. What it writes records that user as the actor of its events."""
         from . import SchedulerSession  # the package imports this module
 
-        return SchedulerSession(self.ctx, self.scheduler.hub)
+        return SchedulerSession(self.ctx, self.scheduler.hub, secrets=self.scheduler.secrets)
 
 
 @dataclass(frozen=True)
@@ -133,7 +140,10 @@ class Kind:
 
     `max_running`: at most this many of the kind's jobs run at once, of every tenant and on every worker together (None:
     no limit), so a kind with long jobs leaves threads to the others. The rest stay queued, the earliest due next. A
-    crashed worker's job counts until its lease runs out."""
+    crashed worker's job counts until its lease runs out.
+
+    `share`: the name of a share of kinds (None: none) whose jobs of one tenant take at most half of a worker's threads
+    (at least one) at once, so jobs that wait on other servers leave threads for the other tenants (`Shares`)."""
 
     run: Callable[[Running], None]
     retries: tuple[timedelta, ...] = ()
@@ -141,6 +151,28 @@ class Kind:
     lane: Callable[[dict[str, Any]], str | None] | None = None
     plugin: str | None = None
     max_running: int | None = None
+    share: str | None = None
+
+
+@dataclass(frozen=True)
+class Shares:
+    """What a worker's claim leaves to the other tenants (M3 spec §7.2): of the kinds of each share (`kinds`: a share's
+    name and its kinds, `shares_of`), one tenant's jobs take at most `most` of the worker's threads; `held` counts those
+    the worker runs now, by tenant and share."""
+
+    kinds: Mapping[str, Collection[str]]
+    most: int
+    held: Mapping[tuple[str, str], int] = field(default_factory=dict[tuple[str, str], int])
+
+
+def shares_of(kinds: Mapping[str, Kind]) -> dict[str, list[str]]:
+    """Each share and its kinds, in name order (`Kind.share`), for `Shares`."""
+    found: dict[str, list[str]] = {}
+    for name in sorted(kinds):
+        share = kinds[name].share
+        if share is not None:
+            found.setdefault(share, []).append(name)
+    return found
 
 
 KINDS: dict[str, Kind] = {}  # each kind's module registers it
@@ -285,39 +317,96 @@ def claim(
     kinds: Collection[str],
     limits: Mapping[str, int] | None = None,
     lease: timedelta = LEASE,
+    shares: Shares | None = None,
 ) -> list[Claimed]:
-    """Claim up to `limit` due jobs of `kinds` (a scheduler's, M4 spec §4.3), of any tenant, the earliest first:
-    `queued` ones whose `run_at` has come, and `running` ones whose lease ran out; of a lane, only its earliest due job,
-    while none of its jobs runs; of a kind in `limits` (`limits_of`), no more than it leaves room for beside those that
-    run. Each becomes `running` with one more attempt, held until `now + lease`; the others keep their attempts. Jobs of
-    other kinds wait for a process that knows them. Claims at the same time never take the same job: on
-    PostgreSQL a claim skips the rows another one locked (FOR UPDATE SKIP LOCKED); on SQLite, which has RETURNING only
-    since 3.35, claims run one at a time (BEGIN IMMEDIATE), selecting the due jobs, updating them, then reading them
-    back."""
+    """Claim up to `limit` due jobs of `kinds` (a scheduler's, M4 spec §4.3), of any tenant: `queued` ones whose
+    `run_at` has come, and `running` ones whose lease ran out; of a lane, only its earliest due job, while none of its
+    jobs runs; of a kind in `limits` (`limits_of`), no more than it leaves room for beside those that run; of a share's
+    kinds in `shares`, no more of one tenant's than the worker has room for. Tenants take turns (M3 spec §7.2): the
+    tenants with the fewest jobs running come first, and each tenant's earliest due job before its later ones, so one
+    tenant's backlog never holds up another's. Each becomes `running` with one more attempt, held until `now + lease`;
+    the others keep their attempts. Jobs of other kinds wait for a process that knows them. Claims at the same time
+    never take the same job: on PostgreSQL a claim skips the rows another one locked (FOR UPDATE SKIP LOCKED); on
+    SQLite, which has RETURNING only since 3.35, claims run one at a time (BEGIN IMMEDIATE), selecting the due jobs,
+    updating them, then reading them back. Returns them the earliest due first."""
     values = {"status": "running", "attempts": Job.attempts + 1, "locked_until": now + lease}
     columns = (Job.id, Job.tenant_id, Job.kind, Job.payload, Job.attempts, Job.run_at)
-    due = (
-        select(Job.id)
-        .where(_due(Job, now), Job.kind.in_(sorted(kinds)), _first_in_lane(now, Job))
-        .order_by(Job.run_at, Job.id)
-        .limit(limit)
-    )
     limited = {kind: most for kind, most in (limits or {}).items() if kind in kinds}
     with db.system_write() as connection:
+        eligible = [_due(Job, now), Job.kind.in_(sorted(kinds)), _first_in_lane(now, Job)]
         if limited:
-            due = due.where(_within_limits(connection, now, limited))
+            eligible.append(_within_limits(connection, now, limited))
+        ranked = _ranked(now, eligible, shares)
         if db.dialect_name == "postgresql":
-            locked = due.with_for_update(skip_locked=True).cte("due")
-            statement = update(Job).where(Job.id == locked.c.id).values(values).returning(*columns)
+            # The ranking is read, not locked; the rows it orders are locked here, skipping those another claim
+            # holds, and checked again as they are once locked (a claim that committed meanwhile took them).
+            due = (
+                select(Job.id)
+                .join(ranked, ranked.c.id == Job.id)
+                .where(_due(Job, now), _first_in_lane(now, Job), *_room(ranked, shares))
+                .order_by(ranked.c.turn, ranked.c.run_at, ranked.c.id)
+                .limit(limit)
+                .with_for_update(of=Job, skip_locked=True)
+                .cte("due")
+            )
+            statement = update(Job).where(Job.id == due.c.id).values(values).returning(*columns)
             rows = connection.execute(statement).all()
         else:
-            ids = list(connection.execute(due).scalars())
+            picked = (
+                select(ranked.c.id)
+                .where(*_room(ranked, shares))
+                .order_by(ranked.c.turn, ranked.c.run_at, ranked.c.id)
+                .limit(limit)
+            )
+            ids = list(connection.execute(picked).scalars())
             if not ids:
                 return []
             connection.execute(update(Job).where(Job.id.in_(ids)).values(values))
             rows = connection.execute(select(*columns).where(Job.id.in_(ids))).all()
     rows = sorted(rows, key=lambda row: (row.run_at, row.id))
     return [Claimed(row.id, row.tenant_id, row.kind, row.payload, row.attempts) for row in rows]
+
+
+def _ranked(now: datetime, eligible: list[ColumnElement[bool]], shares: Shares | None) -> Any:
+    """The jobs a claim may take, each with its `turn`: its place among its tenant's, the earliest due first, after the
+    jobs its tenant runs now (whose lease holds); and for each share (`share_<n>`), its place among its tenant's jobs of
+    the share's kinds."""
+    other = aliased(Job)
+    busy = (
+        select(other.tenant_id.label("tenant_id"), func.count().label("running"))
+        .where(other.status == "running", other.locked_until > now)
+        .group_by(other.tenant_id)
+        .subquery("busy")
+    )
+    order = (Job.run_at, Job.id)
+    turn = func.row_number().over(partition_by=Job.tenant_id, order_by=order) + func.coalesce(busy.c.running, 0)
+    picked: list[Any] = [Job.id.label("id"), Job.tenant_id.label("tenant_id"), Job.kind.label("kind")]
+    picked += [Job.run_at.label("run_at"), turn.label("turn")]
+    of_shares: Mapping[str, Collection[str]] = shares.kinds if shares is not None else {}
+    for n, kinds in enumerate(of_shares.values()):
+        member = case((Job.kind.in_(sorted(kinds)), 1), else_=0)
+        place = func.row_number().over(partition_by=(Job.tenant_id, member), order_by=order)
+        picked.append(place.label(f"share_{n}"))
+    joined = select(*picked).select_from(Job).outerjoin(busy, busy.c.tenant_id == Job.tenant_id)
+    return joined.where(*eligible).subquery("ranked")
+
+
+def _room(ranked: Any, shares: Shares | None) -> list[ColumnElement[bool]]:
+    """Of each share's kinds, a tenant's jobs only as many as the worker has room for beside those it runs."""
+    if shares is None:
+        return []
+    conditions: list[ColumnElement[bool]] = []
+    for n, (name, kinds) in enumerate(shares.kinds.items()):
+        held = {tenant: count for (tenant, share), count in shares.held.items() if share == name and count}
+        room: Any = literal(shares.most)
+        if held:
+            room = case(
+                {tenant: max(shares.most - count, 0) for tenant, count in held.items()},
+                value=ranked.c.tenant_id,
+                else_=shares.most,
+            )
+        conditions.append(or_(ranked.c.kind.not_in(sorted(kinds)), ranked.c[f"share_{n}"] <= room))
+    return conditions
 
 
 def _settle(db: Database, job: Claimed, **values: object) -> bool:

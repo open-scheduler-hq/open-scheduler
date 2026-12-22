@@ -3,11 +3,13 @@
 
 import json
 import logging
+import os
 import sqlite3
 import threading
 import uuid
 from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Any, Final, cast
 
 from sqlalchemy import Connection, Engine, create_engine, event, func, select, text
@@ -17,7 +19,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from .models import Booking, BookingSeries, BookingType, Calendar, Quota, Resource, ResourceType, Workspace
 from .tenant import TENANT_KEY, OSSession
 
-__all__ = ["EVENTS_CHANNEL", "Database", "engine_url", "lowercase", "read_notice"]
+__all__ = ["EVENTS_CHANNEL", "Database", "engine_url", "keep_sqlite_file_private", "lowercase", "read_notice"]
 
 # PostgreSQL's channel for new events. Each notice is JSON: {"tenant": <the tenant id>, "seq": <its log's last seq>}.
 EVENTS_CHANNEL: Final = "open_scheduler_events"
@@ -108,22 +110,86 @@ def engine_url(url: str | URL) -> URL:
     return parsed.set(drivername="postgresql+psycopg") if parsed.drivername == "postgresql" else parsed
 
 
-class Database:
-    """Our handle on a database. Pass a URL (we create and own the engine, and a SQLite file gets a write-ahead log and
-    foreign keys) or the host's engine (left untouched: no listener of ours, no `PRAGMA`).
-    `hide_parameters` (for an engine we create) keeps the values a failed statement was given out of its error's text
-    and the engine's log, for a host that stores secrets' hashes."""
+def _sqlite_file(url: URL) -> Path | None:
+    """The file of a SQLite URL; None for another database, one in memory, or a `file:` URI (whose options, such as
+    `mode=ro`, are SQLite's to apply)."""
+    if url.get_backend_name() != "sqlite":
+        return None
+    name = url.database
+    if not name or name == ":memory:" or name.startswith("file:"):
+        return None
+    return Path(name)
 
-    def __init__(self, url_or_engine: str | URL | Engine, *, hide_parameters: bool = False) -> None:
+
+def _owner_only(path: Path) -> str | None:
+    """Make `path` 0600 if it doesn't exist yet, before SQLite opens it: SQLite gives its `-wal` and `-shm` the same
+    mode. If it exists, set it, and the `-wal` and `-shm` beside it, to 0600 if others may read them. Returns why one
+    others may read can't be changed, else None."""
+    try:
+        os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+        return None
+    except FileExistsError:
+        pass
+    except OSError:
+        return None  # its directory doesn't exist or can't be written: SQLite's connect says why
+    for found in (path, path.with_name(path.name + "-wal"), path.with_name(path.name + "-shm")):
+        try:
+            if found.stat().st_mode & 0o077:
+                found.chmod(0o600)
+        except FileNotFoundError:
+            pass  # SQLite deletes the files beside the database when the last connection closes
+        except OSError as error:
+            return f"{found}: {error}"
+    return None
+
+
+def keep_sqlite_file_private(url: str | URL) -> None:
+    """Keep a SQLite database's file to its owner, mode 0600: it holds the bookings, and webhooks' and plugins'
+    secrets. A new file is made 0600 before SQLite opens it, and SQLite gives its `-wal` and `-shm` the same mode; an
+    existing one others may read, and its `-wal` and `-shm`, are set to 0600, or a warning says they can't be. Only on
+    POSIX; nothing for PostgreSQL, a database in memory or a `file:` URI. `Database(url)` does this at each connect; a
+    host making its own engine for a SQLite file calls it first."""
+    path = _sqlite_file(make_url(url))
+    if path is not None and os.name == "posix" and (refused := _owner_only(path)) is not None:
+        _log.warning("the database file can be read by others, and its mode can't be changed: %s", refused)
+
+
+class _OwnerOnly:
+    """`keep_sqlite_file_private` before each connect of our engine to a SQLite file, so a file SQLite makes is the
+    owner's alone, whenever it's made; a file whose mode can't be changed is logged once."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self._warned = False
+
+    def __call__(self, dialect: object, connection_record: object, cargs: object, cparams: object) -> None:
+        refused = _owner_only(self.path)
+        if refused is not None and not self._warned:
+            self._warned = True
+            _log.warning("the database file can be read by others, and its mode can't be changed: %s", refused)
+
+
+class Database:
+    """Our handle on a database. Pass a URL (we create and own the engine, and a SQLite file gets a write-ahead log,
+    foreign keys and mode 0600) or the host's engine (left untouched: no listener of ours, no `PRAGMA`, its file's mode
+    as it is). The engine we create keeps the values a failed statement was given out of its error's text and the
+    engine's log (they may be secrets, such as a webhook's); `hide_parameters=False` shows them, to debug a
+    statement. A host passing its own engine sets `hide_parameters` on it."""
+
+    def __init__(self, url_or_engine: str | URL | Engine, *, hide_parameters: bool | None = None) -> None:
         if isinstance(url_or_engine, Engine):
             if hide_parameters:
                 raise ValueError("hide_parameters is for an engine Database creates: pass it to your create_engine")
             self.engine = url_or_engine
         else:
-            self.engine = create_engine(engine_url(url_or_engine), hide_parameters=hide_parameters)
+            url = engine_url(url_or_engine)
+            self.engine = create_engine(url, hide_parameters=hide_parameters is not False)
             if self.engine.dialect.name == "sqlite":
-                # Our own engine: a write-ahead log; foreign keys, which back the tenant guard (spec §2.1); and 30 s for
-                # a writer to wait for the write lock.
+                # Our own engine: the file the owner's alone, made so before SQLite opens it; a write-ahead log;
+                # foreign keys, which back the tenant guard (spec §2.1); and 30 s for a writer to wait for the write
+                # lock.
+                if (path := _sqlite_file(url)) is not None and os.name == "posix":
+                    event.listen(self.engine, "do_connect", _OwnerOnly(path))
                 event.listen(self.engine, "connect", _WriteAheadLog())
                 event.listen(self.engine, "connect", _enable_sqlite_foreign_keys)
         self.dialect_name: str = self.engine.dialect.name

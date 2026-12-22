@@ -15,6 +15,8 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
         "products.account_linked": "This account is already linked to another person.",
         "products.not_a_person": "This isn’t a person in People.",
         "products.person_type_kept": "People’s person type can’t be deleted.",
+        "products.person_type_people": "People’s person type always holds people: that can’t be turned off.",
+        "products.equipment_no_people": "Equipment & rooms books items, never people.",
         "products.person_field_kept": "This field is one of People’s own: it can’t be removed or given another type.",
         "products.leave_not_active": "Leave management isn’t added to this organization.",
         "products.leave_last_counted_type": "At least one leave type has to count against the allowance.",
@@ -226,6 +228,10 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
         "products.account_linked": "Dieses Konto ist bereits mit einer anderen Person verknüpft.",
         "products.not_a_person": "Dies ist keine Person im Personenverzeichnis.",
         "products.person_type_kept": "Der Personentyp des Personenverzeichnisses kann nicht gelöscht werden.",
+        "products.person_type_people": (
+            "Der Personentyp des Personenverzeichnisses enthält immer Personen: Das lässt sich nicht abschalten."
+        ),
+        "products.equipment_no_people": "Geräte & Räume bucht Gegenstände, niemals Personen.",
         "products.person_field_kept": "Dieses Feld gehört zum Personenverzeichnis: Es kann nicht entfernt werden und "
         "keinen anderen Typ bekommen.",
         "products.leave_not_active": "Die Urlaubsverwaltung ist in dieser Organisation nicht hinzugefügt.",

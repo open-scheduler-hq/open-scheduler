@@ -1,7 +1,16 @@
 {
   "name": "@open-scheduler/react",
   "version": "0.1.0-dev.0",
-  "description": "React components for Open Scheduler: <Timeline>, <BookingList>, <BookingForm> and <Calendar>, thin wrappers around @open-scheduler/elements.",
+  "description": "React components for Open Scheduler: <Timeline>, <BookingList>, <BookingForm>, <Calendar> and <Balances>, thin wrappers around @open-scheduler/elements.",
+  "keywords": [
+    "scheduling",
+    "scheduler",
+    "timeline",
+    "resource planning",
+    "booking",
+    "bryntum",
+    "react"
+  ],
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
@@ -28,7 +37,7 @@
     }
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "test": "vitest run && vitest run --config vitest.react18.config.ts",
     "prepack": "node ../pack-files.mjs",
@@ -38,10 +47,10 @@
     "@open-scheduler/elements": "workspace:*"
   },
   "peerDependencies": {
-    "@bryntum/calendar-community": "8.0.2",
-    "@bryntum/core-community": "8.0.2",
-    "@bryntum/grid-community": "8.0.2",
-    "@bryntum/scheduler-community": "8.0.2",
+    "@bryntum/calendar-community": "~8.0.2",
+    "@bryntum/core-community": "~8.0.2",
+    "@bryntum/grid-community": "~8.0.2",
+    "@bryntum/scheduler-community": "~8.0.2",
     "react": ">=18",
     "react-dom": ">=18"
   },
@@ -51,6 +60,10 @@
     }
   },
   "devDependencies": {
+    "@bryntum/calendar-community": "8.0.2",
+    "@bryntum/core-community": "8.0.2",
+    "@bryntum/grid-community": "8.0.2",
+    "@bryntum/scheduler-community": "8.0.2",
     "@types/node": "^24.19.4",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",

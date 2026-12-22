@@ -202,7 +202,7 @@
     "/v1/auth/verify-email": {
       "post": {
         "summary": "Verify",
-        "description": "Verify the email a code was sent to (400 `code.invalid` for one that isn't, used or ended). A code sent to a\nnew address (`PATCH /me {email}`) changes the account's email to it, while it's free (409 `email.taken`), and\ntells the old address. The sign-up's verification joins the organizations that claim the address's domain\n(auto-join); nothing else does. Where it joins an organization or the account is a member of one, only the\naccount's holder may: a click on the link proves the mailbox, not the account, so a request without the account's\nsession is 403 `verification.sign_in_required`, and the code stays usable for when they've signed in. A verified\nmember is then linked to their person in People (M10 spec §4.2).",
+        "description": "Verify the email a code was sent to (400 `code.invalid` for one that isn't, used or ended). A code sent to a\nnew address (`PATCH /me {email}`) changes the account's email to it, while it's free (409 `email.taken`), and\ntells the old address. The sign-up's verification joins the organizations that claim the address's domain\n(auto-join); nothing else does. Only the account's holder may verify: a click on the link proves the mailbox, not\nthe account, so a request without the account's session is 403 `verification.sign_in_required`, and the code\nstays usable for when they've signed in (the address's owner who didn't make the account resets its password\nfirst). A verified member is then linked to their person in People (M10 spec §4.2).",
         "operationId": "verify",
         "requestBody": {
           "content": {
@@ -280,7 +280,7 @@
     "/v1/auth/reset-password": {
       "post": {
         "summary": "Reset",
-        "description": "Set the password with a reset code: every session, API token and calendar feed address of the account ends, and\nthis session begins.\nAn account with a second factor gives its code or a recovery code in the same request:\nwithout, 403 `second_factor.required`, the reset code left alone; each guess takes one of the reset code's five\nslots and counts on the user's limits, and a wrong one is 403 `second_factor.invalid`.",
+        "description": "Set the password with a reset code: every session, API token and calendar feed address of the account ends, and\nthis session begins. An account whose email is unverified loses its identities at providers and its second factor\ntoo, which isn't asked for: whoever made it may not be the address's owner, whose mailbox the code reached.\nAn account with a second factor gives its code or a recovery code in the same request:\nwithout, 403 `second_factor.required`, the reset code left alone; each guess takes one of the reset code's five\nslots and counts on the user's limits, and a wrong one is 403 `second_factor.invalid`.",
         "operationId": "reset",
         "requestBody": {
           "content": {
@@ -612,7 +612,7 @@
     "/v1/me/totp": {
       "post": {
         "summary": "Enroll Totp",
-        "description": "Set up a second factor, step one: a new secret, shown once as text, an `otpauth://` URI and a QR code; it's\npending until `POST /me/totp/confirm`. A second call replaces it. 409 `totp.enabled` when one is on.",
+        "description": "Set up a second factor, step one: a new secret, shown once as text, an `otpauth://` URI and a QR code; it's\npending until `POST /me/totp/confirm`. A second call replaces it. 409 `totp.enabled` when one is on, 409\n`email.unverified` until the account's email is verified (an unverified account may not be its address's\nowner's, whom a second factor would keep from a reset).",
         "operationId": "enroll_totp",
         "responses": {
           "200": {
@@ -641,7 +641,7 @@
     "/v1/me/totp/confirm": {
       "post": {
         "summary": "Confirm Totp",
-        "description": "Set up a second factor, step two: a code from the app turns it on, the user's other sessions and pending\nsign-ins end, and the ten recovery codes are shown, once. Wrong codes are counted on the user's limits.",
+        "description": "Set up a second factor, step two: a code from the app turns it on, the user's other sessions and pending\nsign-ins end, and the ten recovery codes are shown, once. Wrong codes are counted on the user's limits. 409\n`email.unverified` until the account's email is verified.",
         "operationId": "confirm_totp",
         "requestBody": {
           "content": {
@@ -2385,7 +2385,7 @@
           "instance"
         ],
         "summary": "Reset Link",
-        "description": "A link that sets the account's password once, within an hour, for an installation without email: as the\nCLI's. Its holder still needs the account's second factor, and it verifies nothing. 409 `user.disabled`.",
+        "description": "A link that sets the account's password once, within an hour, for an installation without email: as the\nCLI's. Its holder still needs the account's second factor, unless the account's email is unverified: then the\nsecond factor and its identities at providers go, as with an emailed reset. It verifies nothing. 409\n`user.disabled`.",
         "operationId": "reset_link",
         "parameters": [
           {
@@ -5358,6 +5358,13 @@
             "type": "boolean",
             "title": "Sync Groups"
           },
+          "email_domains": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Email Domains"
+          },
           "source": {
             "type": "string",
             "enum": [
@@ -5393,6 +5400,7 @@
           "default_groups",
           "groups_claim",
           "sync_groups",
+          "email_domains",
           "source",
           "shadowed",
           "redirect_uri"
@@ -6238,6 +6246,15 @@
             "type": "boolean",
             "title": "Sync Groups",
             "default": false
+          },
+          "email_domains": {
+            "items": {
+              "type": "string",
+              "maxLength": 253
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Email Domains"
           }
         },
         "additionalProperties": false,
@@ -6249,7 +6266,7 @@
           "client_id"
         ],
         "title": "ProviderIn",
-        "description": "A provider as the API saves it and the environment gives it. `client_secret` is never shown; a public client\n(PKCE only) has none. `default_groups` are groups of `organization_id`; `sync_groups` needs a `groups_claim` and an\n`organization_id`."
+        "description": "A provider as the API saves it and the environment gives it. `client_secret` is never shown; a public client\n(PKCE only) has none. `default_groups` are groups of `organization_id`; `sync_groups` needs a `groups_claim` and an\n`organization_id`. With an `organization_id` the provider acts only within that organization; `email_domains`,\nwhen given, are the only domains whose addresses it's trusted for (`identities.resolve`)."
       },
       "ProviderOut": {
         "properties": {
@@ -6458,6 +6475,22 @@
               }
             ],
             "title": "Sync Groups"
+          },
+          "email_domains": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "maxLength": 253
+                },
+                "type": "array",
+                "maxItems": 50
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email Domains"
           }
         },
         "additionalProperties": false,

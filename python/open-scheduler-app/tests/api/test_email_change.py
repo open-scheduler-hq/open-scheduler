@@ -39,7 +39,7 @@ def test_the_email_changes_with_the_code_sent_to_the_new_address(world: World) -
     assert answer.status_code == 200 and answer.json()["email"] == "alice@x.example"  # as it is, for now
     assert email_of(world, alice) == ("alice@x.example", True)
     code = code_sent_to(world, "Alice.New@x.example")
-    verified = world.call("POST", "/api/app/v1/auth/verify-email", {"code": code})
+    verified = world.call("POST", "/api/app/v1/auth/verify-email", {"code": code}, session=session)  # the holder's
     assert verified.status_code == 200, verified.text
     assert email_of(world, alice) == ("Alice.New@x.example", True)
     notice = world.outbox.last("email_changed")
@@ -86,7 +86,7 @@ def test_an_address_taken_meanwhile_is_409(world: World) -> None:
     change(world, session, "carol@x.example")
     code = code_sent_to(world, "carol@x.example")
     world.user("carol@x.example")
-    problem(world.call("POST", "/api/app/v1/auth/verify-email", {"code": code}), 409, "email.taken")
+    problem(world.call("POST", "/api/app/v1/auth/verify-email", {"code": code}, session=session), 409, "email.taken")
     assert email_of(world, alice)[0] == "alice@x.example"
 
 
@@ -122,7 +122,7 @@ def test_the_email_change_stops_the_other_codes(world: World) -> None:
     change(world, session, "carol@x.example")
     assert (
         world.call(
-            "POST", "/api/app/v1/auth/verify-email", {"code": code_sent_to(world, "carol@x.example")}
+            "POST", "/api/app/v1/auth/verify-email", {"code": code_sent_to(world, "carol@x.example")}, session=session
         ).status_code
         == 200
     )

@@ -3,14 +3,17 @@ categories, the opening hours, and the marks "qualification required"."""
 
 import json
 import struct
+import uuid
 import zlib
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
+from sqlalchemy import update
 
 from open_scheduler.storage import Database
+from open_scheduler.storage.models import BookingType
 from open_scheduler_products.equipment.categories import PER_PERSON
 
 from .equipment_helpers import API, EQUIPMENT, Shop, activate_equipment, codes
@@ -80,7 +83,8 @@ def test_naming_person_in_a_booking_type_gives_no_write_on_people(place: Place, 
     person = place.person("Anna")
     kind = person["resource_type_id"] if "resource_type_id" in person else _person_type(place)
     named = {"resource_type_ids": [shop.types["room"], kind]}
-    shop.call("PATCH", f"/booking-types/{shop.booking_types['room']}", named, status=200, user="ada")
+    refused = shop.call("PATCH", f"/booking-types/{shop.booking_types['room']}", named, status=409, user="ada")
+    assert refused["code"] == "products.equipment_no_people"
     shop.call("PATCH", f"/resources/{person['id']}", {"name": "Other"}, status=403, user="ada")
     shop.call("DELETE", f"/resources/{person['id']}", status=403, user="ada")
     shop.call("PATCH", f"/resource-types/{kind}", {"name": "Other"}, status=403, user="ada")
@@ -90,6 +94,36 @@ def test_naming_person_in_a_booking_type_gives_no_write_on_people(place: Place, 
 def _person_type(place: Place) -> str:
     found = place.call("GET", "/resource-types", status=200, params={"external_id": "products.person"})["items"]
     return str(found[0]["id"])
+
+
+@pytest.mark.parametrize("user", ["ada", None])  # an equipment admin; the organization's owner too
+def test_equipment_never_books_people(place: Place, shop: Shop, user: str | None) -> None:
+    """Neither a booking type of Equipment nor its tree takes people (M10 spec §6.1): an equipment admin, who may
+    edit both, can't point them at People, and book a person as an item."""
+    place.directory()
+    anna = place.person("Anna")
+    who = {"user": user} if user else {}
+    kind = _person_type(place)
+    for type_id in (shop.booking_types["room"], shop.booking_types["instrument"]):
+        named = {"resource_type_ids": [shop.types["room"], kind]}
+        refused = shop.call("PATCH", f"/booking-types/{type_id}", named, status=409, **who)
+        assert refused["code"] == "products.equipment_no_people"
+    made = {"workspace_id": shop.workspace, "name": "People", "color": "#336699", "resource_type_ids": [kind]}
+    assert shop.call("POST", "/booking-types", made, status=409, **who)["code"] == "products.equipment_no_people"
+    refused = shop.call("POST", f"/workspaces/{shop.workspace}/nodes", {"resource_id": anna["id"]}, status=409, **who)
+    assert refused["code"] == "products.equipment_no_people"
+    assert shop.call("GET", f"/booking-types/{shop.booking_types['room']}", status=200)["resource_type_ids"] == [
+        shop.types["room"]
+    ]
+    item = shop.item("Room 9", "room", user="ada")  # items still go in, and borrowers still book them
+    shop.book("room", item, f"{MONDAY}T09:00:00Z", f"{MONDAY}T10:00:00Z", user="mia")
+    room = uuid.UUID(shop.booking_types["room"])
+    with place.session() as session, session.write() as s:  # one that names People from before the guard
+        s.execute(
+            update(BookingType).where(BookingType.id == room).values(resource_type_ids=[shop.types["room"], kind])
+        )
+    copied = shop.call("POST", f"/booking-types/{room}/copy", {"name": "Rooms 2"}, status=409, **who)
+    assert copied["code"] == "products.equipment_no_people"
 
 
 def test_an_item_cant_become_a_person_nor_somebodys_row(place: Place, shop: Shop) -> None:
@@ -313,7 +347,8 @@ def test_deleting_an_item_whose_hours_another_uses_still_removes_its_rows(shop: 
 
 def test_somebodys_row_in_a_category_isnt_an_item(place: Place, shop: Shop) -> None:
     place.hooks.known.add("max")
-    linked = shop.item("Max", "loan", user_id="max")  # by a tenant admin
+    linked = shop.item("Max", "loan")  # linked once in the tree, which doesn't take a linked row (L1)
+    shop.call("PATCH", f"/resources/{linked}", {"user_id": "max"}, status=200)  # by a tenant admin
     shop.call("PATCH", f"{API}/items/{linked}", {"qualification_required": True}, status=404, user="ada")
     shop.call("PUT", f"{API}/items/{linked}/hours", OWN_HOURS, status=404, user="ada")
     shop.call("POST", f"{API}/items/{linked}/out-of-service", {}, status=404, user="desk")

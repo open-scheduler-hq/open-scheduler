@@ -101,10 +101,11 @@ async def stream_workspace(
 ) -> EventStream:
     """What changes in the workspace's timeline for the user, as it happens (`workspace.view`): the ops that turn the
     timeline the client holds into the one it would load now, for each event after `after`, and `reload` where the
-    ops don't carry the change. The stream ends after 15 minutes, or when the caller's credentials expire if that
-    comes first (`restart`), so that the client loads the timeline again; a reconnect with `Last-Event-ID` goes on
-    where the stream stopped. 503, 404 and 403 come before the stream starts; 503 `service_unavailable` while the
-    server shuts down."""
+    ops don't carry the change. While it catches up on the events before it opened, a booking comes only as it is
+    now: an older version of it, one deleted since, or one the user sees otherwise now, comes as `reload`. The stream
+    ends after 15 minutes, or when the caller's credentials expire if that comes first (`restart`), so that the client
+    loads the timeline again; a reconnect with `Last-Event-ID` goes on where the stream stopped. 503, 404 and 403 come
+    before the stream starts; 503 `service_unavailable` while the server shuts down."""
     hooks = hooks_of(request)
 
     def start() -> LiveStream:

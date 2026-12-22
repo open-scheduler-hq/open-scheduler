@@ -11,6 +11,7 @@ is ready.
 """
 
 import contextlib
+import functools
 import logging
 import ssl
 import time
@@ -55,6 +56,7 @@ from .oidc.fetch import Fetch
 from .outbox import JobOutbox, Outbox
 from .paths import ASKED_AT
 from .products import log_left_out
+from .second_factor import tell_locked
 from .settings import AppSettings
 from .start import ensure_started, finish_start, load_plugins, migrate_app, migrations
 from .state import STATE_KEY, AppState, app_state
@@ -66,6 +68,13 @@ __all__ = ["app_state", "create_app", "migrate_app"]
 
 _log: Final = logging.getLogger("open_scheduler_app")
 LIBRARY_DOCUMENT: Final = "/api/v1/openapi.json"
+_NOT_READY: Final = ("the database doesn't answer", "the database isn't up to date", "the readiness check failed")
+
+
+def _coarse(reason: str) -> str:
+    """`/readyz`'s reason for anyone who asks, without signing in: the kind of wait, never which histories, revisions
+    or plugins (the log has them)."""
+    return next((said for said in _NOT_READY if reason.startswith(said)), "the app hasn't started")
 
 
 def _needs_organization(api: FastAPI) -> Callable[[str], bool]:
@@ -175,6 +184,7 @@ def create_app(
         raise
     email.attach(state)
     hooks.attach(state)
+    state.throttle.on_second_factor_lockout(functools.partial(tell_locked, state))
     attach_ai(state)
     log_left_out(state)
     if isinstance(state.outbox, JobOutbox):
@@ -184,13 +194,20 @@ def create_app(
     async def healthz(request: Request) -> Response:
         return JSONResponse({"status": "ok"}, headers={"Cache-Control": "no-store"})
 
+    told: str | None = None  # the reason `/readyz` last logged: a probe every few seconds logs a change once
+
     async def readyz(request: Request) -> Response:
+        nonlocal told
         reason = await probe()
         if reason is None:
             reason = await ensure_started(state, probe)
         if reason is None:
+            told = None
             return JSONResponse({"status": "ready"}, headers={"Cache-Control": "no-store"})
-        body = {"status": "not_ready", "reason": reason}
+        if reason != told:
+            told = reason
+            _log.warning("/readyz answers 503: %s", reason)
+        body = {"status": "not_ready", "reason": _coarse(reason)}
         return JSONResponse(body, status_code=503, headers={"Cache-Control": "no-store"})
 
     async def library_document(request: Request) -> Response:

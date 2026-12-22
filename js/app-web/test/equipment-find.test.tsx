@@ -4,18 +4,22 @@
  */
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { instantOf, localOf } from '../src/products/times';
+import { page as onePage } from './admin';
 import {
   BORROWER,
   DESK,
   ENGINE_WORDS,
+  EQUIPMENT_ZONE,
   type EquipmentWorld,
   equipmentBooking,
   equipmentWorld,
   foundItem,
   foundPage,
   isDryRun,
+  RESOURCE_TYPES,
 } from './equipment';
-import { type FakeRequest, json, refused } from './fake-api';
+import { type FakeRequest, type Handler, json, refused } from './fake-api';
 import { renderApp } from './render';
 
 vi.mock('@open-scheduler/react', () => {
@@ -209,6 +213,125 @@ describe('the time while the page stays open', () => {
     expect(field('Start time').getAttribute('aria-invalid')).toBe('true');
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.queryByRole('region', { name: 'Items' })).toBeNull();
+  });
+});
+
+describe('the time within the opening hours', () => {
+  const HOURS = '/api/v1/calendars/{calendar_id}/working-time';
+  const nextDay = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+  const iso = (at: number) => new Date(at).toISOString();
+
+  /** A calendar open Monday to Friday from `open` to `close` in Berlin, as the library answers for a window. */
+  const weekdays =
+    (open: string, close: string): Handler =>
+    (request) => {
+      const from = Date.parse(request.query.get('from') ?? '');
+      const to = Date.parse(request.query.get('to') ?? '');
+      const working: { start: string; end: string }[] = [];
+      const last = localOf(iso(to), EQUIPMENT_ZONE).day;
+      for (let day = localOf(iso(from), EQUIPMENT_ZONE).day; day <= last; day = nextDay(day)) {
+        const weekday = new Date(`${day}T12:00:00Z`).getUTCDay();
+        const start = Math.max(from, Date.parse(instantOf(day, open, EQUIPMENT_ZONE)));
+        const end = Math.min(to, Date.parse(instantOf(day, close, EQUIPMENT_ZONE)));
+        if (weekday !== 0 && weekday !== 6 && start < end) working.push({ start: iso(start), end: iso(end) });
+      }
+      return json({ calendar_id: request.params.calendar_id, time_zone: EQUIPMENT_ZONE, working, non_working: [] });
+    };
+
+  /** Equipment whose categories follow `calendars` (by category), each open as `hours` says (by calendar). */
+  const withHours = (calendars: Record<string, string | null>, hours: Record<string, Handler>) =>
+    world(undefined, {
+      more: {
+        'GET /api/v1/resource-types': () =>
+          onePage(RESOURCE_TYPES.map((type) => ({ ...type, calendar_id: calendars[type.id] ?? null }))),
+        [`GET ${HOURS}`]: (request) =>
+          (hours[request.params.calendar_id ?? ''] ?? (() => refused(404, 'not_found')))(request),
+      },
+    });
+  const OFFICE = { 'rt-instrument': 'c-office', 'rt-loan': 'c-office', 'rt-room': 'c-office' };
+  const hoursRead = (api: { requests: FakeRequest[] }) =>
+    api.requests
+      .filter((request) => request.path.endsWith('/working-time'))
+      .map((request) => request.params.calendar_id);
+
+  it.each([
+    ['17:30 on Monday, after closing', '2027-03-15T16:30:00Z', '2027-03-16', '2027-03-16T07:00:00.000Z'],
+    ['16:20, whose next hour runs past closing', '2027-03-15T15:20:00Z', '2027-03-16', '2027-03-16T07:00:00.000Z'],
+    ['6 in the morning, before opening', '2027-03-16T05:00:00Z', '2027-03-16', '2027-03-16T07:00:00.000Z'],
+    ['Friday evening', '2027-03-19T17:00:00Z', '2027-03-22', '2027-03-22T07:00:00.000Z'],
+  ])('starts at the next opening, for an hour, at %s', async (_, now, day, start) => {
+    vi.setSystemTime(new Date(now));
+    const api = withHours(OFFICE, { 'c-office': weekdays('08:00', '17:00') });
+    const { finds } = await open('', api);
+    await waitFor(() => expect(finds()).toHaveLength(1));
+    expect([field('Start day').value, field('Start time').value]).toEqual([day, '08:00']);
+    expect([field('End day').value, field('End time').value]).toEqual([day, '09:00']);
+    expect(finds()[0]?.query.get('start')).toBe(start);
+    expect(hoursRead(api)).toEqual(['c-office']); // one calendar, read once for the three categories
+  });
+
+  it('starts at the next full step while open, as without opening hours', async () => {
+    const { finds } = await open('', withHours(OFFICE, { 'c-office': weekdays('08:00', '17:00') }));
+    await waitFor(() => expect(finds()).toHaveLength(1));
+    expect([field('Start time').value, field('End time').value]).toEqual(['10:30', '11:30']);
+  });
+
+  it('moves a time still the default, once it passes, to the next step whose hour is open', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], now: NOW, shouldAdvanceTime: true });
+    const later = (minutes: number) => act(() => vi.advanceTimersByTimeAsync(minutes * 60_000));
+    const { finds } = await open('', withHours(OFFICE, { 'c-office': weekdays('08:00', '12:00') }));
+    await waitFor(() => expect(finds()).toHaveLength(1));
+    expect(field('Start time').value).toBe('10:30');
+    await later(24); // 10:31: 11:00 to 12:00 is open
+    await waitFor(() => expect(field('Start time').value).toBe('11:00'));
+    await later(30); // 11:01: 11:30 would run past noon, so the next morning
+    await waitFor(() => expect([field('Start day').value, field('Start time').value]).toEqual(['2027-03-16', '08:00']));
+    await waitFor(() => expect(finds().at(-1)?.query.get('start')).toBe('2027-03-16T07:00:00.000Z'));
+  });
+
+  // The office is open from 08:00 to 17:00, the rooms from 07:00 to 20:00. 20:30 on Monday: both are closed.
+  it.each([
+    ['the category the address names', '2027-03-15T19:30:00Z', '?category=rt-instrument', '2027-03-16T07:00:00.000Z'],
+    [
+      'the category the address names, its own',
+      '2027-03-15T19:30:00Z',
+      '?category=rt-room',
+      '2027-03-16T06:00:00.000Z',
+    ],
+    ['any category without one: the first to open', '2027-03-15T19:30:00Z', '', '2027-03-16T06:00:00.000Z'],
+    ['any category at 17:30, on the coarsest step', '2027-03-15T16:30:00Z', '', '2027-03-15T17:00:00.000Z'],
+  ])('starts within the opening hours of %s', async (_, now, search, start) => {
+    vi.setSystemTime(new Date(now));
+    const api = withHours(
+      { ...OFFICE, 'rt-room': 'c-rooms' },
+      { 'c-office': weekdays('08:00', '17:00'), 'c-rooms': weekdays('07:00', '20:00') },
+    );
+    const { finds } = await open(search, api);
+    await waitFor(() => expect(finds()).toHaveLength(1));
+    expect(finds()[0]?.query.get('start')).toBe(start);
+  });
+
+  it('opens a day a link names at its opening, or at 09:00 when it is closed then', async () => {
+    const hours = { 'c-office': weekdays('10:00', '16:00') };
+    const view = await open('?date=2027-03-22', withHours(OFFICE, hours));
+    await waitFor(() => expect(view.finds()).toHaveLength(1));
+    expect(view.finds()[0]?.query.get('start')).toBe('2027-03-22T09:00:00.000Z');
+    view.unmount();
+    const saturday = await open('?date=2027-03-20', withHours(OFFICE, hours));
+    await waitFor(() => expect(saturday.finds()).toHaveLength(1));
+    expect(saturday.finds()[0]?.query.get('start')).toBe('2027-03-20T08:00:00.000Z');
+  });
+
+  it('keeps the next full step when a category has no opening hours, or they can’t be read', async () => {
+    vi.setSystemTime(new Date('2027-03-15T16:30:00Z'));
+    const none = await open('', withHours({ ...OFFICE, 'rt-loan': null }, { 'c-office': weekdays('08:00', '17:00') }));
+    await waitFor(() => expect(none.finds()).toHaveLength(1));
+    expect(none.finds()[0]?.query.get('start')).toBe('2027-03-15T17:00:00.000Z');
+    none.unmount();
+    const unread = await open('', withHours(OFFICE, {}));
+    await waitFor(() => expect(unread.finds()).toHaveLength(1));
+    expect(unread.finds()[0]?.query.get('start')).toBe('2027-03-15T17:00:00.000Z');
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });
 

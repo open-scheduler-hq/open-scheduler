@@ -45,6 +45,9 @@ dev = [
     # Tests of fixed dates run the process's clock from 2026-12-01 (tests/conftest.py). MIT. From 3.0 it leaves
     # time.monotonic alone, which asyncio and the worker's waits use.
     "time-machine>=3.0",
+    # The guide's embedding example signs its session cookie with Starlette's SessionMiddleware, which needs it, and
+    # tests/test_docs.py runs that example. BSD-3; tests only.
+    "itsdangerous>=2.2",
 ]
 
 [tool.ruff]

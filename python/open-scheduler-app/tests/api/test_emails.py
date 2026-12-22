@@ -46,7 +46,11 @@ def test_a_sign_up_sends_the_verification_email_once_the_worker_runs(mail_world:
     [code] = re.findall(rf"{re.escape(LOCAL)}/verify-email#code=([A-Za-z0-9_-]+)", email_text(received.data))[:1]
     with reading(mail_world.database) as s:
         assert list(s.scalars(select(EmailRow))) == []
-    verified = mail_world.call("POST", "/api/app/v1/auth/verify-email", {"code": code})
+    with reading(mail_world.database) as s:
+        nina = s.scalar(select(UserRow).where(UserRow.email == "new@x.example"))
+    assert nina is not None
+    session = mail_world.sign_in(nina)  # a click verifies only with the account's session
+    verified = mail_world.call("POST", "/api/app/v1/auth/verify-email", {"code": code}, session=session)
     assert (verified.status_code, verified.json()) == (200, {"status": "verified"})
 
 

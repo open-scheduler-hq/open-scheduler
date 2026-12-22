@@ -28,7 +28,7 @@ nothing. Every other command refuses to run when the database or the secret key 
 it looked at, so a command run in the wrong folder can't start a second installation by accident.
 
 `/healthz` answers 200 while the process runs; `/readyz` answers 200 once the database is migrated and the app has
-started, else 503 with the reason.
+started, else 503 with the kind of wait ("the database isn't up to date"); the log names which migrations are behind.
 
 ## Docker
 
@@ -74,7 +74,7 @@ above, sets it up and signs in through the API, starts a new container on the sa
 cd deploy/compose
 cp .env.example .env              # optional: every setting in it is commented out
 docker compose up -d --build
-docker compose logs app           # "… open http://localhost:8080/setup and enter the setup code …"
+docker compose logs app | grep "setup code"   # "… open http://localhost:8080/setup and enter the setup code …"
 ```
 
 Open `http://localhost:8080/setup`, enter the code, and make the first admin and the organization. Until it is set up,
@@ -90,19 +90,28 @@ only from its public URL's origin, `http://localhost:8080` unless you set anothe
   a URL (`openssl rand -hex 24` makes one); without it Compose refuses to start. Give the same `-f` options to every
   command, `down` included.
 - **Email:** `-f compose.mail.yaml` adds Mailpit, which catches every email the app sends; its inbox is on
-  `http://localhost:8025`. For real email, set `OPEN_SCHEDULER_SMTP_HOST` and the other SMTP settings in `.env`
-  instead.
+  `http://localhost:8025`, without a password, so it's for trying the app only. For real email, set
+  `OPEN_SCHEDULER_SMTP_HOST` and the other SMTP settings in `.env` instead.
 - **Storage:** the volume `data` is on this machine's disk. Don't move it to a NAS share (NFS, SMB): SQLite's database
   can break there ([SQLite's files](#sqlites-files)).
 - The app is published on `127.0.0.1` only, runs read-only without capabilities, and gets 75 seconds to stop.
+- **A second copy:** `compose.yaml` names the project `open-scheduler` wherever its folder is, so a second checkout
+  started beside the first would take over its container and its volume. Give the second one a project name and a
+  port of its own in its `.env`, `COMPOSE_PROJECT_NAME=open-scheduler-test` and `APP_PORT=8090`, or pass
+  `-p open-scheduler-test` to every command and `APP_PORT` to `up`. Both build the image `open-scheduler-app:local`
+  (`:local-postgres` with PostgreSQL): when the copies are different versions, set the second one's `image:` to a tag
+  of its own, or the next `up` of one runs the other's build.
 - To run a published image instead of a build, remove `build:` and its two lines from `compose.yaml`, and set
   `image:` to `ghcr.io/open-scheduler-hq/open-scheduler:<version>` (with PostgreSQL, an image you built with the
   driver).
 
 **Behind a proxy with https.** Put a proxy with TLS on the same machine in front of the app, set
-`OPEN_SCHEDULER_PUBLIC_URL` to its address, and set `OPEN_SCHEDULER_FORWARDED_ALLOW_IPS=*` in `.env`. The proxy reaches
-the container from Docker's network, not from `127.0.0.1`, and since the port is published on `127.0.0.1` only, the
-proxy is the only one that can reach it. With Caddy, which gets the certificate itself:
+`OPEN_SCHEDULER_PUBLIC_URL` to its address, and set `OPEN_SCHEDULER_FORWARDED_ALLOW_IPS=172.16.0.0/12,192.168.0.0/16`
+in `.env`: the proxy reaches the container from Docker's network (its gateway, such as `172.17.0.1`), not from
+`127.0.0.1`, and these are the networks Docker makes. Never `*`: it would let anything that reaches the port, or a
+client through a proxy that appends to `X-Forwarded-For`, choose the address the throttles and the logs see. If your
+users' own network is in these ranges, name Compose's network instead (`docker network inspect open-scheduler_default`
+shows its subnet). With Caddy, which gets the certificate itself:
 
 ```
 scheduler.example.com {
@@ -308,6 +317,7 @@ probably meant.
 | `OPEN_SCHEDULER_THROTTLE_SIGN_UPS` | `20/1h` | accounts made from one address without an invitation |
 | `OPEN_SCHEDULER_THROTTLE_OIDC` | `300/10m` | sign-ins through a provider started from one address |
 | `OPEN_SCHEDULER_THROTTLE_LOOKUPS` | `30/1h` | colleagues one user looks up by email, to name a substitute |
+| `OPEN_SCHEDULER_THROTTLE_SECOND_FACTOR` | `20/1d` | wrong second-factor codes for one account before it takes none for a period, but from places it passed the second factor from within 30 days |
 | `OPEN_SCHEDULER_SMTP_HOST` | none | the SMTP server; with it, `OPEN_SCHEDULER_SMTP_FROM` (the sender, such as `Scheduler <scheduler@example.com>`), and optionally `OPEN_SCHEDULER_SMTP_PORT` (`587`, `465` with `tls`, `25` with `none`), `OPEN_SCHEDULER_SMTP_SECURITY` (`starttls`, `tls` or `none`), `OPEN_SCHEDULER_SMTP_USERNAME` and `OPEN_SCHEDULER_SMTP_PASSWORD` (or `_FILE`). Set here, they win over what an instance admin saves in the app |
 | `OPEN_SCHEDULER_OIDC_PROVIDERS` | none | OIDC providers to sign in with, as a JSON array (or `_FILE`), besides those an instance admin saves in the app |
 
@@ -544,7 +554,10 @@ switches the second factor off.
 
 With a second factor on, `POST /api/app/v1/auth/login` answers `{"status": "second_factor"}` and a short-lived pending
 sign-in instead of a session; `POST /api/app/v1/auth/login/second-factor` with `{"code": …}` or
-`{"recovery_code": …}` finishes it. Wrong codes count on the same limits as wrong passwords.
+`{"recovery_code": …}` finishes it. Wrong codes count on the same limits as wrong passwords, and on one more: after 20
+wrong codes for an account in a day (`OPEN_SCHEDULER_THROTTLE_SECOND_FACTOR`), it takes codes for a day only from
+places it passed the second factor from within 30 days, and its owner is told once by email. A password reset ends
+that pause: its emailed code proves the mailbox.
 
 An organization's admins can ask for a second factor with `require_2fa` (`PATCH /api/app/v1/organization`): `off`,
 `admins` or `everyone`. Someone it asks keeps signing in, but until they set one up the organization's data answers
@@ -556,6 +569,8 @@ another:
 - An account is exempt, with its sessions, its API tokens and the assistants that use them (MCP), while it has no
   password, at least one sign-in at a provider, and every one of them is at an enabled provider with
   `checks_second_factor`.
+- Only a provider that acts for the organization asking counts: one without an `organization_id`, or one bound to
+  that organization. A provider bound to another organization exempts nobody here.
 - An account with another way in (a password, or a sign-in at any other provider) is exempt only in a session such a
   provider began, or that began by proving a link to it, while that sign-in stays linked and the provider's issuer stays
   the same. Its API tokens need a second factor of its own, and so does a
@@ -724,12 +739,14 @@ session (never a token), and their writes a recent confirmation (403 `reauth.req
 - `/api/app/v1/instance/organizations`: lists them (`q`, pages); `POST` makes one with its owner, an account
   (`user_id`) or an address (`email`, an owner invitation whose link is answered too); `PATCH …/{id}` renames one or
   sets its `auto_join_domains`: an account that signs up with an address at exactly one of those domains (no
-  subdomains) joins it, with its default groups, once the address is verified. The link proves the mailbox, not the
-  account, so the verification must come with that account's session: without it the answer is 403
-  `verification.sign_in_required` and the link keeps working after signing in. The same goes for verifying the email
-  of an account that is already a member of an organization, and for confirming a member's new email: a verified
-  member's email links them to their person in People. Only instance admins set the domains, so no organization can
-  claim a mail provider's domain.
+  subdomains) joins it, with its default groups, once the address is verified. A verification link proves the
+  mailbox, not the account (whoever signed up holds the password), so every verification, and every confirmation of
+  a new email, must come with that account's session: without it the answer is 403 `verification.sign_in_required`
+  and the link keeps working after signing in. Someone whose address another person signed up with takes the account
+  with "Forgot your password?" first. A verified member's email links them to their person in People. An unverified
+  account can't set up a second factor (409 `email.unverified`), and a password reset of it removes its sign-ins at
+  providers and any second factor, which the reset doesn't ask for. Only instance admins set the domains, so no
+  organization can claim a mail provider's domain.
 - `/api/app/v1/instance/users`: lists the accounts (`q`, pages); `PATCH …/{id}` sets `disabled` (their sessions end
   and their tokens and calendar feed addresses are revoked, for good), `instance_admin` and `email_verified`. The
   last active instance admin can't be demoted, disabled or deleted (409 `instance.last_admin`).
@@ -784,7 +801,7 @@ Every email is a job, so no request waits on the server. A temporary failure (a 
 a refused login) is retried after 1, 10 and 60 minutes; a permanent one (a 5xx, a refused `STARTTLS`) gives up. A queued
 email is sealed with the secret key until it's sent. An address whose local part isn't ASCII (`jürgen@…`) needs a
 server that offers `SMTPUTF8`; domains are sent in their ASCII form. The app sends account emails (verification,
-reset, invitations, a changed email or password, a removed second factor, a provider linked) in the account's
+reset, invitations, a changed email or password, a removed or paused second factor, a provider linked) in the account's
 language, and notices to those who chose email for them. For someone who chose no language, an email their own request
 sends (a sign-up's verification, a reset, a changed email or password) is in the language their browser asks for, as the
 web app is; any other is in the organization's language (for an account's own emails, the one all their organizations
@@ -854,8 +871,9 @@ Register the app at the provider with this redirect URI, where `<slug>` is the p
 | `link_by_email` | `false` | whether a verified email at the provider signs in to the account with that email |
 | `checks_second_factor` | `false` | the provider asks for a second factor itself, so the app doesn't, and `require_2fa` passes (see [Second factor](#second-factor)) |
 | `enabled` | `true` | whether the button shows and sign-ins work |
-| `organization_id`, `default_groups` | none | the organization new accounts from this provider join, and its groups they join (else that organization's default groups) |
+| `organization_id`, `default_groups` | none | the organization new accounts from this provider join, and its groups they join (else that organization's default groups); with one, the provider acts only within that organization (below) |
 | `groups_claim`, `sync_groups` | none, `false` | the claim with the person's groups (a path such as `realm_access.roles` works), and whether a sign-in sets their membership of the organization's groups from it |
+| `email_domains` | none | the only domains whose addresses the provider is trusted for, such as `["example.com"]` (exactly, no subdomains); an address elsewhere is `oidc.not_allowed`, though an account's identity there, once linked, still signs in |
 
 **Who gets in.** The app trusts only a verified email: a provider without one answers `oidc.email_unverified`. A
 sign-in whose email has no account makes one only when the provider has `allow_sign_up`, an invitation for that email
@@ -864,6 +882,20 @@ account is never linked to a provider by its email unless the provider has `link
 is verified, and the account isn't an instance admin's (they link from their settings). An account with a password
 or a second factor is linked only after its owner proves it: the sign-in stops at `/sign-in/link`, where
 `POST /api/app/v1/auth/oidc/link` takes the password and, with a second factor, a code. Every link emails the account.
+
+**Whom a provider is trusted for.** Whoever runs a provider can make it say any address is verified. A provider
+without an `organization_id` is trusted for **every address on the instance**: it can sign up anyone an invitation is
+waiting for (an owner invitation included), auto-join any organization, and with `link_by_email` sign in to any
+account without a password or second factor. Add only providers you trust that far, and give the others an
+`organization_id` or `email_domains`. A provider with an `organization_id` acts only within that organization: it
+takes only that organization's invitations and auto-join, a new account through it joins that organization alone,
+and with `link_by_email` it links at once only an account that is a member of that organization and of no other; any
+other account proves itself first (as above), and one with neither a password nor a second factor is refused. The
+email of a new account it makes counts as verified only at one of its `email_domains` or a domain its organization
+auto-joins (both set by an instance admin); anywhere else the account stays unverified until its holder verifies it
+from their settings, so it can't set up a second factor, and the address's owner takes it with "Forgot your
+password?", its sign-ins at providers removed.
+Addresses match exactly, domains under IDNA 2008: `straße.de` and `strasse.de` are two domains.
 
 **Linking from settings.** `GET /api/app/v1/me/identities` lists someone's sign-ins at providers;
 `POST /api/app/v1/me/identities/{slug}` (after a recent confirmation) answers the provider's address to link one, and

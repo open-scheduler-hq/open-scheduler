@@ -200,6 +200,7 @@
     {
       "ref": "person",
       "external_id": "products.person",
+      "people": true,
       "name": {
         "en": "Person",
         "de": "Person"

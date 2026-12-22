@@ -11,7 +11,7 @@
           "plugin:ai"
         ],
         "summary": "Start Setup",
-        "description": "Starts a setup (spec §3.1): stores the description with the caller's id and groups, and queues its first turn.\nThe page polls `GET setup/{id}`. 409 `ai.not_configured` when setup isn't on; counted against the setup throttle\nonce, whatever its repairs.",
+        "description": "Starts a setup (spec §3.1): stores the description with the caller's id and groups, and queues its first turn.\nThe page polls `GET setup/{id}`. 409 `ai.not_configured` when setup isn't on; 409 `ai.setup_busy` while one of the\norganization's setups is queued or running (turns run earliest first, two at once in the whole instance: one\norganization's backlog held everyone else's back), counted against nothing. Counted against the setup throttle\nonce, whatever its repairs.",
         "operationId": "ai_start_setup",
         "requestBody": {
           "content": {
@@ -1061,7 +1061,7 @@
           "plugin:ai"
         ],
         "summary": "Get Models",
-        "description": "The effective provider's models, at most 200; empty when it has none to list or can't list them.",
+        "description": "The organization's own provider's models, at most 200; empty when it has none to list or can't list them. On\nthe instance's key, the model it uses alone: the instance's account isn't the organization's to list. Throttled\nas the test call: 429 `ai.throttled`.",
         "operationId": "ai_get_models",
         "responses": {
           "200": {

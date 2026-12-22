@@ -313,7 +313,9 @@ def send_verification(request: Request, state: State, caller: SignedIn) -> Check
 @signed_in_routes.post("/me/totp")
 def enroll_totp(state: State, caller: Reauthenticated) -> EnrollmentOut:
     """Set up a second factor, step one: a new secret, shown once as text, an `otpauth://` URI and a QR code; it's
-    pending until `POST /me/totp/confirm`. A second call replaces it. 409 `totp.enabled` when one is on."""
+    pending until `POST /me/totp/confirm`. A second call replaces it. 409 `totp.enabled` when one is on, 409
+    `email.unverified` until the account's email is verified (an unverified account may not be its address's
+    owner's, whom a second factor would keep from a reset)."""
     with writing(state.database) as s:
         found = begin(s, user_id(caller), box=state.box, issuer=instance(s).name)
     return EnrollmentOut(secret=found.secret, uri=found.uri, qr_svg=found.qr_svg)
@@ -322,7 +324,8 @@ def enroll_totp(state: State, caller: Reauthenticated) -> EnrollmentOut:
 @signed_in_routes.post("/me/totp/confirm")
 def confirm_totp(body: TotpCodeIn, state: State, caller: Reauthenticated) -> RecoveryCodesOut:
     """Set up a second factor, step two: a code from the app turns it on, the user's other sessions and pending
-    sign-ins end, and the ten recovery codes are shown, once. Wrong codes are counted on the user's limits."""
+    sign-ins end, and the ten recovery codes are shown, once. Wrong codes are counted on the user's limits. 409
+    `email.unverified` until the account's email is verified."""
     keys = second_factor_keys(user_id(caller), caller.address)
     attempted_at = throttled(state, keys)
     codes = finish(

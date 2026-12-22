@@ -44,6 +44,7 @@ Kind = Literal[
     "change_email_taken",
     "email_changed",
     "second_factor_removed",
+    "second_factor_locked",
     "sign_up_existing",
     "password_changed",
     "identity_linked",

@@ -1,7 +1,7 @@
 [project]
 name = "open-scheduler-products"
 version = "0.1.0.dev0"
-description = "Open Scheduler's template packs: vacation and absence, equipment booking, project staffing"
+description = "Open Scheduler's products: Leave, Equipment & rooms and Resource planning, and the People directory they share"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
@@ -9,12 +9,21 @@ license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Open Scheduler contributors" }]
 classifiers = [
-    "Development Status :: 2 - Pre-Alpha",
+    "Development Status :: 3 - Alpha",
+    "Framework :: FastAPI",
+    "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+    "Topic :: Office/Business :: Scheduling",
     "Typing :: Typed",
 ]
 dependencies = [
     "open-scheduler==0.1.0.dev0",  # the versions move together (CLAUDE.md §4.10)
+    "idna>=3.7",  # People's linking compares an email's domain under IDNA 2008, as the app does
 ]
 
 [project.urls]

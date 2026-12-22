@@ -112,8 +112,13 @@ def _approval_stages(reader: _Reader, kind: Mapping[str, Any]) -> int:
     return len(_list(reader.value(kind.get("approval_stages")))) or 1
 
 
-def _is_ref_to(value: object, ref: object) -> bool:
-    return isinstance(value, Mapping) and dict(cast(Mapping[str, object], value)) == {"$ref": ref}
+def _ref(value: object) -> str | None:
+    """The ref a `{"$ref": ref}` names; None for anything else."""
+    if not isinstance(value, Mapping):
+        return None
+    mapping = cast(Mapping[str, object], value)
+    ref = mapping.get("$ref")
+    return ref if len(mapping) == 1 and isinstance(ref, str) else None
 
 
 def _count(nodes: Sequence[object]) -> int:
@@ -170,7 +175,15 @@ def template_preview(
     workspace = cast(Mapping[str, Any], document.get("workspace") or {})
     views = reader.value(workspace.get("views", {}))
     zone = _zone(reader.optional_text(workspace.get("time_zone")))
-    resources = _items(document, "resources")
+    counted: dict[str, int] = {}  # each resource type's resources, by its ref
+    for resource in _items(document, "resources"):
+        if (kind_ref := _ref(resource.get("type"))) is not None:
+            counted[kind_ref] = counted.get(kind_ref, 0) + 1
+    counting: dict[str, list[str]] = {}  # the quotas that count each booking type, by its ref, in the document's order
+    for quota in _items(document, "quotas"):
+        name = reader.text(quota.get("name"))
+        for type_ref in dict.fromkeys(ref for item in _list(quota.get("booking_types")) if (ref := _ref(item))):
+            counting.setdefault(type_ref, []).append(name)
     resource_types = [
         PreviewResourceTypeOut(
             name=reader.text(kind.get("name")),
@@ -183,7 +196,7 @@ def template_preview(
                 )
                 for field in _items(kind, "field_defs")
             ],
-            resources=sum(1 for resource in resources if _is_ref_to(resource.get("type"), kind.get("ref"))),
+            resources=counted.get(ref, 0) if isinstance(ref := kind.get("ref"), str) else 0,
         )
         for kind in _items(document, "resource_types")
     ]
@@ -193,11 +206,7 @@ def template_preview(
             color=reader.optional_text(kind.get("color")),
             granularity=reader.optional_text(kind.get("granularity")),
             approval_stages=_approval_stages(reader, kind),
-            quotas=[
-                reader.text(quota.get("name"))
-                for quota in _items(document, "quotas")
-                if any(_is_ref_to(item, kind.get("ref")) for item in _list(quota.get("booking_types")))
-            ],
+            quotas=list(counting.get(ref, [])) if isinstance(ref := kind.get("ref"), str) else [],
             rules=[_rule(reader, rule) for rule in _items(kind, "rules")],
         )
         for kind in _items(document, "booking_types")

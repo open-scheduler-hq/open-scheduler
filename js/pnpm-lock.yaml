@@ -130,9 +130,6 @@ importers:
 
   core:
     dependencies:
-      '@bryntum/scheduler-community':
-        specifier: 8.0.2
-        version: 8.0.2
       intl-messageformat:
         specifier: ^12.2.1
         version: 12.2.1
@@ -140,6 +137,9 @@ importers:
         specifier: ^0.17.0
         version: 0.17.0
     devDependencies:
+      '@bryntum/scheduler-community':
+        specifier: 8.0.2
+        version: 8.0.2
       '@types/node':
         specifier: ^24.19.4
         version: 24.19.4
@@ -204,6 +204,10 @@ importers:
 
   react:
     dependencies:
+      '@open-scheduler/elements':
+        specifier: workspace:*
+        version: link:../elements
+    devDependencies:
       '@bryntum/calendar-community':
         specifier: 8.0.2
         version: 8.0.2
@@ -216,10 +220,6 @@ importers:
       '@bryntum/scheduler-community':
         specifier: 8.0.2
         version: 8.0.2
-      '@open-scheduler/elements':
-        specifier: workspace:*
-        version: link:../elements
-    devDependencies:
       '@types/node':
         specifier: ^24.19.4
         version: 24.19.4

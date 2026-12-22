@@ -3,6 +3,7 @@ itself with the parameters given, in a locale, for any template: one written by 
 
 import copy
 import json
+import time
 from pathlib import Path
 from typing import Any
 
@@ -137,3 +138,34 @@ def test_a_relative_blocked_period_is_the_time_it_would_be_made_at_in_the_worksp
     [period] = template_preview(doc, locale="en", parameters={}).blocked_periods
     year = datetime.now(ZoneInfo("Europe/Berlin")).year
     assert (period.start, period.end) == (f"{year}-12-24T00:00:00+01:00", f"{year + 1}-01-02T00:00:00+01:00")
+
+
+def test_a_large_document_is_previewed_in_linear_time() -> None:
+    """Each booking type names the quotas that count it, and each resource type counts its resources: looked up, not
+    searched for each type (1000 types and quotas naming 50 each took 30 seconds)."""
+    kinds, quotas, named = 1000, 1000, 50
+    document = {
+        "format": 1,
+        "name": "T",
+        "workspace": {"name": "W"},
+        "resource_types": [{"ref": f"t{i}", "name": f"T{i}"} for i in range(kinds)],
+        "resources": [{"ref": f"r{i}", "type": {"$ref": f"t{i % 7}"}, "name": f"R{i}"} for i in range(kinds)],
+        "booking_types": [{"ref": f"b{i}", "name": f"B{i}"} for i in range(kinds)],
+        "quotas": [
+            {
+                "name": f"Q{i}",
+                "booking_types": [{"$ref": f"b{(i + j) % kinds}"} for j in range(named)],
+                "unit": "days",
+                "per": "resource",
+                "period": "year",
+                "allowance": 1,
+            }
+            for i in range(quotas)
+        ],
+    }
+    began = time.perf_counter()
+    preview = template_preview(document, locale="en", parameters={})
+    assert time.perf_counter() - began < 3  # about 0.05 seconds
+    assert preview.booking_types[0].quotas == [f"Q{i}" for i in range(quotas) if (0 - i) % kinds < named]
+    assert preview.booking_types[0].quotas[:2] == ["Q0", "Q951"]
+    assert [t.resources for t in preview.resource_types[:8]] == [143, 143, 143, 143, 143, 143, 142, 0]

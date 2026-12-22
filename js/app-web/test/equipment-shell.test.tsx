@@ -203,6 +203,7 @@ describe('useEquipment', () => {
         handover: 'staff',
         qualificationRequired: true,
         archived: false,
+        calendarId: null,
       },
       {
         id: 'rt-loan',
@@ -213,6 +214,7 @@ describe('useEquipment', () => {
         handover: 'staff',
         qualificationRequired: false,
         archived: false,
+        calendarId: null,
       },
       {
         id: 'rt-room',
@@ -223,6 +225,7 @@ describe('useEquipment', () => {
         handover: 'none',
         qualificationRequired: false,
         archived: false,
+        calendarId: null,
       },
     ];
     expect(await read()).toEqual({

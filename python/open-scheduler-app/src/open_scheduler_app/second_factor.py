@@ -8,7 +8,7 @@ so of two requests with one code exactly one passes."""
 
 import uuid
 from dataclasses import dataclass
-from typing import Any, Final, cast
+from typing import TYPE_CHECKING, Any, Final, cast
 
 from sqlalchemy import ColumnElement, CursorResult, and_, delete, exists, or_, select, update
 from sqlalchemy.orm import Session
@@ -17,10 +17,14 @@ from open_scheduler.storage import Database
 
 from .clock import Clock
 from .errors import AppError
+from .outbox import OutgoingEmail, outgoing
 from .secrets import EncryptedColumn, SecretBox
 from .sessions import end_sessions
 from .storage import RecoveryCodeRow, UserRow, reading, writing
 from .totp import base32, matching_step, new_recovery_codes, new_secret, otpauth_uri, qr_svg, recovery_digest
+
+if TYPE_CHECKING:
+    from .state import AppState
 
 __all__ = [
     "TOTP_SECRET",
@@ -34,6 +38,7 @@ __all__ = [
     "finish",
     "has_second_factor",
     "regenerate",
+    "tell_locked",
 ]
 
 TOTP_SECRET: Final = EncryptedColumn("osa_user", "totp_secret")
@@ -99,12 +104,16 @@ def _store_codes(s: Session, user_id: uuid.UUID, codes: list[str]) -> None:
 
 
 def begin(s: Session, user_id: uuid.UUID, *, box: SecretBox, issuer: str) -> Enrollment:
-    """Seal a new pending secret for the user, replacing a pending one; 409 `totp.enabled` when one is on."""
+    """Seal a new pending secret for the user, replacing a pending one; 409 `totp.enabled` when one is on, 409
+    `email.unverified` while the user's email is unverified: such an account may not be its address's owner's, and a
+    second factor would keep the owner from taking it back with a reset."""
     user = s.get(UserRow, user_id)
     if user is None:
         raise ValueError(f"no user {user_id}")
     if has_second_factor(user):
         raise AppError(409, "totp.enabled")
+    if user.email_verified_at is None:
+        raise AppError(409, "email.unverified")
     secret = new_secret()
     user.totp_secret = box.seal(secret, where=TOTP_SECRET, row_id=user.id)
     user.totp_enabled_at = None
@@ -126,11 +135,14 @@ def finish(
     """Enable the pending second factor with a code of it: its step becomes the last used, the user's other sessions
     and pending sign-ins end, and the recovery codes are answered, once. The code is matched with no transaction
     open; the write enables only the secret that was matched, so a `begin` in between makes it 400. 400
-    `second_factor.invalid` for a wrong code or no pending secret, 409 `totp.enabled` when one is on."""
+    `second_factor.invalid` for a wrong code or no pending secret, 409 `totp.enabled` when one is on, 409
+    `email.unverified` while the user's email is unverified (as `begin`)."""
     with reading(database) as s:
         user = s.get(UserRow, user_id)
     if user is not None and has_second_factor(user):
         raise AppError(409, "totp.enabled")
+    if user is not None and user.email_verified_at is None:
+        raise AppError(409, "email.unverified")
     if user is None or user.disabled_at is not None or user.totp_secret is None:
         raise AppError(400, "second_factor.invalid")
     sealed = user.totp_secret
@@ -249,3 +261,15 @@ def regenerate(s: Session, user_id: uuid.UUID) -> list[str]:
     codes = new_recovery_codes()
     _store_codes(s, user_id, codes)
     return codes
+
+
+def tell_locked(state: "AppState", user_id: uuid.UUID) -> None:
+    """Email the account that its second factor's wrong codes reached the day's limit (the throttle's `sfd` key): once
+    a lockout, whoever typed them knew the password. Call it with no transaction open."""
+    with reading(state.database) as s:
+        user = s.get(UserRow, user_id)
+    if user is None or user.disabled_at is not None:
+        return
+    values = {"link": f"{state.settings.public_url}/settings/password"}
+    with outgoing(state.outbox) as mail:
+        mail.queue(OutgoingEmail("second_factor_locked", user.email, values, user.locale, to_name=user.display_name))

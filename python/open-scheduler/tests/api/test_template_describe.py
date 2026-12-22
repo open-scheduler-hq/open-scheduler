@@ -1,6 +1,7 @@
 """`POST /v1/templates/describe`: a template document's name, description and
-parameters in a language, checked as applying checks it, for any signed-in user; nothing is read from or written to
-the tenant. A screen offering "a template file" asks for the parameters it must fill in."""
+parameters in a language, checked as applying checks it: a pack's for any signed-in user, a whole document for one
+who may apply it (`tenant.admin`); nothing is read from or written to the tenant. A screen offering "a template file"
+asks for the parameters it must fill in."""
 
 from collections.abc import Iterator
 
@@ -96,7 +97,15 @@ def test_the_preview_follows_the_parameters(alice: TestClient) -> None:
     assert [e["path"] for e in invalid["errors"]] == [["parameters", "seats"]]
 
 
-def test_a_viewer_describes_too(alice: TestClient) -> None:
-    """Describing asks no permission (spec §3.5: the preview is for any template a UI shows)."""
-    bob = alice.post("/v1/templates/describe", json={"template": MEETING}, headers={"X-User": "bob"})
+def test_a_whole_document_needs_tenant_admin_as_applying_it_does(alice: TestClient, hooks: HeaderHooks) -> None:
+    """A pack's template, by id, is for any signed-in user, as listing them is; a whole document, which takes time
+    and memory to check and preview, only for one who could apply it, refused before it's read."""
+    hooks.deny = {"tenant.admin"}
+    bob = alice.post("/v1/templates/describe", json={"template": "rooms.meeting"}, headers={"X-User": "bob"})
     assert bob.status_code == 200 and "preview" in bob.json()
+    problem(
+        alice.post("/v1/templates/describe", json={"template": MEETING}, headers={"X-User": "bob"}), 403, "forbidden"
+    )
+    broken = alice.post("/v1/templates/describe", json={"template": {"format": 1}}, headers={"X-User": "bob"})
+    problem(broken, 403, "forbidden")
+    assert [c.action for c in hooks.checks] == ["tenant.admin", "tenant.admin"]

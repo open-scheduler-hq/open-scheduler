@@ -18,7 +18,20 @@ def test_the_defaults() -> None:
         False, False, False, True
     )  # fmt: skip
     assert (given.client_secret, given.organization_id, given.default_groups) == (None, None, [])
-    assert (given.groups_claim, given.sync_groups) == (None, False)
+    assert (given.groups_claim, given.sync_groups, given.email_domains) == (None, False, [])
+
+
+def test_email_domains_are_stored_as_auto_join_compares_them() -> None:
+    given = ProviderIn.model_validate({**CORP, "email_domains": ["Corp.Example", "straße.example", "corp.example"]})
+    assert given.email_domains == ["corp.example", "xn--strae-oqa.example"]  # IDNA 2008, each once
+
+
+@pytest.mark.parametrize(
+    "domain", ["", "corp", "*.corp.example", "https://corp.example", "a@corp.example", " x.example"]
+)
+def test_a_wrong_email_domain_is_refused(domain: str) -> None:
+    with pytest.raises(ValidationError):
+        ProviderIn.model_validate({**CORP, "email_domains": [domain]})
 
 
 def test_the_client_secret_is_never_shown() -> None:

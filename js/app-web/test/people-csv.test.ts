@@ -5,7 +5,28 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { guessColumns, type ImportTarget, readCsv, writeCsv } from '../src/people/csv';
+import { guardCell, guessColumns, type ImportTarget, readCsv, writeCsv } from '../src/people/csv';
+
+/** A line's cells as a lenient spreadsheet reads them: quotes count only at a cell's start, then text runs on. */
+function lenientCells(line: string, delimiter: string): string[] {
+  const cells: string[] = [];
+  let index = 0;
+  while (index <= line.length) {
+    let cell = '';
+    if (line[index] === '"') {
+      index += 1;
+      while (index < line.length && !(line[index] === '"' && line[index + 1] !== '"')) {
+        cell += line[index];
+        index += line[index] === '"' ? 2 : 1;
+      }
+      index += 1;
+    }
+    while (index < line.length && line[index] !== delimiter) cell += line[index++];
+    cells.push(cell);
+    index += 1;
+  }
+  return cells;
+}
 
 interface Case {
   text: string;
@@ -90,6 +111,31 @@ describe('writeCsv', () => {
     const text = writeCsv(['name', 'days'], [['Ana; B', '12,5']], ';');
     expect(text).toBe('name;days\r\n"Ana; B";12,5\r\n');
     expect(readCsv(text)).toEqual({ header: ['name', 'days'], rows: [['Ana; B', '12,5']] });
+  });
+
+  it('quotes text with a comma, a semicolon or a tab whatever the delimiter: another reading starts no formula', () => {
+    const name = "x,=cmd|'/C calc'!A0,";
+    const de = writeCsv(['Person', 'E-Mail'], [[guardCell(name), guardCell('a@x.example')]], ';');
+    expect(de).toBe(`Person;E-Mail\r\n"${name}";a@x.example\r\n`);
+    expect(readCsv(de)).toEqual({ header: ['Person', 'E-Mail'], rows: [[name, 'a@x.example']] });
+    const en = writeCsv(['Person', 'Email'], [[guardCell("x;=cmd|'/C calc'!A0;"), 'a@x.example']], ',');
+    const tab = writeCsv(['a', 'b'], [['x\t=1+1', 'y']], ';');
+    expect(tab).toBe('a;b\r\n"x\t=1+1";y\r\n');
+    // A reader splitting on another delimiter (a spreadsheet in another language) sees each first cell whole.
+    for (const [text, other] of [
+      [de, ','],
+      [en, ';'],
+      [tab, '\t'],
+      [writeCsv(['a'], [['x\t=1+1']]), '\t'],
+    ] as const) {
+      const firsts = text.split('\r\n').map((line) => lenientCells(line, other)[0] ?? '');
+      expect(firsts.filter((cell) => /^[=+\-@\t\r]/.test(cell))).toEqual([]);
+    }
+  });
+
+  it('leaves a number’s decimal comma unquoted in a semicolon file, and quotes it in a comma file', () => {
+    expect(writeCsv(['days'], [['12,5'], ['-0,5'], ['3']], ';')).toBe('days\r\n12,5\r\n-0,5\r\n3\r\n');
+    expect(writeCsv(['days'], [['12,5']], ',')).toBe('days\r\n"12,5"\r\n');
   });
 
   it('writes an empty single cell so it isn’t read as a blank row', () => {

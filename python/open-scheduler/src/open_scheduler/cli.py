@@ -37,10 +37,10 @@ import threading
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from importlib.metadata import entry_points
-from typing import TYPE_CHECKING, NamedTuple, TypeAlias, TypeVar
+from typing import TYPE_CHECKING, NamedTuple, TypeAlias, TypeVar, cast
 
 from pydantic import ValidationError
-from sqlalchemy import Engine, create_engine
+from sqlalchemy import Engine, create_engine, inspect
 from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 
 from . import __version__, env
@@ -51,6 +51,7 @@ if TYPE_CHECKING:
     from .file_settings import FileSettings
     from .plugins import Plugins
     from .secrets import Rotator
+    from .service import Scheduler
 
 __all__ = [
     "ENTRY_POINT_GROUP",
@@ -519,9 +520,11 @@ def _parser() -> argparse.ArgumentParser:
         f"environment: ${ENV_RETENTION} (default {_DEFAULT_RETENTION}), ${ENV_WEBHOOK_TIMEOUT} (seconds, at most 60; "
         f"default {_DEFAULT_WEBHOOK_TIMEOUT}), ${ENV_ALLOW_PRIVATE} (true or false; default false), "
         f"${ENV_SCHEDULES} (whether it queues the periodic schedules' jobs; true or false, default true), "
-        f"${ENV_LOCALE} (the language of the texts jobs write without the host's TenantLocale; default en) and "
+        f"${ENV_LOCALE} (the language of the texts jobs write without the host's TenantLocale; default en), "
         "$OPEN_SCHEDULER_FILES with its settings, as the engine reads them (off, local or s3; default off), so that "
-        "it cleans up the pictures the API keeps.",
+        f"it cleans up the pictures the API keeps, and ${ENV_SECRET_KEY} (or ${ENV_SECRET_KEY}_FILE; "
+        f"${ENV_SECRET_KEY_OLD} too while rotating), the API's key, which opens the secrets it sealed: webhooks' and "
+        "the plugins'. Without it, a database with sealed secrets stops it at its start.",
     )
     worker.add_argument("--url", help=url_help)
     _plugin_arguments(worker)
@@ -632,13 +635,21 @@ def _up_to_date(engine: Engine, registry: "Plugins") -> bool:
     return False
 
 
+def _migration_engine(url: str) -> Engine:
+    """The engine `db upgrade` and `db downgrade` migrate on: SQLite's file as it is (its foreign keys and journal mode
+    as it has them), but kept to its owner and the values of a failed statement hidden, as `Database` does."""
+    from .storage.db import engine_url, keep_sqlite_file_private
+
+    keep_sqlite_file_private(url)
+    return create_engine(engine_url(url), hide_parameters=True)
+
+
 def _upgrade(url: str, plugins: _Plugins) -> int:
     from .plugins import Plugins
-    from .storage.db import engine_url
     from .storage.migrate import migrate_histories, revisions
 
     registry = Plugins(plugins.given, disabled=plugins.disabled)
-    engine = create_engine(engine_url(url))
+    engine = _migration_engine(url)
     try:
         migrate_histories(engine, registry)
         found = revisions(engine, registry)
@@ -653,14 +664,13 @@ def _downgrade(parser: argparse.ArgumentParser, url: str, plugins: _Plugins, nam
     from alembic.util import CommandError
 
     from .plugins import Plugins
-    from .storage.db import engine_url
     from .storage.migrate import downgrade_plugin, revisions
 
     registry = Plugins(plugins.given, disabled=plugins.disabled)
     if name not in registry.migrations:
         having = ", ".join(sorted(registry.migrations)) or "none"
         parser.error(f"--plugin {name}: no plugin of that name runs with migrations (those that do: {having})")
-    engine = create_engine(engine_url(url))
+    engine = _migration_engine(url)
     try:
         try:
             downgrade_plugin(engine, registry, name, revision)
@@ -721,6 +731,8 @@ class _WorkerSettings(NamedTuple):
     schedules: bool = True
     locale: str = "en"
     files: "FileSettings | None" = None
+    secret_key: bytes | None = None
+    secret_key_old: bytes | None = None
 
 
 def _file_settings(parser: argparse.ArgumentParser) -> "FileSettings":
@@ -757,6 +769,10 @@ def _worker(url: str, plugins: _Plugins, settings: _WorkerSettings) -> int:
         )
         if not _up_to_date(database.engine, scheduler.plugins):
             return 1
+        problem = _keyed(scheduler, settings)
+        if problem is not None:
+            print(f"error: {problem}", file=sys.stderr)
+            return 1
         logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
         notes = [
             f"events kept {settings.retention.text}",
@@ -771,12 +787,62 @@ def _worker(url: str, plugins: _Plugins, settings: _WorkerSettings) -> int:
             notes.append("periodic schedules off")
         if settings.files and settings.files.kind != "off":
             notes.append(f"files {settings.files.kind}")
+        if scheduler.secrets is not None:
+            notes.append("secret key set")
         print(f"worker started ({'; '.join(notes)})", flush=True)
         _until_stopped(scheduler.run_worker)
         print("worker stopped", flush=True)
     finally:
         database.engine.dispose()
     return 0
+
+
+def _keyed(scheduler: "Scheduler", settings: _WorkerSettings) -> str | None:
+    """Give the scheduler the API's key, checked against the database as `serve` checks it (M9 spec §2.5); without
+    one, make sure nothing is sealed. None when the worker may start, else why not."""
+    from .secrets import SecretBox, SecretError, check_fingerprint
+
+    if settings.secret_key is None:
+        sealed = _sealed(scheduler)
+        if sealed is None:
+            return None
+        return (
+            f"{sealed}, and this worker has no key: give it the API's key as {ENV_SECRET_KEY} (or "
+            f"{ENV_SECRET_KEY}_FILE)"
+        )
+    box = SecretBox(settings.secret_key, settings.secret_key_old)
+    try:
+        warning = check_fingerprint(scheduler.db, box)
+    except SecretError as error:
+        return str(error)
+    if warning is not None:
+        print(f"warning: {warning}", file=sys.stderr)
+    scheduler.secrets = box
+    return None
+
+
+def _sealed(scheduler: "Scheduler") -> str | None:
+    """What says the database's secrets are sealed with a key: its key's fingerprint, a sealed webhook secret, or a
+    value in a plugin's sealed column; None when nothing does."""
+    from sqlalchemy import Text, column, select, table
+
+    from .service.webhooks import PLAIN_PREFIX
+    from .storage.models import SecretKeyRow, Webhook
+
+    with scheduler.db.system_write() as connection:
+        if connection.scalar(select(SecretKeyRow.id).where(SecretKeyRow.fingerprint.is_not(None)).limit(1)) is not None:
+            return "the database's secrets are sealed with a secret key"
+        if (
+            connection.scalar(select(Webhook.id).where(Webhook.secret.not_like(f"{PLAIN_PREFIX}%")).limit(1))
+            is not None
+        ):
+            return "the database's webhook secrets are sealed with a secret key"
+        for where in scheduler.plugins.sealed_columns:
+            value = column(where.column, Text())
+            found = select(value).select_from(table(where.table, value)).where(value.is_not(None)).limit(1)
+            if connection.execute(found).first() is not None:
+                return f"{where.table}.{where.column} holds values sealed with a secret key"
+    return None
 
 
 def _until_stopped(run: Callable[[], object]) -> None:
@@ -818,15 +884,14 @@ def _rotate(parser: argparse.ArgumentParser, url: str, plugins: _Plugins) -> int
     old = _key(parser, ENV_SECRET_KEY_OLD)
     if key is None:
         parser.error(f"rotate-secrets needs the new key as {ENV_SECRET_KEY} (or {ENV_SECRET_KEY}_FILE)")
-    extra: list[Rotator] = []
-    for _, extension in _extensions():
-        for given in extension.rotators:
-            extra.extend(given())
+    groups = [list(given()) for _, extension in _extensions() for given in extension.rotators]
     database = Database(url)
     try:
         registry = Plugins(plugins.given, disabled=plugins.disabled)
         if not _up_to_date(database.engine, registry):
             return 1
+        present = set(inspect(database.engine).get_table_names())
+        extra = [rotator for group in groups for rotator in _host_here(group, present)]
         try:
             changed = rotate_secrets(database, SecretBox(key, old), plugins=registry, extra=extra)
         except SecretError as error:
@@ -836,6 +901,14 @@ def _rotate(parser: argparse.ArgumentParser, url: str, plugins: _Plugins) -> int
         database.engine.dispose()
     print(f"sealed {_counted(changed, 'value')} with the new key; the database now expects it")
     return 0
+
+
+def _host_here(rotators: "Sequence[Rotator]", present: set[str]) -> "Sequence[Rotator]":
+    """A host's rotators (what one `sealed` callable gives), or none where the database has none of the tables they
+    name (`tables`): the host's values aren't in it, as in an engine's database where the app is installed too. Of
+    those that run, one whose own tables are missing is left out too (`rotate_secrets`)."""
+    named = {table for rotator in rotators for table in cast("Sequence[str]", getattr(rotator, "tables", ()))}
+    return rotators if not named or named & present else ()
 
 
 def _bootstrap(url: str, plugins: _Plugins, tenant: str, user: str, reset_role: bool) -> int:
@@ -943,7 +1016,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             schedules=_from_environment(parser, ENV_SCHEDULES, "true", _flag),
             locale=_from_environment(parser, ENV_LOCALE, "en", _locale),
             files=_file_settings(parser),
+            secret_key=_key(parser, ENV_SECRET_KEY),
+            secret_key_old=_key(parser, ENV_SECRET_KEY_OLD),
         )
+        if settings.secret_key_old is not None and settings.secret_key is None:
+            parser.error(f"{ENV_SECRET_KEY_OLD}: give {ENV_SECRET_KEY} too: the old key is read only while rotating")
+        if settings.secret_key_old is not None and settings.secret_key_old == settings.secret_key:
+            parser.error(
+                f"{ENV_SECRET_KEY_OLD}: it is {ENV_SECRET_KEY} itself: give the key it replaces, or leave it out"
+            )
         return _worker(url, plugins, settings)
     except PluginError as error:
         print(f"error: {error}", file=sys.stderr)

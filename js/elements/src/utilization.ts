@@ -64,7 +64,8 @@ function px(value: number): string {
 /**
  * The strip's HTML: a cell per bucket that isn't off, clipped to the time axis, with its level as a class
  * (`os-u-calm`, `-full`, `-over`, `-away`), its own first day (`data-start`, the workspace's), state and ratio as data, and
- * its percentage when it's wide enough. Each is an image named by `alt`. Nothing without cells.
+ * its percentage when it's wide enough. Each is an image named by `alt`. Nothing without cells. Every text, a
+ * translation's or the server's, is escaped: an override's markup shows as text.
  */
 export function utilizationHtml(
   cells: readonly UtilizationCell[],
@@ -83,7 +84,7 @@ export function utilizationHtml(
     const [from, to] = [x(new Date(start)), x(new Date(end))];
     const width = Math.abs(to - from);
     const ratio = cell.value.ratio === null ? '' : ` data-ratio="${Math.round(cell.value.ratio * 10_000) / 10_000}"`;
-    const text = level !== 'away' && width >= options.minText ? options.text(cell.value, index) : '';
+    const text = level !== 'away' && width >= options.minText ? escapeHtml(options.text(cell.value, index)) : '';
     // The tentative part of booked as a lighter band at the bottom (M8 spec §7.1): its share of booked.
     const share = level !== 'away' && cell.value.booked > 0 ? (cell.value.tentative ?? 0) / cell.value.booked : 0;
     const held = share > 0 ? Math.round(Math.min(share, 1) * 10_000) / 10_000 : 0;
@@ -91,7 +92,7 @@ export function utilizationHtml(
     const tentative = held > 0 ? ` data-tentative="${held}"` : '';
     const alt = escapeHtml(options.alt(cell.value, index, level));
     parts.push(
-      `<div class="os-u os-u-${level}" role="img" aria-label="${alt}" style="left:${px(Math.min(from, to))};width:${px(width)}" data-start="${cell.day}" data-state="${cell.value.state}"${ratio}${tentative}>${band}${text}</div>`,
+      `<div class="os-u os-u-${level}" role="img" aria-label="${alt}" style="left:${px(Math.min(from, to))};width:${px(width)}" data-start="${escapeHtml(cell.day)}" data-state="${escapeHtml(cell.value.state)}"${ratio}${tentative}>${band}${text}</div>`,
     );
   }
   if (parts.length === 0) return '';

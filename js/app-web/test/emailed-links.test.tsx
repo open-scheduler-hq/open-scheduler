@@ -122,14 +122,83 @@ describe('the verification page', () => {
     expectCodeOnlyInBodies(api.requests, ['/api/app/v1/auth/verify-email']);
   });
 
-  it('asks to sign in to the account first', async () => {
+  /** A verification that needs the account's session: refused until the fake signed in. */
+  function verifying(more: Record<string, () => Response> = {}, status = statusOut()) {
+    let signedIn = false;
+    const api = apiFor(null, status, {
+      'GET /api/app/v1/session': () => (signedIn ? json(sessionOut()) : refused(401, 'auth.required')),
+      'POST /api/app/v1/auth/login': () => {
+        signedIn = true;
+        return json({ status: 'signed_in', csrf_token: 'token-9' });
+      },
+      'POST /api/app/v1/auth/verify-email': () =>
+        signedIn ? json({ status: 'verified' }) : refused(403, 'verification.sign_in_required'),
+      ...more,
+    });
+    return { api, signIn: () => (signedIn = true) };
+  }
+
+  it('signs in to the account in place, keeping the code, and confirms the address: one click', async () => {
     opened('/verify-email');
-    const api = apiFor(null, undefined, {
-      'POST /api/app/v1/auth/verify-email': () => refused(403, 'verification.sign_in_required'),
+    const { api } = verifying();
+    const app = renderApp('/verify-email', api);
+    expect(await screen.findByText('Sign in to this account to confirm its address.')).toBeTruthy();
+    // The address's owner who didn't make the account takes it with a reset.
+    expect(screen.getByText(/Didn't make this account\?/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Forgot your password?' }).getAttribute('href')).toBe('/forgot-password');
+    type('Email address', 'alice@x.example');
+    type('Password', 'correct horse battery');
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByText('Your email address is confirmed.')).toBeTruthy();
+    expect(app.location()).toBe('/verify-email');
+    expect(api.requests.filter((request) => request.path === '/api/app/v1/auth/verify-email')).toHaveLength(2);
+    expectCodeOnlyInBodies(api.requests, ['/api/app/v1/auth/verify-email']);
+  });
+
+  it('asks for the second factor in place, then confirms the address', async () => {
+    opened('/verify-email');
+    const { api, signIn } = verifying({
+      'POST /api/app/v1/auth/login': () => json({ status: 'second_factor' }),
+      'POST /api/app/v1/auth/login/second-factor': () => {
+        signIn();
+        return json({ status: 'signed_in', csrf_token: 'token-10' });
+      },
     });
     renderApp('/verify-email', api);
-    expect(await screen.findByText('Sign in to this account, then open the link again.')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Sign in' }).getAttribute('href')).toBe('/sign-in');
+    await screen.findByLabelText('Email address');
+    type('Email address', 'alice@x.example');
+    type('Password', 'correct horse battery');
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    fireEvent.change(await screen.findByLabelText('Code'), { target: { value: '445566' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(await screen.findByText('Your email address is confirmed.')).toBeTruthy();
+    expectCodeOnlyInBodies(api.requests, ['/api/app/v1/auth/verify-email']);
+  });
+
+  it('tells another account it is not theirs, and signs it out, staying here', async () => {
+    opened('/verify-email');
+    const api = apiFor(sessionOut(), undefined, {
+      'POST /api/app/v1/auth/verify-email': () => refused(403, 'verification.sign_in_required'),
+      'POST /api/app/v1/auth/logout': () => new Response(null, { status: 204 }),
+    });
+    const app = renderApp('/verify-email', api);
+    expect(
+      await screen.findByText('You’re signed in as alice@x.example, but this link is for another account.'),
+    ).toBeTruthy();
+    expect(screen.queryByLabelText('Password')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    expect(await screen.findByLabelText('Password')).toBeTruthy();
+    expect(app.location()).toBe('/verify-email');
+  });
+
+  it("offers an account without a password its providers, as the code can't come along", async () => {
+    opened('/verify-email');
+    const { api } = verifying({}, statusOut({ providers: [{ slug: 'corp', name: 'Corp' }] }));
+    renderApp('/verify-email', api);
+    expect(await screen.findByText('No password? Sign in with your provider, then open the link again.')).toBeTruthy();
+    const corp = screen.getByRole('link', { name: 'Sign in with Corp' }).getAttribute('href') ?? '';
+    expect(corp).toBe('/api/app/v1/auth/oidc/corp/start?next=%2F');
+    expect(corp).not.toContain(CODE);
   });
 
   it('says a used link was used, and makes no request after a reload', async () => {

@@ -167,6 +167,7 @@ class OidcProviderOut(_Out):
     default_groups: list[uuid.UUID]
     groups_claim: str | None
     sync_groups: bool
+    email_domains: list[str]  # the only domains whose addresses it's trusted for (IDNA 2008, lowercase); none: any
     source: Literal["environment", "saved"]
     shadowed: bool  # a saved one whose slug the environment's has: listed, never used
     redirect_uri: str  # to give the provider: <PUBLIC_URL>/api/app/v1/auth/oidc/<slug>/callback

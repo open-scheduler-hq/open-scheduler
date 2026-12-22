@@ -22,7 +22,7 @@ from .context import Context
 from .event_facts import asked
 from .visibility import Visibility
 
-__all__ = ["Events", "changed_fields", "event_out", "without_fields"]
+__all__ = ["Events", "changed_fields", "event_out", "without_active_until", "without_fields"]
 
 _BOOKINGS: dict[str, type[BookingOut] | type[SeriesOut]] = {"booking": BookingOut, "series": SeriesOut}
 _SUBJECTS = frozenset({"quota_allowance", "quota_grant"})
@@ -128,13 +128,19 @@ class _Reader:
         return data, changes, comment
 
     def _resource(self, row: Event) -> Shown:
-        """Private fields (of the type before and after the change) leave `data` and `changes` without
-        `resource.view_private`, asked with the resource as the event holds it."""
+        """Private fields (of the type before and after the change), and a person's `active_until` (of a type that
+        holds people), leave `data` and `changes` without `resource.view_private`, asked with the resource as the
+        event holds it."""
         keys: list[str] = row.facts.get("private_keys", [])
-        if self._visibility.resource_fields(ResourceOut.model_validate(row.data), keys):
+        people = bool(row.facts.get("people"))
+        if (not keys and not people) or self._visibility.resource_fields(
+            ResourceOut.model_validate(row.data), keys or ["active_until"]
+        ):
             return row.data, row.changes, row.comment
         data = without_fields(row.data, set(keys))
         changes = None if row.changes is None else changed_fields(row.changes, data, set(keys))
+        if people:
+            data, changes = without_active_until(data, changes)
         return data, changes, row.comment
 
     def _quota_subject(self, row: Event) -> bool:
@@ -177,6 +183,16 @@ def without_fields(data: Mapping[str, Any], hidden: Collection[str]) -> dict[str
     if not hidden or "fields" not in data:
         return dict(data)
     return {**data, "fields": {key: value for key, value in data["fields"].items() if key not in hidden}}
+
+
+def without_active_until(
+    data: dict[str, Any], changes: dict[str, Any] | None
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """A person's resource event without their last day (`active_until`): null in `data`, gone from `changes`."""
+    data = {**data, "active_until": None} if "active_until" in data else data
+    if changes is not None and "active_until" in changes:
+        changes = {key: value for key, value in changes.items() if key != "active_until"}
+    return data, changes
 
 
 def changed_fields(changes: Mapping[str, Any], data: Mapping[str, Any], hidden: Collection[str]) -> dict[str, Any]:

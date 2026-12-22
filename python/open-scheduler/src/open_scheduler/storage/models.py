@@ -124,6 +124,8 @@ class ResourceType(MainEntity, Base):
     default_capacity: Mapped[Decimal] = mapped_column(DecimalType)
     field_defs: Mapped[list[dict[str, Any]]] = mapped_column(JSONType, default=list)
     calendar_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+    # Its rows are people (M3 spec §2.3): one not linked to a user is someone else, and their `active_until` is private.
+    people: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
 
 class Resource(MainEntity, Base):
@@ -706,7 +708,8 @@ class SecretKeyRow(Base):
 class Webhook(MainEntity, Base):
     """Where the tenant's events go (M3 spec §7.3): `events` are patterns (`*`, `booking.*`, `booking.approved`), and
     `workspace_ids` empty means every event, also those of no workspace. `secret` signs the deliveries; no output
-    holds it."""
+    holds it. It is kept sealed with the host's key (M9 spec §2.5; `service.webhooks.SECRET_COLUMN`), or as it was shown
+    (`whsec_…`) where the host has no key."""
 
     __tablename__ = "os_webhook"
     __table_args__ = _keys(main=True)
@@ -716,7 +719,7 @@ class Webhook(MainEntity, Base):
     workspace_ids: Mapped[list[str]] = mapped_column(JSONType, default=list)
     include_private: Mapped[bool] = mapped_column(Boolean, default=False)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
-    secret: Mapped[str] = mapped_column(String(64))
+    secret: Mapped[str] = mapped_column(Text)
     secret_rotated_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
 
 

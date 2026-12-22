@@ -20,6 +20,8 @@ MESSAGES: Mapping[str, Mapping[str, str]] = {
         "csv.other_type": "The key {key} belongs to a resource of another type.",
         "csv.reference_cycle": "This row's required references go round in a circle.",
         "csv.reference_failed": "A row this one refers to couldn't be imported.",
+        "csv.path_too_deep": "This path has more than {max, number} levels.",
+        "csv.too_many_groups": "The file would make more than {max, number} groups in the tree. Import it in parts.",
     },
     "de": {
         "csv.too_many_rows": "Der Export hat mehr als {max, number} Zeilen. Wählen Sie einen kürzeren Zeitraum oder "
@@ -36,6 +38,9 @@ MESSAGES: Mapping[str, Mapping[str, str]] = {
         "csv.other_type": "Der Schlüssel {key} gehört zu einer Ressource eines anderen Typs.",
         "csv.reference_cycle": "Die Pflichtverweise dieser Zeile drehen sich im Kreis.",
         "csv.reference_failed": "Eine Zeile, auf die diese verweist, ließ sich nicht importieren.",
+        "csv.path_too_deep": "Dieser Pfad hat mehr als {max, number} Ebenen.",
+        "csv.too_many_groups": "Die Datei würde mehr als {max, number} Gruppen im Baum anlegen. Importieren Sie sie in "
+        "Teilen.",
     },
 }
 

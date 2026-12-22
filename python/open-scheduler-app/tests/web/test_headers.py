@@ -40,6 +40,10 @@ def test_every_answer_carries_the_security_headers(
     assert response.headers["referrer-policy"] == "same-origin"
     assert "camera=()" in response.headers["permissions-policy"]
     assert "strict-transport-security" not in response.headers
+    # No other site's window keeps a handle on the app's, embeds it, or reads its answers as a no-cors load
+    assert response.headers["cross-origin-opener-policy"] == "same-origin"
+    assert response.headers["cross-origin-resource-policy"] == "same-origin"
+    assert response.headers["x-frame-options"] == "DENY"
 
 
 def test_hsts_only_over_https(database: Database, clock: FakeClock, tmp_path: Path) -> None:

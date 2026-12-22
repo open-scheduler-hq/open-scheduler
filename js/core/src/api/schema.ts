@@ -872,7 +872,7 @@ export interface paths {
          *     resources in this tree: no ids, types or details. `non_working` holds each calendar's non-working time, once per
          *     calendar a resource in the tree uses; `blocked_periods` those that overlap the window. A resource whose
          *     `active_until` is before the window's first day and that has no booking in it is left out, with its node, unless
-         *     `include_inactive` (M10 spec §3.15).
+         *     `include_inactive` (M10 spec §3.15); a person's last day the user may not see counts from today instead.
          */
         get: operations["get_timeline"];
         put?: never;
@@ -1390,10 +1390,11 @@ export interface paths {
          * Stream Workspace
          * @description What changes in the workspace's timeline for the user, as it happens (`workspace.view`): the ops that turn the
          *     timeline the client holds into the one it would load now, for each event after `after`, and `reload` where the
-         *     ops don't carry the change. The stream ends after 15 minutes, or when the caller's credentials expire if that
-         *     comes first (`restart`), so that the client loads the timeline again; a reconnect with `Last-Event-ID` goes on
-         *     where the stream stopped. 503, 404 and 403 come before the stream starts; 503 `service_unavailable` while the
-         *     server shuts down.
+         *     ops don't carry the change. While it catches up on the events before it opened, a booking comes only as it is
+         *     now: an older version of it, one deleted since, or one the user sees otherwise now, comes as `reload`. The stream
+         *     ends after 15 minutes, or when the caller's credentials expire if that comes first (`restart`), so that the client
+         *     loads the timeline again; a reconnect with `Last-Event-ID` goes on where the stream stopped. 503, 404 and 403 come
+         *     before the stream starts; 503 `service_unavailable` while the server shuts down.
          */
         get: operations["stream_workspace"];
         put?: never;
@@ -1721,8 +1722,9 @@ export interface paths {
         put?: never;
         /**
          * Describe Template
-         * @description A template's name, description and parameters in `locale`, and its `preview` with `parameters`, for any
-         *     signed-in user: what a UI shows before applying a template, a pack's (`template`: its id) or a whole document. The
+         * @description A template's name, description and parameters in `locale`, and its `preview` with `parameters`: what a UI shows
+         *     before applying a template, a pack's (`template`: its id), for any signed-in user, or a whole document, for one who
+         *     may apply it (`tenant.admin`, else 403 before the document is read). The
          *     document is checked as applying checks it (422 with paths into `template`); the parameters are checked as values
          *     (422 at `parameters.<key>` for an unknown key or an invalid value; a required one may be missing). Nothing is read
          *     from or written to the tenant.
@@ -5176,7 +5178,7 @@ export interface components {
             user_id?: string | null;
             /**
              * Active Until
-             * @description The last day it's in use (M10 spec §3.15), in the workspace's zone: a timeline of a window that starts after it leaves the resource out unless it has a booking there; listing and booking it are unchanged. None: always.
+             * @description The last day it's in use (M10 spec §3.15), in the workspace's zone: a timeline of a window that starts after it leaves the resource out unless it has a booking there; listing and booking it are unchanged. None: always. A person's (a resource of a type that holds `people`) shows only to users who may see their private fields: null to others, whose timelines leave the person out only once it has passed, whatever the window; sent back as null by them it changes nothing, and a date or a move to a type that doesn't hold people is 422 `field.private`.
              */
             active_until?: string | null;
             /** Description */
@@ -5214,7 +5216,7 @@ export interface components {
             user_id: string | null;
             /**
              * Active Until
-             * @description The last day it's in use (M10 spec §3.15), in the workspace's zone: a timeline of a window that starts after it leaves the resource out unless it has a booking there; listing and booking it are unchanged. None: always.
+             * @description The last day it's in use (M10 spec §3.15), in the workspace's zone: a timeline of a window that starts after it leaves the resource out unless it has a booking there; listing and booking it are unchanged. None: always. A person's (a resource of a type that holds `people`) shows only to users who may see their private fields: null to others, whose timelines leave the person out only once it has passed, whatever the window; sent back as null by them it changes nothing, and a date or a move to a type that doesn't hold people is 422 `field.private`.
              */
             active_until?: string | null;
             /** Description */
@@ -5269,7 +5271,7 @@ export interface components {
             user_id?: string | null;
             /**
              * Active Until
-             * @description The last day it's in use (M10 spec §3.15), in the workspace's zone: a timeline of a window that starts after it leaves the resource out unless it has a booking there; listing and booking it are unchanged. None: always.
+             * @description The last day it's in use (M10 spec §3.15), in the workspace's zone: a timeline of a window that starts after it leaves the resource out unless it has a booking there; listing and booking it are unchanged. None: always. A person's (a resource of a type that holds `people`) shows only to users who may see their private fields: null to others, whose timelines leave the person out only once it has passed, whatever the window; sent back as null by them it changes nothing, and a date or a move to a type that doesn't hold people is 422 `field.private`.
              */
             active_until?: string | null;
             /** Description */
@@ -5310,6 +5312,12 @@ export interface components {
             field_defs?: components["schemas"]["FieldDef"][];
             /** Calendar Id */
             calendar_id?: string | null;
+            /**
+             * People
+             * @description Its resources are people (M3 spec §2.3): one that isn't linked to a user (`user_id` null) is someone else, so a booking on it is never a user's own, whoever it's for; and their `active_until`, a person's last day, shows only to users who may see their private fields. False: things, such as rooms and devices, which a booking for oneself may name. Turning it off takes `tenant.admin`, since it shows those dates.
+             * @default false
+             */
+            people?: boolean;
             /** Description */
             description?: string | null;
             /** Metadata */
@@ -5346,6 +5354,11 @@ export interface components {
             field_defs: components["schemas"]["FieldDef"][];
             /** Calendar Id */
             calendar_id: string | null;
+            /**
+             * People
+             * @description Its resources are people (M3 spec §2.3): one that isn't linked to a user (`user_id` null) is someone else, so a booking on it is never a user's own, whoever it's for; and their `active_until`, a person's last day, shows only to users who may see their private fields. False: things, such as rooms and devices, which a booking for oneself may name. Turning it off takes `tenant.admin`, since it shows those dates.
+             */
+            people: boolean;
             /** Description */
             description: string | null;
             /** Metadata */
@@ -5379,6 +5392,11 @@ export interface components {
             field_defs?: components["schemas"]["FieldDef"][] | null;
             /** Calendar Id */
             calendar_id?: string | null;
+            /**
+             * People
+             * @description Its resources are people (M3 spec §2.3): one that isn't linked to a user (`user_id` null) is someone else, so a booking on it is never a user's own, whoever it's for; and their `active_until`, a person's last day, shows only to users who may see their private fields. False: things, such as rooms and devices, which a booking for oneself may name. Turning it off takes `tenant.admin`, since it shows those dates.
+             */
+            people?: boolean | null;
             /** Description */
             description?: string | null;
             /** Metadata */
@@ -16389,7 +16407,7 @@ export interface operations {
                 delimiter?: "comma" | "semicolon";
                 /** @description The decimal mark: by default `comma` with `delimiter=semicolon`, else `point`. */
                 decimal?: ("point" | "comma") | null;
-                /** @description A leading `'` on text a spreadsheet would run as a formula: by default on with `headers=labels`, off with `headers=keys`. */
+                /** @description A leading `'` on text a spreadsheet would run as a formula: by default on with `headers=labels`, off with `headers=keys`. It stays on for a request a browser may send by itself, with cookies, or that another site or a link started (`Sec-Fetch-Site`), whatever this says. */
                 guard?: boolean | null;
                 /** @description The zone of the times (IANA), by default the workspace's. */
                 time_zone?: string | null;
@@ -16469,7 +16487,7 @@ export interface operations {
                 delimiter?: "comma" | "semicolon";
                 /** @description The decimal mark: by default `comma` with `delimiter=semicolon`, else `point`. */
                 decimal?: ("point" | "comma") | null;
-                /** @description A leading `'` on text a spreadsheet would run as a formula: by default on with `headers=labels`, off with `headers=keys`. */
+                /** @description A leading `'` on text a spreadsheet would run as a formula: by default on with `headers=labels`, off with `headers=keys`. It stays on for a request a browser may send by itself, with cookies, or that another site or a link started (`Sec-Fetch-Site`), whatever this says. */
                 guard?: boolean | null;
                 /** @description The zone of the times (IANA), by default the workspace's. */
                 time_zone?: string | null;
@@ -16552,7 +16570,7 @@ export interface operations {
                 delimiter?: "comma" | "semicolon";
                 /** @description The decimal mark: by default `comma` with `delimiter=semicolon`, else `point`. */
                 decimal?: ("point" | "comma") | null;
-                /** @description A leading `'` on text a spreadsheet would run as a formula: by default on with `headers=labels`, off with `headers=keys`. */
+                /** @description A leading `'` on text a spreadsheet would run as a formula: by default on with `headers=labels`, off with `headers=keys`. It stays on for a request a browser may send by itself, with cookies, or that another site or a link started (`Sec-Fetch-Site`), whatever this says. */
                 guard?: boolean | null;
                 /** @description The zone of the times (IANA), by default the workspace's. */
                 time_zone?: string | null;

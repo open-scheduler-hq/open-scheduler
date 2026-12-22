@@ -2,9 +2,12 @@
  * Find & book (M10 spec §6.3), Equipment's home: a time, a category, a site and how many; the items by category with
  * what is free of each then, or the sentences a booking of it would be refused or warned with; and "Book".
  *
- * - The time is picked in Equipment's zone. It starts at the next full step from now (the category's `minuteStep`;
- *   without a category, the coarsest), for an hour; a link's `?date=` of another day starts at 09:00 that day. The
- *   opening hours aren't read for it: at a closed time the list says so, item by item.
+ * - The time is picked in Equipment's zone. It starts at the first full step from now (the category's `minuteStep`;
+ *   without a category, the coarsest) whose hour lies within the opening hours (§6.2): the category's, without one any
+ *   category's, read for the next 31 days; a link's `?date=` of another day starts at that day's first such step. With
+ *   no opening hours to keep to (a category without any, hours that can't be read, or none open then) it is the next
+ *   full step, and a linked day's 09:00. An item's own hours aren't read for it: at a time it is closed the list says
+ *   so, item by item.
  * - A time that is over, or an end not after the start, is said beside the field and asks nothing; so is a start the
  *   server says is over (its clock ahead of the browser's). While the page stays open, a start that passes is said
  *   over then; one still the default (nobody picked another) moves to the next step instead.
@@ -22,7 +25,7 @@
  *   own dry run allows it (`checkFirst`); otherwise a sentence under the field says why: no item named, one no longer
  *   offered or of no category here, a time that is over, or the dry run's own refusal.
  */
-import type { Booking, Problem, Schemas, Translator } from '@open-scheduler/core';
+import type { ApiClient, Booking, Problem, Schemas, Translator } from '@open-scheduler/core';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { formatDay } from '../../admin/numbers';
@@ -79,23 +82,158 @@ function nextDay(day: string): string {
   return date.toISOString().slice(0, 10);
 }
 
-/** The start and end a page opens with, for steps of `step` minutes; `linked`: a day a link names. */
-export function openingTimes(zone: string, step: number, linked: string | null, now: number) {
-  const today = localOf(new Date(now).toISOString(), zone);
+/** A time a calendar is open, as the library's working time gives it. */
+export interface Span {
+  start: string;
+  end: string;
+}
+
+/** Opening hours to keep to: each calendar's spans; null for none (open at any time). */
+export type OpenHours = readonly (readonly Span[])[] | null;
+
+const iso = (at: number) => new Date(at).toISOString();
+
+/** The first instant at or after `at` whose time in `zone` is on the grid of `step` minutes from midnight. */
+function onStep(at: number, step: number, zone: string): number {
+  const local = localOf(iso(at), zone); // to the minute: a second past it is the next step's
+  const [hours = 0, minutes = 0] = local.time.split(':').map(Number);
+  let day = local.day;
+  let next = Math.ceil((hours * 60 + minutes) / step) * step;
+  for (let tries = 0; tries <= DAY_MINUTES; tries += 1) {
+    if (next >= DAY_MINUTES) {
+      day = nextDay(day);
+      next = 0;
+    }
+    const found = Date.parse(instantOf(day, clock(next), zone));
+    if (found >= at) return found;
+    next += step;
+  }
+  return at;
+}
+
+/** A calendar's spans in order, those that touch (one day's end, the next day's start) joined. */
+function joined(spans: readonly Span[]): [number, number][] {
+  const sorted = spans
+    .map((span): [number, number] => [Date.parse(span.start), Date.parse(span.end)])
+    .sort((a, b) => a[0] - b[0]);
+  const out: [number, number][] = [];
+  for (const [start, end] of sorted) {
+    const last = out.at(-1);
+    if (last && start <= last[1]) last[1] = Math.max(last[1], end);
+    else out.push([start, end]);
+  }
+  return out;
+}
+
+/** The first start on the step grid, at or after `from` and before `before`, whose hour one calendar is open for. */
+function firstOpen(hours: readonly (readonly Span[])[], from: number, before: number, step: number, zone: string) {
+  let first: number | null = null;
+  for (const spans of hours) {
+    for (const [open, close] of joined(spans)) {
+      if (close <= from) continue;
+      const start = onStep(Math.max(from, open), step, zone);
+      if (start >= before || (first !== null && start >= first)) break;
+      if (start + HOUR_MS <= close) {
+        first = start;
+        break;
+      }
+    }
+  }
+  return first;
+}
+
+/**
+ * The start and end a page opens with, for steps of `step` minutes: an hour from the next step, or from the first
+ * whose hour `hours` are open for; `linked`: a day a link names, from its first such step, else its 09:00.
+ */
+export function openingTimes(zone: string, step: number, linked: string | null, now: number, open: OpenHours = null) {
+  const today = localOf(iso(now), zone);
   let start: string;
   if (linked && linked !== today.day) {
-    start = instantOf(linked, LINKED_START, zone);
+    const midnight = (day: string) => Date.parse(instantOf(day, '00:00', zone));
+    const first = open ? firstOpen(open, midnight(linked), midnight(nextDay(linked)), step, zone) : null;
+    start = first === null ? instantOf(linked, LINKED_START, zone) : iso(first);
   } else {
     const [hours = 0, minutes = 0] = today.time.split(':').map(Number);
     const next = (Math.floor((hours * 60 + minutes) / step) + 1) * step;
-    start =
+    const plain =
       next >= DAY_MINUTES
         ? instantOf(nextDay(today.day), clock(next - DAY_MINUTES), zone)
         : instantOf(today.day, clock(next), zone);
+    const first = open ? firstOpen(open, Date.parse(plain), Number.POSITIVE_INFINITY, step, zone) : null;
+    start = first === null ? plain : iso(first);
   }
   const from = localOf(start, zone);
-  const to = localOf(new Date(Date.parse(start) + HOUR_MS).toISOString(), zone);
+  const to = localOf(iso(Date.parse(start) + HOUR_MS), zone);
   return { startDay: from.day, startTime: from.time, endDay: to.day, endTime: to.time };
+}
+
+/** How far ahead a page's first time looks for opening hours. */
+const LOOK_AHEAD_MS = 31 * 24 * HOUR_MS;
+
+/** The working time of the categories' calendars in the 31 days from `from`, by calendar; one not read is left out. */
+async function readOpeningHours(
+  library: ApiClient,
+  data: EquipmentData,
+  from: number,
+  signal: AbortSignal,
+): Promise<ReadonlyMap<string, readonly Span[]>> {
+  const ids = new Set(data.categories.flatMap((item) => (item.calendarId === null ? [] : [item.calendarId])));
+  const read = new Map<string, readonly Span[]>();
+  await Promise.all(
+    [...ids].map(async (id) => {
+      try {
+        const found = await unwrap(
+          library.GET('/v1/calendars/{calendar_id}/working-time', {
+            params: { path: { calendar_id: id }, query: { from: iso(from), to: iso(from + LOOK_AHEAD_MS) } },
+            signal,
+          }),
+        );
+        read.set(id, found.working);
+      } catch {
+        // Not read: a time of its categories keeps to no opening hours, as one without any.
+      }
+    }),
+  );
+  return read;
+}
+
+/**
+ * The opening hours a first time keeps to: the category's, without one (or an unknown one) any category's; null when
+ * one of them has none, or they weren't read.
+ */
+function hoursFor(data: EquipmentData, category: string, read: ReadonlyMap<string, readonly Span[]>): OpenHours {
+  const chosen = data.categories.filter((item) => item.id === category);
+  const ids = new Set<string>();
+  for (const item of chosen.length > 0 ? chosen : data.categories) {
+    if (item.calendarId === null || !read.has(item.calendarId)) return null;
+    ids.add(item.calendarId);
+  }
+  return ids.size > 0 ? [...ids].map((id) => read.get(id) ?? []) : null;
+}
+
+/**
+ * The categories' opening hours from now on (from a linked day's start), once `data` is read; undefined until then.
+ * They only refine the first time: when they can't be had, none (the page never waits on them for good).
+ */
+function useOpeningHours(data: EquipmentData | undefined, linked: string | null) {
+  const { library } = useClients();
+  return useApi(
+    async (signal): Promise<ReadonlyMap<string, readonly Span[]> | undefined> => {
+      if (!data) return undefined;
+      try {
+        const now = Date.now();
+        const from =
+          linked && linked !== localOf(iso(now), data.zone).day
+            ? Date.parse(instantOf(linked, '00:00', data.zone))
+            : now;
+        return await readOpeningHours(library, data, from, signal);
+      } catch {
+        return new Map();
+      }
+    },
+    [library, data, linked],
+  ).data;
 }
 
 /** The instant of a day and a time in `zone`; null for an incomplete one. */
@@ -182,12 +320,26 @@ const coarsest = (data: EquipmentData) => Math.max(1, ...data.categories.map((it
 
 export function FindPage(props: BuiltinPageProps) {
   const equipment = useEquipment(props.workspace);
+  const [search] = useSearchParams();
+  // The day the address names as the page opens: the page writes its own `date` after.
+  const [linked] = useState(() => linkedDay(`?${search.toString()}`));
+  const hours = useOpeningHours(equipment.data, linked);
   return (
     <Page title={props.title}>
-      <Loaded loading={equipment.loading && !equipment.data} problem={equipment.problem} reload={equipment.reload}>
-        {equipment.data && (
+      <Loaded
+        loading={(equipment.loading && !equipment.data) || (equipment.data !== undefined && hours === undefined)}
+        problem={equipment.problem}
+        reload={equipment.reload}
+      >
+        {equipment.data && hours && (
           <InEquipmentZone zone={equipment.data.zone}>
-            <Finder data={equipment.data} organization={props.organization} workspace={props.workspace} />
+            <Finder
+              data={equipment.data}
+              hours={hours}
+              linked={linked}
+              organization={props.organization}
+              workspace={props.workspace}
+            />
           </InEquipmentZone>
         )}
       </Loaded>
@@ -202,16 +354,22 @@ interface Opening {
   described?: { start: string; end: string; amount: number; note?: string; intro?: string };
 }
 
-function Finder(props: { data: EquipmentData; organization: string; workspace: string }) {
+function Finder(props: {
+  data: EquipmentData;
+  /** The categories' opening hours, by calendar. */
+  hours: ReadonlyMap<string, readonly Span[]>;
+  linked: string | null;
+  organization: string;
+  workspace: string;
+}) {
   const { t } = useI18n();
   const { products } = useClients();
-  const { data } = props;
+  const { data, linked } = props;
   const [search, setSearch] = useSearchParams();
-  const [linked] = useState(() => linkedDay(`?${search.toString()}`));
   const [defaults, setDefaults] = useState(() => {
     const category = data.categories.find((item) => item.id === search.get('category'));
     const step = category?.minuteStep ?? coarsest(data);
-    return openingTimes(data.zone, step, linked, Date.now());
+    return openingTimes(data.zone, step, linked, Date.now(), hoursFor(data, category?.id ?? '', props.hours));
   });
   const choice = readChoice(search, defaults, data);
   const category = data.categories.find((item) => item.id === choice.category);
@@ -224,7 +382,7 @@ function Finder(props: { data: EquipmentData; organization: string; workspace: s
   useWhenPassed(start, () => {
     setPassed((count) => count + 1);
     if (!TIME_KEYS.every(([, key]) => choice[key] === defaults[key])) return;
-    const next = openingTimes(data.zone, step, linked, Date.now());
+    const next = openingTimes(data.zone, step, linked, Date.now(), hoursFor(data, choice.category, props.hours));
     setDefaults(next);
     if (TIME_KEYS.some(([name]) => search.has(name))) {
       const moved = new URLSearchParams(search);

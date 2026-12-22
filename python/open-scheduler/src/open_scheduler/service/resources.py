@@ -224,17 +224,23 @@ class Resources:
             raise_issues(
                 unique_issues(s, db, resource_type.id, defs, values, own_id=resource.id, before={}, moved=True)
             )
-            events.created(s, "resource", out, workspace_id=None, facts=resource_event_facts(defs))
+            facts = resource_event_facts(defs, people=resource_type.people)
+            events.created(s, "resource", out, workspace_id=None, facts=facts)
             return visibility.redacted_resource(out, defs)
 
     def update(self, id: uuid.UUID, patch: ResourcePatch) -> ResourceOut:
         with self._ctx.write() as s:
             resource = get_or_404(s, Resource, id)
             stored_defs = field_defs(resource.resource_type.field_defs)
+            stored_people = resource.resource_type.people
             before = resource_out(resource, stored_defs)
             visibility = Visibility(self._ctx, s)
             seen = visibility.redacted_resource(before, stored_defs)  # what the writer may see (M10 spec §3.1)
             changes: dict[str, Any] = patch.changes()
+            # A person's last day they may not see reads as null: sent back so, it's no change (M10 spec §4.1).
+            hidden_day = not visibility.sees_last_day(before)
+            if hidden_day and "active_until" in changes and changes["active_until"] is None:
+                del changes["active_until"]
             target = Write(op="update", record=seen, body=patch, changes=changed_keys(changes, seen))
             self._ctx.authorize("resource.write", target)
             if changes.get("user_id") is not None and changes["user_id"] != resource.user_id:
@@ -254,6 +260,10 @@ class Resources:
                 assert found is not None
                 resource_type = found
             raise_issues(issues)
+            if hidden_day and (changes.get("active_until") is not None or (type_changed and not resource_type.people)):
+                # Setting it, or moving the row to a type whose rows aren't people, which shows it: refused whether a
+                # date is stored or not, as a private field is (M3 spec §4.3), so the answer tells nothing.
+                raise_issues([Issue("field.private", ("active_until",))])
             defs = field_defs(resource_type.field_defs)
             if "fields" in changes or type_changed:
                 written, private_issues = visibility.written_resource_fields(
@@ -291,13 +301,16 @@ class Resources:
             _flush(s, changes.get("user_id"))
             s.expire(resource, ["resource_type"])
             out = resource_out(resource, defs)
-            events.updated(s, "resource", before, out, workspace_id=None, facts=resource_event_facts(stored_defs, defs))
+            people = stored_people or resource_type.people
+            facts = resource_event_facts(stored_defs, defs, people=people)
+            events.updated(s, "resource", before, out, workspace_id=None, facts=facts)
             return visibility.redacted_resource(out, defs)
 
     def delete(self, id: uuid.UUID) -> None:
         with self._ctx.write() as s:
             resource = get_or_404(s, Resource, id)
             stored_defs = field_defs(resource.resource_type.field_defs)
+            people = resource.resource_type.people
             seen = Visibility(self._ctx, s).redacted_resource(resource_out(resource, stored_defs), stored_defs)
             self._ctx.authorize("resource.write", Write(op="delete", record=seen))  # M10 spec §3.1
             # The trees it's in, then the resource (the lock order of tree writes). A tree that got the resource
@@ -328,7 +341,9 @@ class Resources:
                 )
             s.delete(resource)
             # Its nodes, grants and allowances go with it; the children its nodes held move up (M3 spec §5.2).
-            events.deleted(s, "resource", before, workspace_id=None, facts=resource_event_facts(stored_defs))
+            events.deleted(
+                s, "resource", before, workspace_id=None, facts=resource_event_facts(stored_defs, people=people)
+            )
             for workspace_id, tree in outs.items():
                 record_moves(s, workspace_id, tree, skip={n.id for n in held})
 
@@ -359,7 +374,7 @@ class Resources:
             if resource.calendar_id is not None:
                 _rename_if_own(s, resource.calendar_id, id, name)
             out = resource_out(resource, defs)
-            facts = resource_event_facts(defs)
+            facts = resource_event_facts(defs, people=resource.resource_type.people)
             events.updated(s, "resource", before, out, workspace_id=None, facts=facts, forget_before=True)
             return visibility.redacted_resource(out, defs)
 
@@ -403,7 +418,11 @@ def _shown(visibility: Visibility, resource: Resource) -> ResourceOut:
     return visibility.redacted_resource(resource_out(resource, defs), defs)
 
 
-def resource_event_facts(*defs: Sequence[FieldDef]) -> dict[str, list[str]]:
+def resource_event_facts(*defs: Sequence[FieldDef], people: bool = False) -> dict[str, Any]:
     """What reading the log must hide of a resource event (M3 spec §5.1): the keys of its type's private fields, of
-    the types before and after a change of type."""
-    return {"private_keys": sorted({d.key for group in defs for d in group if d.private})}
+    the types before and after a change of type; and, with `people` (its type holds people, before or after), its
+    `active_until`, a person's last day."""
+    facts: dict[str, Any] = {"private_keys": sorted({d.key for group in defs for d in group if d.private})}
+    if people:
+        facts["people"] = True
+    return facts

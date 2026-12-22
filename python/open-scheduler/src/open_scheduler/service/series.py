@@ -146,6 +146,7 @@ class Series:
             rule, occurrences = _expand(data, time_zone)
             default = initial_status(Approval(booking_type.approval))
             allocations = steps.resolve(data.resources, booking_type)
+            _covering(occurrences, allocations)
             if "booked_for" in data.model_fields_set:
                 booked_for = data.booked_for
             else:
@@ -486,6 +487,12 @@ class Series:
         resources = {**steps.load_resources(s, sorted(held - resources.keys())), **resources}
         # Amounts the template keeps aren't compared with the capacity again, as on a booking's update (spec §3.6).
         kept = set(stored.allocations)
+        # The occurrences together after the change, those it leaves as stored too: each could have been lengthened
+        # on its own, and each it changes is checked again below.
+        length, covered = steps.series_coverage(s, series.id, but=ids)
+        for _, plan in planned:
+            length += plan.end - plan.start
+            covered += steps.coverage(plan.start, plan.end, len({r for r, _ in plan.allocations}))
         raise_issues(
             [
                 *steps.type_issues(template, (series.booking_type_id, series.tentative)),
@@ -493,6 +500,7 @@ class Series:
                 *steps.business_issues(
                     s, series.workspace_id, template, resources, kept=kept, held={r for r, _ in kept}
                 ),
+                *steps.together_issues(length, covered, ("rule",), ("rule",)),
             ]
         )
         external_id = changes.get("external_id", series.external_id)
@@ -591,6 +599,7 @@ class Series:
             template = replace(template, fields=fields)
             private_issues += found
         occurrences = [o for o in occurrences if local_date(o.recurrence_id, new_zone) not in taken]
+        _covering(occurrences, template.allocations)
         plans = [replace(template, start=o.start, end=o.end) for o in occurrences]
         befores = [booking_out(b) for b in affected]
         visibility.prime(befores)
@@ -1094,14 +1103,31 @@ def _parse(text: str, issues: list[Issue]) -> RecurrenceRule | None:
 
 
 def _expanded(run: Callable[[], list[Occurrence]]) -> list[Occurrence]:
-    """Run an expansion; its limits are 422s at `("rule",)`: `series.too_long` or `series.empty`."""
+    """Run an expansion; its limits are 422s at `("rule",)`: `series.too_long` or `series.empty`. Then the
+    occurrences' lengths, before anything walks their days: `booking.too_long` at `("end",)` for one longer than a
+    booking may be, `series.too_long_together` at `("rule",)` when together they last longer than that (each is
+    checked and counted against quotas day by day)."""
     try:
-        return run()
+        occurrences = run()
     except SeriesTooLong as error:
         limits = {"max_occurrences": MAX_OCCURRENCES, "max_years": MAX_SPAN_YEARS}
         raise ValidationFailed([Issue("series.too_long", ("rule",), limits)]) from error
     except SeriesEmpty as error:
         raise ValidationFailed([Issue("series.empty", ("rule",), {"max_years": MAX_SPAN_YEARS})]) from error
+    lengths = [o.end - o.start for o in occurrences]
+    if max(lengths) > steps.MAX_LENGTH:
+        raise ValidationFailed([Issue("booking.too_long", ("end",), {"max": steps.MAX_LENGTH_TEXT})])
+    if sum(lengths, timedelta(0)) > steps.MAX_LENGTH:
+        raise ValidationFailed([Issue("series.too_long_together", ("rule",), {"max_years": steps.MAX_LENGTH_YEARS})])
+    return occurrences
+
+
+def _covering(occurrences: Sequence[Occurrence], allocations: steps.Allocations) -> None:
+    """`series.too_large` at `("rule",)` when the occurrences cover the template's resources longer together than a
+    booking may last, each counted at least a day (`steps.coverage`); before anything walks their days."""
+    resources = len({resource_id for resource_id, _ in allocations})
+    covered = sum((steps.coverage(o.start, o.end, resources) for o in occurrences), timedelta(0))
+    raise_issues(steps.together_issues(timedelta(0), covered, ("rule",), ("rule",)))
 
 
 # --- occurrences ----------------------------------------------------------------------------------------------------

@@ -28,6 +28,7 @@ VALUES: dict[str, dict[str, str]] = {
     "change_email_taken": {"link": LINK},
     "email_changed": {"link": LINK},
     "second_factor_removed": {"link": LINK},
+    "second_factor_locked": {"link": LINK},
     "sign_up_existing": {"link": LINK},
     "password_changed": {"link": LINK},
     "identity_linked": {"link": LINK, "provider": "Corp SSO", "identity": "alice@corp.example"},
@@ -189,6 +190,8 @@ def test_envelope_addresses() -> None:
     assert envelope_address("user@müller.example") == ("user@xn--mller-kva.example", False)
     assert envelope_address("jürgen@example.com") == ("jürgen@example.com", True)
     assert envelope_address("a@example.com") == ("a@example.com", False)
+    assert envelope_address("me@fußball.de") == ("me@xn--fuball-cta.de", False)  # IDNA 2008: never fussball.de
+    assert envelope_address("admin@localhost") == ("admin@localhost", False)
     with pytest.raises(ValueError):
         envelope_address("no-at-sign")
 

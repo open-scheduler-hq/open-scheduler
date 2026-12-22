@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import TYPE_CHECKING, Final
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -19,8 +19,9 @@ from .clock import Clock
 from .errors import AppError, field_error
 from .outbox import OutgoingEmail, outgoing
 from .passwords import MAX_LENGTH, MIN_LENGTH, hash_password, normalized, verify_password
+from .second_factor import disable
 from .sessions import end_sessions
-from .storage import UserRow, reading, writing
+from .storage import IdentityRow, UserRow, reading, writing
 
 if TYPE_CHECKING:
     from .state import AppState
@@ -41,6 +42,7 @@ __all__ = [
     "request_email_change",
     "reset_password",
     "set_password",
+    "unproven",
     "user_by_email",
     "verify_email",
 ]
@@ -216,13 +218,26 @@ def prepare_reset(database: Database, code: str, new: str, *, clock: Clock) -> N
 
 def reset_password(s: Session, code: str, new: NewPassword, *, clock: Clock) -> UserRow:
     """Use a reset code and store the password `prepare_reset` made for it; 400 `code.invalid` for a code that isn't
-    (used meanwhile, or the account disabled)."""
+    (used meanwhile, or the account disabled). An account whose email is unverified may not be its address's owner's
+    (spec §4.5): whoever made it, through a sign-up or a provider that doesn't vouch for the address, set up its ways
+    in. So its reset, the mailbox's proof, removes them all: its identities at providers and its second factor, which
+    the reset doesn't ask for (`unproven`)."""
     used = codes.consume(s, "reset_password", code, clock=clock)
     user = s.get(UserRow, used.user_id) if used is not None and used.user_id is not None else None
     if user is None or user.disabled_at is not None:
         raise AppError(400, "code.invalid")
+    taken_whole = unproven(user)
     set_password(s, user, new, clock=clock)
+    if taken_whole:
+        s.execute(delete(IdentityRow).where(IdentityRow.user_id == user.id))
+        disable(s, user.id)
     return user
+
+
+def unproven(user: UserRow) -> bool:
+    """Whether the account's email is unverified, so a reset takes it whole (`reset_password`): no second factor is
+    asked for, and it and the identities go."""
+    return user.email_verified_at is None
 
 
 def verify_email(s: Session, code: str, *, clock: Clock) -> tuple[UserRow, bool]:

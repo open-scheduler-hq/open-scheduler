@@ -29,6 +29,8 @@ Cell: TypeAlias = str | bool | int | Decimal | date | datetime | None
 
 FORMULA_STARTS = ("=", "+", "-", "@", "\t", "\r")
 CHUNK_ROWS = 500
+_ALWAYS = ('"', "\r", "\n")  # quoted in any cell, as RFC 4180 asks, besides the delimiter
+_IN_TEXT = (*_ALWAYS, ",", ";", "\t")  # and in text, what a spreadsheet in another language may split on
 _NOT_IN_NAMES = re.compile(r'[\\/:*?"<>|\x00-\x1f\x7f]')
 
 
@@ -87,14 +89,14 @@ def cell_text(value: Cell, options: CsvOptions) -> str:
 
 def encode_rows(header: Sequence[str], rows: Iterable[Sequence[Cell]], options: CsvOptions) -> Iterator[bytes]:
     """The file in UTF-8: a byte-order mark, the column titles (text, so guarded too), then the rows, with CRLF and
-    quotes where RFC 4180 needs them, in chunks of `CHUNK_ROWS` rows."""
+    quotes where RFC 4180 needs them, and around text holding a `,`, `;` or tab whatever the delimiter
+    (`_record`), in chunks of `CHUNK_ROWS` rows."""
     buffer = io.StringIO()
     buffer.write("﻿")
-    writer = csv.writer(buffer, delimiter=options.delimiter, lineterminator="\r\n")
-    writer.writerow([guarded(title, options) for title in header])
+    buffer.write(_record([(guarded(title, options), True) for title in header], options.delimiter))
     pending = 0
     for row in rows:
-        writer.writerow([cell_text(cell, options) for cell in row])
+        buffer.write(_record([(cell_text(cell, options), isinstance(cell, str)) for cell in row], options.delimiter))
         pending += 1
         if pending == CHUNK_ROWS:
             yield _take(buffer)
@@ -149,6 +151,21 @@ def _outside_quotes(text: str, mark: str) -> int:
         elif not quoted and character == mark:
             count += 1
     return count
+
+
+def _record(cells: Sequence[tuple[str, bool]], delimiter: str) -> str:
+    """One record and its CRLF, as `csv.writer` writes it (a lone empty cell as `""`, so it isn't a blank line), but
+    each cell `(text, is_text)` is quoted when it holds a quote, a line break or the delimiter, and text also when it
+    holds `,`, `;` or a tab: a spreadsheet in another language splits on its own delimiter, and would start a cell at
+    the `=` of `x,=cmd…` in a `;` file, which the guard at the text's start doesn't see. A number's decimal comma in a
+    `;` file stays unquoted, as German spreadsheets read it."""
+    if len(cells) == 1 and cells[0][0] == "":
+        return '""\r\n'
+    fields: list[str] = []
+    for text, is_text in cells:
+        quoted = delimiter in text or any(mark in text for mark in (_IN_TEXT if is_text else _ALWAYS))
+        fields.append('"' + text.replace('"', '""') + '"' if quoted else text)
+    return delimiter.join(fields) + "\r\n"
 
 
 def _take(buffer: io.StringIO) -> bytes:

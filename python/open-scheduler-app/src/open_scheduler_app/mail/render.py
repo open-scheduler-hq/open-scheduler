@@ -23,6 +23,7 @@ from jinja2 import Environment, StrictUndefined, Template
 
 from open_scheduler.i18n import pick
 
+from ..domains import envelope_domain
 from ..outbox import OutgoingEmail
 
 __all__ = ["Rendered", "build", "clean_header_text", "envelope_address", "render", "required_texts"]
@@ -135,15 +136,15 @@ def clean_header_text(value: str, *, limit: int = _MAX_HEADER) -> str:
 
 
 def envelope_address(address: str) -> tuple[str, bool]:
-    """The address with its domain IDNA-encoded, and whether its local part needs the server's `SMTPUTF8`;
-    ValueError when it isn't an address."""
+    """The address with its domain IDNA-encoded (IDNA 2008: `fußball.de` is `xn--fuball-cta.de`, never
+    `fussball.de`, another domain), and whether its local part needs the server's `SMTPUTF8`; ValueError when it
+    isn't an address."""
     local, at, domain = address.rpartition("@")
     if not at or not local or not domain:
         raise ValueError("not an email address")
-    try:
-        encoded = domain.encode("idna").decode("ascii")
-    except UnicodeError:
-        raise ValueError("the email address's domain can't be encoded") from None
+    encoded = envelope_domain(domain)
+    if encoded is None:
+        raise ValueError("the email address's domain can't be encoded")
     return f"{local}@{encoded}", not local.isascii()
 
 

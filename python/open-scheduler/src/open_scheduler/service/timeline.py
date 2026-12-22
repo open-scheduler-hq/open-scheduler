@@ -200,7 +200,8 @@ def build_timeline(
 ) -> TimelineOut:
     """`locale` picks the language of holiday names (None: each country's own). A resource whose `active_until` is
     before the window's first day, in the workspace's zone, and that has no booking in the window is left out with its
-    node, its children moving up to the nearest node kept, unless `include_inactive` (M10 spec §3.15)."""
+    node, its children moving up to the nearest node kept, unless `include_inactive` (M10 spec §3.15). A person's last
+    day the user may not see counts from today instead of the window's first day (`_active`)."""
     with ctx.read() as s:
         last_seq = events.position(s, ctx.tenant_id)[0]  # first: the timeline holds at least the events up to it
         workspace = get_or_404(s, Workspace, workspace_id)
@@ -272,7 +273,12 @@ def build_timeline(
         other_defs = {id: field_defs(t.field_defs) for id, t in other_types.items()}
         shown_nodes = [node_out(n) for n in nodes]
         if not include_inactive:
-            shown_nodes, resources = _active(nodes, resources, [*bookings, *others], start, workspace.time_zone)
+            within = [*bookings, *others]
+
+            def sees_last_day(r: Resource) -> bool:
+                return visibility.sees_last_day(resource_out(r, resource_defs[r.resource_type_id]))
+
+            shown_nodes, resources = _active(nodes, resources, within, start, now, workspace.time_zone, sees_last_day)
 
         # Who sees what (M3 spec §4.7): every check reads the users of the bookings' rows from one query.
         found = [booking_out(b, booking_defs[b.booking_type_id], now=now) for b in bookings]
@@ -385,16 +391,30 @@ def _active(
     resources: Sequence[Resource],
     bookings: Sequence[Booking],
     start: datetime,
+    now: datetime,
     time_zone: str,
+    sees_last_day: Callable[[Resource], bool],
 ) -> tuple[list[NodeOut], list[Resource]]:
     """The tree's nodes and resources without those retired before the window (M10 spec §3.15): `active_until` before
     the window's first day in the workspace's zone, and no booking of the window. A dropped node's children take the
-    nearest kept ancestor as their parent, keeping their own positions."""
-    first_day = start.astimezone(zone(time_zone)).date()
+    nearest kept ancestor as their parent, keeping their own positions.
+
+    A person's last day the user may not see (`sees_last_day`, asked only where the answer matters) counts from today
+    in that zone instead: they stay until it has passed, whatever the window, and then leave every window they have no
+    booking in, so that no window tells the day (M10 spec §4.1)."""
+    local = zone(time_zone)
+    first_day, today = start.astimezone(local).date(), now.astimezone(local).date()
     used = {a.resource_id for b in bookings for a in b.allocations}
-    retired = {
-        r.id for r in resources if r.active_until is not None and r.active_until < first_day and r.id not in used
-    }
+
+    def is_retired(r: Resource) -> bool:
+        if r.active_until is None or r.id in used:
+            return False
+        by_window, by_today = r.active_until < first_day, r.active_until < today
+        if by_window == by_today:
+            return by_window
+        return by_window if sees_last_day(r) else by_today
+
+    retired = {r.id for r in resources if is_retired(r)}
     if not retired:
         return [node_out(n) for n in nodes], list(resources)
     parents = {n.id: n.parent_id for n in nodes}

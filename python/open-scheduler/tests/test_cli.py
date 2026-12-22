@@ -4,6 +4,7 @@ import json
 import os
 import queue
 import signal
+import stat
 import subprocess
 import sys
 import threading
@@ -14,7 +15,8 @@ from typing import Any
 
 import pytest
 from alembic.script import ScriptDirectory
-from sqlalchemy import create_engine, inspect, select
+from sqlalchemy import Connection, Engine, create_engine, event, inspect, select
+from standardwebhooks.webhooks import Webhook as StandardWebhook
 
 from open_scheduler import __version__
 from open_scheduler.api import openapi_document
@@ -26,6 +28,7 @@ from open_scheduler.cli import (
     ENV_PLUGINS,
     ENV_RETENTION,
     ENV_SCHEDULES,
+    ENV_SECRET_KEY,
     ENV_URL,
     ENV_WEBHOOK_TIMEOUT,
     main,
@@ -35,7 +38,8 @@ from open_scheduler.files import LocalFiles
 from open_scheduler.hooks import User
 from open_scheduler.permissions import PERMISSIONS
 from open_scheduler.plugins import queue as queue_job
-from open_scheduler.schemas import RoleIn, RolePatch, WorkspaceIn
+from open_scheduler.schemas import RoleIn, RolePatch, WebhookIn, WebhookSecretOut, WorkspaceIn
+from open_scheduler.secrets import SecretBox, check_fingerprint, key_from_text
 from open_scheduler.service import JobsRun, Scheduler
 from open_scheduler.storage import Database
 from open_scheduler.storage.migrate import alembic_config
@@ -44,6 +48,7 @@ from open_scheduler.storage.models import Event
 from .conftest import REAL_ENTRY_POINTS, library_entry_points
 from .plugins.notes import NOTES, Note
 from .service.build import at, book, booking_type, place, resource, resource_type, workspace
+from .service.receivers import Receiver
 from .service.test_notice_retention import old_notice
 from .storage.migration_helpers import to_revision
 
@@ -84,6 +89,37 @@ def test_db_upgrade_creates_the_tables_and_can_run_again(tmp_path: Path, capsys:
     finally:
         engine.dispose()
     assert {"os_workspace", "os_booking", "os_alembic_version"} <= tables
+
+
+def test_every_command_hides_a_failed_statements_values(tmp_path: Path) -> None:
+    """Security review L1: an engine of the commands' that a failed statement raised in carried its values into the
+    error, so into the log: `db upgrade` and `db downgrade` made their own, the others a `Database` that showed them."""
+    url = f"sqlite:///{tmp_path / 'scheduler.db'}"
+    seen: list[bool] = []
+
+    def connected(connection: Connection) -> None:
+        seen.append(connection.engine.hide_parameters)
+
+    event.listen(Engine, "engine_connect", connected)
+    try:
+        assert main(["db", "upgrade", "--url", url, "--plugin", NOTES_PLUGIN]) == 0
+        assert main(["db", "downgrade", "--url", url, "--plugin", NOTES_PLUGIN, "--plugin", "notes", "base"]) == 0
+        assert main(["roles", "bootstrap", "--url", url, "--tenant", "acme", "--user", "alice"]) == 0
+        assert main(["events", "prune", "--url", url]) == 0
+    finally:
+        event.remove(Engine, "engine_connect", connected)
+    assert seen and all(seen), seen
+
+
+@pytest.mark.skipif(os.name != "posix", reason="file modes are POSIX's")
+def test_db_upgrade_makes_a_sqlite_file_its_users_alone(tmp_path: Path) -> None:
+    """Security review L2: the file the engine's first command makes holds bookings and secrets."""
+    before = os.umask(0o022)
+    try:
+        assert main(["db", "upgrade", "--url", f"sqlite:///{tmp_path / 'scheduler.db'}"]) == 0
+    finally:
+        os.umask(before)
+    assert {found.name: stat.S_IMODE(found.stat().st_mode) for found in tmp_path.iterdir()} == {"scheduler.db": 0o600}
 
 
 def test_db_upgrade_reads_the_url_from_the_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -338,6 +374,7 @@ WORKER_ENV = (
     ENV_SCHEDULES,
     ENV_LOCALE,
     *(f"OPEN_SCHEDULER_{name}" for name in FILE_NAMES),
+    *(f"{ENV_SECRET_KEY}{suffix}" for suffix in ("", "_FILE", "_OLD", "_OLD_FILE")),
 )
 
 
@@ -445,6 +482,92 @@ def test_worker_usage_errors(
         main(["worker", *url])
     assert exit_.value.code == 2
     assert name in capsys.readouterr().err
+
+
+KEY = "k" * 32  # the API's key, as text
+
+
+def sealed_webhook(url: str, receiver: Receiver) -> WebhookSecretOut:
+    """A webhook made through an API with the key, so its secret is sealed, and an event queued for it."""
+    api = Scheduler(url, load_entry_points=False, webhooks_allow_private_networks=True)
+    api.secrets = SecretBox(key_from_text(KEY))
+    try:
+        check_fingerprint(api.db, api.secrets)  # as `serve` does at its start
+        with api.session("acme", User(id="setup")) as s:
+            made = s.webhooks.create(WebhookIn(url=f"{receiver.url}/in", events=["workspace.*"]))
+            workspace(s, "Lab")
+    finally:
+        api.db.engine.dispose()
+    return made
+
+
+@pytest.mark.parametrize("from_file", [False, True])
+def test_a_worker_with_the_apis_key_delivers_to_a_webhook_whose_secret_is_sealed(
+    from_file: bool, tmp_path: Path, capsys: pytest.CaptureFixture[str], worker_env: pytest.MonkeyPatch
+) -> None:
+    """The worker reads the key as `serve` does (OPEN_SCHEDULER_SECRET_KEY, or the file _FILE names), so a worker of
+    its own opens the secrets the API sealed (M9 spec §2.5)."""
+    url = upgraded(tmp_path, capsys)
+    receiver = Receiver()
+    try:
+        made = sealed_webhook(url, receiver)
+        if from_file:
+            (tmp_path / "key").write_text(KEY + "\n")
+            worker_env.setenv(f"{ENV_SECRET_KEY}_FILE", str(tmp_path / "key"))
+        else:
+            worker_env.setenv(ENV_SECRET_KEY, KEY)
+        worker_env.setenv(ENV_ALLOW_PRIVATE, "true")
+        ran: list[JobsRun] = []
+        worker_env.setattr(Scheduler, "run_worker", lambda self, **options: ran.append(self.run_due_jobs()))  # pyright: ignore[reportUnknownLambdaType]
+        assert main(["worker", "--url", url]) == 0
+        assert ran == [JobsRun(done=1, retried=0, failed=0)]
+        [got] = receiver.received
+    finally:
+        receiver.close()
+    assert StandardWebhook(made.secret).verify(got.body, got.headers)["type"] == "workspace.created"
+    assert "secret key set" in capsys.readouterr().out
+
+
+def test_a_worker_without_the_key_of_a_database_with_sealed_secrets_says_so_at_start(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], worker_env: pytest.MonkeyPatch
+) -> None:
+    """Rather than start and fail every delivery to a sealed secret later, it names the key it lacks, and runs nothing;
+    another key than the database's is refused as `serve` refuses it."""
+    url = upgraded(tmp_path, capsys)
+    receiver = Receiver()
+    try:
+        sealed_webhook(url, receiver)
+        started: list[Scheduler] = []
+        worker_env.setattr(Scheduler, "run_worker", lambda self, **options: started.append(self))  # pyright: ignore[reportUnknownLambdaType]
+        assert main(["worker", "--url", url]) == 1
+        captured = capsys.readouterr()
+        assert captured.out == ""
+        assert ENV_SECRET_KEY in captured.err and "sealed" in captured.err
+        worker_env.setenv(ENV_SECRET_KEY, "z" * 32)
+        assert main(["worker", "--url", url]) == 1
+        assert "another secret key" in capsys.readouterr().err
+        assert started == []
+        assert receiver.received == []
+    finally:
+        receiver.close()
+
+
+def test_a_worker_without_a_key_starts_where_nothing_is_sealed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], worker_env: pytest.MonkeyPatch
+) -> None:
+    url = upgraded(tmp_path, capsys)
+    started: list[Scheduler] = []
+    worker_env.setattr(Scheduler, "run_worker", lambda self, **options: started.append(self))  # pyright: ignore[reportUnknownLambdaType]
+    assert main(["worker", "--url", url]) == 0
+    assert started[0].secrets is None
+
+
+def test_the_old_key_needs_the_new_one(worker_env: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    worker_env.setenv(f"{ENV_SECRET_KEY}_OLD", KEY)
+    with pytest.raises(SystemExit) as exit_:
+        main(["worker", "--url", "sqlite://"])
+    assert exit_.value.code == 2
+    assert f"{ENV_SECRET_KEY}_OLD" in capsys.readouterr().err
 
 
 def lines_of(stream: Any) -> "queue.Queue[str]":

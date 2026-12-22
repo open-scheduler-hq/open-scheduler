@@ -193,6 +193,7 @@ def _person_type(session: SchedulerSession, row: DirectoryRow, language: Languag
             capacity_unit=_pick(_UNIT, language),
             default_capacity=Decimal(8),
             field_defs=builtin_defs(language, None),
+            people=True,
             external_id=PERSON_EXTERNAL_ID,
         )
     )
@@ -200,9 +201,12 @@ def _person_type(session: SchedulerSession, row: DirectoryRow, language: Languag
 
 
 def complete_type(session: SchedulerSession, kind: ResourceTypeOut, language: str) -> list[str]:
-    """Add the built-in fields `kind` lacks, after its own, and name the type itself in the manager field. Returns
-    what it found: `products.field_restored` per field added or repaired, `products.field_wrong_type` per built-in key
-    the type has with another type (left as it is: its values would be lost)."""
+    """Add the built-in fields `kind` lacks, after its own, and name the type itself in the manager field; and say its
+    rows are people (`people`, M3 spec §2.3), which a type made before that, or by a template, may not. Returns what
+    it found: `products.field_restored` per field added or repaired, `products.field_wrong_type` per built-in key the
+    type has with another type (left as it is: its values would be lost)."""
+    if not kind.people:  # a member's booking on a person without an account would be their own
+        kind = session.resource_types.update(kind.id, ResourceTypePatch(people=True))
     defs = list(kind.field_defs)
     have = {d.key: d for d in defs}
     found: list[str] = []

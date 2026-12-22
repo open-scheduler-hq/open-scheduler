@@ -29,6 +29,8 @@ export interface EquipmentCategory {
   qualificationRequired: boolean;
   /** Its booking type takes no new bookings: archived (or a prototype, which takes none at all). */
   archived: boolean;
+  /** The calendar of its opening hours (its resource type's), or null: open at any time. */
+  calendarId: string | null;
 }
 
 export interface EquipmentSite {
@@ -90,6 +92,7 @@ export async function readEquipment(
         handover: booked.handover ?? 'none',
         qualificationRequired: category.qualification_required,
         archived: booked.archived || booked.prototype === true,
+        calendarId: type.calendar_id ?? null,
       },
     ];
   });

@@ -11,7 +11,7 @@ from open_scheduler.schemas import NodeIn, NodeOut, NodePatch
 from open_scheduler.service import SchedulerSession
 from open_scheduler.storage.models import WorkspaceNode
 
-from .build import at, book, booking_type, issue_codes, place, resource, workspace
+from .build import at, book, booking_type, issue_codes, place, problems, resource, workspace
 
 
 def layout(s: SchedulerSession, workspace_id: uuid.UUID) -> dict[uuid.UUID | None, list[uuid.UUID]]:
@@ -195,3 +195,26 @@ def test_adding_a_node_reads_its_siblings_at_most_not_the_whole_tree(s: Schedule
     assert layout(s, ws.id)[group.id][0] == first.id
     shifted = [e for e in s.events.list(after=cursor).items if e.type == "node.updated"]
     assert len(shifted) == 21  # the children it moved down, each once
+
+
+def test_a_tree_is_at_most_20_levels_deep(s: SchedulerSession) -> None:
+    """A node's depth counts itself and its parents (a root is 1). An add or a move that would put a node deeper than
+    20 levels is refused, so a tree's walks (moves, deletes, an import's paths) stay short."""
+    ws = workspace(s)
+    chain = [place(s, ws, "1")]
+    for level in range(2, 21):
+        chain.append(place(s, ws, str(level), parent=chain[-1]))
+    with pytest.raises(ValidationFailed) as error:
+        place(s, ws, "21", parent=chain[-1])
+    assert problems(error.value) == [("node.too_deep", ("parent_id",), {"max": 20})]
+    room = resource(s, "Room")
+    with pytest.raises(ValidationFailed):
+        place(s, ws, room, parent=chain[-1])
+    place(s, ws, room, parent=chain[-2])  # the 20th level
+    # moving a group of two levels: under the 18th it ends at 20, under the 19th it would end at 21
+    pair = place(s, ws, "Pair")
+    place(s, ws, "Inner", parent=pair)
+    s.nodes.update(pair.id, NodePatch(parent_id=chain[17].id))
+    with pytest.raises(ValidationFailed) as error:
+        s.nodes.update(pair.id, NodePatch(parent_id=chain[18].id))
+    assert problems(error.value) == [("node.too_deep", ("parent_id",), {"max": 20})]

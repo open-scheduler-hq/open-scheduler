@@ -79,6 +79,7 @@ A shared record: applying makes a new one for each item.
 - `default_capacity`: number; > 0; ≤ 99999999.9999; default `1`.
 - `field_defs`: list of `FieldDef`.
 - `calendar`: `{"$ref": …}` or null.
+- `people`: boolean; default `false`. Its resources are people: one that isn't linked to a user (`user_id` null) is someone else, so a booking on it is never a user's own, whoever it's for; and their `active_until`, a person's last day, shows only to users who may see their private fields. False: things, such as rooms and devices, which a booking for oneself may name. Turning it off takes `tenant.admin`, since it shows those dates.
 - `description`: string or null; at most 10000 characters.
 - `metadata`: JSON object.
 
@@ -94,7 +95,7 @@ A shared record: applying makes a new one for each item.
 - `fields`: JSON object.
 - `calendar`: `{"$ref": …}` or null.
 - `user_id`: string or null; at least 1 character; at most 255 characters.
-- `active_until`: a date, `YYYY-MM-DD` or null. The last day it's in use, in the workspace's zone: a timeline of a window that starts after it leaves the resource out unless it has a booking there; listing and booking it are unchanged. None: always.
+- `active_until`: a date, `YYYY-MM-DD` or null. The last day it's in use, in the workspace's zone: a timeline of a window that starts after it leaves the resource out unless it has a booking there; listing and booking it are unchanged. None: always. A person's (a resource of a type that holds `people`) shows only to users who may see their private fields: null to others, whose timelines leave the person out only once it has passed, whatever the window; sent back as null by them it changes nothing, and a date or a move to a type that doesn't hold people is 422 `field.private`.
 - `description`: string or null; at most 10000 characters.
 - `metadata`: JSON object.
 
@@ -182,7 +183,7 @@ Sample bookings, only when asked for. `resources`: each a `{"$ref": …}`, or `{
 - `type`: `{"$ref": …}`; required.
 - `start`: an ISO 8601 time; required.
 - `end`: an ISO 8601 time; required.
-- `resources`: list of `AllocationIn`; required.
+- `resources`: list of `AllocationIn`; required; at most 100 items.
 - `fields`: JSON object.
 - `description`: string or null; at most 10000 characters.
 - `metadata`: JSON object.

@@ -8,7 +8,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from sqlalchemy import and_, or_, select
 
 from ..hooks import BookingFacts, User
-from ..storage.models import BookingType, Resource, Role, RoleAssignment
+from ..storage.models import BookingType, Resource, ResourceType, Role, RoleAssignment
 from ..storage.tenant import OSSession
 
 __all__ = [
@@ -17,7 +17,9 @@ __all__ = [
     "default_booked_for",
     "followed_booked_for",
     "load_assignments",
+    "people_types",
     "permissions_from",
+    "unlinked_people",
     "users_in",
     "users_of",
 ]
@@ -33,6 +35,31 @@ def users_of(s: OSSession, resource_ids: Iterable[uuid.UUID]) -> dict[uuid.UUID,
         return {}
     rows = s.execute(select(Resource.id, Resource.user_id).where(Resource.id.in_(ids), Resource.user_id.is_not(None)))
     return {id: user for id, user in rows if user is not None}
+
+
+def unlinked_people(s: OSSession, resource_ids: Iterable[uuid.UUID]) -> set[uuid.UUID]:
+    """Those of these resources that are people without a user: rows of a type whose rows are people (`people`) that
+    aren't linked to one. Each is someone else, whoever asks (M3 spec §2.3)."""
+    ids = list(dict.fromkeys(resource_ids))
+    if not ids:
+        return set()
+    found = s.scalars(
+        select(Resource.id)
+        .join(ResourceType, ResourceType.id == Resource.resource_type_id)
+        .where(Resource.id.in_(ids), Resource.user_id.is_(None), ResourceType.people.is_(True))
+    )
+    return set(found)
+
+
+def people_types(s: OSSession, type_ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, bool]:
+    """Whether each of these resource types holds people (`people`), for those that exist."""
+    ids = list(dict.fromkeys(type_ids))
+    if not ids:
+        return {}
+    return {
+        id: people
+        for id, people in s.execute(select(ResourceType.id, ResourceType.people).where(ResourceType.id.in_(ids)))
+    }
 
 
 def users_in(resource_ids: Iterable[uuid.UUID], users: Mapping[uuid.UUID, str]) -> list[str]:
@@ -75,10 +102,12 @@ def booking_facts(
     *,
     private: bool = False,
     handover_self: bool = False,
+    unlinked: bool = False,
 ) -> BookingFacts:
     """What `user_id` is to a booking (M3 spec §2.3); `users`: the users its resources are; `private`: whether its
-    type is private (§4.1); `handover_self`: whether its type says `handover: "self"` (M8 spec §5.1)."""
-    own = booked_for == user_id and all(user == user_id for user in users)
+    type is private (§4.1); `handover_self`: whether its type says `handover: "self"` (M8 spec §5.1); `unlinked`:
+    whether one of its resources is a person without a user, someone else, so it's nobody's own."""
+    own = booked_for == user_id and not unlinked and all(user == user_id for user in users)
     involved = user_id in (created_by, booked_for) or user_id in users
     return BookingFacts(own=own, involved=involved, private=private, handover_self=handover_self)
 

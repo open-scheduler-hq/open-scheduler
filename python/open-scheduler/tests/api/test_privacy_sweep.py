@@ -1155,9 +1155,11 @@ def _(frank: TestClient, s: Seed) -> None:
 
 @probe("POST", "/templates/describe")
 def _(frank: TestClient, s: Seed) -> None:
-    """The document's own texts, and nothing of any tenant."""
+    """A whole document needs `tenant.admin`, as applying it does; then the document's own texts, and nothing of any
+    tenant."""
     document = {"format": 1, "name": "Mine", "workspace": {"name": "Mine"}}
-    answer = ask(frank, "POST", "/templates/describe", {"template": document, "locale": "en"}, status=200)
+    ask(frank, "POST", "/templates/describe", {"template": document, "locale": "en"}, status=403)
+    answer = ask(auditor(frank), "POST", "/templates/describe", {"template": document, "locale": "en"}, status=200)
     assert answer == {
         "name": "Mine",
         "description": None,

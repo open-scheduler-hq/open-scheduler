@@ -19,7 +19,11 @@ How a cell becomes a value:
 Columns of `principals` and `image` fields are left alone: neither can be written from text. An empty cell clears its
 field, its description or (with a unique-field match) nothing of the external id; a column the file doesn't have keeps
 what's stored. A cell starting with `'` and then a character a spreadsheet would run as a formula loses the `'` (the
-export's guard)."""
+export's guard).
+
+The tree's work is bounded, since the import holds the write while it does it: a path names at most 10 levels
+(`csv.path_too_deep`), and an import makes at most 500 groups (`csv.too_many_groups` on the row that would make
+more); either is its row's error, so nothing is kept."""
 
 import json
 import re
@@ -52,9 +56,11 @@ from ..schemas import (
 )
 from .csv_format import FORMULA_STARTS, parse_csv
 
-__all__ = ["MAX_CHARS", "MAX_ROWS", "import_resources"]
+__all__ = ["MAX_CHARS", "MAX_NEW_GROUPS", "MAX_PATH", "MAX_ROWS", "import_resources"]
 
 MAX_ROWS = 5_000
+MAX_PATH: Final = 10  # names in a path
+MAX_NEW_GROUPS = 500  # groups one import makes
 MAX_CHARS: Final = IMPORT_MAX_CHARS
 _SEPARATOR: Final = " / "  # the export's, between a path's names
 _OWN: Final = ("external_id", "name", "path", "capacity", "description")
@@ -341,6 +347,8 @@ class _Import:
                 row.errors.append(_issue("value.invalid", column, reason=str(error)))
         if "capacity" in row.cells and row.cells["capacity"] and _number(row.cells["capacity"]) is None:
             row.errors.append(_issue("value.invalid", "capacity", reason="number"))
+        if self.workspace_id is not None and len(_segments(row.cells.get("path", ""))) > MAX_PATH:
+            row.errors.append(_issue("csv.path_too_deep", "path", max=MAX_PATH))
         return row
 
     def index(self, rows: Sequence[_Row]) -> None:
@@ -492,6 +500,11 @@ class _Import:
                     return
                 row.values[key] = str(made.resource_id)
                 del row.refs[key]
+        segments = _segments(row.cells.get("path", ""))
+        tree = self.tree
+        if tree is not None and row.outcome != "unchanged" and tree.made + tree.missing(segments) > MAX_NEW_GROUPS:
+            row.errors.append(_issue("csv.too_many_groups", "path", max=MAX_NEW_GROUPS))
+            return
         try:
             if row.outcome == "create":
                 self.create(row)
@@ -500,7 +513,7 @@ class _Import:
                 if self.tree is not None and row.resource_id is not None and row.cells.get("name"):
                     self.tree.names[row.resource_id] = row.cells["name"]  # later rows' paths name it so
             if self.tree is not None and row.resource_id is not None and row.outcome != "unchanged":
-                self.tree.place(row.resource_id, _segments(row.cells.get("path", "")), row.cells.get("name", ""))
+                self.tree.place(row.resource_id, segments, row.cells.get("name", ""))
         except SchedulerError as error:
             row.errors.extend(_issues(error))
         except pydantic.ValidationError as error:
@@ -590,6 +603,7 @@ class _Tree:
 
     def __init__(self, session: Session, workspace_id: uuid.UUID) -> None:
         self.session, self.workspace_id = session, workspace_id
+        self.made = 0  # groups this import made
         nodes = sorted(session.nodes.list(workspace_id), key=lambda n: n.position)
         self.by_parent: dict[uuid.UUID | None, list[NodeOut]] = {}
         self.by_resource: dict[uuid.UUID, NodeOut] = {}
@@ -620,6 +634,10 @@ class _Tree:
             parent = child.id
         return parent, len(segments)
 
+    def missing(self, segments: Sequence[str]) -> int:
+        """How many groups placing under the path would make."""
+        return len(segments) - self.find(segments)[1]
+
     def of(self, resource_id: uuid.UUID) -> NodeOut | None:
         return self.by_resource.get(resource_id)
 
@@ -643,6 +661,7 @@ class _Tree:
         for segment in segments[covered:]:
             group = self.session.nodes.create(self.workspace_id, NodeIn(parent_id=parent, label=segment))
             self.add(group)
+            self.made += 1
             parent = group.id
         if node is None:
             made = self.session.nodes.create(self.workspace_id, NodeIn(parent_id=parent, resource_id=resource_id))

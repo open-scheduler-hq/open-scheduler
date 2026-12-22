@@ -204,6 +204,9 @@ def test_refusals(client: TestClient, hooks: HeaderHooks) -> None:
     assert items(booking_type_id=theirs) == [("reference.not_found", ["booking_type_id"])]
     reasons = client.get(path, params={**base, "to": "2027-02-16T00:00:00Z"}).json()["errors"][0]["params"]
     assert reasons["reason"] == "window_too_long"
+    # A slot longer than the search's 62 days says so with the number, as the window does; `too_long` is a list's.
+    length = client.get(path, params={**base, "length": "P63D"}).json()["errors"][0]
+    assert (length["path"], length["params"]) == (["length"], {"reason": "window_too_long", "max_days": 62})
     problem(client.get(path, params={**base, "workspace_id": "00000000-0000-0000-0000-000000000001"}), 404, "not_found")
     hooks.deny = {"workspace.view"}
     problem(client.get(path, params=base), 403, "forbidden")

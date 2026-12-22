@@ -112,9 +112,10 @@ def _ui_address(plugin: str, module: UiModule | None) -> str | None:
 
 class SchedulerSession:
     """The operations for one tenant and one user. Each call runs in its own transaction, or joins this session's
-    `write()` or `read()` when one is running in the thread (M4 spec §13.3)."""
+    `write()` or `read()` when one is running in the thread (M4 spec §13.3). `secrets`: the scheduler's store, which
+    seals webhook secrets (M9 spec §2.5)."""
 
-    def __init__(self, ctx: Context, hub: Hub) -> None:
+    def __init__(self, ctx: Context, hub: Hub, *, secrets: SecretStore | None = None) -> None:
         self._ctx = ctx
         self._hub = hub
         self.workspaces = Workspaces(ctx)
@@ -138,7 +139,7 @@ class SchedulerSession:
         self.approval_substitutes = ApprovalSubstitutes(ctx)
         self.events = Events(ctx)
         self.live = Live(ctx)
-        self.webhooks = Webhooks(ctx)
+        self.webhooks = Webhooks(ctx, secrets)
         self.notices = Inbox(ctx)
         self.templates = Templates(ctx, self)
         self.products = Products(ctx, self)
@@ -529,7 +530,7 @@ class Scheduler:
             claims=Claims(claims),
             plugin=plugin,
         )
-        yield SchedulerSession(ctx, self.hub)
+        yield SchedulerSession(ctx, self.hub, secrets=self.secrets)
 
     def holders(self, tenant_id: str, workspace_id: uuid.UUID, permission: str) -> set[str]:
         """The users who hold `permission` in the workspace (M7 spec §2.4): named in role assignments of roles holding

@@ -4,7 +4,6 @@ doesn't cover the app's tables. The admin's changes (part D) go through `api.rou
 with the library first and counts the admins (`admins`)."""
 
 import logging
-import re
 import uuid
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
@@ -19,6 +18,7 @@ from open_scheduler.storage import lowercase
 
 from .accounts import check_name
 from .clock import Clock
+from .domains import ascii_domain, email_domain
 from .errors import AppError
 from .org_settings import organization_settings
 from .second_factor import has_second_factor
@@ -84,7 +84,6 @@ TENANT_KEPT: Final = timedelta(hours=24)
 MAX_DOMAINS: Final = 50
 
 _log: Final = logging.getLogger("open_scheduler_app")
-_LABEL: Final = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 
 MAX_PAGE: Final = 200
 
@@ -418,39 +417,18 @@ def member_count(s: Session, organization_id: uuid.UUID) -> int:
     )
 
 
-def _domain(value: str) -> str | None:
-    """A domain name as auto-join compares it: lowercase, IDNA-encoded, labels of letters, digits and hyphens, at
-    least one dot; None for anything else."""
-    if not value or value != value.strip():
-        return None
-    try:
-        encoded = value.lower().encode("idna").decode("ascii")
-    except UnicodeError:
-        return None
-    labels = encoded.split(".")
-    if len(labels) < 2 or len(encoded) > 253 or not all(_LABEL.fullmatch(label) for label in labels):
-        return None
-    return encoded
-
-
-def check_domains(domains: Sequence[str]) -> list[str]:
-    """An organization's auto-join domains as stored: each one's form for comparing, each once, in the order given;
-    422 `domain.invalid` at the first that isn't a domain name (a URL, an address, a single label, a wildcard)."""
+def check_domains(domains: Sequence[str], field: str = "auto_join_domains") -> list[str]:
+    """Domains as stored (an organization's auto-join domains): each one's form for comparing (`ascii_domain`, IDNA
+    2008), each once, in the order given; 422 `domain.invalid` at the first that isn't a domain name (a URL, an
+    address, a single label, a wildcard)."""
     found: list[str] = []
     for position, value in enumerate(domains):
-        domain = _domain(value)
+        domain = ascii_domain(value)
         if domain is None:
-            raise AppError(422, "domain.invalid", errors=at("domain.invalid", "auto_join_domains", position))
+            raise AppError(422, "domain.invalid", errors=at("domain.invalid", field, position))
         if domain not in found:
             found.append(domain)
     return found
-
-
-def email_domain(email: str) -> str | None:
-    """The domain of an address as auto-join matches it; None when there's none or it can't be IDNA-encoded (it
-    then matches nothing)."""
-    _, at_sign, domain = email.rpartition("@")
-    return _domain(domain) if at_sign else None
 
 
 def forget_leftovers(state: "AppState", organization_id: uuid.UUID, user_id: uuid.UUID) -> None:
@@ -515,16 +493,16 @@ def join_organization(
     return True
 
 
-def auto_join(state: "AppState", user_id: uuid.UUID) -> list[uuid.UUID]:
+def auto_join(state: "AppState", user_id: uuid.UUID, *, only: uuid.UUID | None = None) -> list[uuid.UUID]:
     """The organizations an account joins once its sign-up address is verified the first time, by the account's
-    holder (decision 22): those `claiming` it, each with its default groups that are left, after what a
-    half-finished removal left of the account there is gone (`forget_leftovers`). The organizations it
-    joined. Call it after the verifying write committed."""
+    holder (decision 22): those `claiming` it (`only` that one, when given: a provider bound to it vouched for the
+    address), each with its default groups that are left, after what a half-finished removal left of the account
+    there is gone (`forget_leftovers`). The organizations it joined. Call it after the verifying write committed."""
     with reading(state.database) as s:
         user = s.get(UserRow, user_id)
         if user is None or user.disabled_at is not None or user.email_verified_at is None:
             return []
-        found = claiming(s, user)
+        found = [organization for organization in claiming(s, user) if only is None or organization == only]
     joined: list[uuid.UUID] = []
     if not found:
         return joined

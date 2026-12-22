@@ -466,7 +466,9 @@ def patch_user(user_id: uuid.UUID, body: InstanceUserPatchIn, state: State, call
 @instance_routes.post("/instance/users/{user_id}/reset-link")
 def reset_link(user_id: uuid.UUID, state: State, caller: InstanceWrite) -> LinkOut:
     """A link that sets the account's password once, within an hour, for an installation without email: as the
-    CLI's. Its holder still needs the account's second factor, and it verifies nothing. 409 `user.disabled`."""
+    CLI's. Its holder still needs the account's second factor, unless the account's email is unverified: then the
+    second factor and its identities at providers go, as with an emailed reset. It verifies nothing. 409
+    `user.disabled`."""
     with writing(state.database) as s:
         user = find_user(s, user_id)
         if user.disabled_at is not None:
@@ -530,6 +532,7 @@ def _provider_out(state: AppState, provider: Provider) -> OidcProviderOut:
         default_groups=list(provider.default_groups),
         groups_claim=provider.groups_claim,
         sync_groups=provider.sync_groups,
+        email_domains=list(provider.email_domains),
         source=provider.source,
         shadowed=provider.shadowed,
         redirect_uri=redirect_uri(state, provider.slug),

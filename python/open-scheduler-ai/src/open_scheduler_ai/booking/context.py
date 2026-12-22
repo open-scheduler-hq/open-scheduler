@@ -111,10 +111,12 @@ def booking_context(
     kinds = {k.id: k for k in read.resource_types}
     placed = {n.resource_id for n in read.nodes if n.resource_id is not None}
     me = session.user.id
+    people = {k.id for k in read.resource_types if k.people}  # M3 spec §2.3
+    people |= {r.resource_type_id for r in read.resources if r.user_id is not None}
     every = {str(t.id) for t in open_types}
     bookable: list[BookableResource] = []
     for resource in read.resources:
-        if resource.id not in placed or not _yours_or_allowed(resource, me, others):
+        if resource.id not in placed or not _yours_or_allowed(resource, me, others, people):
             continue
         not_for = refused.get(str(resource.id), set())
         if every and not_for >= every:
@@ -159,7 +161,12 @@ def booking_context(
     )
 
 
-def _yours_or_allowed(resource: ResourceOut, me: str, others: bool) -> bool:
-    """Whether the person may book with it: anything with `workspace.book_others`; else nothing that is another
-    person (M3 spec §2.2: one's own booking has no other user among its resources)."""
-    return others or resource.user_id is None or resource.user_id == me
+def _yours_or_allowed(resource: ResourceOut, me: str, others: bool, people: Collection[uuid.UUID]) -> bool:
+    """Whether the person may book with it, and its name may go to the model: anything with `workspace.book_others`;
+    else their own row and items, never another person's row (M3 spec §2.2: one's own booking has no other user among
+    its resources). A row no one is linked to is a person's when its type is one of `people`: a type whose rows are
+    people, or one with a row linked to someone in the workspace. A colleague not linked yet is a person all the
+    same."""
+    if others or resource.user_id == me:
+        return True
+    return resource.user_id is None and resource.resource_type_id not in people

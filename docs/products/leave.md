@@ -78,7 +78,8 @@ the sidebar.
   names a team the list doesn't have yet, its check offers to add it.
 - **Locations** (in the sidebar) are where people work. Each has its own public holidays (a country and region), time
   zone and working week. Setup made the first one from your company. A person works their
-  location's week unless their page in People gives them a "Working week" of their own, as a part-timer has.
+  location's week unless their page in People gives them a "Working week" of their own, as a part-timer has. A
+  working week isn't private: colleagues see it on the person's page, as the calendar's shading shows it anyway.
 - **Someone who leaves.** Set their Left date: after that day they're hidden from the calendars, and People shows them
   under "Show former staff". "Remove" on their page deletes a person who has no leave, and keeps someone who has leave
   as former staff, without their name and details, so balances and reports stay right.

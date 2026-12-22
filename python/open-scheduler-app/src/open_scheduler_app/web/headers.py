@@ -26,7 +26,12 @@ _HSTS: Final = "max-age=31536000"  # no includeSubDomains: the operator's other 
 
 class SecurityHeaders:
     """Adds the content security policy and its companions to every answer, HSTS over https, and `Cache-Control:
-    no-store` to the app's API answers (and to the library's that don't set their own)."""
+    no-store` to the app's API answers (and to the library's that don't set their own).
+
+    `Cross-Origin-Resource-Policy: same-origin` refuses only another site's no-cors loads (`<img>`, `<script>`
+    without `crossorigin`): what other origins use goes through CORS, which it doesn't touch. Pictures are fetched
+    by the client and shown from `blob:` (M8 spec §6.1), plugins' UI modules come by `import()`, and calendar feeds
+    are read by calendar servers, not pages. A route that means to be embedded elsewhere sets its own."""
 
     def __init__(self, app: ASGIApp, *, https: bool) -> None:
         self.app = app
@@ -45,6 +50,9 @@ class SecurityHeaders:
                 headers.setdefault("X-Content-Type-Options", "nosniff")
                 headers.setdefault("Referrer-Policy", "same-origin")
                 headers.setdefault("Permissions-Policy", PERMISSIONS_POLICY)
+                headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+                headers.setdefault("Cross-Origin-Resource-Policy", "same-origin")
+                headers.setdefault("X-Frame-Options", "DENY")  # frame-ancestors 'none', for browsers before CSP 2
                 if self.https:
                     headers.setdefault("Strict-Transport-Security", _HSTS)
                 if path.startswith("/api/app/"):

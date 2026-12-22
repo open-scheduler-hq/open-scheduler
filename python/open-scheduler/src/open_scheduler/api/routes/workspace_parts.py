@@ -198,7 +198,7 @@ def get_timeline(
     resources in this tree: no ids, types or details. `non_working` holds each calendar's non-working time, once per
     calendar a resource in the tree uses; `blocked_periods` those that overlap the window. A resource whose
     `active_until` is before the window's first day and that has no booking in it is left out, with its node, unless
-    `include_inactive` (M10 spec §3.15)."""
+    `include_inactive` (M10 spec §3.15); a person's last day the user may not see counts from today instead."""
     return s.timeline(workspace_id, start=start, end=end, locale=locale, include_inactive=include_inactive)
 
 

@@ -60,19 +60,23 @@ def call(
     for_admin: bool = False,
     throttled: bool = True,
 ) -> Answer:
-    """The provider's answer to `request` for `feature`; `settings` overrides the effective provider (the test call).
-    Raises 409 `ai.not_configured`, 429 `ai.throttled`/`ai.ceiling`, or the provider's error as a problem.
-    `throttled` False: the ceiling only, for a call the person's request was counted for already."""
+    """The provider's answer to `request` for `feature`; `settings` overrides the effective provider (the test call of
+    settings the organization typed: its own key). Raises 409 `ai.not_configured`, 429 `ai.throttled`/`ai.ceiling`,
+    or the provider's error as a problem. `throttled` False: the ceiling only, for a call the person's request was
+    counted for already. A call on the organization's own key is counted as its own, and held only to its own
+    ceiling."""
     chosen = settings or found.provider
     if chosen is None:
         raise InvalidState("AI isn't set up for this organization", code="ai.not_configured")
+    own = settings is not None or found.own_key
     check_limits(
         scheduler,
         tenant_id,
         user_id,
         feature,
         throttle=found.throttle.get(feature, found.throttle["setup"]) if throttled else None,
-        ceiling=found.ceiling,
+        ceiling=found.own_ceiling if own else found.ceiling,
+        own_key=own,
     )
     started = time.monotonic()
     usage: Usage | None = None
@@ -88,7 +92,7 @@ def call(
         raise problem_of(error, for_admin=for_admin) from None
     finally:
         _close(provider)
-        record_usage(scheduler, tenant_id, feature, usage, error=code is not None)
+        record_usage(scheduler, tenant_id, feature, usage, error=code is not None, own_key=own)
         _log.info(
             "ai call: feature=%s duration_ms=%d input_tokens=%d output_tokens=%d code=%s",
             feature,

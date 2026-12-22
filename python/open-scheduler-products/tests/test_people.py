@@ -75,7 +75,7 @@ def test_a_member_sees_no_private_field_and_cannot_search_by_email(place: Place)
     found = place.call("GET", PEOPLE, status=200, user="member")
     [anna] = found["items"]
     assert "email" not in anna["fields"] and "joined" not in anna["fields"]
-    assert anna["weeks"] is None and anna["link_conflict_user_id"] is None
+    assert anna["weeks"] == [] and anna["link_conflict_user_id"] is None  # a working week isn't private (L2)
     assert place.call("GET", PEOPLE, status=200, user="member", params={"q": "anna@x"})["items"] == []
 
 

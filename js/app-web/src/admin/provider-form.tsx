@@ -1,9 +1,9 @@
 /**
  * A sign-in provider's form: `ProviderIn`'s fields, slug and issuer fixed once made (the
  * server answers `value.fixed`), the client secret write-only (empty keeps it; "Remove the client secret" makes it a
- * public client), scopes as lines, the organization from the instance's. Syncing groups needs a groups claim and an
- * organization, checked here since the server says so without a field. `default_groups` is the API's: shown, never
- * sent. Saving goes through the confirmation the server may ask for.
+ * public client), scopes and email domains as lines, the organization from the instance's. Syncing groups needs a
+ * groups claim and an organization, checked here since the server says so without a field. `default_groups` is the
+ * API's: shown, never sent. Saving goes through the confirmation the server may ask for.
  */
 
 import { unwrap } from '../api/problems';
@@ -32,18 +32,21 @@ export interface ProviderValues {
   organization_id: string | null;
   groups_claim: string | null;
   sync_groups: boolean;
+  email_domains: string[];
 }
 
 /** The values in `data`, checked: syncing groups without a claim or an organization is refused at those fields. */
 export function providerValues(data: FormData): ProviderValues {
   const text = (name: string) => String(data.get(name) ?? '').trim();
+  const lines = (name: string) =>
+    text(name)
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean);
   const values: ProviderValues = {
     name: text('name'),
     client_id: text('client_id'),
-    scopes: text('scopes')
-      .split('\n')
-      .map((line) => line.trim())
-      .filter(Boolean),
+    scopes: lines('scopes'),
     email_verified_claim: text('email_verified_claim'),
     allow_sign_up: data.get('allow_sign_up') !== null,
     link_by_email: data.get('link_by_email') !== null,
@@ -52,6 +55,7 @@ export function providerValues(data: FormData): ProviderValues {
     organization_id: text('organization_id') || null,
     groups_claim: text('groups_claim') || null,
     sync_groups: data.get('sync_groups') !== null,
+    email_domains: lines('email_domains'),
   };
   if (values.sync_groups) {
     const missing = [
@@ -213,6 +217,13 @@ export function ProviderForm(props: {
         label={t('app.providers.syncGroups')}
         hint={t('app.providers.syncGroupsHint')}
         defaultChecked={provider?.sync_groups ?? false}
+      />
+      <TextAreaField
+        name="email_domains"
+        label={t('app.providers.emailDomains')}
+        hint={t('app.providers.emailDomainsHint')}
+        rows={2}
+        defaultValue={(provider?.email_domains ?? []).join('\n')}
       />
       {provider && (
         <p className="field-hint">{t('app.providers.defaultGroups', { count: provider.default_groups.length })}</p>

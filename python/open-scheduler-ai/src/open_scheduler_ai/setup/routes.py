@@ -2,23 +2,26 @@
 `DELETE setup/{id}` for the setup's own person only (anyone else, an admin included, gets 404)."""
 
 import uuid
+from datetime import datetime
 from typing import Annotated, Any, Literal, cast
 
 from fastapi import Response
 from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator
 from pydantic_core import PydanticCustomError
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 
 from open_scheduler.errors import InvalidState, NotFound
 from open_scheduler.plugins import Public, Session, queue, router
 from open_scheduler.schemas import LocaleTag
+from open_scheduler.service import SchedulerSession
 
 from ..limits import check_limits
 from ..models import AiSetup
 from ..plugin import ai_plugin
 from ..settings import effective
 from ..usage_out import TokenUsage
-from .turns import KIND
+from .turns import KIND, RUNNING
 
 __all__ = ["SetupCreated", "SetupIn", "SetupOut", "setup_routes"]
 
@@ -94,20 +97,42 @@ def _not_found() -> NotFound:
     return NotFound("no such setup", code="ai.setup_not_found")
 
 
+def _busy() -> InvalidState:
+    return InvalidState("a setup of this organization is still queued or running", code="ai.setup_busy")
+
+
 @setup_routes.post("/setup", status_code=202)
 def start_setup(body: SetupIn, session: Session, scheduler: Public) -> SetupCreated:
     """Starts a setup (spec §3.1): stores the description with the caller's id and groups, and queues its first turn.
-    The page polls `GET setup/{id}`. 409 `ai.not_configured` when setup isn't on; counted against the setup throttle
+    The page polls `GET setup/{id}`. 409 `ai.not_configured` when setup isn't on; 409 `ai.setup_busy` while one of the
+    organization's setups is queued or running (turns run earliest first, two at once in the whole instance: one
+    organization's backlog held everyone else's back), counted against nothing. Counted against the setup throttle
     once, whatever its repairs."""
     session.authorize("tenant.admin")
     ai = ai_plugin(scheduler.plugins)
     found = effective(scheduler, ai, session.tenant_id)
     if found.provider is None or "setup" not in found.features:
         raise InvalidState("AI setup isn't on for this organization", code="ai.not_configured")
+    with session.read() as s:
+        if s.scalar(select(AiSetup.id).where(AiSetup.state.in_(RUNNING)).limit(1)) is not None:
+            raise _busy()
     check_limits(
-        scheduler, session.tenant_id, session.user.id, "setup", throttle=found.throttle["setup"], ceiling=found.ceiling
+        scheduler,
+        session.tenant_id,
+        session.user.id,
+        "setup",
+        throttle=found.throttle["setup"],
+        ceiling=found.ceiling,
+        own_key=found.own_key,
     )
     now = scheduler.clock()
+    try:
+        return _store(session, body, now)
+    except IntegrityError:  # another of the organization's setups started meanwhile (the database holds one)
+        raise _busy() from None
+
+
+def _store(session: SchedulerSession, body: SetupIn, now: datetime) -> SetupCreated:
     with session.write() as s:
         row = AiSetup(
             id=uuid.uuid4(),

@@ -9,6 +9,7 @@ import email
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -53,6 +54,108 @@ def test_each_python_package_has_a_readme_and_links(name: str) -> None:
     assert "](../" not in readme and "](./" not in readme, (
         "PyPI shows the README without the repository: no relative links"
     )
+
+
+def pythons_ci_runs() -> list[int]:
+    """The minor versions of Python 3 that CI tests: its matrix names the oldest and the newest supported."""
+    workflow = (REPO / ".github" / "workflows" / "ci.yml").read_text("utf-8")
+    [matrix] = re.findall(r'^\s+python: \["3\.(\d+)", "3\.(\d+)"\]', workflow, re.MULTILINE)
+    return list(range(int(matrix[0]), int(matrix[1]) + 1))
+
+
+@pytest.mark.parametrize("name", PYTHON)
+def test_each_python_package_says_what_it_is_and_runs_on(name: str) -> None:
+    """PyPI's filters: the Python versions from `requires-python` to the newest CI tests, and no license classifier,
+    which PEP 639 replaces with the license expression."""
+    meta = project(name)
+    classifiers = meta["classifiers"]
+    assert isinstance(classifiers, list)
+    minors = pythons_ci_runs()
+    assert meta["requires-python"] == f">=3.{minors[0]}"
+    versions = {c for c in classifiers if re.fullmatch(r"Programming Language :: Python :: 3\.\d+", c)}
+    assert versions == {f"Programming Language :: Python :: 3.{minor}" for minor in minors}
+    for expected in (
+        "Development Status :: 3 - Alpha",
+        "Operating System :: OS Independent",
+        "Framework :: FastAPI",
+        "Topic :: Office/Business :: Scheduling",
+        "Programming Language :: Python :: 3",
+        "Typing :: Typed",
+    ):
+        assert expected in classifiers, f"{name} lacks {expected!r}"
+    assert not [c for c in classifiers if c.startswith("License ::")]
+
+
+def test_the_products_package_says_it_holds_the_products() -> None:
+    """Its page on PyPI names the products, not the template packs it began as (M10 spec §2)."""
+    description = project("open-scheduler-products")["description"]
+    readme = (REPO / "python" / "open-scheduler-products" / "README.md").read_text("utf-8")
+    for text in (str(description), readme):
+        for product in ("Leave", "Equipment & rooms", "Resource planning", "People"):
+            assert product in text, f"{product!r} missing from {text[:80]!r}"
+        assert "template pack" not in text.lower()
+    assert "plugin `products`" in readme or "plugin named `products`" in readme
+
+
+KEYWORDS = ["scheduling", "scheduler", "timeline", "resource planning", "booking", "bryntum"]
+
+
+@pytest.mark.parametrize("folder", NPM)
+def test_each_npm_package_has_keywords(folder: str) -> None:
+    manifest = json.loads((REPO / "js" / folder / "package.json").read_text("utf-8"))
+    keywords = manifest["keywords"]
+    for keyword in KEYWORDS:
+        assert keyword in keywords, f"@open-scheduler/{folder} lacks the keyword {keyword!r}"
+    assert ("web components" in keywords) == (folder == "elements")
+    assert ("react" in keywords) == (folder == "react")
+
+
+def test_the_npm_descriptions_name_every_element_and_component() -> None:
+    """The elements' description names each tag the package defines, the React package's each component it exports."""
+    source = (REPO / "js" / "elements" / "src" / "index.ts").read_text("utf-8")
+    source += (REPO / "js" / "elements" / "src" / "calendar" / "index.ts").read_text("utf-8")
+    tags = set(re.findall(r"registry\.define\('(os-[a-z-]+)'", source))
+    assert {"os-timeline", "os-calendar", "os-balances"} <= tags
+    elements = json.loads((REPO / "js" / "elements" / "package.json").read_text("utf-8"))["description"]
+    assert {tag for tag in tags if f"<{tag}>" not in elements} == set(), elements
+    source = (REPO / "js" / "react" / "src" / "index.ts").read_text("utf-8")
+    source += (REPO / "js" / "react" / "src" / "calendar.ts").read_text("utf-8")
+    components = set(re.findall(r"^export const ([A-Z]\w*) = component<", source, re.MULTILINE))
+    assert {"Timeline", "Calendar", "Balances"} <= components
+    react = json.loads((REPO / "js" / "react" / "package.json").read_text("utf-8"))["description"]
+    assert {name for name in components if f"<{name}>" not in react} == set(), react
+
+
+def test_bryntum_is_a_peer_at_one_patch_line_and_the_workspace_tests_one_version() -> None:
+    """`CLAUDE.md` §3: a host keeps one copy of Bryntum, its own. Every `@bryntum` peer takes the patches of the
+    version the workspace installs and tests (`~`), so a host on a later 8.0 patch installs without a conflict, and
+    Bryntum's own exact pins keep its packages at one version. The workspace installs that version exactly, also where
+    pnpm would add a peer by itself."""
+    tested: set[str] = set()
+    for folder in NPM:
+        manifest = json.loads((REPO / "js" / folder / "package.json").read_text("utf-8"))
+        peers = {k: v for k, v in manifest["peerDependencies"].items() if k.startswith("@bryntum/")}
+        installed = {k: v for k, v in manifest["devDependencies"].items() if k.startswith("@bryntum/")}
+        assert peers and set(peers) == set(installed), f"@open-scheduler/{folder}: install every Bryntum peer exactly"
+        tested |= set(installed.values())
+        assert set(peers.values()) == {f"~{version}" for version in installed.values()}, peers
+    [version] = tested
+    assert re.fullmatch(r"\d+\.\d+\.\d+", version)
+
+
+@pytest.mark.parametrize("folder", NPM)
+def test_the_shipped_source_maps_work_without_the_sources(folder: str) -> None:
+    """The packages ship `dist`, not `src`: a map that points into `../src` without carrying the text leads nowhere. So
+    no declaration maps, and tsc's maps of the JavaScript carry their sources, as Vite's do. A build starts from an
+    empty `dist` (Vite empties it; tsc alone doesn't), so files of an older build aren't packed."""
+    manifest = json.loads((REPO / "js" / folder / "package.json").read_text("utf-8"))
+    assert "src" not in manifest["files"]
+    options = json.loads((REPO / "js" / folder / "tsconfig.build.json").read_text("utf-8"))["compilerOptions"]
+    assert not options.get("declarationMap")
+    if not options.get("emitDeclarationOnly"):
+        assert options.get("sourceMap") is False or options.get("inlineSources") is True, options
+    build = manifest["scripts"]["build"]
+    assert build.startswith(("vite build", "node -e \"require('node:fs').rmSync('dist', ")), build
 
 
 @pytest.mark.parametrize("folder", NPM)

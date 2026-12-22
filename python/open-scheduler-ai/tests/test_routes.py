@@ -10,6 +10,13 @@ from open_scheduler_ai.usage import tenant_usage
 
 from .helpers import ANTHROPIC_KEY, call, client_for, own_key
 
+INSTANCE_KEY_ENV = {
+    "OPEN_SCHEDULER_AI_PROVIDER": "anthropic",
+    "OPEN_SCHEDULER_AI_API_KEY": "sk-ant-INSTANCE-" + "Z" * 30,
+    "OPEN_SCHEDULER_AI_MODEL": "claude-opus-5-5",
+    "OPEN_SCHEDULER_AI_SHARE": "all",
+}
+
 ADMIN_ROUTES = [
     ("GET", "/settings", None),
     ("PUT", "/settings", {"mode": "off"}),
@@ -108,6 +115,31 @@ def test_a_model_list_that_fails_is_empty(db: Database) -> None:
     with client_for(db, fake=Failing()) as env:
         call(env.client, "PUT", "/settings", own_key(), status=200)
         assert call(env.client, "GET", "/models", status=200) == {"models": []}
+
+
+def test_on_the_instances_key_the_model_list_is_its_model_alone(db: Database) -> None:
+    """The instance's account's models (its fine-tunes' names among them) aren't an organization admin's to list: on
+    the instance's key the list is the model it uses, and the instance's provider isn't asked."""
+    fake = FakeProvider(models=("ft:gpt-4o:instance-corp:secret-project:abc", "gpt-5.2"))
+    with client_for(db, INSTANCE_KEY_ENV, fake=fake) as env:
+        assert call(env.client, "GET", "/models", status=200) == {"models": ["claude-opus-5-5"]}
+        assert env.made.settings == []
+        call(env.client, "PUT", "/settings", {"mode": "off"}, status=200)
+        assert call(env.client, "GET", "/models", status=200) == {"models": []}
+        call(env.client, "PUT", "/settings", own_key(), status=200)
+        assert "gpt-5.2" in call(env.client, "GET", "/models", status=200)["models"]  # its own key: the full list
+
+
+def test_the_model_list_is_throttled_as_the_test(db: Database) -> None:
+    """Each list is a call to the provider from the server: five in ten minutes per person, as the test call."""
+    with client_for(db) as env:
+        call(env.client, "PUT", "/settings", own_key(), status=200)
+        for _ in range(5):
+            call(env.client, "GET", "/models", status=200)
+        got = call(env.client, "GET", "/models", status=429)
+        assert got["code"] == "ai.throttled" and len(env.made.settings) == 5
+        env.clock.move(minutes=10)
+        call(env.client, "GET", "/models", status=200)
 
 
 def test_status_says_nothing_of_the_key_or_provider(db: Database) -> None:

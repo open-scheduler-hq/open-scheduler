@@ -144,7 +144,9 @@ Booking for oneself needs `own` (§3.3). Approving needs the user not to be invo
 own (§3.3). Seeing private details needs being involved or a permission (§4.1).
 
 A person's row that isn't linked to a user counts as nobody, so a member's booking on it is their own. Admins link
-people's rows to their users before giving them `member`; the guide says so.
+people's rows to their users before giving them `member`; the guide says so. A resource type can say its rows are
+people (`people`): then a row of it without a user is someone else, so a booking on it is nobody's own, and a
+person's `active_until` shows only to users who may see their private fields (changed 2026-12-22, M10).
 
 ## 3. Permissions (part A)
 
@@ -568,6 +570,10 @@ serve the API.
 
 - A client reconnects with `Last-Event-ID` (or `after`), and the stream goes on after it. An `after` below
   `pruned_through` or above the log's last seq has expired: the stream sends `restart`.
+- An event's facts are what was true when it happened. While the stream catches up on the log, an op that shows a
+  booking (`booking`, `private`, `other`) goes out only when it's the op the booking gives as it is now, with its facts
+  now; otherwise `reload` (`reason` `booking`). So a replay from an old `after` never shows a booking deleted before
+  the user could view it, one of a type made private since, or an older version of one (changed 2026-12-22).
 - A stream ends with `restart` after 15 minutes (`stream_max_age`). The client loads the timeline again, so changes
   to a host's own rules reach open timelines within that time.
 - The stream is the library's first `async` endpoint (M1 §4.5).

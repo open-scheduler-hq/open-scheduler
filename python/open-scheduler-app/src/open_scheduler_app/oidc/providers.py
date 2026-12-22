@@ -25,9 +25,11 @@ from open_scheduler import env
 from open_scheduler.server import SettingsError
 from open_scheduler.server.settings import PREFIX
 
+from ..domains import ascii_domain, email_domain
 from ..mail.config import is_loopback
 
 __all__ = [
+    "MAX_EMAIL_DOMAINS",
     "MAX_ISSUER",
     "NULLABLE",
     "SLUG_PATTERN",
@@ -40,6 +42,7 @@ __all__ = [
 
 SLUG_PATTERN: Final = r"^[a-z0-9][a-z0-9-]{0,39}$"
 MAX_ISSUER: Final = 2048
+MAX_EMAIL_DOMAINS: Final = 50
 _VARIABLE: Final = PREFIX + "OIDC_PROVIDERS"
 
 
@@ -47,6 +50,17 @@ def _plain(text: str) -> str:
     if any(unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp") for c in text):
         raise ValueError("no control characters")
     return text
+
+
+def _domain(text: str) -> str:
+    domain = ascii_domain(text)
+    if domain is None:
+        raise ValueError("a domain name, such as example.com: no URL, address, wildcard or single label")
+    return domain
+
+
+def _once(domains: list[str]) -> list[str]:
+    return list(dict.fromkeys(domains))
 
 
 def _issuer(text: str) -> str:
@@ -61,6 +75,9 @@ Name = Annotated[StrictStr, StringConstraints(min_length=1, max_length=100), Aft
 Text255 = Annotated[StrictStr, StringConstraints(min_length=1, max_length=255), AfterValidator(_plain)]
 Issuer = Annotated[StrictStr, AfterValidator(_issuer)]
 Secret = Annotated[StrictStr, StringConstraints(min_length=1, max_length=1024), AfterValidator(_plain)]
+# A domain as auto-join compares one (IDNA 2008, lowercase); a list of them each once, in the order given.
+Domain = Annotated[StrictStr, StringConstraints(max_length=253), AfterValidator(_domain)]
+Domains = Annotated[list[Domain], Field(max_length=MAX_EMAIL_DOMAINS), AfterValidator(_once)]
 # RFC 6749 §3.3's scope-token: printable ASCII but space, `"` and `\`.
 Scope = Annotated[StrictStr, StringConstraints(pattern=r"^[\x21\x23-\x5B\x5D-\x7E]{1,64}$")]
 
@@ -96,7 +113,8 @@ def issuer_problems(issuer: str) -> list[str]:
 class ProviderIn(BaseModel):
     """A provider as the API saves it and the environment gives it. `client_secret` is never shown; a public client
     (PKCE only) has none. `default_groups` are groups of `organization_id`; `sync_groups` needs a `groups_claim` and an
-    `organization_id`."""
+    `organization_id`. With an `organization_id` the provider acts only within that organization; `email_domains`,
+    when given, are the only domains whose addresses it's trusted for (`identities.resolve`)."""
 
     model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
 
@@ -115,6 +133,7 @@ class ProviderIn(BaseModel):
     default_groups: list[uuid.UUID] = Field(default_factory=lambda: [], max_length=100)
     groups_claim: Text255 | None = None
     sync_groups: StrictBool = False
+    email_domains: Domains = Field(default_factory=lambda: [])
 
     @model_validator(mode="after")
     def _together(self) -> Self:
@@ -149,6 +168,7 @@ class ProviderPatchIn(BaseModel):
     default_groups: Annotated[list[uuid.UUID], Field(max_length=100)] | None = None
     groups_claim: Text255 | None = None
     sync_groups: StrictBool | None = None
+    email_domains: Domains | None = None
 
 
 NULLABLE: Final = frozenset({"client_secret", "organization_id", "groups_claim"})  # a PATCH's null removes these
@@ -178,6 +198,11 @@ class Provider:
     source: Literal["environment", "saved"]
     shadowed: bool = False
     has_client_secret: bool = False  # a saved one's secret is opened only to sign in (`client_secret` None till then)
+    email_domains: tuple[str, ...] = ()  # the only domains whose addresses it's trusted for; none: any
+
+    def trusts(self, email: str) -> bool:
+        """Whether the provider is trusted for the address: at one of its `email_domains`, or it has none."""
+        return not self.email_domains or email_domain(email) in self.email_domains
 
     @classmethod
     def of(cls, given: ProviderIn, *, id: str, source: Literal["environment", "saved"]) -> "Provider":
@@ -200,6 +225,7 @@ class Provider:
             sync_groups=given.sync_groups,
             source=source,
             has_client_secret=given.client_secret is not None,
+            email_domains=tuple(given.email_domains),
         )
 
 

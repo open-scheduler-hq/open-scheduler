@@ -1,0 +1,65 @@
+# Dependabot's version updates: once a week, each ecosystem's minor and patch updates in one pull request, a major
+# update in one of its own. It moves the pins: the actions' commits, the Dockerfiles' digests, uv.lock and
+# pnpm-lock.yaml. A release has to be a week old first (`cooldown`), so a hijacked one is usually caught and pulled
+# before it gets here; security updates don't wait. The images the release workflow runs QEMU and BuildKit from are
+# pinned in its `env` and moved by hand: Dependabot reads only `FROM` lines.
+# While CI is switched off nothing would test its pull requests, so each limit is 0 (no version updates); set them
+# to 5 when CI is back on.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 0
+    groups:
+      actions:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker
+    directories:
+      - /deploy/app
+      - /deploy/engine
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 0
+    groups:
+      images:
+        patterns: ["*"]
+    ignore:
+      # uv's version moves by hand, with the workflows' UV_VERSION (python/open-scheduler/tests/test_deploy_pins.py).
+      - dependency-name: "*astral-sh/uv"
+      # New digests of python:3.14-slim and node:24-slim; a new Python or Node is a decision, not an update.
+      - dependency-name: python
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: node
+        update-types: [version-update:semver-major]
+
+  - package-ecosystem: uv
+    directory: /python
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 0
+    groups:
+      python:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /js
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 0
+    groups:
+      js:
+        patterns: ["*"]
+        update-types: [minor, patch]

@@ -3,10 +3,21 @@ issuer, `sub`), one identity per account at a provider and issuer.
 
 Resolving a sign-in, in this order, so the answers tell nobody which emails have accounts (decision 19): a known
 identity is its account; an email missing or unverified is `oidc.email_unverified`, whether or not an account has it;
-a verified email of an account links (`link_by_email` only, never an instance admin's, never an account whose own
-email is unverified, at once only when the account has neither a password nor a second factor); a verified email of
-no account makes one when an invitation is for it, the provider is open to sign-ups or an organization auto-joins its
-domain. Everything else is `oidc.not_allowed`."""
+an email outside the provider's `email_domains` (when it has some) is `oidc.not_allowed`; a verified email of an
+account links (`link_by_email` only, never an instance admin's, never an account whose own email is unverified, at
+once only when the account has neither a password nor a second factor); a verified email of no account makes one when
+an invitation is for it, the provider is open to sign-ups or an organization auto-joins its domain. Everything else is
+`oidc.not_allowed`.
+
+Whoever runs a provider can make it assert any address. So a provider bound to an organization (`organization_id`)
+acts only within it: it takes only that organization's invitations and auto-join, a new account through it joins
+that organization alone, and it links by email at once only to an account that is a member of that organization and
+of no other; any other account proves itself first (its password, its second factor), and one with neither is
+refused. An account it makes is verified only at one of its own `email_domains` or a domain its organization
+auto-joins, both the instance admin's say (`_vouched`): at any other address it stays unverified, so it can't set up a
+second factor, and the address's owner takes it with a reset, its identities too (`accounts.reset_password`). An
+instance-wide provider (no `organization_id`) is trusted for every address on the instance. Addresses match by their
+key, and their domains exactly as well (IDNA 2008: `straße.de` isn't `strasse.de`, though their keys are one)."""
 
 import logging
 import uuid
@@ -19,13 +30,14 @@ from sqlalchemy.orm import Session
 
 from ..accounts import create_user, email_key, user_by_email
 from ..clock import Clock
+from ..domains import same_domain
 from ..errors import AppError
 from ..invitations import Grants, accept_by_email, assign, check_grants, forget_owner, grants_of, pending_invitations
 from ..org_settings import LANGUAGES
-from ..organizations import auto_join, claimed_by, join_organization
+from ..organizations import auto_join, claimed_by, join_organization, memberships
 from ..people import link_everywhere
 from ..second_factor import has_second_factor
-from ..storage import IdentityRow, UserRow, reading, writing
+from ..storage import IdentityRow, InvitationRow, UserRow, reading, writing
 from .client import Claims
 from .errors import OidcRefused
 from .providers import Provider
@@ -122,6 +134,15 @@ def has_identity_at(s: Session, user_id: uuid.UUID, provider: Provider) -> bool:
     )
 
 
+def _vouches_for(s: Session, provider: Provider, user: UserRow) -> bool:
+    """Whether the provider may link the account by its email alone: an instance-wide one may; one bound to an
+    organization only when the account is a member of that organization and of no other."""
+    if provider.organization_id is None:
+        return True
+    found = {organization.id for organization in memberships(s, user.id)}
+    return found == {provider.organization_id}
+
+
 def _by_email(s: Session, provider: Provider, claims: Claims, user: UserRow) -> SignIn | PendingLink:
     """A verified email of an account (decision 19)."""
     if not provider.link_by_email:
@@ -132,11 +153,37 @@ def _by_email(s: Session, provider: Provider, claims: Claims, user: UserRow) -> 
         raise OidcRefused("oidc.not_allowed", "the account's own email isn't verified: it may not be its owner's")
     if user.disabled_at is not None:
         raise OidcRefused("user.disabled", "the account of the email is disabled")
+    if claims.email is None or not same_domain(user.email, claims.email) or not provider.trusts(user.email):
+        raise OidcRefused("oidc.not_allowed", "the account's email is at another domain than the provider's")
     if has_identity_at(s, user.id, provider):  # another `sub` there: the provider gave the email to someone else
         raise OidcRefused("oidc.not_allowed", f"the account has another identity at {provider.slug!r}")
-    if user.password_hash is not None or has_second_factor(user):
+    proof = user.password_hash is not None or has_second_factor(user)
+    if not _vouches_for(s, provider, user):
+        if not proof:
+            raise OidcRefused("oidc.not_allowed", f"{provider.slug!r} is another organization's: nothing proves a link")
+        return PendingLink(user.id)
+    if proof:
         return PendingLink(user.id)
     return SignIn(user.id, None)
+
+
+def _vouched(s: Session, provider: Provider, email: str) -> bool:
+    """Whether the provider's word verifies the address of an account it makes: an instance-wide provider's does; one
+    bound to an organization's only at one of its own `email_domains` or a domain that organization auto-joins (the
+    instance admin set both), as its own admin could make it assert any other address."""
+    home = provider.organization_id
+    if home is None:
+        return True
+    if provider.email_domains and provider.trusts(email):
+        return True
+    return home in claimed_by(s, email)
+
+
+def _usable(provider: Provider, email: str, invitation: InvitationRow) -> bool:
+    """Whether a sign-in through the provider with `email` may accept the invitation: one for that very address (its
+    domain too), and, from a provider bound to an organization, one of that organization."""
+    home = provider.organization_id
+    return (home is None or invitation.organization_id == home) and same_domain(invitation.email, email)
 
 
 def resolve(state: "AppState", provider: Provider, claims: Claims) -> Resolved:
@@ -150,11 +197,18 @@ def resolve(state: "AppState", provider: Provider, claims: Claims) -> Resolved:
             return SignIn(user.id, identity.id)
         if claims.email is None or not claims.email_verified:
             raise OidcRefused("oidc.email_unverified", "the provider gave no verified email")
+        if not provider.trusts(claims.email):
+            raise OidcRefused("oidc.not_allowed", f"the email isn't at one of {provider.slug!r}'s email domains")
         user = user_by_email(s, claims.email)
         if user is not None:
             return _by_email(s, provider, claims, user)
-        invited = pending_invitations(s, email_key(claims.email), clock=state.clock)
-        if invited or provider.allow_sign_up or claimed_by(s, claims.email):
+        email = claims.email
+        invited = [
+            i for i in pending_invitations(s, email_key(email), clock=state.clock) if _usable(provider, email, i)
+        ]
+        home = provider.organization_id
+        claimed = [found for found in claimed_by(s, email) if home is None or found == home]
+        if invited or provider.allow_sign_up or claimed:
             return NewAccount(tuple(invitation.id for invitation in invited))
     raise OidcRefused("oidc.not_allowed", f"no account, invitation or open sign-up for the email at {provider.slug!r}")
 
@@ -183,12 +237,14 @@ def _accepted(state: "AppState", plan: NewAccount) -> list[Grants]:
 
 
 def create_account(state: "AppState", provider: Provider, claims: Claims, plan: NewAccount) -> SignIn:
-    """Make the account a verified email of no account stands for (decision 19): no password, its email verified,
-    its identity at the provider. It joins each invitation's organization through part D's acceptance (the owner
-    invitation's role first; the roles after the commit), the organizations auto-joining its domain, and the
-    provider's organization, with the provider's default groups, else that organization's, when the provider is open
-    to sign-ups or that organization invited it (not when another organization did). `OidcRefused`
-    `oidc.failed` when another request made an account of that email (or that identity) meanwhile."""
+    """Make the account a verified email of no account stands for (decision 19): no password, its email verified
+    when the provider vouches for its address (`_vouched`), its identity at the provider. It joins each invitation's
+    organization through part D's acceptance, which verifies the email only as far as the provider vouches (the owner
+    invitation's role first; the roles after the commit), the organizations auto-joining its domain (from a provider
+    bound to an organization, that one alone: `resolve` kept only its invitations), and the provider's organization,
+    with the provider's default groups, else that organization's, when the provider is open to sign-ups or that
+    organization invited it. `OidcRefused` `oidc.failed` when another request made an account of that email (or that
+    identity) meanwhile."""
     if claims.email is None:
         raise ValueError("an account needs the provider's verified email")
     usable = _accepted(state, plan)
@@ -200,13 +256,20 @@ def create_account(state: "AppState", provider: Provider, claims: Claims, plan: 
     try:
         with writing(state.database) as s:
             name = claims.name or claims.email.partition("@")[0]
+            vouched = _vouched(s, provider, claims.email)
             user = create_user(
-                s, email=claims.email, name=name, password=None, email_verified=True, user_id=user_id, clock=state.clock
+                s,
+                email=claims.email,
+                name=name,
+                password=None,
+                email_verified=vouched,
+                user_id=user_id,
+                clock=state.clock,
             )
             user.locale = _language(claims.locale)
             identity = link_identity(s, user.id, provider, claims, clock=state.clock)
             for grants in usable:
-                if accept_by_email(s, grants.invitation_id, user, clock=state.clock) is None:
+                if accept_by_email(s, grants.invitation_id, user, verifies=vouched, clock=state.clock) is None:
                     _log.warning("invitation %s was used or withdrawn meanwhile", grants.invitation_id)
                     continue
                 joined.append(grants)
@@ -226,6 +289,6 @@ def create_account(state: "AppState", provider: Provider, claims: Claims, plan: 
             forget_owner(state, grants.organization_id, user_id)
     for grants in joined:
         assign(state, grants, user_id)
-    auto_join(state, user_id)
+    auto_join(state, user_id, only=provider.organization_id)
     link_everywhere(state, user_id)
     return SignIn(user_id, identity_id)

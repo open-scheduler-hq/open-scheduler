@@ -25,6 +25,7 @@ _EN: Final = {
     "ai.key_missing": "Using your own key needs the API key.",
     "ai.setup_failed": "The AI couldn't write a template this time; try again, or describe it differently.",
     "ai.setup_not_found": "This setup doesn't exist, or it expired.",
+    "ai.setup_busy": "This organization's last setup is still running; try again once it's done.",
     "ai.booking_unclear": "The AI's answer couldn't become a booking; try saying it differently.",
     "ai.proposal_not_found": "This proposal is gone: saved, discarded or older than seven days.",
     "ai.mcp_off": (
@@ -76,6 +77,9 @@ _DE: Final = {
         "Die KI konnte diesmal keine Vorlage schreiben; versuchen Sie es erneut oder beschreiben Sie es anders."
     ),
     "ai.setup_not_found": "Diese Einrichtung gibt es nicht, oder sie ist abgelaufen.",
+    "ai.setup_busy": (
+        "Die letzte Einrichtung dieser Organisation läuft noch; versuchen Sie es erneut, sobald sie fertig ist."
+    ),
     "ai.booking_unclear": "Die KI-Antwort ergab keine Buchung; versuchen Sie es anders zu formulieren.",
     "ai.proposal_not_found": "Dieser Vorschlag ist nicht mehr da: gespeichert, verworfen oder älter als sieben Tage.",
     "ai.mcp_off": (

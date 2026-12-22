@@ -32,33 +32,36 @@ export function PasswordPage() {
       <Loaded loading={state.loading} problem={state.problem} reload={state.reload}>
         {state.data &&
           (state.data.has_password ? (
-            <Form
-              key={round}
-              onSubmit={change}
-              submit={t('app.password.submit')}
-              codeFields={{
-                'password.wrong': 'current',
-                'password.too_short': 'new',
-                'password.too_long': 'new',
-                'password.is_email': 'new',
-              }}
-            >
-              <Field
-                name="current"
-                label={t('app.password.current')}
-                type="password"
-                autoComplete="current-password"
-                required
-              />
-              <Field
-                name="new"
-                label={t('app.password.new')}
-                type="password"
-                autoComplete="new-password"
-                hint={t('app.password.hint')}
-                required
-              />
-            </Form>
+            <>
+              <p>{t('app.password.keeps')}</p>
+              <Form
+                key={round}
+                onSubmit={change}
+                submit={t('app.password.submit')}
+                codeFields={{
+                  'password.wrong': 'current',
+                  'password.too_short': 'new',
+                  'password.too_long': 'new',
+                  'password.is_email': 'new',
+                }}
+              >
+                <Field
+                  name="current"
+                  label={t('app.password.current')}
+                  type="password"
+                  autoComplete="current-password"
+                  required
+                />
+                <Field
+                  name="new"
+                  label={t('app.password.new')}
+                  type="password"
+                  autoComplete="new-password"
+                  hint={t('app.password.hint')}
+                  required
+                />
+              </Form>
+            </>
           ) : (
             <p>{t('app.password.none')}</p>
           ))}

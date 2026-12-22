@@ -14,7 +14,7 @@ const client = createApiClient({ baseUrl: '/scheduler' });
 const { data, error } = await client.GET('/v1/workspaces');
 ```
 
-`@bryntum/scheduler-community` 8.0.2 is an optional peer dependency, for the timeline's data.
+`@bryntum/scheduler-community` (8.0.2 or a later 8.0 patch) is an optional peer dependency, for the timeline's data.
 
 The packages aren't on npm yet: until then, build them from a checkout of the repository (`just build`) and
 pack them (`pnpm pack` in `js/core`). See [Getting

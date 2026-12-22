@@ -16,7 +16,9 @@ export interface paths {
     /**
      * Start Setup
      * @description Starts a setup (spec §3.1): stores the description with the caller's id and groups, and queues its first turn.
-     *     The page polls `GET setup/{id}`. 409 `ai.not_configured` when setup isn't on; counted against the setup throttle
+     *     The page polls `GET setup/{id}`. 409 `ai.not_configured` when setup isn't on; 409 `ai.setup_busy` while one of the
+     *     organization's setups is queued or running (turns run earliest first, two at once in the whole instance: one
+     *     organization's backlog held everyone else's back), counted against nothing. Counted against the setup throttle
      *     once, whatever its repairs.
      */
     post: operations['ai_start_setup'];
@@ -224,7 +226,9 @@ export interface paths {
     };
     /**
      * Get Models
-     * @description The effective provider's models, at most 200; empty when it has none to list or can't list them.
+     * @description The organization's own provider's models, at most 200; empty when it has none to list or can't list them. On
+     *     the instance's key, the model it uses alone: the instance's account isn't the organization's to list. Throttled
+     *     as the test call: 429 `ai.throttled`.
      */
     get: operations['ai_get_models'];
     put?: never;

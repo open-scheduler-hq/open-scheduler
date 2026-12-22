@@ -11,17 +11,30 @@ from sqlalchemy.orm import Session
 from open_scheduler.errors import SchedulerError
 from open_scheduler.hooks import AuthCheck, Write
 from open_scheduler.schemas import (
+    BookingTypeIn,
     BookingTypeOut,
+    BookingTypePatch,
+    NodeIn,
     ResourceIn,
     ResourceOut,
     ResourcePatch,
     ResourceTypeOut,
     ResourceTypePatch,
 )
+from open_scheduler.storage.models import Resource, ResourceType, Workspace
 
-from ..models import EquipmentCategoryRow
+from ..models import DirectoryRow, EquipmentCategoryRow
+from .categories import EQUIPMENT
 
-__all__ = ["KEPT_FIELDS", "CategoryKept", "FieldKept", "keep_categories", "widens_catalogue"]
+__all__ = [
+    "KEPT_FIELDS",
+    "CategoryKept",
+    "FieldKept",
+    "PeopleArentItems",
+    "keep_categories",
+    "keep_people_out",
+    "widens_catalogue",
+]
 
 _ROWS: Final = "products.equipment_categories"
 KEPT_FIELDS: Final = {"image": "image", "responsible": "principals"}
@@ -34,6 +47,14 @@ class CategoryKept(SchedulerError):
 
     status = 409
     default_code = "products.category_kept"
+
+
+class PeopleArentItems(SchedulerError):
+    """Equipment books items, never people (M10 spec §6.1): its booking types don't name a type that holds people, and
+    its tree holds no person, so no one books a colleague as an item."""
+
+    status = 409
+    default_code = "products.equipment_no_people"
 
 
 class FieldKept(SchedulerError):
@@ -120,3 +141,51 @@ def _keep_fields(action: str, write: Write, read: Session) -> None:
     for key, own in KEPT_FIELDS.items():  # one given another type elsewhere may be set back to its own
         if key in before and (key not in after or (before[key] == own and after[key] != own)):
             raise FieldKept(f"the field {key!r} is one the category's pages use", params={"key": key})
+
+
+def keep_people_out(action: str, write: Write, read: Session) -> None:
+    """The guard: in Equipment's workspace, a booking type made, changed or copied to name a resource type that holds
+    people (`people`, or People's Person type), and a node of a person (such a type's row, or anyone's account), are
+    refused.
+    The categories themselves aren't asked for: the activation's template and a new category write their booking type
+    before the category's row."""
+    if write.workspace_id is None or write.op not in ("create", "copy", "update"):
+        return
+    body = write.body
+    if action == "booking_type.write":
+        named: list[uuid.UUID] = []
+        if isinstance(body, BookingTypeIn | BookingTypePatch):
+            named = body.resource_type_ids or []
+        elif write.op == "copy" and isinstance(write.record, BookingTypeOut):  # one named before this guard
+            named = list(write.record.resource_type_ids)
+        if named and _equipments(read, write.workspace_id) and _people_types(read, named):
+            raise PeopleArentItems("Equipment's booking types book items, never people")
+    elif (
+        action == "node.write"
+        and isinstance(body, NodeIn)
+        and body.resource_id is not None
+        and _equipments(read, write.workspace_id)
+        and _is_person(read, body.resource_id)
+    ):
+        raise PeopleArentItems("Equipment's tree holds items, never people")
+
+
+def _equipments(read: Session, workspace_id: uuid.UUID) -> bool:
+    found = read.scalars(select(Workspace.product).where(Workspace.id == workspace_id)).first()
+    return found == EQUIPMENT
+
+
+def _people_types(read: Session, type_ids: list[uuid.UUID]) -> bool:
+    person = read.scalars(select(DirectoryRow.person_type_id)).first()
+    if person is not None and person in type_ids:
+        return True
+    held = select(ResourceType.id).where(ResourceType.id.in_(type_ids), ResourceType.people.is_(True))
+    return read.scalars(held.limit(1)).first() is not None
+
+
+def _is_person(read: Session, resource_id: uuid.UUID) -> bool:
+    row = read.execute(select(Resource.resource_type_id, Resource.user_id).where(Resource.id == resource_id)).first()
+    if row is None:
+        return False  # the core's own check refuses it
+    kind, user_id = row
+    return user_id is not None or _people_types(read, [kind])

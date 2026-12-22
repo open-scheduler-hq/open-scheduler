@@ -70,7 +70,7 @@ def fetch_routes(settings: IcsSettings) -> APIRouter:
             if feed.last_fetched_at is None or now - feed.last_fetched_at >= RECORD_EVERY:
                 _record_fetch(session, feed.id, now)
         etag = f'"{hashlib.sha256(body).hexdigest()[:32]}"'
-        headers = {"ETag": etag, "Cache-Control": CACHE_CONTROL}
+        headers = {"ETag": etag, "Cache-Control": CACHE_CONTROL, "X-Content-Type-Options": "nosniff"}
         if _matches(request.headers.getlist("if-none-match"), etag):
             return Response(status_code=304, headers=headers)
         return Response(body, media_type=MEDIA_TYPE, headers=headers)  # to `HEAD` too: the server sends no body

@@ -27,6 +27,7 @@ from ..schemas import (
     BookingPatch,
     BookingWrite,
     HistoryPage,
+    StatusChangeOut,
     WarningOut,
 )
 from ..storage.models import Booking, BookingResource, BookingStatusChange, BookingType, Quota, Resource, Workspace
@@ -234,6 +235,8 @@ class Bookings:
 
             new_types = [new_type.id] if new_type else []
             taken = steps.lock_for_rules(self._ctx, s, booking.workspace_id, [booking.booking_type_id, *new_types])
+            if changes.keys() & {"start", "end"} or patch.resources is not None:
+                self._lock_series(s, booking)  # an occurrence's times and resources count its series' (M2 spec §8.3)
             booking, quotas = self.lock_and_reread(s, booking, extra_resources=list(resources), extra_types=new_types)
             if expected_version is not None and booking.version != expected_version:
                 raise Stale(f"booking {id} is at version {booking.version}, not {expected_version}")
@@ -324,6 +327,13 @@ class Bookings:
             ]
             if booking_type.workspace_id != booking.workspace_id:
                 issues.insert(0, Issue("booking.type_other_workspace", ("booking_type_id",)))
+            if moved and booking.series_id is not None and plan.status in ACTIVE_STATUSES:
+                # Its series' occurrences together, after the change: a series' change checks each again.
+                length, covered = steps.series_coverage(s, booking.series_id, but=[booking.id])
+                length += end - start
+                covered += steps.coverage(start, end, len({r for r, _ in allocations}))
+                path = ("resources",) if patch.resources is not None else ("end",)
+                issues += steps.together_issues(length, covered, ("end",), path)
             raise_issues(issues)
             if plan.external_id != booking.external_id:
                 ensure_external_id_free(s, Booking, plan.external_id, booking.id)
@@ -452,8 +462,12 @@ class Bookings:
         self, id: uuid.UUID, *, limit: int = 100, cursor: str | None = None, include: Collection[str] = ()
     ) -> HistoryPage:
         """Every status the booking has had, oldest first (`workspace.view`, then `booking.view`). Comments show only
-        to users involved in the booking and to users allowed `booking.approve` on it (M3 spec §4.4). With `users` in
-        `include`, the names of the people who acted and of those a substitute acted for (decision 28)."""
+        to users involved in the booking and to users allowed `booking.approve` on it (M3 spec §4.4). So does who
+        acted (`user_id`, `on_behalf_of`), to them, to users allowed `booking.view_private` on it and to who acted,
+        unless it's the booking's creator or the person it's for, whom the booking names anyway: an approver can tell
+        what a private field holds, such as a person's manager (M10 spec §3.5); others see the step without who. With
+        `users` in `include`, the names of the people who acted and of those a substitute acted for, as shown
+        (decision 28)."""
         self._ctx.prepare_stages()  # whom a substitute stands in for, before the read (decision 20)
         with self._ctx.read() as s:
             booking = get_or_404(s, Booking, id)
@@ -465,17 +479,20 @@ class Bookings:
             show = visibility.comments(shown)
             # A handover's notes show to handlers too, so one reads what another wrote.
             handler = show or visibility.may("booking.handover", shown)
+            actors = show or visibility.may("booking.view_private", shown)
+            me = self._ctx.user.id
+            named = {shown.created_by, shown.booked_for} - {None}
+
+            def entry(change: BookingStatusChange) -> StatusChangeOut:
+                out = status_change_out(change, show_comment=handler if change.handover is not None else show)
+                if actors or me in (out.user_id, out.on_behalf_of):  # one's own step shows whole
+                    return out
+                return out.model_copy(
+                    update={"user_id": out.user_id if out.user_id in named else None, "on_behalf_of": None}
+                )
+
             base = select(BookingStatusChange).where(BookingStatusChange.booking_id == id)
-            page = paginate(
-                s,
-                base,
-                BookingStatusChange,
-                limit=limit,
-                cursor=cursor,
-                convert=lambda change: status_change_out(
-                    change, show_comment=handler if change.handover is not None else show
-                ),
-            )
+            page = paginate(s, base, BookingStatusChange, limit=limit, cursor=cursor, convert=entry)
         result = HistoryPage(items=page.items, next_cursor=page.next_cursor)
         if "users" in include:  # after the read has given its connection back, as the list does
             people = (id for change in result.items for id in (change.user_id, change.on_behalf_of))

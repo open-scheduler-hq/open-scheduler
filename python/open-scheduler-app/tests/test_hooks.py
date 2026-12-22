@@ -255,3 +255,18 @@ def test_a_verified_member_is_found_by_email(database: Database, clock: FakeCloc
     assert hooks.verified_member_by_email(INSTANCE_TENANT, "alice@x.example") is None
     assert hooks.verified_member_by_email(str(acme), "not an email") is None
     assert isinstance(hooks, VerifiedMemberLookup)
+
+
+def test_a_member_is_found_only_at_the_very_domain(database: Database, clock: FakeClock) -> None:
+    """Emails' keys casefold, so `straße.example` and `strasse.example` share one; they're two domains (IDNA 2008),
+    so a person at one is never linked to the account at the other. Case alone still finds the member."""
+    hooks = AppHooks(database)
+    anna = make_user(database, clock, "Anna@Example.com", "Anna")
+    acme = make_organization(database, clock, "Acme", anna).id
+    xaver = make_user(database, clock, "x@straße.example", "Xaver")
+    with writing(database) as s:
+        add_member(s, acme, xaver.id, clock=clock)
+    assert hooks.verified_member_by_email(str(acme), "anna@example.com") == str(anna.id)
+    assert hooks.verified_member_by_email(str(acme), "x@STRAßE.example") == str(xaver.id)
+    assert hooks.verified_member_by_email(str(acme), "x@xn--strae-oqa.example") is None  # another key: not matched
+    assert hooks.verified_member_by_email(str(acme), "x@strasse.example") is None

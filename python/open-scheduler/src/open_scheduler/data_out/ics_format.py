@@ -12,6 +12,7 @@ __all__ = ["PRODID", "IcsEvent", "calendar", "escape_text", "fold"]
 PRODID = "-//Open Scheduler//Open Scheduler//EN"
 REFRESH = "PT15M"  # how often a subscriber should fetch again
 _CONTROLS = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")  # not allowed in text (RFC 5545 §3.3.11), except a tab
+_BREAKS = re.compile(r"\r\n|[\r\n\x85\u2028\u2029]")  # line breaks, also those `str.splitlines()` breaks at
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,12 +32,12 @@ class IcsEvent:
 
 
 def escape_text(text: str) -> str:
-    """A TEXT value (RFC 5545 §3.3.11): `\\`, `;` and `,` escaped, line breaks (CRLF, CR or LF) as `\\n`; control
-    characters, which text can't hold, are left out, and a lone surrogate, which UTF-8 can't hold, reads `?`."""
+    """A TEXT value (RFC 5545 §3.3.11): `\\`, `;` and `,` escaped, line breaks (CRLF, CR, LF, and NEL, U+2028 and
+    U+2029, at which a reader splitting lines as `str.splitlines()` does would break too) as `\\n`; control characters,
+    which text can't hold, are left out, and a lone surrogate, which UTF-8 can't hold, reads `?`."""
     text = text.encode("utf-8", "replace").decode("utf-8")
     text = text.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,")
-    text = text.replace("\r\n", "\n").replace("\r", "\n")
-    return "\\n".join(_CONTROLS.sub("", part) for part in text.split("\n"))
+    return "\\n".join(_CONTROLS.sub("", part) for part in _BREAKS.split(text))
 
 
 def fold(line: str) -> str:

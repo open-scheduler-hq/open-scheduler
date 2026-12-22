@@ -13,6 +13,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from open_scheduler.data_out.csv_format import (
+    FORMULA_STARTS,
     Cell,
     CsvOptions,
     attachment,
@@ -50,8 +51,34 @@ def test_the_file_starts_with_a_byte_order_mark_and_every_record_ends_with_crlf(
 
 def test_semicolons_delimit_and_commas_mark_decimals() -> None:
     options = csv_options(delimiter="semicolon")
-    data = written(["hours", "note"], [[Decimal("7.5"), "a;b"], [8, "c,d"]], options)
-    assert data[3:] == b'hours;note\r\n7,5;"a;b"\r\n8;c,d\r\n'
+    data = written(["hours", "note"], [[Decimal("7.5"), "a;b"], [Decimal("-0.5"), "c d"]], options)
+    assert data[3:] == b'hours;note\r\n7,5;"a;b"\r\n-0,5;c d\r\n'
+
+
+PROBE = "x,=cmd|'/C calc'!A0,"
+
+
+@pytest.mark.parametrize("delimiter", [",", ";"])
+def test_text_with_a_comma_semicolon_or_tab_is_quoted_whatever_the_delimiter(delimiter: str) -> None:
+    """A spreadsheet in another language splits on its own delimiter: unquoted, `x,=cmd…` in a `;` file would start
+    a cell at `=`, which the guard at the text's start doesn't see."""
+    options = CsvOptions(delimiter=delimiter, decimal=",", guard=True)
+    rows: list[list[Cell]] = [[PROBE, "a@x.example"], ["x;=cmd|'/C calc'!A0;", "y"], ["x\t=1+1", "z"]]
+    data = written(["Person", "E-Mail"], rows, options)
+    lines = data[3:].decode().split("\r\n")
+    assert lines[1:4] == [
+        f'"{PROBE}"{delimiter}a@x.example',
+        f"\"x;=cmd|'/C calc'!A0;\"{delimiter}y",
+        f'"x\t=1+1"{delimiter}z',
+    ]
+    assert parsed(data, delimiter)[1:] == rows
+    for other in {",", ";", "\t"} - {delimiter}:  # each first cell read whole
+        assert not [row[0] for row in parsed(data, other) if row and row[0].startswith(FORMULA_STARTS)]
+
+
+def test_a_numbers_decimal_comma_is_quoted_only_in_a_comma_file() -> None:
+    assert written(["n"], [[Decimal("12.5")]], CsvOptions(delimiter=";", decimal=","))[3:] == b"n\r\n12,5\r\n"
+    assert written(["n"], [[Decimal("12.5")]], CsvOptions(delimiter=",", decimal=","))[3:] == b'n\r\n"12,5"\r\n'
 
 
 @pytest.mark.parametrize("text", ["=1+1", "+49 9131", "-5", "@SUM(A1)", "\tx", "\rx"])

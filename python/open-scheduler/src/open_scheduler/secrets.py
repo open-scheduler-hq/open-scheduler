@@ -16,9 +16,9 @@ import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, Final, Protocol
+from typing import TYPE_CHECKING, Any, Final, Protocol, cast
 
-from sqlalchemy import Connection, String, Text, Uuid, column, insert, select, table, update
+from sqlalchemy import Connection, String, Text, Uuid, column, insert, inspect, select, table, update
 from sqlalchemy.exc import IntegrityError
 
 from .plugins.declarations import EncryptedColumn
@@ -159,7 +159,10 @@ class SecretBox:
 
 
 class Rotator(Protocol):
-    """Re-seals one kind of sealed value under the current key, in the rotation's transaction: how many changed."""
+    """Re-seals one kind of sealed value under the current key, in the rotation's transaction: how many changed.
+
+    One that has `tables`, the names of the tables it reads, is left out where the database lacks one of them: nothing
+    of its kind is sealed there, as in an engine's database where the app is installed too."""
 
     def rotate(self, connection: Connection, box: SecretStore) -> int: ...
 
@@ -169,6 +172,10 @@ class ColumnRotator:
     """Re-seals every value of a column not under the current key, across tenants."""
 
     where: EncryptedColumn
+
+    @property
+    def tables(self) -> tuple[str, ...]:
+        return (self.where.table,)
 
     def rotate(self, connection: Connection, box: SecretStore) -> int:
         where = self.where
@@ -198,16 +205,25 @@ def rotate_secrets(
     extra: Sequence[Rotator] = (),
     clock: Callable[[], datetime] = _now,
 ) -> int:
-    """Seal every value that isn't under the current key with it: the plugins' sealed columns and `extra` (the host's
-    own), in one transaction, then store the current key's fingerprint. Returns how many values changed; `SecretError`,
-    changing nothing, for a value neither key opens or a database set up with another key."""
-    rotators: list[Rotator] = [ColumnRotator(where) for where in (plugins.sealed_columns if plugins else ())]
+    """Seal every value that isn't under the current key with it: the library's own (webhook secrets, those kept
+    unsealed too), the plugins' sealed columns and `extra` (the host's own), in one transaction, then store the current
+    key's fingerprint; a rotator whose `tables` the database lacks has nothing to seal. Returns how many values
+    changed; `SecretError`, changing nothing, for a value neither key opens or a database set up with another key."""
+    from .service.webhooks import SecretRotator  # the service imports this module
+
+    rotators: list[Rotator] = [SecretRotator()]
+    rotators.extend(ColumnRotator(where) for where in (plugins.sealed_columns if plugins else ()))
     rotators.extend(extra)
     with database.system_write() as connection:
         stored = connection.scalar(select(SecretKeyRow.fingerprint).where(SecretKeyRow.id == _ROW).with_for_update())
         if stored not in (None, box.fingerprint, box.old_fingerprint):
             raise SecretError(f"the database was set up with another secret key: give it as {_OLD} to rotate from it")
-        changed = sum(rotator.rotate(connection, box) for rotator in rotators)
+        present = set(inspect(connection).get_table_names())
+        changed = sum(
+            rotator.rotate(connection, box)
+            for rotator in rotators
+            if present.issuperset(cast("Sequence[str]", getattr(rotator, "tables", ())))
+        )
         done = connection.execute(
             update(SecretKeyRow).where(SecretKeyRow.id == _ROW).values(fingerprint=box.fingerprint, set_at=clock())
         )

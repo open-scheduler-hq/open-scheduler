@@ -284,6 +284,32 @@ def test_rotating_refuses_a_database_of_another_key(db: Database, tables: None) 
         rotate_secrets(db, SecretBox(NEW, OLD), plugins=vault_plugins())
 
 
+def test_rotating_reseals_webhook_secrets_and_seals_those_kept_as_they_were(db: Database) -> None:
+    """The library's own sealed values (webhook secrets) rotate with the plugins': one kept from before the key is
+    sealed too, so none is left that the new key alone can't open."""
+    from open_scheduler.hooks import User
+    from open_scheduler.schemas import WebhookIn
+    from open_scheduler.service import Scheduler
+    from open_scheduler.service.webhooks import SECRET_COLUMN
+    from open_scheduler.storage.models import Webhook
+
+    old = SecretBox(OLD)
+    check_fingerprint(db, old)
+    scheduler = Scheduler(db, load_entry_points=False)
+    with scheduler.session("acme", User(id="alice")) as s:
+        kept = s.webhooks.create(WebhookIn(url="https://hooks.example.com/a"))
+    scheduler.secrets = old
+    with scheduler.session("globex", User(id="alice")) as s:
+        sealed = s.webhooks.create(WebhookIn(url="https://hooks.example.com/b"))
+    assert rotate_secrets(db, SecretBox(NEW, OLD)) == 2
+    new = SecretBox(NEW)
+    for tenant, made in (("acme", kept), ("globex", sealed)):
+        with db.session(tenant) as session:
+            value = session.scalars(select(Webhook.secret)).one()
+        assert new.open(value, where=SECRET_COLUMN, row_id=made.id).decode() == made.secret
+    assert rotate_secrets(db, SecretBox(NEW, OLD)) == 0
+
+
 # --- the engine's variables and command -------------------------------------------------------------------------------
 
 
@@ -362,6 +388,65 @@ def test_the_command_rotates_with_the_variables_keys(
     monkeypatch.delenv("OPEN_SCHEDULER_SECRET_KEY_OLD")
     assert main(["rotate-secrets", "--url", url]) == 1
     assert "another secret key" in capsys.readouterr().err
+    database.engine.dispose()
+
+
+def test_the_command_rotates_only_the_tables_the_database_has(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An engine's database, where the app is installed too: the app's rotators name its tables, which this database
+    hasn't, so nothing of theirs is sealed in it, not even what a rotator of theirs that names no table reads. It
+    stopped at `no such table: osa_user`; now the library's own values rotate, and a host whose tables are there
+    rotates those it has."""
+    from open_scheduler import cli
+    from open_scheduler.cli import main
+    from open_scheduler.hooks import User
+    from open_scheduler.schemas import WebhookIn
+    from open_scheduler.service import Scheduler
+    from open_scheduler.service.webhooks import SECRET_COLUMN
+    from open_scheduler.storage.models import Webhook
+
+    for name in ("OPEN_SCHEDULER_PLUGINS", "OPEN_SCHEDULER_DISABLED_PLUGINS"):
+        monkeypatch.delenv(name, raising=False)
+    url = f"sqlite:///{tmp_path / 'engine.db'}"
+    assert main(["db", "upgrade", "--url", url]) == 0
+    database = Database(url)
+    CORE_TABLE.create(database.engine)
+    check_fingerprint(database, SecretBox(OLD))
+    scheduler = Scheduler(database, load_entry_points=False)
+    scheduler.secrets = SecretBox(OLD)
+    with scheduler.session("acme", User(id="alice")) as s:
+        made = s.webhooks.create(WebhookIn(url="https://hooks.example.com/a"))
+    with database.engine.begin() as connection:
+        connection.execute(
+            CORE_TABLE.insert().values(id=ROW, value=SecretBox(OLD).seal(b"v", where=CORE_COLUMN, row_id=ROW))
+        )
+    capsys.readouterr()
+
+    class Settings:
+        """As the app's sealed settings: it names no table, and reads one this database hasn't."""
+
+        def rotate(self, connection: object, box: object) -> int:
+            raise AssertionError("the database has no osa_setting")
+
+    def app(commands: cli.CliCommands) -> None:
+        commands.sealed(lambda: [ColumnRotator(TOTP), Settings()])
+
+    def host(commands: cli.CliCommands) -> None:
+        commands.sealed(lambda: [ColumnRotator(CORE_COLUMN), ColumnRotator(EncryptedColumn("os_test_gone", "value"))])
+
+    monkeypatch.setattr(cli, "_extensions", lambda: [("app", _commands(app)), ("host", _commands(host))])
+    monkeypatch.setenv("OPEN_SCHEDULER_SECRET_KEY", NEW.decode())
+    monkeypatch.setenv("OPEN_SCHEDULER_SECRET_KEY_OLD", OLD.decode())
+    assert main(["rotate-secrets", "--url", url]) == 0
+    assert "sealed 2 values with the new key" in capsys.readouterr().out
+    with database.session("acme") as session:
+        value = session.scalars(select(Webhook.secret)).one()
+    assert SecretBox(NEW).open(value, where=SECRET_COLUMN, row_id=made.id).decode() == made.secret
+    with database.engine.connect() as connection:
+        core = connection.scalar(select(CORE_TABLE.c.value).where(CORE_TABLE.c.id == ROW))
+    assert core is not None and SecretBox(NEW).open(core, where=CORE_COLUMN, row_id=ROW) == b"v"
+    assert stored(database) == SecretBox(NEW).fingerprint
     database.engine.dispose()
 
 

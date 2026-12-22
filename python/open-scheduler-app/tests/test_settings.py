@@ -371,6 +371,13 @@ def test_the_oidc_start_limit_is_read(tmp_path: Path) -> None:
     assert settings.throttle.oidc_start == Limit(30, timedelta(minutes=5))
 
 
+def test_the_second_factors_day_limit_is_read(tmp_path: Path) -> None:
+    settings, _ = read_app_settings(env(tmp_path))
+    assert settings.throttle.second_factor_day == Limit(20, timedelta(days=1))
+    settings, _ = read_app_settings(env(tmp_path, THROTTLE_SECOND_FACTOR="10/12h"))
+    assert settings.throttle.second_factor_day == Limit(10, timedelta(hours=12))
+
+
 # --- files (M8 part E) ------------------------------------------------------------------------------------------------
 
 

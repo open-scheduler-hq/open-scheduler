@@ -53,12 +53,13 @@ def test_an_equipment_only_account_reads_no_private_field_through_people(place: 
     assert {p["name"] for p in listed} == {"Anna", "Ben"}
     for person in listed:
         assert hidden(person["fields"]) == [], (user, person["name"])
-        assert (person["weeks"], person["link_conflict_user_id"], person["email_differs"]) == (None, None, None)
+        # A working week isn't private: the timeline shades it for everyone (their location's: `[]`).
+        assert (person["weeks"], person["link_conflict_user_id"], person["email_differs"]) == ([], None, None)
     for term in ("anna@x", "x.example"):
         assert place.call("GET", PEOPLE, status=200, user=user, params={"q": term})["items"] == [], term
     for person in (anna, ben):
         found = place.call("GET", f"{PEOPLE}/{person['id']}", status=200, user=user)
-        assert hidden(found["fields"]) == [] and found["weeks"] is None
+        assert hidden(found["fields"]) == [] and found["weeks"] == []
         assert found["email_differs"] is None
     place.call("GET", f"{PEOPLE}/check", status=403, user=user)
 

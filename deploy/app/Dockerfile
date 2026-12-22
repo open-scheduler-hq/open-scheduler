@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # The app (M7 spec §11.1): the library, the app and its web app, `open-scheduler app serve` on port 8080.
 # Build from the repository's root (`just app-image` does):
 #
@@ -10,18 +10,17 @@
 # Without PostgreSQL's driver: psycopg is LGPL-3.0, and the project never bundles it. For PostgreSQL, build with
 #   --build-arg EXTRAS=postgres
 
-ARG UV_VERSION=0.13.12
-ARG PYTHON_IMAGE=python:3.14-slim
-ARG NODE_IMAGE=node:24-slim
+# Every image is pinned by digest, its tag kept for the reader: a tag can be moved to other contents. Dependabot
+# (.github/dependabot.yml) proposes new digests; uv's version moves with the workflows' UV_VERSION.
 
-FROM ghcr.io/astral-sh/uv:${UV_VERSION} AS uv
+FROM ghcr.io/astral-sh/uv:0.13.12@sha256:9a080616fc96583cc7014041433121eec66b0e00d255a25b4d9ba81397716fbb AS uv
 
 # --- the build context, and nothing else: check-context.sh builds this stage to list it ----------------------------
 FROM scratch AS source
 COPY . /
 
 # --- the web app, built into the app's package (its output is the same on every platform, so it builds natively) ---
-FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS web
+FROM --platform=$BUILDPLATFORM node:24-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS web
 SHELL ["/bin/bash", "-e", "-u", "-o", "pipefail", "-c"]
 ENV CI=true
 WORKDIR /src/js
@@ -38,7 +37,7 @@ RUN --mount=type=cache,id=open-scheduler-pnpm,target=/root/.local/share/pnpm/sto
  && test -f /src/python/open-scheduler-app/src/open_scheduler_app/web_dist/THIRD_PARTY_NOTICES.md
 
 # --- the packages, installed under /install: the locked requirements of the extras asked for, and the four wheels ---
-FROM ${PYTHON_IMAGE} AS build
+FROM python:3.14-slim@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76 AS build
 SHELL ["/bin/bash", "-e", "-u", "-o", "pipefail", "-c"]
 # hadolint ignore=DL3008
 RUN apt-get update \
@@ -65,7 +64,7 @@ RUN set --; \
     find /install -name '*.so' -exec strip --strip-unneeded {} +
 
 # --- the app -----------------------------------------------------------------------------------------------------
-FROM ${PYTHON_IMAGE}
+FROM python:3.14-slim@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76
 ARG VERSION=dev
 ARG REVISION=unknown
 LABEL org.opencontainers.image.title="Open Scheduler" \

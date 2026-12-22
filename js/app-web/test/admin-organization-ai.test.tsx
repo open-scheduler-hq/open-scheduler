@@ -179,11 +179,25 @@ describe("the organization's AI", () => {
     ]);
   });
 
+  it("holds a ceiling to the instance's limit on its key, and to none on our own", async () => {
+    renderApp('/o/a/admin/ai', api());
+    await form();
+    const ceiling = screen.getByLabelText('Tokens a day per organization') as HTMLInputElement;
+    expect(screen.getByText("At most 2,000,000, the instance's limit; empty uses it.")).toBeTruthy();
+    expect(ceiling.max).toBe('2000000');
+    fireEvent.change(screen.getByLabelText('AI for this organization'), { target: { value: 'own' } });
+    expect(screen.getByText("On your own key the instance's limit doesn't apply; empty means no limit.")).toBeTruthy();
+    expect(screen.queryByText(/At most/)).toBeNull();
+    expect((screen.getByLabelText('Tokens a day per organization') as HTMLInputElement).max).toBe('');
+  });
+
   it('is in German too', async () => {
     const german = sessionOut({ user: { ...sessionOut().user, locale: 'de-DE' } });
     renderApp('/o/a/admin/ai', api(settingsOut(), { 'GET /api/app/v1/session': () => json(german) }));
     await screen.findByRole('heading', { name: 'KI', level: 1 });
     await waitFor(() => expect(screen.getByLabelText('KI für diese Organisation')).toBeTruthy());
     expect(screen.getByText(/Buchen mit einem Satz sendet den Text der Person/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('KI für diese Organisation'), { target: { value: 'own' } });
+    expect(screen.getByText(/Mit Ihrem eigenen Schlüssel gilt das Limit der Instanz nicht/)).toBeTruthy();
   });
 });

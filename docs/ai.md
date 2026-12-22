@@ -72,8 +72,9 @@ template file, and a short summary.
   **Download** saves the document, to change and upload through "A template file"; **Try again** keeps the
   description.
 - **It takes a while.** Each turn is a background job with its own deadline (`OPEN_SCHEDULER_AI_TURN_SECONDS`, 180
-  seconds by default). An organization's setups run one at a time, and at most two turns run at once in the whole
-  installation, so email and webhooks go on while many organizations set up; the others wait their turn. The page asks
+  seconds by default). An organization has one setup at a time (another is 409 `ai.setup_busy` until it ends), and at
+  most two turns run at once in the whole installation, so email and webhooks go on while many organizations set up;
+  the others wait their turn, and no organization's backlog can hold them back. The page asks
   every 2 seconds and shows where it is. A hosted model usually answers within a minute; a local model may take minutes
   a turn.
 - **What the model needs.** The request is about 28,000 characters (our instructions, the format's guide and an
@@ -109,8 +110,10 @@ nothing is saved until the person saves it. Resource planning has no such field.
 - **What is sent:** the workspace's name and time zone, today's date, weekday and time there, the language, the booking
   types the person may book (with their granularity, step, tentative and default amount), and the resources they may
   book, at most 200: their own resource first, then the ones whose names share words with the text. Never other
-  people's bookings, emails, or a colleague's own resource for someone who may book only for themselves. The
-  organization's private types are left out unless its settings include private types.
+  people's bookings or emails. For someone who may book only for themselves, never another person's row either: of
+  a resource type whose rows are people, or with a row linked to someone in the workspace, only their own row goes,
+  so a colleague not linked yet isn't named; items (the rest) go as they may book them. The organization's private
+  types are left out unless its settings include private types.
 - **The person's own resource:** a resource linked to the person is marked as theirs; "I'm off…" books it. Someone with
   no own resource gets the draft without resources, and the form asks for one.
 - **Amounts:** only where a resource's amount can be chosen ("6 h/day"); no amount means the type's default, never the
@@ -230,17 +233,20 @@ instance admin turns it on, since the answer may then come from a model nobody c
 
 ## Limits and counts
 
-- **Per person:** at most 20 booking requests and 5 setups in 10 minutes (an admin's "Test" counts as a setup), then
-  429 `ai.throttled` until the next window. The instance admin can change both numbers. An assistant makes at most 60
-  tool calls a minute.
-- **Per organization and day:** a token ceiling, 2,000,000 tokens by default. The instance admin sets it; an
-  organization admin may lower it for their organization. Past it, 429 `ai.ceiling` until midnight UTC. It counts what
-  the provider reports, and a request already running finishes.
+- **Per person:** at most 20 booking requests and 5 setups in 10 minutes (an admin's "Test", and a model list, each
+  count as a setup does), then 429 `ai.throttled` until the next window. The instance admin can change both numbers.
+  An assistant makes at most 60 tool calls a minute.
+- **Per organization:** one setup queued or running at a time; another is 409 `ai.setup_busy` until it ends.
+- **Per organization and day, on the instance's key:** a token ceiling, 2,000,000 tokens by default. The instance admin
+  sets it; an organization admin may lower it for their organization. Past it, 429 `ai.ceiling` until midnight UTC. It
+  counts what the provider reports, and a request already running finishes. **On the organization's own key** the
+  instance's ceiling never applies: only a ceiling the organization's admin sets, if any, counting that key's tokens.
 - **Input:** a booking text of at most 2,000 characters, a setup description of at most 4,000.
 - **Output:** at most 8,000 tokens for booking and 32,000 for each setup turn, thinking included.
 - **Counts:** every call adds to its organization's count for the day and feature: requests, tokens sent, tokens
-  received and errors. A failed call counts too. The organization's screen shows this month and the last; the instance
-  screen shows the sums per organization.
+  received and errors. A failed call counts too. The organization's screen shows this month and the last, on either
+  key; the instance screen shows the sums per organization on the instance's key, never what ran on an
+  organization's own key.
 
 ## Settings
 

@@ -60,6 +60,7 @@ const CATEGORIES: EquipmentData['categories'] = [
     handover: 'staff',
     qualificationRequired: true,
     archived: false,
+    calendarId: null,
   },
   {
     id: 'rt-loan',
@@ -70,6 +71,7 @@ const CATEGORIES: EquipmentData['categories'] = [
     handover: 'staff',
     qualificationRequired: false,
     archived: false,
+    calendarId: null,
   },
   {
     id: 'rt-room',
@@ -80,6 +82,7 @@ const CATEGORIES: EquipmentData['categories'] = [
     handover: 'none',
     qualificationRequired: false,
     archived: false,
+    calendarId: null,
   },
 ];
 

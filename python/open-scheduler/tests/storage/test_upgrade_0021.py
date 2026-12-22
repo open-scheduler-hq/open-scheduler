@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import Column, String, event, inspect
+from sqlalchemy import Column, String, event, inspect, update
 from sqlalchemy.engine import Engine
 
 from open_scheduler.service.convert import resource_type_out
@@ -24,6 +24,14 @@ RESOURCE_TYPES = old_table(
     Column("capacity_unit", String(20)),
     Column("default_capacity", DecimalType),
     Column("field_defs", JSONType),
+)
+UNIT_TEXTS = old_table(
+    "os_resource_type",
+    Column("name", String(200)),
+    Column("capacity_unit", String(20)),
+    Column("default_capacity", DecimalType),
+    Column("field_defs", JSONType),
+    Column("capacity_unit_texts", JSONType),
 )
 PIECES = {"en": {"one": "unit", "other": "units"}, "de": {"other": "Stück"}}
 HOURS = {"en": {"other": "h/day"}, "de": {"other": "Std./Tag"}}
@@ -69,10 +77,10 @@ def test_known_units_get_their_languages_and_others_stay_as_they_are(old_engine:
 
 def test_a_downgrade_keeps_each_unit_and_upgrade_again(old_engine: Engine) -> None:
     to_revision(old_engine, "0021")
-    with Database(old_engine).session("acme") as s:
-        kind = next(kind for kind in s.query(ResourceType).all() if kind.capacity_unit == "seats")
-        kind.capacity_unit_texts = {"en": {"other": "seats"}, "de": {"other": "Plätze"}}
-        s.commit()
+    with old_engine.begin() as connection:  # as 0021 has it, not through the head's model (later columns)
+        texts = {"en": {"other": "seats"}, "de": {"other": "Plätze"}}
+        seats = (UNIT_TEXTS.c.tenant_id == "acme") & (UNIT_TEXTS.c.capacity_unit == "seats")
+        connection.execute(update(UNIT_TEXTS).where(seats).values(capacity_unit_texts=texts))
     to_revision(old_engine, "0020", down=True)
     assert "capacity_unit_texts" not in {c["name"] for c in inspect(old_engine).get_columns("os_resource_type")}
     with old_engine.connect() as connection:

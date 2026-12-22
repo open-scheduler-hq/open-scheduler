@@ -6,11 +6,11 @@ every occurrence of a series in one transaction.
 import uuid
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
-from typing import Any, cast
+from typing import Any, Final, cast
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from ..engine import ACTIVE_STATUSES, Allocation, Blocks, BookingSpec, BookingStatus, OnConflict
 from ..engine.approval import stage_at
@@ -18,7 +18,7 @@ from ..engine.fields import CustomFieldType, FieldDef, Issue, validate_values, v
 from ..engine.localtime import local_date, zone
 from ..engine.quotas import QuotaSpec
 from ..engine.rules import ConcurrentRule, Granularity, OnViolation
-from ..engine.usage import working_time_used
+from ..engine.usage import WorkingTimeUse, working_time_used
 from ..errors import Conflict, NotFound, RuleRejected, Stale
 from ..plugins import BookingCheck, Finding
 from ..plugins.read import WorkspaceRead
@@ -55,6 +55,9 @@ from .rule_read import SessionRead
 from .visibility import SplitIds, Visibility
 
 __all__ = [
+    "MAX_LENGTH",
+    "MAX_LENGTH_TEXT",
+    "MAX_LENGTH_YEARS",
     "Allocations",
     "Plan",
     "answer",
@@ -62,15 +65,26 @@ __all__ = [
     "authorize_confirm",
     "business_issues",
     "check",
+    "coverage",
     "first_stage",
     "insert",
     "load_resources",
     "lookup_resources",
     "quota_specs",
     "resolve",
+    "series_coverage",
+    "together_issues",
     "written_stage",
 ]
 
+MAX_LENGTH_YEARS: Final = 10
+MAX_LENGTH: Final = timedelta(days=3653 + 7)
+"""How long a booking, or a series' occurrences together, may last at most: ten years, with a week to spare for a
+zone's changes of its clocks. The checks, quotas and a dry run's working time walk a booking day by day, once for each
+of its resources, and a write holds its locks while they do: so its length once for each resource may come to this
+at most too (`coverage`)."""
+MAX_LENGTH_TEXT: Final = f"P{MAX_LENGTH_YEARS}Y"
+_AT_LEAST: Final = timedelta(days=1)
 _CAPACITY_CODES = ("booking.conflict", "booking.over_capacity")
 _CAPACITY_KEYS = ("resource_id", "start", "end", "load", "capacity")
 
@@ -222,12 +236,17 @@ def business_issues(
     *,
     held: Collection[uuid.UUID] = (),
 ) -> list[Issue]:
-    """The rules besides the capacity check. `kept`: on an update, the stored (resource, amount) pairs; `held`: the
-    resources the stored booking, of the same type, already has, which the type's resource types don't refuse again
-    (M10 spec §3.6)."""
+    """The rules besides the capacity check, among them `booking.too_long` past ten years (`MAX_LENGTH`) and
+    `booking.too_large` when its length once for each resource comes to more (`coverage`), which nothing overrides.
+    `kept`: on an update, the stored (resource, amount) pairs; `held`: the resources the stored booking, of the same
+    type, already has, which the type's resource types don't refuse again (M10 spec §3.6)."""
     issues: list[Issue] = []
     if plan.end <= plan.start:
         issues.append(Issue("booking.end_before_start", ("end",)))
+    elif plan.end - plan.start > MAX_LENGTH:  # before anything walks its days; a type's maximum applies below it
+        issues.append(Issue("booking.too_long", ("end",), {"max": MAX_LENGTH_TEXT}))
+    elif _coverage(plan.start, plan.end, plan.allocations) > MAX_LENGTH:
+        issues.append(Issue("booking.too_large", ("resources",), {"max": MAX_LENGTH_TEXT}))
     if not plan.allocations:
         issues.append(Issue("booking.no_resources", ("resources",)))
     ids = [r for r, _ in plan.allocations]
@@ -265,6 +284,47 @@ def business_issues(
                     Issue("booking.amount_exceeds_capacity", ("resources", index, "amount"), to_json_value(params))
                 )
     return issues
+
+
+def coverage(start: datetime, end: datetime, resources: int) -> timedelta:
+    """What a booking's checks walk, as a length: its length once for each of its resources, each counted at least a
+    day, since each resource's days are walked and its quota usage written a day at a time. A booking, and a series'
+    occurrences together, may come to `MAX_LENGTH` at most (`booking.too_large`, `series.too_large`)."""
+    return max(end - start, _AT_LEAST) * resources
+
+
+def _coverage(start: datetime, end: datetime, allocations: Allocations) -> timedelta:
+    return coverage(start, end, len({resource_id for resource_id, _ in allocations}))
+
+
+def series_coverage(s: OSSession, series_id: uuid.UUID, but: Collection[uuid.UUID] = ()) -> tuple[timedelta, timedelta]:
+    """The series' requested and confirmed occurrences but `but`, as stored: how long they last together, and how
+    long they cover their resources together (`coverage`)."""
+    active = [status.value for status in ACTIVE_STATUSES]
+    rows = s.execute(
+        select(Booking.start_at, Booking.end_at, func.count(BookingResource.resource_id.distinct()))
+        .join(BookingResource, BookingResource.booking_id == Booking.id)
+        .where(Booking.series_id == series_id, Booking.status.in_(active), Booking.id.not_in(list(but)))
+        .group_by(Booking.id, Booking.start_at, Booking.end_at)
+    )
+    length, covered = timedelta(0), timedelta(0)
+    for start, end, resources in rows:
+        length += end - start
+        covered += coverage(start, end, resources)
+    return length, covered
+
+
+def together_issues(
+    length: timedelta, covered: timedelta, length_path: tuple[str, ...], covered_path: tuple[str, ...]
+) -> list[Issue]:
+    """A series' occurrences together: `series.too_long_together` when they last longer than a booking may, else
+    `series.too_large` when they cover their resources longer (`coverage`); before anything walks their days."""
+    limit = {"max_years": MAX_LENGTH_YEARS}
+    if length > MAX_LENGTH:
+        return [Issue("series.too_long_together", length_path, limit)]
+    if covered > MAX_LENGTH:
+        return [Issue("series.too_large", covered_path, limit)]
+    return []
 
 
 def type_issues(plan: Plan, stored: tuple[uuid.UUID, bool] | None) -> list[Issue]:
@@ -671,7 +731,10 @@ def working_time(s: OSSession, workspace_id: uuid.UUID, plan: Plan) -> list[Work
     calendars = resource_calendars(s, set(ids))
     tz = zone(get_or_404(s, Workspace, workspace_id).time_zone)
     found: list[WorkingTimeUseOut] = []
-    for id in ids:
-        used = working_time_used(plan.start, plan.end, calendars.get(str(id)), tz)
-        found.append(WorkingTimeUseOut(resource_id=id, days=used.days, hours=used.hours))
+    walked: dict[int, WorkingTimeUse] = {}  # by calendar: resources that share one work alike
+    for resource_id in ids:
+        calendar = calendars.get(str(resource_id))
+        if (used := walked.get(id(calendar))) is None:
+            used = walked[id(calendar)] = working_time_used(plan.start, plan.end, calendar, tz)
+        found.append(WorkingTimeUseOut(resource_id=resource_id, days=used.days, hours=used.hours))
     return found

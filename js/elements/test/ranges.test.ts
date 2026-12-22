@@ -42,6 +42,15 @@ describe('rangesHtml', () => {
     expect(drawn(ranges)[0]?.title).toBe(name);
   });
 
+  it('escapes the kind, which comes from the server', () => {
+    const kind = 'off"><img src=x onerror=alert(1)>' as RangeRow['kind'];
+    const layer = document.createElement('div');
+    layer.innerHTML = rangesHtml([{ start: at(14, 8), end: at(14, 9), kind, name: '' }], AXIS, x, undefined);
+    expect(layer.querySelector('img')).toBeNull();
+    expect(layer.children).toHaveLength(1);
+    expect(layer.firstElementChild?.className).toBe(`os-range os-range-${kind}`);
+  });
+
   it('draws a line at the current time when it is on the axis', () => {
     expect(drawn([], at(14, 8, 30))).toEqual([{ className: 'os-now', style: 'left:85px', title: null }]);
     expect(drawn([], at(15, 0))).toEqual([]);

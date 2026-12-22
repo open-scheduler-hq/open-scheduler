@@ -10,6 +10,7 @@ from open_scheduler.plugins import Public, Session, router
 
 from .booking.routes import booking_routes
 from .calls import models_of, try_settings
+from .limits import WINDOW, check_throttle
 from .mcp.routes import mcp_routes
 from .models import SETTING_KEY
 from .plugin import AiPlugin, ai_plugin
@@ -250,7 +251,13 @@ def get_usage(session: Session, scheduler: Public, months: Annotated[int, Query(
 
 @signed_in.get("/models")
 def get_models(session: Session, scheduler: Public) -> ModelsOut:
-    """The effective provider's models, at most 200; empty when it has none to list or can't list them."""
+    """The organization's own provider's models, at most 200; empty when it has none to list or can't list them. On
+    the instance's key, the model it uses alone: the instance's account isn't the organization's to list. Throttled
+    as the test call: 429 `ai.throttled`."""
     session.authorize(ADMIN)
     ai = ai_plugin(scheduler.plugins)
-    return ModelsOut(models=models_of(ai, effective(scheduler, ai, session.tenant_id)))
+    found = effective(scheduler, ai, session.tenant_id)
+    check_throttle(scheduler, session.tenant_id, session.user.id, "models", found.throttle["test"], WINDOW)
+    if not found.own_key:
+        return ModelsOut(models=[found.provider.model] if found.provider is not None else [])
+    return ModelsOut(models=models_of(ai, found))

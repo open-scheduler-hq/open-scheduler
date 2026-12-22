@@ -68,6 +68,13 @@ _ALLOW: Final = "GET, HEAD"
 _METHODS: Final = ("GET", "POST", "PUT", "PATCH", "DELETE")
 _HEADERS: Final = ("Authorization", "Content-Type", "If-Match", "Last-Event-ID")  # spec §3.4, the stream's included
 _EXPOSED: Final = ("ETag", "Content-Disposition", "WWW-Authenticate", "Retry-After", "Location")
+_NOT_READY: Final = ("the database doesn't answer", "the database isn't up to date", "the readiness check failed")
+
+
+def _coarse(reason: str) -> str:
+    """`/readyz`'s reason for anyone who asks, without a token: the kind of wait, never which histories, revisions or
+    plugins, nor the error's type (the log has them)."""
+    return next((said for said in _NOT_READY if reason.startswith(said)), "the engine isn't ready")
 
 
 @dataclass(frozen=True)
@@ -186,11 +193,18 @@ def create_server(
     async def healthz(request: Request) -> Response:
         return JSONResponse({"status": "ok"}, headers={"Cache-Control": "no-store"})
 
+    told: str | None = None  # the reason `/readyz` last logged: a probe every few seconds logs a change once
+
     async def readyz(request: Request) -> Response:
+        nonlocal told
         reason = await probe()
         if reason is None:
+            told = None
             return JSONResponse({"status": "ready"}, headers={"Cache-Control": "no-store"})
-        body = {"status": "not_ready", "reason": reason}
+        if reason != told:
+            told = reason
+            _log.warning("/readyz answers 503: %s", reason)
+        body = {"status": "not_ready", "reason": _coarse(reason)}
         return JSONResponse(body, status_code=503, headers={"Cache-Control": "no-store"})
 
     async def openapi(request: Request) -> Response:

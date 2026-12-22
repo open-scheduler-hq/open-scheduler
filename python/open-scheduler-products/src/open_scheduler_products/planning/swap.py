@@ -423,7 +423,9 @@ def _person(session: SchedulerSession, s: OrmSession, context: PlanningContext, 
         raise refused from None
     former = s.scalars(select(FormerRow.id).where(FormerRow.resource_id == person_id)).first()
     today = local_date(session.now(), context.zone)
-    ended = person.active_until is not None and person.active_until < today
+    with session.as_plugin():  # their last day is private (M10 spec §4.1): a planner reads it as null
+        until = session.resources.get(person_id).active_until
+    ended = until is not None and until < today
     if former is not None or ended or not _placed(s, context, person_id):
         raise refused
     return person

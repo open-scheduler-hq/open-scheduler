@@ -50,13 +50,16 @@ You need Docker with Compose 2.24 or later, and a checkout of this repository:
 ```sh
 cd deploy/compose
 docker compose up -d --build
-docker compose logs app        # prints the address and your one-time setup code
+docker compose logs app | grep "setup code"    # the address and your one-time setup code
 ```
 
 Open <http://localhost:8080/setup>, enter the setup code and create your admin account. Then set up your organization:
 where it is, the products it uses (each asks a few questions) and its people. "Try it with sample data" makes a
 separate organization with all three products to look around in. [Self-hosting](docs/self-hosting.md) covers
 PostgreSQL, email, HTTPS behind a proxy, Kubernetes, backups and upgrades.
+
+Port 8080 taken? Start it with `APP_PORT=8090 docker compose up -d --build` (or set `APP_PORT` in `.env`) and open
+port 8090 instead.
 
 ## Three products
 
@@ -117,8 +120,13 @@ The AI only suggests; a person always confirms. [What is sent and kept](docs/ai.
 [Create the tables](docs/getting-started.md#create-the-tables), then mount the API in your app. Three hooks connect it
 to your login:
 
+<!-- The embedding example: python/open-scheduler/tests/test_docs.py runs it and calls it. -->
 ```python
+# main.py. To run it: pip install uvicorn itsdangerous, then SESSION_SECRET=<a long random string> uvicorn main:app
+import os
+
 from fastapi import FastAPI, Request
+from starlette.middleware.sessions import SessionMiddleware
 from open_scheduler.api import create_app
 from open_scheduler.hooks import AuthCheck, User
 
@@ -128,14 +136,15 @@ class MyHooks:
         return "default"
 
     def get_current_user(self, request: Request) -> User | None:
-        user_id = request.session.get("user_id")  # set by your login, e.g. with SessionMiddleware
-        return User(id=user_id) if user_id else None
+        user_id = request.session.get("user_id")  # set by your login
+        return User(id=user_id) if user_id else None  # None: the API answers 401
 
     def authorize(self, check: AuthCheck) -> bool:
         return check.action != "tenant.admin" or check.user.id == "alice"
 
 
 app = FastAPI()
+app.add_middleware(SessionMiddleware, secret_key=os.environ["SESSION_SECRET"])  # your login's session
 app.mount("/scheduler", create_app("sqlite:///scheduler.db", MyHooks()))
 ```
 
@@ -174,8 +183,8 @@ To see it running first, run `just setup`, then `just demo`, and open <http://12
 ## Contributing
 
 Bug reports, ideas and pull requests are welcome. `just setup` installs everything, and `just lint` and `just test`
-check a change; [Working on Open Scheduler](docs/getting-started.md#working-on-open-scheduler) lists the rest. Please
-report vulnerabilities privately, as [SECURITY.md](SECURITY.md) describes.
+check a change; [CONTRIBUTING.md](CONTRIBUTING.md) says how to set up, what a change needs and how to sign off your
+commits. Please report vulnerabilities privately, as [SECURITY.md](SECURITY.md) describes.
 
 If Open Scheduler looks useful to you, a star helps other people find it.
 

@@ -32,8 +32,8 @@ function title(text: string | undefined): string {
 
 /**
  * One element per range, clipped to the time axis, then a line for `now` if it's on the axis. `x` gives a time's
- * position in the row (Bryntum's `getCoordinateFromDate(date, true)`). Names, and the line's label, go into `title`,
- * escaped; the hover text comes from the schedule tooltip, since the layer takes no pointer events.
+ * position in the row (Bryntum's `getCoordinateFromDate(date, true)`). Names, and the line's label, go into `title`;
+ * they and the kind are escaped. The hover text comes from the schedule tooltip: the layer takes no pointer events.
  */
 export function rangesHtml(
   ranges: readonly RangeRow[],
@@ -49,7 +49,7 @@ export function rangesHtml(
     if (start >= end) continue;
     const [from, to] = [x(new Date(start)), x(new Date(end))];
     const place = `left:${px(Math.min(from, to))};width:${px(Math.abs(to - from))}`;
-    parts.push(`<div class="os-range os-range-${range.kind}" style="${place}"${title(range.name)}></div>`);
+    parts.push(`<div class="os-range os-range-${escapeHtml(range.kind)}" style="${place}"${title(range.name)}></div>`);
   }
   if (now !== undefined && now >= axis.start && now < axis.end) {
     parts.push(`<div class="os-now" style="left:${px(x(now))}"${title(nowLabel)}></div>`);

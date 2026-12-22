@@ -223,6 +223,15 @@ def test_a_change_keeps_what_it_leaves_out(admin: Admin) -> None:
     assert admin.listed() == [changed]
 
 
+def test_email_domains_are_saved_changed_and_cleared(admin: Admin) -> None:
+    made = admin.create(email_domains=["Corp.Example"])
+    assert made["email_domains"] == ["corp.example"] and admin.listed() == [made]
+    path = f"/v1/instance/oidc-providers/{made['id']}"
+    assert admin.ok("PATCH", path, {"email_domains": ["straße.example"]})["email_domains"] == ["xn--strae-oqa.example"]
+    problem(admin.call("PATCH", path, {"email_domains": ["*.corp.example"]}), 422, "validation_failed")
+    assert admin.ok("PATCH", path, {"email_domains": []}) == made | {"email_domains": []}
+
+
 def test_the_secret_is_kept_replaced_or_removed(admin: Admin) -> None:
     made = admin.create()
     path = f"/v1/instance/oidc-providers/{made['id']}"

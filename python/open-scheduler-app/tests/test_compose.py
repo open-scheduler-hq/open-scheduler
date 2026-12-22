@@ -2,12 +2,14 @@
 only and run hardened, the PostgreSQL override with its own image and a URL that can't be forgotten, no secret in any
 file, and `.env.example` naming every setting the guide's table names, but the four the image sets."""
 
+import asyncio
 import re
 from pathlib import Path
 from typing import Any
 
 import pytest
 import yaml
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from open_scheduler.server import SettingsError
 from open_scheduler_app.settings import read_app_settings
@@ -142,7 +144,62 @@ def test_the_example_has_compose_names_first() -> None:
     first = ASSIGNED.search(text)
     assert first is not None
     assert text.index("APP_PORT=") < text.index("POSTGRES_PASSWORD=") < first.start()
-    assert "OPEN_SCHEDULER_FORWARDED_ALLOW_IPS=*" in text  # the proxy on the host, with its sentence
+    assert f"OPEN_SCHEDULER_FORWARDED_ALLOW_IPS={DOCKER_NETWORKS}" in text  # the proxy on the host, with its sentence
+
+
+# Docker's own networks (its default address pools): a proxy on the host reaches the container from its network's
+# gateway, such as 172.17.0.1 or 172.18.0.1, and so does a proxy in a container beside the app.
+DOCKER_NETWORKS = "172.16.0.0/12,192.168.0.0/16"
+
+
+def client_seen(trusted: tuple[str, ...], forwarded_for: str, peer: str) -> str:
+    """The client address the app's server (uvicorn's proxy headers, as serve.py starts it) gives a request from
+    `peer` carrying `forwarded_for`."""
+    seen: dict[str, str] = {}
+
+    async def app(scope: Any, receive: Any, send: Any) -> None:
+        seen["client"] = scope["client"][0]
+
+    scope = {
+        "type": "http",
+        "client": (peer, 5555),
+        "scheme": "http",
+        "headers": [(b"x-forwarded-for", forwarded_for.encode())],
+    }
+    asyncio.run(ProxyHeadersMiddleware(app, trusted_hosts=list(trusted))(scope, None, None))  # type: ignore[arg-type]
+    return seen["client"]
+
+
+def test_the_proxy_the_example_trusts_can_t_be_told_a_client_s_own_address() -> None:
+    """Security review L3: `*` took the leftmost `X-Forwarded-For`, the one a client writes when a proxy appends its
+    peer (nginx's `$proxy_add_x_forwarded_for`), and let anything that reaches the port choose its address, and with it
+    the throttles and the logs. Docker's networks instead: the app reads the header from the right, past them."""
+    found = re.search(r"^# OPEN_SCHEDULER_FORWARDED_ALLOW_IPS=(\S+)$", example(), re.MULTILINE)
+    assert found is not None
+    settings = read_app_settings({"OPEN_SCHEDULER_DATA_DIR": "/data", "OPEN_SCHEDULER_FORWARDED_ALLOW_IPS": found[1]})[
+        0
+    ]
+    trusted = settings.engine.forwarded_allow_ips
+    for proxy in ("172.17.0.1", "172.18.0.1", "192.168.16.1"):  # the default bridge's gateway, a project network's
+        assert client_seen(trusted, "198.51.100.1, 203.0.113.7", proxy) == "203.0.113.7", proxy
+        assert client_seen(trusted, "203.0.113.7", proxy) == "203.0.113.7", proxy
+    assert client_seen(trusted, "198.51.100.1", "203.0.113.50") == "203.0.113.50"  # anyone else: never trusted
+    assert "*" not in trusted
+
+
+@pytest.mark.parametrize("page", [GUIDE, COMPOSE / "README.md", COMPOSE / ".env.example"], ids=lambda page: page.name)
+def test_no_page_suggests_trusting_every_address(page: Path) -> None:
+    text = page.read_text(encoding="utf-8")
+    assert "FORWARDED_ALLOW_IPS=*" not in text, page
+    assert DOCKER_NETWORKS in text, page
+
+
+def test_mailpit_says_it_is_for_trying_the_app_only() -> None:
+    """It keeps every email, password-reset links included, in an inbox without a password."""
+    text = (COMPOSE / "compose.mail.yaml").read_text(encoding="utf-8")
+    header = " ".join(text.split("\nservices:\n", 1)[0].replace("#", " ").split())
+    assert "For trying the app only, never in production" in header
+    assert "for trying the app only" in (COMPOSE / "README.md").read_text(encoding="utf-8")
 
 
 def test_every_name_in_the_example_is_read() -> None:

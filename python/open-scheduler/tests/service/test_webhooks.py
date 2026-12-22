@@ -25,7 +25,9 @@ from open_scheduler.schemas import (
     WebhookSecretOut,
     WorkspaceOut,
 )
+from open_scheduler.secrets import SecretBox, SecretError
 from open_scheduler.service import Scheduler, SchedulerSession, jobs
+from open_scheduler.service.webhooks import SECRET_COLUMN, seal_kept_secrets
 from open_scheduler.storage import Database
 from open_scheduler.storage.models import Event, Job, Webhook, WebhookAttempt
 
@@ -468,3 +470,62 @@ def test_updates_that_send_private_data_somewhere_new_need_view_private_there(
 
 def test_jobs_kinds_for_webhooks_are_registered() -> None:
     assert {"webhook.delivery", "webhook.ping"} <= jobs.KINDS.keys()
+
+
+# --- limits and sealing -----------------------------------------------------------------------------------------------
+
+
+def test_a_tenant_has_at_most_20_webhooks(s: SchedulerSession, scheduler: Scheduler) -> None:
+    """Each webhook is a lane of deliveries the worker runs (M3 spec §7.2): a tenant keeps at most 20."""
+    for n in range(20):
+        s.webhooks.create(WebhookIn(url=f"{URL}/{n}"))
+    with pytest.raises(ValidationFailed) as error:
+        s.webhooks.create(WebhookIn(url=URL))
+    assert [(i.code, list(i.path), dict(i.params)) for i in error.value.issues] == [
+        ("webhook.too_many", [], {"max": 20})
+    ]
+    with scheduler.session("globex", User(id="alice")) as other:
+        other.webhooks.create(WebhookIn(url=URL))  # each tenant has 20 of its own
+    s.webhooks.delete(s.webhooks.list().items[0].id)
+    s.webhooks.create(WebhookIn(url=URL))
+
+
+KEY = b"k" * 32
+
+
+def test_the_secret_is_sealed_with_the_hosts_key(scheduler: Scheduler, db: Database) -> None:
+    """With the host's key (M9 spec §2.5), the secret is kept sealed, bound to its row, and opens to what was shown."""
+    box = SecretBox(KEY)
+    scheduler.secrets = box
+    with scheduler.session("acme", User(id="alice")) as s:
+        made = s.webhooks.create(WebhookIn(url=URL))
+        kept = stored(db).secret
+        assert kept.startswith("v1.") and "whsec_" not in kept
+        assert box.open(kept, where=SECRET_COLUMN, row_id=made.id).decode() == made.secret
+        with pytest.raises(SecretError):
+            box.open(kept, where=SECRET_COLUMN, row_id=uuid7())  # another row's
+        rotated = s.webhooks.rotate_secret(made.id)
+        kept = stored(db).secret
+        assert kept.startswith("v1.") and box.open(kept, where=SECRET_COLUMN, row_id=made.id).decode() == rotated.secret
+
+
+def test_without_a_key_the_secret_is_kept_as_it_is(s: SchedulerSession, db: Database) -> None:
+    """A host without a key (no `secret_key`, no `open-scheduler[secrets]`) still has webhooks."""
+    made = s.webhooks.create(WebhookIn(url=URL))
+    assert stored(db).secret == made.secret
+
+
+def test_the_worker_seals_secrets_kept_before_there_was_a_key(scheduler: Scheduler, db: Database) -> None:
+    """Secrets kept as they were (before this version, or before the host had a key) are sealed once a process with the
+    key prunes and seals at its start, across tenants; sealed ones stay as they are."""
+    made = {}
+    for tenant in ("acme", "globex"):
+        with scheduler.session(tenant, User(id="alice")) as s:
+            made[tenant] = s.webhooks.create(WebhookIn(url=URL))
+    box = SecretBox(KEY)
+    assert seal_kept_secrets(db, box) == 2
+    for tenant, webhook in made.items():
+        with db.session(tenant) as session:
+            kept = session.scalars(select(Webhook)).one().secret
+        assert box.open(kept, where=SECRET_COLUMN, row_id=webhook.id).decode() == webhook.secret
+    assert seal_kept_secrets(db, box) == 0

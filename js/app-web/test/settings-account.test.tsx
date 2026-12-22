@@ -145,6 +145,11 @@ describe('the password', () => {
     expect(await screen.findByText('Your password was changed.')).toBeTruthy();
   });
 
+  it('says what a change leaves working', async () => {
+    renderApp('/settings/password', api({}));
+    expect(await screen.findByText(/API tokens and calendar feed addresses keep working/)).toBeTruthy();
+  });
+
   it('tells an account without a password how to get one', async () => {
     renderApp('/settings/password', api({}, { has_password: false }));
     expect(await screen.findByText(/has no password/)).toBeTruthy();

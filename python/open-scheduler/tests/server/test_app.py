@@ -2,16 +2,20 @@
 checked as configured, one database, the host's own hooks or keys, the role map and the users seen, and `check_server`.
 """
 
+import logging
 import os
+import sqlite3
+import stat
 import sys
 import threading
 import time
+import traceback
 from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import text
+from sqlalchemy import event, text
 
 import open_scheduler.server.app as server_app
 import open_scheduler.server.blocks as server_blocks
@@ -50,15 +54,21 @@ def test_healthz_answers_without_the_database(minimal: dict[str, str], tmp_path:
     assert not (tmp_path / "engine.db").exists()  # no connection was opened: SQLite would have made the file
 
 
-def test_readyz_says_whether_the_database_is_up_to_date(minimal: dict[str, str]) -> None:
+def test_readyz_says_whether_the_database_is_up_to_date(
+    minimal: dict[str, str], caplog: pytest.LogCaptureFixture
+) -> None:
+    """Anyone may ask `/readyz`: it says what kind of wait, never which histories, revisions or plugins; the log
+    names them, once per reason."""
     app = engine(minimal, migrate=False)
-    with TestClient(app) as client:
-        behind = client.get("/readyz")
-        assert behind.status_code == 503
-        assert behind.json() == {
-            "status": "not_ready",
-            "reason": "the database isn't up to date (open-scheduler: not migrated; ics: not migrated)",
-        }
+    with caplog.at_level(logging.WARNING), TestClient(app) as client:
+        for _ in range(3):
+            behind = client.get("/readyz")
+            assert behind.status_code == 503
+            assert behind.json() == {"status": "not_ready", "reason": "the database isn't up to date"}
+        logged = [record.getMessage() for record in caplog.records if "/readyz" in record.getMessage()]
+        assert logged == [
+            "/readyz answers 503: the database isn't up to date (open-scheduler: not migrated; ics: not migrated)"
+        ]
         state = server_state(app)
         server_app.prepare_database(state.database, state.migrations, migrate=True)
         ready = client.get("/readyz")
@@ -95,7 +105,7 @@ def test_a_readiness_check_that_fails_is_a_reason(minimal: dict[str, str], monke
         response = client.get("/readyz")
     assert (response.status_code, response.json()) == (
         503,
-        {"status": "not_ready", "reason": "the readiness check failed (RuntimeError)"},
+        {"status": "not_ready", "reason": "the readiness check failed"},
     )
 
 
@@ -408,6 +418,44 @@ def test_a_sqlite_directory_that_doesnt_exist_is_a_problem(minimal: dict[str, st
 def test_check_server_neither_migrates_nor_serves(minimal: dict[str, str], tmp_path: Path) -> None:
     assert check_server(settings_of(minimal)) == []
     assert not (tmp_path / "engine.db").exists()
+
+
+def test_a_failed_insert_logs_no_webhooks_secret(minimal: dict[str, str], keys: Keys) -> None:
+    """Security review L1: the engine's log carried the insert's values, the new webhook's signing secret among them,
+    in the error a failing write raised."""
+    app = engine(minimal, ROLE_MAP='{"admins": "owner"}')
+
+    def fault(conn: Any, cursor: Any, statement: str, parameters: Any, context: Any, many: bool) -> None:
+        if statement.startswith("INSERT INTO os_webhook "):
+            raise sqlite3.IntegrityError("simulated storage fault")
+
+    event.listen(server_state(app).database.engine, "before_cursor_execute", fault)
+    body = {"url": "https://hooks.example.com/b"}
+    with TestClient(app) as client, pytest.raises(Exception, match="simulated storage fault") as raised:
+        client.post("/v1/webhooks", json=body, headers=bearer(keys.rsa, "alice", "admins"))
+    logged = "".join(traceback.format_exception(raised.value))
+    assert "INSERT INTO os_webhook" in logged  # the statement that failed is still named
+    assert "whsec_" not in logged and "hooks.example.com" not in logged
+
+
+@pytest.mark.skipif(os.name != "posix", reason="file modes are POSIX's")
+def test_the_engines_sqlite_file_is_its_users_alone(minimal: dict[str, str], tmp_path: Path) -> None:
+    """Security review L2: it was made 0644, so anyone on the host could read the bookings and the secrets."""
+    before = os.umask(0o022)
+    try:
+        app = engine(minimal)  # migrated, as `serve` does first
+        with TestClient(app) as client:
+            assert client.get("/readyz").status_code == 200
+            modes = {found.name: stat.S_IMODE(found.stat().st_mode) for found in tmp_path.glob("engine.db*")}
+    finally:
+        os.umask(before)
+    assert modes == {"engine.db": 0o600, "engine.db-wal": 0o600, "engine.db-shm": 0o600}
+
+
+def test_the_engine_images_data_directory_is_its_users_alone() -> None:
+    """Security review L2: its volume, the SQLite file's directory, is 0700, as the app's image has it."""
+    dockerfile = (Path(__file__).resolve().parents[4] / "deploy" / "engine" / "Dockerfile").read_text()
+    assert "&& chown 10001:10001 /data \\\n && chmod 0700 /data\n" in dockerfile
 
 
 def test_tokens_from_the_test_key_pair_are_well_formed(keys: Keys) -> None:

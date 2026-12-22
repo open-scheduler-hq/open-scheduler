@@ -3,7 +3,7 @@
  * from his authenticator app, saves his recovery codes, signs out, and signs in again with his password and a code; a
  * wrong code says so.
  */
-import { invite, PEOPLE, readSeed, signedIn } from './api';
+import { invite, linkIn, mails, PEOPLE, readSeed, signedIn } from './api';
 import { expect, test } from './fixtures';
 import { navigation } from './session';
 import { textsOf } from './texts';
@@ -15,6 +15,19 @@ test('Frank turns the second factor on, and signs in with his password and a cod
   const seed = readSeed();
   const alice = await signedIn(PEOPLE.alice);
   await invite(alice, seed.organization, PEOPLE.frank);
+  // A handed invitation link doesn't confirm his address, and a second factor needs it confirmed: he opens the link
+  // we email him, signed in.
+  const frank = await signedIn(PEOPLE.frank);
+  if (!(await frank.app<{ email_verified: boolean }>('GET', '/me')).email_verified) {
+    const before = (await mails(frank.request, PEOPLE.frank.email)).length;
+    await frank.app('POST', '/me/verify-email');
+    await expect
+      .poll(async () => (await mails(frank.request, PEOPLE.frank.email)).length, { timeout: 20_000 })
+      .toBe(before + 1);
+    const link = linkIn((await mails(frank.request, PEOPLE.frank.email)).at(-1)?.text ?? '', '/verify-email');
+    await frank.app('POST', '/auth/verify-email', { code: new URL(link).hash.replace(/^#code=/, '') });
+  }
+  await frank.request.dispose();
 
   await page.goto('/sign-in?next=/settings/second-factor');
   await page.getByLabel(t('app.signIn.email')).fill(PEOPLE.frank.email);

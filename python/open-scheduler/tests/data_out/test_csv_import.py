@@ -464,3 +464,35 @@ def test_a_path_may_name_a_resource_the_same_file_renames(s: SchedulerSession) -
     parents = {n.resource_id: n.parent_id for n in nodes if n.resource_id}
     under = next(n.id for n in nodes if n.resource_id == anna.id)
     assert parents[by_name(s)["Ben"].id] == under
+
+
+# --- limits on the tree's work ---------------------------------------------------------------------------------------
+
+
+def test_a_path_is_at_most_10_names_deep(s: SchedulerSession) -> None:
+    """Each name of a path may make a group, while the import holds the write: a longer path is its row's error, read
+    before anything is written, however long it is."""
+    member = kind(s)
+    ws = s.workspaces.create(WorkspaceIn(name="Team")).id
+    ten = " / ".join(f"g{n}" for n in range(10))
+    for deep in (" / ".join(f"g{n}" for n in range(11)), " / ".join("g" for _ in range(5_000))):
+        answer = run(s, member, f"external_id,name,path\nx1,Ann,{deep}\nx2,Ben,{ten}\n", workspace_id=ws, dry_run=True)
+        assert errors(answer) == [[("csv.path_too_deep", "path")], []]
+        assert answer.rows[0].errors[0].params == {"max": 10}
+    assert s.nodes.list(ws) == []
+    assert run(s, member, f"external_id,name,path\nx2,Ben,{ten}\n", workspace_id=ws).applied
+
+
+def test_an_import_makes_at_most_500_groups(s: SchedulerSession, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A row whose path would make one group more than the import may is its row's error; rows whose groups exist, or
+    that the import made already, go on."""
+    assert csv_import.MAX_NEW_GROUPS == 500
+    monkeypatch.setattr(csv_import, "MAX_NEW_GROUPS", 3)
+    member = kind(s)
+    ws = s.workspaces.create(WorkspaceIn(name="Team")).id
+    csv = "external_id,name,path\nx1,Ann,A / B\nx2,Ben,A / C\nx3,Cid,D\nx4,Dan,A / B\n"
+    answer = run(s, member, csv, workspace_id=ws)
+    assert errors(answer) == [[], [], [("csv.too_many_groups", "path")], []]
+    assert answer.rows[2].errors[0].params == {"max": 3}
+    assert s.nodes.list(ws) == []  # one row's error keeps none
+    assert run(s, member, csv.replace("x3,Cid,D\n", "x3,Cid,A\n"), workspace_id=ws).applied

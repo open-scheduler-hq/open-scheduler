@@ -5,7 +5,7 @@ next to your own routes, and web components for your pages (a timeline, a calend
 as React components. This guide shows the three ways to use the library, how to say when resources work and what
 bookings may do, how to put the elements on a page, and how plugins add to them.
 
-> **Status:** the v1 roadmap (M1–M9) is done, not yet released. The library v1 (M1–M6) covers:
+> **Status:** the v1 roadmap (M1–M10) is done, not yet released. The library v1 (M1–M6) covers:
 >
 > - the walking skeleton and the rules engine: calendars, time zones, booking rules, approvals, quotas and series;
 > - permissions and privacy;
@@ -14,9 +14,9 @@ bookings may do, how to put the elements on a page, and how plugins add to them.
 > - the elements in English and German, on phones, in light and dark, and in React;
 > - embedding in Django and Flask, and service mode, with a Spring Boot example.
 >
-> The app, the templates and the optional AI are built on it (M7–M9: [self-hosting](self-hosting.md),
-> [templates](developers/templates.md), [AI](ai.md)). Nothing is on PyPI or npm yet, so install from a checkout of this
-> repository. Names and APIs may still change before the first release.
+> The app, the templates, the optional AI and the products are built on it (M7–M10: [self-hosting](self-hosting.md),
+> [templates](developers/templates.md), [AI](ai.md), [product plugins](developers/products.md)). Nothing is on PyPI or
+> npm yet, so install from a checkout of this repository. Names and APIs may still change before the first release.
 
 ## Try the demo first
 
@@ -78,8 +78,13 @@ migrate with an engine of its own then, as above.
 Your app keeps its own login. It answers three questions through *hooks*: which tenant a request belongs to, who is
 calling, and whether they may do what they ask.
 
+<!-- The embedding example: python/open-scheduler/tests/test_docs.py runs it and calls it. -->
 ```python
+# main.py. To run it: pip install uvicorn itsdangerous, then SESSION_SECRET=<a long random string> uvicorn main:app
+import os
+
 from fastapi import FastAPI, Request
+from starlette.middleware.sessions import SessionMiddleware  # signs its cookie with itsdangerous
 
 from open_scheduler.api import create_app
 from open_scheduler.hooks import AuthCheck, User
@@ -92,7 +97,7 @@ class MyHooks:
         return "default"  # an app with a single tenant uses one fixed id
 
     def get_current_user(self, request: Request) -> User | None:
-        user_id = request.session.get("user_id")  # set by your login, e.g. with Starlette's SessionMiddleware
+        user_id = request.session.get("user_id")  # your login sets it: request.session["user_id"] = ...
         return User(id=user_id) if user_id else None  # None: the API answers 401
 
     def authorize(self, check: AuthCheck) -> bool:
@@ -102,6 +107,7 @@ class MyHooks:
 
 
 app = FastAPI()
+app.add_middleware(SessionMiddleware, secret_key=os.environ["SESSION_SECRET"])  # the session your login keeps
 app.mount("/scheduler", create_app("sqlite:///scheduler.db", MyHooks()))
 ```
 
@@ -1223,7 +1229,8 @@ booking's type, and bookings of `day` types show and edit whole days.
 
 An app with its own bundler imports the package instead, once it's on npm: `import '@open-scheduler/elements';`
 defines the element. Bryntum's Community packages (`@bryntum/core-community`, `@bryntum/grid-community` and
-`@bryntum/scheduler-community`, 8.0.2) are peer dependencies, so the app keeps a single copy of Bryntum.
+`@bryntum/scheduler-community`, 8.0.2 or a later 8.0 patch, all at one version) are peer dependencies, so the app keeps
+a single copy of Bryntum.
 
 The bundle and the package hold five elements:
 
@@ -1724,7 +1731,11 @@ come in order; order them by the event's `seq`.
 seconds (`webhook_timeout`), one at a time for each webhook, so a receiver that doesn't answer holds up only its own
 deliveries. A 2xx answer is a success, and 410 switches the webhook off. After anything else, a redirect or no answer,
 the worker tries again after 5 seconds, 5 minutes, 30 minutes, then 2, 5, 10, 14, 20 and 24 hours, or at the answer's
-`Retry-After` if that's later; then it gives up. `GET /v1/webhooks/{id}/attempts` lists each try for 30 days, with
+`Retry-After` if that's later; then it gives up. Once 20 attempts in a row have failed, the first of them a day or
+more before, the worker switches the webhook off (`active: false`, a `webhook.updated` event by `open-scheduler`):
+switch it on again when the receiver is back. A tenant has at most 20 webhooks (422 `webhook.too_many`), and one
+tenant's deliveries take at most half of the worker's threads, so receivers that never answer can't hold up another
+tenant's. With the host's key (`OPEN_SCHEDULER_SECRET_KEY`), secrets are kept sealed with it. `GET /v1/webhooks/{id}/attempts` lists each try for 30 days, with
 the status or the error and the start of the answer, and `POST /v1/webhooks/{id}/ping` sends a `webhook.ping` to try a
 receiver out, also while the webhook is off.
 
@@ -1805,8 +1816,9 @@ at startup and `stop_worker()` at shutdown, as the demo host does. To run jobs i
 `run_jobs=False` and run `open-scheduler worker` with the same plugins as your app (section 13), the database in
 `--url` or `OPEN_SCHEDULER_DATABASE_URL` and the settings in `OPEN_SCHEDULER_EVENT_RETENTION`,
 `OPEN_SCHEDULER_NOTICE_RETENTION`, `OPEN_SCHEDULER_WEBHOOK_TIMEOUT` and
-`OPEN_SCHEDULER_WEBHOOKS_ALLOW_PRIVATE_NETWORKS`; it stops at Ctrl+C or SIGTERM, after the jobs it runs (up to 30
-seconds). It has no hooks, so it leaves notices' jobs to a worker that has them (section 20). Workers on several
+`OPEN_SCHEDULER_WEBHOOKS_ALLOW_PRIVATE_NETWORKS`, and your app's key in `OPEN_SCHEDULER_SECRET_KEY` (or `_FILE`), which
+opens the secrets it sealed; without it, a database with sealed secrets stops the worker at its start. It stops at
+Ctrl+C or SIGTERM, after the jobs it runs (up to 30 seconds). It has no hooks, so it leaves notices' jobs to a worker that has them (section 20). Workers on several
 processes and machines can run side by side: each job runs on one of them at a time, and again after 5 minutes if
 that one died. Every day, the worker prunes the events older than `event_retention`, the notices older than
 `notice_retention` (section 20), done jobs after 7 days, failed ones and webhook attempts after 30.
@@ -2456,7 +2468,9 @@ Each also takes:
 - `time_zone` for the times, the workspace's by default
 - `guard`: on by default with `headers=labels`, a text cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage
   return gets a leading `'`, so a spreadsheet doesn't run it as a formula. Output for programs (`headers=keys`) has it
-  off, so their data arrives unchanged.
+  off, so their data arrives unchanged. A request a browser may have sent by itself (with cookies, or one another
+  site or a link started, as `Sec-Fetch-Site` says) always gets it on, so a link can't fetch a signed-in user's
+  file unguarded: a program turns it off with a token and no cookies.
 
 A user exports what a list read gives them: bookings they may not view are left out, and so are the private fields
 they may not see. A field's column is there all the same, empty. Files are UTF-8 with a byte-order mark, so
@@ -2497,7 +2511,9 @@ Dana, a viewer of Team, doesn't get Bob's sick day: she may not view it.
   type (text compared ignoring case)
 - `columns`: your file's headers mapped to the import's (`{"Number": "external_id", "Full name": "name"}`)
 - `workspace_id`: the `path` column then places each resource in that workspace's tree, under the groups the path
-  names (`Engineering / Backend`), making those it lacks; an empty path leaves a placed resource where it is
+  names (`Engineering / Backend`), making those it lacks; an empty path leaves a placed resource where it is. A path
+  names at most 10 groups (`csv.path_too_deep`), an import makes at most 500 (`csv.too_many_groups`), and a tree is at
+  most 20 levels deep (`node.too_deep`)
 - `dry_run`: check every row and keep nothing
 
 The columns are `external_id`, `name` (required), `path`, `capacity`, `description` and `field.<key>`; the export's
@@ -3819,7 +3835,8 @@ ENV OPEN_SCHEDULER_PLUGINS=acme_rooms:plugin
 ```
 
 **Probes.** `GET /healthz` answers 200 while the process runs; `GET /readyz` answers 200 when the database answers
-and is up to date, and 503 with the reason otherwise. Neither needs a token.
+and is up to date, and 503 with the kind of wait otherwise ("the database isn't up to date"; the log names which
+migrations are behind). Neither needs a token.
 
 ```yaml
 livenessProbe:
@@ -4190,10 +4207,14 @@ An app that adds routes of its own can answer the same way with `open_scheduler.
 "params"}`), and `install_problem_handlers(app)` makes a FastAPI app of yours answer the library's errors and its own
 invalid bodies as the library's API does. The Open Scheduler app answers its own routes this way.
 
-**Values in errors.** `Database(url, hide_parameters=True)` keeps the values a failed statement was given out of its
-error's text and the engine's log, for an app whose tables hold secrets' hashes: a failed insert of an account then
-can't carry its password's hash into a log through the error. It applies to the engine `Database` makes from a URL; a
-host passing its own engine sets `hide_parameters` on it.
+**Values in errors.** `Database(url)` keeps the values a failed statement was given out of its error's text and the
+engine's log, as `Database(url, hide_parameters=True)` would: a failed insert then can't carry a webhook's secret, or
+an app's password hash, into a log through the error. `hide_parameters=False` shows them, to debug a statement. It
+applies to the engine `Database` makes from a URL; a host passing its own engine sets `hide_parameters` on it.
+
+**The SQLite file's mode.** The engine `Database` makes from a URL keeps a SQLite file to its owner: a new one is made
+0600 before SQLite opens it (its `-wal` and `-shm` get the same mode), and one others may read is set to 0600. A host
+passing its own engine calls `open_scheduler.storage.db.keep_sqlite_file_private(url)` before it connects.
 
 `MigrationHistory`'s `config(connection)` answers the history's Alembic `Config`, with the connection (None to read
 its scripts only) in `config.attributes["connection"]` for its `env.py`. Here is an app's own server around the API,

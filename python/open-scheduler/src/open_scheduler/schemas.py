@@ -43,6 +43,7 @@ __all__ = [
     "IMPORT_MAX_CHARS",
     "LATEST_DATE",
     "LOCALE_PATTERN",
+    "MAX_BOOKING_RESOURCES",
     "MAX_METADATA_BYTES",
     "AllocationIn",
     "AllocationOut",
@@ -723,12 +724,21 @@ _UNIT_TEXTS_DOC = (
 )
 
 
+_PEOPLE_DOC = (
+    "Its resources are people (M3 spec §2.3): one that isn't linked to a user (`user_id` null) is someone else, so a "
+    "booking on it is never a user's own, whoever it's for; and their `active_until`, a person's last day, shows only "
+    "to users who may see their private fields. False: things, such as rooms and devices, which a booking for oneself "
+    "may name. Turning it off takes `tenant.admin`, since it shows those dates."
+)
+
+
 class ResourceTypeIn(_In):
     name: Name
     capacity_unit: CapacityUnit = DEFAULT_UNIT
     default_capacity: Amount = Decimal(1)
     field_defs: list[FieldDef] = Field(default_factory=list[FieldDef])
     calendar_id: uuid.UUID | None = None  # the calendar of its resources that have none of their own
+    people: bool = Field(default=False, description=_PEOPLE_DOC)
     description: Description | None = None
     metadata: Metadata = Field(default_factory=dict)
     external_id: ExternalId | None = None
@@ -740,11 +750,14 @@ class ResourceTypePatch(_Patch):
     default_capacity: Amount | None = None
     field_defs: list[FieldDef] | None = None
     calendar_id: uuid.UUID | None = None
+    people: bool | None = Field(default=None, description=_PEOPLE_DOC)
     description: Description | None = None
     metadata: Metadata | None = None
     external_id: ExternalId | None = None
 
-    _check = field_validator("name", "capacity_unit", "default_capacity", "field_defs", "metadata")(_refuse_null)
+    _check = field_validator("name", "capacity_unit", "default_capacity", "field_defs", "people", "metadata")(
+        _refuse_null
+    )
 
 
 class UnitTextOut(_Out):
@@ -762,6 +775,7 @@ class ResourceTypeOut(_Out):
     default_capacity: Number
     field_defs: list[FieldDef]
     calendar_id: uuid.UUID | None
+    people: bool = Field(description=_PEOPLE_DOC)
     description: str | None
     metadata: dict[str, Any]
     external_id: str | None
@@ -779,7 +793,10 @@ class ResourceTypeOut(_Out):
 
 _ACTIVE_UNTIL_DOC = (
     "The last day it's in use (M10 spec §3.15), in the workspace's zone: a timeline of a window that starts after it "
-    "leaves the resource out unless it has a booking there; listing and booking it are unchanged. None: always."
+    "leaves the resource out unless it has a booking there; listing and booking it are unchanged. None: always. A "
+    "person's (a resource of a type that holds `people`) shows only to users who may see their private fields: null "
+    "to others, whose timelines leave the person out only once it has passed, whatever the window; sent back as null "
+    "by them it changes nothing, and a date or a move to a type that doesn't hold people is 422 `field.private`."
 )
 
 
@@ -1635,6 +1652,11 @@ class AllocationIn(_In):
         return "amount" in self.model_fields_set
 
 
+MAX_BOOKING_RESOURCES: Final = 100
+BookingResources = Annotated[list[AllocationIn], Field(max_length=MAX_BOOKING_RESOURCES)]
+"""A booking's or a series' resources: at most 100, since its checks and quotas look at each."""
+
+
 class AllocationOut(_Out):
     resource_id: uuid.UUID
     amount: Number | None
@@ -1650,7 +1672,7 @@ class BookingIn(_In):
     booking_type_id: uuid.UUID
     start: UtcDateTime
     end: UtcDateTime
-    resources: list[AllocationIn]
+    resources: BookingResources
     fields: Fields = Field(default_factory=dict)
     description: Description | None = None
     metadata: Metadata = Field(default_factory=dict)
@@ -1671,7 +1693,7 @@ class BookingPatch(_Patch):
     booking_type_id: uuid.UUID | None = None
     start: UtcDateTime | None = None
     end: UtcDateTime | None = None
-    resources: list[AllocationIn] | None = None
+    resources: BookingResources | None = None
     fields: Fields | None = None
     description: Description | None = None
     metadata: Metadata | None = None
@@ -1925,7 +1947,7 @@ class SeriesIn(_In):
     booking_type_id: uuid.UUID
     start: UtcDateTime
     end: UtcDateTime
-    resources: list[AllocationIn]
+    resources: BookingResources
     fields: Fields = Field(default_factory=dict)
     description: Description | None = None
     metadata: Metadata = Field(default_factory=dict)
@@ -1946,7 +1968,7 @@ class SeriesPatch(_Patch):
     `time_zone`) ends the series before its next occurrence and starts a new series there (M2 spec §7.4).
     `on_conflict` is how this request treats rejected occurrences."""
 
-    resources: list[AllocationIn] | None = None
+    resources: BookingResources | None = None
     fields: Fields | None = None
     description: Description | None = None
     metadata: Metadata | None = None

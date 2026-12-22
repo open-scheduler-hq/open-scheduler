@@ -3,9 +3,10 @@ read gives the user, and resources back in (M10 spec §3.13). The exports are in
 `csv_import`, their words in `csv_texts`, the format in `csv_format`."""
 
 import uuid
-from typing import Annotated, Any, Literal
+from dataclasses import replace
+from typing import Annotated, Any, Final, Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
 
 from ..plugins import PluginRoutes, Session, hookimpl, router
@@ -22,7 +23,10 @@ from .csv_format import attachment, csv_options, encode_rows
 from .csv_import import import_resources
 from .csv_texts import MESSAGES, texts
 
-__all__ = ["CsvFile", "CsvPlugin", "export_options"]
+__all__ = ["CsvFile", "CsvPlugin", "export_options", "guard_for"]
+
+# `Sec-Fetch-Site` of a request another site's page, or a link from outside the browser, started
+_BROWSER_ON_ITS_OWN: Final = frozenset({"cross-site", "same-site", "none"})
 
 
 def export_options(
@@ -51,7 +55,8 @@ def export_options(
         bool | None,
         Query(
             description="A leading `'` on text a spreadsheet would run as a formula: by default on with "
-            "`headers=labels`, off with `headers=keys`."
+            "`headers=labels`, off with `headers=keys`. It stays on for a request a browser may send by itself, with "
+            "cookies, or that another site or a link started (`Sec-Fetch-Site`), whatever this says."
         ),
     ] = None,
     time_zone: Annotated[
@@ -67,7 +72,19 @@ def export_options(
     )
 
 
-Options = Annotated[ExportOptions, Depends(export_options)]
+def guard_for(request: Request, options: Annotated[ExportOptions, Depends(export_options)]) -> ExportOptions:
+    """The options, with the formula guard on for a request a browser may have sent by itself: a link can make a
+    signed-in browser fetch a GET with its cookies, so a file without the guard goes only to a request without cookies
+    that no other site, nor a link from outside the browser, started (`Sec-Fetch-Site`), as programs send them."""
+    if options.csv.guard:
+        return options
+    started = request.headers.get("sec-fetch-site", "").strip().lower()
+    if "cookie" in request.headers or started in _BROWSER_ON_ITS_OWN:
+        return replace(options, csv=replace(options.csv, guard=True))
+    return options
+
+
+Options = Annotated[ExportOptions, Depends(guard_for)]
 
 
 class CsvFile(StreamingResponse):

@@ -24,6 +24,7 @@ function providerOut(
     default_groups: [],
     groups_claim: null,
     sync_groups: false,
+    email_domains: [],
     source: 'saved',
     shadowed: false,
     redirect_uri: `https://scheduler.x.example/api/app/v1/oidc/${overrides.slug}/callback`,
@@ -121,6 +122,7 @@ describe("the instance's sign-in providers", () => {
     fireEvent.change(within(form).getByLabelText('Client ID'), { target: { value: 'lab' } });
     fireEvent.change(within(form).getByLabelText('Scopes'), { target: { value: 'openid\nemail\n\n groups ' } });
     fireEvent.change(within(form).getByLabelText('Organization'), { target: { value: 'o-beta' } });
+    fireEvent.change(within(form).getByLabelText('Email domains'), { target: { value: ' beta.example\n\n' } });
     check(form, /^Let new people sign up/, true);
     fireEvent.click(within(form).getByRole('button', { name: 'Add provider' }));
     await waitFor(() => expect(screen.queryByRole('form', { name: /provider/i })).toBeNull());
@@ -139,6 +141,7 @@ describe("the instance's sign-in providers", () => {
         organization_id: 'o-beta',
         groups_claim: null,
         sync_groups: false,
+        email_domains: ['beta.example'],
       },
     ]);
   });

@@ -306,7 +306,7 @@ PART_I = {
         "`POSTGRES_PASSWORD`",
         "Caddy",
         "reverse_proxy 127.0.0.1:8080",
-        "`OPEN_SCHEDULER_FORWARDED_ALLOW_IPS=*`",
+        "`OPEN_SCHEDULER_FORWARDED_ALLOW_IPS=172.16.0.0/12,192.168.0.0/16`",
         "**Backups.**",
         "pg_dump",
         "**Upgrades.**",

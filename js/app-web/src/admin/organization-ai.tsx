@@ -222,13 +222,14 @@ function OrganizationFields(props: { settings: AiSettingsOut }) {
       {offered.has('mcp') && (
         <CheckboxField name="mcp" label={t('app.ai.mcp')} hint={t('app.ai.mcpHint')} defaultChecked={settings.mcp} />
       )}
+      {/* On its own key the instance's ceiling never applies (CLAUDE.md §5): only this one, if any. */}
       <Field
         name="ceiling"
         label={t('app.ai.ceiling')}
-        hint={t('app.ai.ceilingLower', { most: settings.instance.ceiling })}
+        hint={mode === 'own' ? t('app.ai.ceilingOwn') : t('app.ai.ceilingLower', { most: settings.instance.ceiling })}
         type="number"
         min={1}
-        max={settings.instance.ceiling}
+        max={mode === 'own' ? undefined : settings.instance.ceiling}
         defaultValue={settings.ceiling ?? ''}
       />
     </>

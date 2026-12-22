@@ -34,14 +34,17 @@ Add plugins the same way: `pip install` them in an image `FROM` the engine's, an
 The engine needs a source of keys, the issuer and the audience of the tokens it accepts:
 
 ```sh
-docker run -p 8080:8080 -v open-scheduler-data:/data \
+docker run -p 127.0.0.1:8080:8080 -v open-scheduler-data:/data \
   -e OPEN_SCHEDULER_JWT_ISSUER=https://login.example.com/realms/acme \
   -e OPEN_SCHEDULER_JWT_AUDIENCE=open-scheduler \
   -e OPEN_SCHEDULER_JWT_JWKS_URL=https://login.example.com/realms/acme/protocol/openid-connect/certs \
+  --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
   open-scheduler-engine:dev
 ```
 
-It migrates the database, logs what it serves, and answers on port 8080. `docker run … open-scheduler-engine:dev serve
+It migrates the database, logs what it serves, and answers on port 8080, on `127.0.0.1` only: publish it on another
+address for a proxy (with TLS) or a backend elsewhere. It runs with a read-only root filesystem (with a `/tmp`), no
+capabilities and no privilege gain, as the app does under Compose. `docker run … open-scheduler-engine:dev serve
 --check` prints every setting, with secrets masked, and every problem, without serving or migrating.
 
 The same image runs the other commands: `worker` (jobs in a process of their own), `db upgrade` (migrations in a job of
@@ -64,11 +67,12 @@ curl -H "Authorization: Bearer $(just engine-token alice scheduler-admins)" http
 
 ## The data volume
 
-The engine runs as uid 10001 and keeps its SQLite database in `/data` (`/data/open-scheduler.db`). A named volume
-works as it is. A host directory mounted there must be writable by that uid:
+The engine runs as uid 10001 and keeps its SQLite database in `/data` (`/data/open-scheduler.db`), readable by that
+uid only: the directory is 0700 in the image, and the engine makes the file, and its `-wal` and `-shm`, 0600. A named
+volume works as it is. A host directory mounted there must be writable by that uid, and is best kept to it:
 
 ```sh
-mkdir -p /srv/open-scheduler && sudo chown 10001:10001 /srv/open-scheduler
+mkdir -p /srv/open-scheduler && sudo chown 10001:10001 /srv/open-scheduler && sudo chmod 0700 /srv/open-scheduler
 docker run -v /srv/open-scheduler:/data …
 ```
 
@@ -113,8 +117,9 @@ on a name it doesn't know among the `JWT_` ones, and on a near-miss of any.
 ## Probes
 
 `GET /healthz` answers 200 while the process runs. `GET /readyz` answers 200 when the database answers and is up to
-date, and 503 with the reason otherwise. Neither needs a token, and neither logs anything but its access log line
-when `ACCESS_LOG` is on. The image has no `HEALTHCHECK` of its own, since a `worker` from it serves nothing.
+date, and 503 with the kind of wait otherwise ("the database isn't up to date"). Neither needs a token, and neither
+logs anything but its access log line when `ACCESS_LOG` is on, except that `/readyz` logs which migrations are behind,
+once each time its reason changes. The image has no `HEALTHCHECK` of its own, since a `worker` from it serves nothing.
 
 Kubernetes:
 

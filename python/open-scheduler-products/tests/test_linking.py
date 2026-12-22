@@ -40,10 +40,49 @@ def test_import_first_then_the_account_links(place: Place) -> None:
     anna = place.person("Anna", email="anna@x.example")
     place.run_jobs()
     assert user_of(place, anna) is None
+    place.hooks.verified["anna@x.example"] = "u-anna"  # the account verified the email: the app asks to link it
     with place.session() as session, session.write():
         request_link(session, "u-anna", " Anna@X.example")
     place.run_jobs()
     assert user_of(place, anna) == "u-anna"
+
+
+def test_a_queued_link_is_asked_again_when_it_runs(place: Place) -> None:
+    """The job links only while the host still answers the email with that account (M10 spec §4.2)."""
+    anna = place.person("Anna", email="anna@x.example")
+    place.run_jobs()
+    for verified in (None, "u-anna"):  # no account has the email now; another account has it
+        if verified is not None:
+            place.hooks.verified["anna@x.example"] = verified
+        with place.session() as session, session.write():
+            request_link(session, "u-cara", "anna@x.example")
+        place.run_jobs()
+        assert user_of(place, anna) is None, verified
+    with place.session() as session, session.write():
+        request_link(session, "u-anna", "anna@x.example")
+    place.run_jobs()
+    assert user_of(place, anna) == "u-anna"
+
+
+def test_an_email_matches_by_its_local_part_in_any_case_and_its_domain_under_idna_2008(place: Place) -> None:
+    """`ß` stays a letter of its own in a domain (IDNA 2008, as the app compares domains): `x@strasse.de` isn't the
+    account `x@straße.de`, which casefolding the whole address made it; a domain's A-label is its U-label."""
+    cases = [  # the person's Email, the account's verified email, whether they're one
+        ("x@strasse.de", "x@straße.de", False),
+        ("x@straße.de", "x@strasse.de", False),
+        ("Y@STRASSE.de", "y@strasse.de", True),
+        ("z@Straße.de", "z@xn--strae-oqa.de", True),
+    ]
+    for number, (stored, verified, same) in enumerate(cases):
+        user = f"u-{number}"
+        person = place.person(f"P{number}", email=stored)
+        place.run_jobs()
+        place.hooks.verified[verified.lower()] = user
+        place.hooks.known.add(user)
+        with place.session() as session, session.write():
+            request_link(session, user, verified)
+        place.run_jobs()
+        assert (user_of(place, person) == user) is same, (stored, verified)
 
 
 def test_account_first_then_the_email_links(place: Place) -> None:

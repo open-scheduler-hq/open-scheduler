@@ -127,6 +127,18 @@ def test_control_characters_are_left_out_and_a_lone_surrogate_does_no_harm() -> 
     calendar("x", [replace(SHIFT, summary="x\ud800y")])
 
 
+def test_unicode_line_breaks_are_written_as_line_breaks() -> None:
+    """A reader that splits lines as Python's `str.splitlines()` does breaks at U+0085, U+2028 and U+2029 too: they're
+    written as `\\n`, so no text starts a property of its own."""
+    text = "x\u2028ATTENDEE:mailto:evil@example.org\u2029END:VEVENT\x85BEGIN:VEVENT"
+    assert escape_text(text) == "x\\nATTENDEE:mailto:evil@example.org\\nEND:VEVENT\\nBEGIN:VEVENT"
+    body = calendar("L\u2028X-EVIL:1", [replace(SHIFT, summary=text, description=text)]).decode()
+    assert body.splitlines() == body.split("\r\n")[:-1]
+    assert str(parsed(body.encode()).events[0]["SUMMARY"]) == text.replace("\u2028", "\n").replace(
+        "\u2029", "\n"
+    ).replace("\x85", "\n")
+
+
 def test_every_line_ends_with_crlf_and_has_at_most_75_octets() -> None:
     long = "Ä" * 100 + " 😀 " + "漢字" * 40
     data = calendar(long, [replace(SHIFT, description=long)])

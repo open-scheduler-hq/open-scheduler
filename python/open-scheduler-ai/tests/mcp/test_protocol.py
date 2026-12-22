@@ -107,6 +107,28 @@ def test_a_body_nested_deeper_than_python_recurses_is_a_parse_error(db: Database
         assert deep.status_code == 400 and deep.json()["error"]["code"] == -32700
 
 
+@pytest.mark.parametrize(
+    "body",
+    [
+        b'{"jsonrpc":"2.0","id":1,"method":"\\ud800"}',
+        b'{"jsonrpc":"2.0","id":"\\ud800","method":"ping"}',
+        b'{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"\\ud800","arguments":{}}}',
+        b'{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"echo","arguments":{"text":"\\udfff"}}}',
+        b'{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"echo","arguments":{"\\ud800":1}}}',
+    ],
+)
+def test_a_lone_surrogate_anywhere_is_an_invalid_request_never_a_500(db: Database, body: bytes) -> None:
+    """JSON may escape half of a UTF-16 pair; no answer that echoes it can be written as UTF-8 (it raised
+    `UnicodeEncodeError`, a 500). A whole pair is a character like any other."""
+    with on(db) as env:
+        response = env.client.post(PATH, content=body, headers={"Content-Type": "application/json"})
+        assert response.status_code == 400, response.text
+        assert response.json()["error"]["code"] == -32600 and response.json()["id"] is None
+        paired = b'{"jsonrpc":"2.0","id":"\\ud83d\\ude00","method":"ping"}'
+        answer = env.client.post(PATH, content=paired, headers={"Content-Type": "application/json"})
+        assert answer.status_code == 200 and answer.json()["id"] == "\U0001f600"
+
+
 def test_tools_are_listed_and_called_as_the_tokens_person(db: Database) -> None:
     with on(db) as env:
         assert rpc(env, "tools/list", {})["result"] == {"tools": [ECHO]}

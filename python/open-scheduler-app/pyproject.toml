@@ -9,13 +9,22 @@ license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Open Scheduler contributors" }]
 classifiers = [
-    "Development Status :: 2 - Pre-Alpha",
+    "Development Status :: 3 - Alpha",
+    "Framework :: FastAPI",
+    "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+    "Topic :: Office/Business :: Scheduling",
     "Typing :: Typed",
 ]
 dependencies = [
     "open-scheduler[jwt,server,secrets]==0.1.0.dev0",  # the versions move together (CLAUDE.md §4.10)
-    # The vacation, equipment and staffing templates (M8 spec §8.2), offered at setup and on "New workspace".
+    # The products, Leave, Equipment & rooms and Resource planning (M10 spec §2), offered at setup and under Admin →
+    # Products, and their templates under Advanced → Workspaces.
     "open-scheduler-products==0.1.0.dev0",
     # The optional AI with the admin's own key (M9 spec §2.1), off until turned on; both providers' SDKs.
     "open-scheduler-ai[anthropic,openai]==0.1.0.dev0",
@@ -26,6 +35,9 @@ dependencies = [
     # QR codes as SVG for setting up a second factor (spec §5.3, part D). BSD-3-Clause.
     "segno>=1.6",
     "jinja2>=3.1.6,<4",
+    # IDNA 2008 for domains (auto-join, a provider's email domains, an email's envelope): `straße.de` stays itself,
+    # where Python's own codec (IDNA 2003) makes it `strasse.de`. BSD-3-Clause.
+    "idna>=3.7",
 ]
 
 [project.urls]

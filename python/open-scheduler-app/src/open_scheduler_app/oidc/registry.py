@@ -80,6 +80,7 @@ def _of_row(row: OidcProviderRow, *, shadowed: bool, secret: str | None = None) 
         source="saved",
         shadowed=shadowed,
         has_client_secret=row.client_secret is not None,
+        email_domains=tuple(row.email_domains),
     )
 
 
@@ -175,6 +176,7 @@ def create_provider(s: Session, state: "AppState", body: ProviderIn, *, clock: C
         default_groups=[str(group) for group in body.default_groups],
         groups_claim=body.groups_claim,
         sync_groups=body.sync_groups,
+        email_domains=list(body.email_domains),
         created_at=now,
         updated_at=now,
     )
@@ -229,6 +231,7 @@ def update_provider(
         "default_groups": list(current.default_groups),
         "groups_claim": current.groups_claim,
         "sync_groups": current.sync_groups,
+        "email_domains": list(current.email_domains),
     } | {field: getattr(body, field) for field in given if field != "client_secret"}
     result = ProviderIn.model_validate(merged)  # ValidationError: the caller's 422
     if {"organization_id", "default_groups"} & given:
@@ -245,6 +248,7 @@ def update_provider(
     row.default_groups = [str(group) for group in result.default_groups]
     row.groups_claim = result.groups_claim
     row.sync_groups = result.sync_groups
+    row.email_domains = list(result.email_domains)
     if "client_secret" in given:
         row.client_secret = _seal(state, body.client_secret, row.id)
     row.updated_at = clock.now()

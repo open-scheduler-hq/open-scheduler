@@ -1,7 +1,9 @@
 /**
  * "Try it with sample data" (M10 spec §8.3): a separate "Sample company" with every product and its sample data, one
  * per installation, for those who may create organizations. Its members open it; others who may make one learn whom
- * to ask; everyone else sees nothing.
+ * to ask; everyone else sees nothing. Once made, it opens on Resource planning's Schedule, the one timeline for people
+ * and their leave (kept as the product used last: the organization's page goes there while Planning shows, else to
+ * the first product by id).
  */
 
 import { useState } from 'react';
@@ -11,11 +13,15 @@ import type { SampleOrganizationOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients, useSignedIn } from '../session/session';
+import { browserStorage, rememberProduct } from './remembered';
+
+/** The product a sample company opens on. */
+const FIRST_PRODUCT = 'products.planning';
 
 export function SamplePanel() {
   const { t, language, translator } = useI18n();
   const { app } = useClients();
-  const { reload } = useSignedIn();
+  const { session, reload } = useSignedIn();
   const navigate = useNavigate();
   const state = useApi((signal) => unwrap(app.GET('/v1/sample-organization', { signal })), [app]);
   const [busy, setBusy] = useState(false);
@@ -39,6 +45,7 @@ export function SamplePanel() {
         setBusy(false);
         return;
       }
+      if (made.id) rememberProduct(browserStorage(), session.user.id, made.id, FIRST_PRODUCT);
       navigate(`/o/${encodeURIComponent(made.id ?? '')}`);
     } catch (error) {
       const problem = problemOf(error);

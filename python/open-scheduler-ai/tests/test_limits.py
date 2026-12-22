@@ -128,7 +128,7 @@ def test_counts_per_day_and_feature_summed_per_month(db: Database) -> None:
             },
         ]
         assert [m["month"] for m in call(env.client, "GET", "/usage?months=1", status=200)["months"]] == ["2027-01"]
-        assert set(usage_by_tenant(env.scheduler, 2)) == {"acme"}
+        assert usage_by_tenant(env.scheduler, 2) == {}  # its own key's: never the instance's to see
 
 
 def test_first_month() -> None:
@@ -163,3 +163,48 @@ def test_a_one_minute_throttle_rolls_over_at_the_minute(db: Database) -> None:
         check_throttle(env.scheduler, "acme", "bob", "booking", 3, timedelta(minutes=1))  # per feature
         env.clock.move(seconds=10)  # the next minute
         check_throttle(env.scheduler, "acme", "bob", "mcp", 3, timedelta(minutes=1))
+
+
+INSTANCE_KEY_ENV = {
+    "OPEN_SCHEDULER_AI_PROVIDER": "anthropic",
+    "OPEN_SCHEDULER_AI_API_KEY": "sk-ant-INSTANCE-" + "Z" * 30,
+    "OPEN_SCHEDULER_AI_MODEL": "claude-opus-5-5",
+    "OPEN_SCHEDULER_AI_SHARE": "all",
+}
+
+
+def test_an_own_key_is_never_held_to_the_instances_ceiling(db: Database) -> None:
+    """CLAUDE.md §5: the use of an organization's own key is never metered. The instance's ceiling is for the
+    instance's key; on its own key only the organization's own ceiling, if it set one, applies."""
+    fake = FakeProvider(replies=[{"a": 1}], usage=Usage(600, 400))
+    with client_for(db, INSTANCE_KEY_ENV, fake=fake) as env:
+        update_instance(env.scheduler, env.ai, InstanceChange(ceiling=1500), by="root")
+        call(env.client, "PUT", "/settings", own_key(), status=200)
+        for _ in range(4):
+            ask(env)  # 4,000 tokens on its own key, past the instance's 1,500: still runs
+        call(env.client, "PUT", "/settings", own_key(ceiling=5000), status=200)
+        ask(env)  # 5,000 now: the organization's own ceiling is reached
+        assert code_of(env, user="carol") == "ai.ceiling"
+        # back on the instance's key, the instance's ceiling counts the instance's key's tokens alone
+        call(env.client, "PUT", "/settings", {"mode": "instance"}, status=200)
+        ask(env)
+        ask(env)  # 2,000 on the instance's key: past 1,500
+        assert code_of(env, user="carol") == "ai.ceiling"
+
+
+def test_own_key_use_is_left_out_of_the_instance_admins_view(db: Database) -> None:
+    """The organization sees its own key's counts; the instance's admin sees only what ran on the instance's key."""
+    with client_for(db, INSTANCE_KEY_ENV) as env:
+        call(env.client, "PUT", "/settings", own_key(), status=200)
+        ask(env)
+        call(env.client, "POST", "/settings/test", status=200)
+        globex = {"X-Tenant": "globex"}  # on the instance's key; tests a key of its own before saving it
+        call(env.client, "POST", "/settings/test", status=200, headers=globex)
+        tried = {"provider": "openai", "model": "gpt-5.2", "key": "sk-globex-" + "g" * 30}
+        call(env.client, "POST", "/settings/test", tried, status=200, headers=globex)
+        assert [(u.feature, u.requests) for u in usage_by_tenant(env.scheduler, 1)["globex"]] == [("test", 1)]
+        assert "acme" not in usage_by_tenant(env.scheduler, 1)
+        mine = call(env.client, "GET", "/usage", status=200)["months"]
+        assert [(m["feature"], m["requests"]) for m in mine] == [("booking", 1), ("test", 1)]
+        theirs = call(env.client, "GET", "/usage", status=200, headers=globex)["months"]
+        assert [(m["feature"], m["requests"]) for m in theirs] == [("test", 2)]

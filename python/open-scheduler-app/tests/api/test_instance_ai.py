@@ -311,6 +311,29 @@ def test_the_use_per_organization(inst: Inst) -> None:
     assert by_name[None]["feature"] == "setup"
 
 
+def test_an_organizations_own_key_is_neither_shown_nor_held_to_the_instances_ceiling(inst: Inst) -> None:
+    """CLAUDE.md §5: the use of an organization's own key is never metered. The instance's ceiling and its view of
+    the use are for its own key; the organization still sees its own counts."""
+    inst.ok("PUT", "/instance/ai", saved(ceiling=1))
+    owner = inst.world.user("owner@acme.example", "Acme Owner")
+    acme = inst.world.organization("Acme", owner)
+    inst.world.state.scheduler.bootstrap_owner(str(acme), str(owner.id))  # its tenant.admin
+    session = inst.world.sign_in(owner, acme)
+
+    def as_acme(method: str, path: str, body: Any = None) -> Any:
+        response = inst.world.call(method, f"{AI}{path}", body, session=session, organization=acme)
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    as_acme("PUT", "/settings", {"mode": "own", "provider": "openai", "model": "gpt-5.2", "key": "sk-acme-" + "a" * 30})
+    for _ in range(3):  # 15 tokens each, past the instance's ceiling of 1
+        assert as_acme("POST", "/settings/test")["ok"] is True
+    assert [(m["feature"], m["requests"]) for m in as_acme("GET", "/usage")["months"]] == [("test", 3)]
+    inst.ok("POST", "/instance/ai/test")  # the instance's own key: shown
+    items = inst.ok("GET", "/instance/ai/usage")["items"]
+    assert [(item["organization_id"], item["requests"]) for item in items] == [(None, 1)]
+
+
 def test_a_provider_another_package_installs_is_offered_and_saved(inst: Inst, monkeypatch: pytest.MonkeyPatch) -> None:
     """The plugin's providers come from an entry point group (M9 spec §2.1): one more installed is offered, saved and
     read back, not a 500."""

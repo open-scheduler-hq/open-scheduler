@@ -77,6 +77,8 @@ WRITE_KEY: Final = "open_scheduler.write"  # in a write's session `info`: True
 PLUGIN_CHECKED_KEY: Final = "open_scheduler.plugin_checked"  # plugins whose own action was allowed in this write
 _ASSIGNMENTS = "open_scheduler.assignments"
 _RESOURCE_USERS = "open_scheduler.resource_users"
+_UNLINKED_PEOPLE = "open_scheduler.unlinked_people"  # resources that are people without a user (M3 spec §2.3)
+_PEOPLE_TYPES = "open_scheduler.people_types"
 _PRIVATE_TYPES = "open_scheduler.private_types"
 _SELF_HANDOVER = "open_scheduler.self_handover_types"
 _OTHERS_ASSIGNMENTS = "open_scheduler.others_assignments"  # the users a substitute stands in for
@@ -94,6 +96,8 @@ _KEPT: Final = (
     _ASSIGNMENTS,
     _OTHERS_ASSIGNMENTS,
     _RESOURCE_USERS,
+    _UNLINKED_PEOPLE,
+    _PEOPLE_TYPES,
     _PRIVATE_TYPES,
     EVENT_FACTS_KEY,
     ANSWERS_KEY,
@@ -490,6 +494,7 @@ class Context:
         ids = [a.resource_id for a in target.resources]
         known = self._resource_users(s, ids)
         users = {id: user for id in ids if (user := known[id]) is not None}
+        unlinked: set[uuid.UUID] = s.info[_UNLINKED_PEOPLE]  # read with the users
         private = self.private_types(s, [target.booking_type_id]).get(target.booking_type_id, False)
         handover_self = self.self_handover_types(s, [target.booking_type_id]).get(target.booking_type_id, False)
         return access.booking_facts(
@@ -499,6 +504,7 @@ class Context:
             access.users_in(ids, users),
             private=private,
             handover_self=handover_self,
+            unlinked=any(id in unlinked for id in ids),
         )
 
     def prime_facts(self, s: OSSession, targets: Iterable[BookingTarget]) -> None:
@@ -527,12 +533,23 @@ class Context:
         return access.permissions_from(self._assignments(s), workspace_id)
 
     def _resource_users(self, s: OSSession, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, str | None]:
-        """The user each resource is, or None, for at least `ids`: each resource is read once per session."""
+        """The user each resource is, or None, for at least `ids`, and which of them are people without one
+        (`_UNLINKED_PEOPLE`): each resource is read once per session."""
         known: dict[uuid.UUID, str | None] = s.info.setdefault(_RESOURCE_USERS, {})
+        unlinked: set[uuid.UUID] = s.info.setdefault(_UNLINKED_PEOPLE, set())
         missing = [id for id in dict.fromkeys(ids) if id not in known]
         if missing:
             found = access.users_of(s, missing)
             known.update({id: found.get(id) for id in missing})
+            unlinked |= access.unlinked_people(s, [id for id in missing if id not in found])
+        return known
+
+    def people_types(self, s: OSSession, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, bool]:
+        """Whether each resource type holds people, for at least `ids`: each type is read once per session."""
+        known: dict[uuid.UUID, bool] = s.info.setdefault(_PEOPLE_TYPES, {})
+        missing = [id for id in dict.fromkeys(ids) if id not in known]
+        if missing:
+            known.update(access.people_types(s, missing))
         return known
 
     def private_types(self, s: OSSession, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, bool]:
@@ -743,8 +760,9 @@ def paginate(
     descending: bool = False,
 ) -> Page[Out]:
     """Items in id order after `cursor` (`descending`: newest first, ids being UUIDv7). With `keep`, rows are scanned
-    until `limit` items pass the filter. `prime` gets each batch of rows read before its rows are converted and kept
-    (to read what `keep` needs in one query)."""
+    until `limit` items pass the filter, and `next_cursor` comes only when a further row passes it too: rows the
+    filter hides never show, not even as a next page. `prime` gets each batch of rows read before its rows are
+    converted and kept (to read what `keep` needs in one query)."""
     check_limit(limit)
     after = decode_cursor(cursor)
     items: list[Out] = []
@@ -766,13 +784,14 @@ def paginate(
             last = batch[-1].id
 
     for row in rows():
-        if len(items) == limit:
+        item = convert(row)
+        if keep is not None and not keep(item):
+            continue
+        if len(items) == limit:  # a further item the user may see: a row the filter hides makes no next page
             has_more = True
             break
         last_seen = row.id
-        item = convert(row)
-        if keep is None or keep(item):
-            items.append(item)
+        items.append(item)
     return Page[Out](items=items, next_cursor=encode_cursor(last_seen) if has_more and last_seen else None)
 
 

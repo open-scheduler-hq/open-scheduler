@@ -1,13 +1,16 @@
-"""Workspace tree operations (spec §2.2): dense sibling positions, moves without cycles, subtree deletes.
+"""Workspace tree operations (spec §2.2): dense sibling positions, moves without cycles, subtree deletes, and trees at
+most 20 levels deep (a root is level 1), so the walks up and down a tree stay short.
 
 Every write to a tree first locks its workspace's row, then reads what it changes: writes to one tree take turns, so
 positions stay dense and a resource is added once, on PostgreSQL too.
 """
 
 import uuid
-from typing import Any
+from typing import Any, Final
 
-from sqlalchemy import ColumnElement, delete, func, select
+from sqlalchemy import ColumnElement, Integer, delete, func, literal_column, select
+from sqlalchemy.orm import aliased
+from sqlalchemy.orm.util import identity_key
 
 from ..engine.fields import Issue
 from ..errors import InUse, NotFound, ValidationFailed
@@ -20,7 +23,9 @@ from .context import Context, get_or_404, lookup, raise_issues
 from .convert import node_out, workspace_out
 from .write_targets import changed_keys
 
-__all__ = ["Nodes", "record_moves", "tree_outs"]
+__all__ = ["MAX_DEPTH", "Nodes", "record_moves", "tree_outs"]
+
+MAX_DEPTH: Final = 20
 
 
 def _under(parent_id: uuid.UUID | None) -> ColumnElement[bool]:
@@ -41,6 +46,36 @@ def _check_parent(
     if parent is not None and parent.workspace_id != workspace_id:
         issues.append(Issue("node.parent_other_workspace", ("parent_id",)))
     return parent
+
+
+def _depth(s: OSSession, node: WorkspaceNode) -> int:
+    """How deep the node is (a root: 1), counting up to one level past `MAX_DEPTH`: up the ancestors the session holds
+    (those an import just made), then the rest in one query."""
+    depth, current = 1, node.parent_id
+    while current is not None and depth <= MAX_DEPTH:
+        held = s.identity_map.get(identity_key(WorkspaceNode, current))
+        if not isinstance(held, WorkspaceNode):
+            return depth + _levels(s, current)
+        depth, current = depth + 1, held.parent_id
+    return depth
+
+
+def _levels(s: OSSession, node_id: uuid.UUID) -> int:
+    """How deep the node is (a root: 1), in one query, counting up to one level past `MAX_DEPTH`."""
+    up = (
+        select(WorkspaceNode.id, WorkspaceNode.parent_id, literal_column("1", Integer).label("level"))
+        .where(WorkspaceNode.id == node_id)
+        .cte("up", recursive=True)
+    )
+    parent = aliased(WorkspaceNode)
+    up = up.union_all(
+        select(parent.id, parent.parent_id, up.c.level + 1).where(parent.id == up.c.parent_id, up.c.level <= MAX_DEPTH)
+    )
+    return s.scalar(select(func.max(up.c.level))) or 1
+
+
+def _too_deep() -> ValidationFailed:
+    return ValidationFailed([Issue("node.too_deep", ("parent_id",), {"max": MAX_DEPTH})])
 
 
 def _insert_at(siblings: list[WorkspaceNode], position: int | None) -> int:
@@ -96,8 +131,10 @@ class Nodes:
             issues: list[Issue] = []
             if data.resource_id is not None:
                 lookup(s, Resource, data.resource_id, ("resource_id",), issues)
-            _check_parent(s, workspace_id, data.parent_id, issues)
+            parent = _check_parent(s, workspace_id, data.parent_id, issues)
             raise_issues(issues)
+            if parent is not None and _depth(s, parent) >= MAX_DEPTH:
+                raise _too_deep()
             if data.resource_id is not None:
                 taken = select(WorkspaceNode.id).where(
                     WorkspaceNode.workspace_id == workspace_id, WorkspaceNode.resource_id == data.resource_id
@@ -151,6 +188,8 @@ class Nodes:
                 raise ValidationFailed([Issue("node.invalid_kind", ("label",), {"reason": "resource_node"})])
             if "parent_id" in changes and self._would_cycle(s, node, new_parent_id):
                 raise ValidationFailed([Issue("node.cycle", ("parent_id",))])
+            if "parent_id" in changes and _depth_in(tree, new_parent_id) + _height(tree, node.id) > MAX_DEPTH:
+                raise _too_deep()
             if "label" in changes:
                 node.label = changes["label"]
             if "parent_id" in changes or "position" in changes:
@@ -217,6 +256,28 @@ class Nodes:
             # Its subtree goes with it: only its own `deleted`, and `updated` for the siblings it shifted (§5.2).
             events.deleted(s, "node", tree[node.id], workspace_id=node.workspace_id)
             record_moves(s, node.workspace_id, tree, skip=set(ids))
+
+
+def _depth_in(tree: dict[uuid.UUID, NodeOut], node_id: uuid.UUID | None) -> int:
+    """How deep the node is in the tree read (a root: 1; none: 0)."""
+    depth, current = 0, node_id
+    while current is not None and current in tree and depth <= MAX_DEPTH:
+        depth += 1
+        current = tree[current].parent_id
+    return depth
+
+
+def _height(tree: dict[uuid.UUID, NodeOut], node_id: uuid.UUID) -> int:
+    """How many levels the node's subtree has, itself included."""
+    children: dict[uuid.UUID, list[uuid.UUID]] = {}
+    for node in tree.values():
+        if node.parent_id is not None:
+            children.setdefault(node.parent_id, []).append(node.id)
+    height, level = 0, [node_id]
+    while level and height <= MAX_DEPTH:
+        height += 1
+        level = [child for parent in level for child in children.get(parent, [])]
+    return height
 
 
 def tree_outs(s: OSSession, workspace_id: uuid.UUID) -> dict[uuid.UUID, NodeOut]:

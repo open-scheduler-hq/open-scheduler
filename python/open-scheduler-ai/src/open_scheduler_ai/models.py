@@ -4,7 +4,7 @@
   outside the tenant filter, by the instance's admin only.
 - `osp_ai_setting`: an organization's settings, one row per tenant, under the tenant filter.
 - `osp_ai_setup`: an AI workspace setup (M9 spec §3, §2.8): the person's description and the turns' answers, under the
-  tenant filter; pruned a day after it ends.
+  tenant filter, one queued or running per tenant; pruned a day after it ends.
 - `osp_ai_proposal`: what an assistant proposed over MCP (M9 spec §5.4), the person's own,
   under the tenant filter; gone after seven days.
 - `osp_ai_throttle`, `osp_ai_usage`: counters, one row per tenant and key, written with an upsert in transactions of
@@ -16,7 +16,7 @@ import uuid
 from datetime import date, datetime
 from typing import Any, Final
 
-from sqlalchemy import BigInteger, Boolean, Date, Index, Integer, String, Text, UniqueConstraint, Uuid
+from sqlalchemy import BigInteger, Boolean, Date, Index, Integer, String, Text, UniqueConstraint, Uuid, false, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from open_scheduler.plugins import EncryptedColumn
@@ -26,6 +26,7 @@ from open_scheduler.storage.types import JSONType, UTCDateTime
 __all__ = [
     "INSTANCE_ID",
     "INSTANCE_KEY",
+    "RUNNING_SQL",
     "SETTING_KEY",
     "AiInstance",
     "AiProposal",
@@ -38,6 +39,8 @@ __all__ = [
 INSTANCE_ID: Final = uuid.UUID(int=0)
 INSTANCE_KEY: Final = EncryptedColumn("osp_ai_instance", "key_sealed")
 SETTING_KEY: Final = EncryptedColumn("osp_ai_setting", "key_sealed")
+RUNNING_SQL: Final = "state IN ('queued', 'writing', 'checking', 'repairing')"
+"""A setup that is queued or running (`setup.turns.RUNNING`)."""
 
 
 class AiInstance(SystemTable, Base):
@@ -88,7 +91,18 @@ class AiSetup(Record, Base):
     `warnings` once done; `errors` once failed. `created_at` and `finished_at` by the scheduler's clock."""
 
     __tablename__ = "osp_ai_setup"
-    __table_args__ = (Index("ix_osp_ai_setup_tenant_id_created_at", "tenant_id", "created_at"),)
+    __table_args__ = (
+        Index("ix_osp_ai_setup_tenant_id_created_at", "tenant_id", "created_at"),
+        # One queued or running setup per organization (a setup's turns run earliest first, two at once in the whole
+        # instance: one organization's backlog held everyone else's back).
+        Index(
+            "uq_osp_ai_setup_tenant_id_running",
+            "tenant_id",
+            unique=True,
+            sqlite_where=text(RUNNING_SQL),
+            postgresql_where=text(RUNNING_SQL),
+        ),
+    )
 
     user_id: Mapped[str] = mapped_column(String(255))
     groups: Mapped[list[str]] = mapped_column(JSONType, default=list)
@@ -136,13 +150,15 @@ class AiThrottle(SystemTable, Base):
 
 
 class AiUsage(SystemTable, Base):
-    """An organization's use of a feature on a day (UTC): requests, tokens as the provider reported them, errors."""
+    """An organization's use of a feature on a day (UTC) on one key: requests, tokens as the provider reported them,
+    errors. `own_key`: on the organization's own key, which the instance neither caps nor sees (CLAUDE.md §5)."""
 
     __tablename__ = "osp_ai_usage"
 
     tenant_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     day: Mapped[date] = mapped_column(Date, primary_key=True)
     feature: Mapped[str] = mapped_column(String(16), primary_key=True)
+    own_key: Mapped[bool] = mapped_column(Boolean, primary_key=True, default=False, server_default=false())
     requests: Mapped[int] = mapped_column(BigInteger, default=0)
     input_tokens: Mapped[int] = mapped_column(BigInteger, default=0)
     output_tokens: Mapped[int] = mapped_column(BigInteger, default=0)

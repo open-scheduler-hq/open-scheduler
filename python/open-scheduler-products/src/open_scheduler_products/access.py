@@ -19,7 +19,7 @@ from open_scheduler.plugins import Action, Permission
 from open_scheduler.schemas import ResourceIn, ResourceOut, ResourcePatch, ResourceTypeOut, ResourceTypePatch
 
 from .directory import PERSON_FIELDS, PLANNING_FIELDS, builtin_defs
-from .equipment.access import keep_categories, widens_catalogue
+from .equipment.access import keep_categories, keep_people_out, widens_catalogue
 from .models import DirectoryRow
 
 __all__ = [
@@ -31,6 +31,7 @@ __all__ = [
     "PLANNING_PLAN",
     "PLANNING_ROLES",
     "FieldKept",
+    "PeopleKept",
     "TypeKept",
     "protect",
     "widen",
@@ -194,6 +195,14 @@ class TypeKept(SchedulerError):
     default_code = "products.person_type_kept"
 
 
+class PeopleKept(SchedulerError):
+    """People's Person type holds people (`people`, M3 spec §2.3): turned off, a member's booking on a person without
+    an account would be their own, and everyone would read a person's Left date as its `active_until`."""
+
+    status = 409
+    default_code = "products.person_type_people"
+
+
 class FieldKept(SchedulerError):
     """A built-in field of the Person type can't be removed, nor changed from its built-in type (M10 spec §4.1)."""
 
@@ -204,8 +213,9 @@ class FieldKept(SchedulerError):
 def protect(action: str, write: Write, read: Session) -> None:
     """The guard (the `protect` hook): keep the Person type and its built-in fields. A built-in key that has another
     type may be set to its own (the repair the nightly check asks for); own fields and options come and go. And keep
-    Equipment's categories whole."""
+    Equipment's categories whole, and people out of Equipment."""
     keep_categories(action, write, read)
+    keep_people_out(action, write, read)
     if action != "resource_type.write" or write.op not in ("update", "delete"):
         return
     record = write.record
@@ -214,6 +224,8 @@ def protect(action: str, write: Write, read: Session) -> None:
         return
     if write.op == "delete":
         raise TypeKept("People's person type can't be deleted")
+    if isinstance(write.body, ResourceTypePatch) and write.body.people is False:
+        raise PeopleKept("People's person type holds people")
     if not isinstance(write.body, ResourceTypePatch) or write.body.field_defs is None:
         return
     before = {d.key: d for d in record.field_defs}

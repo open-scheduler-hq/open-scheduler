@@ -2251,12 +2251,13 @@ export interface components {
     /**
      * PersonOut
      * @description A person as the caller may see them. `location_id`: their location's id; `weeks`: their own working weeks
-     *     (`[]`: their location's), and `link_conflict_user_id`: an account their Email matches that is already someone
-     *     else, shown only to people managers and the person. `email_differs`, on one person's answer for people managers
-     *     (M10 spec §4.2): whether their Email isn't their linked account's verified email; null when they aren't linked,
-     *     have no Email, or the host can't tell. `hours_per_day`, where Planning is added: their capacity, the hours a day
-     *     the plan counts for them, which follows their own working day (spec §7.2); null without Planning and for former
-     *     staff.
+     *     (`[]`: their location's; null when their calendar can't be read), which aren't private: the timeline shades a
+     *     person's hours off for everyone who sees their row; `link_conflict_user_id`: an account their Email matches that
+     *     is already someone else, shown only to people managers and the person. `email_differs`, on one person's answer
+     *     for people managers (M10 spec §4.2): whether their Email isn't their linked account's verified email; null when
+     *     they aren't linked, have no Email, or the host can't tell. `hours_per_day`, where Planning is added: their
+     *     capacity, the hours a day the plan counts for them, which follows their own working day (spec §7.2); null without
+     *     Planning and for former staff.
      */
     PersonOut: {
       /**
@@ -2787,7 +2788,7 @@ export interface components {
       user_id: string | null;
       /**
        * Active Until
-       * @description The last day it's in use (M10 spec §3.15), in the workspace's zone: a timeline of a window that starts after it leaves the resource out unless it has a booking there; listing and booking it are unchanged. None: always.
+       * @description The last day it's in use (M10 spec §3.15), in the workspace's zone: a timeline of a window that starts after it leaves the resource out unless it has a booking there; listing and booking it are unchanged. None: always. A person's (a resource of a type that holds `people`) shows only to users who may see their private fields: null to others, whose timelines leave the person out only once it has passed, whatever the window; sent back as null by them it changes nothing, and a date or a move to a type that doesn't hold people is 422 `field.private`.
        */
       active_until?: string | null;
       /** Description */
