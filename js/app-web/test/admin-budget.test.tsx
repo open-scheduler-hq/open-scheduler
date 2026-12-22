@@ -90,7 +90,8 @@ describe('a booking type’s budget', () => {
   });
 
   it('shows the oldest matching quota’s use, says when there are several, and patches its allowance', async () => {
-    const used = balanceOut('w-lab', { allowance: 100, used: 30, requested: 10, remaining: 60 });
+    // `used` holds the 10 h still waiting: `requested` is a part of it, not more.
+    const used = balanceOut('w-lab', { allowance: 100, used: 40, requested: 10, remaining: 60 });
     const fake = api([budget('q-new', 80, '2026-06-01T00:00:00Z'), budget('q-old', 100, '2026-01-01T00:00:00Z')], used);
     renderApp(PAGE, fake);
     const area = await section();
@@ -142,7 +143,7 @@ describe('a booking type’s budget', () => {
   });
 
   it('says how far over the budget is, not a negative number left', async () => {
-    const over = balanceOut('w-lab', { allowance: 100, used: 110, requested: 6, remaining: -16 });
+    const over = balanceOut('w-lab', { allowance: 100, used: 116, requested: 6, remaining: -16 });
     renderApp(PAGE, api([budget('q-old', 100, '2026-01-01T00:00:00Z')], over));
     const area = await section();
     expect(await area.findByText('Booked 116 h of 100 h, 16 h over.')).toBeTruthy();

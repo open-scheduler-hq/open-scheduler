@@ -1,4 +1,4 @@
-"""The plugin's routes under `/v1/plugins/products/` (M10 spec §4): People and Locations."""
+"""The plugin's routes under `/v1/plugins/products/` (M10 spec §4): People and Locations, and each product's."""
 
 import uuid
 from typing import Annotated, Final
@@ -42,6 +42,7 @@ from .people import (
     set_weeks,
     update_person,
 )
+from .planning.routes import planning_routes
 from .sync import PeopleCheckOut, last_check
 
 __all__ = ["routes"]
@@ -179,4 +180,5 @@ def routes() -> APIRouter:
 
     add_leave_routes(found)
     add_equipment_routes(found)
+    planning_routes(found)
     return found

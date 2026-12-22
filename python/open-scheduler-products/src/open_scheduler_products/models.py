@@ -16,7 +16,12 @@
   by the product. This row, not what a booking type names, decides what `products.catalogue_manage` may write.
 - `osp_products_equipment_item`: the items marked "qualification required" themselves; a category's mark is its row's.
 - `osp_products_qualification`: who is qualified for which item or category, and until when.
-- `osp_products_equipment_reminder`: the loans whose person was reminded, by due time (spec §6.4)."""
+- `osp_products_equipment_reminder`: the loans whose person was reminded, by due time (spec §6.4).
+- `osp_products_planning_plan`: Planning's workspace, its "Open roles" group, where open roles go, and its hours a
+  day (spec §7.1). Read `FOR UPDATE` before a client or project is made or renamed, so names stay unique.
+- `osp_products_planning_client`: Planning's clients, each a name and a color (spec §7.1).
+- `osp_products_planning_project`: a project's client, dates, status and budget (the quota that is its budget: no other
+  quota counting the project is), keyed by its booking type (spec §7.1)."""
 
 import uuid
 from datetime import date, datetime
@@ -41,6 +46,9 @@ __all__ = [
     "LinkConflictRow",
     "LocationRow",
     "PeopleCheckRow",
+    "PlanningClientRow",
+    "PlanningPlanRow",
+    "PlanningProjectRow",
     "QualificationRow",
     "TeamNodeRow",
 ]
@@ -173,3 +181,37 @@ class EquipmentReminderRow(Record, Base):
 
     booking_id: Mapped[uuid.UUID] = mapped_column(Uuid)
     due_at: Mapped[datetime] = mapped_column(UTCDateTime(timezone=True))
+
+
+class PlanningPlanRow(Record, Base):
+    __tablename__ = "osp_products_planning_plan"
+    __table_args__ = (UniqueConstraint("tenant_id", "workspace_id", name="uq_osp_products_planning_plan_workspace"),)
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    open_roles_node_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)  # a group node of its tree
+    hours_per_day: Mapped[Decimal] = mapped_column(Numeric(12, 4))  # the wizard's: a working day in the plan
+
+
+class PlanningClientRow(Record, Base):
+    __tablename__ = "osp_products_planning_client"
+    __table_args__ = (Index("ix_osp_products_planning_client_workspace", "tenant_id", "workspace_id"),)
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    name: Mapped[str] = mapped_column(String(100))  # unique in the plan, ignoring case and spaces
+    color: Mapped[str] = mapped_column(String(7))  # "#rrggbb"
+
+
+class PlanningProjectRow(Record, Base):
+    __tablename__ = "osp_products_planning_project"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "booking_type_id", name="uq_osp_products_planning_project_type"),
+        Index("ix_osp_products_planning_project_client", "tenant_id", "client_id"),
+    )
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    booking_type_id: Mapped[uuid.UUID] = mapped_column(Uuid)  # the project: a booking type of the kind `project`
+    client_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+    start: Mapped[date | None] = mapped_column("start_date", Date, nullable=True)  # the plan's days, both included
+    end: Mapped[date | None] = mapped_column("end_date", Date, nullable=True)
+    status: Mapped[str] = mapped_column(String(16))  # "tentative", "active" or "done"
+    budget_quota_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)  # its budget, an hours quota

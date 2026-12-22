@@ -23,9 +23,11 @@ BUILTIN_PAGES: Final[frozenset[str]] = frozenset(
         *("leave.home", "leave.calendar", "leave.approvals", "leave.reports", "leave.settings"),
         *("equipment.home", "equipment.calendar", "equipment.bookings", "equipment.desk", "equipment.catalogue"),
         *("equipment.qualifications", "equipment.reports", "equipment.settings"),
+        *("planning.home", "planning.mine", "planning.projects", "planning.reports", "planning.settings"),
     }
 )
-"""The pages the web app ships, as a product's `{"kind": "builtin", "page": …}` names them (M10 spec §5.3, §6.3)."""
+"""The pages the web app ships, as a product's `{"kind": "builtin", "page": …}` names them (M10 spec §5.3, §6.3,
+§7.2)."""
 
 _log: Final = logging.getLogger("open_scheduler_app")
 

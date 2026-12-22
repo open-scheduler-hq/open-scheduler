@@ -61,9 +61,19 @@ from .models import (
     LinkConflictRow,
     LocationRow,
     PeopleCheckRow,
+    PlanningClientRow,
+    PlanningPlanRow,
+    PlanningProjectRow,
     QualificationRow,
     TeamNodeRow,
 )
+from .planning import (
+    PLANNING_PRODUCT_TEMPLATE,
+    PLANNING_SAMPLES_TEMPLATE,
+    planning_product,
+)
+from .planning import product_template as planning_template
+from .planning import samples_template as planning_samples
 from .routes import routes
 from .texts import MESSAGES
 
@@ -85,6 +95,9 @@ TABLES: Final = (
     EquipmentItemRow,
     QualificationRow,
     EquipmentReminderRow,
+    PlanningPlanRow,
+    PlanningClientRow,
+    PlanningProjectRow,
 )
 
 
@@ -96,17 +109,20 @@ class ProductsPlugin:
     def templates(self) -> list[Template]:
         leave = json.loads((HERE / "leave.json").read_text(encoding="utf-8"))
         equipment = json.loads((HERE / "equipment.json").read_text(encoding="utf-8"))
+        planning = json.loads((HERE / "planning.json").read_text(encoding="utf-8"))
         return [
             *(Template(f"products.{name}", HERE / f"{name}.json") for name in NAMES),
             Template(LEAVE_PRODUCT_TEMPLATE, product_template(leave)),
             Template(LEAVE_SAMPLES_TEMPLATE, samples_template(leave)),
             Template(EQUIPMENT_PRODUCT_TEMPLATE, equipment_template(equipment)),
             Template(EQUIPMENT_SAMPLES_TEMPLATE, equipment_samples(equipment)),
+            Template(PLANNING_PRODUCT_TEMPLATE, planning_template(planning)),
+            Template(PLANNING_SAMPLES_TEMPLATE, planning_samples(planning)),
         ]
 
     @hookimpl
     def products(self) -> list[Product]:
-        return [leave_product(), equipment_product()]
+        return [leave_product(), equipment_product(), planning_product()]
 
     @hookimpl
     def migrations(self) -> Path:

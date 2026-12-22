@@ -1,0 +1,395 @@
+/**
+ * Resource planning's Schedule (M10 spec §7.2): the plan on the timeline with its utilization strip in percent, in the
+ * plan's zone and words; the page's client and location selects over the filter panel's filter; drawing, which opens
+ * Planning's own dialog for planners and does nothing for a team member; the open roles below it for planners.
+ */
+import { type Filter, messageLanguage, type Problem, weekStartDay } from '@open-scheduler/core';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { PlanningData } from '../src/products/planning/data';
+import { withWeekStart } from '../src/products/planning/schedule';
+import type { planningRegistry } from '../src/products/planning/words';
+import { page as onePage } from './admin';
+import { json, refused } from './fake-api';
+import { MUNICH } from './people';
+import {
+  ACME,
+  APOLLO,
+  allocation,
+  BOREALIS,
+  COSMOS,
+  expectPlanningWords,
+  GLOBEX,
+  MEMBER,
+  midnight,
+  OPEN_ROLE,
+  PLAN_STATE,
+  PLANNER,
+  PLANNING_WORKSPACE,
+  planningWorld,
+  RESOURCES,
+} from './planning';
+import { renderApp } from './render';
+
+const seen: {
+  props: Record<string, unknown>;
+  reloads: number;
+  roles: { data: PlanningData; reload(): void } | null;
+} = { props: {}, reloads: 0, roles: null };
+
+vi.mock('@open-scheduler/react', () => {
+  const view = (name: string) => () => <div data-testid={name} />;
+  return {
+    Timeline: (props: Record<string, unknown>) => {
+      seen.props = props;
+      // React 19 hands a function component its `ref` as a prop: the page reads the timeline again through it.
+      const ref = props.ref as { current: unknown } | null | undefined;
+      if (ref && typeof ref === 'object') {
+        ref.current = {
+          reload: async () => {
+            seen.reloads += 1;
+          },
+        };
+      }
+      return <div data-testid="timeline" />;
+    },
+    BookingList: view('list'),
+    BookingForm: view('form'),
+    Balances: view('balances'),
+  };
+});
+vi.mock('@open-scheduler/react/calendar', () => ({ Calendar: () => <div data-testid="calendar" /> }));
+vi.mock('../src/products/planning/open-roles', () => ({
+  OpenRoles: (props: { data: PlanningData; reload(): void }) => {
+    seen.roles = props;
+    return <section data-testid="open-roles" />;
+  },
+}));
+
+beforeEach(() => {
+  seen.props = {};
+  seen.reloads = 0;
+  seen.roles = null;
+  window.localStorage.clear();
+});
+
+const filterNow = () => (seen.props.filter ?? null) as Filter | null;
+
+/** What the filter panel does when someone changes it there. */
+function panel(filter: Filter) {
+  act(() =>
+    (seen.props.onFilterChange as (event: Event) => void)(new CustomEvent('os-filter-change', { detail: { filter } })),
+  );
+}
+
+/** What the timeline does when someone draws on it. */
+function draw(person: string, start: string, end: string) {
+  const event = new CustomEvent('os-new-booking', {
+    cancelable: true,
+    detail: { resources: [person], start: new Date(start), end: new Date(end) },
+  });
+  act(() => (seen.props.onNewBooking as (event: Event) => void)(event));
+  return event;
+}
+
+const select = (name: string) => screen.getByLabelText(name) as HTMLSelectElement;
+
+describe('the timeline', () => {
+  it('shows the plan with a utilization strip in percent, in the plan’s zone and words, at the day asked', async () => {
+    renderApp('/o/a/planning?date=2027-03-08', planningWorld({ held: PLANNER }));
+    await screen.findByTestId('timeline');
+    expect(seen.props).toMatchObject({
+      workspace: PLANNING_WORKSPACE,
+      utilization: 'percent',
+      timeZone: 'Europe/Berlin',
+      view: 'month',
+      date: '2027-03-08',
+    });
+    const words = (seen.props.registry as ReturnType<typeof planningRegistry>).list('messages');
+    expect(words.some((item) => item.id === 'app.planning.words.en')).toBe(true);
+    await screen.findByRole('option', { name: 'Munich' });
+    expectPlanningWords(document.body, 'en');
+  });
+
+  it.each([
+    ['en', 1, 1],
+    ['de', 7, 0],
+  ] as const)(
+    'in %s, starts its weeks on the plan’s first day (%i), whatever the language’s',
+    async (language, first, day) => {
+      renderApp(
+        '/o/a/planning',
+        planningWorld({
+          held: PLANNER,
+          language,
+          plan: { workspace: { ...PLAN_STATE.workspace, week_start: first } },
+        }),
+      );
+      await screen.findByTestId('timeline');
+      const locale = seen.props.locale as string;
+      expect(weekStartDay(locale)).toBe(day); // Bryntum's count: 0 Sunday, 1 Monday
+      expect(messageLanguage(locale)).toBe(language);
+    },
+  );
+
+  it('keeps the scale and the day it shows in the address', async () => {
+    const view = renderApp('/o/a/planning', planningWorld({ held: PLANNER }));
+    await screen.findByTestId('timeline');
+    act(() =>
+      (seen.props.onViewChange as (event: unknown) => void)(
+        new CustomEvent('os-view-change', { detail: { view: 'week', date: '2027-05-03' } }),
+      ),
+    );
+    await waitFor(() => expect(view.location()).toBe('/o/a/planning?scale=week&date=2027-05-03'));
+    expect(seen.props).toMatchObject({ view: 'week', date: '2027-05-03' });
+  });
+
+  it('speaks Planning’s words in German too', async () => {
+    renderApp('/o/a/planning', planningWorld({ held: PLANNER, language: 'de' }));
+    await screen.findByTestId('timeline');
+    expect(await screen.findByLabelText('Kunde')).toBeTruthy();
+    await screen.findByRole('option', { name: 'Munich' });
+    expectPlanningWords(document.body, 'de');
+  });
+
+  it('says a refusal of a move on the timeline as a sentence', async () => {
+    renderApp('/o/a/planning', planningWorld({ held: PLANNER }));
+    await screen.findByTestId('timeline');
+    const problem = { status: 422, code: 'booking.over_capacity' } as Problem;
+    await act(async () => {
+      await (seen.props.onBookingRejected as (event: unknown) => Promise<void>)(
+        new CustomEvent('os-booking-rejected', { detail: { problem, message: 'Over 100% on those days.' } }),
+      );
+    });
+    expect((await screen.findByRole('alert')).textContent).toBe('Over 100% on those days.');
+  });
+});
+
+describe('withWeekStart', () => {
+  it('writes the plan’s first day into the tag, keeping its other keywords; the pseudo-locale and nonsense as they are', () => {
+    expect(withWeekStart('en', 1)).toBe('en-u-fw-mon');
+    expect(withWeekStart('de-DE-u-nu-latn', 7)).toBe('de-DE-u-fw-sun-nu-latn');
+    expect(withWeekStart('en-GB-u-fw-mon', 6)).toBe('en-GB-u-fw-sat');
+    expect(weekStartDay(withWeekStart('en-US', 3))).toBe(3);
+    expect(withWeekStart('en-XA', 1)).toBe('en-XA');
+    expect(withWeekStart('en', 0)).toBe('en');
+  });
+});
+
+describe('the client and location selects', () => {
+  it('show a client’s projects only, the projects of no client, or all of them', async () => {
+    renderApp('/o/a/planning', planningWorld({ held: PLANNER }));
+    await screen.findByTestId('timeline');
+    const client = select('Client');
+    expect([...client.options].map((option) => option.textContent)).toEqual([
+      'All clients',
+      'Acme',
+      'Globex',
+      'No client',
+    ]);
+    fireEvent.change(client, { target: { value: 'c-acme' } });
+    expect(filterNow()).toEqual({ bookingTypes: [APOLLO.id] });
+    fireEvent.change(select('Client'), { target: { value: 'c-globex' } });
+    expect(filterNow()).toEqual({ bookingTypes: [BOREALIS.id] });
+    fireEvent.change(select('Client'), { target: { value: '-' } });
+    expect(filterNow()).toEqual({ bookingTypes: [COSMOS.id] });
+    fireEvent.change(select('Client'), { target: { value: '' } });
+    expect(filterNow()).toEqual({});
+  });
+
+  it('list only the clients that have projects, and "No client" only while a project has none', async () => {
+    const initech = { id: 'c-initech', name: 'Initech', color: '#22c55e' };
+    renderApp(
+      '/o/a/planning',
+      planningWorld({
+        held: PLANNER,
+        plan: { clients: [ACME, GLOBEX, initech], projects: PLAN_STATE.projects.filter((item) => item.client_id) },
+      }),
+    );
+    await screen.findByTestId('timeline');
+    expect([...select('Client').options].map((option) => option.textContent)).toEqual([
+      'All clients',
+      'Acme',
+      'Globex',
+    ]);
+    // No projects chosen in the panel is neither the client without projects nor the projects of none.
+    panel({ bookingTypes: [] });
+    expect(select('Client').value).toBe('*');
+    expect(select('Client').selectedOptions[0]?.textContent).toBe('Projects chosen in the filter');
+  });
+
+  it('keep what the filter panel chose, and follow it', async () => {
+    renderApp('/o/a/planning', planningWorld({ held: PLANNER }));
+    await screen.findByTestId('timeline');
+    await screen.findByRole('option', { name: 'Munich' });
+    panel({ fields: { team: ['engineering'] }, hideTentative: true });
+    fireEvent.change(select('Location'), { target: { value: MUNICH } });
+    expect(filterNow()).toEqual({ fields: { team: ['engineering'], location: [MUNICH] }, hideTentative: true });
+    fireEvent.change(select('Client'), { target: { value: 'c-acme' } });
+    expect(filterNow()).toEqual({
+      fields: { team: ['engineering'], location: [MUNICH] },
+      hideTentative: true,
+      bookingTypes: [APOLLO.id],
+    });
+    fireEvent.change(select('Location'), { target: { value: '' } });
+    expect(filterNow()).toEqual({ fields: { team: ['engineering'] }, hideTentative: true, bookingTypes: [APOLLO.id] });
+
+    // Projects chosen in the panel: the client whose projects they are, or neither a client nor all of them.
+    panel({ bookingTypes: [BOREALIS.id] });
+    expect(select('Client').value).toBe('c-globex');
+    expect(select('Location').value).toBe('');
+    panel({ bookingTypes: [APOLLO.id, BOREALIS.id] });
+    expect(select('Client').value).toBe('*');
+    expect(select('Client').selectedOptions[0]?.textContent).toBe('Projects chosen in the filter');
+    panel({});
+    expect(select('Client').value).toBe('');
+  });
+
+  it('say that filtering people by team, job role, skills or location hides the open roles', async () => {
+    renderApp('/o/a/planning', planningWorld({ held: PLANNER }));
+    await screen.findByTestId('timeline');
+    const hint = /Open roles have no team, job role, skills or location/;
+    expect(screen.queryByText(hint)).toBeNull();
+    panel({ bookingTypes: [APOLLO.id], text: 'Ali' });
+    expect(screen.queryByText(hint)).toBeNull();
+    for (const key of ['team', 'job_role', 'skills']) {
+      panel({ fields: { [key]: ['x'] } });
+      expect(screen.getByText(hint)).toBeTruthy();
+    }
+    panel({});
+    await screen.findByRole('option', { name: 'Munich' });
+    fireEvent.change(select('Location'), { target: { value: MUNICH } });
+    expect(screen.getByText(hint)).toBeTruthy();
+  });
+});
+
+describe('drawing', () => {
+  it('does nothing for a team member, who sees no open roles to manage either', async () => {
+    const api = planningWorld({ held: MEMBER });
+    renderApp('/o/a/planning', api);
+    await screen.findByTestId('timeline');
+    expect(draw('p-cleo', midnight('2027-03-15'), midnight('2027-03-18')).defaultPrevented).toBe(true);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByTestId('open-roles')).toBeNull();
+    expectPlanningWords(document.body, 'en');
+  });
+
+  it('opens Planning’s dialog for a planner, with the person and the days drawn', async () => {
+    renderApp('/o/a/planning', planningWorld({ held: PLANNER }));
+    await screen.findByTestId('timeline');
+    expect(draw('p-cleo', midnight('2027-03-15'), midnight('2027-03-18')).defaultPrevented).toBe(true);
+    const dialog = within(await screen.findByRole('dialog', { name: 'New allocation' }));
+    expect(dialog.getByText(/^For Cleo/)).toBeTruthy();
+    expect((dialog.getByLabelText('First day') as HTMLInputElement).value).toBe('2027-03-15');
+    expect((dialog.getByLabelText('Last day') as HTMLInputElement).value).toBe('2027-03-17');
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('takes a double click as that one day, and an open role as itself', async () => {
+    renderApp('/o/a/planning', planningWorld({ held: PLANNER }));
+    await screen.findByTestId('timeline');
+    draw(OPEN_ROLE.id, midnight('2027-03-16'), midnight('2027-03-16'));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText(/^For the open role Senior designer/)).toBeTruthy();
+    expect((dialog.getByLabelText('First day') as HTMLInputElement).value).toBe('2027-03-16');
+    expect((dialog.getByLabelText('Last day') as HTMLInputElement).value).toBe('2027-03-16');
+  });
+
+  it('says it is still reading the people when drawn before them, and opens the dialog once they are read', async () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const api = planningWorld({
+      held: PLANNER,
+      more: {
+        'GET /api/v1/resources': async (request) => {
+          const type = request.query.get('resource_type_id');
+          if (type) await held;
+          return onePage(RESOURCES.filter((resource) => resource.resource_type_id === type));
+        },
+      },
+    });
+    renderApp('/o/a/planning', api);
+    await screen.findByTestId('timeline');
+    draw('p-cleo', midnight('2027-03-15'), midnight('2027-03-18'));
+    expect(await screen.findByText('Still reading the people…')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    release();
+    const dialog = within(await screen.findByRole('dialog', { name: 'New allocation' }));
+    expect(dialog.getByText(/^For Cleo/)).toBeTruthy();
+    expect(screen.queryByText('Still reading the people…')).toBeNull();
+  });
+
+  it('says why it can’t allocate when the people can’t be read, and reads them again', async () => {
+    let fail = true;
+    const api = planningWorld({
+      held: PLANNER,
+      more: {
+        'GET /api/v1/resources': (request) => {
+          const type = request.query.get('resource_type_id');
+          if (type && fail) return refused(404, 'not_found');
+          return onePage(RESOURCES.filter((resource) => resource.resource_type_id === type));
+        },
+      },
+    });
+    renderApp('/o/a/planning', api);
+    await screen.findByTestId('timeline');
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toMatch(/^The people couldn’t be read, so drawing can’t allocate yet\. ./);
+    draw('p-cleo', midnight('2027-03-15'), midnight('2027-03-18'));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('alert')).toBe(alert);
+    fail = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    draw('p-cleo', midnight('2027-03-15'), midnight('2027-03-18'));
+    expect(await screen.findByRole('dialog', { name: 'New allocation' })).toBeTruthy();
+  });
+
+  it('says that only people and open roles can be planned when drawn on anything else', async () => {
+    renderApp('/o/a/planning', planningWorld({ held: PLANNER }));
+    await screen.findByTestId('timeline');
+    await waitFor(() => expect(screen.queryByText('Still reading the people…')).toBeNull());
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    draw('r-room', midnight('2027-03-15'), midnight('2027-03-18'));
+    expect(await screen.findByText('Only people and open roles can be planned.')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('says what was allocated once it is saved, and reads the timeline again', async () => {
+    const saved = allocation('p-cleo', APOLLO.id, '2027-03-15', '2027-03-18', 4, { id: 'a-new' });
+    const api = planningWorld({
+      held: PLANNER,
+      more: {
+        'POST /api/v1/bookings': (request) =>
+          json({ ...saved, warnings: [], usage: [] }, request.query.get('dry_run') === 'true' ? 200 : 201),
+      },
+    });
+    renderApp('/o/a/planning', api);
+    await screen.findByTestId('timeline');
+    draw('p-cleo', midnight('2027-03-15'), midnight('2027-03-18'));
+    const dialog = within(await screen.findByRole('dialog'));
+    fireEvent.click(dialog.getByRole('button', { name: 'Allocate' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByText('Cleo is planned on Apollo.')).toBeTruthy();
+    expect(seen.reloads).toBe(1);
+  });
+});
+
+describe('the open roles', () => {
+  it('are below the timeline for planners; reading them again reads the plan and the timeline', async () => {
+    const api = planningWorld({ held: PLANNER });
+    renderApp('/o/a/planning', api);
+    await screen.findByTestId('open-roles');
+    expect(seen.roles?.data.workspace).toBe(PLANNING_WORKSPACE);
+    const reads = () => api.requests.filter((request) => request.path === '/api/v1/plugins/products/planning').length;
+    const before = reads();
+    act(() => seen.roles?.reload());
+    await waitFor(() => expect(reads()).toBe(before + 1));
+    expect(seen.reloads).toBe(1);
+  });
+});

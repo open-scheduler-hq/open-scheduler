@@ -60,6 +60,10 @@ Everything below will be the first release, 0.1.0: the v1 roadmap ([docs/roadmap
   ignores a stop signal it has no handler for, and the server sets one only after loading its code and settings. Both
   images now run tini as process 1, which hands the signal on.
 - **The timeline asks once when it opens:** on a connection slower than a fifth of a second it loaded everything twice.
+- **A budget's page in the app counted hours still waiting for approval twice:** the balance's used figure already holds
+  them.
+- **A week's first day asked for in a locale tag** (`en-US-u-fw-mon`) is honoured by browsers without week data, such
+  as Firefox, as by the others.
 - An AI setup whose parameter's default names people on a resource is refused, as one that names them directly is.
 - An AI answer nested too deeply to read is a bad answer (`ai.bad_answer`), not an internal error.
 - Exporting a workspace as a template from Python refuses a locale the template format doesn't take, as the API does.
@@ -125,6 +129,13 @@ Everything below will be the first release, 0.1.0: the v1 roadmap ([docs/roadmap
   QR code opens, with what is out of service and the desk's loans and hand-overs. Approvals say when a request's item is
   out of service. Today at the desk also lists, folded, the loans out and due later, and names only the items it shows.
   In English and German, without the library's words.
+- **Resource planning** (M10 spec §7), the third product: projects with a client, dates, a status and an hour budget,
+  made by planners who aren't admins; open roles; the Schedule (people by team and open roles, the utilization row,
+  filters by team, job role, skill, project, client and location; planners draw to allocate in hours a day or percent,
+  with the hours it adds to the budget shown first); Swap in a person, for all of a role's allocations or a period;
+  Projects and a project's page (who's on it, hours by week against the budget); My schedule; Reports (utilization per
+  person, team and job role as a table and a heatmap, planned hours per project and client, CSV); Settings (clients,
+  the default allocation). In English and German, on desktop and phone.
 - **Equipment & rooms' admin pages** (M10 spec §6.3): the Catalogue (the tree of sites, groups and items, categories
   and their fields, an item's form with its picture, place, retiring and deleting; each category's items downloaded and
   imported as CSV in Equipment's words; QR sheets of a group or of everything), Qualifications (ending in the next 30

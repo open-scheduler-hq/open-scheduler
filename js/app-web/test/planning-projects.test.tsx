@@ -1,0 +1,340 @@
+/**
+ * Resource planning's Projects (M10 spec §7.2): the list with each project's client, status, dates, budget and the
+ * hours planned on it in the coming weeks, the archived ones apart, and New project in one short form for planners,
+ * which makes the project in one write and opens its page.
+ */
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { bookingTypeOut } from './admin';
+import { type FakeRequest, json, refused } from './fake-api';
+import {
+  ACME,
+  COSMOS,
+  expectPlanningWords,
+  MEMBER,
+  PLAN_STATE,
+  PLANNER,
+  PLANNING_WORKSPACE,
+  type PlanningOut,
+  type ProjectOut,
+  planningWorld,
+  projectOut,
+} from './planning';
+import { renderApp } from './render';
+
+vi.mock('@open-scheduler/react', () => {
+  const view = (name: string) => () => <div data-testid={name} />;
+  return { Timeline: view('timeline'), BookingList: view('list'), BookingForm: view('form'), Balances: view('b') };
+});
+vi.mock('@open-scheduler/react/calendar', () => ({ Calendar: () => <div data-testid="calendar" /> }));
+
+const PROJECTS = '/o/a/planning/projects';
+/** A Wednesday, 13:00 in Berlin: this week starts on Monday 8 March. */
+const NOW = new Date('2027-03-10T12:00:00Z');
+const ZONE = process.env.TZ;
+
+beforeEach(() => {
+  window.localStorage.clear();
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(NOW);
+  process.env.TZ = 'Asia/Tokyo'; // the browser's zone never shows through
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  process.env.TZ = ZONE;
+  vi.restoreAllMocks();
+});
+
+/** Planned hours as `GET /planning/hours` answers: two weeks of each project's hours and tentative part. */
+function hours(request: FakeRequest) {
+  const first = request.query.get('from') ?? '';
+  const second = new Date(Date.parse(`${first}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10);
+  const third = new Date(Date.parse(`${first}T00:00:00Z`) + 14 * 86_400_000).toISOString().slice(0, 10);
+  return json({
+    step: 'week',
+    time_zone: 'Europe/Berlin',
+    week_start: 1,
+    buckets: [
+      { start: first, end: second },
+      { start: second, end: third },
+    ],
+    projects: [
+      { project_id: 'bt-apollo', hours: [60, 70], tentative: [0, 0] },
+      { project_id: 'bt-borealis', hours: [10, 10], tentative: [10, 10] },
+      { project_id: 'bt-cosmos', hours: [8, 0], tentative: [0, 0] },
+    ],
+    people: [],
+  });
+}
+
+function world(options: Parameters<typeof planningWorld>[0] = {}) {
+  return planningWorld({
+    held: PLANNER,
+    ...options,
+    more: { 'GET /api/v1/plugins/products/planning/hours': hours, ...options.more },
+  });
+}
+
+const row = (id: string) => document.querySelector<HTMLElement>(`tr[data-row="${id}"]`);
+const cell = (id: string, label: string) => row(id)?.querySelector(`td[data-label="${label}"]`)?.textContent ?? null;
+const input = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
+const select = (label: string) => screen.getByLabelText(label) as HTMLSelectElement;
+const writes = (api: ReturnType<typeof world>) =>
+  api.requests.filter((request) => request.method !== 'GET').map((request) => [request.method, request.path]);
+const loaded = () => waitFor(() => expect(document.querySelector('[aria-busy="true"]')).toBeNull());
+
+async function open(query = '', api = world()) {
+  const view = renderApp(`${PROJECTS}${query}`, api);
+  await screen.findByRole('heading', { level: 1, name: 'Projects' });
+  await loaded();
+  return view;
+}
+
+describe('the list', () => {
+  it('shows each project’s client, status, dates, budget and planned hours', async () => {
+    await open();
+    expect(screen.getByRole('link', { name: 'Apollo' }).getAttribute('href')).toBe(`${PROJECTS}?project=bt-apollo`);
+    expect(cell('bt-apollo', 'Client')).toBe('Acme');
+    expect(cell('bt-apollo', 'Status')).toBe('Active');
+    expect(cell('bt-apollo', 'Dates')).toBe('Jan 4, 2027 – Jun 30, 2027');
+    expect(cell('bt-apollo', 'Budget')).toBe('200 h');
+    expect(cell('bt-apollo', 'Planned')).toBe('130 h');
+    expect(cell('bt-borealis', 'Client')).toBe('Globex');
+    expect(cell('bt-borealis', 'Status')).toBe('Tentative');
+    expect(cell('bt-borealis', 'Dates')).toBe('From Mar 1, 2027');
+    expect(cell('bt-borealis', 'Planned')).toBe('20 h (20 h tentative)');
+    expect(cell('bt-cosmos', 'Client')).toBe('No client');
+    expect(cell('bt-cosmos', 'Dates')).toBe('No dates');
+    expect(cell('bt-cosmos', 'Planned')).toBe('8 h');
+  });
+
+  it('counts the planned hours of the coming 13 weeks, and says so', async () => {
+    const api = world();
+    await open('', api);
+    const [read] = api.requests.filter((request) => request.path === '/api/v1/plugins/products/planning/hours');
+    expect(read?.query.get('from')).toBe('2027-03-08');
+    expect(read?.query.get('to')).toBe('2027-06-07');
+    expect(read?.query.get('step')).toBe('week');
+    expect(read?.query.has('project')).toBe(false);
+    expect(
+      screen.getByText(
+        'Planned: the hours allocated from Mar 8, 2027 to Jun 6, 2027. Hours count each person’s working days, ' +
+          'holidays excluded; leave isn’t taken off.',
+      ),
+    ).toBeTruthy();
+  });
+
+  it('still lists the projects when the planned hours can’t be read, and says why', async () => {
+    const api = world({
+      more: { 'GET /api/v1/plugins/products/planning/hours': () => refused(403, 'forbidden') },
+    });
+    await open('', api);
+    expect(screen.getByRole('link', { name: 'Apollo' })).toBeTruthy();
+    expect(cell('bt-apollo', 'Budget')).toBe('200 h');
+    expect(cell('bt-apollo', 'Planned')).toBe('');
+    expect(cell('bt-cosmos', 'Planned')).toBe('');
+    expect(screen.getByRole('alert').textContent).toBe('You don’t have permission to do that.');
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+  });
+
+  it('shows a project without a budget, and one whose budget is left to the quota', async () => {
+    const plan: Partial<PlanningOut> = {
+      projects: [
+        projectOut(COSMOS, null, null),
+        {
+          ...projectOut(COSMOS, null, null),
+          booking_type_id: 'bt-other',
+          name: 'Other',
+          budget: { quota_id: 'q', hours: null },
+        },
+      ],
+    };
+    await open('', world({ plan }));
+    expect(cell('bt-cosmos', 'Budget')).toBe('No budget');
+    expect(cell('bt-other', 'Budget')).toBe('Set under Advanced');
+  });
+
+  it('lists the archived projects apart', async () => {
+    const old = bookingTypeOut({ id: 'bt-old', name: 'Old', workspace_id: PLANNING_WORKSPACE, archived: true });
+    await open('', world({ plan: { projects: [...PLAN_STATE.projects, projectOut(old, null, null)] } }));
+    const archived = screen.getByRole('heading', { level: 2, name: 'Archived projects' });
+    const list = archived.nextElementSibling as HTMLElement;
+    expect(within(list).getByRole('link', { name: 'Old' })).toBeTruthy();
+    expect(screen.getAllByRole('link', { name: 'Old' })).toHaveLength(1);
+  });
+
+  it('says when there are no projects', async () => {
+    await open('', world({ plan: { projects: [] } }));
+    expect(screen.getByText('There are no projects yet.')).toBeTruthy();
+  });
+
+  it('offers New project to planners only', async () => {
+    const view = await open();
+    expect(screen.getByRole('link', { name: 'New project' }).getAttribute('href')).toBe(`${PROJECTS}?project=new`);
+    view.unmount();
+    await open('', world({ held: MEMBER }));
+    expect(screen.getByRole('link', { name: 'Apollo' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'New project' })).toBeNull();
+  });
+
+  it.each(['en', 'de'] as const)('says none of the engine’s words (%s)', async (language) => {
+    renderApp(PROJECTS, world({ language }));
+    await screen.findByRole('link', { name: 'Apollo' });
+    await loaded();
+    expectPlanningWords(document.body, language);
+  });
+});
+
+describe('New project', () => {
+  /** A world whose plan has Delta once it is made. */
+  function making(answer: (request: FakeRequest) => Response = () => json(DELTA, 201)) {
+    let made = false;
+    return world({
+      more: {
+        'POST /api/v1/plugins/products/planning/projects': (request) => {
+          const response = answer(request);
+          made = response.status === 201;
+          return response;
+        },
+        'GET /api/v1/plugins/products/planning': () =>
+          json({ ...PLAN_STATE, projects: made ? [...PLAN_STATE.projects, DELTA] : PLAN_STATE.projects }),
+      },
+    });
+  }
+  const DELTA: ProjectOut = {
+    booking_type_id: 'bt-delta',
+    name: 'Delta',
+    color: ACME.color,
+    archived: false,
+    client_id: ACME.id,
+    start: '2027-04-01',
+    end: '2027-05-31',
+    status: 'tentative',
+    budget: { quota_id: 'q-delta', hours: 150 },
+    default_amount: 4,
+  };
+  const posted = (api: ReturnType<typeof world>) =>
+    api.requests.filter((request) => request.method === 'POST').map((request) => request.body);
+
+  it('opens from the list in one short form', async () => {
+    const view = await open();
+    fireEvent.click(screen.getByRole('link', { name: 'New project' }));
+    expect(await screen.findByRole('heading', { level: 2, name: 'New project' })).toBeTruthy();
+    expect(view.location()).toBe(`${PROJECTS}?project=new`);
+    expect([...select('Client').options].map((option) => option.text)).toEqual(['No client', 'Acme', 'Globex']);
+    expect([...select('Status').options].map((option) => option.text)).toEqual(['Tentative', 'Active', 'Done']);
+    expect(select('Status').value).toBe('active');
+    for (const label of ['Name', 'First day', 'Last day', 'Budget in hours', 'Color'])
+      expect(input(label)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'All projects' }).getAttribute('href')).toBe(PROJECTS);
+  });
+
+  it('makes the project in one write and opens its page', async () => {
+    const api = making();
+    const view = await open('?project=new', api);
+    fireEvent.change(input('Name'), { target: { value: ' Delta ' } });
+    fireEvent.change(select('Client'), { target: { value: ACME.id } });
+    fireEvent.change(select('Status'), { target: { value: 'tentative' } });
+    fireEvent.change(input('First day'), { target: { value: '2027-04-01' } });
+    fireEvent.change(input('Last day'), { target: { value: '2027-05-31' } });
+    fireEvent.change(input('Budget in hours'), { target: { value: '150' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add the project' }));
+    await waitFor(() => expect(view.location()).toBe(`${PROJECTS}?project=bt-delta`));
+    expect(posted(api)).toEqual([
+      {
+        name: 'Delta',
+        client_id: ACME.id,
+        status: 'tentative',
+        start: '2027-04-01',
+        end: '2027-05-31',
+        budget_hours: 150,
+      },
+    ]);
+    expect(await screen.findByRole('heading', { level: 2, name: 'Delta' })).toBeTruthy();
+    expect(screen.getByText('Project “Delta” added.')).toBeTruthy();
+  });
+
+  it('sends only what is filled in, and the color only once it is chosen', async () => {
+    const api = making();
+    await open('?project=new', api);
+    fireEvent.change(input('Name'), { target: { value: 'Delta' } });
+    fireEvent.change(select('Client'), { target: { value: ACME.id } });
+    // The client's color, until another is chosen.
+    expect(input('Color').value).toBe(ACME.color);
+    fireEvent.click(screen.getByRole('button', { name: 'Add the project' }));
+    await waitFor(() => expect(posted(api)).toHaveLength(1));
+    expect(posted(api)[0]).toEqual({ name: 'Delta', client_id: ACME.id, status: 'active' });
+  });
+
+  it('sends a color chosen', async () => {
+    const api = making();
+    await open('?project=new', api);
+    fireEvent.change(input('Name'), { target: { value: 'Delta' } });
+    fireEvent.change(input('Color'), { target: { value: '#112233' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add the project' }));
+    await waitFor(() => expect(posted(api)).toHaveLength(1));
+    expect(posted(api)[0]).toEqual({ name: 'Delta', status: 'active', color: '#112233' });
+  });
+
+  it('refuses a project without a name, sending nothing', async () => {
+    const api = making();
+    await open('?project=new', api);
+    fireEvent.click(screen.getByRole('button', { name: 'Add the project' }));
+    await waitFor(() => expect(input('Name').getAttribute('aria-invalid')).toBe('true'));
+    expect(screen.getByText('Enter a name.')).toBeTruthy();
+    expect(writes(api)).toEqual([]);
+  });
+
+  it('refuses a last day before the first, sending nothing', async () => {
+    const api = making();
+    await open('?project=new', api);
+    fireEvent.change(input('Name'), { target: { value: 'Delta' } });
+    fireEvent.change(input('First day'), { target: { value: '2027-05-01' } });
+    fireEvent.change(input('Last day'), { target: { value: '2027-04-30' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add the project' }));
+    await waitFor(() => expect(input('Last day').getAttribute('aria-invalid')).toBe('true'));
+    expect(screen.getByText('The last day can’t be before the first.')).toBeTruthy();
+    expect(writes(api)).toEqual([]);
+  });
+
+  it.each(['-1', '-0.5'])('refuses a budget of %j hours, sending nothing', async (value) => {
+    const api = making();
+    await open('?project=new', api);
+    fireEvent.change(input('Name'), { target: { value: 'Delta' } });
+    fireEvent.change(input('Budget in hours'), { target: { value } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add the project' }));
+    await waitFor(() => expect(input('Budget in hours').getAttribute('aria-invalid')).toBe('true'));
+    expect(writes(api)).toEqual([]);
+  });
+
+  it('says at the name that another project has it', async () => {
+    const api = making(() => refused(409, 'products.project_name_taken', { params: { name: 'Apollo' } }));
+    const view = await open('?project=new', api);
+    fireEvent.change(input('Name'), { target: { value: 'apollo' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add the project' }));
+    await waitFor(() => expect(input('Name').getAttribute('aria-invalid')).toBe('true'));
+    expect(screen.getByText('A project named “Apollo” exists already. Choose another name.')).toBeTruthy();
+    expect(view.location()).toBe(`${PROJECTS}?project=new`);
+  });
+
+  it('shows what the server refused as a sentence', async () => {
+    const api = making(() => refused(403, 'forbidden'));
+    await open('?project=new', api);
+    fireEvent.change(input('Name'), { target: { value: 'Delta' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add the project' }));
+    expect(await screen.findByText('You don’t have permission to do that.')).toBeTruthy();
+  });
+
+  it('tells a team member only planners add projects', async () => {
+    await open('?project=new', world({ held: MEMBER }));
+    expect(screen.getByText('Only planners can add projects.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Add the project' })).toBeNull();
+  });
+
+  it.each(['en', 'de'] as const)('says none of the engine’s words (%s)', async (language) => {
+    renderApp(`${PROJECTS}?project=new`, world({ language }));
+    await screen.findByRole('heading', { level: 2 });
+    expectPlanningWords(document.body, language);
+  });
+});

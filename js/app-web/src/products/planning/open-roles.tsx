@@ -1,0 +1,148 @@
+/**
+ * The Schedule's open roles (M10 spec §7.1, §7.2): places on projects no person holds yet. A role has no hours of its
+ * own: it works the plan's day, which the section says once (a role whose hours were changed under Advanced shows
+ * its own). Planners, and those who arrange People's teams, add, rename and remove them; the server refuses to remove
+ * one with allocations to come and says how many, and closes one with past allocations only, which keeps them.
+ * Planners also swap a person in (`SwapDialog`). Only open ones are listed; nobody else sees this part of the page.
+ */
+import { useState } from 'react';
+import { formProblem } from '../../admin/refusal';
+import { unwrap } from '../../api/problems';
+import { useI18n } from '../../i18n/provider';
+import { useClients } from '../../session/session';
+import { ConfirmButton } from '../../ui/confirm-button';
+import { Field } from '../../ui/field';
+import { Form } from '../../ui/form';
+import { Section, useStatus } from '../leave/section';
+import type { PlanningData, PlanningRole } from './data';
+import { SwapDialog, swappedText } from './swap';
+
+/** A role's name from its form; a refusal at the name when it's empty. */
+export function roleOf(form: FormData): { name: string } {
+  const name = String(form.get('name') ?? '').trim();
+  if (!name) throw formProblem([{ path: ['name'], code: 'app.planning.roles.nameNeeded' }]);
+  return { name };
+}
+
+function RoleFields(props: { role?: PlanningRole }) {
+  const { t } = useI18n();
+  return (
+    <Field name="name" label={t('app.planning.roles.name')} defaultValue={props.role?.name} maxLength={200} required />
+  );
+}
+
+export function OpenRoles(props: { data: PlanningData; reload(): void }) {
+  const { data, reload } = props;
+  const { t } = useI18n();
+  const { products } = useClients();
+  const status = useStatus();
+  const [editing, setEditing] = useState<string | null>(null);
+  const [swapping, setSwapping] = useState<string | null>(null);
+  const [added, setAdded] = useState(0);
+  if (!data.can.roles) return null;
+  const open = data.roles.filter((role) => role.activeUntil === null);
+  const swapped = open.find((role) => role.id === swapping) ?? null;
+
+  const add = async (form: FormData) => {
+    const body = roleOf(form);
+    status.say(null);
+    const made = await unwrap(products.POST('/v1/plugins/products/planning/roles', { body }));
+    setAdded((value) => value + 1);
+    status.say(t('app.planning.roles.added', { name: made.name }));
+    reload();
+  };
+
+  const save = async (role: PlanningRole, form: FormData) => {
+    const body = roleOf(form);
+    status.say(null);
+    const changed = await unwrap(
+      products.PATCH('/v1/plugins/products/planning/roles/{role_id}', { params: { path: { role_id: role.id } }, body }),
+    );
+    setEditing(null);
+    status.say(t('app.planning.roles.saved', { name: changed.name }), true);
+    reload();
+  };
+
+  const remove = async (role: PlanningRole) => {
+    status.say(null);
+    try {
+      await unwrap(
+        products.DELETE('/v1/plugins/products/planning/roles/{role_id}', { params: { path: { role_id: role.id } } }),
+      );
+    } catch (error) {
+      status.refuse(error);
+      reload();
+      return;
+    }
+    status.say(t('app.planning.roles.removed', { name: role.name }), true);
+    reload();
+  };
+
+  return (
+    <Section title={t('app.planning.shared.openRoles')} status={status}>
+      <p className="field-hint">{t('app.planning.roles.hint')}</p>
+      <p className="field-hint">{t('app.planning.roles.hours', { hours: data.hoursPerDay })}</p>
+      {open.length === 0 ? (
+        <p className="admin-empty">{t('app.planning.roles.none')}</p>
+      ) : (
+        <ul className="planning-roles">
+          {open.map((role) => (
+            <li key={role.id}>
+              <span className="planning-role-name">{role.name}</span>
+              {role.capacity !== data.hoursPerDay && (
+                <span className="planning-role-hours">
+                  {t('app.planning.shared.hoursPerDay', { hours: role.capacity })}
+                </span>
+              )}
+              <span className="row-actions">
+                {data.can.plan && (
+                  <button type="button" className="button" onClick={() => setSwapping(role.id)}>
+                    {t('app.planning.roles.swap')}
+                  </button>
+                )}
+                <button type="button" className="button" onClick={() => setEditing(role.id)}>
+                  {t('app.planning.roles.edit')}
+                </button>
+                <ConfirmButton
+                  label={t('app.planning.roles.remove')}
+                  confirm={t('app.planning.roles.removeConfirm')}
+                  question={t('app.planning.roles.removeQuestion')}
+                  onConfirm={() => void remove(role)}
+                />
+              </span>
+              {editing === role.id && (
+                <Form
+                  label={t('app.planning.roles.editTitle', { name: role.name })}
+                  submit={t('app.save')}
+                  onSubmit={(form) => save(role, form)}
+                  actions={
+                    <button type="button" className="button" onClick={() => setEditing(null)}>
+                      {t('app.cancel')}
+                    </button>
+                  }
+                >
+                  <RoleFields role={role} />
+                </Form>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      <Form key={added} label={t('app.planning.roles.add')} submit={t('app.planning.roles.add')} onSubmit={add}>
+        <RoleFields />
+      </Form>
+      {swapped && (
+        <SwapDialog
+          data={data}
+          role={swapped}
+          onClose={() => setSwapping(null)}
+          onSwapped={(answer, name) => {
+            setSwapping(null);
+            status.say(swappedText(answer, name, swapped.name, t));
+            reload();
+          }}
+        />
+      )}
+    </Section>
+  );
+}

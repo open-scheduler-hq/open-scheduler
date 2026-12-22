@@ -321,6 +321,40 @@ A category's `{id}` is its resource type's. A category's `image` and `responsibl
 (409 `products.field_kept`). Items' other changes, the tree's moves and a booking type's other fields use the core
 API.
 
+## A third example: Resource planning
+
+The plugin declares Resource planning (`products.planning`) in `open_scheduler_products/planning/`. What it adds:
+
+- **A budget the project records.** The project's row keeps its budget's quota id, so a quota an admin adds to a project
+  under Advanced is never taken for its budget, and the plugin never writes it.
+- **Records of a kind a role manages.** Projects are booking types of the kind `project`, copied from the template's
+  prototype; budgets are hour quotas copied from a prototype quota. A planner holds `booking_type.manage:project`
+  (§3.6 of the M10 spec), so the copies are theirs; the plugin's own rows (client, dates, status) are written after the
+  plugin's action `products.planning_plan` was allowed, which also lets the route write as the plugin
+  (`as_plugin()`) where a kind-scoped manager can't, such as removing a budget. Projects made elsewhere (Advanced,
+  samples, the core API) are given a row by `adopt_projects`, from an event handler and the daily check.
+- **A group the plugin keeps.** Open roles are resources of the Role type under one group of the plan's tree, whose
+  node id the plugin records (nodes have no external id); People's tree sync never adopts it. Roles work the first
+  location's week.
+- **A move of many bookings in one transaction.** Swap in reads the role's allocations with their versions, locks them
+  in the library's order, and moves, splits or leaves each one; a stale version refuses the whole swap.
+- **Hours as a quota counts them.** Planned hours read a budget's stored usage, so a project's weeks add up to its
+  balance; a project without a budget is counted with the same share weight.
+
+Its routes, under `/v1/plugins/products/planning`:
+
+| Route | Who | What |
+|---|---|---|
+| `GET /planning` | members | the plan: clients, projects (with client, dates, status, budget), open roles, the caller's own person, `can` |
+| `POST /planning/clients`, `PATCH`, `DELETE /planning/clients/{id}` | planners | a client's name and color; a rename rewrites its projects' `category`, a delete clears it from them (409 `products.client_name_taken`) |
+| `POST /planning/projects`, `PATCH /planning/projects/{id}` | planners | a project and its budget in one write: name, color, client, dates, status, archived, budget hours (`null` removes it); 409 `products.project_name_taken` |
+| `POST /planning/roles`, `PATCH`, `DELETE /planning/roles/{id}` | planners, or `products.people_manage_planning` | an open role (its name: a role works the plan's day); a delete with allocations ahead is refused (409 `products.role_in_use`), with only past ones it closes the role |
+| `POST /planning/roles/{id}/swap` | planners | moves the role's allocations from today, or those in a period, to a person (`moved`, `split`, `left` with a reason, `warnings`); `dry_run`; 409 `products.swap_stale` |
+| `GET /planning/hours?from&to&step&project` | members | planned hours per project (and per person of one project) by week or month, at most 400 days |
+| `PUT /planning/settings` | planners | the default allocation of new projects |
+
+A project's `{id}` is its booking type's.
+
 ## In the app
 
 The app keeps one row per organization and product (`osa_product`): whether it's switched on. Its API, under

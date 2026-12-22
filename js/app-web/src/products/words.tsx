@@ -22,6 +22,7 @@ const LANGUAGES = ['en', 'de'] as const;
 const PREFIXES: Readonly<Record<string, string>> = {
   'products.leave': 'app.leave.words.',
   'products.equipment': 'app.equipment.words.',
+  'products.planning': 'app.planning.words.',
 };
 
 function wordsOf(prefix: string, language: Language): Messages {

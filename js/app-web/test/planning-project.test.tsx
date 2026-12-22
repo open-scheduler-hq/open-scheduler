@@ -1,0 +1,468 @@
+/**
+ * A project's page in Resource planning (M10 spec §7.2): what it is, who's on it, the hours planned on it by week
+ * against its budget, the budget's used and left from its balance, the range it shows (at most 400 days, the balance
+ * counting all of it), and, for planners, editing and archiving it.
+ */
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { balanceOut, bookingTypeOut } from './admin';
+import { type FakeRequest, json, refused } from './fake-api';
+import {
+  APOLLO,
+  APOLLO_BUDGET,
+  COSMOS,
+  expectPlanningWords,
+  MEMBER,
+  midnight,
+  PLAN_STATE,
+  PLANNER,
+  PLANNING_WORKSPACE,
+  PLANNING_ZONE,
+  type PlanningOut,
+  type PlanningWorld,
+  type ProjectOut,
+  planningWorld,
+  projectOut,
+} from './planning';
+import { renderApp } from './render';
+
+vi.mock('@open-scheduler/react', () => {
+  const view = (name: string) => () => <div data-testid={name} />;
+  return { Timeline: view('timeline'), BookingList: view('list'), BookingForm: view('form'), Balances: view('b') };
+});
+vi.mock('@open-scheduler/react/calendar', () => ({ Calendar: () => <div data-testid="calendar" /> }));
+
+const PROJECTS = '/o/a/planning/projects';
+/** A Wednesday, 13:00 in Berlin: this week starts on Monday 8 March. */
+const NOW = new Date('2027-03-10T12:00:00Z');
+const ZONE = process.env.TZ;
+
+beforeEach(() => {
+  window.localStorage.clear();
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(NOW);
+  process.env.TZ = 'Asia/Tokyo'; // the browser's zone never shows through
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  process.env.TZ = ZONE;
+  vi.restoreAllMocks();
+});
+
+const HOURS_PATH = '/api/v1/plugins/products/planning/hours';
+
+/** Apollo's planned hours as `GET /planning/hours?project=` answers: two weeks, and its people's. */
+function hours(request: FakeRequest) {
+  return json({
+    step: 'week',
+    time_zone: PLANNING_ZONE,
+    week_start: 1,
+    buckets: [
+      { start: '2027-03-08', end: '2027-03-15' },
+      { start: '2027-03-15', end: '2027-03-22' },
+    ],
+    projects: [{ project_id: request.query.get('project'), hours: [50, 40], tentative: [0, 8] }],
+    people: [
+      { resource_id: 'p-alice', hours: [30, 0], tentative: [0, 0] },
+      { resource_id: 'p-dan', hours: [20, 0], tentative: [0, 0] },
+      { resource_id: 'r-designer', hours: [0, 40], tentative: [0, 8] },
+    ],
+  });
+}
+
+interface Options {
+  held?: string[];
+  language?: 'en' | 'de';
+  plan?: Partial<PlanningOut>;
+  balance?: Partial<ReturnType<typeof balanceOut>>;
+  more?: PlanningWorld['more'];
+}
+
+function world(options: Options = {}) {
+  let reads = 0;
+  const api = planningWorld({
+    held: options.held ?? MEMBER,
+    language: options.language,
+    plan: options.plan,
+    more: {
+      [`GET ${HOURS_PATH}`]: hours,
+      'GET /api/v1/quotas/{quota_id}/balances': () =>
+        json({
+          items: [balanceOut(PLANNING_WORKSPACE, { allowance: 200, used: 150, remaining: 50, ...options.balance })],
+          next_cursor: null,
+        }),
+      'GET /api/v1/plugins/products/planning': () => {
+        reads += 1;
+        return json({ ...PLAN_STATE, ...(options.held === PLANNER ? {} : { can: MEMBER_CAN }), ...options.plan });
+      },
+      ...options.more,
+    },
+  });
+  return Object.assign(api, { planReads: () => reads });
+}
+
+const MEMBER_CAN = { plan: false, roles: false, reports: false };
+
+const input = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
+const select = (label: string) => screen.getByLabelText(label) as HTMLSelectElement;
+const reads = (api: ReturnType<typeof world>, path: string) =>
+  api.requests.filter((request) => request.method === 'GET' && request.path === path);
+const patches = (api: ReturnType<typeof world>) =>
+  api.requests.filter((request) => request.method === 'PATCH').map((request) => [request.path, request.body]);
+const loaded = () => waitFor(() => expect(document.querySelector('[aria-busy="true"]')).toBeNull());
+const weekRow = (start: string) => document.querySelector<HTMLElement>(`tr[data-row="${start}"]`);
+const weekCell = (start: string, label: string) =>
+  weekRow(start)?.querySelector(`td[data-label="${label}"]`)?.textContent ?? null;
+const personRow = (id: string) => document.querySelector<HTMLElement>(`tr[data-row="${id}"]`);
+
+async function open(id: string, api = world()) {
+  const view = renderApp(`${PROJECTS}?project=${id}`, api);
+  await screen.findByRole('heading', { level: 1, name: 'Projects' });
+  await loaded();
+  return view;
+}
+
+/** Apollo with other dates. */
+const apollo = (more: Partial<ProjectOut>): Partial<PlanningOut> => ({
+  projects: [projectOut(APOLLO, 'c-acme', APOLLO_BUDGET, more), ...PLAN_STATE.projects.slice(1)],
+});
+
+describe('a project’s page', () => {
+  it('says what the project is', async () => {
+    await open('bt-apollo');
+    expect(screen.getByRole('heading', { level: 2, name: 'Apollo' })).toBeTruthy();
+    const details = document.querySelector('dl.described')?.textContent ?? '';
+    expect(details).toContain('Acme');
+    expect(details).toContain('Active');
+    expect(details).toContain('Jan 4, 2027 – Jun 30, 2027');
+    expect(details).toContain('200 h');
+    expect(screen.getByRole('link', { name: 'All projects' }).getAttribute('href')).toBe(PROJECTS);
+  });
+
+  it('shows the budget’s used and left from its balance', async () => {
+    const api = world();
+    await open('bt-apollo', api);
+    expect(await screen.findByText('150 h used of 200 h, 50 h left.')).toBeTruthy();
+    expect(reads(api, `/api/v1/quotas/${APOLLO_BUDGET.id}/balances`)).toHaveLength(1);
+  });
+
+  it('counts the hours still waiting once: the balance’s used holds them', async () => {
+    await open('bt-apollo', world({ balance: { used: 150, requested: 20, remaining: 50 } }));
+    expect(await screen.findByText('150 h used of 200 h, 50 h left.')).toBeTruthy();
+  });
+
+  it('says by how much the budget is gone over', async () => {
+    await open('bt-apollo', world({ balance: { used: 230, requested: 10, remaining: -30 } }));
+    expect(await screen.findByText('230 h used of 200 h: 30 h over the budget.')).toBeTruthy();
+  });
+
+  it('says only what is used of a budget that sets no hours', async () => {
+    const api = world({
+      plan: apollo({ budget: { quota_id: APOLLO_BUDGET.id, hours: null } }),
+      balance: { allowance: null, granted: 0, used: 30, requested: 5, remaining: -30 },
+    });
+    await open('bt-apollo', api);
+    expect(await screen.findByText('30 h used.')).toBeTruthy();
+    expect(screen.queryByText(/ over the budget| h left/)).toBeNull();
+  });
+
+  it('says used of the hours granted to a budget without its own', async () => {
+    const api = world({
+      plan: apollo({ budget: { quota_id: APOLLO_BUDGET.id, hours: null } }),
+      balance: { allowance: null, granted: 100, used: 30, remaining: 70 },
+    });
+    await open('bt-apollo', api);
+    expect(await screen.findByText('30 h used of 100 h, 70 h left.')).toBeTruthy();
+  });
+
+  it('says a project has no budget, and reads no balance', async () => {
+    const api = world({ plan: { projects: [projectOut(COSMOS, null, null)] } });
+    await open('bt-cosmos', api);
+    expect(document.querySelector('dl.described')?.textContent).toContain('No budget');
+    expect(api.requests.filter((request) => request.path.endsWith('/balances'))).toEqual([]);
+  });
+
+  it('shows the hours planned by week against the budget, over the project’s days', async () => {
+    const api = world();
+    await open('bt-apollo', api);
+    const [read] = reads(api, HOURS_PATH);
+    expect(read?.query.get('project')).toBe('bt-apollo');
+    expect(read?.query.get('from')).toBe('2027-01-04');
+    expect(read?.query.get('to')).toBe('2027-07-01');
+    expect(read?.query.get('step')).toBe('week');
+    expect(screen.getByText('From Jan 4, 2027 to Jun 30, 2027.')).toBeTruthy();
+    expect(
+      screen.getByText('Hours count each person’s working days, holidays excluded; leave isn’t taken off.'),
+    ).toBeTruthy();
+    expect(weekCell('2027-03-08', 'Week')).toBe('Mar 8, 2027');
+    expect(weekCell('2027-03-08', 'Planned')).toBe('50 h');
+    expect(weekCell('2027-03-15', 'Planned')).toBe('40 h');
+    expect(weekCell('2027-03-15', 'Of it tentative')).toBe('8 h');
+    // Every week it was answered for has hours: nothing to say of the others.
+    expect(screen.queryByText(/No hours planned/)).toBeNull();
+  });
+
+  it('lists only the weeks with hours, and says the others in one line', async () => {
+    // A project without days shows 38 weeks; two of them have hours.
+    const sparse = (request: FakeRequest) => {
+      const from = request.query.get('from') ?? '';
+      const to = request.query.get('to') ?? '';
+      const buckets: { start: string; end: string }[] = [];
+      for (let day = Date.parse(`${from}T00:00:00Z`); day < Date.parse(`${to}T00:00:00Z`); day += 7 * 86_400_000) {
+        const start = new Date(day).toISOString().slice(0, 10);
+        buckets.push({ start, end: new Date(day + 7 * 86_400_000).toISOString().slice(0, 10) });
+      }
+      const planned = buckets.map((bucket) => ({ '2027-03-08': 50, '2027-03-15': 40 })[bucket.start] ?? 0);
+      return json({
+        step: 'week',
+        time_zone: PLANNING_ZONE,
+        week_start: 1,
+        buckets,
+        projects: [{ project_id: request.query.get('project'), hours: planned, tentative: buckets.map(() => 0) }],
+        people: [],
+      });
+    };
+    await open('bt-cosmos', world({ more: { [`GET ${HOURS_PATH}`]: sparse } }));
+    await waitFor(() => expect(weekRow('2027-03-08')).not.toBeNull());
+    const table = weekRow('2027-03-08')?.closest('table');
+    expect([...(table?.querySelectorAll('tbody tr') ?? [])].map((row) => row.getAttribute('data-row'))).toEqual([
+      '2027-03-08',
+      '2027-03-15',
+    ]);
+    expect(screen.getByText('No hours planned in the other weeks from Dec 14, 2026 to Sep 5, 2027.')).toBeTruthy();
+  });
+
+  it('puts the link to all projects above the name, and who’s on it before the hours by week', async () => {
+    await open('bt-apollo');
+    const link = screen.getByRole('link', { name: 'All projects' });
+    const name = screen.getByRole('heading', { level: 2, name: 'Apollo' });
+    expect(link.compareDocumentPosition(name) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await waitFor(() => expect(personRow('p-alice')).not.toBeNull());
+    const page = within(screen.getByRole('main'));
+    expect(page.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual([
+      'Apollo',
+      'Who’s on it',
+      'Hours by week',
+    ]);
+  });
+
+  it('adds up no running total: it would restart at the range shown, beside the whole project’s used', async () => {
+    await open('bt-apollo', world({ plan: apollo({ start: '2027-01-04', end: '2028-02-29' }) }));
+    await waitFor(() => expect(weekRow('2027-03-08')).not.toBeNull());
+    const headers = [...(weekRow('2027-03-08')?.closest('table')?.querySelectorAll('th') ?? [])];
+    expect(headers.map((header) => header.textContent)).toEqual(['Week', 'Planned', 'Of it tentative']);
+  });
+
+  it('shows who’s on it, with their allocations and hours', async () => {
+    const api = world();
+    await open('bt-apollo', api);
+    const [read] = reads(api, '/api/v1/bookings');
+    expect(read?.query.get('workspace_id')).toBe(PLANNING_WORKSPACE);
+    expect(read?.query.get('from')).toBe(midnight('2027-01-04'));
+    expect(read?.query.get('to')).toBe('2027-06-30T22:00:00.000Z'); // summer time by then
+    await waitFor(() => expect(personRow('p-alice')).not.toBeNull());
+    expect(personRow('p-alice')?.textContent).toContain('Alice');
+    expect(personRow('p-alice')?.textContent).toContain('Mar 8, 2027 – Mar 12, 2027, 6 h a day');
+    expect(personRow('p-alice')?.textContent).toContain('30 h');
+    // Alice's Cosmos isn't Apollo's.
+    expect(personRow('p-alice')?.textContent).not.toContain('4 h a day');
+    expect(personRow('p-dan')?.textContent).toContain('4 h a day');
+    expect(personRow('p-ben')).toBeNull();
+    const role = personRow('r-designer')?.textContent ?? '';
+    expect(role).toContain('Senior designer');
+    expect(role).toContain('Open role');
+    expect(role).toContain('Mar 15, 2027 – Mar 26, 2027, 8 h a day');
+    expect(role).toContain('40 h');
+    // People first, by name; then the open roles.
+    const order = [...document.querySelectorAll('tr[data-row^="p-"], tr[data-row^="r-"]')].map((row) =>
+      row.getAttribute('data-row'),
+    );
+    expect(order).toEqual(['p-alice', 'p-dan', 'r-designer']);
+  });
+
+  it('shows at most 400 days of a longer project, says which, and the balance counts all of it', async () => {
+    const api = world({ plan: apollo({ start: '2027-01-04', end: '2028-02-29' }) });
+    await open('bt-apollo', api);
+    const [read] = reads(api, HOURS_PATH);
+    expect(read?.query.get('from')).toBe('2027-01-04');
+    expect(read?.query.get('to')).toBe('2028-02-08');
+    expect(
+      screen.getByText(
+        'From Jan 4, 2027 to Feb 7, 2028: a view shows at most 400 days, and the project runs from Jan 4, 2027 ' +
+          'to Feb 29, 2028. Used and left count all of it.',
+      ),
+    ).toBeTruthy();
+    expect(await screen.findByText('150 h used of 200 h, 50 h left.')).toBeTruthy();
+  });
+
+  it('shows the 400 days around now of a long project under way', async () => {
+    const api = world({ plan: apollo({ start: '2026-01-05', end: '2028-12-31' }) });
+    await open('bt-apollo', api);
+    const [read] = reads(api, HOURS_PATH);
+    // From twelve weeks before this week, for 400 days.
+    expect(read?.query.get('from')).toBe('2026-12-14');
+    expect(read?.query.get('to')).toBe('2028-01-18');
+  });
+
+  it('shows the last 400 days of a long project near its end', async () => {
+    const api = world({ plan: apollo({ start: '2026-01-05', end: '2027-12-31' }) });
+    await open('bt-apollo', api);
+    const [read] = reads(api, HOURS_PATH);
+    expect(read?.query.get('from')).toBe('2026-11-27');
+    expect(read?.query.get('to')).toBe('2028-01-01');
+  });
+
+  it('shows a project without days from twelve weeks ago to half a year ahead', async () => {
+    const api = world();
+    await open('bt-cosmos', api);
+    const [read] = reads(api, HOURS_PATH);
+    expect(read?.query.get('from')).toBe('2026-12-14');
+    expect(read?.query.get('to')).toBe('2027-09-06');
+    expect(screen.getByText('From Dec 14, 2026 to Sep 5, 2027.')).toBeTruthy();
+  });
+
+  it('says when nothing and no one is planned in its range', async () => {
+    const empty = () =>
+      json({ step: 'week', time_zone: PLANNING_ZONE, week_start: 1, buckets: [], projects: [], people: [] });
+    await open(
+      'bt-cosmos',
+      world({
+        more: {
+          [`GET ${HOURS_PATH}`]: empty,
+          'GET /api/v1/bookings': () => json({ items: [], next_cursor: null, allowed: {}, users: [] }),
+        },
+      }),
+    );
+    expect(screen.getByText('No hours planned from Dec 14, 2026 to Sep 5, 2027.')).toBeTruthy();
+    expect(screen.queryByRole('table', { name: 'Hours by week' })).toBeNull();
+    expect(screen.getByText('No one is planned on it in this range.')).toBeTruthy();
+  });
+
+  it('says a project the plan doesn’t have doesn’t exist', async () => {
+    await open('bt-nothing');
+    expect(screen.getByText('This project doesn’t exist.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'All projects' })).toBeTruthy();
+  });
+
+  it('offers a team member no editing or archiving', async () => {
+    await open('bt-apollo');
+    expect(screen.queryByRole('heading', { level: 2, name: 'Edit the project' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Archive the project' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+  });
+
+  it.each(['en', 'de'] as const)('says none of the engine’s words (%s)', async (language) => {
+    renderApp(`${PROJECTS}?project=bt-apollo`, world({ held: PLANNER, language }));
+    await waitFor(() => expect(personRow('p-alice')).not.toBeNull());
+    await loaded();
+    expectPlanningWords(document.body, language);
+  });
+});
+
+describe('editing a project', () => {
+  const planner = (options: Options = {}) =>
+    world({
+      held: PLANNER,
+      ...options,
+      more: {
+        'PATCH /api/v1/plugins/products/planning/projects/{booking_type_id}': () =>
+          json(projectOut(APOLLO, 'c-acme', APOLLO_BUDGET)),
+        ...options.more,
+      },
+    });
+
+  it('shows the project in its form', async () => {
+    await open('bt-apollo', planner());
+    expect(screen.getByRole('heading', { level: 2, name: 'Edit the project' })).toBeTruthy();
+    expect(input('Name').value).toBe('Apollo');
+    expect(select('Client').value).toBe('c-acme');
+    expect(select('Status').value).toBe('active');
+    expect(input('First day').value).toBe('2027-01-04');
+    expect(input('Last day').value).toBe('2027-06-30');
+    expect(input('Budget in hours').value).toBe('200');
+    expect(input('Color').value).toBe(APOLLO.color);
+  });
+
+  it('sends only what changed, and reads the plan again', async () => {
+    const api = planner();
+    await open('bt-apollo', api);
+    fireEvent.change(input('Name'), { target: { value: 'Apollo 2' } });
+    fireEvent.change(select('Status'), { target: { value: 'done' } });
+    fireEvent.change(select('Client'), { target: { value: '' } });
+    fireEvent.change(input('Last day'), { target: { value: '' } });
+    fireEvent.change(input('Budget in hours'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Saved.')).toBeTruthy();
+    expect(patches(api)).toEqual([
+      [
+        '/api/v1/plugins/products/planning/projects/bt-apollo',
+        { name: 'Apollo 2', client_id: null, status: 'done', end: null, budget_hours: null },
+      ],
+    ]);
+    await waitFor(() => expect(api.planReads()).toBe(2));
+  });
+
+  it('sends a new budget and color', async () => {
+    const api = planner();
+    await open('bt-apollo', api);
+    fireEvent.change(input('Budget in hours'), { target: { value: '250' } });
+    fireEvent.change(input('Color'), { target: { value: '#112233' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Saved.')).toBeTruthy();
+    expect(patches(api)[0]?.[1]).toEqual({ color: '#112233', budget_hours: 250 });
+  });
+
+  it('says when nothing changed, and sends nothing', async () => {
+    const api = planner();
+    await open('bt-apollo', api);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Nothing changed.')).toBeTruthy();
+    expect(patches(api)).toEqual([]);
+  });
+
+  it('says at the name that another project has it', async () => {
+    const api = planner({
+      more: {
+        'PATCH /api/v1/plugins/products/planning/projects/{booking_type_id}': () =>
+          refused(409, 'products.project_name_taken', { params: { name: 'Cosmos' } }),
+      },
+    });
+    await open('bt-apollo', api);
+    fireEvent.change(input('Name'), { target: { value: 'Cosmos' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(input('Name').getAttribute('aria-invalid')).toBe('true'));
+    expect(screen.getByText('A project named “Cosmos” exists already. Choose another name.')).toBeTruthy();
+  });
+
+  it('archives the project', async () => {
+    const api = planner();
+    await open('bt-apollo', api);
+    expect(screen.getByText('An archived project takes no new allocations; its allocations stay.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Archive the project' }));
+    expect(await screen.findByText('Archived.')).toBeTruthy();
+    expect(patches(api)).toEqual([['/api/v1/plugins/products/planning/projects/bt-apollo', { archived: true }]]);
+    await waitFor(() => expect(api.planReads()).toBe(2));
+  });
+
+  it('restores an archived project', async () => {
+    const old = bookingTypeOut({ ...APOLLO, archived: true });
+    const api = planner({ plan: { projects: [projectOut(old, 'c-acme', APOLLO_BUDGET)] } });
+    await open('bt-apollo', api);
+    expect(screen.getByText('This project is archived: it takes no new allocations.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Restore the project' }));
+    expect(await screen.findByText('Restored.')).toBeTruthy();
+    expect(patches(api)).toEqual([['/api/v1/plugins/products/planning/projects/bt-apollo', { archived: false }]]);
+  });
+
+  it('says what the server refused of archiving as a sentence', async () => {
+    const api = planner({
+      more: {
+        'PATCH /api/v1/plugins/products/planning/projects/{booking_type_id}': () => refused(403, 'forbidden'),
+      },
+    });
+    await open('bt-apollo', api);
+    fireEvent.click(screen.getByRole('button', { name: 'Archive the project' }));
+    expect(await screen.findByText('You don’t have permission to do that.')).toBeTruthy();
+  });
+});

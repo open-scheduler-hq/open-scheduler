@@ -78,6 +78,25 @@ describe('weekStartDay', () => {
   it('honours a first-day keyword where Intl does', () => {
     expect(weekStartDay('en-US-u-fw-mon')).toBe(1);
   });
+
+  it('honours a first-day keyword where Intl knows no weeks (Firefox), over the region', () => {
+    const proto = Intl.Locale.prototype as unknown as Record<string, unknown>;
+    vi.spyOn(Intl.Locale.prototype as unknown as { getWeekInfo: () => unknown }, 'getWeekInfo').mockImplementation(
+      () => {
+        throw new TypeError('not here');
+      },
+    );
+    if ('weekInfo' in proto) {
+      vi.spyOn(Intl.Locale.prototype as unknown as { weekInfo: unknown }, 'weekInfo', 'get').mockImplementation(() => {
+        throw new TypeError('not here');
+      });
+    }
+    expect(weekStartDay('en-US-u-fw-mon')).toBe(1);
+    expect(weekStartDay('de-u-fw-sun')).toBe(0);
+    expect(weekStartDay('en-GB-u-ca-gregory-fw-sat')).toBe(6);
+    expect(weekStartDay('en-US')).toBe(0);
+    expect(weekStartDay('de')).toBe(1);
+  });
 });
 
 describe('the first-day table', () => {

@@ -1,0 +1,286 @@
+/**
+ * The Schedule (M10 spec §7.2), Planning's home page: people by team and the open roles on the timeline, in the plan's
+ * zone, each allocation in its project's color, with a utilization strip in percent (red above 100%, core's levels).
+ * The timeline's filter panel filters by team, job role, skills and project (its projects under their clients'
+ * headings); the page's own selects by client (that client's projects; only clients with projects) and location. Open
+ * roles have none of those fields, so a filter on people hides them, and the page says so.
+ *
+ * Planners draw to allocate: the drawing is cancelled and Planning's own dialog asks (project, days, hours a day or
+ * percent, tentative, note); moves and resizes go through the timeline. Drawn before the people are read, the page says
+ * so and the dialog opens once they are; when they can't be read, it says why. A team member's drawing does nothing.
+ * Below the timeline, for planners, the open roles. The scale and the day shown are in the address.
+ */
+import {
+  type Booking,
+  canonicalLocale,
+  type Filter,
+  type Problem,
+  PSEUDO_LOCALE,
+  toPicker,
+} from '@open-scheduler/core';
+import { Timeline, type TimelineProps } from '@open-scheduler/react';
+import { useCallback, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router';
+import { unwrap } from '../../api/problems';
+import { useApi } from '../../api/use-api';
+import { useI18n } from '../../i18n/provider';
+import { API_BASE } from '../../pages/workspace';
+import { readWorkspaceUrl } from '../../pages/workspace-url';
+import { usePlugins } from '../../plugins/load';
+import { useClients } from '../../session/session';
+import { SelectField } from '../../ui/field';
+import { Loaded } from '../../ui/loaded';
+import { Page } from '../../ui/page';
+import type { BuiltinPageProps } from '../builtin';
+import { AllocateDialog } from './allocate';
+import { type PlanningData, usePlanning, usePlanPeople } from './data';
+import { OpenRoles } from './open-roles';
+import { planningRegistry } from './words';
+
+type Drawn = CustomEvent<{ resources: string[]; start: Date; end: Date }>;
+type Refused = CustomEvent<{ problem: Problem; message: string }>;
+type TimelineElement = HTMLElement & { reload?(): Promise<void> };
+
+/** The Person type's fields a filter on people narrows by, none of which an open role has (§4.1). */
+const PEOPLE_FIELDS = ['team', 'job_role', 'skills', 'location'] as const;
+const LOCATION = 'location';
+/** The client select's choices besides a client: every project, the projects of no client, the panel's own choice. */
+const ALL = '';
+const NO_CLIENT = '-';
+const CHOSEN = '*';
+/** BCP 47's days, Monday first: the values of a tag's `fw` keyword (its week's first day). */
+const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
+
+/**
+ * `tag` with `weekStart` (1 Monday … 7 Sunday), the plan's first day of the week, as its `fw` keyword: the timeline
+ * starts its weeks, and counts its utilization's, where its tag's week starts, and the plan's hours and reports count
+ * from that day, whatever the language's. The tag as it is for a day out of range or the pseudo-locale.
+ */
+export function withWeekStart(tag: string, weekStart: number): string {
+  const day = DAYS[weekStart - 1];
+  const canonical = canonicalLocale(tag);
+  if (day === undefined || canonical === PSEUDO_LOCALE) return tag;
+  const keyed = /-fw-[a-z]+/.test(canonical)
+    ? canonical.replace(/-fw-[a-z]+/, `-fw-${day}`)
+    : canonical.includes('-u-')
+      ? canonical.replace('-u-', `-u-fw-${day}-`)
+      : `${canonical}-u-fw-${day}`;
+  try {
+    return Intl.getCanonicalLocales(keyed)[0] ?? tag;
+  } catch {
+    return tag;
+  }
+}
+
+export function SchedulePage(props: BuiltinPageProps) {
+  const plan = usePlanning(props.organization, props.workspace);
+  return (
+    <Page title={props.title} className="workspace-page planning-schedule">
+      <Loaded loading={plan.loading && !plan.data} problem={plan.problem} reload={plan.reload}>
+        {plan.data && <Schedule {...props} data={plan.data} reload={plan.reload} />}
+      </Loaded>
+    </Page>
+  );
+}
+
+/** `filter` showing only the projects `types` (all of them for undefined), the rest kept. */
+function withTypes(filter: Filter | null, types: readonly string[] | undefined): Filter {
+  const { bookingTypes: _, ...rest } = filter ?? {};
+  return types === undefined ? rest : { ...rest, bookingTypes: types };
+}
+
+/** `filter` keeping the rows whose field `key` holds one of `values` (any for undefined), the rest kept. */
+function withField(filter: Filter | null, key: string, values: readonly string[] | undefined): Filter {
+  const { fields: given, ...rest } = filter ?? {};
+  const { [key]: _, ...fields } = given ?? {};
+  const next = values === undefined ? fields : { ...fields, [key]: values };
+  return Object.keys(next).length > 0 ? { ...rest, fields: next } : rest;
+}
+
+/**
+ * What the client select says of `filter`: every project, a client's, those of no client, or the panel's own. A client
+ * without projects is never it, nor "No client" while every project has one: the select doesn't list them.
+ */
+function clientOf(filter: Filter | null, data: PlanningData): string {
+  const types = filter?.bookingTypes;
+  if (types === undefined) return ALL;
+  const chosen = [...new Set(types)].sort().join(' ');
+  const are = (client: string | null) => {
+    const ids = data.projectsOfClient(client).map((project) => project.id);
+    return ids.length > 0 && ids.sort().join(' ') === chosen;
+  };
+  const client = [...data.clients.values()].find((item) => are(item.id));
+  if (client) return client.id;
+  return are(null) ? NO_CLIENT : CHOSEN;
+}
+
+function Schedule(props: BuiltinPageProps & { data: PlanningData; reload(): void }) {
+  const { t, tag, translator } = useI18n();
+  const { connection, products } = useClients();
+  const { registry } = usePlugins(props.organization);
+  const { data, workspace } = props;
+  const people = usePlanPeople(data);
+  const locations = useApi(
+    async (signal) => (await unwrap(products.GET('/v1/plugins/products/locations', { signal }))).items,
+    [products],
+  );
+  const [search, setSearch] = useSearchParams();
+  const url = readWorkspaceUrl(search, false, 'timeline', ['timeline']);
+  const [filter, setFilter] = useState<Filter | null>(null);
+  const [drawn, setDrawn] = useState<{ resource: string; start: string; end: string } | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const timeline = useRef<TimelineElement>(null);
+  const row = drawn ? people.data?.find((item) => item.id === drawn.resource) : undefined;
+
+  const getHeaders = useCallback(() => connection.headers(), [connection]);
+  const refused = useCallback(
+    async (event: Refused) => {
+      const { problem, message } = event.detail;
+      if ((await connection.answered(problem.status, problem)) !== 'handled') setRefusal(message);
+    },
+    [connection],
+  );
+  const readTimeline = () => {
+    timeline.current?.reload?.().catch(() => undefined);
+  };
+  const draw = (event: Drawn) => {
+    event.preventDefault();
+    const { resources, start, end } = event.detail;
+    const resource = resources[0];
+    // Without the people, the dialog can't say whom it's for: the page says why instead.
+    if (!data.can.plan || resource === undefined || people.problem) return;
+    const first = toPicker(start, 'start', 'day', data.zone).date;
+    // A double click names an instant: the day it's in. Else the end's day is never before the start's.
+    const last = end > start ? toPicker(end, 'end', 'day', data.zone).date : first;
+    setNote(null);
+    setDrawn({ resource, start: first, end: last });
+  };
+  const viewChanged = (event: CustomEvent<{ view: string; date: string }>) => {
+    const { view, date } = event.detail;
+    if (view === url.scale && date === url.date) return;
+    setSearch({ scale: view, date }, { replace: true });
+  };
+  const saved = (booking: Booking) => {
+    const project = data.projects.get(booking.booking_type_id)?.name ?? '';
+    setDrawn(null);
+    setRefusal(null);
+    setNote(t('app.planning.schedule.saved', { name: row?.name ?? '', project }));
+    readTimeline();
+  };
+  const readAgain = () => {
+    props.reload();
+    readTimeline();
+  };
+
+  const client = clientOf(filter, data);
+  // Only clients with projects: one without would show nothing at all.
+  const clients = [...data.clients.values()].filter((item) => data.projectsOfClient(item.id).length > 0);
+  const unowned = data.projectsOfClient(null).length > 0;
+  const chooseClient = (value: string) => {
+    if (value === CHOSEN) return;
+    const types =
+      value === ALL ? undefined : data.projectsOfClient(value === NO_CLIENT ? null : value).map((item) => item.id);
+    setFilter(withTypes(filter, types));
+  };
+  const places = locations.data ?? [];
+  const located = filter?.fields?.[LOCATION];
+  const location = located?.length === 1 ? (located[0] ?? ALL) : ALL;
+  const narrowsPeople = PEOPLE_FIELDS.some((key) => (filter?.fields?.[key]?.length ?? 0) > 0);
+  // Drawn before the people were read, the dialog opens once they are; drawn on another row, it can't.
+  const pending = drawn !== null && row === undefined;
+  const status = pending
+    ? people.loading
+      ? t('app.planning.schedule.readingPeople')
+      : people.problem
+        ? null
+        : t('app.planning.schedule.notPlannable')
+    : note;
+
+  return (
+    <>
+      <div className="workspace-toolbar planning-schedule-bar">
+        <SelectField
+          name="client"
+          label={t('app.planning.shared.client')}
+          value={client}
+          onChange={(event) => chooseClient(event.target.value)}
+          options={[
+            { value: ALL, label: t('app.planning.schedule.allClients') },
+            ...clients.map((item) => ({ value: item.id, label: item.name })),
+            ...(unowned ? [{ value: NO_CLIENT, label: t('app.planning.shared.noClient') }] : []),
+            ...(client === CHOSEN ? [{ value: CHOSEN, label: t('app.planning.schedule.chosenProjects') }] : []),
+          ]}
+        />
+        {places.length > 1 && (
+          <SelectField
+            name="location"
+            label={t('app.planning.schedule.location')}
+            value={location}
+            onChange={(event) =>
+              setFilter(withField(filter, LOCATION, event.target.value === ALL ? undefined : [event.target.value]))
+            }
+            options={[
+              { value: ALL, label: t('app.planning.schedule.allLocations') },
+              ...places.map((place) => ({ value: place.id, label: place.name })),
+            ]}
+          />
+        )}
+      </div>
+      {narrowsPeople && data.roles.length > 0 && (
+        <p className="field-hint planning-schedule-hint">{t('app.planning.schedule.rolesHidden')}</p>
+      )}
+      {data.can.plan && people.problem && (
+        <div className="read-problem">
+          <p role="alert">
+            {t('app.planning.schedule.peopleFailed')} {translator.formatProblem(people.problem)}
+          </p>
+          <button type="button" className="button" onClick={people.reload}>
+            {t('app.retry')}
+          </button>
+        </div>
+      )}
+      <p className="list-note" role="status">
+        {status}
+      </p>
+      <Timeline
+        ref={timeline}
+        workspace={workspace}
+        apiBase={API_BASE}
+        locale={withWeekStart(tag, data.weekStart)}
+        theme="auto"
+        timeZone={data.zone}
+        registry={planningRegistry(registry)}
+        getHeaders={getHeaders}
+        filter={filter}
+        utilization="percent"
+        className="workspace-view"
+        view={(url.scale ?? 'month') as TimelineProps['view']}
+        {...(url.date ? { date: url.date } : {})}
+        onFilterChange={(event: CustomEvent<{ filter: Filter }>) => setFilter(event.detail.filter)}
+        onViewChange={viewChanged}
+        onNewBooking={draw}
+        onBookingSaved={() => setRefusal(null)}
+        onBookingDeleted={() => setRefusal(null)}
+        onBookingRejected={refused}
+        onError={refused}
+      />
+      {refusal && (
+        <p className="notice problem" role="alert">
+          {refusal}
+        </p>
+      )}
+      {(data.can.plan || data.can.roles) && <OpenRoles data={data} reload={readAgain} />}
+      {drawn && row && (
+        <AllocateDialog
+          data={data}
+          person={row}
+          start={drawn.start}
+          end={drawn.end}
+          onSaved={saved}
+          onClose={() => setDrawn(null)}
+        />
+      )}
+    </>
+  );
+}

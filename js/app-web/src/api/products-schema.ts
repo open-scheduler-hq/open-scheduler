@@ -846,6 +846,226 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/v1/plugins/products/planning': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Planning
+     * @description The plan for anyone who may view it (`workspace.view`); 409 `products.planning_missing` without Planning.
+     */
+    get: operations['products_get_planning'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/plugins/products/planning/clients': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Post Client
+     * @description Add a client (planners); 409 `products.client_name_taken` for a name another has, ignoring case.
+     */
+    post: operations['products_post_client'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/plugins/products/planning/clients/{client_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Delete Client
+     * @description Delete a client (planners): its projects go on without one.
+     */
+    delete: operations['products_delete_client'];
+    options?: never;
+    head?: never;
+    /**
+     * Patch Client
+     * @description Rename a client, which renames its projects' category, or recolor it (planners).
+     */
+    patch: operations['products_patch_client'];
+    trace?: never;
+  };
+  '/v1/plugins/products/planning/projects': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Post Project
+     * @description Make a project (planners): a copy of the plan's prototype, with its client's name as its category and its
+     *     color unless another is given, a budget copied from the budget prototype when `budget_hours` is given, and
+     *     its dates and status; 409 `products.project_name_taken`.
+     */
+    post: operations['products_post_project'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/plugins/products/planning/projects/{booking_type_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Patch Project
+     * @description Change a project (planners): name, color, client, dates, status, archived, and its budget (a number sets
+     *     it, null removes it). There's no delete: archive it.
+     */
+    patch: operations['products_patch_project'];
+    trace?: never;
+  };
+  '/v1/plugins/products/planning/roles': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Post Role
+     * @description Add an open role under "Open roles" (planners, and those who arrange People's teams).
+     */
+    post: operations['products_post_role'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/plugins/products/planning/roles/{role_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Delete Role
+     * @description Remove an open role: 409 `products.role_in_use {allocations}` while it has allocations to come; with past
+     *     ones only it's closed (shown until today, its history kept); with none it's deleted.
+     */
+    delete: operations['products_delete_role'];
+    options?: never;
+    head?: never;
+    /**
+     * Patch Role
+     * @description Rename an open role (its hours a day are the plan's: it has none of its own).
+     */
+    patch: operations['products_patch_role'];
+    trace?: never;
+  };
+  '/v1/plugins/products/planning/settings': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Put Settings
+     * @description The hours a day an allocation of a new project takes (planners).
+     */
+    put: operations['products_put_settings'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/plugins/products/planning/roles/{role_id}/swap': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Post Swap
+     * @description Swap a person into an open role: its allocations to the plan's projects, all or those in a period, move to
+     *     the person in one write, as the caller (a planner), each with the checks of a move; a refusal of any answers
+     *     the core's problem and nothing moves. An allocation of an archived project stays with the role, listed. 404
+     *     `products.not_a_role` for anything but an open role of the plan; 422 `products.not_a_person` at `person_id`
+     *     for anything but a current person of the plan; 422 `value.invalid` at `to` when it doesn't come after
+     *     `from` (today, when left out); 409 `products.swap_stale` when an allocation changed meanwhile.
+     */
+    post: operations['products_post_swap'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/plugins/products/planning/hours': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Planned Hours
+     * @description Planned hours per project and week or month of the plan's zone, from `from` up to `to` (at most 400 days),
+     *     counted as a budget counts them (leave isn't taken off), for anyone who may view the plan; with `project` (a
+     *     project's booking type id), that project alone, and per person or open role. 404 `products.not_a_project`
+     *     for anything but a project of the plan.
+     */
+    get: operations['products_get_planned_hours'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1150,6 +1370,20 @@ export interface components {
       max?: string | null;
     };
     /**
+     * BudgetOut
+     * @description A project's budget: its quota, whose balance tells what is used, and its allowance in hours (null: an admin left
+     *     it to the quota's grants).
+     */
+    BudgetOut: {
+      /**
+       * Quota Id
+       * Format: uuid
+       */
+      quota_id: string;
+      /** Hours */
+      hours: number | null;
+    };
+    /**
      * CalendarExceptionIn
      * @description Dated working hours, `start_date` to `end_date` (both included); `hours: []` means closed.
      */
@@ -1232,6 +1466,35 @@ export interface components {
       name?: string | null;
       /** Qualification Required */
       qualification_required?: boolean | null;
+    };
+    /** ClientIn */
+    ClientIn: {
+      /** Name */
+      name: string;
+      /** Color */
+      color: string;
+    };
+    /** ClientOut */
+    ClientOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Name */
+      name: string;
+      /** Color */
+      color: string;
+    };
+    /**
+     * ClientPatch
+     * @description Each left out (or null) stays as it is.
+     */
+    ClientPatch: {
+      /** Name */
+      name?: string | null;
+      /** Color */
+      color?: string | null;
     };
     /**
      * ConcurrentRuleIn
@@ -1469,6 +1732,22 @@ export interface components {
       observed?: boolean;
     };
     /**
+     * HoursBucketOut
+     * @description A week or a month of the plan's zone, clipped to the window: from `start` up to `end`, which isn't in it.
+     */
+    HoursBucketOut: {
+      /**
+       * Start
+       * Format: date
+       */
+      start: string;
+      /**
+       * End
+       * Format: date
+       */
+      end: string;
+    };
+    /**
      * HoursIn
      * @description An interval of local time in a day, `HH:MM`: `start` before `end`, `end` at most `24:00`.
      */
@@ -1484,16 +1763,6 @@ export interface components {
        * @example 24:00
        */
       end: string;
-    };
-    /** HoursOut */
-    HoursOut: {
-      /**
-       * Calendar Id
-       * Format: uuid
-       */
-      calendar_id: string;
-      /** Weeks */
-      weeks: components['schemas']['WeekPatternIn'][];
     };
     /**
      * IdsGiven
@@ -2046,6 +2315,71 @@ export interface components {
       valid_from?: string | null;
     };
     /**
+     * PlanWorkspaceOut
+     * @description The plan's workspace: its days and times are its zone's, its weeks start on `week_start` (1 Monday … 7
+     *     Sunday).
+     */
+    PlanWorkspaceOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Name */
+      name: string;
+      /** Time Zone */
+      time_zone: string;
+      /** Week Start */
+      week_start: number;
+    };
+    /**
+     * PlanningCan
+     * @description What the caller may do, a hint for what a UI shows; each request decides. `plan`: projects, clients, allocating
+     *     and the settings; `roles`: open roles; `reports`: the reports.
+     */
+    PlanningCan: {
+      /** Plan */
+      plan: boolean;
+      /** Roles */
+      roles: boolean;
+      /** Reports */
+      reports: boolean;
+    };
+    /**
+     * PlanningOut
+     * @description The plan as its members see it (M10 spec §7): its workspace, what the caller may do, its project prototype, its
+     *     "Open roles" group, the Role and Person types, the caller's own row (null when they're nobody's account in it),
+     *     the hours of a working day (the first location's, the open roles' capacity), the hours a day a new project's
+     *     allocation takes, and its clients, projects and open roles.
+     */
+    PlanningOut: {
+      workspace: components['schemas']['PlanWorkspaceOut'];
+      can: components['schemas']['PlanningCan'];
+      /**
+       * Prototype Id
+       * Format: uuid
+       */
+      prototype_id: string;
+      /** Open Roles Node Id */
+      open_roles_node_id: string | null;
+      /** Role Type Id */
+      role_type_id: string | null;
+      /** Person Type Id */
+      person_type_id: string | null;
+      /** Own Person Id */
+      own_person_id: string | null;
+      /** Hours Per Day */
+      hours_per_day: number;
+      /** Default Allocation */
+      default_allocation: number | null;
+      /** Clients */
+      clients: components['schemas']['ClientOut'][];
+      /** Projects */
+      projects: components['schemas']['ProjectOut'][];
+      /** Roles */
+      roles: components['schemas']['open_scheduler_products__planning__roles__RoleOut'][];
+    };
+    /**
      * PluginRuleIn
      * @description A rule of an active plugin's kind (M4 spec §8). `name`: the kind's, `<plugin>.<kind>`, as `GET /v1/plugins`
      *     lists them; `params`: its settings, checked against the kind's model (`rules.<i>.params.<param>`) and stored as
@@ -2162,6 +2496,100 @@ export interface components {
       holidays: components['schemas']['HolidayRegionIn'][];
       /** Exceptions */
       exceptions: components['schemas']['CalendarExceptionIn'][];
+    };
+    /**
+     * ProjectHoursOut
+     * @description A project's planned hours per bucket. `hours` counts every allocation, tentative or confirmed; `tentative` is
+     *     the part of it that tentative allocations take.
+     */
+    ProjectHoursOut: {
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string;
+      /** Hours */
+      hours: number[];
+      /** Tentative */
+      tentative: number[];
+    };
+    /**
+     * ProjectIn
+     * @description A new project: `color` left out takes its client's, else the prototype's; `budget_hours` left out (or null)
+     *     gives it no budget. `start` and `end` are days of the plan, both included.
+     */
+    ProjectIn: {
+      /** Name */
+      name: string;
+      /** Client Id */
+      client_id?: string | null;
+      /** Color */
+      color?: string | null;
+      /** Start */
+      start?: string | null;
+      /** End */
+      end?: string | null;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: 'tentative' | 'active' | 'done';
+      /** Budget Hours */
+      budget_hours?: number | null;
+    };
+    /**
+     * ProjectOut
+     * @description A project: `default_amount` is the hours a day a new allocation of it takes (null: the person's whole day).
+     */
+    ProjectOut: {
+      /**
+       * Booking Type Id
+       * Format: uuid
+       */
+      booking_type_id: string;
+      /** Name */
+      name: string;
+      /** Color */
+      color: string;
+      /** Archived */
+      archived: boolean;
+      /** Client Id */
+      client_id: string | null;
+      /** Start */
+      start: string | null;
+      /** End */
+      end: string | null;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: 'tentative' | 'active' | 'done';
+      budget: components['schemas']['BudgetOut'] | null;
+      /** Default Amount */
+      default_amount: number | null;
+    };
+    /**
+     * ProjectPatch
+     * @description Each left out stays as it is. Null `client_id`, `start` or `end` clears it; null `budget_hours` removes the
+     *     budget; `name`, `color`, `status` and `archived` can't be null.
+     */
+    ProjectPatch: {
+      /** Name */
+      name?: string | null;
+      /** Color */
+      color?: string | null;
+      /** Client Id */
+      client_id?: string | null;
+      /** Start */
+      start?: string | null;
+      /** End */
+      end?: string | null;
+      /** Status */
+      status?: ('tentative' | 'active' | 'done') | null;
+      /** Archived */
+      archived?: boolean | null;
+      /** Budget Hours */
+      budget_hours?: number | null;
     };
     /** QualificationChanged */
     QualificationChanged: {
@@ -2287,6 +2715,21 @@ export interface components {
       qualification_required: boolean;
     };
     /**
+     * ResourceHoursOut
+     * @description A person's or open role's planned hours on the project per bucket, counted as `ProjectHoursOut`'s.
+     */
+    ResourceHoursOut: {
+      /**
+       * Resource Id
+       * Format: uuid
+       */
+      resource_id: string;
+      /** Hours */
+      hours: number[];
+      /** Tentative */
+      tentative: number[];
+    };
+    /**
      * ResourceImportOut
      * @description `applied`: whether the rows were kept, which is never on a dry run nor when any row has an error.
      */
@@ -2371,6 +2814,99 @@ export interface components {
       duration: components['schemas']['Bounds'] | null;
     };
     /**
+     * SettingsIn
+     * @description `default_allocation`: the hours a day an allocation of a new project takes; projects made before keep theirs.
+     */
+    SettingsIn: {
+      /** Default Allocation */
+      default_allocation: number;
+    };
+    /**
+     * SwapIn
+     * @description `from` and `to`: days of the plan's zone, `to` not included. `from` left out: today, as the web's swap starts
+     *     it; `to` left out: open at the end, so with neither it's every allocation of the role from today on. `to` must
+     *     come after `from` (today, when `from` is left out). `dry_run`: every check runs and nothing changes.
+     */
+    SwapIn: {
+      /**
+       * Person Id
+       * Format: uuid
+       */
+      person_id: string;
+      /** From */
+      from?: string | null;
+      /** To */
+      to?: string | null;
+      /**
+       * Dry Run
+       * @default false
+       */
+      dry_run?: boolean;
+    };
+    /**
+     * SwapLeftOut
+     * @description An allocation left with the role: `series_outside`, its series has occurrences ahead outside the period;
+     *     `started`, an occurrence of a series that has started; `already_on`, the person is on it already; `archived`, its
+     *     project is archived.
+     */
+    SwapLeftOut: {
+      /**
+       * Booking Id
+       * Format: uuid
+       */
+      booking_id: string;
+      /**
+       * Reason
+       * @enum {string}
+       */
+      reason: 'series_outside' | 'started' | 'already_on' | 'archived';
+    };
+    /**
+     * SwapOut
+     * @description `moved`: the allocations the person took over; `split`: those cut at the period's edges; `left`: those left
+     *     with the role; `warnings`: what the core's checks found, each once.
+     */
+    SwapOut: {
+      /** Moved */
+      moved: string[];
+      /** Split */
+      split: components['schemas']['SwapSplitOut'][];
+      /** Left */
+      left: components['schemas']['SwapLeftOut'][];
+      /** Warnings */
+      warnings: components['schemas']['WarningOut'][];
+    };
+    /**
+     * SwapSplitOut
+     * @description An allocation of the role that crossed the period's edges and keeps the part before (or after) it. `new_ids`:
+     *     the person's new allocation for the part inside, then, when it crossed both edges, the role's for the part
+     *     after.
+     */
+    SwapSplitOut: {
+      /**
+       * Booking Id
+       * Format: uuid
+       */
+      booking_id: string;
+      /** New Ids */
+      new_ids: string[];
+    };
+    /**
+     * WarningOut
+     * @description `overridden`: the finding would have rejected the booking, which `override_rules` saved anyway (M3 spec
+     *     §3.7).
+     */
+    WarningOut: {
+      /** Code */
+      code: string;
+      /** Params */
+      params: {
+        [key: string]: unknown;
+      };
+      /** Overridden */
+      overridden: boolean;
+    };
+    /**
      * WeekPatternIn
      * @description Weekly working hours in force from `from` (null: before every other pattern). A day left out doesn't work.
      */
@@ -2423,6 +2959,79 @@ export interface components {
     open_scheduler_products__equipment__hours__HoursIn: {
       /** Weeks */
       weeks: components['schemas']['WeekPatternIn'][];
+    };
+    /** HoursOut */
+    open_scheduler_products__equipment__hours__HoursOut: {
+      /**
+       * Calendar Id
+       * Format: uuid
+       */
+      calendar_id: string;
+      /** Weeks */
+      weeks: components['schemas']['WeekPatternIn'][];
+    };
+    /**
+     * HoursOut
+     * @description `projects`: every project of the plan, archived ones too, by name (with `project`, that one alone).
+     *     `people`: with `project`, each person and open role with an allocation to it in the window, by name; else
+     *     empty.
+     */
+    open_scheduler_products__planning__hours__HoursOut: {
+      /**
+       * Step
+       * @enum {string}
+       */
+      step: 'week' | 'month';
+      /** Time Zone */
+      time_zone: string;
+      /**
+       * Week Start
+       * @description The weeks' first day, 1 Monday … 7 Sunday.
+       */
+      week_start: number;
+      /** Buckets */
+      buckets: components['schemas']['HoursBucketOut'][];
+      /** Projects */
+      projects: components['schemas']['ProjectHoursOut'][];
+      /** People */
+      people: components['schemas']['ResourceHoursOut'][];
+    };
+    /**
+     * RoleIn
+     * @description A role has no hours of its own: it works the plan's day (the Role type's default capacity, spec §7.1).
+     */
+    open_scheduler_products__planning__roles__RoleIn: {
+      /** Name */
+      name: string;
+    };
+    /**
+     * RoleOut
+     * @description An open role: its hours a day (`capacity`: the plan's day, the Role type's default, read-only), the last day
+     *     it shows (`active_until`, set when it was removed with only past allocations), and its node in the plan's tree
+     *     (null when an admin took it out under Advanced).
+     */
+    open_scheduler_products__planning__roles__RoleOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Name */
+      name: string;
+      /** Capacity */
+      capacity: number;
+      /** Active Until */
+      active_until: string | null;
+      /** Node Id */
+      node_id: string | null;
+    };
+    /**
+     * RolePatch
+     * @description Left out (or null), the name stays as it is.
+     */
+    open_scheduler_products__planning__roles__RolePatch: {
+      /** Name */
+      name?: string | null;
     };
   };
   responses: never;
@@ -4914,7 +5523,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          'application/json': components['schemas']['HoursOut'];
+          'application/json': components['schemas']['open_scheduler_products__equipment__hours__HoursOut'];
         };
       };
       /** @description Unauthorized */
@@ -5117,7 +5726,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          'application/json': components['schemas']['HoursOut'];
+          'application/json': components['schemas']['open_scheduler_products__equipment__hours__HoursOut'];
         };
       };
       /** @description Unauthorized */
@@ -5941,6 +6550,833 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['OutOfServiceIds'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_get_planning: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PlanningOut'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_post_client: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ClientIn'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ClientOut'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_delete_client: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        client_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_patch_client: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        client_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ClientPatch'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ClientOut'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_post_project: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ProjectIn'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ProjectOut'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_patch_project: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        booking_type_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ProjectPatch'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ProjectOut'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_post_role: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['open_scheduler_products__planning__roles__RoleIn'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['open_scheduler_products__planning__roles__RoleOut'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_delete_role: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        role_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_patch_role: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        role_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['open_scheduler_products__planning__roles__RolePatch'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['open_scheduler_products__planning__roles__RoleOut'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_put_settings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SettingsIn'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PlanningOut'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_post_swap: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        role_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SwapIn'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SwapOut'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_get_planned_hours: {
+    parameters: {
+      query: {
+        /** @description The window's first day, in the plan's zone. */
+        from: string;
+        /** @description The day after the window's last, in the plan's zone. */
+        to: string;
+        step?: 'week' | 'month';
+        project?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['open_scheduler_products__planning__hours__HoursOut'];
         };
       };
       /** @description Unauthorized */

@@ -3250,7 +3250,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HoursOut"
+                  "$ref": "#/components/schemas/open_scheduler_products__equipment__hours__HoursOut"
                 }
               }
             }
@@ -3501,7 +3501,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HoursOut"
+                  "$ref": "#/components/schemas/open_scheduler_products__equipment__hours__HoursOut"
                 }
               }
             }
@@ -4679,6 +4679,1061 @@
           }
         }
       }
+    },
+    "/v1/plugins/products/planning": {
+      "get": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Get Planning",
+        "description": "The plan for anyone who may view it (`workspace.view`); 409 `products.planning_missing` without Planning.",
+        "operationId": "products_get_planning",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanningOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/products/planning/clients": {
+      "post": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Post Client",
+        "description": "Add a client (planners); 409 `products.client_name_taken` for a name another has, ignoring case.",
+        "operationId": "products_post_client",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/products/planning/clients/{client_id}": {
+      "patch": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Patch Client",
+        "description": "Rename a client, which renames its projects' category, or recolor it (planners).",
+        "operationId": "products_patch_client",
+        "parameters": [
+          {
+            "name": "client_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Client Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Delete Client",
+        "description": "Delete a client (planners): its projects go on without one.",
+        "operationId": "products_delete_client",
+        "parameters": [
+          {
+            "name": "client_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Client Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/products/planning/projects": {
+      "post": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Post Project",
+        "description": "Make a project (planners): a copy of the plan's prototype, with its client's name as its category and its\ncolor unless another is given, a budget copied from the budget prototype when `budget_hours` is given, and\nits dates and status; 409 `products.project_name_taken`.",
+        "operationId": "products_post_project",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/products/planning/projects/{booking_type_id}": {
+      "patch": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Patch Project",
+        "description": "Change a project (planners): name, color, client, dates, status, archived, and its budget (a number sets\nit, null removes it). There's no delete: archive it.",
+        "operationId": "products_patch_project",
+        "parameters": [
+          {
+            "name": "booking_type_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Booking Type Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/products/planning/roles": {
+      "post": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Post Role",
+        "description": "Add an open role under \"Open roles\" (planners, and those who arrange People's teams).",
+        "operationId": "products_post_role",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/open_scheduler_products__planning__roles__RoleIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/open_scheduler_products__planning__roles__RoleOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/products/planning/roles/{role_id}": {
+      "patch": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Patch Role",
+        "description": "Rename an open role (its hours a day are the plan's: it has none of its own).",
+        "operationId": "products_patch_role",
+        "parameters": [
+          {
+            "name": "role_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Role Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/open_scheduler_products__planning__roles__RolePatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/open_scheduler_products__planning__roles__RoleOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Delete Role",
+        "description": "Remove an open role: 409 `products.role_in_use {allocations}` while it has allocations to come; with past\nones only it's closed (shown until today, its history kept); with none it's deleted.",
+        "operationId": "products_delete_role",
+        "parameters": [
+          {
+            "name": "role_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Role Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/products/planning/settings": {
+      "put": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Put Settings",
+        "description": "The hours a day an allocation of a new project takes (planners).",
+        "operationId": "products_put_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanningOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/products/planning/roles/{role_id}/swap": {
+      "post": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Post Swap",
+        "description": "Swap a person into an open role: its allocations to the plan's projects, all or those in a period, move to\nthe person in one write, as the caller (a planner), each with the checks of a move; a refusal of any answers\nthe core's problem and nothing moves. An allocation of an archived project stays with the role, listed. 404\n`products.not_a_role` for anything but an open role of the plan; 422 `products.not_a_person` at `person_id`\nfor anything but a current person of the plan; 422 `value.invalid` at `to` when it doesn't come after\n`from` (today, when left out); 409 `products.swap_stale` when an allocation changed meanwhile.",
+        "operationId": "products_post_swap",
+        "parameters": [
+          {
+            "name": "role_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Role Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwapIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SwapOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/products/planning/hours": {
+      "get": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Get Planned Hours",
+        "description": "Planned hours per project and week or month of the plan's zone, from `from` up to `to` (at most 400 days),\ncounted as a budget counts them (leave isn't taken off), for anyone who may view the plan; with `project` (a\nproject's booking type id), that project alone, and per person or open role. 404 `products.not_a_project`\nfor anything but a project of the plan.",
+        "operationId": "products_get_planned_hours",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "The window's first day, in the plan's zone.",
+              "title": "From"
+            },
+            "description": "The window's first day, in the plan's zone."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "The day after the window's last, in the plan's zone.",
+              "title": "To"
+            },
+            "description": "The day after the window's last, in the plan's zone."
+          },
+          {
+            "name": "step",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "week",
+                "month"
+              ],
+              "type": "string",
+              "default": "week",
+              "title": "Step"
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/open_scheduler_products__planning__hours__HoursOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -5341,6 +6396,36 @@
         "title": "Bounds",
         "description": "At least `min` and at most `max` (at least one of them; a `max` of zero is 422 `value.invalid`, `zero`), ISO\n8601 durations: for `notice`, how long ahead of its start a booking is made; for `duration`, how long it lasts."
       },
+      "BudgetOut": {
+        "properties": {
+          "quota_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Quota Id"
+          },
+          "hours": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hours"
+          }
+        },
+        "type": "object",
+        "required": [
+          "quota_id",
+          "hours"
+        ],
+        "title": "BudgetOut",
+        "description": "A project's budget: its quota, whose balance tells what is used, and its allowance in hours (null: an admin left\nit to the quota's grants)."
+      },
       "CalendarExceptionIn": {
         "properties": {
           "start_date": {
@@ -5496,6 +6581,85 @@
         "type": "object",
         "title": "CategoryPatch",
         "description": "`name`: the category's, given to its resource type and its booking type together; another category's name is\n409 `products.category_name_taken`. Each left out (or null) stays as it is."
+      },
+      "ClientIn": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "color": {
+            "type": "string",
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "title": "Color"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "color"
+        ],
+        "title": "ClientIn"
+      },
+      "ClientOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "color": {
+            "type": "string",
+            "title": "Color"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "color"
+        ],
+        "title": "ClientOut"
+      },
+      "ClientPatch": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ClientPatch",
+        "description": "Each left out (or null) stays as it is."
       },
       "ConcurrentRuleIn": {
         "properties": {
@@ -6063,6 +7227,27 @@
         "title": "HolidayRegionIn",
         "description": "Public holidays of a country (ISO 3166-1 alpha-2) or one of its subdivisions, from the `holidays` library."
       },
+      "HoursBucketOut": {
+        "properties": {
+          "start": {
+            "type": "string",
+            "format": "date",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date",
+            "title": "End"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start",
+          "end"
+        ],
+        "title": "HoursBucketOut",
+        "description": "A week or a month of the plan's zone, clipped to the window: from `start` up to `end`, which isn't in it."
+      },
       "HoursIn-Output": {
         "properties": {
           "start": {
@@ -6091,28 +7276,6 @@
         ],
         "title": "HoursIn",
         "description": "An interval of local time in a day, `HH:MM`: `start` before `end`, `end` at most `24:00`."
-      },
-      "HoursOut": {
-        "properties": {
-          "calendar_id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Calendar Id"
-          },
-          "weeks": {
-            "items": {
-              "$ref": "#/components/schemas/WeekPatternIn"
-            },
-            "type": "array",
-            "title": "Weeks"
-          }
-        },
-        "type": "object",
-        "required": [
-          "calendar_id",
-          "weeks"
-        ],
-        "title": "HoursOut"
       },
       "IdsGiven": {
         "properties": {
@@ -7608,6 +8771,186 @@
         "title": "PersonalAllowanceIn",
         "description": "`amount`: a full-time, full-year figure, pro-rated as the quota says, like the location's default."
       },
+      "PlanWorkspaceOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "time_zone": {
+            "type": "string",
+            "title": "Time Zone"
+          },
+          "week_start": {
+            "type": "integer",
+            "title": "Week Start"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "time_zone",
+          "week_start"
+        ],
+        "title": "PlanWorkspaceOut",
+        "description": "The plan's workspace: its days and times are its zone's, its weeks start on `week_start` (1 Monday … 7\nSunday)."
+      },
+      "PlanningCan": {
+        "properties": {
+          "plan": {
+            "type": "boolean",
+            "title": "Plan"
+          },
+          "roles": {
+            "type": "boolean",
+            "title": "Roles"
+          },
+          "reports": {
+            "type": "boolean",
+            "title": "Reports"
+          }
+        },
+        "type": "object",
+        "required": [
+          "plan",
+          "roles",
+          "reports"
+        ],
+        "title": "PlanningCan",
+        "description": "What the caller may do, a hint for what a UI shows; each request decides. `plan`: projects, clients, allocating\nand the settings; `roles`: open roles; `reports`: the reports."
+      },
+      "PlanningOut": {
+        "properties": {
+          "workspace": {
+            "$ref": "#/components/schemas/PlanWorkspaceOut"
+          },
+          "can": {
+            "$ref": "#/components/schemas/PlanningCan"
+          },
+          "prototype_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Prototype Id"
+          },
+          "open_roles_node_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open Roles Node Id"
+          },
+          "role_type_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role Type Id"
+          },
+          "person_type_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Person Type Id"
+          },
+          "own_person_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Own Person Id"
+          },
+          "hours_per_day": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Hours Per Day"
+          },
+          "default_allocation": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Allocation"
+          },
+          "clients": {
+            "items": {
+              "$ref": "#/components/schemas/ClientOut"
+            },
+            "type": "array",
+            "title": "Clients"
+          },
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectOut"
+            },
+            "type": "array",
+            "title": "Projects"
+          },
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/open_scheduler_products__planning__roles__RoleOut"
+            },
+            "type": "array",
+            "title": "Roles"
+          }
+        },
+        "type": "object",
+        "required": [
+          "workspace",
+          "can",
+          "prototype_id",
+          "open_roles_node_id",
+          "role_type_id",
+          "person_type_id",
+          "own_person_id",
+          "hours_per_day",
+          "default_allocation",
+          "clients",
+          "projects",
+          "roles"
+        ],
+        "title": "PlanningOut",
+        "description": "The plan as its members see it (M10 spec §7): its workspace, what the caller may do, its project prototype, its\n\"Open roles\" group, the Role and Person types, the caller's own row (null when they're nobody's account in it),\nthe hours of a working day (the first location's, the open roles' capacity), the hours a day a new project's\nallocation takes, and its clients, projects and open roles."
+      },
       "PluginRuleIn": {
         "properties": {
           "kind": {
@@ -7864,6 +9207,353 @@
         ],
         "title": "ProductHoursOut",
         "description": "The product's opening hours, public holidays and closed days (`hours: []`) or shorter days, as a calendar has\nthem."
+      },
+      "ProjectHoursOut": {
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Project Id"
+          },
+          "hours": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Hours"
+          },
+          "tentative": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Tentative"
+          }
+        },
+        "type": "object",
+        "required": [
+          "project_id",
+          "hours",
+          "tentative"
+        ],
+        "title": "ProjectHoursOut",
+        "description": "A project's planned hours per bucket. `hours` counts every allocation, tentative or confirmed; `tentative` is\nthe part of it that tentative allocations take."
+      },
+      "ProjectIn": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "client_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Id"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "tentative",
+              "active",
+              "done"
+            ],
+            "title": "Status"
+          },
+          "budget_hours": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 99999999.9999,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget Hours"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "status"
+        ],
+        "title": "ProjectIn",
+        "description": "A new project: `color` left out takes its client's, else the prototype's; `budget_hours` left out (or null)\ngives it no budget. `start` and `end` are days of the plan, both included."
+      },
+      "ProjectOut": {
+        "properties": {
+          "booking_type_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Booking Type Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "color": {
+            "type": "string",
+            "title": "Color"
+          },
+          "archived": {
+            "type": "boolean",
+            "title": "Archived"
+          },
+          "client_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Id"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "tentative",
+              "active",
+              "done"
+            ],
+            "title": "Status"
+          },
+          "budget": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BudgetOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "default_amount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Amount"
+          }
+        },
+        "type": "object",
+        "required": [
+          "booking_type_id",
+          "name",
+          "color",
+          "archived",
+          "client_id",
+          "start",
+          "end",
+          "status",
+          "budget",
+          "default_amount"
+        ],
+        "title": "ProjectOut",
+        "description": "A project: `default_amount` is the hours a day a new allocation of it takes (null: the person's whole day)."
+      },
+      "ProjectPatch": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color"
+          },
+          "client_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Id"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "tentative",
+                  "active",
+                  "done"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "archived": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived"
+          },
+          "budget_hours": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 99999999.9999,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget Hours"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ProjectPatch",
+        "description": "Each left out stays as it is. Null `client_id`, `start` or `end` clears it; null `budget_hours` removes the\nbudget; `name`, `color`, `status` and `archived` can't be null."
       },
       "QualificationChanged": {
         "properties": {
@@ -8145,6 +9835,51 @@
         ],
         "title": "RequiredOut"
       },
+      "ResourceHoursOut": {
+        "properties": {
+          "resource_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Resource Id"
+          },
+          "hours": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Hours"
+          },
+          "tentative": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Tentative"
+          }
+        },
+        "type": "object",
+        "required": [
+          "resource_id",
+          "hours",
+          "tentative"
+        ],
+        "title": "ResourceHoursOut",
+        "description": "A person's or open role's planned hours on the project per bucket, counted as `ProjectHoursOut`'s."
+      },
       "ResourceImportOut": {
         "properties": {
           "applied": {
@@ -8368,6 +10103,185 @@
         "title": "RulesIn",
         "description": "The notice and length rules; null: none of that kind."
       },
+      "SettingsIn": {
+        "properties": {
+          "default_allocation": {
+            "type": "number",
+            "maximum": 99999999.9999,
+            "exclusiveMinimum": 0.0,
+            "title": "Default Allocation"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "default_allocation"
+        ],
+        "title": "SettingsIn",
+        "description": "`default_allocation`: the hours a day an allocation of a new project takes; projects made before keep theirs."
+      },
+      "SwapIn": {
+        "properties": {
+          "person_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Person Id"
+          },
+          "from": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From"
+          },
+          "to": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "title": "Dry Run",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "person_id"
+        ],
+        "title": "SwapIn",
+        "description": "`from` and `to`: days of the plan's zone, `to` not included. `from` left out: today, as the web's swap starts\nit; `to` left out: open at the end, so with neither it's every allocation of the role from today on. `to` must\ncome after `from` (today, when `from` is left out). `dry_run`: every check runs and nothing changes."
+      },
+      "SwapLeftOut": {
+        "properties": {
+          "booking_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Booking Id"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "series_outside",
+              "started",
+              "already_on",
+              "archived"
+            ],
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "booking_id",
+          "reason"
+        ],
+        "title": "SwapLeftOut",
+        "description": "An allocation left with the role: `series_outside`, its series has occurrences ahead outside the period;\n`started`, an occurrence of a series that has started; `already_on`, the person is on it already; `archived`, its\nproject is archived."
+      },
+      "SwapOut": {
+        "properties": {
+          "moved": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Moved"
+          },
+          "split": {
+            "items": {
+              "$ref": "#/components/schemas/SwapSplitOut"
+            },
+            "type": "array",
+            "title": "Split"
+          },
+          "left": {
+            "items": {
+              "$ref": "#/components/schemas/SwapLeftOut"
+            },
+            "type": "array",
+            "title": "Left"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/WarningOut"
+            },
+            "type": "array",
+            "title": "Warnings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "moved",
+          "split",
+          "left",
+          "warnings"
+        ],
+        "title": "SwapOut",
+        "description": "`moved`: the allocations the person took over; `split`: those cut at the period's edges; `left`: those left\nwith the role; `warnings`: what the core's checks found, each once."
+      },
+      "SwapSplitOut": {
+        "properties": {
+          "booking_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Booking Id"
+          },
+          "new_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "New Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "booking_id",
+          "new_ids"
+        ],
+        "title": "SwapSplitOut",
+        "description": "An allocation of the role that crossed the period's edges and keeps the part before (or after) it. `new_ids`:\nthe person's new allocation for the part inside, then, when it crossed both edges, the role's for the part\nafter."
+      },
+      "WarningOut": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "params": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Params"
+          },
+          "overridden": {
+            "type": "boolean",
+            "title": "Overridden"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "params",
+          "overridden"
+        ],
+        "title": "WarningOut",
+        "description": "`overridden`: the finding would have rejected the booking, which `override_rules` saved anyway (M3 spec\n§3.7)."
+      },
       "WeekPatternIn": {
         "properties": {
           "from": {
@@ -8492,6 +10406,177 @@
         ],
         "title": "HoursIn",
         "description": "The weeks as a calendar has them; a week without days is closed."
+      },
+      "open_scheduler_products__equipment__hours__HoursOut": {
+        "properties": {
+          "calendar_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Calendar Id"
+          },
+          "weeks": {
+            "items": {
+              "$ref": "#/components/schemas/WeekPatternIn"
+            },
+            "type": "array",
+            "title": "Weeks"
+          }
+        },
+        "type": "object",
+        "required": [
+          "calendar_id",
+          "weeks"
+        ],
+        "title": "HoursOut"
+      },
+      "open_scheduler_products__planning__hours__HoursOut": {
+        "properties": {
+          "step": {
+            "type": "string",
+            "enum": [
+              "week",
+              "month"
+            ],
+            "title": "Step"
+          },
+          "time_zone": {
+            "type": "string",
+            "title": "Time Zone"
+          },
+          "week_start": {
+            "type": "integer",
+            "title": "Week Start",
+            "description": "The weeks' first day, 1 Monday … 7 Sunday."
+          },
+          "buckets": {
+            "items": {
+              "$ref": "#/components/schemas/HoursBucketOut"
+            },
+            "type": "array",
+            "title": "Buckets"
+          },
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectHoursOut"
+            },
+            "type": "array",
+            "title": "Projects"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/ResourceHoursOut"
+            },
+            "type": "array",
+            "title": "People"
+          }
+        },
+        "type": "object",
+        "required": [
+          "step",
+          "time_zone",
+          "week_start",
+          "buckets",
+          "projects",
+          "people"
+        ],
+        "title": "HoursOut",
+        "description": "`projects`: every project of the plan, archived ones too, by name (with `project`, that one alone).\n`people`: with `project`, each person and open role with an allocation to it in the window, by name; else\nempty."
+      },
+      "open_scheduler_products__planning__roles__RoleIn": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "RoleIn",
+        "description": "A role has no hours of its own: it works the plan's day (the Role type's default capacity, spec §7.1)."
+      },
+      "open_scheduler_products__planning__roles__RoleOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "capacity": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Capacity"
+          },
+          "active_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Until"
+          },
+          "node_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Node Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "capacity",
+          "active_until",
+          "node_id"
+        ],
+        "title": "RoleOut",
+        "description": "An open role: its hours a day (`capacity`: the plan's day, the Role type's default, read-only), the last day\nit shows (`active_until`, set when it was removed with only past allocations), and its node in the plan's tree\n(null when an admin took it out under Advanced)."
+      },
+      "open_scheduler_products__planning__roles__RolePatch": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "RolePatch",
+        "description": "Left out (or null), the name stays as it is."
       }
     }
   }

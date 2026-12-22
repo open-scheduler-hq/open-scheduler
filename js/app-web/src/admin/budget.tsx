@@ -140,7 +140,7 @@ export function BudgetSection(props: { type: BookingTypeOut; base: string; disab
   };
 
   const number = hoursFormat(translator.locale);
-  const used = balance.data ? balance.data.used + balance.data.requested : null;
+  const used = balance.data ? balance.data.used : null; // `used` holds `requested`, what still waits
   return (
     <section className="admin-section budget" aria-labelledby={headingId}>
       <h2 id={headingId}>{t('app.budget.title')}</h2>

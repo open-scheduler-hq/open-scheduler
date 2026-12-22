@@ -37,7 +37,7 @@ const CUSTOM = 'custom';
 type Choice = PeriodChoice | typeof CUSTOM;
 
 /** The core reads at most this many days at a time. */
-const MAX_DAYS = 400;
+export const MAX_DAYS = 400;
 const DAY_MS = 86_400_000;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -73,10 +73,10 @@ export function periodOf(choice: PeriodChoice, today: string): Period {
 
 const isDay = (value: string) => DAY.test(value) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
 
-type Bounds = { from: string; to: string } | { field: 'first' | 'last'; code: string };
+export type Bounds = { from: string; to: string } | { field: 'first' | 'last'; code: string };
 
 /** The instants a period reads, from its first day's start to the start of the day after its last, in `zone`. */
-function boundsOf(period: Period, zone: string): Bounds {
+export function boundsOf(period: Period, zone: string): Bounds {
   if (!isDay(period.first)) return { field: 'first', code: 'dayNeeded' };
   if (!isDay(period.last)) return { field: 'last', code: 'dayNeeded' };
   if (period.last < period.first) return { field: 'last', code: 'lastBeforeFirst' };
@@ -413,7 +413,7 @@ function Report(props: { organization: string; workspace: string; data: Equipmen
 }
 
 /** A day of other dates, with what keeps it from being read said under it. */
-function DayField(props: {
+export function DayField(props: {
   id: string;
   label: string;
   value: string;

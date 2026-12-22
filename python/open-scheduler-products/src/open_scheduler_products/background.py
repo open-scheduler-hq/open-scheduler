@@ -21,6 +21,8 @@ from .equipment.limits import prune_item
 from .leave.allowances import LEAVE, drop_quota, leave_quotas, seed_defaults, sync_allowances
 from .linking import link_people
 from .models import DirectoryRow
+from .planning.access import PLANNING
+from .planning.projects import adopt_projects, prune_project
 from .sync import (
     CHECK,
     HANDLER,
@@ -56,6 +58,10 @@ def _handle(handling: Handling) -> None:
     elif event.type == "resource.updated" and "resource_type_id" in (event.changes or {}):
         moved = event.data.get("resource_type_id")  # an item moved to another category, or out of Equipment
         prune_item(session, event.subject_id, kept=uuid.UUID(str(moved)) if moved else None)
+    elif event.type == "booking_type.deleted":
+        prune_project(session, event.subject_id)  # a project's row goes with it (M10 spec §7.1)
+    elif event.type in ("booking_type.created", "booking_type.updated"):
+        _project_made(handling)
     kind = _person_type(session)
     if kind is None:
         return
@@ -88,6 +94,14 @@ def _handle(handling: Handling) -> None:
         _leave_settings_changed(handling)
 
 
+def _project_made(handling: Handling) -> None:
+    """A booking type of the kind `project` made or retyped in the plan under Advanced gets its row and client."""
+    event, session = handling.event, handling.session
+    plan = session.products.workspace_ids().get(PLANNING)
+    if plan is not None and str(event.workspace_id) == str(plan) and event.data.get("kind") == "project":
+        adopt_projects(session, plan)
+
+
 QUOTA_KEYS: Final = frozenset({"booking_type_ids", "per", "prototype", "year_start_month"})
 """A quota's fields that decide whether it is a leave quota, and its leave years."""
 
@@ -117,6 +131,9 @@ def _leave_settings_changed(handling: Handling) -> None:
 
 
 def _run_check(running: Running) -> None:
+    plan = running.session.products.workspace_ids().get(PLANNING)
+    if plan is not None:
+        adopt_projects(running.session, plan)  # a project whose event was missed
     if check_people(running.session) is not None:
         sync_allowances(running.session)  # a default or a move whose change missed its event
         link_people(running.session)  # emails verified without the app saying so

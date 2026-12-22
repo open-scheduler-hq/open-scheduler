@@ -162,6 +162,53 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
         "products.equipment.notice.overdue.line.1": (
             "If you have it, please bring it back or ask the desk for more time."
         ),
+        # Resource planning (M10 spec §7)
+        "products.planning.name": "Resource planning",
+        "products.planning.description": (
+            "Who works on which project, and how much: people and open roles by team, allocations in hours a day, "
+            "budgets, and who is over capacity."
+        ),
+        "products.planning.q.teams": "Teams",
+        "products.planning.q.teams.help": "The plan shows people by team. You can add teams later.",
+        "products.planning.q.first_project": "First project",
+        "products.planning.q.first_project.help": "Optional: add more projects later.",
+        "products.planning.role.member": "Team member",
+        "products.planning.role.planner": "Planner",
+        "products.planning.page.home": "Schedule",
+        "products.planning.page.mine": "My schedule",
+        "products.planning.page.projects": "Projects",
+        "products.planning.page.reports": "Reports",
+        "products.planning.page.settings": "Settings",
+        "products.planning.notice.booking.booked_for_you.title": "You’re planned on {type}",
+        "products.planning.notice.booking.changed.title": "Your allocation on {type} changed",
+        "products.planning.notice.booking.deleted.title": "Your allocation on {type} was removed",
+        "products.planning.notice.series.booked_for_you.title": "You’re planned on {type}, repeating",
+        "products.planning.notice.series.changed.title": "Your repeating allocation on {type} changed",
+        "products.planning.notice.series.deleted.title": "Your repeating allocation on {type} was removed",
+        "products.planning.notice.booking.booked_for_you.line.1": "{start} – {end}",
+        "products.planning.notice.booking.changed.line.1": "{start} – {end}",
+        "products.planning.notice.booking.deleted.line.1": "{start} – {end}",
+        "products.planning.notice.series.booked_for_you.line.1": "First {start} – {end}",
+        "products.planning.notice.series.changed.line.1": "First {start} – {end}",
+        "products.planning.notice.series.deleted.line.1": "First {start} – {end}",
+        "products.planning_missing": (
+            "Resource planning isn’t set up here, or its project template was deleted. Ask the organization’s "
+            "administrators to add Resource planning again."
+        ),
+        "products.not_a_client": "There’s no such client.",
+        "products.client_name_taken": "A client named “{name}” exists already. Choose another name.",
+        "products.not_a_project": "There’s no such project.",
+        "products.project_name_taken": "A project named “{name}” exists already. Choose another name.",
+        "products.not_a_role": "There’s no such open role.",
+        "products.role_in_use": (
+            "{allocations, plural, one {This open role still has an allocation to come} other {This open role still "
+            "has # allocations to come}}. Give them to a person first, or remove them."
+        ),
+        # Swap in a person (M10 spec §7.1)
+        "products.swap_stale": (
+            "An allocation of this open role changed in the meantime, so nothing was moved. Look again and swap once "
+            "more."
+        ),
     },
     "de": {
         "products.people_not_ready": "Personen sind noch nicht eingerichtet: Geben Sie zuerst Land und Zeitzone des "
@@ -328,6 +375,55 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
         "products.equipment.notice.declined.line.2": "Kommentar: {comment}",
         "products.equipment.notice.overdue.line.1": (
             "Falls Sie es haben, bringen Sie es bitte zurück oder bitten Sie die Ausgabe um mehr Zeit."
+        ),
+        # Ressourcenplanung (M10 spec §7)
+        "products.planning.name": "Ressourcenplanung",
+        "products.planning.description": (
+            "Wer an welchem Projekt arbeitet und wie viel: Personen und offene Stellen nach Team, Zuteilungen in "
+            "Stunden pro Tag, Budgets, und wer überplant ist."
+        ),
+        "products.planning.q.teams": "Teams",
+        "products.planning.q.teams.help": (
+            "Die Planung zeigt Personen nach Team. Weitere Teams können Sie später hinzufügen."
+        ),
+        "products.planning.q.first_project": "Erstes Projekt",
+        "products.planning.q.first_project.help": "Optional: Weitere Projekte können Sie später hinzufügen.",
+        "products.planning.role.member": "Teammitglied",
+        "products.planning.role.planner": "Planer",
+        "products.planning.page.home": "Einsatzplan",
+        "products.planning.page.mine": "Mein Zeitplan",
+        "products.planning.page.projects": "Projekte",
+        "products.planning.page.reports": "Berichte",
+        "products.planning.page.settings": "Einstellungen",
+        "products.planning.notice.booking.booked_for_you.title": "Sie sind für {type} eingeplant",
+        "products.planning.notice.booking.changed.title": "Ihre Zuteilung für {type} wurde geändert",
+        "products.planning.notice.booking.deleted.title": "Ihre Zuteilung für {type} wurde entfernt",
+        "products.planning.notice.series.booked_for_you.title": "Sie sind wiederkehrend für {type} eingeplant",
+        "products.planning.notice.series.changed.title": "Ihre wiederkehrende Zuteilung für {type} wurde geändert",
+        "products.planning.notice.series.deleted.title": "Ihre wiederkehrende Zuteilung für {type} wurde entfernt",
+        "products.planning.notice.booking.booked_for_you.line.1": "{start} – {end}",
+        "products.planning.notice.booking.changed.line.1": "{start} – {end}",
+        "products.planning.notice.booking.deleted.line.1": "{start} – {end}",
+        "products.planning.notice.series.booked_for_you.line.1": "Zuerst {start} – {end}",
+        "products.planning.notice.series.changed.line.1": "Zuerst {start} – {end}",
+        "products.planning.notice.series.deleted.line.1": "Zuerst {start} – {end}",
+        "products.planning_missing": (
+            "Die Ressourcenplanung ist hier nicht eingerichtet, oder ihre Projektvorlage wurde gelöscht. Bitten Sie "
+            "die Administratoren der Organisation, die Ressourcenplanung erneut hinzuzufügen."
+        ),
+        "products.not_a_client": "Diesen Kunden gibt es nicht.",
+        "products.client_name_taken": "Einen Kunden „{name}“ gibt es bereits. Wählen Sie einen anderen Namen.",
+        "products.not_a_project": "Dieses Projekt gibt es nicht.",
+        "products.project_name_taken": "Ein Projekt „{name}“ gibt es bereits. Wählen Sie einen anderen Namen.",
+        "products.not_a_role": "Diese offene Stelle gibt es nicht.",
+        "products.role_in_use": (
+            "{allocations, plural, one {Diese offene Stelle hat noch eine kommende Zuteilung} other {Diese offene "
+            "Stelle hat noch # kommende Zuteilungen}}. Geben Sie sie zuerst einer Person, oder entfernen Sie sie."
+        ),
+        # Swap in a person (M10 spec §7.1)
+        "products.swap_stale": (
+            "Eine Zuteilung dieser offenen Stelle wurde inzwischen geändert, deshalb wurde nichts verschoben. Sehen "
+            "Sie sie erneut an und tauschen Sie noch einmal."
         ),
     },
 }

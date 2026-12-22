@@ -29,7 +29,7 @@ from .conftest import World, make_world, problem
 from .test_tokens import as_token, make_token
 
 LEAVE = "products.leave"  # the built-in products plugin's, offered beside the test's
-BUILT_IN = {LEAVE: True, "products.equipment": True}
+BUILT_IN = {LEAVE: True, "products.equipment": True, "products.planning": True}
 PATH = "/api/app/v1/sample-organization"
 NOBODY = {"id": None, "member": False, "admins": [], "may_create": False, "offered": True, "incomplete": False}
 

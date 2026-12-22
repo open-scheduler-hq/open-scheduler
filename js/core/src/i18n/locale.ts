@@ -30,12 +30,16 @@ export function formatLocale(tag: string): string {
   return tag === PSEUDO_LOCALE ? 'en' : tag;
 }
 
+/** The values of the first-day keyword (`-u-fw-…`, BCP 47), Sunday first as Bryntum counts. */
+const FIRST_DAY_KEYWORDS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+
 type WeekLocale = Intl.Locale & { getWeekInfo?: () => { firstDay: number }; weekInfo?: { firstDay: number } };
 
 /**
  * The first day of `tag`'s week, as Bryntum counts it (0 Sunday … 6 Saturday): from `Intl` where it knows
- * (`getWeekInfo()`, or `weekInfo` in older browsers), else from CLDR's table by the tag's region, or the region a tag
- * without one maximizes to (`en` is the US). Monday everywhere else.
+ * (`getWeekInfo()`, or `weekInfo` in older browsers), else from the tag's first-day keyword (`-u-fw-mon`, which
+ * Intl honours where it knows weeks), else from CLDR's table by the tag's region, or the region a tag without one
+ * maximizes to (`en` is the US). Monday everywhere else.
  */
 export function weekStartDay(tag: string): number {
   let locale: WeekLocale;
@@ -48,8 +52,10 @@ export function weekStartDay(tag: string): number {
     const info = typeof locale.getWeekInfo === 'function' ? locale.getWeekInfo() : locale.weekInfo;
     if (info && Number.isInteger(info.firstDay)) return info.firstDay % 7;
   } catch {
-    // an engine without week data: the table
+    // an engine without week data: the tag's own keyword, else the table
   }
+  const keyword = /-u(?:-[a-z0-9]{2,8})*?-fw-(sun|mon|tue|wed|thu|fri|sat)(?:-|$)/i.exec(locale.toString())?.[1];
+  if (keyword !== undefined) return FIRST_DAY_KEYWORDS.indexOf(keyword.toLowerCase());
   const region = locale.region ?? locale.maximize().region;
   return (region === undefined ? undefined : FIRST_DAYS[region]) ?? 1;
 }

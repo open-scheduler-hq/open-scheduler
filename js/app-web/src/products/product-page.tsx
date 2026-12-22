@@ -23,11 +23,12 @@ import { BUILTIN_BASES, builtinProduct, DATED_PAGES, productBase, productPagePat
 import { Checklist } from './checklist';
 import { EQUIPMENT_PAGES } from './equipment/pages';
 import { LEAVE_PAGES } from './leave/pages';
+import { PLANNING_PAGES } from './planning/pages';
 import { browserStorage, readRememberedProduct, rememberProduct } from './remembered';
 import { type ShownProduct, useShell } from './shell-data';
 
 /** The pages the app ships for the built-in products, by the `page` of a `builtin` delivery. */
-const BUILTIN_PAGES = new Map(Object.entries({ ...LEAVE_PAGES, ...EQUIPMENT_PAGES }));
+const BUILTIN_PAGES = new Map(Object.entries({ ...LEAVE_PAGES, ...EQUIPMENT_PAGES, ...PLANNING_PAGES }));
 
 const GENERIC_VIEWS: readonly WorkspaceView[] = ['timeline', 'calendar', 'list'];
 

@@ -6,8 +6,9 @@ changes them and through whichever API:
 - their location, the first location when they have none or one that's gone;
 - `active_until`, their Left date;
 - one node in every workspace whose product holds People: under their team's group, which is made, or adopted from
-  an unrecorded root group with the team's label, and renamed with the team; at the root without a team, unless
-  already placed outside a team's group (open roles stay where they are). A team's empty group is removed.
+  an unrecorded root group with the team's label (never Planning's "Open roles" group), and renamed with the team; at
+  the root without a team, unless already placed outside a team's group (open roles stay where they are). A team's
+  empty group is removed.
 
 Former staff (removed people kept for their bookings) are left as they are. Everything here runs as the plugin: in
 `session.as_plugin()` after a route's own check, or in the plugin's handler and jobs. Each function locks the
@@ -31,7 +32,7 @@ from open_scheduler.schemas import CalendarIn, CalendarPatch, NodeIn, NodeOut, N
 from open_scheduler.service import SchedulerSession
 
 from .directory import complete_type, lock_directory
-from .models import FormerRow, LinkConflictRow, LocationRow, PeopleCheckRow, TeamNodeRow
+from .models import FormerRow, LinkConflictRow, LocationRow, PeopleCheckRow, PlanningPlanRow, TeamNodeRow
 
 __all__ = [
     "CALENDAR_PREFIX",
@@ -244,6 +245,8 @@ class _Tree:
         self.nodes: dict[uuid.UUID, NodeOut] = {n.id: n for n in session.nodes.list(workspace_id)}
         self.records: dict[str, TeamNodeRow] = {}
         self.repairs: list[Repair] = []
+        kept = select(PlanningPlanRow.open_roles_node_id).where(PlanningPlanRow.workspace_id == workspace_id)
+        self.kept: set[uuid.UUID] = {id for id in s.scalars(kept) if id is not None}  # no team's group
         for record in s.scalars(select(TeamNodeRow).where(TeamNodeRow.workspace_id == workspace_id)):
             node = self.nodes.get(record.node_id)
             if node is None or node.resource_id is not None:  # its group was deleted under Advanced
@@ -262,7 +265,7 @@ class _Tree:
         if record is not None:
             return record.node_id
         label = self.labels.get(team, team)
-        taken = self._groups()
+        taken = self._groups() | self.kept
         adopted = next(
             (
                 n

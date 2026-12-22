@@ -22,7 +22,19 @@ from .directory import PERSON_FIELDS, PLANNING_FIELDS, builtin_defs
 from .equipment.access import keep_categories, widens_catalogue
 from .models import DirectoryRow
 
-__all__ = ["ACTIONS", "MANAGE", "PERMISSIONS", "PLAN", "FieldKept", "TypeKept", "protect", "widen"]
+__all__ = [
+    "ACTIONS",
+    "MANAGE",
+    "MANAGE_PROJECTS",
+    "PERMISSIONS",
+    "PLAN",
+    "PLANNING_PLAN",
+    "PLANNING_ROLES",
+    "FieldKept",
+    "TypeKept",
+    "protect",
+    "widen",
+]
 
 MANAGE: Final = "products.people_manage"
 PLAN: Final = "products.people_manage_planning"
@@ -31,6 +43,10 @@ INVITE: Final = "products.people_invite"
 SEARCH: Final = "products.directory_search"
 CATALOGUE: Final = "products.catalogue_manage"
 OUT_OF_SERVICE: Final = "products.equipment_out_of_service"
+MANAGE_PROJECTS: Final = "booking_type.manage:project"
+"""A planner's permission in the plan (M10 spec §3.6, §7.3)."""
+PLANNING_PLAN: Final = "products.planning_plan"
+PLANNING_ROLES: Final = "products.planning_roles"
 
 PERMISSIONS: Final = [Permission(name) for name in (MANAGE, PLAN, LOCATIONS, INVITE, SEARCH, CATALOGUE, OUT_OF_SERVICE)]
 
@@ -65,6 +81,18 @@ def _own_allowances(check: AuthCheck) -> bool:
     return own or _workspace_admin(check)
 
 
+def _planner(check: AuthCheck) -> bool:
+    """Planning's projects, clients, settings and reports (M10 spec §7.3): its planners and its admins."""
+    return check.workspace_id is not None and bool(
+        {"tenant.admin", "workspace.admin", MANAGE_PROJECTS} & check.permissions
+    )
+
+
+def _roles_arranger(check: AuthCheck) -> bool:
+    """Planning's open roles (M10 spec §4.1, §7.1): a planner, or whoever arranges People's teams."""
+    return _planner(check) or (check.workspace_id is not None and PLAN in check.permissions)
+
+
 ACTIONS: Final = [
     Action("products.people_write", _any_of(MANAGE)),
     Action("products.people_plan", _any_of(MANAGE, PLAN)),
@@ -75,6 +103,8 @@ ACTIONS: Final = [
     Action("products.equipment_qualifications", _workspace_admin),
     Action("products.leave_settings", _workspace_admin),
     Action("products.leave_allowances_read", _own_allowances),
+    Action(PLANNING_PLAN, _planner),
+    Action(PLANNING_ROLES, _roles_arranger),
 ]
 
 
