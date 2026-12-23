@@ -107,7 +107,7 @@ jobs:
       - name: Install the lowest versions
         working-directory: python
         run: uv sync --resolution lowest-direct --python 3.11
-      # Without the API reference's check: the reference is generated with the locked versions.
+      # Without the API references' checks that the versions here word otherwise: they're generated with the locked ones.
       - name: Library
         if: matrix.suite == 'library'
         working-directory: python
@@ -119,7 +119,10 @@ jobs:
       - name: Template packs
         if: matrix.suite == 'plugins'
         working-directory: python
-        run: uv run --no-sync pytest open-scheduler-products/tests
+        run: >-
+          uv run --no-sync pytest
+          --deselect=open-scheduler-products/tests/test_openapi.py::test_the_committed_document_is_current
+          open-scheduler-products/tests
       - name: AI plugin
         if: matrix.suite == 'plugins'
         working-directory: python

@@ -69,7 +69,8 @@ test-pg *ARGS:
 
 # Run the Python tests on SQLite with the lowest versions each package allows (`uv sync --resolution lowest-direct`), in
 # a throwaway copy of the files as they are, so uv.lock and the working environment stay. On PostgreSQL too when
-# OS_TEST_POSTGRES_URL names a throwaway database. The API reference is left out: it's generated with the locked versions.
+# OS_TEST_POSTGRES_URL names a throwaway database. The library's and the template packs' API references are left out:
+# they're generated with the locked versions.
 test-lowest:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -83,7 +84,9 @@ test-lowest:
     uv sync --resolution lowest-direct --python 3.11
     uv run --no-sync pytest --ignore=open-scheduler/tests/test_openapi_drift.py
     uv run --no-sync pytest open-scheduler-app/tests
-    uv run --no-sync pytest open-scheduler-products/tests
+    uv run --no-sync pytest \
+        --deselect=open-scheduler-products/tests/test_openapi.py::test_the_committed_document_is_current \
+        open-scheduler-products/tests
     uv run --no-sync pytest open-scheduler-ai/tests
 
 # Run the AI smoke cases against the provider in OPEN_SCHEDULER_AI_* (docs/ai.md), for a person to judge:
