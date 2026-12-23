@@ -348,7 +348,7 @@ wheels = [
 
 [[package]]
 name = "open-scheduler"
-version = "0.1.0rc1"
+version = "0.1.0"
 source = { editable = "../../python/open-scheduler" }
 dependencies = [
     { name = "alembic" },
@@ -380,7 +380,7 @@ provides-extras = ["postgres", "jwt", "server", "secrets"]
 
 [[package]]
 name = "open-scheduler-django-example"
-version = "0.1.0rc1"
+version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "django" },

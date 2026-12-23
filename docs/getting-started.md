@@ -5,7 +5,7 @@ next to your own routes, and web components for your pages (a timeline, a calend
 as React components. This guide shows the three ways to use the library, how to say when resources work and what
 bookings may do, how to put the elements on a page, and how plugins add to them.
 
-> **Status:** the v1 roadmap (M1–M10) is done, not yet released. The library v1 (M1–M6) covers:
+> **Status:** the v1 roadmap (M1–M10) is done, and 0.1.0 is its first release. The library v1 (M1–M6) covers:
 >
 > - the walking skeleton and the rules engine: calendars, time zones, booking rules, approvals, quotas and series;
 > - permissions and privacy;
@@ -16,8 +16,7 @@ bookings may do, how to put the elements on a page, and how plugins add to them.
 >
 > The app, the templates, the optional AI and the products are built on it (M7–M10: [self-hosting](self-hosting.md),
 > [templates](developers/templates.md), [AI](ai.md), [product plugins](developers/products.md)). The packages are on
-> PyPI and npm from 0.1.0 on; until then, install from a checkout of this repository. Names and APIs may still change
-> before the first release.
+> PyPI and npm. Before 1.0, a minor version may still change names and APIs ([changelog](../CHANGELOG.md)).
 
 ## Try the demo first
 
@@ -36,11 +35,11 @@ The demo host, [`examples/fastapi`](../examples/fastapi), is a small app built t
 Python 3.11 or newer, with SQLite or PostgreSQL 15 or newer:
 
 ```sh
-pip install -e path/to/open-scheduler/python/open-scheduler               # SQLite
-pip install -e "path/to/open-scheduler/python/open-scheduler[postgres]"   # PostgreSQL too (psycopg 3)
+pip install open-scheduler               # SQLite
+pip install 'open-scheduler[postgres]'   # PostgreSQL too (psycopg 3)
 ```
 
-With uv: `uv add --editable path/to/open-scheduler/python/open-scheduler`.
+With uv: `uv add open-scheduler`. From a checkout: `pip install -e path/to/open-scheduler/python/open-scheduler`.
 
 **With your app's versions.** The library works with SQLAlchemy 2.0 (from 2.0.4) and 2.1, Alembic 1.16 or newer,
 FastAPI 0.138 or newer and Pydantic 2.10 or newer; each package's `pyproject.toml` has the whole list. The Python tests
@@ -1219,8 +1218,9 @@ Each row is shaded where its resource doesn't work, and hatched where a blocked 
 holiday's, exception's or blocked period's name. A line marks the current time. A drag snaps to the grid of the
 booking's type, and bookings of `day` types show and edit whole days.
 
-`just build` writes a standalone bundle, with Bryntum Scheduler Community inside, to
-`js/elements/dist/standalone/os-elements.js`. Serve that file from your app and load it with a script tag:
+The npm package `@open-scheduler/elements` holds a standalone bundle, `dist/standalone/os-elements.js`, with Bryntum
+Scheduler Community inside (in a checkout, `just build` writes it to `js/elements/dist/standalone/`). Serve that file
+from your app and load it with a script tag:
 
 ```html
 <script type="module" src="/static/os-elements.js"></script>
@@ -1228,7 +1228,7 @@ booking's type, and bookings of `day` types show and edit whole days.
 <os-timeline api-base="/scheduler" workspace="WORKSPACE-ID" locale="de" view="week" date="2026-12-14"></os-timeline>
 ```
 
-An app with its own bundler imports the package instead, once it's on npm: `import '@open-scheduler/elements';`
+An app with its own bundler imports the npm package instead: `import '@open-scheduler/elements';`
 defines the element. Bryntum's Community packages (`@bryntum/core-community`, `@bryntum/grid-community` and
 `@bryntum/scheduler-community`, 8.0.2 or a later 8.0 patch, all at one version) are peer dependencies, so the app keeps
 a single copy of Bryntum.
@@ -3501,8 +3501,7 @@ A backend in another language (Java, .NET, Node, PHP, Go) runs Open Scheduler as
 REST API: the engine, `open-scheduler serve` or its image (below). Its users sign in with your identity
 provider, such as Keycloak, Auth0 or Microsoft Entra ID, and the API checks the provider's access token on each request.
 `open_scheduler.identity.JwtHooks` are the hooks that do this, and a Python app can mount them like any others. They
-need the `jwt` extra: `pip install 'open-scheduler[jwt]'` (on PyPI from 0.1.0 on; until then, install from a
-checkout, `pip install -e "path/to/open-scheduler/python/open-scheduler[jwt]"`).
+need the `jwt` extra: `pip install 'open-scheduler[jwt]'`.
 
 Here a backend signs its own tokens with a secret. Groups in the token map to roles, and the users the engine has seen
 are remembered so that reads and calendar feeds can name them:
@@ -3718,9 +3717,7 @@ print("booking.approve" in company_roles.permissions_for(User(id="erin", groups=
 
 The engine is the library's API run as a service of its own, for a backend in any language: `JwtHooks` built from
 environment variables, the built-in plugins, `/healthz`, `/readyz` and `/openapi.json`, CORS, a limit on request
-bodies, and the jobs. It needs the `jwt` and `server` extras, or the image (below). The packages are on PyPI from
-0.1.0 on; until then, install from a checkout,
-`pip install -e "path/to/open-scheduler/python/open-scheduler[jwt,server]"`.
+bodies, and the jobs. It needs the `jwt` and `server` extras, or the image (below).
 
 ```sh
 pip install 'open-scheduler[jwt,server]'
@@ -3778,8 +3775,7 @@ for a Service named `open-scheduler` are skipped, except `OPEN_SCHEDULER_PORT`, 
 | `SECRET_KEY`, `SECRET_KEY_OLD` | none | the key (at least 32 bytes; `_FILE` too) that seals secrets plugins store, such as AI keys; the old one while rotating |
 
 **Sealed secrets.** Plugins that store secrets, such as the AI plugin's keys, seal them with
-`OPEN_SCHEDULER_SECRET_KEY`, which needs the `secrets` extra (`pip install 'open-scheduler[jwt,server,secrets]'`;
-from a checkout until 0.1.0 is on PyPI). The
+`OPEN_SCHEDULER_SECRET_KEY`, which needs the `secrets` extra (`pip install 'open-scheduler[jwt,server,secrets]'`). The
 database records the key's fingerprint, and the engine refuses another key. To rotate, move the key to
 `OPEN_SCHEDULER_SECRET_KEY_OLD`, set the new one as `OPEN_SCHEDULER_SECRET_KEY`, and run
 `open-scheduler rotate-secrets --url <database>`, which re-seals every plugin's secrets in one transaction; afterwards

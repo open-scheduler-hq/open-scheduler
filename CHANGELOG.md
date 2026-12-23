@@ -5,10 +5,7 @@ All notable changes to Open Scheduler are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); before 1.0, a minor version may change APIs. The Python
 packages, the npm packages, the container images and the Helm chart share one version.
 
-## [0.1.0-rc.1] - 2026-12-23
-
-The release candidate of 0.1.0, to try before 0.1.0 itself: `pip install open-scheduler-app==0.1.0rc1`,
-`npm install @open-scheduler/core@next`, the images' tag `0.1.0rc1` and the chart's `--version 0.1.0-rc.1`.
+## [0.1.0] - 2026-12-23
 
 The first release of Open Scheduler: a self-hosted, MIT-licensed app for leave, equipment and rooms, and project
 staffing, and the scheduling engine underneath it, which you can build into your own product. It completes the v1
@@ -38,6 +35,26 @@ React components for the UI ([getting started](docs/getting-started.md)). The pa
 
 The core is and stays MIT, features never move from free to paid, your own AI key is never metered, and there is no
 telemetry ([our promises](README.md#our-promises)).
+
+### Changed since 0.1.0-rc.1
+
+Fixes only: no migration, and the API and the settings are the same.
+
+- **Invitations from People** end with what they were sent for: once the person is removed, has left, or their Email is
+  changed or cleared, accepting one is refused (403 `invitation.not_allowed`). Before, an invitation sent to a mistyped
+  address still let that address in after the Email was corrected. After correcting an Email, invite again.
+- **Signing in through a provider** makes no account when only an invitation lets the person in and it can no longer be
+  accepted (`oidc.not_allowed`). Before, it made an account that belonged to no organization.
+- **Custom fields:** a person or an item saved before the organization's own fields were on screen keeps their values.
+  Before, it lost them.
+- **Equipment & rooms' and Leave's settings** show what the server stored as soon as they say "Saved.", and compare the
+  next change with that: "Check them again" for a category no longer undoes limits just saved, and saving the limit per
+  person twice no longer makes two.
+- **The products' dialogs** no longer show the last person's or item's check or refusal under the new name.
+- **Answers that come late**, on a slow connection, no longer undo what you do meanwhile: a workspace made from a
+  template before its fields are on screen gets the template's values; "Describe it" doesn't replace what you began to
+  type; a page opened from a link stays, and its message with it. A message about one workspace doesn't follow to
+  another, and a refusal on screen follows a changed language.
 
 ### Added
 
@@ -337,4 +354,9 @@ MCP, the web app, and deployment. What it changed:
   are pinned by digest, with Dependabot configured; the engine's `docker run` example listens on `127.0.0.1` and runs
   read-only without capabilities.
 
+## [0.1.0-rc.1] - 2026-12-23
+
+The release candidate of 0.1.0, with everything above but "Changed since 0.1.0-rc.1".
+
+[0.1.0]: https://github.com/open-scheduler-hq/open-scheduler/releases/tag/v0.1.0
 [0.1.0-rc.1]: https://github.com/open-scheduler-hq/open-scheduler/releases/tag/v0.1.0-rc.1

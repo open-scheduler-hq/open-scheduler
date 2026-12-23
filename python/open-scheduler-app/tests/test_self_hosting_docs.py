@@ -316,7 +316,7 @@ PART_I = {
     ),
     "## Kubernetes (Helm)": (
         "helm install",
-        "oci://ghcr.io/open-scheduler-hq/charts/open-scheduler --version <version>",  # from 0.1.0 on
+        "oci://ghcr.io/open-scheduler-hq/charts/open-scheduler --version <version>",  # a release's
         "helm install scheduler deploy/helm/open-scheduler",  # an unreleased version, from a checkout
         "helm upgrade",
         "`publicUrl`",
@@ -406,17 +406,23 @@ RUN_IMAGE = re.compile(r"^docker run (?:[^\n]*\\\n)*[^\n]*", re.MULTILINE)  # th
 
 @pytest.mark.parametrize("page", [PAGE, REPO / "deploy" / "app" / "README.md"], ids=lambda page: page.parent.name)
 def test_the_image_the_docs_build_is_the_one_they_run(page: Path) -> None:
-    """`docker build -t open-scheduler-app`, then `docker run … open-scheduler-app:dev`: no such image."""
+    """`docker build -t open-scheduler-app`, then `docker run … open-scheduler-app:dev`: no such image. A page whose
+    command starts the published image names the built one to start in its place."""
     text = page.read_text(encoding="utf-8")
+    words = " ".join(text.split())
     run = " ".join(RUN_IMAGE.findall(text))
     tags = BUILD_TAG.findall(text)
     assert tags and run
     for tag in tags:
-        assert re.search(rf"\s{re.escape(tag)}(\s|$)", run), f"{tag} is built, but the run starts another image"
+        in_place = "ghcr.io/open-scheduler-hq/open-scheduler:" in run and (
+            f"start `{tag}` in place of the published image" in words
+        )
+        runs = re.search(rf"\s{re.escape(tag)}(\s|$)", run)
+        assert runs or in_place, f"{tag} is built, but the run starts another image"
 
 
-def test_the_chart_s_quick_start_says_the_image_isn_t_published_yet() -> None:
-    """The chart's quick start pulled an image no release has published yet."""
+def test_the_chart_s_quick_start_says_how_to_install_an_unreleased_version() -> None:
+    """No release has published that version's image: it's built and named."""
     readme = (CHART / "README.md").read_text(encoding="utf-8")
     quick_start = readme.split("\n## ", 1)[0]
     assert "image.repository" in quick_start and "just app-image" in quick_start
@@ -448,7 +454,7 @@ def test_the_page_explains_the_start_page_and_the_sample_company() -> None:
         "Include sample bookings",
         "FROM ghcr.io/open-scheduler-hq/open-scheduler-engine",
         "pip install open-scheduler-products==<version>",
-        "from 0.1.0 on",  # on PyPI; a version not released yet from a checkout
+        "a version that isn't released yet",  # it isn't on PyPI: from a checkout
         "docs/developers/templates.md",
     ):
         assert phrase in words, phrase

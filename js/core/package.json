@@ -1,6 +1,6 @@
 {
   "name": "@open-scheduler/core",
-  "version": "0.1.0-rc.1",
+  "version": "0.1.0",
   "description": "Headless Open Scheduler client: typed REST client, timeline data for Bryntum Scheduler, translations.",
   "keywords": [
     "scheduling",

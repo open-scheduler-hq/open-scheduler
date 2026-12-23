@@ -169,7 +169,9 @@ first tag short: from then on the docs name PyPI projects that nothing reserves 
 
 2. **The changelog.** In `CHANGELOG.md`, `## [Unreleased]` becomes `## [0.1.0] - <today's date>`, and the links at
    the bottom get `[0.1.0]: https://github.com/open-scheduler-hq/open-scheduler/releases/tag/v0.1.0`. That section is
-   the release's text: `python3 scripts/release_notes.py v0.1.0` prints it as the release will show it.
+   the release's text: `python3 scripts/release_notes.py v0.1.0` prints it as the release will show it. Two install
+   commands name the last release, which `just bump-version` leaves alone: the README's quick start
+   (`git clone --branch v0.1.0`) and the `docker run` in `docs/self-hosting.md`.
 
 3. **Check it locally:**
 

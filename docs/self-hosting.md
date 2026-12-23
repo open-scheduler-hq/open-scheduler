@@ -1,27 +1,30 @@
 # Self-hosting Open Scheduler
 
-> **Status:** the v1 roadmap is done, not yet released. This page covers installing the app (from a checkout, with
-> Docker, Docker Compose or Helm), its accounts, sessions, first-run setup, email, sign-in with an OIDC provider, its
-> web app and its admin screens. The web app uses the same APIs any client can: `/api/app/v1/…` for accounts and
-> sessions, `/api/v1/…` for scheduling (the library's API, see [getting started](getting-started.md)).
+This page covers installing the app (with pip, Docker, Docker Compose or Helm), its accounts, sessions, first-run
+setup, email, sign-in with an OIDC provider, its web app and its admin screens. The web app uses the same APIs any
+client can: `/api/app/v1/…` for accounts and sessions, `/api/v1/…` for scheduling (the library's API, see [getting
+started](getting-started.md)).
 
 The Open Scheduler app is the library with what a host would otherwise build itself: people sign in with an email
 and a password, belong to organizations (each one a tenant of the library), and use the library's API with their
 session. It keeps its data in the same database as the library, in tables of its own (`osa_…`).
 
-## Installing from source
+## Installing with pip
 
-You need Python 3.11 or later and [uv](https://docs.astral.sh/uv/). From the repository's `python` folder:
+You need Python 3.11 or later, best in a virtual environment of its own:
 
 ```sh
-uv sync
-uv run open-scheduler app serve
+pip install open-scheduler-app      # with PostgreSQL's driver: 'open-scheduler-app[postgres]'
+open-scheduler app serve
 ```
 
 That serves the app on `http://localhost:8080`, with a SQLite database and a secret key in the folder `data` (created,
-mode 0700, in the folder you run it from). From a checkout, build the web app once first (`just app-web`, see
-[The web app](#the-web-app)); without it the API works and every page says the web app isn't built. It migrates the database first; `open-scheduler app migrate` does only
-that, for deployments that migrate as a separate step.
+mode 0700, in the folder you run it from), and logs the code for the [first-run setup](#first-run). It migrates the
+database first; `open-scheduler app migrate` does only that, for deployments that migrate as a separate step.
+
+**From a checkout** you need [uv](https://docs.astral.sh/uv/) instead: in the repository's `python` folder, `uv sync`,
+then `uv run open-scheduler app serve`. Build the web app once first (`just app-web`, see [The web app](#the-web-app));
+without it the API works and every page says the web app isn't built.
 
 `open-scheduler app serve --check` prints every setting (secrets as `(set)`) and every problem, and exits; it creates
 nothing. Every other command refuses to run when the database or the secret key isn't there, naming the absolute path
@@ -32,19 +35,22 @@ started, else 503 with the kind of wait ("the database isn't up to date"); the l
 
 ## Docker
 
-The app's image holds the library, the app and its web app, and runs `open-scheduler app serve` on port 8080. Releases
-will publish it as `ghcr.io/open-scheduler-hq/open-scheduler:<version>`; until then, build it from a checkout with
-`just app-image` (or `docker build -f deploy/app/Dockerfile -t open-scheduler-app:dev .` from the repository's root). It
-has no PostgreSQL driver: psycopg is LGPL-3.0, and the project never bundles it. `just app-image postgres`, which
-passes `--build-arg EXTRAS=postgres`, builds one with it.
+The app's image holds the library, the app and its web app, and runs `open-scheduler app serve` on port 8080. Each
+release publishes it as `ghcr.io/open-scheduler-hq/open-scheduler:<version>`, for amd64 and arm64. It has no PostgreSQL
+driver: psycopg is LGPL-3.0, and the project never bundles it.
 
 ```sh
 docker run -d --name open-scheduler -p 127.0.0.1:8080:8080 -v open-scheduler-data:/data \
   -e OPEN_SCHEDULER_PUBLIC_URL=http://localhost:8080 \
   --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
-  open-scheduler-app:dev
+  ghcr.io/open-scheduler-hq/open-scheduler:0.1.0
 docker logs open-scheduler        # "… open http://localhost:8080/setup and enter the setup code …"
 ```
+
+To build the image yourself, run `just app-image` in a checkout (or
+`docker build -f deploy/app/Dockerfile -t open-scheduler-app:dev .` from the repository's root), and start
+`open-scheduler-app:dev` in place of the published image. `just app-image postgres`, which passes
+`--build-arg EXTRAS=postgres`, builds one with the PostgreSQL driver.
 
 - `/data` holds the SQLite database and the secret key the app makes at its first start. Keep the volume: a new key
   can't read what the old one sealed.
@@ -213,7 +219,7 @@ change them. Beside `open-scheduler.db` there are then two more files while the 
 
 ## Kubernetes (Helm)
 
-The chart `deploy/helm/open-scheduler` runs the app on Kubernetes 1.29 or later. From 0.1.0 on, each release
+The chart `deploy/helm/open-scheduler` runs the app on Kubernetes 1.29 or later. Each release
 publishes it to GHCR as an OCI chart (Helm 3.8 or later installs those), and it runs that release's image:
 
 ```sh
@@ -396,7 +402,7 @@ RUN pip install open-scheduler-products==<version>
 USER 10001:10001
 ```
 
-The package's version moves with the engine's: install the same one. It's on PyPI from 0.1.0 on; for a version
+The package's version moves with the engine's: install the same one, from PyPI. For a version
 that isn't released yet, copy `python/open-scheduler-products` from a checkout into the build and `pip install` that
 folder instead.
 

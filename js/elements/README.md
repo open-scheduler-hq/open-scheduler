@@ -11,6 +11,13 @@ Bryntum Community (MIT):
 | `<os-list>`         | bookings as a list, or the requests to approve                                                   |
 | `<os-balances>`     | quota balances, and bridge days                                                                  |
 
+```sh
+npm install @open-scheduler/elements \
+  @bryntum/core-community @bryntum/grid-community @bryntum/scheduler-community
+# for <os-calendar>:
+npm install @bryntum/calendar-community
+```
+
 ```ts
 import '@open-scheduler/elements';
 ```
@@ -27,8 +34,7 @@ dependencies, so a page has one copy of Bryntum.
 The package bundles Bryntum's styles and Font Awesome Free's icon font (the standalone file all of Bryntum): their
 licenses are in `THIRD_PARTY_NOTICES.md`.
 
-The packages are on npm from 0.1.0 on; before that, build them from a checkout of the repository (`just build`)
-and pack them (`pnpm pack` in `js/core` and `js/elements`). See [Getting
+See [Getting
 started](https://github.com/open-scheduler-hq/open-scheduler/blob/main/docs/getting-started.md), sections 8 and 16.
 
 MIT licensed.

@@ -16,8 +16,7 @@ const { data, error } = await client.GET('/v1/workspaces');
 
 `@bryntum/scheduler-community` (8.0.2 or a later 8.0 patch) is an optional peer dependency, for the timeline's data.
 
-The packages are on npm from 0.1.0 on; before that, build them from a checkout of the repository (`just build`)
-and pack them (`pnpm pack` in `js/core`). See [Getting
+Install it with `npm install @open-scheduler/core`. See [Getting
 started](https://github.com/open-scheduler-hq/open-scheduler/blob/main/docs/getting-started.md).
 
 MIT licensed.

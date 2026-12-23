@@ -5,7 +5,7 @@ in a volume or PostgreSQL. [The self-hosting
 guide](https://github.com/open-scheduler-hq/open-scheduler/blob/main/docs/self-hosting.md#kubernetes-helm) explains it
 step by step; `values.yaml` describes every value.
 
-From 0.1.0 on, each release publishes the chart to GHCR as an OCI chart, and it runs that release's image:
+Each release publishes the chart to GHCR as an OCI chart, and it runs that release's image:
 
 ```sh
 helm install scheduler oci://ghcr.io/open-scheduler-hq/charts/open-scheduler --version <version> \

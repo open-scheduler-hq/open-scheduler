@@ -2,7 +2,7 @@
 # Its own uv project, so it uses the library the way any outside project would.
 [project]
 name = "open-scheduler-flask-example"
-version = "0.1.0rc1"
+version = "0.1.0"
 description = "Open Scheduler embedded in Flask: Flask's session, the API under /scheduler/ through a2wsgi"
 requires-python = ">=3.11"
 license = "MIT"
@@ -24,8 +24,7 @@ build-backend = "hatchling.build"
 packages = ["scheduler_app"]
 
 [tool.uv.sources]
-# This repository's library. A project of your own will install `open-scheduler` from PyPI once it's published (not
-# yet: until then, from a checkout like this).
+# This repository's library. A project of your own installs `open-scheduler` from PyPI, and needs no such line.
 open-scheduler = { path = "../../python/open-scheduler", editable = true }
 
 [dependency-groups]

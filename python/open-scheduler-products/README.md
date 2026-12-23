@@ -14,8 +14,8 @@ template, its roles, its setup questions, its pages and its emails.
   CSV import, and invitations.
 
 Each product's template, `products.leave`, `products.equipment` or `products.planning`, comes with sample people,
-things and bookings; `GET /v1/templates` lists them. The Open Scheduler app includes this package. It's on PyPI
-from 0.1.0 on; before that, install it from a checkout of the repository.
+things and bookings; `GET /v1/templates` lists them. The Open Scheduler app includes this package; a
+host of the library or the engine installs it with `pip install open-scheduler-products`.
 
 The guides: [Leave](https://github.com/open-scheduler-hq/open-scheduler/blob/main/docs/products/leave.md),
 [Equipment & rooms](https://github.com/open-scheduler-hq/open-scheduler/blob/main/docs/products/equipment.md) and

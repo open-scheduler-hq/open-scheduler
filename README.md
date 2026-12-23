@@ -11,7 +11,8 @@ or embed the same scheduling engine in your own product.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-2563eb)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-2563eb)](docs/getting-started.md#install)
-[![Status: preparing 0.1.0](https://img.shields.io/badge/status-preparing%200.1.0-f59e0b)](CHANGELOG.md)
+[![Release](https://img.shields.io/github/v/release/open-scheduler-hq/open-scheduler?color=2563eb)](CHANGELOG.md)
+[![CI](https://github.com/open-scheduler-hq/open-scheduler/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/open-scheduler-hq/open-scheduler/actions/workflows/ci.yml)
 
 [Quick start](#quick-start) · [Three products](#three-products) · [Embed it](#build-it-into-your-product) · [Self-hosting](docs/self-hosting.md) · [Documentation](#documentation)
 
@@ -41,14 +42,15 @@ the project plan, with their capacity that week already reduced.
 ## Quick start
 
 > [!NOTE]
-> **Open Scheduler isn't released yet.** Everything described here is built, and 0.1.0 is being prepared. From
-> 0.1.0 on, each release publishes the packages to PyPI and npm and the images and the Helm chart to GHCR; until
-> then it runs from a checkout, and APIs may still change.
+> **0.1.0 is the first release.** It's complete enough to use; before 1.0, a minor version may still change APIs
+> ([changelog](CHANGELOG.md)). Each release publishes the packages to PyPI and npm, and the images and the Helm chart
+> to GHCR.
 
-You need Docker with Compose 2.24 or later, and a checkout of this repository:
+You need Docker with Compose 2.24 or later:
 
 ```sh
-cd deploy/compose
+git clone --branch v0.1.0 https://github.com/open-scheduler-hq/open-scheduler.git
+cd open-scheduler/deploy/compose
 docker compose up -d --build
 docker compose logs app | grep "setup code"    # the address and your one-time setup code
 ```
@@ -117,8 +119,8 @@ The AI only suggests; a person always confirms. [What is sent and kept](docs/ai.
 | A backend in another language | The headless engine in a container, with your identity provider's tokens | [Guide](docs/getting-started.md#18-service-mode-tokens-from-your-identity-provider) · [Spring Boot](examples/spring-boot) |
 | A web frontend | Web components or React components | [Guide](docs/getting-started.md#16-the-elements) · [React](examples/react) · [plain HTML](examples/plain-html) |
 
-[Create the tables](docs/getting-started.md#create-the-tables), then mount the API in your app. Three hooks connect it
-to your login:
+`pip install open-scheduler`, [create the tables](docs/getting-started.md#create-the-tables), then mount the API in
+your app. Three hooks connect it to your login:
 
 <!-- The embedding example: python/open-scheduler/tests/test_docs.py runs it and calls it. -->
 ```python
@@ -148,8 +150,8 @@ app.add_middleware(SessionMiddleware, secret_key=os.environ["SESSION_SECRET"])  
 app.mount("/scheduler", create_app("sqlite:///scheduler.db", MyHooks()))
 ```
 
-Then put the timeline on a page. `just build` writes the elements' standalone bundle to
-`js/elements/dist/standalone/os-elements.js`; serve that file from your app, here as `/static/os-elements.js`:
+Then put the timeline on a page. The npm package `@open-scheduler/elements` holds a standalone bundle,
+`dist/standalone/os-elements.js`; serve that file from your app, here as `/static/os-elements.js`:
 
 ```html
 <script type="module" src="/static/os-elements.js"></script>
@@ -157,7 +159,7 @@ Then put the timeline on a page. `just build` writes the elements' standalone bu
 <os-timeline api-base="/scheduler" workspace="WORKSPACE-ID" view="week"></os-timeline>
 ```
 
-To see it running first, run `just setup`, then `just demo`, and open <http://127.0.0.1:8000>
+To see it running first, run `just setup` in a checkout, then `just demo`, and open <http://127.0.0.1:8000>
 ([what you need](docs/getting-started.md#try-the-demo-first)).
 
 ## Documentation

@@ -8,9 +8,9 @@ German, on phones too. It includes the template packs (vacation, equipment booki
 AI, with your own key.
 
 Run it with `open-scheduler app serve`, in its container image, with Docker Compose or with the Helm chart:
-[Self-hosting](https://github.com/open-scheduler-hq/open-scheduler/blob/main/docs/self-hosting.md) covers each. The
-package is on PyPI from 0.1.0 on; before that, build it from a checkout of the repository (the wheel's build runs
-the web app's build, which needs pnpm).
+[Self-hosting](https://github.com/open-scheduler-hq/open-scheduler/blob/main/docs/self-hosting.md) covers each.
+`pip install open-scheduler-app` brings the web app too; building the wheel from a checkout of the repository runs the
+web app's build, which needs pnpm.
 
 The wheel bundles the web app's JavaScript, which includes Bryntum Scheduler, Grid and Calendar Community, React and
 other packages; their licenses are in `open_scheduler_app/web_dist/THIRD_PARTY_NOTICES.md`.

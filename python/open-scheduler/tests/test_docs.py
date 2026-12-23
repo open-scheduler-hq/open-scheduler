@@ -966,7 +966,7 @@ def test_the_releasing_guide_is_linked_for_contributors() -> None:
         assert "docs/developers/releasing.md" in page.read_text(encoding="utf-8"), page
 
 
-# Pages that told people nothing is published yet: from 0.1.0 on the packages, the images and the chart are.
+# Pages that told people nothing is published yet: since 0.1.0 the packages, the images and the chart are.
 INSTALL_PAGES = (
     README,
     GUIDE,
@@ -975,14 +975,16 @@ INSTALL_PAGES = (
     REPO / "deploy" / "helm" / "open-scheduler" / "README.md",
     *sorted(REPO.glob("python/*/README.md")),
     *(REPO / "js" / name / "README.md" for name in ("core", "elements", "react")),
+    *sorted(REPO.glob("examples/*/README.md")),
+    *sorted(REPO.glob("examples/*/pyproject.toml")),
 )
 
 
 @pytest.mark.parametrize("page", INSTALL_PAGES, ids=lambda page: page.relative_to(REPO).as_posix())
 def test_no_page_says_the_packages_are_never_published(page: Path) -> None:
-    """A release publishes every package, image and the chart (docs/developers/releasing.md): a page may still say how
-    to install from a checkout until 0.1.0, but not that nothing is published."""
-    words = " ".join(page.read_text(encoding="utf-8").split())
+    """A release publishes every package, image and the chart (docs/developers/releasing.md): a page may say how to
+    install a version that isn't released yet from a checkout, but not that nothing is published."""
+    words = " ".join(page.read_text(encoding="utf-8").replace("\n#", "\n").split())
     for stale in (
         "isn't on PyPI yet",
         "aren't on npm yet",
@@ -992,5 +994,9 @@ def test_no_page_says_the_packages_are_never_published(page: Path) -> None:
         "aren't published yet",
         "isn't published to a chart repository yet",
         "until it's on PyPI",
+        "rom 0.1.0 on",
+        "once it's published",
+        "once it's on npm",
+        "Open Scheduler isn't released yet",
     ):
         assert stale not in words, stale
