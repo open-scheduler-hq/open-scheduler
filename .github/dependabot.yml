@@ -4,8 +4,12 @@
 # before it gets here; security updates don't wait. The images the release workflow runs QEMU and BuildKit from are
 # pinned in its `env` and moved by hand: Dependabot reads only `FROM` lines.
 # At most 5 open pull requests per ecosystem; CI tests each.
-# A requirement moves only where it doesn't allow the new version (`increase-if-necessary`): the lowest versions the
-# packages accept are their users' business, and the examples' locks hold them too.
+# The lowest versions the packages accept are their users' business, and the examples' locks hold them too. So a
+# requirement moves only where it doesn't allow the new version (`increase-if-necessary`), and in Python never
+# (`lockfile-only`): the other setting doesn't reach Dependabot's uv updater (dependabot-core #16112), which then raises
+# them all. So a Python dependency's new version beyond a requirement's upper limit isn't proposed, not even as a
+# security update (the alert then says that no update is possible): `uv tree --outdated --depth 2`, in python/, shows
+# the latest versions.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -43,7 +47,7 @@ updates:
 
   - package-ecosystem: uv
     directory: /python
-    versioning-strategy: increase-if-necessary
+    versioning-strategy: lockfile-only
     schedule:
       interval: weekly
     cooldown:

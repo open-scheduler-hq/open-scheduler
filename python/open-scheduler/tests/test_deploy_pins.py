@@ -132,11 +132,13 @@ def test_dependabot_moves_the_pins() -> None:
 
 def test_an_update_leaves_what_the_packages_accept_alone() -> None:
     """A package's lowest versions are its users' business, and a raised one makes the examples' locks stale: an update
-    moves the lock, and a requirement only where it doesn't allow the new version."""
+    moves the lock, and in npm's packages a requirement that doesn't allow the new version. In uv's only the lock:
+    `increase-if-necessary` never reaches Dependabot's uv updater (dependabot-core #16112), which then raises every
+    requirement."""
     config = yaml.safe_load((REPO / ".github" / "dependabot.yml").read_text(encoding="utf-8"))
     updates = {update["package-ecosystem"]: update for update in config["updates"]}
-    for name in ("uv", "npm"):
-        assert updates[name].get("versioning-strategy") == "increase-if-necessary", name
+    strategies = {name: updates[name].get("versioning-strategy") for name in ("uv", "npm")}
+    assert strategies == {"uv": "lockfile-only", "npm": "increase-if-necessary"}
 
 
 def test_dependabot_leaves_the_decisions_to_us() -> None:
