@@ -75,7 +75,7 @@
     "@bryntum/scheduler-community": "8.0.2",
     "@types/node": "^24.19.4",
     "happy-dom": "^21.0.4",
-    "typescript": "~5.9.3",
+    "typescript": "~7.0.2",
     "vite": "^8.4.1",
     "vitest": "^5.1.2"
   },
