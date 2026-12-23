@@ -5,7 +5,7 @@
   "description": "React 18, for running @open-scheduler/react's tests on it too (vitest.react18.config.ts).",
   "license": "MIT",
   "devDependencies": {
-    "react": "18.3.1",
+    "react": "19.3.1",
     "react-dom": "18.3.1"
   }
 }
