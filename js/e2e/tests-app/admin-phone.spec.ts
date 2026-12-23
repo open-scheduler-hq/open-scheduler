@@ -142,6 +142,13 @@ for (const viewport of [
         .getByRole('table', { name: t('app.instance.users') })
         .getByRole('row')
         .filter({ hasText: PEOPLE.bob.email });
+      // The accounts come 50 at a time in the order of their random ids, and the tests before this one made many: Bob's
+      // row may be on any page.
+      const more = page.getByRole('button', { name: t('app.showMore'), exact: true });
+      await expect(async () => {
+        if ((await bobRow.count()) === 0) await more.click({ timeout: 1000 });
+        await expect(bobRow).toBeVisible({ timeout: 1000 });
+      }).toPass({ timeout: 30_000 });
       await openRowActions(bobRow);
       await bobRow.getByRole('button', { name: t('app.users.resetLinkButton'), exact: true }).click();
       const link = page.getByLabel(t('app.users.resetLink', { email: PEOPLE.bob.email }), { exact: true });

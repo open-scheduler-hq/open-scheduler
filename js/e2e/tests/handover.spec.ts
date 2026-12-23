@@ -9,6 +9,7 @@ import {
   type Booking,
   bar,
   booking,
+  box,
   closeWindows,
   create,
   formField,
@@ -93,7 +94,7 @@ test('the overdue tablet shows its tail up to now, and the list’s Overdue find
   const tail = tablets.locator('.os-overdue-tail');
   await expect(tail).toHaveCount(1);
   await expect(tail).toHaveAttribute('title', /^Overdue since /);
-  expect((await tail.boundingBox())?.width ?? 0).toBeGreaterThan(10);
+  expect((await box(tail)).width).toBeGreaterThan(10);
   await expect((await bar(page, talk, 'Tablets')).locator('.b-sch-event')).toHaveClass(/os-overdue/);
 
   const id = await workspaceId(page, 'Loans'); // signed in already: the list page opens as Alice

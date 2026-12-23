@@ -49,11 +49,10 @@ test('the tentative allocation is hatched, marked in the strip, and "Hide tentat
   await expect((await stripCell(page, 'Chris', '2026-12-14')).locator('.os-u-tentative')).toHaveCount(1);
   // The cell's percentage paints above the band: the band sits under the text in the cell's own stack.
   // (Measured on screen: the text's darkest pixel went from rgb(154 154 154) to rgb(31 31 31).)
-  const stack = await (await stripCell(page, 'Chris', '2026-12-14')).evaluate((cell) => {
-    const band = cell.querySelector('.os-u-tentative');
-    return band ? [getComputedStyle(cell).isolation, Number(getComputedStyle(band).zIndex) < 0] : [];
-  });
-  expect(stack).toEqual(['isolate', true]);
+  // Asserted with retries: a late read draws the strip again, and a cell taken out of the page has no computed style.
+  const cell = await stripCell(page, 'Chris', '2026-12-14');
+  await expect(cell).toHaveCSS('isolation', 'isolate');
+  await expect(cell.locator('.os-u-tentative')).toHaveCSS('z-index', '-1');
   // Alice's allocations are firm: no band.
   await expect((await stripCell(page, 'Alice', '2026-12-14')).locator('.os-u-tentative')).toHaveCount(0);
 

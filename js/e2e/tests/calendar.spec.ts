@@ -450,8 +450,8 @@ test('a timed request in the week view is hatched on its block, which Bryntum pa
     `os-calendar .b-day-view-day-container .b-cal-event-wrap[data-event-id="${away.id}"].os-pending .b-cal-event-body`,
   );
   await expect(block.first()).toBeVisible();
-  const stripes = await block.first().evaluate((node) => getComputedStyle(node).backgroundImage);
-  expect(stripes).toContain('rgba(255, 255, 255, 0.45)'); // the other views' light hatch: the text keeps 4.5:1
+  // The other views' light hatch: the text keeps 4.5:1. With retries: an entry drawn again has no style.
+  await expect(block.first()).toHaveCSS('background-image', /rgba\(255, 255, 255, 0\.45\)/);
 });
 
 test('a day view that cannot scroll down to 7 AM stays put while the user holds it, instead of jumping late', async ({
