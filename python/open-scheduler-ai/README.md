@@ -6,7 +6,7 @@ key. Providers: Anthropic, OpenAI and any OpenAI-compatible endpoint (Ollama, vL
 endpoint, …).
 
 Install a provider's SDK with its extra: `pip install 'open-scheduler-ai[anthropic]'` or `'open-scheduler-ai[openai]'`
-(the OpenAI SDK also serves compatible endpoints). The package isn't published yet: until then, install it
+(the OpenAI SDK also serves compatible endpoints). The package is on PyPI from 0.1.0 on; before that, install it
 from a checkout of the repository (`pip install -e "path/to/open-scheduler/python/open-scheduler-ai[openai]"`). See [the
 AI guide](https://github.com/open-scheduler-hq/open-scheduler/blob/main/docs/ai.md).
 

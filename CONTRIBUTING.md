@@ -41,6 +41,12 @@ After changing an API route, `just gen-client` regenerates the OpenAPI documents
   when you write about plugins.
 - A change that users or hosts notice gets a line in [CHANGELOG.md](CHANGELOG.md), under `## [Unreleased]`.
 
+## Releases
+
+A tag `v<version>` publishes every package, the images and the Helm chart from one commit, signed, with no stored
+token. [docs/developers/releasing.md](docs/developers/releasing.md) is the maintainers' guide: the one-time setup,
+making a release, pre-releases, verifying one, and what to do when a job fails.
+
 ## Signing off your commits
 
 Every commit carries a `Signed-off-by:` line with your name and email, which `git commit -s` adds. It says that you

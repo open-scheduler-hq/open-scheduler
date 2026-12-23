@@ -3,6 +3,7 @@
 *
 !python/pyproject.toml
 !python/uv.lock
+!python/build-constraints.txt
 !python/open-scheduler/pyproject.toml
 !python/open-scheduler/README.md
 !python/open-scheduler/LICENSE

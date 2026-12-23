@@ -316,6 +316,8 @@ PART_I = {
     ),
     "## Kubernetes (Helm)": (
         "helm install",
+        "oci://ghcr.io/open-scheduler-hq/charts/open-scheduler --version <version>",  # from 0.1.0 on
+        "helm install scheduler deploy/helm/open-scheduler",  # an unreleased version, from a checkout
         "helm upgrade",
         "`publicUrl`",
         "--build-arg EXTRAS=postgres",
@@ -445,7 +447,8 @@ def test_the_page_explains_the_start_page_and_the_sample_company() -> None:
         "New workspace",
         "Include sample bookings",
         "FROM ghcr.io/open-scheduler-hq/open-scheduler-engine",
-        "pip install open-scheduler-products",
+        "pip install open-scheduler-products==<version>",
+        "from 0.1.0 on",  # on PyPI; a version not released yet from a checkout
         "docs/developers/templates.md",
     ):
         assert phrase in words, phrase

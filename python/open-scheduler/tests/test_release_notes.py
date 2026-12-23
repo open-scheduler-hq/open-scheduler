@@ -182,10 +182,11 @@ def test_the_release_publishes_the_changelogs_section_and_checks_it_before_pushi
     """The release's body is the changelog's section, not GitHub's list of commits; the build job asks for it first, so
     a tag without its section fails before any image is pushed."""
     workflow = (REPO / ".github" / "workflows" / "release.yml").read_text("utf-8")
-    build = workflow[workflow.index("\n  build:\n") : workflow.index("\n  publish:\n")]
-    publish = workflow[workflow.index("\n  publish:\n") :]
+    build = workflow[workflow.index("\n  build:\n") : workflow.index("\n  images:\n")]
+    release = workflow[workflow.index("\n  release:\n") :]
     assert "--generate-notes" not in workflow
     assert 'python3 scripts/release_notes.py "$TAG" > /dev/null' in build
+    assert build.index("scripts/release_notes.py") < build.index("just dists")
     assert build.index("scripts/release_notes.py") < build.index("Build the engine's image")
-    assert 'python3 scripts/release_notes.py "$TAG" > "$RUNNER_TEMP/notes.md"' in publish
-    assert '--notes-file "$RUNNER_TEMP/notes.md"' in publish
+    assert 'python3 scripts/release_notes.py "$TAG" > "$RUNNER_TEMP/notes.md"' in release
+    assert '--notes-file "$RUNNER_TEMP/notes.md"' in release

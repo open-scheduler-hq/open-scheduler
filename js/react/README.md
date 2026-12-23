@@ -21,7 +21,7 @@ npm install @bryntum/calendar-community
 
 React 18 or newer. Bryntum's Community packages are peer dependencies, so a page has one copy of them.
 
-The packages aren't on npm yet: until then, build them from a checkout of the repository (`just build`),
+The packages are on npm from 0.1.0 on; before that, build them from a checkout of the repository (`just build`),
 pack them (`pnpm pack` in `js/core`, `js/elements` and `js/react`) and install the three tarballs.
 
 ## Use

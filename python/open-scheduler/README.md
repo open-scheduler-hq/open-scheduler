@@ -15,7 +15,7 @@ things.
 - **Service mode** for backends in any language: `open-scheduler serve` with JWT/JWKS sign-in, also as a container
   image.
 
-The packages aren't published yet: until then, install from a checkout of the repository (`pip install -e
+The packages are on PyPI from 0.1.0 on; before that, install from a checkout of the repository (`pip install -e
 "path/to/open-scheduler/python/open-scheduler"`). Python 3.11 or newer, with SQLite or PostgreSQL 15 or newer (the
 `postgres` extra). The extras `jwt` and `server` are for service mode, `secrets` for sealed secrets.
 

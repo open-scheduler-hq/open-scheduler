@@ -1,22 +1,24 @@
 # Open Scheduler's Helm chart
 
 Open Scheduler on Kubernetes 1.29 or later: the app's web pods, optionally a worker and a migration Job, with SQLite
-in a volume or PostgreSQL. [The self-hosting guide](../../../docs/self-hosting.md) ("Kubernetes") explains it step by
-step; `values.yaml` describes every value.
+in a volume or PostgreSQL. [The self-hosting
+guide](https://github.com/open-scheduler-hq/open-scheduler/blob/main/docs/self-hosting.md#kubernetes-helm) explains it
+step by step; `values.yaml` describes every value.
 
-The chart isn't published to a chart repository yet: install it from a checkout.
+From 0.1.0 on, each release publishes the chart to GHCR as an OCI chart, and it runs that release's image:
 
 ```sh
-helm install scheduler deploy/helm/open-scheduler --namespace scheduler --create-namespace \
-  --set publicUrl=https://scheduler.example.com
+helm install scheduler oci://ghcr.io/open-scheduler-hq/charts/open-scheduler --version <version> \
+  --namespace scheduler --create-namespace --set publicUrl=https://scheduler.example.com
 kubectl -n scheduler get secret scheduler-open-scheduler -o jsonpath='{.data.setupCode}' | base64 -d; echo
 ```
 
 `publicUrl` is required: the address people open. Open `https://scheduler.example.com/setup` and enter that code;
 `helm install` prints the same commands with the release's names.
 
-Until the first release, no image is published: build it (`just app-image`), push it to a registry the cluster can
-pull from, and add `--set image.repository=registry.example.com/open-scheduler --set image.tag=…` to the install.
+A version that isn't released yet installs from a checkout, `helm install scheduler deploy/helm/open-scheduler …`,
+with an image you build (`just app-image`) and push to a registry the cluster can pull from. Add
+`--set image.repository=registry.example.com/open-scheduler --set image.tag=…` to the install.
 
 ## SQLite or PostgreSQL
 

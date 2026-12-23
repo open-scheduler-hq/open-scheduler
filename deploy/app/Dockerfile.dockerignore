@@ -7,6 +7,7 @@
 !THIRD_PARTY_NOTICES.md
 !python/pyproject.toml
 !python/uv.lock
+!python/build-constraints.txt
 !python/*/LICENSE
 !python/open-scheduler/pyproject.toml
 !python/open-scheduler/README.md

@@ -54,10 +54,11 @@ RUN set --; \
     for extra in $(echo "$EXTRAS" | tr ',' ' '); do set -- "$@" --extra "$extra"; done; \
     # The workspace's members are the wheels; the export is everything else, locked and hashed.
     uv export --frozen --no-dev --package open-scheduler-app --no-emit-workspace "$@" -o /dist/requirements.txt; \
-    uv build --package open-scheduler --wheel --out-dir /dist; \
-    uv build --package open-scheduler-products --wheel --out-dir /dist; \
-    uv build --package open-scheduler-ai --wheel --out-dir /dist; \
-    uv build --package open-scheduler-app --wheel --out-dir /dist; \
+    # The build backend pinned by hash (python/build-constraints.txt).
+    for package in open-scheduler open-scheduler-products open-scheduler-ai open-scheduler-app; do \
+        uv build --build-constraints build-constraints.txt --require-hashes --package "$package" --wheel \
+            --out-dir /dist; \
+    done; \
     pip install --no-cache-dir --no-warn-script-location --prefix=/install --require-hashes -r /dist/requirements.txt; \
     pip install --no-cache-dir --no-warn-script-location --prefix=/install --no-deps /dist/*.whl; \
     # Debug symbols are a third of the native libraries' size (cryptography's, pydantic-core's), and no use here.

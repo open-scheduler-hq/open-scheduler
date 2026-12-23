@@ -73,6 +73,36 @@ def test_a_tag_that_isnt_v_and_a_version_fails(tag: str) -> None:
     assert "v<version>" in done.stderr, done.stderr
 
 
+def at(copy: Path, python: str, npm: str) -> Path:
+    """`copy` with every package at one version, in its two spellings."""
+    set_version(copy / "python/open-scheduler/pyproject.toml", python)
+    for name in ("core", "elements", "react"):
+        set_version(copy / f"js/{name}/package.json", npm)
+    set_chart(copy / CHART, version=npm, app_version=python)
+    return copy
+
+
+@pytest.mark.parametrize("tag", ["v0.2.0.dev0", "v0.2.0-dev.0"])
+def test_a_tag_in_either_spelling_passes(copy: Path, tag: str) -> None:
+    done = run("--root", str(at(copy, "0.2.0.dev0", "0.2.0-dev.0")), tag)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.splitlines() == ["version=0.2.0.dev0", "prerelease=true"]
+
+
+@pytest.mark.parametrize(
+    "tag",
+    ["v0.2.0-dev0", "v00.2.0.dev0", "v0!0.2.0.dev0", "v0.2.0.DEV0", "v0.2.0dev0", "v0.2.0-dev.0+local", "v0.2.0.0"],
+)
+def test_a_tag_spelled_otherwise_is_refused(copy: Path, tag: str) -> None:
+    """The tag names the release everywhere (the GitHub release, the images' tags): only Python's or npm's own
+    spelling of the version, though `packaging` reads these as the same one."""
+    done = run("--root", str(at(copy, "0.2.0.dev0", "0.2.0-dev.0")), tag)
+    assert done.returncode == 1 and done.stdout == ""
+    assert "v<version>" in done.stderr, done.stderr
+    if tag in ("v0.2.0-dev0", "v00.2.0.dev0", "v0!0.2.0.dev0"):
+        assert "v0.2.0.dev0 or v0.2.0-dev.0" in done.stderr, done.stderr  # what it would be
+
+
 def test_npm_and_python_spellings_of_one_version_match(copy: Path) -> None:
     core = copy / "js/core/package.json"
     manifest = json.loads(core.read_text())
@@ -167,9 +197,8 @@ def test_a_run_by_hand_publishes_nothing_even_on_a_tag() -> None:
     picked in GitHub's form), `github.ref_type` is `tag` too, so every step that treats the run as a release must ask
     how it started."""
     workflow = (REPO / ".github" / "workflows" / "release.yml").read_text()
-    publish = workflow[workflow.index("\n  publish:\n") :]
-    assert "\n    if: github.event_name == 'push' && github.ref_type == 'tag'\n" in publish
-    build = workflow[workflow.index("\n  build:\n") : workflow.index("\n  publish:\n")]
+    # The build job, up to the next job; the jobs that publish ask too (test_release_workflow.py).
+    build = workflow[workflow.index("\n  build:\n") : workflow.index("\n  images:\n")]
     assert "TAG: ${{ github.event_name == 'push' && github.ref_type == 'tag' && github.ref_name || '' }}" in build
     assert "\n        if: github.event_name == 'push' && github.ref_type == 'tag'\n" in build  # CI passed for it
     conditions = [line.strip() for line in workflow.splitlines() if "github.ref_type == 'tag'" in line]

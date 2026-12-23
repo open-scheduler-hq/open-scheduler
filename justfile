@@ -118,6 +118,57 @@ bump-version version *ARGS:
 build:
     cd js && pnpm build
 
+# As the release's build job does: in dist/python the four packages' sdists and wheels (the app's with the web app,
+# built first), in dist/npm the npm tarballs (`pnpm pack`, whose prepack adds LICENSE and the notices), in dist/chart
+# the Helm chart with LICENSE added and the version set, linted and rendered with each values file in deploy/helm/ci/;
+# then scripts/check_dists.py checks them against the packages' version, or the one given (`just dists 0.1.0`). Helm
+# from the PATH, else deploy/helm/check.sh's image (Docker).
+# Build what a release publishes into dist/ (git-ignored), and check it.
+dists version="": app-web
+    #!/usr/bin/env bash
+    set -euo pipefail
+    root=$PWD
+    version="{{version}}"
+    if [ -z "$version" ]; then
+        version=$(cd python && uv run python ../scripts/check-release-tag.py --same-version | sed -n 's/^version=//p')
+    fi
+    # Python's spelling and npm's (scripts/bump_version.py): the chart's appVersion and its version.
+    spelled=$(cd python && uv run python -c 'import sys; sys.path.insert(0, "../scripts"); import bump_version as b
+    print(*b.spellings(sys.argv[1]))' "$version")
+    read -r version npm_version <<< "$spelled"
+    rm -rf dist
+    mkdir -p dist/python dist/npm dist/chart
+    # The build backend pinned by hash (python/build-constraints.txt).
+    (cd python && uv build --build-constraints build-constraints.txt --require-hashes --all-packages --no-sources \
+        --no-create-gitignore --out-dir ../dist/python)
+    for package in core elements react; do
+        (cd "js/$package" && pnpm pack --pack-destination ../../dist/npm)
+    done
+    helm_image=$(sed -n 's/^helm_image=//p' deploy/helm/check.sh)
+    kube_version=$(sed -n 's/^kube_version=//p' deploy/helm/check.sh)
+    helm() {
+        if [ -n "$(type -P helm)" ]; then command helm "$@"; return; fi
+        docker run --rm --network none --user "$(id -u):$(id -g)" -e HELM_CACHE_HOME=/tmp/helm/cache \
+            -e HELM_CONFIG_HOME=/tmp/helm/config -e HELM_DATA_HOME=/tmp/helm/data -v "$root:/repo" -w /repo \
+            "$helm_image" "$@"
+    }
+    echo "dists: Helm $(helm version --short)"
+    # Helm packs the chart's folder only: the LICENSE goes into a copy (as the npm packages' prepack copies it in).
+    trap 'rm -rf "$root/dist/.chart"' EXIT
+    mkdir dist/.chart
+    cp -R deploy/helm/open-scheduler dist/.chart/
+    cp LICENSE dist/.chart/open-scheduler/
+    helm package dist/.chart/open-scheduler --version "$npm_version" --app-version "$version" --destination dist/chart
+    rm -rf dist/.chart
+    chart="dist/chart/open-scheduler-$npm_version.tgz"
+    for values in deploy/helm/ci/*.yaml; do
+        helm lint --strict --quiet --kube-version "$kube_version" -f "$values" "$chart"
+        helm template open-scheduler "$chart" --namespace scheduler --kube-version "$kube_version" -f "$values" \
+            > /dev/null
+        echo "dists: the chart lints and renders with $values"
+    done
+    cd python && uv run python ../scripts/check_dists.py ../dist --version "$version"
+
 # The backend runs on 127.0.0.1:8080 on fresh data in .app-data/ (no email), with the setup code DEV0-DEV0-DEV0-DEV0;
 # Vite's server proxies /api to it without changing the origin, so cookies and the origin check see one site.
 # Work on the web app: open http://localhost:5173 (it reloads on every change; restart for Python changes).

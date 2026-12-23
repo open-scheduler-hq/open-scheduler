@@ -29,8 +29,9 @@ backups and upgrades.
 
 **Build it into your product:** the engine runs embedded in a Python app (FastAPI, Django or Flask), or as the headless
 engine image `ghcr.io/open-scheduler-hq/open-scheduler-engine` for a backend in any language, with web components and
-React components for the UI ([getting started](docs/getting-started.md)). The packages aren't on PyPI or npm yet:
-install them from the release's source.
+React components for the UI ([getting started](docs/getting-started.md)). The packages are on PyPI (`open-scheduler`,
+`-ai`, `-products`, `-app`) and npm (`@open-scheduler/core`, `elements`, `react`), and the Helm chart on GHCR
+(`oci://ghcr.io/open-scheduler-hq/charts/open-scheduler`).
 
 The core is and stays MIT, features never move from free to paid, your own AI key is never metered, and there is no
 telemetry ([our promises](README.md#our-promises)).
@@ -74,6 +75,13 @@ telemetry ([our promises](README.md#our-promises)).
   `<os-balances>` shows four cards, the person's own first, then "Show all" (`limit`).
 - **Service mode:** `open-scheduler serve` and the engine's container image, for a backend in any language, with
   JWT/JWKS sign-in and role mapping. Examples: FastAPI, Django, Flask, Spring Boot, plain HTML and React.
+- **Releases:** a tag publishes the Python packages to PyPI and the npm packages to npm by trusted publishing, with
+  signed provenance and no stored token, and the Helm chart to GHCR as an OCI chart; the GitHub release attaches
+  every sdist, wheel, npm tarball and the chart, each attested ([releasing](docs/developers/releasing.md)). `just dists`
+  builds everything a release publishes into `dist/` and checks it (`scripts/check_dists.py`), locally and before
+  any upload; the Python packages are built with a build backend pinned by hash (`python/build-constraints.txt`), a
+  re-run skips a file only when the registry holds the same bytes (`scripts/check_published.py`), and a release
+  tag spells the version as Python or npm does (`v0.2.0rc1` or `v0.2.0-rc.1`).
 - **The app** (`open-scheduler-app`): first-run setup, organizations, local accounts, any OIDC provider, a second
   factor (TOTP; an organization may require it, and who can sign in only through providers that check one themselves
   is exempt, API tokens included), invitations, API tokens, email over SMTP (a saved password is asked for again when

@@ -2,7 +2,9 @@
 
 Python's and TypeScript's packages move together (`CLAUDE.md` §4.10): a release's tag, `v<version>`, must be the
 version of every package that is published, and the Helm chart's `version` and `appVersion` (the image's tag), after
-normalizing (npm's `1.2.0-rc.1` is Python's `1.2.0rc1`). `scripts/bump_version.py <version>` sets them all.
+normalizing (npm's `1.2.0-rc.1` is Python's `1.2.0rc1`). `scripts/bump_version.py <version>` sets them all. The tag
+itself must spell the version as Python or npm does (`v1.2.0rc1` or `v1.2.0-rc.1`), not another way `packaging` reads
+(`v1.2.0-rc1`, `v01.2.0rc1`).
 
     python scripts/check-release-tag.py v0.1.0          # a tag: every package is 0.1.0
     python scripts/check-release-tag.py --same-version  # a dry run: every package has one version
@@ -12,6 +14,7 @@ stderr, and exits 1. It needs `packaging` (run it with `uv run`, from `python/`)
 """
 
 import argparse
+import importlib.util
 import json
 import re
 import sys
@@ -24,6 +27,19 @@ ROOT = Path(__file__).resolve().parent.parent
 CHART = Path("deploy/helm/open-scheduler/Chart.yaml")
 # Chart.yaml's two top-level lines, quoted or not (it holds nothing else this needs, so no YAML parser).
 CHART_LINE = re.compile(r'^(version|appVersion):[ \t]*"?([^"\s#]+)"?[ \t]*(?:#.*)?$', re.MULTILINE)
+
+
+def spellings(version: Version) -> tuple[str, str] | None:
+    """`version` as Python and npm spell it (scripts/bump_version.py, beside this one), or None if npm can't."""
+    spec = importlib.util.spec_from_file_location("bump_version", Path(__file__).with_name("bump_version.py"))
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    try:
+        python, npm = module.spellings(str(version))
+    except SystemExit:
+        return None
+    return str(python), str(npm)
 
 
 def versions(root: Path) -> list[tuple[str, str]]:
@@ -56,6 +72,13 @@ def check(root: Path, tag: str | None) -> tuple[Version | None, list[str]]:
             wanted = Version(tag[1:])
         except InvalidVersion:
             return None, [f"the tag must be v<version>, such as v0.1.0, not {tag!r}"]
+        spelled = spellings(wanted)
+        if spelled is None or tag[1:] not in spelled:
+            would_be = f" ({' or '.join(f'v{spelling}' for spelling in spelled)})" if spelled else ""
+            return None, [
+                f"the tag must be v<version> as Python or npm spells it, such as v0.1.0, v0.2.0rc1 or v0.2.0-rc.1, not"
+                f" {tag!r}{would_be}"
+            ]
     parsed: list[tuple[str, str, Version]] = []
     for name, text in versions(root):
         try:

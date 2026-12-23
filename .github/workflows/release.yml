@@ -1,15 +1,26 @@
-# A release (M6 spec §4.2). On a tag v<version>: checks that every Python and TypeScript package and the Helm chart have
-# that version and that CI and the PostgreSQL tests (postgres.yml) passed for the tagged commit, builds the engine's
-# image and the app's for linux/amd64 and linux/arm64, pushes both to GHCR as <version> (and as latest unless it's a
-# pre-release), attests their build provenance, and makes the GitHub release, its text the tag's section of CHANGELOG.md
-# (scripts/release_notes.py), with openapi.json attached. The chart isn't published to a chart repository yet: people
-# install it from the repository's folder. Run by hand, it's a dry run, even on a tag: it checks that every package has
-# one version and builds both architectures, pushing and releasing nothing. Nothing publishes to PyPI or npm (spec
-# decision 10). For npm by hand (a first version, which reserves a name): `pnpm publish --provenance=false` in the
-# package's folder, since its publishConfig asks for provenance, which npm signs only in CI and only for a public
-# repository. Never with --ignore-scripts: the LICENSE and the notices come from `prepack`, and a tarball without them
-# packs without an error. A job that publishes should check the tarballs for both. Actions are pinned to commit SHAs,
-# with the release they belong to in a comment.
+# A release (M6 spec §4.2). On a tag v<version>, the build job checks that every Python and TypeScript package and the
+# Helm chart have that version, that CI and the PostgreSQL tests (postgres.yml) passed for the tagged commit, and that
+# CHANGELOG.md has the tag's section; builds the engine's image and the app's for linux/amd64 and linux/arm64; and
+# builds what the registries get with `just dists`: the four Python packages' sdists and wheels (their build backend
+# pinned by hash, python/build-constraints.txt, and no cache from an earlier run), the three npm tarballs and the
+# packaged chart, checked by scripts/check_dists.py and kept as the run's artifacts. Then four jobs in the environment
+# "release" start together, so one approval ("Review deployments") starts them all: `images` pushes both images to GHCR
+# as <version> (and as latest unless it's a pre-release) and attests their build provenance; `chart` pushes the chart to
+# oci://ghcr.io/open-scheduler-hq/charts and attests it by its digest; `pypi` uploads the sdists and wheels with their
+# attestations (PEP 740); and `npm` the tarballs with provenance, core, elements, then react, a pre-release under the
+# dist-tag next; PyPI and npm by trusted publishing (OIDC), with no stored token. Once all four are done, `release`,
+# outside the environment (it pushes to no registry; the tag ruleset protects what starts it), makes the GitHub release,
+# its text the tag's section of CHANGELOG.md (scripts/release_notes.py), with openapi.json and every published file
+# attached and attested. The trade-off of one approval: a version on PyPI or npm is final while an image or the chart
+# can be pushed again, yet they go out at once; the build job has built both images and checked every file already, so a
+# push that fails after a package went out is rare, and re-running that job fixes it. The sdists, wheels, tarballs and
+# chart published are the files the build job checked: the jobs download them and never build them again; the images are
+# built again from the build job's cache (the same commit, Dockerfiles and layers). Run by hand, it's a dry run, even on
+# a tag: it checks that every package has one version, and builds and checks everything, publishing nothing. A job that
+# failed can be re-run. Before uploading, the PyPI and npm jobs compare each file with what the registry has
+# (scripts/check_published.py): one it has the same, a partial run's, is skipped; one it has under that name with
+# another digest stops the job before anything is uploaded. The accounts, the first upload and verifying a release:
+# docs/developers/releasing.md. Actions are pinned to commit SHAs, with the release they belong to in a comment.
 name: Release
 
 on:
@@ -33,6 +44,7 @@ env:
   BUILDKIT_IMAGE: moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
   IMAGE: ghcr.io/open-scheduler-hq/open-scheduler-engine
   APP_IMAGE: ghcr.io/open-scheduler-hq/open-scheduler
+  CHART_REPOSITORY: ghcr.io/open-scheduler-hq/charts
 
 jobs:
   build:
@@ -42,6 +54,11 @@ jobs:
     permissions:
       contents: read
       actions: read # CI's runs of the tagged commit
+    env:
+      # `uv run` would first install the workspace's own packages, built by whichever hatchling is newest: the tools
+      # are installed once without them (below), so only `uv build`, with the hashed build constraints, runs a build
+      # backend.
+      UV_NO_SYNC: "1"
     outputs:
       version: ${{ steps.check.outputs.version }}
       prerelease: ${{ steps.check.outputs.prerelease }}
@@ -52,7 +69,10 @@ jobs:
       - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
           version: ${{ env.UV_VERSION }}
-          enable-cache: true
+          enable-cache: false # what this job builds is published: nothing from an earlier run's cache
+      - name: The tools, without the workspace's own packages
+        working-directory: python
+        run: uv sync --locked --no-install-workspace
       - name: Every package has the tag's version (by hand, one version)
         id: check
         working-directory: python
@@ -84,6 +104,42 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
         run: python3 scripts/release_notes.py "$TAG" > /dev/null
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: js/package.json
+      # No dependency cache here: what this job builds is published.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
+        with:
+          just-version: "1.59.0"
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.2 # deploy/helm/check.sh's, which CI checks the chart with
+          checksum-policy: required
+      - name: Install the JS packages
+        working-directory: js
+        run: pnpm install --frozen-lockfile
+      - name: Build what's published (sdists and wheels, npm tarballs, the chart) and check it (scripts/check_dists.py)
+        env:
+          VERSION: ${{ steps.check.outputs.version }}
+        run: just dists "$VERSION"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: python
+          path: dist/python/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm
+          path: dist/npm/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: chart
+          path: dist/chart/
+          if-no-files-found: error
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
         with:
           image: ${{ env.BINFMT_IMAGE }}
@@ -115,17 +171,18 @@ jobs:
           cache-from: type=gha,scope=release-app
           cache-to: type=gha,mode=max,scope=release-app
 
-  publish:
-    name: Publish
+  images:
+    name: Images to GHCR
     if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: build
-    # Its required reviewers and the tags it accepts are set in the repository's settings (Environments, "release").
+    # Its required reviewers and the tags it accepts are set in the repository's settings (Environments, "release"),
+    # as for every job that pushes to a registry: the four wait together, and one approval starts them all.
     environment: release
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
-      contents: write # the GitHub release
-      packages: write # the image on GHCR
+      contents: read
+      packages: write # the images on GHCR
       id-token: write # the provenance's signature
       attestations: write
     steps:
@@ -194,7 +251,161 @@ jobs:
           subject-name: ${{ env.APP_IMAGE }}
           subject-digest: ${{ steps.push-app.outputs.digest }}
           push-to-registry: true
-      - name: The GitHub release, its text from CHANGELOG.md, with openapi.json
+
+  chart:
+    name: Helm chart to GHCR
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    environment: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      packages: write # the chart on GHCR
+      id-token: write # the provenance's signature
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: chart
+          path: dist/chart/
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.2 # deploy/helm/check.sh's, which CI checks the chart with
+          checksum-policy: required
+      - name: Push the chart (its name and version make the reference) and keep its digest
+        id: push
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          printf '%s' "$GHCR_TOKEN" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          helm push dist/chart/open-scheduler-*.tgz "oci://$CHART_REPOSITORY" 2>&1 | tee "$RUNNER_TEMP/helm-push.txt"
+          digest=$(sed -n 's/^Digest: \(sha256:[0-9a-f]\{64\}\)$/\1/p' "$RUNNER_TEMP/helm-push.txt")
+          if [ -z "$digest" ]; then
+            echo "::error::helm push printed no digest to attest"
+            exit 1
+          fi
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      # Not pushed to the registry beside the chart (push-to-registry is documented for images): `gh attestation
+      # verify oci://...` finds it through GitHub's API.
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.CHART_REPOSITORY }}/open-scheduler
+          subject-digest: ${{ steps.push.outputs.digest }}
+
+  pypi:
+    name: PyPI
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    environment: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read # scripts/check_published.py
+      id-token: write # trusted publishing, and the attestations' signature
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: python
+          path: dist/python/
+      # A file PyPI has under the same name with another digest (a tag moved, another build) stops the job here, before
+      # anything is uploaded; one it has the same, a partial run's, the action skips.
+      - name: PyPI has no other file under these names
+        run: python3 scripts/check_published.py pypi dist/python/
+      # All four packages in one upload: the token PyPI mints covers every project that trusts this workflow, and the
+      # action supports one run per job. It makes the attestations (PEP 740) by default.
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: dist/python/
+          skip-existing: true # a re-run after a partial upload: a file on PyPI is final
+
+  npm:
+    name: npm
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    environment: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read # scripts/check_published.py
+      id-token: write # trusted publishing, and the provenance's signature
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm
+          path: dist/npm/
+      # Without registry-url: the .npmrc it writes would have npm ask for a token.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          check-latest: true
+      - name: Publish core, elements, then react (each needs the one before), a pre-release under next
+        id: publish
+        env:
+          PRERELEASE: ${{ needs.build.outputs.prerelease }}
+        run: |
+          IFS=. read -r major minor patch <<< "$(npm --version)"
+          patch=${patch%%[!0-9]*}
+          if (( major < 11 || (major == 11 && (minor < 5 || (minor == 5 && patch < 1))) )); then
+            echo "::error::trusted publishing needs npm 11.5.1 or later, not $(npm --version)"
+            exit 1
+          fi
+          flags=(--access public)
+          if [ "$PRERELEASE" = true ]; then flags+=(--tag next); fi
+          # The tarballs npm doesn't have; another tarball under one's version (a tag moved, another build) stops the
+          # job here, before anything is published.
+          new=$(python3 scripts/check_published.py npm dist/npm/)
+          for name in core elements react; do
+            tarball=$(echo dist/npm/open-scheduler-"$name"-*.tgz)
+            if grep -qxF "$tarball" <<< "$new"; then
+              npm publish "$tarball" "${flags[@]}"
+            else
+              echo "$tarball is on npm already, the same file: skipped"
+            fi
+          done
+
+  release:
+    name: GitHub release
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [build, images, chart, pypi, npm]
+    # Not in the environment: it pushes to no registry, and a second approval would add nothing. The tag ruleset
+    # protects what starts it.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # the GitHub release
+      id-token: write # the provenance's signature
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: python
+          path: dist/python/
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm
+          path: dist/npm/
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: chart
+          path: dist/chart/
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            openapi.json
+            dist/python/*
+            dist/npm/*
+            dist/chart/*
+      - name: The GitHub release, its text from CHANGELOG.md, with openapi.json and every published file
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
@@ -203,4 +414,5 @@ jobs:
           python3 scripts/release_notes.py "$TAG" > "$RUNNER_TEMP/notes.md"
           flags=(--verify-tag --notes-file "$RUNNER_TEMP/notes.md" --title "$TAG")
           if [ "$PRERELEASE" = true ]; then flags+=(--prerelease); fi
-          gh release create "$TAG" "${flags[@]}" --repo "$GITHUB_REPOSITORY" openapi.json
+          gh release create "$TAG" "${flags[@]}" --repo "$GITHUB_REPOSITORY" \
+            openapi.json dist/python/* dist/npm/* dist/chart/*

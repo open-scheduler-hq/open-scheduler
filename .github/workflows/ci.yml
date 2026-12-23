@@ -238,14 +238,16 @@ jobs:
       - name: The app's wheel carries the web app
         working-directory: python
         run: |
-          uv build --package open-scheduler-app --wheel --out-dir dist-app
+          uv build --package open-scheduler-app --wheel --out-dir dist-app \
+            --build-constraints build-constraints.txt --require-hashes
           python3 -m zipfile -l dist-app/open_scheduler_app-*.whl | grep -q 'open_scheduler_app/web_dist/index.html'
           python3 -m zipfile -l dist-app/open_scheduler_app-*.whl | grep -q 'open_scheduler_app/web_dist/THIRD_PARTY_NOTICES.md'
           python3 -m zipfile -l dist-app/open_scheduler_app-*.whl | grep -q 'dist-info/licenses/LICENSE'
       - name: The packs' wheel carries the three templates
         working-directory: python
         run: |
-          uv build --package open-scheduler-products --wheel --out-dir dist-products
+          uv build --package open-scheduler-products --wheel --out-dir dist-products \
+            --build-constraints build-constraints.txt --require-hashes
           for name in leave equipment planning; do
             python3 -m zipfile -l dist-products/open_scheduler_products-*.whl | grep -q "open_scheduler_products/$name.json"
           done

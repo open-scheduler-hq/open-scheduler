@@ -100,13 +100,18 @@ def test_the_release_pins_the_emulators_and_buildkit() -> None:
     assert len(pins) == 2, pins  # the build job and the publish job build with the same
 
 
-def test_the_job_that_publishes_runs_in_an_environment_the_owner_can_protect() -> None:
-    """The only job with `packages: write` and `id-token: write`: an environment lets the repository's settings ask for
-    a reviewer and accept only `v*` tags before it runs."""
+def test_the_jobs_that_push_to_a_registry_run_in_an_environment_the_owner_can_protect() -> None:
+    """Every job that pushes to a registry (`packages: write`, or `id-token: write` for PyPI's and npm's trusted
+    publishing) runs in one environment, `release`, whose settings in the repository can ask for a reviewer and accept
+    only `v*` tags before it runs, and which PyPI's and npm's trusted publishers name. The one exception is the GitHub
+    release (`contents: write`), which runs after them without a second approval; the tag ruleset protects its
+    trigger. No other job may write."""
     jobs = workflow("release.yml")["jobs"]
-    assert jobs["publish"]["environment"] == "release"
     writers = [name for name, job in jobs.items() if "write" in dict(job.get("permissions", {})).values()]
-    assert writers == ["publish"], writers
+    protected = [name for name, job in jobs.items() if job.get("environment") == "release"]
+    assert protected and writers == [*protected, "release"], (writers, protected)
+    assert all(job.get("environment") in (None, "release") for job in jobs.values())
+    assert jobs["release"]["permissions"].get("packages") is None
 
 
 def test_dependabot_moves_the_pins() -> None:

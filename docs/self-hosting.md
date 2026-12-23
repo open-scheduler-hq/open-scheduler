@@ -213,15 +213,22 @@ change them. Beside `open-scheduler.db` there are then two more files while the 
 
 ## Kubernetes (Helm)
 
-`deploy/helm/open-scheduler` runs the app on Kubernetes 1.29 or later. It isn't published to a chart repository yet:
-install it from a checkout. Until images are published, build one (`just app-image`), push it to your registry, and
-set `image.repository` and `image.tag`.
+The chart `deploy/helm/open-scheduler` runs the app on Kubernetes 1.29 or later. From 0.1.0 on, each release
+publishes it to GHCR as an OCI chart (Helm 3.8 or later installs those), and it runs that release's image:
+
+```sh
+helm install scheduler oci://ghcr.io/open-scheduler-hq/charts/open-scheduler --version <version> \
+  --namespace scheduler --create-namespace --set publicUrl=https://scheduler.example.com
+kubectl -n scheduler get secret scheduler-open-scheduler -o jsonpath='{.data.setupCode}' | base64 -d; echo
+```
+
+A version that isn't released yet installs from the folder in a checkout, with an image you build (`just app-image`)
+and push to your registry, named in `image.repository` and `image.tag`:
 
 ```sh
 helm install scheduler deploy/helm/open-scheduler --namespace scheduler --create-namespace \
   --set publicUrl=https://scheduler.example.com \
-  --set image.repository=registry.example.com/open-scheduler --set image.tag=0.1.0
-kubectl -n scheduler get secret scheduler-open-scheduler -o jsonpath='{.data.setupCode}' | base64 -d; echo
+  --set image.repository=registry.example.com/open-scheduler --set image.tag=dev
 ```
 
 `publicUrl` is required. `helm install` prints how to read the setup code, as above: it's in the Secret, never in the
@@ -251,8 +258,9 @@ log.
   limits.
 - **Settings:** `env` takes any other setting by name, `extraEnv` whole entries. The pods read secrets from files,
   never from `env` values.
-- **Upgrades:** back up, then `helm upgrade` with the new chart and image. With SQLite the old pod stops before the
-  new one starts. An older version refuses the migrated database: going back means restoring the backup too.
+- **Upgrades:** back up, then `helm upgrade` with the new chart and image (from GHCR: the same `oci://` address with
+  the new `--version` and your values). With SQLite the old pod stops before the new one starts. An older version
+  refuses the migrated database: going back means restoring the backup too.
 - **Backups:** the database (the claim, with the pod scaled to 0, or `pg_dump`) and the Secret holding the key: one
   without the other can't be restored. Restore a dump into a new, empty database, never over the old one with
   `pg_restore --clean` (see [Restoring](#docker-compose) under Docker Compose).
@@ -388,8 +396,9 @@ RUN pip install open-scheduler-products==<version>
 USER 10001:10001
 ```
 
-The package's version moves with the engine's: install the same one. It isn't on PyPI yet: until then,
-copy `python/open-scheduler-products` from a checkout into the build and `pip install` that folder instead.
+The package's version moves with the engine's: install the same one. It's on PyPI from 0.1.0 on; for a version
+that isn't released yet, copy `python/open-scheduler-products` from a checkout into the build and `pip install` that
+folder instead.
 
 ## The web app
 

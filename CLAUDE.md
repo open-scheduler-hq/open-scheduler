@@ -235,8 +235,9 @@ open-scheduler/
 
 - Python and TS package versions **move together**.
 - **GitHub Actions CI:** tests on SQLite on every push and on PostgreSQL each night; a release (tag `v<version>`) needs
-  both, pushes both images to GHCR and makes the GitHub release. PyPI/npm publishing with signed provenance is planned
-  and not wired yet.
+  both, pushes both images and the Helm chart (an OCI chart) to GHCR, publishes to PyPI and npm by trusted publishing
+  with signed provenance, and makes the GitHub release. The first upload is the owner's: their accounts and a public
+  repository ([docs/developers/releasing.md](docs/developers/releasing.md)).
 - **Task runner `just`:** `just dev`, `just test`, `just gen-client`.
 
 ### 4.11 Integration modes

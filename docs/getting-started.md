@@ -15,8 +15,9 @@ bookings may do, how to put the elements on a page, and how plugins add to them.
 > - embedding in Django and Flask, and service mode, with a Spring Boot example.
 >
 > The app, the templates, the optional AI and the products are built on it (M7–M10: [self-hosting](self-hosting.md),
-> [templates](developers/templates.md), [AI](ai.md), [product plugins](developers/products.md)). Nothing is on PyPI or
-> npm yet, so install from a checkout of this repository. Names and APIs may still change before the first release.
+> [templates](developers/templates.md), [AI](ai.md), [product plugins](developers/products.md)). The packages are on
+> PyPI and npm from 0.1.0 on; until then, install from a checkout of this repository. Names and APIs may still change
+> before the first release.
 
 ## Try the demo first
 
@@ -3498,8 +3499,8 @@ A backend in another language (Java, .NET, Node, PHP, Go) runs Open Scheduler as
 REST API: the engine, `open-scheduler serve` or its image (below). Its users sign in with your identity
 provider, such as Keycloak, Auth0 or Microsoft Entra ID, and the API checks the provider's access token on each request.
 `open_scheduler.identity.JwtHooks` are the hooks that do this, and a Python app can mount them like any others. They
-need the `jwt` extra: `pip install 'open-scheduler[jwt]'` (the packages aren't published yet: until the first
-release, install from a checkout, `pip install -e "path/to/open-scheduler/python/open-scheduler[jwt]"`).
+need the `jwt` extra: `pip install 'open-scheduler[jwt]'` (on PyPI from 0.1.0 on; until then, install from a
+checkout, `pip install -e "path/to/open-scheduler/python/open-scheduler[jwt]"`).
 
 Here a backend signs its own tokens with a secret. Groups in the token map to roles, and the users the engine has seen
 are remembered so that reads and calendar feeds can name them:
@@ -3715,8 +3716,8 @@ print("booking.approve" in company_roles.permissions_for(User(id="erin", groups=
 
 The engine is the library's API run as a service of its own, for a backend in any language: `JwtHooks` built from
 environment variables, the built-in plugins, `/healthz`, `/readyz` and `/openapi.json`, CORS, a limit on request
-bodies, and the jobs. It needs the `jwt` and `server` extras, or the image (below). The packages aren't published
-yet: until then, install from a checkout,
+bodies, and the jobs. It needs the `jwt` and `server` extras, or the image (below). The packages are on PyPI from
+0.1.0 on; until then, install from a checkout,
 `pip install -e "path/to/open-scheduler/python/open-scheduler[jwt,server]"`.
 
 ```sh
@@ -3776,7 +3777,7 @@ for a Service named `open-scheduler` are skipped, except `OPEN_SCHEDULER_PORT`, 
 
 **Sealed secrets.** Plugins that store secrets, such as the AI plugin's keys, seal them with
 `OPEN_SCHEDULER_SECRET_KEY`, which needs the `secrets` extra (`pip install 'open-scheduler[jwt,server,secrets]'`;
-from a checkout until it's on PyPI). The
+from a checkout until 0.1.0 is on PyPI). The
 database records the key's fingerprint, and the engine refuses another key. To rotate, move the key to
 `OPEN_SCHEDULER_SECRET_KEY_OLD`, set the new one as `OPEN_SCHEDULER_SECRET_KEY`, and run
 `open-scheduler rotate-secrets --url <database>`, which re-seals every plugin's secrets in one transaction; afterwards
@@ -4406,5 +4407,7 @@ in [its spec](specs/2026-12-05-m6-service-mode.md), and M7's in [its spec](specs
 | `just test-lowest` | the Python tests on SQLite with the lowest versions the packages allow, in a throwaway copy |
 | `just e2e` | the end-to-end tests in Chromium, and those for touch and phones in WebKit too |
 | `just gen-client` | regenerate `openapi.json` and the TypeScript types |
+| `just bump-version <version>` | set every package's version, the chart's and the locks ([releasing](developers/releasing.md)) |
+| `just dists` | build what a release publishes into `dist/` (sdists, wheels, npm tarballs, the chart) and check it |
 | `just demo` | the demo on <http://127.0.0.1:8000> |
 | `just react-demo` | the React example on <http://127.0.0.1:5173>, against `just demo` |

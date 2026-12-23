@@ -32,8 +32,11 @@ RUN set --; \
     # The workspace root's own dependencies would add psycopg: export the library's and the AI plugin's alone.
     uv export --frozen --no-dev --package open-scheduler --package open-scheduler-ai --no-emit-workspace "$@" \
         -o /dist/requirements.txt; \
-    uv build --package open-scheduler --wheel --out-dir /dist; \
-    uv build --package open-scheduler-ai --wheel --out-dir /dist; \
+    # The build backend pinned by hash (python/build-constraints.txt).
+    for package in open-scheduler open-scheduler-ai; do \
+        uv build --build-constraints build-constraints.txt --require-hashes --package "$package" --wheel \
+            --out-dir /dist; \
+    done; \
     pip install --no-cache-dir --no-warn-script-location --prefix=/install --require-hashes -r /dist/requirements.txt; \
     pip install --no-cache-dir --no-warn-script-location --prefix=/install --no-deps /dist/*.whl; \
     # Debug symbols are a third of the native libraries' size (cryptography's, pydantic-core's), and no use here.

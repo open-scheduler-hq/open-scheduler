@@ -850,3 +850,147 @@ def test_the_developer_guide_covers_products() -> None:
     ):
         assert words in guide, words
     assert "developers/products.md" in GUIDE.read_text(encoding="utf-8")
+
+
+REPO = GUIDE.parents[1]
+RELEASING = DEVELOPERS / "releasing.md"
+RELEASE_WORKFLOW = REPO / ".github" / "workflows" / "release.yml"
+JUST_RECIPE = re.compile(r"^([a-z][a-z0-9-]*)(?:[ \t][^:\n]*)?:(?!=)", re.MULTILINE)
+RELATIVE_LINK = re.compile(r"\]\((?!https?://|#|mailto:)([^)#\s]+)")
+
+
+def published_packages() -> list[str]:
+    """Every package a release publishes: the four Python ones and the npm ones that aren't private."""
+    import json
+    import tomllib
+
+    names = [tomllib.loads(path.read_text("utf-8"))["project"]["name"] for path in REPO.glob("python/*/pyproject.toml")]
+    for path in REPO.glob("js/*/package.json"):
+        manifest = json.loads(path.read_text("utf-8"))
+        if not manifest.get("private"):
+            names.append(manifest["name"])
+    return sorted(names)
+
+
+def test_the_releasing_guide_names_what_the_workflow_runs() -> None:
+    """The owner's one-time setup must name what release.yml runs: PyPI's and npm's trusted publishers trust one
+    workflow file in one environment, so a guide with another name sets up a publisher nothing matches. Its jobs, its
+    environment, the images, the chart's place, every published package, the verifying commands, and the recipes it
+    names exist."""
+    import yaml
+
+    workflow = yaml.safe_load(RELEASE_WORKFLOW.read_text(encoding="utf-8"))
+    guide = RELEASING.read_text(encoding="utf-8")
+    words = " ".join(guide.split())
+    for job in workflow["jobs"]:
+        assert f"`{job}`" in guide, job
+    environments = {
+        (job["environment"]["name"] if isinstance(job["environment"], dict) else job["environment"])
+        for job in workflow["jobs"].values()
+        if "environment" in job
+    }
+    assert environments == {"release"}, environments
+    for image in (workflow["env"]["IMAGE"], workflow["env"]["APP_IMAGE"]):
+        assert f"`{image}" in guide, image
+    chart = "oci://ghcr.io/open-scheduler-hq/charts/open-scheduler"
+    assert chart in guide and "ghcr.io/open-scheduler-hq/charts" in RELEASE_WORKFLOW.read_text(encoding="utf-8")
+    for name in published_packages():
+        assert f"`{name}`" in guide, name
+    for phrase in (
+        "`open-scheduler-hq`",  # the trusted publishers' owner, and the repository
+        "`release.yml`",
+        "`release`",
+        "pending publisher",
+        "disallow tokens",
+        "npm deprecate",
+        "`v*`",
+        "gh workflow enable",
+        "public",
+        "--tag next",
+        "gh attestation verify oci://",
+        "pypi-attestations verify",
+        "npm audit signatures",
+        "gh run rerun",
+    ):
+        assert phrase in words, phrase
+    recipes = set(JUST_RECIPE.findall((REPO / "justfile").read_text(encoding="utf-8")))
+    assert set(re.findall(r"\bjust ([a-z][a-z0-9-]*)", guide)) - recipes == set()
+    assert all(len(line) <= 120 for line in guide.splitlines() if not line.lstrip().startswith("|"))  # tables aside
+    for target in RELATIVE_LINK.findall(guide):
+        assert (RELEASING.parent / target).exists(), target
+
+
+def test_the_releasing_guide_s_order_and_first_release() -> None:
+    """The publishing batch's review: npm's names are taken before the repository goes public, and PyPI's pending
+    publishers come right before the first tag, one at a time (PyPI keeps one pending publisher per repository,
+    workflow and environment), in the order the upload reaches the projects: dist/'s sorted file names, wheels first.
+    The first tag is a release candidate, since the publishing jobs can't run in a dry run. npm's trusted publisher
+    must allow `npm publish`; the environment gets no bypass for admins; nothing is built again once something is
+    out; and the checks pin the tag and the workflow, since GHCR takes a push from any of the repository's workflows."""
+    import tomllib
+
+    words = " ".join(RELEASING.read_text(encoding="utf-8").split())
+    setup = words.split("## One-time setup", 1)[1].split("## Making a release", 1)[0]
+    order = (
+        "Add Organization",
+        "npm publish --access public",
+        "Change visibility",
+        "gh workflow enable",
+        "Required reviewers",
+        "New tag ruleset",
+        "Add a new pending publisher",
+    )
+    positions = [setup.index(step) for step in order]
+    assert positions == sorted(positions), order
+    manifests = REPO.glob("python/*/pyproject.toml")
+    python = [tomllib.loads(path.read_text("utf-8"))["project"]["name"] for path in manifests]
+    # The wheels' file names in C order, as the upload globs them: open_scheduler-0.1.0… < open_scheduler_ai-0.1.0…
+    uploaded = sorted(python, key=lambda name: name.replace("-", "_") + "-")
+    assert ", ".join(f"`{name}`" for name in uploaded) in words
+    for phrase in (
+        "v0.1.0-rc.1",
+        "dry run",
+        "Allowed actions",
+        "delete it and create it again",
+        "Allow administrators to bypass configured protection rules",
+        "Re-run all jobs",
+        "--source-ref refs/tags/v0.1.0",
+        "--signer-workflow open-scheduler-hq/open-scheduler/.github/workflows/release.yml",
+    ):
+        assert phrase in words, phrase
+    assert "covers every project" not in words  # one token reifies one pending publisher
+
+
+def test_the_releasing_guide_is_linked_for_contributors() -> None:
+    for page in (README, REPO / "CONTRIBUTING.md"):
+        assert "docs/developers/releasing.md" in page.read_text(encoding="utf-8"), page
+
+
+# Pages that told people nothing is published yet: from 0.1.0 on the packages, the images and the chart are.
+INSTALL_PAGES = (
+    README,
+    GUIDE,
+    GUIDE.parent / "self-hosting.md",
+    GUIDE.parent / "ai.md",
+    REPO / "deploy" / "helm" / "open-scheduler" / "README.md",
+    *sorted(REPO.glob("python/*/README.md")),
+    *(REPO / "js" / name / "README.md" for name in ("core", "elements", "react")),
+)
+
+
+@pytest.mark.parametrize("page", INSTALL_PAGES, ids=lambda page: page.relative_to(REPO).as_posix())
+def test_no_page_says_the_packages_are_never_published(page: Path) -> None:
+    """A release publishes every package, image and the chart (docs/developers/releasing.md): a page may still say how
+    to install from a checkout until 0.1.0, but not that nothing is published."""
+    words = " ".join(page.read_text(encoding="utf-8").split())
+    for stale in (
+        "isn't on PyPI yet",
+        "aren't on npm yet",
+        "Nothing is on PyPI",
+        "no packages on PyPI",
+        "isn't published yet",
+        "aren't published yet",
+        "isn't published to a chart repository yet",
+        "until it's on PyPI",
+    ):
+        assert stale not in words, stale

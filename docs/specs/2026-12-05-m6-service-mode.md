@@ -41,7 +41,7 @@ backend use it too, and completes the library for v1.
 |---|---|
 | The app's login, accounts, sessions, OIDC client, TOTP | M7 (app) |
 | Docker Compose and Helm for the app, the app image | M7 |
-| Publishing to PyPI and npm | at launch: it needs the owner's accounts, and the repository stays private until then |
+| Publishing to PyPI and npm | at launch: it needs the owner's accounts (**Amended 2026-12-22:** wired, decision 10) |
 | Token introspection (opaque tokens), mTLS, API keys | later: JWTs cover the identity providers v1 targets |
 | Encrypted tokens (JWE) | later |
 | Several issuers in one engine (e.g. Microsoft Entra ID's multi-tenant apps, an issuer per customer) | later; one engine per issuer until then |
@@ -517,7 +517,8 @@ own (§3.3), which differs when it runs other plugins.
 4. by hand: builds without pushing or releasing, a dry run.
 
 Nothing in M6 pushes a tag; the first release is the owner's call. Whether provenance attestation works for a private
-repository on the organization's plan is checked then, not in M6.
+repository on the organization's plan is checked then, not in M6. (**Amended 2026-12-22:** on GitHub Free it works
+only in a public repository; the workflow now also publishes to PyPI and npm and pushes the chart, decision 10.)
 
 ### 4.3 CI
 
@@ -687,7 +688,12 @@ New problem codes, with English and German texts: `user.not_found`, `identity.ke
 9. **The published image has no PostgreSQL driver**, keeping the project's rule that psycopg (LGPL-3.0) is never
    bundled; a build argument adds it. The owner may decide to publish a second image with it.
 10. **No PyPI or npm publishing in M6**: it needs the owner's accounts, and the repository is private until launch.
-    The release workflow builds and attaches what needs no account.
+    The release workflow builds and attaches what needs no account. (**Amended 2026-12-22:** publishing is wired in
+    `release.yml`: a tag publishes the Python packages to PyPI and the npm packages to npm by trusted publishing, with
+    no stored token and with signed provenance, and the Helm chart to GHCR as an OCI chart beside the images. The
+    first upload needs the owner's accounts (PyPI's pending publishers, the npm organization and its packages' trusted
+    publishers) and a public repository, which attestations, environment reviewers, tag rulesets and npm's provenance
+    need on GitHub Free: [docs/developers/releasing.md](../developers/releasing.md).)
 11. **The Spring Boot app signs its own tokens** rather than running an identity provider in the example: it's what
     many backends do, needs no extra container, and shows the JWKS side. The docs cover providers.
 12. **Webhook signatures checked by hand in Java**, with `javax.crypto`: a few lines that show the scheme, with no

@@ -48,6 +48,9 @@ dev = [
     # The guide's embedding example signs its session cookie with Starlette's SessionMiddleware, which needs it, and
     # tests/test_docs.py runs that example. BSD-3; tests only.
     "itsdangerous>=2.2",
+    # scripts/check_dists.py renders each package's README as PyPI does, before a release uploads it. Apache-2.0; its
+    # Markdown extra brings comrak (MIT). Tooling only.
+    "readme-renderer[md]>=46",
 ]
 
 [tool.ruff]

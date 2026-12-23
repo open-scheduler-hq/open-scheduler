@@ -41,9 +41,9 @@ the project plan, with their capacity that week already reduced.
 ## Quick start
 
 > [!NOTE]
-> **Open Scheduler isn't released yet.** Everything described here is built, and 0.1.0 is being prepared. Until
-> then there are no packages on PyPI or npm and no published images, so it runs from a checkout, and APIs may still
-> change.
+> **Open Scheduler isn't released yet.** Everything described here is built, and 0.1.0 is being prepared. From
+> 0.1.0 on, each release publishes the packages to PyPI and npm and the images and the Helm chart to GHCR; until
+> then it runs from a checkout, and APIs may still change.
 
 You need Docker with Compose 2.24 or later, and a checkout of this repository:
 
@@ -184,7 +184,8 @@ To see it running first, run `just setup`, then `just demo`, and open <http://12
 
 Bug reports, ideas and pull requests are welcome. `just setup` installs everything, and `just lint` and `just test`
 check a change; [CONTRIBUTING.md](CONTRIBUTING.md) says how to set up, what a change needs and how to sign off your
-commits. Please report vulnerabilities privately, as [SECURITY.md](SECURITY.md) describes.
+commits. Please report vulnerabilities privately, as [SECURITY.md](SECURITY.md) describes. Maintainers publish a
+version as [docs/developers/releasing.md](docs/developers/releasing.md) describes.
 
 If Open Scheduler looks useful to you, a star helps other people find it.
 
