@@ -36,7 +36,7 @@ Changelog = "https://github.com/open-scheduler-hq/open-scheduler/blob/main/CHANG
 
 [project.optional-dependencies]
 # Each provider's SDK, imported only when a provider of its kind is used (M9 spec §2.1). Both Apache-2.0.
-anthropic = ["anthropic>=2.19,<3"]
+anthropic = ["anthropic>=2.22.0,<3"]
 openai = ["openai>=3.66,<4"]
 
 # A built-in plugin (M9 spec §2.1): the library loads it from this entry point. Off until an admin turns it on.

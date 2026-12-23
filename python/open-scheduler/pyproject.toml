@@ -26,7 +26,7 @@ dependencies = [
     # suites on the lowest versions too (`just test-lowest`).
     "sqlalchemy>=2.0.4,<2.2",
     "alembic>=1.16",
-    "fastapi>=0.138",  # plugin routes walk included routers with fastapi.routing.iter_route_contexts
+    "fastapi>=0.168.1",  # plugin routes walk included routers with fastapi.routing.iter_route_contexts
     "pydantic>=2.10,<3",
     "pluggy>=1.5",
     "packaging>=24",
