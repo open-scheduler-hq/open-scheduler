@@ -719,7 +719,7 @@ def test_a_stop_right_after_the_worker_started_is_graceful_too(
 
 @pytest.mark.parametrize(
     ("change", "stop"),
-    [(1, signal.SIGTERM), (3, signal.SIGINT)],
+    [(2, signal.SIGTERM), (4, signal.SIGTERM)],  # SIGTERM's handler set second (after SIGALRM's), given back fifth
     ids=["while it takes the signals", "while it gives them back"],
 )
 def test_a_stop_while_the_signals_handlers_change_is_graceful_too(

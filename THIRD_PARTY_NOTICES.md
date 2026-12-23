@@ -8,11 +8,11 @@ The Python packages bundle no third-party code: each dependency is installed as 
 
 | Package | Version | License |
 |---|---|---|
-| @bryntum/calendar-community | 8.0.2 | MIT |
-| @bryntum/core-community | 8.0.2 | MIT |
-| @bryntum/engine-community | 8.0.2 | MIT |
-| @bryntum/grid-community | 8.0.2 | MIT |
-| @bryntum/scheduler-community | 8.0.2 | MIT |
+| @bryntum/calendar-community | 8.0.3 | MIT |
+| @bryntum/core-community | 8.0.3 | MIT |
+| @bryntum/engine-community | 8.0.3 | MIT |
+| @bryntum/grid-community | 8.0.3 | MIT |
+| @bryntum/scheduler-community | 8.0.3 | MIT |
 | @formatjs/fast-memoize | 3.1.8 | MIT |
 | @formatjs/icu-messageformat-parser | 3.5.23 | MIT |
 | @formatjs/icu-skeleton-parser | 2.1.13 | MIT |
@@ -20,7 +20,7 @@ The Python packages bundle no third-party code: each dependency is installed as 
 | openapi-fetch | 0.17.0 | MIT |
 | react | 19.3.1 | MIT |
 | react-dom | 19.3.1 | MIT |
-| react-router | 8.5.3 | MIT |
+| react-router | 8.5.5 | MIT |
 | scheduler | 0.28.0 | MIT |
 
 ## Font Awesome Free
@@ -35,7 +35,7 @@ Copyright 2024 Fonticons, Inc.
 
 The icons are licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), the font under the SIL Open Font License 1.1 (its text is in Bryntum's notices below), the code under the MIT License.
 
-## @bryntum/calendar-community 8.0.2, @bryntum/core-community 8.0.2, @bryntum/engine-community 8.0.2, @bryntum/grid-community 8.0.2, @bryntum/scheduler-community 8.0.2
+## @bryntum/calendar-community 8.0.3, @bryntum/core-community 8.0.3, @bryntum/engine-community 8.0.3, @bryntum/grid-community 8.0.3, @bryntum/scheduler-community 8.0.3
 
 - @bryntum/calendar-community: MIT, https://bryntum.com/products/calendar/
 - @bryntum/core-community: MIT, https://bryntum.com/products/core/
@@ -442,7 +442,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## react-router 8.5.3
+## react-router 8.5.5
 
 - react-router: MIT, https://github.com/remix-run/react-router
 

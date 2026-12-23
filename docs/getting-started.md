@@ -1243,10 +1243,10 @@ The bundle and the package hold five elements:
 | `<os-list>` | a workspace's bookings as a list, or its requests to approve | 16 |
 | `<os-balances>` | a person's or a resource's quota balances, and bridge days | 16 |
 
-`<os-calendar>` needs Bryntum Calendar Community too: `@bryntum/calendar-community` 8.0.2, an optional peer
-dependency. An app with a bundler imports `@open-scheduler/elements/calendar`, which defines the calendar and the
-other three; `@open-scheduler/elements` alone defines the other three and never loads Bryntum Calendar. The
-standalone bundle holds all four, with one copy of Bryntum.
+`<os-calendar>` needs Bryntum Calendar Community too: `@bryntum/calendar-community`, at the others' version, an
+optional peer dependency. An app with a bundler imports `@open-scheduler/elements/calendar`, which defines the
+calendar and the other three; `@open-scheduler/elements` alone defines the other three and never loads Bryntum
+Calendar. The standalone bundle holds all four, with one copy of Bryntum.
 
 | Attribute | Meaning | Default |
 |---|---|---|

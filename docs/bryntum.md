@@ -11,11 +11,11 @@ paid-tier code; Bryntum is a peer dependency of our TypeScript packages.
 
 | Package | Version checked | License | Notes |
 |---|---|---|---|
-| `@bryntum/scheduler-community` | 8.0.2 | MIT | What we use. Depends on the three below, each pinned to the same exact version. |
-| `@bryntum/core-community` | 8.0.2 | MIT | Widgets, stores, `LocaleManager`, `Toast`, Font Awesome icons |
-| `@bryntum/grid-community` | 8.0.2 | MIT | Grid features, including `Tree` and `TreeColumn` |
-| `@bryntum/engine-community` | 8.0.2 | MIT | Scheduling engine used by the scheduler |
-| `@bryntum/calendar-community` | 8.0.2 | MIT | `<os-calendar>` (M5 part D): an optional peer dependency, imported only by `@open-scheduler/elements/calendar`. Depends on core, grid, engine and scheduler at the same exact version, so a page with both views has one copy |
+| `@bryntum/scheduler-community` | 8.0.3 | MIT | What we use. Depends on the three below, each pinned to the same exact version. |
+| `@bryntum/core-community` | 8.0.3 | MIT | Widgets, stores, `LocaleManager`, `Toast`, Font Awesome icons |
+| `@bryntum/grid-community` | 8.0.3 | MIT | Grid features, including `Tree` and `TreeColumn` |
+| `@bryntum/engine-community` | 8.0.3 | MIT | Scheduling engine used by the scheduler |
+| `@bryntum/calendar-community` | 8.0.3 | MIT | `<os-calendar>` (M5 part D): an optional peer dependency, imported only by `@open-scheduler/elements/calendar`. Depends on core, grid, engine and scheduler at the same exact version, so a page with both views has one copy |
 | `@bryntum/*-core`, `@bryntum/*-enterprise` | | Commercial | **Never use.** |
 
 - **Registry:** Bryntum 8 and newer is on the **public npm registry**. Older setups send the `@bryntum` scope to
@@ -27,9 +27,9 @@ paid-tier code; Bryntum is a peer dependency of our TypeScript packages.
   `@bryntum/grid-community`. Strict package managers (pnpm) only resolve declared dependencies, so declare every
   `@bryntum` package you import from, at the same version as the others.
 - **One tier and one version per application.** Mixing tiers or versions installs two copies of the Bryntum core,
-  which breaks themes, locales and shared state. Our packages take Bryntum as peer dependencies at `~8.0.2`, any 8.0
-  patch from the one we test, so a host on a later patch installs without a conflict; the workspace installs 8.0.2
-  exactly.
+  which breaks themes, locales and shared state. Our packages take Bryntum as peer dependencies at `~8.0.2`, 8.0.2 or
+  a later 8.0 patch, so a host on another patch installs without a conflict. The workspace installs and tests one
+  patch exactly, 8.0.3 today. The peers' lowest patch rises only when our code needs a later one.
 - Bryntum also publishes framework wrappers (`@bryntum/scheduler-react-community`, `-angular-community`,
   `-vue-community`). Consider them when building `@open-scheduler/react` in M5.
 
@@ -723,3 +723,4 @@ tree row would change the tree that drops and filters work on). It uses only wha
 | 2026-12-05 | 8.0.2 | M5 part E spike: `resourceMargin` set to `{ start: 10, end: 18 }`, `null` and `{ start: 10, end: 10 }` at runtime; a 14 px child at the bottom of every row's `.os-ranges` layer, group rows included; the schedule tooltip's `getText` over it and over a group row; `refreshRows()` after it | Playwright against the demo host through `globalThis.bryntum.query`, headless Chromium | **All as in "The utilization strip (M5 part E)".** Found: `null` keeps the old margin; the tip's text isn't asked again within a row unless the time changes |
 | 2026-12-05 | 8.0.2 | M5 part E: the schedule tooltip's `hoverTip.getHtml` wrapped per pointer move; `lastResourceId` reset when the strip's bucket or the range under the pointer changes | Playwright against the e2e host, `zone=America/New_York` (`utilization.spec.ts`) | **As in "Making the tip's text again".** The tip's text follows the bucket inside one resolution step |
 | 2026-12-05 | 8.0.2 | M5 part F spike: touch gestures on `<os-timeline>` (tap, tap on empty, hold, hold and move, swipe) in a 390 px page with touch; `svalbard.css`, `svalbard-dark.css` and a `color-scheme` rule adopted at runtime under `emulateMedia`; `Intl` week data and the `en-XA` format | Throwaway Playwright script against the demo host, headless Chromium, CDP touch events; listeners on the scheduler through `globalThis.bryntum.query` | **As above.** Found: the long-press `contextmenu` isn't composed; `svalbard.css` needs a `color-scheme` from us to follow the system |
+| 2026-12-23 | 8.0.3 | The update from 8.0.2: what changed in the packages, and everything we build on | The two versions' sources and CSS compared; the end-to-end suites on Playwright 1.66 (Chromium and WebKit) and the unit tests | **All pass, nothing to change on our side.** `EventDrag`'s changes are about copies and recurring events, which we don't use. Floating widgets now set their `z-index` with `!important`; ours never override it. A widget's tooltip becomes its `aria-label`, and `ariaDescription` an attribute instead of an element: we use neither |

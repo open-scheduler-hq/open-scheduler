@@ -127,20 +127,34 @@ def test_the_npm_descriptions_name_every_element_and_component() -> None:
 
 
 def test_bryntum_is_a_peer_at_one_patch_line_and_the_workspace_tests_one_version() -> None:
-    """`CLAUDE.md` §3: a host keeps one copy of Bryntum, its own. Every `@bryntum` peer takes the patches of the
-    version the workspace installs and tests (`~`), so a host on a later 8.0 patch installs without a conflict, and
-    Bryntum's own exact pins keep its packages at one version. The workspace installs that version exactly, also where
-    pnpm would add a peer by itself."""
+    """`CLAUDE.md` §3: a host keeps one copy of Bryntum, its own. Every `@bryntum` peer takes the patches from one floor
+    on (`~`), so a host on another 8.0 patch installs without a conflict, and Bryntum's own exact pins keep its packages
+    at one version. The workspace installs one patch of that line exactly, also where pnpm would add a peer by itself:
+    in the packages, the app and the React example. A new patch moves that version alone: the floor rises only when our
+    code needs the later patch."""
+
+    def bryntum(manifest: Path, kind: str) -> dict[str, str]:
+        found = json.loads(manifest.read_text("utf-8")).get(kind, {})
+        return {name: version for name, version in found.items() if name.startswith("@bryntum/")}
+
+    floors: set[str] = set()
     tested: set[str] = set()
     for folder in NPM:
-        manifest = json.loads((REPO / "js" / folder / "package.json").read_text("utf-8"))
-        peers = {k: v for k, v in manifest["peerDependencies"].items() if k.startswith("@bryntum/")}
-        installed = {k: v for k, v in manifest["devDependencies"].items() if k.startswith("@bryntum/")}
+        manifest = REPO / "js" / folder / "package.json"
+        peers, installed = bryntum(manifest, "peerDependencies"), bryntum(manifest, "devDependencies")
         assert peers and set(peers) == set(installed), f"@open-scheduler/{folder}: install every Bryntum peer exactly"
+        floors |= set(peers.values())
         tested |= set(installed.values())
-        assert set(peers.values()) == {f"~{version}" for version in installed.values()}, peers
-    [version] = tested
-    assert re.fullmatch(r"\d+\.\d+\.\d+", version)
+    for manifest in (REPO / "js" / "app-web" / "package.json", REPO / "examples" / "react" / "package.json"):
+        installed = bryntum(manifest, "dependencies")
+        assert installed, manifest
+        tested |= set(installed.values())
+    assert len(tested) == 1, f"one version of Bryntum, not {sorted(tested)}"
+    assert len(floors) == 1, f"one range for every Bryntum peer, not {sorted(floors)}"
+    [version], [floor] = tested, floors
+    installs, takes = re.fullmatch(r"(\d+\.\d+)\.(\d+)", version), re.fullmatch(r"~(\d+\.\d+)\.(\d+)", floor)
+    assert installs and takes, (version, floor)
+    assert installs[1] == takes[1] and int(installs[2]) >= int(takes[2]), f"{version} isn't in the peers' {floor}"
 
 
 @pytest.mark.parametrize("folder", NPM)

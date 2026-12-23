@@ -1,0 +1,103 @@
+"""How SIGTERM and SIGINT stop the commands that run until stopped (`open-scheduler serve` and `worker`, and the app's):
+as an interrupt that their loops catch, so a service manager's stop is graceful."""
+
+import contextlib
+import signal
+import sys
+import threading
+import time
+from collections.abc import Callable, Generator
+from types import FrameType
+from typing import TYPE_CHECKING, Final
+
+if TYPE_CHECKING:
+    from sys import UnraisableHookArgs
+
+__all__ = ["Stopped", "stops_raise"]
+
+_AGAIN_S: Final = 0.01
+
+
+class Stopped(KeyboardInterrupt):
+    """A stop signal. A class of its own, since Python up to 3.13 remembers a plain KeyboardInterrupt that went through
+    `exec` of a text, as in SQLAlchemy's generated code, and ends as if killed by SIGINT though it was caught."""
+
+    def __init__(self, signum: int) -> None:
+        super().__init__()
+        self.signum = signum
+
+
+def _alarm(every: float) -> None:
+    """SIGALRM every so many seconds, or no more with 0. Windows has none: a dropped stop waits for the block's end."""
+    if sys.platform != "win32":
+        signal.setitimer(signal.ITIMER_REAL, every, every)
+
+
+@contextlib.contextmanager
+def stops_raise() -> Generator[None]:
+    """SIGTERM and SIGINT raise `Stopped` meanwhile; SIGINT too, since a process started with it ignored (a shell's
+    background job) would otherwise not stop on it. It may come at any point, also while the handlers change, so catch
+    it around the `with`. Outside the main thread, where handlers can't be set, it changes nothing.
+
+    Python drops an exception raised in a finalizer or in a weak reference's callback, and a garbage collection runs
+    those anywhere. A stop dropped there is sent again a moment later, or the command would run on. By a timer rather
+    than a thread, which can't be started safely in the middle of a collection."""
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    owed: int | None = None  # the stop to send again
+    ticked = False  # whether the timer ran
+    report = sys.unraisablehook
+
+    def later(signum: int) -> None:
+        nonlocal owed, ticked
+        owed, ticked = signum, True
+        _alarm(_AGAIN_S)
+
+    def dropped(unraisable: "UnraisableHookArgs") -> None:
+        if isinstance(unraisable.exc_value, Stopped):
+            later(unraisable.exc_value.signum)
+        else:
+            report(unraisable)
+
+    def in_dropped(frame: FrameType | None) -> bool:
+        """Whether a signal interrupted `dropped`, where an exception is lost for good."""
+        while frame is not None and frame.f_code is not dropped.__code__:
+            frame = frame.f_back
+        return frame is not None
+
+    def stop(signum: int, frame: FrameType | None) -> None:
+        if in_dropped(frame):
+            later(signum)
+        else:
+            raise Stopped(signum)
+
+    def again(signum: int, frame: FrameType | None) -> None:
+        nonlocal owed
+        if in_dropped(frame):
+            return  # the next one will do
+        sent, owed = owed, None
+        _alarm(0)
+        if sent is not None:
+            signal.raise_signal(sent)  # to `stop`, or to uvicorn's handler once it has set its own
+
+    handlers: dict[int, Callable[[int, FrameType | None], None]] = {signal.SIGTERM: stop, signal.SIGINT: stop}
+    if sys.platform != "win32":
+        handlers = {signal.SIGALRM: again, **handlers}  # set first and given back last
+    previous = {signum: signal.getsignal(signum) for signum in handlers}
+    try:
+        sys.unraisablehook = dropped
+        for signum, handler in handlers.items():
+            signal.signal(signum, handler)
+        yield
+        if owed is not None:
+            raise Stopped(owed)
+    finally:
+        owed = None  # a tick from here on has nothing to send
+        sys.unraisablehook = report
+        _alarm(0)
+        if ticked:  # macOS can deliver one last tick just after that, which mustn't meet SIGALRM's default action
+            with contextlib.suppress(Stopped):  # a second stop is one with the first
+                time.sleep(0.002)
+        for signum, before in reversed(previous.items()):
+            signal.signal(signum, before if before is not None else signal.SIG_DFL)

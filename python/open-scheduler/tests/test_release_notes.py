@@ -17,36 +17,35 @@ def run(*args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, timeout=60, check=False)
 
 
-@pytest.fixture
-def released(tmp_path: Path) -> tuple[Path, str]:
-    """Today's changelog as at its first section's tag, and that tag: `[Unreleased]` renamed to 0.1.0, or the version
-    a release commit already named."""
-    text = (REPO / "CHANGELOG.md").read_text("utf-8")
-    first = re.search(r"^## \[([^\]]+)\]", text, re.MULTILINE)
-    assert first is not None
-    path = tmp_path / "CHANGELOG.md"
-    if first[1] == "Unreleased":
-        path.write_text(text.replace("\n## [Unreleased]\n", "\n## [0.1.0] - 2027-01-15\n", 1), "utf-8")
-        return path, "v0.1.0"
-    path.write_text(text, "utf-8")
-    return path, f"v{first[1]}"
-
-
-def test_todays_changelog_renamed_prints_the_first_release(released: tuple[Path, str]) -> None:
-    path, tag = released
-    done = run(tag, "--changelog", str(path))
+def printed(tag: str, changelog: Path) -> str:
+    """The notes for `tag`, checked for what every release's page needs."""
+    done = run(tag, "--changelog", str(changelog))
     assert done.returncode == 0, done.stderr
     notes = done.stdout
     assert notes.strip() and notes == notes.strip() + "\n"
-    assert not notes.startswith("#")  # the release has its own title
-    assert "\n### Added\n" in notes
-    assert not re.search(r"^## ", notes, re.MULTILINE), "one section only"
+    assert not re.search(r"^## ", notes, re.MULTILINE), "one section only, without its title: the release has its own"
     assert "[Unreleased]:" not in notes and "keepachangelog.com" not in notes  # not the file's intro or links
-    for guide in ("docs/products/leave.md", "docs/products/equipment.md", "docs/products/planning.md"):
-        assert f"]({GITHUB}/blob/{tag}/{guide})" in notes
     relative = re.findall(r"\]\((?!https?://|#|mailto:)([^)]+)\)", notes)
     assert relative == [], f"a release's page has no repository to resolve these against: {relative}"
     assert "\n  " not in notes, "each list item on one line"
+    return notes
+
+
+def test_the_first_releases_notes_print_with_their_guides_at_the_tag() -> None:
+    notes = printed("v0.1.0", REPO / "CHANGELOG.md")
+    assert notes.startswith("The first release of Open Scheduler")
+    assert "\n### Added\n" in notes
+    for guide in ("docs/products/leave.md", "docs/products/equipment.md", "docs/products/planning.md"):
+        assert f"]({GITHUB}/blob/v0.1.0/{guide})" in notes
+
+
+def test_the_next_releases_notes_print_once_unreleased_is_renamed(tmp_path: Path) -> None:
+    text = (REPO / "CHANGELOG.md").read_text("utf-8")
+    if "\n## [Unreleased]\n" not in text:
+        pytest.skip("the release commit renamed it, or nothing has changed since")
+    renamed = text.replace("\n## [Unreleased]\n", "\n## [99.0.0] - 2099-01-15\n", 1)
+    notes = printed("v99.0.0", write(tmp_path, renamed))
+    assert "The first release of Open Scheduler" not in notes
 
 
 def test_a_tag_without_its_section_fails_saying_to_rename_unreleased(tmp_path: Path) -> None:

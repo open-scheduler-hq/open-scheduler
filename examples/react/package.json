@@ -11,9 +11,9 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@bryntum/core-community": "8.0.2",
-    "@bryntum/grid-community": "8.0.2",
-    "@bryntum/scheduler-community": "8.0.2",
+    "@bryntum/core-community": "8.0.3",
+    "@bryntum/grid-community": "8.0.3",
+    "@bryntum/scheduler-community": "8.0.3",
     "@open-scheduler/react": "workspace:*",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

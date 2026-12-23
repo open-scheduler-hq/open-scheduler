@@ -74,8 +74,7 @@ const DAY_MS = 24 * HOUR_MS;
 
 /** A check's answer: for the booking, or for the series a new booking that repeats would make (spec §7.2). */
 type Checked =
-  | { readonly series: false; readonly result: EditResult }
-  | { readonly series: true; readonly result: SeriesResult };
+  { readonly series: false; readonly result: EditResult } | { readonly series: true; readonly result: SeriesResult };
 
 /** A series as stored: without a write's `bookings` and `skipped`. */
 function plainSeries(series: Series | SeriesWrite): Series {

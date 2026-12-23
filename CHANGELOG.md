@@ -5,6 +5,19 @@ All notable changes to Open Scheduler are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); before 1.0, a minor version may change APIs. The Python
 packages, the npm packages, the container images and the Helm chart share one version.
 
+## [Unreleased]
+
+### Changed
+
+- Bryntum 8.0.3 is what we test with and what the app ships. The packages take 8.0.2 or a later 8.0 patch, as before.
+
+### Fixed
+
+- **Stopping** `open-scheduler serve` and `worker`, and the app's: a SIGTERM or Ctrl+C that came while Python was
+  collecting garbage could be lost, and the process ran on until it was stopped again or killed. And on Python 3.11 to
+  3.13, a stop that went well could still end with 130 rather than 0, depending on what ran at that moment.
+- An organization chosen in the header's list as soon as the page is drawn stays chosen.
+
 ## [0.1.0] - 2026-12-23
 
 The first release of Open Scheduler: a self-hosted, MIT-licensed app for leave, equipment and rooms, and project
@@ -358,5 +371,6 @@ MCP, the web app, and deployment. What it changed:
 
 The release candidate of 0.1.0, with everything above but "Changed since 0.1.0-rc.1".
 
+[Unreleased]: https://github.com/open-scheduler-hq/open-scheduler/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/open-scheduler-hq/open-scheduler/releases/tag/v0.1.0
 [0.1.0-rc.1]: https://github.com/open-scheduler-hq/open-scheduler/releases/tag/v0.1.0-rc.1

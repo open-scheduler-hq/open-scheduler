@@ -4,6 +4,8 @@
 # before it gets here; security updates don't wait. The images the release workflow runs QEMU and BuildKit from are
 # pinned in its `env` and moved by hand: Dependabot reads only `FROM` lines.
 # At most 5 open pull requests per ecosystem; CI tests each.
+# A requirement moves only where it doesn't allow the new version (`increase-if-necessary`): the lowest versions the
+# packages accept are their users' business, and the examples' locks hold them too.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -41,6 +43,7 @@ updates:
 
   - package-ecosystem: uv
     directory: /python
+    versioning-strategy: increase-if-necessary
     schedule:
       interval: weekly
     cooldown:
@@ -53,6 +56,7 @@ updates:
 
   - package-ecosystem: npm
     directory: /js
+    versioning-strategy: increase-if-necessary
     schedule:
       interval: weekly
     cooldown:
@@ -62,3 +66,16 @@ updates:
       js:
         patterns: ["*"]
         update-types: [minor, patch]
+    # Version updates only: a security update still comes.
+    ignore:
+      # React moves by hand: an update of it also moves js/react/react18, which holds React 18 for js/react's tests.
+      - dependency-name: react
+        update-types: [version-update:semver-major, version-update:semver-minor, version-update:semver-patch]
+      - dependency-name: react-dom
+        update-types: [version-update:semver-major, version-update:semver-minor, version-update:semver-patch]
+      # Node's types follow the Node version the images and CI run.
+      - dependency-name: "@types/node"
+        update-types: [version-update:semver-major]
+      # openapi-typescript, which generates the client's types, runs on TypeScript 5 only (its peer range).
+      - dependency-name: typescript
+        update-types: [version-update:semver-major]

@@ -1,6 +1,6 @@
 {
   "name": "@open-scheduler/elements",
-  "version": "0.1.0",
+  "version": "0.1.1-dev.0",
   "description": "Framework-free web components for Open Scheduler: <os-timeline>, <os-list>, <os-calendar>, <os-booking-form> and <os-balances>, built on Bryntum Community.",
   "keywords": [
     "scheduling",
@@ -69,10 +69,10 @@
     }
   },
   "devDependencies": {
-    "@bryntum/calendar-community": "8.0.2",
-    "@bryntum/core-community": "8.0.2",
-    "@bryntum/grid-community": "8.0.2",
-    "@bryntum/scheduler-community": "8.0.2",
+    "@bryntum/calendar-community": "8.0.3",
+    "@bryntum/core-community": "8.0.3",
+    "@bryntum/grid-community": "8.0.3",
+    "@bryntum/scheduler-community": "8.0.3",
     "@types/node": "^24.19.4",
     "happy-dom": "^21.0.4",
     "typescript": "~5.9.3",

@@ -1,0 +1,118 @@
+"""`open_scheduler.stopping`: what a stop signal does to the servers and the workers, in a process of its own."""
+
+import subprocess
+import sys
+
+import pytest
+
+SCRIPT = """
+import contextlib, signal, sys, time
+from open_scheduler.stopping import stops_raise
+
+class Collected:
+    # Runs where Python drops what is raised, as a weak reference's callback does in a garbage collection.
+    def __init__(self, stop): self.stop = stop
+    def __del__(self): signal.raise_signal(self.stop)
+
+def held():
+    return [sys.unraisablehook, *map(signal.getsignal, (signal.SIGTERM, signal.SIGINT, signal.SIGALRM))]
+
+stop, before = signal.{stop}, held()
+try:
+    with stops_raise():
+{body}
+        print("went on", flush=True)
+    print("next step", flush=True)
+except KeyboardInterrupt:
+    print("stopped", flush=True)
+except ValueError as error:
+    print(error, flush=True)
+assert held() == before, "the handlers and the hook aren't as they were"
+time.sleep(0.1)  # the command cleans up: nothing may interrupt that
+print("cleaned up", flush=True)
+"""
+
+
+def ended(stop: str, *body: str) -> tuple[int, str, str]:
+    script = SCRIPT.format(stop=stop, body="\n".join(f"        {line}" for line in body))
+    done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=60, check=False)
+    return done.returncode, done.stdout, done.stderr
+
+
+STOPPED = (0, "stopped\ncleaned up\n", "")
+both = pytest.mark.parametrize("stop", ["SIGTERM", "SIGINT"])
+
+
+@both
+def test_a_stop_in_generated_code_ends_with_0(stop: str) -> None:
+    """Up to 3.13, Python ends as if killed by SIGINT once a plain KeyboardInterrupt went through `exec` of a text, as
+    SQLAlchemy's and dataclasses' code is, though it was caught: a graceful stop then reported 130."""
+    assert ended(stop, "exec('signal.raise_signal(stop); pass')") == STOPPED
+
+
+@both
+def test_a_stop_that_python_drops_comes_again(stop: str) -> None:
+    """Without it, the server served on until it was killed."""
+    assert ended(stop, "Collected(stop)", "time.sleep(10)") == STOPPED
+
+
+@both
+def test_a_dropped_stop_comes_again_on_a_busy_machine(stop: str) -> None:
+    """The second one may come while the first is still being seen to: here setting its time takes longer than that."""
+    slow = ("real = signal.setitimer", "signal.setitimer = lambda *time_: (real(*time_), time.sleep(0.03))")
+    assert ended(stop, *slow, "Collected(stop)", "time.sleep(10)") == STOPPED
+
+
+@both
+@pytest.mark.parametrize("second", ["signal.raise_signal(stop)", "Collected(stop)"], ids=["raised", "dropped"])
+def test_two_stops_are_one(second: str, stop: str) -> None:
+    """The terminal's and a wrapper's, say. The second doesn't come later, during the command's cleaning up."""
+    assert ended(stop, "Collected(stop)", "time.sleep(0.002)", second, "time.sleep(10)") == STOPPED
+
+
+def timer(*calls: str) -> tuple[str, ...]:
+    """`signal.setitimer` with `calls` in it; `at_end` says whether the block's end is what stops the timer."""
+    return (
+        "real, once = signal.setitimer, []",
+        "def patched(which, seconds, *more):",
+        "    at_end = sys._getframe(2).f_code.co_name == 'stops_raise'",
+        *(f"    {call}" for call in calls),
+        "    return real(which, seconds, *more)",
+        "signal.setitimer = patched",
+    )
+
+
+@both
+def test_a_second_stop_while_the_first_is_noted_isnt_lost(stop: str) -> None:
+    second = timer("if seconds and not once: once.append(1); signal.raise_signal(stop)")
+    assert ended(stop, *second, "Collected(stop)", "time.sleep(10)") == STOPPED
+
+
+def test_a_tick_that_comes_after_the_timer_is_stopped_ends_nothing() -> None:
+    """macOS delivers one up to 50 µs late now and then. SIGALRM's own action would end the process (142)."""
+    late = timer("if at_end: return real(which, 0.0003)")
+    assert ended("SIGTERM", *late, "Collected(stop)", "time.sleep(10)") == STOPPED
+
+
+@both
+def test_a_tick_at_the_blocks_end_changes_nothing(stop: str) -> None:
+    slow = timer("if at_end: time.sleep(0.03)")
+    ends = ("Collected(stop)", "raise ValueError('the database is not ready')")
+    assert ended(stop, *slow, *ends) == (0, "the database is not ready\ncleaned up\n", "")
+
+
+def test_a_stop_dropped_at_the_very_end_still_stops() -> None:
+    code, out, err = ended("SIGTERM", "Collected(stop)")
+    assert (code, err) == (0, "") and "next step" not in out and out.endswith("stopped\ncleaned up\n"), out
+
+
+@both
+def test_a_dropped_stop_leaves_another_errors_end_alone(stop: str) -> None:
+    ends = ("Collected(stop)", "raise ValueError('the database is not ready')")
+    assert ended(stop, *ends) == (0, "the database is not ready\ncleaned up\n", "")
+
+
+def test_another_dropped_error_is_still_reported() -> None:
+    broken = ("class Broken:", "    def __del__(self): raise ValueError('its own')", "Broken()")
+    code, out, err = ended("SIGTERM", *broken)
+    assert (code, out) == (0, "went on\nnext step\ncleaned up\n") and "its own" in err

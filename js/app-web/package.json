@@ -1,6 +1,6 @@
 {
   "name": "@open-scheduler/app-web",
-  "version": "0.1.0",
+  "version": "0.1.1-dev.0",
   "private": true,
   "description": "The Open Scheduler app's web front end (M7 part F): built by Vite into the app package's web_dist.",
   "license": "MIT",
@@ -12,10 +12,10 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@bryntum/calendar-community": "8.0.2",
-    "@bryntum/core-community": "8.0.2",
-    "@bryntum/grid-community": "8.0.2",
-    "@bryntum/scheduler-community": "8.0.2",
+    "@bryntum/calendar-community": "8.0.3",
+    "@bryntum/core-community": "8.0.3",
+    "@bryntum/grid-community": "8.0.3",
+    "@bryntum/scheduler-community": "8.0.3",
     "@open-scheduler/core": "workspace:*",
     "@open-scheduler/elements": "workspace:*",
     "@open-scheduler/react": "workspace:*",

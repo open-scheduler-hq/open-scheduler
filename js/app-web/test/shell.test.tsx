@@ -1,13 +1,51 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NARROW_PX as ELEMENTS_NARROW_PX } from '../../elements/src/narrow';
+import { useSessionLoading } from '../src/session/session';
 import { Disclosure } from '../src/shell/disclosure';
 import { NARROW_PX } from '../src/shell/narrow';
+import { OrganizationSwitcher } from '../src/shell/organization-switcher';
 import { json } from './fake-api';
 import { apiFor, renderApp, renderTree, sessionOut } from './render';
+
+/** The organizations' list, with the other one chosen before React runs the effects of its first drawing. */
+function ChosenAtOnce() {
+  const { session } = useSessionLoading();
+  return session ? <ChosenList /> : null;
+}
+
+function ChosenList() {
+  const root = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const list = root.current?.querySelector('select');
+    if (!list) return;
+    list.value = 'b';
+    list.dispatchEvent(new Event('change', { bubbles: true }));
+  }, []);
+  return (
+    <div ref={root}>
+      <OrganizationSwitcher organization="a" />
+    </div>
+  );
+}
+
+/** The organizations' list on pages of one organization, then of another. */
+function MovedList() {
+  const { session } = useSessionLoading();
+  const [organization, setOrganization] = useState('a');
+  if (!session) return null;
+  return (
+    <>
+      <OrganizationSwitcher organization={organization} />
+      {['a', 'b'].map((id) => (
+        <button key={id} type="button" onClick={() => setOrganization(id)}>{`To ${id}`}</button>
+      ))}
+    </>
+  );
+}
 
 const workspaces = (approve: boolean) => ({
   items: [
@@ -81,6 +119,23 @@ describe('the header', () => {
     await waitFor(() =>
       expect((screen.getByRole('combobox', { name: 'Organization' }) as HTMLSelectElement).value).toBe('b'),
     );
+  });
+
+  it('starts the list at the organization it is in, also back in one where another was chosen', async () => {
+    renderTree('/', apiFor(sessionOut()), <MovedList />);
+    const list = (await screen.findByRole('combobox', { name: 'Organization' })) as HTMLSelectElement;
+    fireEvent.change(list, { target: { value: 'b' } });
+    fireEvent.click(screen.getByRole('button', { name: 'To b' }));
+    expect(list.value).toBe('b');
+    fireEvent.click(screen.getByRole('button', { name: 'To a' }));
+    expect(list.value).toBe('a');
+  });
+
+  it('keeps an organization chosen as soon as the list is drawn', async () => {
+    // The suite's flaky switch above: a choice between the list's drawing and its effects was undone.
+    renderTree('/', apiFor(sessionOut()), <ChosenAtOnce />);
+    const switcher = await screen.findByRole('combobox', { name: 'Organization' });
+    expect((switcher as HTMLSelectElement).value).toBe('b');
   });
 
   it('names a single organization without a switcher', async () => {

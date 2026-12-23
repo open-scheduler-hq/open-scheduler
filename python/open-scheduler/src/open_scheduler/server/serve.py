@@ -5,18 +5,16 @@ stop the hub closes first, so open streams end at once with `restart` (`closing`
 engine; then uvicorn waits up to 30 seconds for the other requests, and the lifespan stops the worker, up to 30
 seconds for its jobs (decision 7). Both signals end with exit code 0."""
 
-import contextlib
 import logging
-import signal
 import socket
 import sys
-import threading
-from collections.abc import Generator, Sequence
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Final
 
 from .. import __version__
 from ..hooks import Hooks
 from ..secrets import SecretError, check_fingerprint
+from ..stopping import stops_raise
 from .app import HooksFactory, ServerState, checked_server, server_state
 from .database import DatabaseNotReady, prepare_database
 from .settings import EngineSettings, masked_url
@@ -40,22 +38,6 @@ _KEYS: Final = {
 
 def _error(message: str) -> None:
     print(f"error: {message}", file=sys.stderr, flush=True)
-
-
-@contextlib.contextmanager
-def _stops_raise() -> Generator[None]:
-    """SIGTERM and SIGINT raise `KeyboardInterrupt` meanwhile, so a service manager's stop is graceful; SIGINT too,
-    since a process started with it ignored (a shell's background job) would otherwise not stop on it."""
-    if threading.current_thread() is not threading.main_thread():
-        yield
-        return
-    stops = (signal.SIGTERM, signal.SIGINT)
-    previous = {stop: signal.signal(stop, signal.default_int_handler) for stop in stops}
-    try:
-        yield
-    finally:
-        for stop, handler in previous.items():
-            signal.signal(stop, handler if handler is not None else signal.SIG_DFL)
 
 
 def _tokens(jwt: "JwtSettings") -> str:
@@ -102,7 +84,7 @@ def serve(
     state = server_state(app)
     try:
         try:
-            with _stops_raise():
+            with stops_raise():
                 prepare_database(state.database, state.migrations, migrate=settings.migrate)
         except DatabaseNotReady as error:
             _error(error.reason)
@@ -141,7 +123,7 @@ def serve(
 
         server = Server(config)
         try:
-            with _stops_raise():  # uvicorn raises a signal it caught again once it has stopped
+            with stops_raise():  # uvicorn raises a signal it caught again once it has stopped
                 server.run()
         except KeyboardInterrupt:
             pass

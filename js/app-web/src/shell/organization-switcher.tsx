@@ -3,7 +3,7 @@
  * Choosing in the list switches nothing until "Switch": on some platforms an arrow key on the closed list changes it
  * at once (WCAG 3.2.2).
  */
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useI18n } from '../i18n/provider';
 import { useSignedIn } from '../session/session';
@@ -13,7 +13,12 @@ export function OrganizationSwitcher(props: { organization: string }) {
   const { session } = useSignedIn();
   const navigate = useNavigate();
   const [chosen, setChosen] = useState(props.organization);
-  useEffect(() => setChosen(props.organization), [props.organization]);
+  // In another organization the list starts there. Set while drawing: an effect would undo a choice made before it runs.
+  const [within, setWithin] = useState(props.organization);
+  if (within !== props.organization) {
+    setWithin(props.organization);
+    setChosen(props.organization);
+  }
   const { organizations } = session;
   if (organizations.length < 2) {
     return <span className="organization-name">{organizations[0]?.name}</span>;

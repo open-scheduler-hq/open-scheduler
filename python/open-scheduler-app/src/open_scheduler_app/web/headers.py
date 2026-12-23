@@ -7,7 +7,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 __all__ = ["CONTENT_SECURITY_POLICY", "SecurityHeaders"]
 
-# Bryntum's time field (`<bry-time>`) puts one fixed `<style>` in its shadow root (Core/widget/TimeField.js, 8.0.2): the
+# Bryntum's time field (`<bry-time>`) puts one fixed `<style>` in its shadow root (Core/widget/TimeField.js): the
 # policy allows that text by its hash and no other inline style (js/app-web/test/csp-time-field.test.ts pins it).
 _TIME_FIELD_STYLE: Final = "'sha256-9gFv7K11EhulO6cMT3slV1QM7pzIAh4EtMaoK/cPvtU='"
 # It may insert that element empty and fill it after (in German it does): an empty style applies nothing.

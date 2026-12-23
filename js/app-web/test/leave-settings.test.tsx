@@ -385,6 +385,8 @@ describe('Leave year', () => {
     fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(sent(api)).toEqual([]);
+    // The dialog closes first, then the form's button is on again.
+    await waitFor(() => expect(part.getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(false));
     save(part);
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Yes, change it' }));
     await part.findByText('Saved.');

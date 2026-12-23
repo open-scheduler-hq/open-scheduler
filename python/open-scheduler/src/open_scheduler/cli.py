@@ -28,12 +28,11 @@ Extensions are imported at every invocation, so they should import lightly.
 """
 
 import argparse
+import contextlib
 import logging
 import os
 import re
-import signal
 import sys
-import threading
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from importlib.metadata import entry_points
@@ -46,6 +45,7 @@ from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 from . import __version__, env
 from .env import Retention as _Retention
 from .env import Timeout as _Timeout
+from .stopping import stops_raise
 
 if TYPE_CHECKING:
     from .file_settings import FileSettings
@@ -793,11 +793,11 @@ def _worker(url: str, plugins: _Plugins, settings: _WorkerSettings) -> int:
         if scheduler.secrets is not None:
             notes.append("secret key set")
 
-        def run() -> None:
+        # The worker's loop catches a stop and waits for its jobs; one that comes before the loop runs, again during
+        # that wait, or while the handlers change, ends here.
+        with contextlib.suppress(KeyboardInterrupt), stops_raise():
             print(f"worker started ({'; '.join(notes)})", flush=True)  # from here on a stop is graceful
             scheduler.run_worker()
-
-        _until_stopped(run)
         print("worker stopped", flush=True)
     finally:
         database.engine.dispose()
@@ -850,28 +850,6 @@ def _sealed(scheduler: "Scheduler") -> str | None:
             if connection.execute(found).first() is not None:
                 return f"{where.table}.{where.column} holds values sealed with a secret key"
     return None
-
-
-def _until_stopped(run: Callable[[], object]) -> None:
-    """Call `run`, with SIGTERM and SIGINT raising KeyboardInterrupt, so a service manager's stop is graceful. SIGINT
-    too, since a process started with it ignored (a shell's background job) would otherwise not stop on it. The
-    worker's loop catches the interrupt and waits for its jobs; one that comes before the loop runs, again during that
-    wait, or while the handlers change, ends here."""
-    if threading.current_thread() is not threading.main_thread():
-        run()
-        return
-    stops = (signal.SIGTERM, signal.SIGINT)
-    previous = {stop: signal.getsignal(stop) for stop in stops}
-    try:
-        try:
-            for stop in stops:
-                signal.signal(stop, signal.default_int_handler)
-            run()
-        finally:
-            for stop, handler in previous.items():
-                signal.signal(stop, handler if handler is not None else signal.SIG_DFL)
-    except KeyboardInterrupt:
-        pass
 
 
 def _key(parser: argparse.ArgumentParser, name: str) -> bytes | None:

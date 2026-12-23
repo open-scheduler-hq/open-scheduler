@@ -223,9 +223,12 @@ The jobs, in order:
 `images`, `chart`, `pypi` and `npm` run in parallel. One that fails doesn't stop the others: images and the chart can
 be pushed again, but a version on PyPI or npm never can, so a failure is fixed by re-running that job on its own.
 
-7. **Afterwards**, open the next version: `just bump-version 0.2.0.dev0`, a new empty `## [Unreleased]` at the top of
-   `CHANGELOG.md` with `[Unreleased]: https://github.com/open-scheduler-hq/open-scheduler/compare/v0.1.0...HEAD` at
-   the bottom, then commit and push. After the first release, also steps 9 and 10 of the setup.
+7. **Afterwards**, the first change opens the next version: `just bump-version <version>.dev0`, with the last number
+   raised by one, and a new `## [Unreleased]` at the top of `CHANGELOG.md` with
+   `[Unreleased]: https://github.com/open-scheduler-hq/open-scheduler/compare/v0.1.0...HEAD` (the last release's tag)
+   at the bottom. A new minor version also needs the built-in plugins' `OPEN_SCHEDULER_REQUIRES` ranges raised, or
+   nothing starts: the script names the ones that exclude it. After the first release, also steps 9 and 10 of the
+   setup.
 
 ## Pre-releases
 

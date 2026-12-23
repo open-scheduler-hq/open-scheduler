@@ -2,6 +2,7 @@
 release builds with pinned by digest, every action by commit, Dependabot to move the pins, and the docs' `docker run`
 examples as hardened as Compose runs the app."""
 
+import json
 import re
 from pathlib import Path
 from typing import Any
@@ -127,6 +128,43 @@ def test_dependabot_moves_the_pins() -> None:
         assert update["schedule"]["interval"] == "weekly", name
         assert update.get("groups"), name
         assert update["open-pull-requests-limit"] == 5, name  # CI is on and tests each
+
+
+def test_an_update_leaves_what_the_packages_accept_alone() -> None:
+    """A package's lowest versions are its users' business, and a raised one makes the examples' locks stale: an update
+    moves the lock, and a requirement only where it doesn't allow the new version."""
+    config = yaml.safe_load((REPO / ".github" / "dependabot.yml").read_text(encoding="utf-8"))
+    updates = {update["package-ecosystem"]: update for update in config["updates"]}
+    for name in ("uv", "npm"):
+        assert updates[name].get("versioning-strategy") == "increase-if-necessary", name
+
+
+def test_dependabot_leaves_the_decisions_to_us() -> None:
+    """Node's types follow the Node version we run, TypeScript waits for the client's generator, whose peer range says
+    which it runs on, and React moves by hand, since an update of it moves the React 18 of js/react's tests too."""
+    config = yaml.safe_load((REPO / ".github" / "dependabot.yml").read_text(encoding="utf-8"))
+    [npm] = [update for update in config["updates"] if update["package-ecosystem"] == "npm"]
+    major, minor, patch = (f"version-update:semver-{level}" for level in ("major", "minor", "patch"))
+    every = [major, minor, patch]
+    assert {rule["dependency-name"]: rule["update-types"] for rule in npm.get("ignore", [])} == {
+        "react": every,
+        "react-dom": every,
+        "@types/node": [major],
+        "typescript": [major],
+    }
+
+    types = json.loads((REPO / "js" / "core" / "package.json").read_text("utf-8"))["devDependencies"]["@types/node"]
+    node = re.search(r"^FROM (?:\S+ )?node:(\d+)", (REPO / "deploy" / "app" / "Dockerfile").read_text("utf-8"), re.M)
+    assert node and re.fullmatch(rf"\^{node[1]}\.\d+\.\d+", types), (types, node)
+
+
+def test_the_react_18_of_the_tests_is_18_in_the_lock_too() -> None:
+    lock = yaml.safe_load((REPO / "js" / "pnpm-lock.yaml").read_text("utf-8"))
+    react18 = lock["importers"]["react/react18"]["devDependencies"]
+    assert set(react18) == {"react", "react-dom"}
+    for name, entry in react18.items():
+        assert entry["specifier"].startswith("18.") and entry["version"].startswith("18."), f"{name}: {entry}"
+    assert react18["react-dom"]["version"].endswith(f"(react@{react18['react']['version']})"), react18
 
 
 RUN = re.compile(r"^docker run (?:[^\n]*\\\n)*[^\n]*", re.MULTILINE)  # the command with its continued lines

@@ -6,13 +6,9 @@ headers from `FORWARDED_ALLOW_IPS`, no `Server` header, streams closed first at 
 requests and the worker's jobs. `worker` runs the jobs with the app's hooks, and the housekeeping, for deployments
 whose web processes run with `RUN_JOBS=false`."""
 
-import contextlib
 import logging
-import signal
 import socket
 import sys
-import threading
-from collections.abc import Generator
 from typing import Final
 
 from starlette.applications import Starlette
@@ -20,6 +16,7 @@ from starlette.applications import Starlette
 from open_scheduler.plugins import PluginError
 from open_scheduler.server import DatabaseNotReady
 from open_scheduler.server.serve import GRACE_S
+from open_scheduler.stopping import stops_raise
 
 from . import __version__
 from .app import create_app
@@ -37,21 +34,6 @@ _FORMAT: Final = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 
 def _error(message: str) -> None:
     print(f"error: {message}", file=sys.stderr, flush=True)
-
-
-@contextlib.contextmanager
-def _stops_raise() -> Generator[None]:
-    """SIGTERM and SIGINT raise `KeyboardInterrupt` meanwhile, so a service manager's stop is graceful."""
-    if threading.current_thread() is not threading.main_thread():
-        yield
-        return
-    stops = (signal.SIGTERM, signal.SIGINT)
-    previous = {stop: signal.signal(stop, signal.default_int_handler) for stop in stops}
-    try:
-        yield
-    finally:
-        for stop, handler in previous.items():
-            signal.signal(stop, handler if handler is not None else signal.SIG_DFL)
 
 
 def _announce(state: AppState) -> None:
@@ -99,7 +81,7 @@ def serve(settings: AppSettings) -> int:
     engine = settings.engine
     try:
         try:
-            with _stops_raise():
+            with stops_raise():
                 for warning in start(state, migrate=engine.migrate):
                     _log.warning("%s", warning)
         except DatabaseNotReady as error:
@@ -133,7 +115,7 @@ def serve(settings: AppSettings) -> int:
 
         server = Server(config)
         try:
-            with _stops_raise():  # uvicorn raises a signal it caught again once it has stopped
+            with stops_raise():  # uvicorn raises a signal it caught again once it has stopped
                 server.run()
         except KeyboardInterrupt:
             pass
@@ -172,7 +154,7 @@ def worker(settings: AppSettings) -> int:
         keeper = Housekeeper(state)
         keeper.start()
         try:
-            with _stops_raise():
+            with stops_raise():
                 print("worker started", flush=True)  # from here on a stop is graceful
                 state.scheduler.run_worker(drain=GRACE_S)
         except KeyboardInterrupt:

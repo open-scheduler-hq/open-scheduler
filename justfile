@@ -106,6 +106,7 @@ gen-client:
     cd js/core && pnpm exec openapi-typescript ../../python/open-scheduler-app/openapi.json -o ../app-web/src/api/app-schema.ts --default-non-nullable=false
     cd js/core && pnpm exec openapi-typescript ../../python/open-scheduler-ai/openapi.json -o ../app-web/src/api/ai-schema.ts --default-non-nullable=false
     cd js/core && pnpm exec openapi-typescript ../../python/open-scheduler-products/openapi.json -o ../app-web/src/api/products-schema.ts --default-non-nullable=false
+    cd js && pnpm exec biome check --write app-web/src/api/ai-schema.ts app-web/src/api/products-schema.ts
 
 # Rewrite THIRD_PARTY_NOTICES.md from the licenses in js/node_modules (after a JS dependency changes; `just lint` checks
 # it's current). The web build and the elements' package ship it.
