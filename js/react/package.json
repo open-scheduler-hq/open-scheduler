@@ -64,7 +64,7 @@
     "@bryntum/core-community": "8.0.2",
     "@bryntum/grid-community": "8.0.2",
     "@bryntum/scheduler-community": "8.0.2",
-    "@types/node": "^24.19.4",
+    "@types/node": "^26.6.12",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "happy-dom": "^21.0.4",
