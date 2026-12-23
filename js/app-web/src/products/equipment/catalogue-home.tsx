@@ -4,6 +4,7 @@
  * needs a qualification (switched in Settings), its CSV download and import, and deleting it after one question, which
  * the server refuses while it has items or bookings and the row says so.
  */
+import type { Problem } from '@open-scheduler/core';
 import { useId, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { AdminList, useFocusLater } from '../../admin/list';
@@ -53,7 +54,7 @@ function Categories(props: CatalogueViewProps & { tree: EquipmentTree | undefine
   const { products } = useClients();
   const id = useId();
   const [note, setNote] = useState<string | null>(null);
-  const [refusal, setRefusal] = useState<{ id: string; text: string } | null>(null);
+  const [refusal, setRefusal] = useState<{ id: string; problem: Problem } | null>(null);
   const statusLine = useRef<HTMLParagraphElement>(null);
   const later = useFocusLater();
   const counts = new Map<string, number>();
@@ -74,7 +75,7 @@ function Categories(props: CatalogueViewProps & { tree: EquipmentTree | undefine
       const found = problemOf(error);
       if (found.handled) return;
       if (found.problem.status !== 404) {
-        setRefusal({ id: category.id, text: translator.formatProblem(found.problem) });
+        setRefusal({ id: category.id, problem: found.problem });
         return;
       }
     }
@@ -150,7 +151,7 @@ function Categories(props: CatalogueViewProps & { tree: EquipmentTree | undefine
             </RowMenu>
             {refusal?.id === category.id && (
               <p className="field-error" role="alert">
-                {refusal.text}
+                {translator.formatProblem(refusal.problem)}
               </p>
             )}
           </>

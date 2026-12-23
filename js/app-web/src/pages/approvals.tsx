@@ -185,7 +185,7 @@ export function WaitingList(props: {
   const decided = (item: Booking | Series, decision: Decision, what: string) => {
     const row = list.current?.querySelector(`li[data-row="${CSS.escape(item.id)}"]`);
     const next = row?.nextElementSibling ?? row?.previousElementSibling ?? null;
-    const target = next?.querySelector<HTMLElement>('button') ?? statusLine.current;
+    const target = next?.querySelector<HTMLElement>('button:not(:disabled)') ?? statusLine.current;
     setDone((before) => new Set(before).add(versionOf(item)));
     setNote(t(decision === 'approve' ? 'app.approvals.approved' : 'app.approvals.declined', { what }));
     approvalsChanged();

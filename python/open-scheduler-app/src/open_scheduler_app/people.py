@@ -14,10 +14,12 @@ from open_scheduler.hooks import User
 from open_scheduler.service import Scheduler
 from open_scheduler.storage import Database
 from open_scheduler_products.directory import Basics, directory, ensure_directory
+from open_scheduler_products.invites import invitation_targets
 from open_scheduler_products.linking import request_link
 from open_scheduler_products.models import FormerRow
 from open_scheduler_products.people import NotAPerson, person_of
 
+from .accounts import email_key
 from .org_settings import organization_settings
 from .storage import MembershipRow, OrganizationRow, UserRow, reading
 
@@ -27,6 +29,7 @@ if TYPE_CHECKING:
 __all__ = [
     "INVITE_PEOPLE",
     "PLUGIN",
+    "can_invite",
     "link_everywhere",
     "may_invite_people",
     "people_active",
@@ -63,6 +66,18 @@ def may_invite_people(
             if person_id not in formers:
                 current.add(person_id)
         return current
+
+
+def can_invite(
+    scheduler: Scheduler, organization_id: uuid.UUID, user: User, person_id: uuid.UUID, invited: str
+) -> bool:
+    """Whether `user`, who may invite people (refused as in `may_invite_people` otherwise), could invite this person
+    now, at the address whose key is `invited`: they're in People, haven't left, and it's their Email. Not asked of
+    `may_invite_people`, which reads as the user, who may see neither a Left date nor an Email. Takes the directory's
+    lock, as inviting does: call it with the plugin active and no write open."""
+    with scheduler.session(str(organization_id), user, plugin=PLUGIN) as session:
+        targets = invitation_targets(session, [person_id])
+    return any(target.email is not None and email_key(target.email) == invited for target in targets)
 
 
 def set_up_people(scheduler: Scheduler, database: Database, organization_id: uuid.UUID, user: User) -> None:

@@ -47,7 +47,7 @@ export function InstanceUsersPage() {
   const statusLine = useRef<HTMLParagraphElement>(null);
   const later = useFocusLater();
   const [made, setMade] = useState<{ email: string; link: string } | null>(null);
-  const [refusal, setRefusal] = useState<{ id: string; text: string } | null>(null);
+  const [refusal, setRefusal] = useState<{ id: string; problem: Problem } | null>(null);
 
   const nameOf = (user: InstanceUserOut) => user.display_name || user.email;
 
@@ -69,7 +69,7 @@ export function InstanceUsersPage() {
       await action();
     } catch (error) {
       const found = problemOf(error);
-      if (!found.handled) setRefusal({ id: user.id, text: textOf(user, found.problem) });
+      if (!found.handled) setRefusal({ id: user.id, problem: found.problem });
     }
   };
 
@@ -226,7 +226,7 @@ export function InstanceUsersPage() {
                 </RowActions>
                 {refusal?.id === user.id && (
                   <p className="field-error" role="alert">
-                    {refusal.text}
+                    {textOf(user, refusal.problem)}
                   </p>
                 )}
               </>

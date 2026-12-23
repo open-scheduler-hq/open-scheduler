@@ -5,7 +5,7 @@
  * of controls); a text about `roles.0.role_id` goes to the longest leading part of its path the form shows (`roles`),
  * and one about nothing it shows to the summary, never lost.
  */
-import type { Problem } from '@open-scheduler/core';
+import type { Problem, Translator } from '@open-scheduler/core';
 import { createContext, type FormEvent, type ReactNode, useContext, useEffect, useRef, useState } from 'react';
 import { fieldErrors, problemOf } from '../api/problems';
 import { useI18n } from '../i18n/provider';
@@ -17,11 +17,31 @@ interface FormState {
 
 const FormContext = createContext<FormState>({ errors: {}, busy: false });
 
-/** Whether `form` shows the field `name`: a control of that name, or an element marked `data-field` with it. */
-function shows(form: HTMLFormElement | null, name: string): boolean {
-  if (!form) return false;
-  if (form.elements.namedItem(name)) return true;
-  return [...form.querySelectorAll('[data-field]')].some((element) => element.getAttribute('data-field') === name);
+/** The fields `form` shows: its controls, by name or id, and the elements marked `data-field`. */
+function fieldsShown(form: HTMLFormElement | null): ReadonlySet<string> {
+  const names = new Set<string>();
+  for (const control of form?.elements ?? []) names.add(control.getAttribute('name') ?? '').add(control.id);
+  for (const marked of form?.querySelectorAll('[data-field]') ?? []) names.add(marked.getAttribute('data-field') ?? '');
+  names.delete('');
+  return names;
+}
+
+/** What refused the form, where its texts go: the one field `codeFields` names for it, else those shown then. */
+interface Refused {
+  problem: Problem;
+  field: string | null;
+  shown: ReadonlySet<string>;
+}
+
+function wordsOf(
+  { problem, field, shown }: Refused,
+  note: string | undefined,
+  translator: Translator,
+): { fields: Record<string, string>; summary: string | null } {
+  const { fields, summary } = field
+    ? { fields: { [field]: translator.formatProblem(problem) }, summary: null }
+    : placeErrors(fieldErrors(problem, translator), (name) => shown.has(name));
+  return { fields, summary: note ? [summary, note].filter(Boolean).join('\n') : summary };
 }
 
 /** The texts of fields the form shows, each at the longest leading part of its name it shows; the rest, the summary. */
@@ -72,12 +92,16 @@ export function Form(props: {
   disabled?: boolean;
 }) {
   const { translator } = useI18n();
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [summary, setSummary] = useState<string | null>(null);
+  // Put into words as it's drawn: the plugins' texts can come after the refusal.
+  const [refused, setRefused] = useState<Refused | null>(null);
   const [busy, setBusy] = useState(false);
   const [round, setRound] = useState(0);
   const form = useRef<HTMLFormElement>(null);
   const summaryRef = useRef<HTMLDivElement>(null);
+
+  const words = refused && wordsOf(refused, props.notes?.[refused.problem.code], translator);
+  const errors = words?.fields ?? {};
+  const summary = words?.summary ?? null;
 
   // `round` counts the refusals: each moves the focus.
   useEffect(() => {
@@ -96,21 +120,16 @@ export function Form(props: {
     const data = new FormData(event.currentTarget);
     const submitter = (event.nativeEvent as SubmitEvent).submitter ?? null;
     setBusy(true);
-    setErrors({});
-    setSummary(null);
+    setRefused(null);
     try {
       await props.onSubmit(data, submitter);
     } catch (error) {
       const found = problemOf(error);
       if (found.handled) return;
       const named = found.problem.errors?.length ? undefined : props.codeFields?.[found.problem.code];
-      const field = (typeof named === 'string' ? [named] : (named ?? [])).find((name) => shows(form.current, name));
-      const texts = field
-        ? { fields: { [field]: translator.formatProblem(found.problem) }, summary: null }
-        : placeErrors(fieldErrors(found.problem, translator), (name) => shows(form.current, name));
-      const note = props.notes?.[found.problem.code];
-      setErrors(texts.fields);
-      setSummary(note ? [texts.summary, note].filter(Boolean).join('\n') : texts.summary);
+      const shown = fieldsShown(form.current);
+      const field = (typeof named === 'string' ? [named] : (named ?? [])).find((name) => shown.has(name));
+      setRefused({ problem: found.problem, field: field ?? null, shown });
       props.onProblem?.(found.problem);
       setRound((value) => value + 1);
     } finally {

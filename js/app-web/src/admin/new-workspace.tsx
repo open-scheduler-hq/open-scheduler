@@ -148,7 +148,7 @@ function TemplateWorkspace(props: {
   const [document, setDocument] = useState<Record<string, unknown> | null>(props.written?.template ?? null);
   const [described, setDescribed] = useState<TemplateDescriptionOut | null>(null);
   const [preview, setPreview] = useState<TemplatePreviewOut | null>(null);
-  const [fileProblem, setFileProblem] = useState<string | null>(null);
+  const [fileProblem, setFileProblem] = useState<ApiProblem['problem'] | string | null>(null);
   const [checked, setChecked] = useState<TemplateAppliedOut | null>(null);
   const handle = useRef<CustomFieldsHandle>(null);
   const picks = useRef(0);
@@ -170,7 +170,6 @@ function TemplateWorkspace(props: {
   const writtenTemplate = written?.template;
 
   // A written document is described once, like a file's: its parameters, and its preview with its defaults.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `placed` reads the translator, which follows `tag`
   useEffect(() => {
     if (props.from !== 'describe' || !writtenTemplate) return;
     let stale = false;
@@ -182,7 +181,7 @@ function TemplateWorkspace(props: {
       },
       (error: unknown) => {
         // The preview is a help: the template's own problems show at "Check" and "Create".
-        if (!stale) setFileProblem(placed(problemOf(error).problem));
+        if (!stale) setFileProblem(problemOf(error).problem);
       },
     );
     return () => {
@@ -224,6 +223,7 @@ function TemplateWorkspace(props: {
           })
           .join(' ')
       : translator.formatProblem(problem);
+  const fileTrouble = fileProblem === null || typeof fileProblem === 'string' ? fileProblem : placed(fileProblem);
 
   const pick = async (file: File | undefined) => {
     picks.current += 1;
@@ -253,7 +253,7 @@ function TemplateWorkspace(props: {
       setPreview(answer.preview ?? null);
     } catch (error) {
       const found = problemOf(error);
-      if (round === picks.current && !found.handled) setFileProblem(placed(found.problem));
+      if (round === picks.current && !found.handled) setFileProblem(found.problem);
     }
   };
 
@@ -269,9 +269,10 @@ function TemplateWorkspace(props: {
       if (!document) throw formProblem([{ path: ['template_file'], code: 'app.adminWorkspaces.chooseFile' }]);
       template = document;
     }
-    // A prefilled value cleared is null: the template's default doesn't come back (decision 1).
+    // A prefilled value cleared is null: the template's default doesn't come back (decision 1). Until the fields show,
+    // once the countries are read, nobody cleared one: the values go as they are, without the browser's country.
     const parameters = {
-      ...Object.fromEntries(Object.keys(values).map((key) => [key, null])),
+      ...(handle.current ? Object.fromEntries(Object.keys(values).map((key) => [key, null])) : values),
       ...(handle.current?.read() ?? {}),
     };
     let answer: TemplateAppliedOut;
@@ -347,9 +348,9 @@ function TemplateWorkspace(props: {
           }}
         />
       ) : props.from === 'file' ? (
-        <TemplateFile problem={fileProblem} onPick={(file) => void pick(file)} />
+        <TemplateFile problem={fileTrouble} onPick={(file) => void pick(file)} />
       ) : (
-        fileProblem && <p role="alert">{fileProblem}</p>
+        fileTrouble && <p role="alert">{fileTrouble}</p>
       )}
       {shown && (
         <>
@@ -397,9 +398,12 @@ export function NewWorkspacePage() {
   // Absent when the AI plugin isn't installed: then there's no "Describe it".
   const status = useApi((signal) => unwrap(ai.GET('/v1/plugins/ai/status', { signal })), [ai]);
   const setupOn = status.data?.setup === true;
-  // A setup this tab started is picked up again (a reload).
+  // Whether the admin has chosen a start or typed in the form.
+  const begun = useRef(false);
+  // A setup this tab started is picked up again (a reload), unless the status comes after the admin has begun: what
+  // they typed would go. "Describe it" then resumes it.
   useEffect(() => {
-    if (setupOn && storedSetup(org, person)) setFrom('describe');
+    if (setupOn && !begun.current && storedSetup(org, person)) setFrom('describe');
   }, [setupOn, org, person]);
   const templates = useApi(
     (signal) => unwrap(library.GET('/v1/templates', { params: { query: { locale: tag } }, signal })),
@@ -424,7 +428,10 @@ export function NewWorkspacePage() {
                 value={choice}
                 checked={from === choice}
                 disabled={choice === 'installed' && installed.length === 0}
-                onChange={() => setFrom(choice)}
+                onChange={() => {
+                  begun.current = true;
+                  setFrom(choice);
+                }}
               />{' '}
               {t(`app.adminWorkspaces.from.${choice}`)}
             </label>
@@ -437,7 +444,15 @@ export function NewWorkspacePage() {
           </div>
         ))}
       </fieldset>
-      {from === 'empty' && <EmptyWorkspace />}
+      {from === 'empty' && (
+        <div
+          onChange={() => {
+            begun.current = true;
+          }}
+        >
+          <EmptyWorkspace />
+        </div>
+      )}
       {(from === 'installed' || from === 'file') && <TemplateWorkspace key={from} from={from} templates={installed} />}
       {from === 'describe' && setupOn && (
         <DescribeIt

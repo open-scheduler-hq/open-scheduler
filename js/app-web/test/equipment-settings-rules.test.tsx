@@ -5,7 +5,7 @@
  * limit per person, a quota; own opening hours; an item's own limits, which leave another item's alone.
  */
 import type { Schemas } from '@open-scheduler/core';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { components } from '../src/api/products-schema';
 import { forbiddenIn } from '../src/products/equipment/admin-words';
@@ -221,6 +221,8 @@ const section = async (name: string) =>
 const writes = (api: ReturnType<typeof world>) =>
   api.requests.filter((request) => request.method !== 'GET').map((request) => [request.method, request.path]);
 const save = (part: ReturnType<typeof within>) => fireEvent.click(part.getByRole('button', { name: 'Save' }));
+/** A read whose answer doesn't come: the page goes on with what it has. */
+const unanswered: Handler = () => new Promise<Response>(() => undefined);
 
 const MAX_ZERO = 'A maximum must be 1 or more; leave it empty for no limit.';
 const OWN_HINT = 'An empty number means no limit on that side for this item, even if its category has one.';
@@ -449,6 +451,24 @@ describe('a category’s bookings', () => {
     ]);
   });
 
+  it('takes back what was just saved, before it is read again', async () => {
+    const { api } = await open('?category=rt-instrument');
+    api.route('GET /api/v1/booking-types/{booking_type_id}', unanswered);
+    const bookings = await section('Bookings');
+    const approval = () => bookings.getByRole('checkbox', { name: 'Bookings need approval' });
+    fireEvent.click(approval());
+    save(bookings);
+    expect(await bookings.findByText('Saved.')).toBeTruthy();
+    fireEvent.click(approval());
+    save(bookings);
+    await waitFor(() =>
+      expect(sent(api.requests, 'PATCH', '/api/v1/booking-types/bt-instrument').map((r) => r.body)).toEqual([
+        { approval: 'none' },
+        { approval: 'required' },
+      ]),
+    );
+  });
+
   it('says nothing changed without sending', async () => {
     const { api } = await open('?category=rt-instrument');
     const bookings = await section('Bookings');
@@ -459,6 +479,24 @@ describe('a category’s bookings', () => {
 });
 
 describe('a category’s qualifications', () => {
+  it('unmarks what was just marked, before it is read again', async () => {
+    const { api } = await open('?category=rt-instrument');
+    api.route('GET /api/v1/plugins/products/equipment', unanswered);
+    const part = await section('Qualifications');
+    const mark = () => part.getByRole('checkbox', { name: 'Every item needs a qualification' });
+    fireEvent.click(mark());
+    save(part);
+    expect(await part.findByText('Saved.')).toBeTruthy();
+    fireEvent.click(mark());
+    save(part);
+    await waitFor(() =>
+      expect(sent(api.requests, 'PATCH', `${PLUGIN}/categories/rt-instrument`).map((r) => r.body)).toEqual([
+        { qualification_required: false },
+        { qualification_required: true },
+      ]),
+    );
+  });
+
   it('says when they aren’t checked, and checks them again with the limits as they are', async () => {
     const { api } = await open(
       '?category=rt-instrument',
@@ -472,6 +510,21 @@ describe('a category’s qualifications', () => {
       { notice: { min: 'P1D', max: 'P60D' }, duration: { min: 'PT1H', max: 'P2D' } },
     ]);
     await waitFor(() => expect(part.queryByText('Qualifications aren’t checked for this category.')).toBeNull());
+  });
+
+  it('are checked again once the limits are saved, before they are read again: no button to send the old ones', async () => {
+    const { api } = await open(
+      '?category=rt-instrument',
+      world({ type: { rules: RULES.filter((rule) => rule !== QUALIFIED) } }),
+    );
+    api.route('GET /api/v1/booking-types/{booking_type_id}', unanswered);
+    const part = await section('Qualifications');
+    expect(part.getByRole('button', { name: 'Check them again' })).toBeTruthy();
+    const limits = await section('Booking limits');
+    fireEvent.change(bound(limits, 'How long', 'At most').number, { target: { value: '3' } });
+    save(limits);
+    expect(await limits.findByText('Saved.')).toBeTruthy();
+    expect(part.queryByRole('button', { name: 'Check them again' })).toBeNull();
   });
 
   it('says nothing of the check while it is there', async () => {
@@ -534,6 +587,68 @@ describe('a category’s limit per person', () => {
     const dialog = within(await screen.findByRole('dialog', { name: 'Remove the limit?' }));
     fireEvent.click(dialog.getByRole('button', { name: 'Remove the limit' }));
     await waitFor(() => expect(sent(api.requests, 'DELETE', '/api/v1/quotas/q-new')).toHaveLength(1));
+  });
+
+  it('is changed, not made twice, when it is saved again before it is read', async () => {
+    const { api } = await open('?category=rt-instrument');
+    api.route('GET /api/v1/quotas', unanswered);
+    const part = await limit();
+    const type = (hours: string) =>
+      fireEvent.change(part.getByLabelText('Hours one person may book'), { target: { value: hours } });
+    type('10');
+    save(part);
+    expect(await part.findByText('Saved.')).toBeTruthy();
+    type('20');
+    save(part);
+    await waitFor(() => expect(writes(api)).toHaveLength(2));
+    expect(writes(api)).toEqual([
+      ['POST', '/api/v1/quotas'],
+      ['PATCH', '/api/v1/quotas/q-new'],
+    ]);
+  });
+
+  it('is made once after one was removed, though the read of the removal ends while it is sent', async () => {
+    const stored = quotaOut({
+      id: 'q-hours',
+      name: 'Instruments per person',
+      booking_type_ids: ['bt-instrument'],
+      workspace_id: EQUIPMENT_WORKSPACE,
+      unit: 'hours',
+      period: 'week',
+      allowance: 8,
+    });
+    const { api } = await open('?category=rt-instrument', world({ quotas: [stored] }));
+    const reads: ((answer: Response) => void)[] = [];
+    api.route('GET /api/v1/quotas', () => new Promise<Response>((resolve) => reads.push(resolve)));
+    let made = () => {};
+    api.route('POST /api/v1/quotas', (request) => {
+      const quota = quotaOut({ ...(request.body as QuotaOut), id: 'q-new' });
+      return new Promise<Response>((resolve) => {
+        made = () => resolve(json(quota, 201));
+      });
+    });
+    const part = await limit();
+    const type = (hours: string) =>
+      fireEvent.change(part.getByLabelText('Hours one person may book'), { target: { value: hours } });
+    type('');
+    save(part);
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Remove the limit' }));
+    expect(await part.findByText('The limit is removed.')).toBeTruthy();
+    await waitFor(() => expect(reads).toHaveLength(1));
+    type('10');
+    save(part);
+    await waitFor(() => expect(sent(api.requests, 'POST', '/api/v1/quotas')).toHaveLength(1));
+    await act(async () => reads[0]?.(json({ items: [], next_cursor: null })));
+    made();
+    expect(await part.findByText('Saved.')).toBeTruthy();
+    type('20');
+    save(part);
+    await waitFor(() => expect(writes(api)).toHaveLength(3));
+    expect(writes(api)).toEqual([
+      ['DELETE', '/api/v1/quotas/q-hours'],
+      ['POST', '/api/v1/quotas'],
+      ['PATCH', '/api/v1/quotas/q-new'],
+    ]);
   });
 
   it('keeps the limit when the question is answered no', async () => {
@@ -625,6 +740,28 @@ describe('own opening hours', () => {
     await waitFor(() =>
       expect(sent(api.requests, 'DELETE', `${PLUGIN}/categories/rt-instrument/hours`)).toHaveLength(1),
     );
+  });
+
+  it('gives a category the general ones again before its own are read', async () => {
+    const { api } = await open('?category=rt-instrument');
+    api.route('GET /api/v1/plugins/products/equipment/categories/{resource_type_id}/hours', unanswered);
+    const part = await section('Opening hours');
+    fireEvent.click(part.getByRole('radio', { name: 'Its own opening hours' }));
+    save(part);
+    expect(await part.findByText('Saved.')).toBeTruthy();
+    fireEvent.click(part.getByRole('radio', { name: 'The general opening hours' }));
+    save(part);
+    await waitFor(() => expect(writes(api)).toHaveLength(2));
+    expect(writes(api)).toEqual([
+      ['PUT', `${PLUGIN}/categories/rt-instrument/hours`],
+      ['DELETE', `${PLUGIN}/categories/rt-instrument/hours`],
+    ]);
+    // And its own again, which are gone by now.
+    await waitFor(() => expect(part.getByText('Saved.')).toBeTruthy());
+    fireEvent.click(part.getByRole('radio', { name: 'Its own opening hours' }));
+    save(part);
+    await waitFor(() => expect(writes(api)).toHaveLength(3));
+    expect(writes(api)[2]).toEqual(['PUT', `${PLUGIN}/categories/rt-instrument/hours`]);
   });
 
   it('gives an item its own', async () => {

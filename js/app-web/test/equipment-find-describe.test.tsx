@@ -325,6 +325,23 @@ describe('a draft that can’t be booked as it is', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('says a rule’s reason in the plugins’ texts, which come after it', async () => {
+    let answer = () => {};
+    const late = new Promise<void>((done) => {
+      answer = done;
+    });
+    await describeIt(
+      world({
+        answer: () => refused(422, 'products.not_qualified', { detail: 'the server’s English sentence' }),
+        more: { 'GET /api/v1/plugins': () => late.then(PLUGINS) },
+      }),
+    );
+    expect(await screen.findByText('the server’s English sentence')).toBeTruthy();
+    answer();
+    expect(await screen.findByText(/This needs a qualification/)).toBeTruthy();
+    expect(screen.queryByText('the server’s English sentence')).toBeNull();
+  });
+
   it('says a time that is over, beside the field too, and checks nothing', async () => {
     const app = await describeIt(
       world({ draft: { start: '2027-03-15T08:00:00+01:00', end: '2027-03-15T09:00:00+01:00' } }),

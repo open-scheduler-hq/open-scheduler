@@ -6,11 +6,12 @@
  *   plugin's custom element, once its UI loaded); anything else (an unknown or hidden page, a product switched off, a
  *   `builtin` page this version doesn't ship, an element that didn't load) is the not-found page.
  * - `WorkspaceRoute`: `/o/<org>/w/<workspace>`; a product's workspace goes to the product's first page the person
- *   sees (a link to a day: the page that shows days), keeping the query, unless the link opens a booking or a proposal there.
+ *   sees (a link to a day: the page that shows days), keeping the query, unless the link opens a booking or a proposal
+ *   there: then the workspace page stays, with what it says once the person has acted, until their next visit.
  * - `Landing`: `/o/<org>`: the product used last, else the only or first one, else the workspaces.
  */
-import { createElement, useEffect } from 'react';
-import { Navigate, useLocation, useParams } from 'react-router';
+import { createElement, useEffect, useState } from 'react';
+import { Navigate, useLocation, useNavigationType, useParams } from 'react-router';
 import { useI18n } from '../i18n/provider';
 import { NotFound } from '../pages/not-found';
 import { WorkspacePage } from '../pages/workspace';
@@ -112,18 +113,27 @@ function ElementPage(props: { organization: string; workspace: string; tag: stri
 export function WorkspaceRoute() {
   const { org = '', workspace = '' } = useParams();
   const { search } = useLocation();
+  const how = useNavigationType();
   const shell = useShell();
   const query = new URLSearchParams(search);
-  const opens = query.has('proposal') || query.has('book');
-  if (!opens && shell?.loading) return <Loading />;
-  const shown = opens ? undefined : shell?.shown.find((item) => item.workspace === workspace);
-  if (!shown) return <WorkspacePage />;
+  // The workspace whose page a link opened something on. Once the person has acted, the page drops the link's part from
+  // the address (a replace) and says what was done, so it stays. Another workspace, or a link to this one, is a new
+  // visit; a push that names a view is the page's own switch.
+  const [opened, setOpened] = useState<string | null>(null);
+  const linked = how === 'PUSH' && !query.has('view');
+  const stays = query.has('proposal') || query.has('book') || (opened === workspace && !linked);
+  const staying = stays ? workspace : null;
+  if (opened !== staying) setOpened(staying);
+  if (!stays && shell?.loading) return <Loading />;
+  const shown = stays ? undefined : shell?.shown.find((item) => item.workspace === workspace);
+  // Keyed: what one workspace's page says of something done there isn't another's.
+  if (!shown) return <WorkspacePage key={workspace} />;
   const dated = query.has('date') ? DATED_PAGES[shown.product.id] : undefined;
   const first =
     shown.pages.find((page) => page.id === dated) ??
     shown.pages.find((page) => page.id === shown.product.home) ??
     shown.pages[0];
-  if (!first) return <WorkspacePage />;
+  if (!first) return <WorkspacePage key={workspace} />;
   query.delete('view'); // the product's page shows its own view
   const kept = query.toString();
   return <Navigate to={`${productPagePath(org, shown.product, first.id)}${kept ? `?${kept}` : ''}`} replace />;

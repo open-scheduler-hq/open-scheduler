@@ -4,6 +4,7 @@
  * write-only; "Send a test email" sends one to the admin, whatever the source. Every write goes through the
  * confirmation the server may ask for; a save or removal rereads the status (the invitations' text depends on it).
  */
+import type { Problem } from '@open-scheduler/core';
 import { useRef, useState } from 'react';
 import { problemOf, unwrap } from '../api/problems';
 import type { SmtpOut } from '../api/types';
@@ -63,7 +64,7 @@ export function InstanceEmailPage() {
   const [saved, setSaved] = useState<SmtpOut | null>(null);
   const [round, setRound] = useState(0);
   const [note, setNote] = useState<string | null>(null);
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<Problem | null>(null);
   const statusLine = useRef<HTMLParagraphElement>(null);
   const later = useFocusLater();
   const smtp = saved ?? state.data;
@@ -94,7 +95,7 @@ export function InstanceEmailPage() {
       await reload();
     } catch (error) {
       const found = problemOf(error);
-      if (!found.handled) setRefusal(refusalText(translator, found.problem));
+      if (!found.handled) setRefusal(found.problem);
     }
   };
 
@@ -106,7 +107,7 @@ export function InstanceEmailPage() {
       setNote(t('app.email.tested', { to: answer.to }));
     } catch (error) {
       const found = problemOf(error);
-      if (!found.handled) setRefusal(refusalText(translator, found.problem));
+      if (!found.handled) setRefusal(found.problem);
     }
   };
 
@@ -117,7 +118,7 @@ export function InstanceEmailPage() {
       </p>
       {refusal && (
         <p className="notice problem" role="alert">
-          {refusal}
+          {refusalText(translator, refusal)}
         </p>
       )}
       <Loaded loading={state.loading && !state.data} problem={state.problem} reload={state.reload}>

@@ -446,7 +446,6 @@ describe("a product's workspace address", () => {
     await waitFor(() => expect(app.location()).toBe('/o/a/p/shelf.desks?date=2026-12-21'));
   });
 
-  // A proposal that is there: one that is gone leaves the address, and the page goes to the product's.
   const PROPOSAL = {
     id: 'p-1',
     workspace_id: 'w-shelf.desks',
@@ -472,6 +471,108 @@ describe("a product's workspace address", () => {
       expect(app.location()).toBe(`/o/a/w/w-shelf.desks?${query}`);
     },
   );
+
+  describe('opened by a link and acted on', () => {
+    const WORKSPACE = '/o/a/w/w-shelf.desks';
+    const CANCELLED = 'The booking is cancelled.';
+    const BOOKING = {
+      id: 'b-1',
+      booking_type_id: 't-1',
+      label: 'Desk',
+      start: '2027-01-11T09:00:00+01:00',
+      end: '2027-01-11T17:00:00+01:00',
+      resources: [{ id: 'r-1', name: 'Desk 1' }],
+      status: 'approved',
+      tentative: false,
+      description: null,
+      private: false,
+    };
+
+    /** The product's world with its proposal to cancel; `products`: the shell's read of them, held back by a test. */
+    const linked = (products: Handler = () => json([DESKS])) =>
+      world({
+        more: {
+          'GET /api/app/v1/products': products,
+          'GET /api/v1/plugins/ai/proposals/{proposal_id}': () => json({ ...PROPOSAL, booking: BOOKING }),
+          'DELETE /api/v1/plugins/ai/proposals/{proposal_id}': () => new Response(null, { status: 204 }),
+          'POST /api/v1/bookings/{booking_id}/cancel': () => json({ id: 'b-1', status: 'cancelled' }),
+        },
+      });
+    /** The sidebar names the product's pages once the shell is read. */
+    const shellRead = () => screen.findByRole('link', { name: 'Desk board' });
+
+    /** Opens the proposal's link with the shell read, and cancels the booking. */
+    async function cancelled() {
+      const app = renderApp(`${WORKSPACE}?proposal=p-1`, linked());
+      await shellRead();
+      fireEvent.click(await screen.findByRole('button', { name: 'Cancel booking' }));
+      await waitFor(() => expect(app.visited()).toContain(WORKSPACE)); // the page has dropped the proposal
+      return app;
+    }
+
+    it('keeps the page and its message when the shell was read before', async () => {
+      const app = await cancelled();
+      expect(await screen.findByText(CANCELLED)).toBeTruthy();
+      expect(app.location()).toBe(WORKSPACE);
+    });
+
+    it('keeps the page and its message when the shell is read after', async () => {
+      let answer: (response: Response) => void = () => undefined;
+      const products = new Promise<Response>((resolve) => {
+        answer = resolve;
+      });
+      const app = renderApp(
+        `${WORKSPACE}?proposal=p-1`,
+        linked(() => products),
+      );
+      fireEvent.click(await screen.findByRole('button', { name: 'Cancel booking' }));
+      await waitFor(() => expect(app.location()).toBe(WORKSPACE));
+      expect(await screen.findByText(CANCELLED)).toBeTruthy();
+      answer(json([DESKS]));
+      await shellRead();
+      expect(screen.getByText(CANCELLED)).toBeTruthy();
+      expect(app.location()).toBe(WORKSPACE);
+    });
+
+    it('keeps the page once the form a resource’s “Book” opened has saved', async () => {
+      const app = renderApp(`${WORKSPACE}?book=r-1`, linked());
+      await shellRead();
+      await screen.findByTestId('form');
+      const saved = seen.props.form?.onBookingSaved as (event: CustomEvent) => void;
+      saved(new CustomEvent('x', { detail: { booking: {}, created: true } }));
+      await waitFor(() => expect(app.visited()).toContain(WORKSPACE));
+      expect(screen.getByRole('heading', { level: 1, name: 'shelf.desks' })).toBeTruthy();
+      expect(app.location()).toBe(WORKSPACE);
+    });
+
+    it('keeps the page when its view is switched then', async () => {
+      const app = await cancelled();
+      fireEvent.click(await screen.findByRole('button', { name: 'Calendar' }));
+      await waitFor(() => expect(app.visited()).toContain(`${WORKSPACE}?view=calendar`));
+      expect(await screen.findByTestId('calendar')).toBeTruthy();
+      expect(app.location()).toBe(`${WORKSPACE}?view=calendar`);
+    });
+
+    it('leaves its message behind when the person goes to another workspace', async () => {
+      const app = await cancelled();
+      await screen.findByText(CANCELLED);
+      app.go('/o/a/w/w-team');
+      await screen.findByRole('heading', { level: 1, name: 'Team' });
+      expect(screen.queryByText(CANCELLED)).toBeNull();
+    });
+
+    it.each([
+      ['after another workspace', ['/o/a/w/w-team', WORKSPACE]],
+      ['by a link from the page itself', [WORKSPACE]],
+    ])('goes to the product’s page on a later visit without such a link, %s', async (_, visits) => {
+      const app = await cancelled();
+      for (const visit of visits) {
+        app.go(visit);
+        if (visit !== WORKSPACE) await screen.findByRole('heading', { level: 1, name: 'Team' });
+      }
+      await waitFor(() => expect(app.location()).toBe('/o/a/p/shelf.desks'));
+    });
+  });
 
   it('stays the workspace page for a switched-off product', async () => {
     const app = renderApp('/o/a/w/w-shelf.desks', world({ products: [{ ...DESKS, enabled: false }] }));

@@ -3,6 +3,7 @@
  * carries over. What the form doesn't show of a stored setting (how it's pro-rated, an expiry in days) is sent back as
  * it is.
  */
+
 import { useState } from 'react';
 import { formProblem } from '../../admin/refusal';
 import { unwrap } from '../../api/problems';
@@ -11,6 +12,7 @@ import { useI18n } from '../../i18n/provider';
 import { useClients } from '../../session/session';
 import { CheckboxField, Field, SelectField } from '../../ui/field';
 import { Form } from '../../ui/form';
+import { useStored } from '../use-stored';
 import { useAsk } from './ask';
 import type { LeaveData } from './data';
 import { Section, useStatus } from './section';
@@ -60,7 +62,7 @@ export function yearChanges(data: FormData, quota: QuotaOut): QuotaPatch {
 export function LeaveYearSection(props: { data: LeaveData; reload(): void }) {
   const { t } = useI18n();
   const { library } = useClients();
-  const { quotas } = props.data;
+  const [quotas, store] = useStored(props.data.quotas);
   const status = useStatus();
   const [ask, question] = useAsk();
 
@@ -79,7 +81,10 @@ export function LeaveYearSection(props: { data: LeaveData; reload(): void }) {
       });
       if (!yes) return;
     }
-    await unwrap(library.PATCH('/v1/quotas/{quota_id}', { params: { path: { quota_id: quota.id } }, body: changes }));
+    const changed = await unwrap(
+      library.PATCH('/v1/quotas/{quota_id}', { params: { path: { quota_id: quota.id } }, body: changes }),
+    );
+    store((stored) => stored.map((item) => (item.id === changed.id ? changed : item)));
     status.say(t('app.admin.saved'), true);
     props.reload();
   };

@@ -3,6 +3,7 @@
  * page shows it, and only the person saves. A booking proposal opens the booking form with its draft (the workspace's
  * page does that); a cancel proposal opens `CancelProposal`. None of it needs the AI to book: MCP needs no key.
  */
+import type { Problem } from '@open-scheduler/core';
 import { useState } from 'react';
 import { problemOf, unwrap } from '../api/problems';
 import type { AiProposalOut } from '../api/types';
@@ -49,7 +50,7 @@ export function CancelProposal(props: {
   const { library } = useClients();
   const discard = useDiscard();
   const [busy, setBusy] = useState(false);
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<Problem | null>(null);
   const { booking } = props.proposal;
   const end = async (message: string | null) => {
     await discard(props.proposal.id);
@@ -64,7 +65,7 @@ export function CancelProposal(props: {
       await end(t('app.proposal.cancelled'));
     } catch (error) {
       const found = problemOf(error);
-      if (!found.handled) setRefusal(translator.formatProblem(found.problem));
+      if (!found.handled) setRefusal(found.problem);
       setBusy(false);
     }
   };
@@ -84,7 +85,7 @@ export function CancelProposal(props: {
           </p>
           {refusal && (
             <p className="notice problem" role="alert">
-              {refusal}
+              {translator.formatProblem(refusal)}
             </p>
           )}
           <div className="form-actions">

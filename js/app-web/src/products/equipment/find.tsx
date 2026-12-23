@@ -613,7 +613,8 @@ function Describe(props: {
   const { library, products, ai } = useClients();
   const { data } = props;
   const aiStatus = useApi((signal) => unwrap(ai.GET('/v1/plugins/ai/status', { signal })), [ai]);
-  const [said, setSaid] = useState<string[]>([]);
+  // A refusal's lines are put into words as they're drawn: the plugins' texts can come after it.
+  const [said, setSaid] = useState<(string | Problem)[]>([]);
   const asking = useRef(0);
   const latest = useRef(props);
   latest.current = props;
@@ -637,9 +638,8 @@ function Describe(props: {
       setSaid([...notes, t('app.equipment.find.describeNoItem')]);
       return;
     }
-    const refused = (name: string, reasons: string[]) =>
-      setSaid([...notes, t('app.equipment.find.describeRefused', { name }), ...reasons]);
-    const linesOf = (problem: Problem) => translator.formatProblem(problem).split('\n');
+    const refused = (name: string, reason: string | Problem) =>
+      setSaid([...notes, t('app.equipment.find.describeRefused', { name }), reason]);
     let resource: Schemas['ResourceOut'];
     try {
       resource = await unwrap(library.GET('/v1/resources/{resource_id}', { params: { path: { resource_id: first } } }));
@@ -649,7 +649,7 @@ function Describe(props: {
       const found = problemOf(error);
       // The draft's own name for it, else "This item": never a sentence without its subject.
       const label = labels?.resources[first] || t('app.equipment.find.describeThisItem');
-      if (!found.handled) refused(label, linesOf(found.problem));
+      if (!found.handled) refused(label, found.problem);
       return;
     }
     if (stale()) return;
@@ -668,7 +668,7 @@ function Describe(props: {
     const end = instantOf(times.endDay, times.endTime, data.zone);
     const reason = whyNot(t, tag, data, resource, start, end);
     if (reason !== null || !category) {
-      refused(name, [reason ?? t('app.equipment.book.noCategory')]);
+      refused(name, reason ?? t('app.equipment.book.noCategory'));
       return;
     }
     const item: BookItem = { id: resource.id, name, category: category.id, capacity };
@@ -681,12 +681,12 @@ function Describe(props: {
     } catch (error) {
       if (stale()) return;
       const found = problemOf(error);
-      if (!found.handled) refused(name, linesOf(found.problem));
+      if (!found.handled) refused(name, found.problem);
       return;
     }
     if (stale()) return;
     if (problem) {
-      refused(name, linesOf(problem));
+      refused(name, problem);
       return;
     }
     latest.current.onOpen({
@@ -696,6 +696,7 @@ function Describe(props: {
   };
 
   if (aiStatus.data?.booking !== true) return null;
+  const lines = said.flatMap((one) => (typeof one === 'string' ? [one] : translator.formatProblem(one).split('\n')));
   return (
     <div className="equipment-describe">
       <BookIt
@@ -706,7 +707,7 @@ function Describe(props: {
         onDraft={(answer) => void drafted(answer)}
       />
       <div className="equipment-describe-said" role="status">
-        {said.map((line, index) => (
+        {lines.map((line, index) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: the lines are said anew as a whole; two may be alike.
           <p key={index} className="equipment-describe-line">
             {line}

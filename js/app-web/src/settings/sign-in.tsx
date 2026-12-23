@@ -3,6 +3,7 @@
  * use, and "Unlink"; "Link <provider>" for each other provider the installation offers, which goes to it and comes back
  * here. Both go through a confirmation; the server refuses to unlink the last way to sign in, which shows in its words.
  */
+import type { Problem } from '@open-scheduler/core';
 import { useState } from 'react';
 import { problemOf, unwrap } from '../api/problems';
 import { useApi } from '../api/use-api';
@@ -24,7 +25,7 @@ export function SignInMethodsPage() {
   const state = useApi((signal) => unwrap(app.GET('/v1/me/identities', { signal })), [app]);
   const [unlinked, setUnlinked] = useState<ReadonlySet<string>>(new Set());
   const [busy, setBusy] = useState(false);
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<Problem | null>(null);
   const items = (state.data?.items ?? []).filter((item) => !unlinked.has(item.id));
   const linked = new Set(items.map((item) => item.provider));
   const others = status.providers.filter((provider) => !linked.has(provider.slug));
@@ -36,7 +37,7 @@ export function SignInMethodsPage() {
       await action();
     } catch (error) {
       const found = problemOf(error);
-      if (!found.handled) setRefusal(translator.formatProblem(found.problem));
+      if (!found.handled) setRefusal(found.problem);
     } finally {
       setBusy(false);
     }
@@ -60,7 +61,7 @@ export function SignInMethodsPage() {
     <Page title={t('app.settings.signIn')}>
       {refusal && (
         <p className="notice problem" role="alert">
-          {refusal}
+          {translator.formatProblem(refusal)}
         </p>
       )}
       <Loaded loading={state.loading} problem={state.problem} reload={state.reload}>

@@ -3,6 +3,7 @@
  * and closed days, saved together in one write. A closing time before the opening is said at its field before anything
  * is sent. Days with other hours, set in Advanced, are listed and sent back as they are.
  */
+
 import { dateFormat } from '@open-scheduler/core';
 import { useId, useState } from 'react';
 import { HolidaysEditor, holidaysOf, normalHolidays } from '../../admin/holidays-editor';
@@ -18,6 +19,7 @@ import { Field, FieldGroup } from '../../ui/field';
 import { Form } from '../../ui/form';
 import { Loaded } from '../../ui/loaded';
 import { Section, useStatus } from '../leave/section';
+import { useStored } from '../use-stored';
 
 type Schemas = components['schemas'];
 type CalendarException = Schemas['CalendarExceptionIn'];
@@ -228,7 +230,7 @@ export function OpeningHoursSection(props: { zone: string }) {
   const { products } = useClients();
   const status = useStatus();
   const read = useApi((signal) => unwrap(products.GET('/v1/plugins/products/equipment/hours', { signal })), [products]);
-  const stored = read.data;
+  const [stored, store] = useStored(read.data);
 
   const save = async (form: FormData) => {
     if (!stored) return;
@@ -247,7 +249,10 @@ export function OpeningHoursSection(props: { zone: string }) {
       status.say(t('app.admin.unchanged'));
       return;
     }
-    await unwrap(products.PUT('/v1/plugins/products/equipment/hours', { body: { weeks, holidays, exceptions } }));
+    const answer = await unwrap(
+      products.PUT('/v1/plugins/products/equipment/hours', { body: { weeks, holidays, exceptions } }),
+    );
+    store(() => answer);
     status.say(t('app.admin.saved'), true);
     read.reload();
   };

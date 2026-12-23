@@ -3,6 +3,7 @@
  * ask for more, filled in from a sentence when the organization's AI books. The list is of the person in People
  * (`resource_id`), so leave HR recorded for them is in it, and leave they recorded for others isn't.
  */
+import type { Problem } from '@open-scheduler/core';
 import { type Booking, type BookingAction, waitingFor, waitingText } from '@open-scheduler/core';
 import { Balances } from '@open-scheduler/react';
 import { useCallback, useRef, useState } from 'react';
@@ -181,7 +182,7 @@ function Upcoming(props: {
   const { data } = props;
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
   const [busy, setBusy] = useState<string | null>(null);
-  const [refusal, setRefusal] = useState<{ id: string; text: string } | null>(null);
+  const [refusal, setRefusal] = useState<{ id: string; problem: Problem } | null>(null);
   const list = useRef<HTMLUListElement>(null);
   const later = useFocusLater();
   const rows = props.rows.filter((row) => !gone.has(row.booking.id));
@@ -204,7 +205,7 @@ function Upcoming(props: {
       const found = problemOf(error);
       if (found.handled) return;
       if (stale(found.problem)) props.onChanged(t('app.leave.home.changed'));
-      else setRefusal({ id: booking.id, text: translator.formatProblem(found.problem) });
+      else setRefusal({ id: booking.id, problem: found.problem });
     } finally {
       setBusy(null);
     }
@@ -244,7 +245,7 @@ function Upcoming(props: {
             )}
             {refusal?.id === booking.id && (
               <p className="notice problem" role="alert">
-                {refusal.text}
+                {translator.formatProblem(refusal.problem)}
               </p>
             )}
           </li>

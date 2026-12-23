@@ -3,6 +3,7 @@
  * recovery codes, shown once), new recovery codes, and turning it off; each through a confirmation. Where the clipboard
  * is missing or refuses (a plain-http address), "Copy" selects the codes and says to copy them with the keyboard.
  */
+import type { Problem } from '@open-scheduler/core';
 import { useRef, useState } from 'react';
 import { problemOf, unwrap } from '../api/problems';
 import { useApi } from '../api/use-api';
@@ -24,7 +25,7 @@ export function SecondFactorPage() {
   const confirm = useConfirm();
   const state = useApi((signal) => unwrap(app.GET('/v1/me', { signal })), [app]);
   const [stage, setStage] = useState<Stage>({ kind: 'idle' });
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<Problem | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const codesList = useRef<HTMLUListElement>(null);
 
@@ -35,7 +36,7 @@ export function SecondFactorPage() {
       await action();
     } catch (error) {
       const found = problemOf(error);
-      if (!found.handled) setRefusal(translator.formatProblem(found.problem));
+      if (!found.handled) setRefusal(found.problem);
     }
   };
   const setUp = () =>
@@ -175,7 +176,7 @@ export function SecondFactorPage() {
         {body}
         {refusal && (
           <p className="notice problem" role="alert">
-            {refusal}
+            {translator.formatProblem(refusal)}
           </p>
         )}
       </Loaded>

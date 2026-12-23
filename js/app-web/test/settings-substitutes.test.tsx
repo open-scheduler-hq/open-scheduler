@@ -5,7 +5,8 @@
  */
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type FakeRequest, json, refused } from './fake-api';
+import { pluginOut } from './admin';
+import { type FakeRequest, json, productsMessages, refused } from './fake-api';
 import { apiFor, renderApp, sessionOut } from './render';
 
 const TEAM = { id: 'w-1', name: 'Team' };
@@ -176,6 +177,27 @@ describe('the substitutes', () => {
     await waitFor(() => expect(screen.queryByText('Holidays')).toBeNull());
   });
 
+  it('says a refusal in the plugins’ texts, which come after it', async () => {
+    let answer: (response: Response) => void = () => undefined;
+    const plugins = new Promise<Response>((resolve) => {
+      answer = resolve;
+    });
+    renderApp(
+      PAGE,
+      api({
+        'GET /api/v1/plugins': async () => (await plugins).clone(), // read for their UI modules, then for their texts
+        'DELETE /api/v1/approval-substitutes/{approval_substitute_id}': () => refused(409, 'products.location_in_use'),
+      }),
+    );
+    const mine = (await screen.findByText('Holidays')).closest('li') as HTMLElement;
+    fireEvent.click(within(mine).getByRole('button', { name: 'Delete' }));
+    fireEvent.click(within(mine).getByRole('button', { name: 'Yes, delete it' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('products.location_in_use (detail)');
+    answer(json([pluginOut('open-scheduler-products', { builtin: true, messages: productsMessages() })]));
+    expect(await screen.findByText('People work at this location: move them to another one first.')).toBeTruthy();
+    expect(screen.queryByText('products.location_in_use (detail)')).toBeNull();
+  });
+
   it('hides the rows that ended before today until asked', async () => {
     const fake = api();
     fake.route('GET /api/v1/approval-substitutes', () =>
@@ -243,6 +265,73 @@ describe('the substitutes', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(seen).toHaveLength(1));
     expect(seen[0]?.body).toMatchObject({ user_id: 'u-carol', substitute_id: 'u-dana' });
+  });
+
+  it('keeps the email an admin typed before the page knew they are one, and adds by it', async () => {
+    let answer: (response: Response) => void = () => undefined;
+    const me = new Promise<Response>((resolve) => {
+      answer = resolve;
+    });
+    const looked: FakeRequest[] = [];
+    const seen: FakeRequest[] = [];
+    renderApp(
+      PAGE,
+      api({
+        'GET /api/v1/me': async () => (await me).clone(), // the shell asks too
+        'POST /api/app/v1/organization/member-lookup': (request) => {
+          looked.push(request);
+          return json({ id: 'u-dana', name: 'Dana' });
+        },
+        'POST /api/v1/approval-substitutes': (request) => {
+          seen.push(request);
+          return json(row({ id: 'as-3', substitute_id: 'u-dana' }), 201);
+        },
+      }),
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a substitute' }));
+    fireEvent.change(screen.getByLabelText('Colleague’s email'), { target: { value: 'dana@x.example' } });
+    answer(json({ id: 'u-alice', groups: [], tenant_admin: true }));
+    await screen.findByRole('combobox', { name: 'Whose substitutes' }); // the page knows now
+    expect((screen.getByLabelText('Colleague’s email') as HTMLInputElement).value).toBe('dana@x.example');
+    fireEvent.change(screen.getByLabelText('First day'), { target: { value: '2026-12-21' } });
+    fireEvent.change(screen.getByLabelText('Last day'), { target: { value: '2026-12-22' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(seen).toHaveLength(1));
+    expect(looked.map((request) => request.body)).toEqual([{ email: 'dana@x.example' }]);
+    expect(seen[0]?.body).toMatchObject({ substitute_id: 'u-dana' });
+    // Opened now, the form picks people by name.
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a substitute' }));
+    expect(screen.getByRole('combobox', { name: 'Substitute' })).toBeTruthy();
+    expect(screen.queryByLabelText('Colleague’s email')).toBeNull();
+  });
+
+  it('calls no workspace unknown until the workspaces are read', async () => {
+    let answer: (response: Response) => void = () => undefined;
+    const workspaces = new Promise<Response>((resolve) => {
+      answer = resolve;
+    });
+    const fake = api({ 'GET /api/v1/workspaces': async () => (await workspaces).clone() }); // the shell reads them too
+    fake.route('GET /api/v1/approval-substitutes', () =>
+      json({
+        items: [row(), row({ id: 'as-2', workspace_id: 'w-hidden', note: 'Elsewhere' })],
+        next_cursor: null,
+        users: { 'u-alice': 'Alice', 'u-bob': 'Bob' },
+      }),
+    );
+    renderApp(PAGE, fake);
+    const mine = (await screen.findByText('Holidays')).closest('li') as HTMLElement;
+    const elsewhere = screen.getByText('Elsewhere').closest('li') as HTMLElement;
+    expect(screen.queryByText('Unknown')).toBeNull();
+    expect(within(mine).queryByText('All workspaces')).toBeNull();
+    answer(json({ items: [TEAM], next_cursor: null, actions: { 'w-1': ['book'] } }));
+    expect(await within(mine).findByText('Team')).toBeTruthy();
+    expect(within(elsewhere).getByText('Unknown')).toBeTruthy(); // one the person may not see
+  });
+
+  it('says a workspace is unknown when the workspaces can’t be read', async () => {
+    renderApp(PAGE, api({ 'GET /api/v1/workspaces': () => refused(503, 'server.unavailable') }));
+    const mine = (await screen.findByText('Holidays')).closest('li') as HTMLElement;
+    expect(await within(mine).findByText('Unknown')).toBeTruthy();
   });
 
   it('is a section of the organization’s settings', async () => {

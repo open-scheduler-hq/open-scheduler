@@ -19,7 +19,10 @@ import { useClients } from '../session/session';
 import { useFormState } from '../ui/form';
 
 export interface CustomFieldsHandle {
-  /** Each field's value by key; fields without a value (an empty editor reads null) are left out. */
+  /**
+   * Each field's value by key; fields without a value (an empty editor reads null) are left out. Until the editors are
+   * built, the stored values: nobody has emptied them.
+   */
   read(): Record<string, unknown>;
   /** Whether a value differs from the one its editor first read (an unset checkbox counts as false). */
   changed(): boolean;
@@ -80,6 +83,8 @@ export function CustomFields(props: {
   const hosts = useRef<Map<string, HTMLDivElement>>(new Map());
   const stored = useRef(props.values);
   stored.current = props.values;
+  const defs = useRef(props.defs);
+  defs.current = props.defs;
   // What each key's editor first read: an edit is a change from it, not from the stored value, which an editor may
   // not be able to show, such as an option since removed. Kept across rebuilds, as typed values are.
   const firstReads = useRef<Map<string, unknown>>(new Map());
@@ -174,11 +179,12 @@ export function CustomFields(props: {
     () => ({
       read() {
         const values: Record<string, unknown> = {};
-        for (const [key, slot] of slots.current) {
-          let value = slot.read();
+        for (const { key } of defs.current) {
+          const slot = slots.current.get(key);
+          let value = slot ? slot.read() : stored.current[key];
           // An untouched editor that couldn't show its stored value sends that value back, for the server to judge.
           const kept = unfitRef.current.get(key);
-          if (kept !== undefined && same(slot.def, firstReads.current.get(key), value)) value = kept;
+          if (slot && kept !== undefined && same(slot.def, firstReads.current.get(key), value)) value = kept;
           if (value !== undefined && value !== null) values[key] = value; // an empty editor holds no value
         }
         return values;

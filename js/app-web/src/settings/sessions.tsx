@@ -2,6 +2,7 @@
  * The sessions (`/settings/sessions`): every signed-in browser of the account, with its device, address and last use,
  * and which is this one; "Sign out" ends another, "Sign out everywhere else" all the others, each after asking.
  */
+import type { Problem } from '@open-scheduler/core';
 import { useState } from 'react';
 import { problemOf, unwrap } from '../api/problems';
 import { useApi } from '../api/use-api';
@@ -43,7 +44,7 @@ export function SessionsPage() {
   const { app } = useClients();
   const state = useApi((signal) => unwrap(app.GET('/v1/me/sessions', { signal })), [app]);
   const [ended, setEnded] = useState<ReadonlySet<string> | 'others'>(new Set());
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<Problem | null>(null);
   const items = (state.data?.items ?? []).filter((item) => (ended === 'others' ? item.current : !ended.has(item.id)));
 
   const act = async (action: () => Promise<unknown>, done: () => void) => {
@@ -53,7 +54,7 @@ export function SessionsPage() {
       done();
     } catch (error) {
       const found = problemOf(error);
-      if (!found.handled) setRefusal(translator.formatProblem(found.problem));
+      if (!found.handled) setRefusal(found.problem);
     }
   };
   const endOne = (id: string) =>
@@ -77,7 +78,7 @@ export function SessionsPage() {
       <p>{t('app.sessions.intro')}</p>
       {refusal && (
         <p className="notice problem" role="alert">
-          {refusal}
+          {translator.formatProblem(refusal)}
         </p>
       )}
       <Loaded loading={state.loading} problem={state.problem} reload={state.reload}>

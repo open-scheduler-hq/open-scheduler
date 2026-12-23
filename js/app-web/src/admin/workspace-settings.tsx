@@ -4,6 +4,7 @@
  * asked); where its pages start (its `views`); and deleting it. Without `admin` in its actions
  * everything here is off.
  */
+import type { Problem } from '@open-scheduler/core';
 import { saveDownload } from '@open-scheduler/elements/plugins';
 import { useId, useRef, useState } from 'react';
 import { problemOf, unwrap } from '../api/problems';
@@ -25,7 +26,7 @@ function TemplateExport(props: { workspace: WorkspaceOut; disabled: boolean }) {
   const id = useId();
   const [resources, setResources] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<Problem | null>(null);
 
   const download = async () => {
     setBusy(true);
@@ -40,7 +41,7 @@ function TemplateExport(props: { workspace: WorkspaceOut; disabled: boolean }) {
       saveDownload(blob, fileName(props.workspace.name, 'json'));
     } catch (error) {
       const found = problemOf(error);
-      if (!found.handled) setRefusal(translator.formatProblem(found.problem));
+      if (!found.handled) setRefusal(found.problem);
     } finally {
       setBusy(false);
     }
@@ -66,7 +67,7 @@ function TemplateExport(props: { workspace: WorkspaceOut; disabled: boolean }) {
       </button>
       {refusal && (
         <p className="notice problem" role="alert">
-          {refusal}
+          {translator.formatProblem(refusal)}
         </p>
       )}
     </section>

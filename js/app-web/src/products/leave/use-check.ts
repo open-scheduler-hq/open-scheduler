@@ -21,6 +21,13 @@ export interface Check {
 
 const NOTHING: Check = { checking: false, answer: null, problem: null };
 
+/** What a checked body (as JSON) books, and for whom. */
+function whom(body: string): string {
+  if (body === '') return '';
+  const { resources, booked_for } = JSON.parse(body) as BookingIn;
+  return JSON.stringify([resources.map((one) => one.resource_id), booked_for ?? null]);
+}
+
 /** `body` null: nothing to check. */
 export function useCheck(body: BookingIn | null): Check {
   const { library } = useClients();
@@ -57,6 +64,8 @@ export function useCheck(body: BookingIn | null): Check {
     };
   }, [library, asked]);
   if (asked === null) return NOTHING;
-  // Until the newest answer is there, the last one stays, marked as being checked: the lines don't jump.
-  return found.of === asked ? found : { ...found, checking: true };
+  if (found.of === asked) return found;
+  // Until the newest answer is there, the last one stays, marked as being checked: the lines don't jump. One about
+  // somebody (or something) else goes: under a new name it would read as theirs.
+  return whom(found.of) === whom(asked) ? { ...found, checking: true } : { ...NOTHING, checking: true };
 }

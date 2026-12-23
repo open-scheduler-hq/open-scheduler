@@ -13,10 +13,13 @@ from sqlalchemy import func, select
 
 from open_scheduler.storage import Database
 from open_scheduler_app.oidc import flow
+from open_scheduler_app.oidc import identities as identities_module
 from open_scheduler_app.oidc.registry import delete_provider
 from open_scheduler_app.org_settings import OrganizationSettings, organization_settings, store_settings
 from open_scheduler_app.storage import (
     IdentityRow,
+    InvitationRow,
+    MembershipRow,
     OidcProviderRow,
     OrganizationRow,
     UserRow,
@@ -147,6 +150,83 @@ def test_an_invitation_elsewhere_isnt_the_providers_to_accept(up: SignUp) -> Non
     landed(up.oidc.sign_in(), "oidc.not_allowed", next=NEXT)
     assert up.dave() is None and identities(up) == []
     assert acme.members_of(team) == set()
+
+
+def lose_the_right_to_invite(up: SignUp) -> None:
+    """Alice, who sent Acme's invitations, leaves it."""
+    with writing(up.world.database) as s:
+        membership = s.get(MembershipRow, (up.acme.id, up.acme.alice.id))
+        assert membership is not None
+        s.delete(membership)
+
+
+def test_an_invitation_that_cant_be_accepted_makes_no_account(up: SignUp) -> None:
+    made(up.acme, up.acme.alice, DAVE)
+    lose_the_right_to_invite(up)
+    up.provider()
+    up.world.client.cookies.clear()
+    landed(up.oidc.sign_in(), "oidc.not_allowed", next=NEXT)
+    assert up.dave() is None and identities(up) == []
+
+
+def test_a_domain_that_joins_lets_in_whose_invitation_cant_be_accepted(up: SignUp) -> None:
+    made(up.acme, up.acme.alice, DAVE)
+    lose_the_right_to_invite(up)
+    with writing(up.world.database) as s:
+        organization = s.get(OrganizationRow, up.acme.id)
+        assert organization is not None
+        organization.auto_join_domains = ["x.example"]
+    up.provider()
+    assert up.signed_up().id in up.acme.member_ids()
+
+
+def test_one_invitation_that_stands_is_enough(up: SignUp) -> None:
+    acme, world = up.acme, up.world
+    mallory = world.user("mallory@other.example", "Mallory")
+    other = world.organization("Other", mallory)
+    world.state.scheduler.bootstrap_owner(str(other), str(mallory.id))
+    body = {"email": DAVE, "groups": [], "roles": []}
+    invited = world.call(
+        "POST", f"{APP}/organization/invitations", body, session=world.sign_in(mallory, other), organization=other
+    )
+    assert invited.status_code == 201, invited.text
+    made(acme, acme.alice, DAVE)
+    lose_the_right_to_invite(up)
+    up.provider()
+    dave = up.signed_up()
+    with reading(world.database) as s:
+        joined = set(s.scalars(select(MembershipRow.organization_id).where(MembershipRow.user_id == dave.id)))
+    assert joined == {other}
+
+
+@pytest.mark.parametrize("owner", [False, True], ids=["member", "owner"])
+def test_an_invitation_withdrawn_at_the_last_moment_makes_no_account(
+    up: SignUp, monkeypatch: pytest.MonkeyPatch, owner: bool
+) -> None:
+    if owner:
+        path = f"{APP}/instance/organizations/{up.acme.id}/owner"
+        given = up.world.call("POST", path, {"email": DAVE}, session=up.world.sign_in(up.ivan))
+        assert given.status_code == 200, given.text
+    else:
+        made(up.acme, up.acme.alice, DAVE)
+    before = sorted(a.principal_id for a in up.acme.assignments())
+    accepted = identities_module._accepted  # pyright: ignore[reportPrivateUsage]
+
+    def withdrawn(*args: Any) -> Any:
+        found = accepted(*args)
+        assert found
+        with writing(up.world.database) as s:
+            for invitation in s.scalars(select(InvitationRow)):
+                s.delete(invitation)
+        return found
+
+    monkeypatch.setattr(identities_module, "_accepted", withdrawn)
+    up.provider()
+    up.world.client.cookies.clear()
+    landed(up.oidc.sign_in(), "oidc.not_allowed", next=NEXT)
+    assert up.dave() is None and identities(up) == []
+    assert up.oidc.session_user() is None
+    assert sorted(a.principal_id for a in up.acme.assignments()) == before
 
 
 def test_a_provider_open_to_sign_ups_without_an_organization(up: SignUp) -> None:

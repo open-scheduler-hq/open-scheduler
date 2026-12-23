@@ -4,6 +4,7 @@
  * else reads what the server sends: the person themself their own private fields too. The products plugin's texts are
  * loaded, so its refusals read as sentences.
  */
+import type { Problem } from '@open-scheduler/core';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { DAYS, dayName, hoursOut, WeekEditor, weeksOf } from '../admin/week-editor';
@@ -48,7 +49,7 @@ export function PersonPage() {
   const [answer, setAnswer] = useState<Person | null>(null);
   const [round, setRound] = useState(0);
   const [note, setNote] = useState<string | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<Problem | null>(null);
   const { translator } = useI18n();
   const person = answer?.id === id ? answer : (read.data ?? null);
   const pending = (invitations.data ?? []).find((item) => item.person_id === id) ?? null;
@@ -104,7 +105,7 @@ export function PersonPage() {
       invitations.reload();
     } catch (error) {
       const found = problemOf(error);
-      if (!found.handled) setProblem(translator.formatProblem(found.problem));
+      if (!found.handled) setProblem(found.problem);
     }
   };
 
@@ -119,7 +120,7 @@ export function PersonPage() {
                 {note}
               </p>
             )}
-            {problem && <p role="alert">{problem}</p>}
+            {problem && <p role="alert">{translator.formatProblem(problem)}</p>}
             {type.data &&
               locations.data &&
               (manage || plan ? (
@@ -231,7 +232,7 @@ function WorkingWeek(props: { person: Person; manage: boolean; onSaved(person: P
   const own = props.person.weeks ?? null;
   const hours = props.person.hours_per_day ?? null;
   const [fromLocation, setFromLocation] = useState(own === null || own.length === 0);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<Problem | null>(null);
   const [busy, setBusy] = useState(false);
   if (!props.manage && (own === null || own.length === 0) && hours === null) return null;
 
@@ -250,7 +251,7 @@ function WorkingWeek(props: { person: Person; manage: boolean; onSaved(person: P
       );
     } catch (error) {
       const found = problemOf(error);
-      if (!found.handled) setProblem(translator.formatProblem(found.problem));
+      if (!found.handled) setProblem(found.problem);
     } finally {
       setBusy(false);
     }
@@ -278,7 +279,7 @@ function WorkingWeek(props: { person: Person; manage: boolean; onSaved(person: P
             {t('app.people.locationWeek')}
           </label>
           {!fromLocation && <WeekEditor name="weeks" defaultValue={own ?? []} />}
-          {problem && <p role="alert">{problem}</p>}
+          {problem && <p role="alert">{translator.formatProblem(problem)}</p>}
           <div className="form-actions">
             <button type="submit" className="button primary" disabled={busy}>
               {t('app.people.saveWeek')}

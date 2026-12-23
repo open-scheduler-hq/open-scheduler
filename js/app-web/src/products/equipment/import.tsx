@@ -10,7 +10,7 @@
  * browser. The file lives in the page alone, so a reload starts again at the file.
  */
 
-import type { ApiClient } from '@open-scheduler/core';
+import type { ApiClient, Problem } from '@open-scheduler/core';
 import { useId, useMemo, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router';
 import { problemOf, unwrap } from '../../api/problems';
@@ -139,7 +139,7 @@ function ImportSteps(props: { workspace: string; category: EquipmentCategory; fi
   const [fileProblem, setFileProblem] = useState<string | null>(null);
   const [columnsProblem, setColumnsProblem] = useState<string | null>(null);
   const [checked, setChecked] = useState<Checked | null>(null);
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<Problem | null>(null);
   const [done, setDone] = useState<{ added: number; changed: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const { category, fields } = props;
@@ -216,7 +216,7 @@ function ImportSteps(props: { workspace: string; category: EquipmentCategory; fi
       );
     } catch (error) {
       const found = problemOf(error);
-      if (!found.handled) setRefusal(translator.formatProblem(found.problem));
+      if (!found.handled) setRefusal(found.problem);
       return null;
     }
   };
@@ -379,7 +379,7 @@ function ImportSteps(props: { workspace: string; category: EquipmentCategory; fi
       {step === 'check' && checked && (
         <section aria-labelledby={`${id}-check`}>
           <h3 id={`${id}-check`}>{t('app.equipment.import.checkStep')}</h3>
-          {refusal && <p role="alert">{refusal}</p>}
+          {refusal && <p role="alert">{translator.formatProblem(refusal)}</p>}
           {answer && (
             <p role="status">
               {problems > 0

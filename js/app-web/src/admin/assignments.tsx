@@ -3,6 +3,7 @@
  * whole (the filter by `workspace_id` would need `workspace.admin` there) and filtered on the page by scope; "Add an
  * assignment" gives a role; removing asks first, and a refusal shows in its row.
  */
+import type { Problem } from '@open-scheduler/core';
 import { useRef, useState } from 'react';
 import { problemOf, unwrap } from '../api/problems';
 import { useApi } from '../api/use-api';
@@ -51,7 +52,7 @@ export function AssignmentsPage() {
   const [adding, setAdding] = useState(false);
   const [added, setAdded] = useState<RoleAssignmentOut[]>([]);
   const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
-  const [refusal, setRefusal] = useState<{ id: string; text: string } | null>(null);
+  const [refusal, setRefusal] = useState<{ id: string; problem: Problem } | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const statusLine = useRef<HTMLParagraphElement>(null);
   const listArea = useRef<HTMLDivElement>(null);
@@ -89,7 +90,7 @@ export function AssignmentsPage() {
         reread();
         return;
       }
-      setRefusal({ id: assignment.id, text: refusalText(translator, found.problem) });
+      setRefusal({ id: assignment.id, problem: found.problem });
     }
   };
 
@@ -187,7 +188,7 @@ export function AssignmentsPage() {
                     />
                     {refusal?.id === item.id && (
                       <p className="field-error" role="alert">
-                        {refusal.text}
+                        {refusalText(translator, refusal.problem)}
                       </p>
                     )}
                   </>

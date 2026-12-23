@@ -3,6 +3,7 @@
  * only what changed (a permission of a plugin removed since stays as it is); where it's assigned, to whom; deleting
  * it once it isn't assigned any more.
  */
+import type { Problem } from '@open-scheduler/core';
 import { useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { problemOf, unwrap } from '../api/problems';
@@ -54,7 +55,7 @@ export function RolePage() {
   useRereadOnForbidden(role.problem);
   const permissions = useRolePermissions();
   const [note, setNote] = useState<string | null>(null);
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<Problem | null>(null);
   const statusLine = useRef<HTMLParagraphElement>(null);
   const later = useFocusLater();
 
@@ -92,7 +93,7 @@ export function RolePage() {
       navigate(`/o/${org}/admin/roles`);
     } catch (error) {
       const found = problemOf(error);
-      if (!found.handled) setRefusal(refusalText(translator, found.problem));
+      if (!found.handled) setRefusal(found.problem);
     }
   };
 
@@ -148,7 +149,7 @@ export function RolePage() {
               />
               {refusal && (
                 <p className="field-error" role="alert">
-                  {refusal}
+                  {refusalText(translator, refusal)}
                 </p>
               )}
             </section>

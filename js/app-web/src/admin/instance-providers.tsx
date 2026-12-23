@@ -5,6 +5,7 @@
  * server may ask for; each change rereads the status, whose providers the sign-in page and the groups show. While a
  * provider's form is open, the other providers can't be edited or deleted.
  */
+import type { Problem } from '@open-scheduler/core';
 import { useRef, useState } from 'react';
 import { problemOf, unwrap } from '../api/problems';
 import type { InstanceOrganizationOut, OidcProviderOut } from '../api/types';
@@ -44,7 +45,7 @@ export function InstanceProvidersPage() {
   const [note, setNote] = useState<string | null>(null);
   const statusLine = useRef<HTMLParagraphElement>(null);
   const later = useFocusLater();
-  const [refusal, setRefusal] = useState<{ id: string; text: string } | null>(null);
+  const [refusal, setRefusal] = useState<{ id: string; problem: Problem } | null>(null);
   const known = organizations.data?.items ?? [];
   const items = (providers.data?.items ?? []).filter((provider) => !removed.has(provider.id));
 
@@ -63,7 +64,7 @@ export function InstanceProvidersPage() {
       await reload();
     } catch (error) {
       const found = problemOf(error);
-      if (!found.handled) setRefusal({ id: provider.id, text: refusalText(translator, found.problem) });
+      if (!found.handled) setRefusal({ id: provider.id, problem: found.problem });
     }
   };
 
@@ -166,7 +167,7 @@ export function InstanceProvidersPage() {
               )}
               {refusal?.id === provider.id && (
                 <p className="field-error" role="alert">
-                  {refusal.text}
+                  {refusalText(translator, refusal.problem)}
                 </p>
               )}
             </article>

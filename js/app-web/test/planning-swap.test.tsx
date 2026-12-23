@@ -283,6 +283,61 @@ describe('the swap dialog', () => {
     expect((dialog.getByRole('button', { name: 'Swap' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
+  describe('while another person’s dry run is out', () => {
+    /** Alice's dry run answers with `first`; Ben's is held back until `answer`. */
+    function heldForBen(first: Handler) {
+      let answer: (response: Response) => void = () => undefined;
+      const ben = new Promise<Response>((resolve) => {
+        answer = resolve;
+      });
+      const world = swapWorld({
+        answer: (request) => ((request.body as { person_id: string }).person_id === 'p-ben' ? ben : first(request)),
+      });
+      return { world, answer: (body: SwapOut) => answer(json(body)) };
+    }
+    const lines = (dialog: Dialog) =>
+      dialog.queryAllByText(/./, { selector: '.planning-swap-line' }).map((line) => line.textContent);
+
+    it('never shows the last person’s result under the new name', async () => {
+      const { world, answer } = heldForBen(() => json({ ...ANSWER, warnings: [] }));
+      renderTree('/o/a/planning', world, <Roles />);
+      const dialog = await openSwap();
+      await choosePerson(dialog, 'Alice');
+      await dialog.findByText('1 allocation moves to Alice.');
+      await choosePerson(dialog, 'Ben');
+      expect(lines(dialog)).toEqual([]);
+      expect(dialog.getByText('Checking…')).toBeTruthy();
+      await waitFor(() => expect(dryRuns(world.requests)).toHaveLength(2));
+      expect(lines(dialog)).toEqual([]);
+      answer({ ...NOTHING, moved: ['a-1', 'a-2'] });
+      expect(await dialog.findByText('2 allocations move to Ben.')).toBeTruthy();
+    });
+
+    it('drops the last person’s refusal too', async () => {
+      const { world, answer } = heldForBen(() =>
+        refused(409, 'booking.over_capacity', { params: { start: START, end: END, load: 16, capacity: 8 } }),
+      );
+      renderTree('/o/a/planning', world, <Roles />);
+      const dialog = await openSwap();
+      await choosePerson(dialog, 'Alice');
+      await dialog.findByText(/^Over 100% from /);
+      await choosePerson(dialog, 'Ben');
+      expect(lines(dialog)).toEqual([]);
+      answer(NOTHING);
+      expect(await dialog.findByText('The open role has no allocations in this period.')).toBeTruthy();
+    });
+  });
+
+  it('keeps a person’s result while their new period is checked, marked busy', async () => {
+    renderTree('/o/a/planning', swapWorld(), <Roles />);
+    const dialog = await openSwap();
+    await choosePerson(dialog, 'Alice');
+    const line = await dialog.findByText('1 allocation moves to Alice.');
+    fireEvent.change(dialog.getByLabelText('Last day'), { target: { value: '2027-03-31' } });
+    expect(dialog.getByText('1 allocation moves to Alice.')).toBeTruthy();
+    expect(line.closest('[role="status"]')?.getAttribute('aria-busy')).toBe('true');
+  });
+
   it('swaps for real without a dry run, then says what moved and reads the plan again', async () => {
     const world = swapWorld({ swap: () => json({ ...ANSWER, warnings: [] }) });
     renderTree('/o/a/planning', world, <Roles />);

@@ -110,6 +110,27 @@ describe('approvals', () => {
     );
   });
 
+  it('focuses the status line when the next row’s buttons are off, its own decision being sent', async () => {
+    renderApp(
+      '/o/a/approvals',
+      api({
+        'GET /api/v1/series': () => json(page([])),
+        'GET /api/v1/bookings': () => json(page([booking(), booking({ id: 'b-2' })], null, { users: USERS })),
+        'POST /api/v1/bookings/{booking_id}/approve': (request) =>
+          request.params.booking_id === 'b-2'
+            ? new Promise<Response>(() => undefined)
+            : json(booking({ status: 'confirmed', version: 4 })),
+      }),
+    );
+    await waitFor(() => expect(rows()).toHaveLength(2));
+    const approve = (index: number) => within(rows()[index] as HTMLElement).getByRole('button', { name: 'Approve' });
+    fireEvent.click(approve(1));
+    await waitFor(() => expect((approve(1) as HTMLButtonElement).disabled).toBe(true));
+    fireEvent.click(approve(0));
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('status')));
+  });
+
   it('focuses the status line when the last row leaves', async () => {
     renderApp(
       '/o/a/approvals',

@@ -3,6 +3,7 @@
  * factor, last sign-in and state; "Groups" changes a member's groups (a synced group stays as it is, as the server
  * takes the whole list), "Remove" takes them out of the organization after asking. The invitations follow.
  */
+import type { Problem } from '@open-scheduler/core';
 import { useEffect, useRef, useState } from 'react';
 import { problemOf, unwrap } from '../api/problems';
 import type { MemberOut } from '../api/types';
@@ -68,7 +69,7 @@ export function MembersPage() {
   );
   useRereadOnForbidden(paged.problem);
   const [note, setNote] = useState<string | null>(null);
-  const [refusal, setRefusal] = useState<{ id: string; text: string } | null>(null);
+  const [refusal, setRefusal] = useState<{ id: string; problem: Problem } | null>(null);
   const [editing, setEditing] = useState<MemberOut | null>(null);
   const [focusNext, setFocusNext] = useState<(() => void) | null>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -91,7 +92,7 @@ export function MembersPage() {
       setFocusNext(() => moveOn);
     } catch (error) {
       const found = problemOf(error);
-      if (!found.handled) setRefusal({ id: member.id, text: refusalText(translator, found.problem) });
+      if (!found.handled) setRefusal({ id: member.id, problem: found.problem });
     }
   };
 
@@ -169,7 +170,7 @@ export function MembersPage() {
                 </RowActions>
                 {refusal?.id === member.id && (
                   <p className="field-error" role="alert">
-                    {refusal.text}
+                    {refusalText(translator, refusal.problem)}
                   </p>
                 )}
               </>

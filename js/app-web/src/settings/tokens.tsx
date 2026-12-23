@@ -3,6 +3,7 @@
  * its end; "New token" makes one (through a confirmation) in an organization of the person's, and shows it once, with
  * "Copy"; "Revoke" stops one at once, after asking.
  */
+import type { Problem } from '@open-scheduler/core';
 import { fromWallClock } from '@open-scheduler/core';
 import { useState } from 'react';
 import { problemOf, unwrap } from '../api/problems';
@@ -33,7 +34,7 @@ export function TokensPage() {
   const [making, setMaking] = useState(false);
   const [made, setMade] = useState<string | null>(null);
   const [revoked, setRevoked] = useState<ReadonlySet<string>>(new Set());
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<Problem | null>(null);
   const ids = session.organizations.map((organization) => organization.id);
   const current = session.current_organization;
   const preferred = current && ids.includes(current) ? current : ids[0];
@@ -60,7 +61,7 @@ export function TokensPage() {
       setRevoked((before) => new Set([...before, id]));
     } catch (error) {
       const found = problemOf(error);
-      if (!found.handled) setRefusal(translator.formatProblem(found.problem));
+      if (!found.handled) setRefusal(found.problem);
     }
   };
 
@@ -70,7 +71,7 @@ export function TokensPage() {
       {made && <ShownOnce label={t('app.tokens.made')} value={made} note={t('app.tokens.shownOnce')} />}
       {refusal && (
         <p className="notice problem" role="alert">
-          {refusal}
+          {translator.formatProblem(refusal)}
         </p>
       )}
       {making ? (

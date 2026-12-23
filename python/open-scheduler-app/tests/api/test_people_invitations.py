@@ -235,6 +235,96 @@ def test_a_people_invitation_accepted_through_oidc_gets_default_roles(
         assert acme.user_of(person) == str(dave.id)
 
 
+# --- the invited person must still be in People when it's accepted ----------------------------------------------------
+
+
+def remove(acme: Place, person: Any) -> None:
+    acme.lib("POST", f"/plugins/products/people/{person['id']}/remove", expect=200)
+
+
+def sign_up(world: World, address: str) -> Any:
+    sent = [m for m in world.outbox.sent if m.kind == "invitation" and m.to == address]
+    body = {
+        "email": address,
+        "password": "a long enough password 2026",
+        "name": "Pia",
+        "invitation": fragment_code(sent[-1].values["link"]),
+    }
+    return world.call("POST", f"{APP}/auth/sign-up", body)
+
+
+def test_a_removed_persons_invitation_lets_nobody_in(acme: Place) -> None:
+    """Whoever removes a person may not see their invitation (`products.people_manage` without
+    `products.people_invite`), so the server refuses it."""
+    person = acme.person("Pia", "pia@x.example")
+    acme.invite(person)
+    remove(acme, person)
+    pia, accepted = accept(acme.world, "pia@x.example")
+    problem(accepted, 403, "invitation.not_allowed")
+    assert not acme.is_member(pia) and acme.roles_of(pia) == set()
+
+
+def test_a_removed_persons_invitation_makes_no_account(acme: Place) -> None:
+    person = acme.person("Pia", "pia@x.example")
+    acme.invite(person)
+    remove(acme, person)
+    problem(sign_up(acme.world, "pia@x.example"), 403, "invitation.not_allowed")
+    with reading(acme.world.database) as s:
+        assert s.scalar(select(UserRow).where(UserRow.email_key == "pia@x.example")) is None
+
+
+def test_a_removed_persons_invitation_isnt_accepted_through_oidc(
+    database: Database, clock: FakeClock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, secrets: Secrets
+) -> None:
+    made, idp, fetches = flow_world(database, clock, tmp_path, monkeypatch, secrets, providers=[], plugins=[shelf()])
+    with made as world:
+        save(world)
+        acme = Place(world)
+        person = acme.person("Dave", DAVE)
+        acme.invite(person)
+        remove(acme, person)
+        world.client.cookies.clear()
+        Flow(world, idp, fetches).sign_in()
+        with reading(world.database) as s:
+            dave = s.scalar(select(UserRow).where(UserRow.email_key == DAVE))
+        assert dave is None  # nothing else lets them in: no account either
+
+
+@pytest.mark.parametrize(("days", "joins"), [(1, True), (-1, False)], ids=["still here", "has left"])
+def test_a_leaver_joins_until_they_have_left(acme: Place, days: int, joins: bool) -> None:
+    """As inviting does (`invitation_targets`): someone whose Left date is ahead still works here."""
+    person = acme.person("Pia", "pia@x.example")
+    acme.invite(person)
+    until = (acme.world.clock.now() + timedelta(days=days)).date().isoformat()
+    acme.lib("PATCH", f"/resources/{person['id']}", {"active_until": until}, expect=200)
+    pia, accepted = accept(acme.world, "pia@x.example")
+    if joins:
+        assert accepted.status_code == 200, accepted.text
+    else:
+        problem(accepted, 403, "invitation.not_allowed")
+    assert acme.is_member(pia) is joins
+
+
+@pytest.mark.parametrize("email", ["pia.right@x.example", None], ids=["corrected", "cleared"])
+def test_an_invitation_ends_with_the_email_it_went_to(acme: Place, email: str | None) -> None:
+    """A mistyped Email, corrected after inviting: whoever reads the first address isn't the person."""
+    person = acme.person("Pia", "pia@x.example")
+    acme.invite(person)
+    acme.lib("PATCH", f"/plugins/products/people/{person['id']}", {"fields": {"email": email}}, expect=200)
+    pia, accepted = accept(acme.world, "pia@x.example")
+    problem(accepted, 403, "invitation.not_allowed")
+    assert not acme.is_member(pia)
+
+
+def test_an_invitation_stands_when_its_email_is_only_written_another_way(acme: Place) -> None:
+    person = acme.person("Pia", "pia@x.example")
+    acme.invite(person)
+    acme.lib("PATCH", f"/plugins/products/people/{person['id']}", {"fields": {"email": "Pia@X.example"}}, expect=200)
+    pia, accepted = accept(acme.world, "pia@x.example")
+    assert accepted.status_code == 200, accepted.text
+    assert acme.is_member(pia)
+
+
 # --- what an inviter sees of their invitations, and withdrawing one -------------------------------------------------
 
 

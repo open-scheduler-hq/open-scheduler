@@ -3,6 +3,7 @@
  * (`GET /v1/resources?q=`, one page of 20, once typing stops). Those in `exclude` are shown as "In the tree" and can't
  * be picked; Enter picks the one the arrows chose and never sends a form it's in.
  */
+import type { Problem } from '@open-scheduler/core';
 import { type KeyboardEvent, useEffect, useId, useState } from 'react';
 import { problemOf, unwrap } from '../api/problems';
 import type { ResourceOut } from '../api/types';
@@ -25,7 +26,7 @@ export function ResourceSearch(props: {
   const [found, setFound] = useState<ResourceOut[] | null>(null);
   const [active, setActive] = useState(-1);
   const [open, setOpen] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<Problem | null>(null);
 
   useEffect(() => {
     const q = text.trim();
@@ -47,7 +48,7 @@ export function ResourceSearch(props: {
         (error: unknown) => {
           if (controller.signal.aborted) return;
           const answer = problemOf(error);
-          if (!answer.handled) setProblem(translator.formatProblem(answer.problem));
+          if (!answer.handled) setProblem(answer.problem);
         },
       );
     }, SEARCH_DELAY);
@@ -55,7 +56,7 @@ export function ResourceSearch(props: {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [library, text, translator]);
+  }, [library, text]);
 
   const offered = (found ?? []).filter((resource) => !props.exclude.has(resource.id));
   const there = (found ?? []).filter((resource) => props.exclude.has(resource.id));
@@ -89,7 +90,11 @@ export function ResourceSearch(props: {
     }
   };
 
-  const status = problem ?? (found !== null && found.length === 0 ? t('app.tree.nothingFound') : '');
+  const status = problem
+    ? translator.formatProblem(problem)
+    : found !== null && found.length === 0
+      ? t('app.tree.nothingFound')
+      : '';
   return (
     <div className="field person-picker">
       <label htmlFor={id}>{props.label}</label>

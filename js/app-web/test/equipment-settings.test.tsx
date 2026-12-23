@@ -159,6 +159,24 @@ describe('the opening hours', () => {
     });
   });
 
+  it('takes back what was just saved, before it is read again', async () => {
+    const { api } = await openSettings();
+    api.route('GET /api/v1/plugins/products/equipment/hours', () => new Promise<Response>(() => undefined));
+    const hours = await section('Opening hours');
+    const close = (time: string) => {
+      fireEvent.change(group(hours, 'Monday').getByLabelText('End'), { target: { value: time } });
+      fireEvent.click(hours.getByRole('button', { name: 'Save' }));
+    };
+    close('17:00');
+    expect(await hours.findByText('Saved.')).toBeTruthy();
+    close('18:00');
+    await waitFor(() => expect(writes(api)).toHaveLength(2));
+    expect(writes(api).map((request) => (request.body as Hours).weeks[0]?.days?.mon)).toEqual([
+      [{ start: '08:00', end: '17:00' }],
+      EIGHT_TO_SIX,
+    ]);
+  });
+
   it('says a closing time before the opening at its field, and saves nothing (review focus 5)', async () => {
     const { api } = await openSettings();
     const hours = await section('Opening hours');

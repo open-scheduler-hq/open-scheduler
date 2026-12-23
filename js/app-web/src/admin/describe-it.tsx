@@ -12,6 +12,7 @@
  * it goes back to the form. Someone who has gone elsewhere on the page meanwhile keeps the focus there; the
  * status line or the failure, live regions, tell them.
  */
+import type { Problem } from '@open-scheduler/core';
 import { saveDownload } from '@open-scheduler/elements/plugins';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { problemOf, unwrap } from '../api/problems';
@@ -49,8 +50,8 @@ export interface Written {
 }
 
 type Phase =
-  | { kind: 'form'; notice: string | null }
-  | { kind: 'running'; id: string; setup: AiSetupOut | null; first: number; trouble: string | null }
+  | { kind: 'form'; notice: Problem | null }
+  | { kind: 'running'; id: string; setup: AiSetupOut | null; first: number; trouble: Problem | null }
   | { kind: 'done'; setup: AiSetupOut }
   | { kind: 'failed'; setup: AiSetupOut };
 
@@ -150,7 +151,7 @@ export function DescribeIt(props: { org: string; template(written: Written, onCr
         if (stopped) return;
         const found = problemOf(error);
         const status = found.problem.status ?? 0;
-        const notice = found.handled ? null : translator.formatProblem(found.problem);
+        const notice = found.handled ? null : found.problem;
         if (status >= 400 && status < 500) {
           // Gone (pruned), or refused (no longer an admin): it ends here, saying why.
           forget(org, person);
@@ -168,7 +169,7 @@ export function DescribeIt(props: { org: string; template(written: Written, onCr
       clearTimeout(timer);
       controller.abort();
     };
-  }, [ai, org, person, runningId, translator]);
+  }, [ai, org, person, runningId]);
 
   const start = async (data: FormData) => {
     const next: Draft = {
@@ -205,7 +206,7 @@ export function DescribeIt(props: { org: string; template(written: Written, onCr
         : t(`app.describeIt.state.${state}`);
     body = (
       <div className="describe-it">
-        {phase.trouble && <p role="alert">{phase.trouble}</p>}
+        {phase.trouble && <p role="alert">{translator.formatProblem(phase.trouble)}</p>}
         <button type="button" className="button" onClick={() => void cancel(phase.id)}>
           {t('app.describeIt.cancel')}
         </button>
@@ -283,7 +284,7 @@ export function DescribeIt(props: { org: string; template(written: Written, onCr
   } else {
     body = (
       <>
-        {phase.notice && <p role="alert">{phase.notice}</p>}
+        {phase.notice && <p role="alert">{translator.formatProblem(phase.notice)}</p>}
         <Form onSubmit={start} submit={t('app.describeIt.write')}>
           <TextAreaField
             name="description"

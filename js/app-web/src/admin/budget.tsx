@@ -5,7 +5,7 @@
  * failed read would make a second budget), and a budget gone over says by how much. Deleting the type deletes its
  * budgets too (`deleteBudgets`).
  */
-import type { ApiClient } from '@open-scheduler/core';
+import type { ApiClient, Problem } from '@open-scheduler/core';
 import { type FormEvent, useId, useState } from 'react';
 import { Link } from 'react-router';
 import { problemOf, unwrap } from '../api/problems';
@@ -93,7 +93,7 @@ export function BudgetSection(props: { type: BookingTypeOut; base: string; disab
   );
   const [typed, setTyped] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<Problem | null>(null);
   const hours = typed ?? (quota?.allowance === null || quota?.allowance === undefined ? '' : String(quota.allowance));
   const value = Number(hours);
   const valid = hours.trim() !== '' && Number.isFinite(value) && value >= 0;
@@ -109,7 +109,7 @@ export function BudgetSection(props: { type: BookingTypeOut; base: string; disab
       quotas.reload();
     } catch (error) {
       const problem = problemOf(error);
-      if (!problem.handled) setRefusal(translator.formatProblem(problem.problem));
+      if (!problem.handled) setRefusal(problem.problem);
     } finally {
       setBusy(false);
     }
@@ -181,7 +181,7 @@ export function BudgetSection(props: { type: BookingTypeOut; base: string; disab
       </form>
       {refusal && (
         <p className="field-error" role="alert">
-          {refusal}
+          {translator.formatProblem(refusal)}
         </p>
       )}
       {quota && used !== null && balance.data && (

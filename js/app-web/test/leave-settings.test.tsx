@@ -1,5 +1,5 @@
 /** Leave's Settings (M10 spec §5.3): the leave types, the allowances per location and the leave year. */
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FakeRequest } from './fake-api';
 import { json, refused } from './fake-api';
@@ -397,6 +397,58 @@ describe('Leave year', () => {
     save(part);
     await part.findByText('Saved.');
     expect(sent(api)[0]?.[2]).toEqual({ pro_rate: { ...VACATION_DAYS.pro_rate, part_time_days: 6 } });
+  });
+
+  it('takes back what was just saved, before it is read again', async () => {
+    const api = world({
+      quotas: [VACATION_DAYS],
+      more: { [PATCH]: (request) => json({ ...VACATION_DAYS, ...(request.body as object) }) },
+    });
+    renderApp('/o/a/leave/settings', api);
+    const part = await section('Leave year');
+    api.route('GET /api/v1/quotas', () => new Promise<Response>(() => undefined));
+    const days = (value: string) => {
+      fireEvent.change(part.getByLabelText('Full-time days a week'), { target: { value } });
+      save(part);
+    };
+    days('6');
+    await part.findByText('Saved.');
+    days('5');
+    await waitFor(() =>
+      expect(sent(api).map(([, , body]) => body)).toEqual([
+        { pro_rate: { ...VACATION_DAYS.pro_rate, part_time_days: 6 } },
+        { pro_rate: { ...VACATION_DAYS.pro_rate, part_time_days: 5 } },
+      ]),
+    );
+  });
+
+  it('keeps both answers when two allowances are saved while the other is on its way', async () => {
+    const other = { ...VACATION_DAYS, id: 'q-other', name: 'Other days' };
+    const answers = new Map<string, () => void>();
+    const api = world({
+      quotas: [VACATION_DAYS, other],
+      more: {
+        [PATCH]: (request) =>
+          new Promise<Response>((resolve) => {
+            const quota = request.params.quota_id === other.id ? other : VACATION_DAYS;
+            answers.set(quota.id, () => resolve(json({ ...quota, ...(request.body as object) })));
+          }),
+      },
+    });
+    renderApp('/o/a/leave/settings', api);
+    const part = await section('Leave year');
+    api.route('GET /api/v1/quotas', () => new Promise<Response>(() => undefined));
+    const days = () => part.getAllByLabelText('Full-time days a week') as HTMLInputElement[];
+    const saveOne = (index: number, value: string) => {
+      fireEvent.change(days()[index] as HTMLInputElement, { target: { value } });
+      fireEvent.click(part.getAllByRole('button', { name: 'Save' })[index] as HTMLElement);
+    };
+    saveOne(0, '6');
+    saveOne(1, '4');
+    await waitFor(() => expect(answers.size).toBe(2));
+    await act(async () => answers.get(other.id)?.());
+    await act(async () => answers.get(VACATION_DAYS.id)?.());
+    await waitFor(() => expect(days().map((input) => input.value)).toEqual(['6', '4']));
   });
 
   it('offers no days a week without pro-rating', async () => {

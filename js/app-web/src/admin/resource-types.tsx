@@ -5,6 +5,7 @@
  * and German, each with its singular), default capacity, calendar, description and the custom field definitions.
  * Saving sends only what changed and takes the server's answer as the new start; a type that's gone says so.
  */
+import type { Problem } from '@open-scheduler/core';
 import { type CapacityUnit, type FieldDef, unitLabel } from '@open-scheduler/core';
 import { Fragment, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
@@ -180,7 +181,7 @@ export function ResourceTypesPage() {
   const catalog = useApi((signal) => readCatalog(library, signal, { resourceTypes: true, calendars: true }), [library]);
   useRereadOnForbidden(catalog.problem);
   const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
-  const [refusal, setRefusal] = useState<{ id: string; text: string } | null>(null);
+  const [refusal, setRefusal] = useState<{ id: string; problem: Problem } | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const statusLine = useRef<HTMLParagraphElement>(null);
   const listArea = useRef<HTMLDivElement>(null);
@@ -199,7 +200,7 @@ export function ResourceTypesPage() {
       const found = problemOf(error);
       if (found.handled) return;
       if (found.problem.status !== 404) {
-        setRefusal({ id: type.id, text: translator.formatProblem(found.problem) });
+        setRefusal({ id: type.id, problem: found.problem });
         return;
       }
     }
@@ -258,7 +259,7 @@ export function ResourceTypesPage() {
                 />
                 {refusal?.id === type.id && (
                   <p className="field-error" role="alert">
-                    {refusal.text}
+                    {translator.formatProblem(refusal.problem)}
                   </p>
                 )}
               </>

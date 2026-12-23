@@ -4,6 +4,7 @@
  * after one question. A quota made otherwise in Advanced (in days, of several categories, one that only warns) isn't
  * this limit and is left alone.
  */
+
 import { readQuotas } from '../../admin/quotas';
 import { formProblem } from '../../admin/refusal';
 import { unwrap } from '../../api/problems';
@@ -16,6 +17,7 @@ import { Form } from '../../ui/form';
 import { Loaded } from '../../ui/loaded';
 import { useAsk } from '../leave/ask';
 import { Section, useStatus } from '../leave/section';
+import { useStored } from '../use-stored';
 import type { EquipmentCategory } from './data';
 
 const PERIODS = ['week', 'month'] as const;
@@ -39,7 +41,9 @@ export function PerPersonSection(props: { workspace: string; category: Equipment
   const [ask, question] = useAsk();
   const { category } = props;
   const quotas = useApi((signal) => readQuotas(library, signal, props.workspace), [library, props.workspace]);
-  const found = quotas.data?.items.find(isLimitOf(category.bookingType));
+  // What a save answered counts until it is read again: a second save changes the limit just made, never makes another.
+  const [stored = [], store] = useStored(quotas.data?.items);
+  const found = stored.find(isLimitOf(category.bookingType));
 
   const save = async (form: FormData) => {
     status.say(null);
@@ -57,6 +61,7 @@ export function PerPersonSection(props: { workspace: string; category: Equipment
       });
       if (!yes) return;
       await unwrap(library.DELETE('/v1/quotas/{quota_id}', { params: { path: { quota_id: found.id } } }));
+      store((before = []) => before.filter((quota) => quota.id !== found.id));
       status.say(t('app.equipment.settings.limitRemoved'), true);
       quotas.reload();
       return;
@@ -73,9 +78,12 @@ export function PerPersonSection(props: { workspace: string; category: Equipment
         status.say(t('app.admin.unchanged'));
         return;
       }
-      await unwrap(library.PATCH('/v1/quotas/{quota_id}', { params: { path: { quota_id: found.id } }, body: changes }));
+      const changed = await unwrap(
+        library.PATCH('/v1/quotas/{quota_id}', { params: { path: { quota_id: found.id } }, body: changes }),
+      );
+      store((before = []) => before.map((quota) => (quota.id === changed.id ? changed : quota)));
     } else {
-      await unwrap(
+      const made = await unwrap(
         library.POST('/v1/quotas', {
           body: {
             workspace_id: props.workspace,
@@ -89,6 +97,7 @@ export function PerPersonSection(props: { workspace: string; category: Equipment
           },
         }),
       );
+      store((before = []) => [...before, made]);
     }
     status.say(t('app.admin.saved'), true);
     quotas.reload();

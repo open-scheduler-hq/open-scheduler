@@ -3,6 +3,7 @@
  * overdue), and "Check out" / "Return" as `include=allowed` says, with an optional comment and, before the booking's
  * end, "release" (end it at the return). The server still decides: a refusal shows, a 412 goes to `onStale`.
  */
+import type { Problem } from '@open-scheduler/core';
 import { type ApiClient, type Booking, handoverOffered } from '@open-scheduler/core';
 import { useState } from 'react';
 import { problemOf, unwrap } from '../api/problems';
@@ -67,7 +68,7 @@ export function HandoverActions(props: {
   const [comment, setComment] = useState('');
   const [release, setRelease] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<Problem | null>(null);
   const { booking } = props;
   // Check out from a day before the start, by this page's clock; the server still decides.
   const can = (action: HandoverAction) =>
@@ -88,7 +89,7 @@ export function HandoverActions(props: {
       const found = problemOf(error);
       if (found.handled) return;
       if (stale(found.problem)) props.onStale();
-      else setRefusal(translator.formatProblem(found.problem));
+      else setRefusal(found.problem);
     } finally {
       setBusy(false);
     }
@@ -117,7 +118,7 @@ export function HandoverActions(props: {
       </div>
       {refusal && (
         <p className="notice problem" role="alert">
-          {refusal}
+          {translator.formatProblem(refusal)}
         </p>
       )}
     </div>

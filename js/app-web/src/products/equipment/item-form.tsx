@@ -9,7 +9,7 @@
  * sets the last day it is offered (§3.15); deleting it asks once, and one with bookings is kept, which the form says
  * beside the day to retire it. Its rules and opening hours are in Settings.
  */
-import type { FieldDef } from '@open-scheduler/core';
+import type { FieldDef, Problem } from '@open-scheduler/core';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { CustomFields, type CustomFieldsHandle } from '../../admin/custom-fields';
@@ -404,7 +404,7 @@ function RetireOrDelete(props: { view: CatalogueViewProps; item: EquipmentItem; 
   const day = useRef<HTMLInputElement>(null);
   const later = useFocusLater();
   const [inUse, setInUse] = useState(false);
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<Problem | null>(null);
 
   const lastDay = (activeUntil: string | null) =>
     unwrap(
@@ -428,7 +428,7 @@ function RetireOrDelete(props: { view: CatalogueViewProps; item: EquipmentItem; 
       await lastDay(null);
     } catch (error) {
       const found = problemOf(error);
-      if (!found.handled) setRefusal(translator.formatProblem(found.problem));
+      if (!found.handled) setRefusal(found.problem);
       return;
     }
     props.onSaved(t('app.admin.saved'));
@@ -448,7 +448,7 @@ function RetireOrDelete(props: { view: CatalogueViewProps; item: EquipmentItem; 
         return;
       }
       if (found.problem.status !== 404) {
-        setRefusal(translator.formatProblem(found.problem));
+        setRefusal(found.problem);
         return;
       }
     }
@@ -468,7 +468,7 @@ function RetireOrDelete(props: { view: CatalogueViewProps; item: EquipmentItem; 
       )}
       {refusal && (
         <p className="field-error" role="alert">
-          {refusal}
+          {translator.formatProblem(refusal)}
         </p>
       )}
       {item.activeUntil && <p>{t('app.equipment.catalogue.retired', { date: formatDay(item.activeUntil, tag) })}</p>}

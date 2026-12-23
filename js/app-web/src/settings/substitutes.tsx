@@ -7,7 +7,7 @@
  * person's zone) hide behind "Show ended". The note says who reads it: both people and the administrators who may
  * manage the row.
  */
-import type { ApiClient } from '@open-scheduler/core';
+import type { ApiClient, Problem } from '@open-scheduler/core';
 import { useState } from 'react';
 import { useParams } from 'react-router';
 import { PersonPicker } from '../admin/person-picker';
@@ -52,10 +52,12 @@ export function SubstitutesPage() {
   const { session } = useSignedIn();
   const { admin } = useTenantAdmin(org);
   const [whose, setWhose] = useState<PersonOut | null>(null);
-  const [adding, setAdding] = useState(false);
+  // How the open form names the substitute, as it was opened: whether the person is an admin may be known only later,
+  // and what they typed stays.
+  const [adding, setAdding] = useState<'email' | 'name' | null>(null);
   const [substitute, setSubstitute] = useState<PersonOut | null>(null);
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<Problem | null>(null);
   const [showEnded, setShowEnded] = useState(false);
   const rows = useApi((signal) => readRows(library, whose?.id ?? null, signal), [library, whose?.id]);
   const workspaces = useApi((signal) => readWorkspaces(library, signal), [library]);
@@ -64,14 +66,16 @@ export function SubstitutesPage() {
   const names = rows.data?.users ?? {};
   const nameOf = (id: string) =>
     names[id] ?? (id === session.user.id ? session.user.display_name || session.user.email : id);
+  // Empty while the workspaces are read: only then is one not among them unknown.
   const workspaceName = (id: string | null | undefined) =>
     id
-      ? (workspaces.data?.find((workspace) => workspace.id === id)?.name ?? t('app.names.unknown'))
+      ? (workspaces.data?.find((workspace) => workspace.id === id)?.name ??
+        (workspaces.loading ? '' : t('app.names.unknown')))
       : t('app.substitutes.everywhere');
 
   const add = async (data: FormData) => {
     let substituteId = substitute?.id ?? null;
-    if (!admin) {
+    if (adding === 'email') {
       const email = String(data.get('email') ?? '').trim();
       if (!email) throw formProblem([{ path: ['email'], code: 'app.substitutes.emailNeeded' }]);
       try {
@@ -95,7 +99,7 @@ export function SubstitutesPage() {
       note: note || null,
     };
     await unwrap(library.POST('/v1/approval-substitutes', { body }));
-    setAdding(false);
+    setAdding(null);
     setSubstitute(null);
     rows.reload();
   };
@@ -111,7 +115,7 @@ export function SubstitutesPage() {
       setGone((before) => new Set([...before, id]));
     } catch (error) {
       const found = problemOf(error);
-      if (!found.handled) setRefusal(translator.formatProblem(found.problem));
+      if (!found.handled) setRefusal(found.problem);
     }
   };
 
@@ -140,7 +144,7 @@ export function SubstitutesPage() {
       )}
       {refusal && (
         <p className="notice problem" role="alert">
-          {refusal}
+          {translator.formatProblem(refusal)}
         </p>
       )}
       {adding ? (
@@ -149,12 +153,12 @@ export function SubstitutesPage() {
           submit={t('app.save')}
           codeFields={{ 'substitute.self': ['email', 'substitute'], 'substitute.no_view': 'workspace' }}
           actions={
-            <button type="button" className="button" onClick={() => setAdding(false)}>
+            <button type="button" className="button" onClick={() => setAdding(null)}>
               {t('app.cancel')}
             </button>
           }
         >
-          {admin ? (
+          {adding === 'name' ? (
             <div data-field="substitute">
               <PersonPicker label={t('app.substitutes.substitute')} onPick={(person) => setSubstitute(person)} />
               {substitute && (
@@ -191,7 +195,7 @@ export function SubstitutesPage() {
           />
         </Form>
       ) : (
-        <button type="button" className="button primary" onClick={() => setAdding(true)}>
+        <button type="button" className="button primary" onClick={() => setAdding(admin ? 'name' : 'email')}>
           {t('app.substitutes.add')}
         </button>
       )}

@@ -6,6 +6,7 @@
  * file sent is rebuilt from the one chosen: only the columns matched, headed by what they're imported as, so a column
  * left out never leaves the browser.
  */
+import type { Problem } from '@open-scheduler/core';
 import { useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { problemOf, unwrap } from '../api/problems';
@@ -112,7 +113,7 @@ export function ImportPage() {
   const [fileProblem, setFileProblem] = useState<string | null>(null);
   const [columnsProblem, setColumnsProblem] = useState<string | null>(null);
   const [checked, setChecked] = useState<Checked | null>(null);
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<Problem | null>(null);
   const [imported, setImported] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [legacy, setLegacy] = useState(false);
@@ -202,7 +203,7 @@ export function ImportPage() {
       );
     } catch (error) {
       const found = problemOf(error);
-      if (!found.handled) setRefusal(translator.formatProblem(found.problem));
+      if (!found.handled) setRefusal(found.problem);
       return null;
     }
   };
@@ -276,7 +277,7 @@ export function ImportPage() {
       await again(checked);
     } catch (error) {
       const found = problemOf(error);
-      if (!found.handled) setRefusal(translator.formatProblem(found.problem));
+      if (!found.handled) setRefusal(found.problem);
     } finally {
       setBusy(false);
     }
@@ -353,7 +354,7 @@ export function ImportPage() {
         {step === 'check' && checked && (
           <section aria-labelledby="import-check">
             <h2 id="import-check">{t('app.people.import.checkStep')}</h2>
-            {refusal && <p role="alert">{refusal}</p>}
+            {refusal && <p role="alert">{translator.formatProblem(refusal)}</p>}
             {missing.size > 0 && (
               <p className="notice">
                 {t('app.people.import.missing', {

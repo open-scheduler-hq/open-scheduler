@@ -3,6 +3,7 @@
  * once; the old one stops, an ended one is renewed) and "Withdraw"; "Invite someone" makes one with groups set here
  * and roles, emailed when the instance has email, else with its link made at once and shown once.
  */
+import type { Problem } from '@open-scheduler/core';
 import { useRef, useState } from 'react';
 import { problemOf, unwrap } from '../api/problems';
 import type { InvitationAdminOut } from '../api/types';
@@ -36,7 +37,7 @@ export function Invitations(props: { names: AdminNames }) {
   const [grants, setGrants] = useState<RoleRow[]>([]);
   const [made, setMade] = useState<{ email: string; link: string } | null>(null);
   const [note, setNote] = useState<string | null>(null);
-  const [refusal, setRefusal] = useState<{ id: string | null; text: string } | null>(null);
+  const [refusal, setRefusal] = useState<{ id: string | null; problem: Problem } | null>(null);
   const section = useRef<HTMLElement>(null);
   const statusLine = useRef<HTMLParagraphElement>(null);
   const later = useFocusLater();
@@ -74,7 +75,7 @@ export function Invitations(props: { names: AdminNames }) {
       await linkFor(invitation);
     } catch (error) {
       const found = problemOf(error);
-      if (!found.handled) setRefusal({ id: null, text: refusalText(translator, found.problem) });
+      if (!found.handled) setRefusal({ id: null, problem: found.problem });
     }
   };
 
@@ -86,7 +87,7 @@ export function Invitations(props: { names: AdminNames }) {
       state.reload();
     } catch (error) {
       const found = problemOf(error);
-      if (!found.handled) setRefusal({ id: invitation.id, text: refusalText(translator, found.problem) });
+      if (!found.handled) setRefusal({ id: invitation.id, problem: found.problem });
     }
   };
 
@@ -105,7 +106,7 @@ export function Invitations(props: { names: AdminNames }) {
       later(moveOn);
     } catch (error) {
       const found = problemOf(error);
-      if (!found.handled) setRefusal({ id: invitation.id, text: refusalText(translator, found.problem) });
+      if (!found.handled) setRefusal({ id: invitation.id, problem: found.problem });
     }
   };
 
@@ -125,7 +126,7 @@ export function Invitations(props: { names: AdminNames }) {
       </p>
       {refusal?.id === null && (
         <p className="notice problem" role="alert">
-          {refusal.text}
+          {refusalText(translator, refusal.problem)}
         </p>
       )}
       {made && (
@@ -242,7 +243,7 @@ export function Invitations(props: { names: AdminNames }) {
               </RowActions>
               {refusal?.id === item.id && (
                 <p className="field-error" role="alert">
-                  {refusal.text}
+                  {refusalText(translator, refusal.problem)}
                 </p>
               )}
             </>

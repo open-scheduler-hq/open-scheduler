@@ -3,6 +3,7 @@
  * goes through a confirmation and takes effect once the link sent to the new address is opened. A new language or
  * zone applies at once.
  */
+import type { Problem } from '@open-scheduler/core';
 import { useState } from 'react';
 import { problemOf, unwrap } from '../api/problems';
 import { useApi } from '../api/use-api';
@@ -57,7 +58,7 @@ export function ProfilePage() {
   const confirm = useConfirm();
   const state = useApi((signal) => unwrap(app.GET('/v1/me', { signal })), [app]);
   const [note, setNote] = useState<string | null>(null);
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<Problem | null>(null);
   const me = state.data;
 
   const save = async (data: FormData) => {
@@ -86,7 +87,7 @@ export function ProfilePage() {
       setNote(t('app.profile.verifySent', { email: me?.email ?? '' }));
     } catch (error) {
       const found = problemOf(error);
-      if (!found.handled) setRefusal(translator.formatProblem(found.problem));
+      if (!found.handled) setRefusal(found.problem);
     }
   };
 
@@ -141,7 +142,7 @@ export function ProfilePage() {
             )}
             {refusal && (
               <p className="notice problem" role="alert">
-                {refusal}
+                {translator.formatProblem(refusal)}
               </p>
             )}
           </>

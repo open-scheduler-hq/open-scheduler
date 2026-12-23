@@ -3,6 +3,7 @@
  * zone ("Inherited" without one), deleted from its row (one still in use is kept, and its row says what uses it); a
  * new one (`…/new`) and one's own page (`…/<id>`) share `CalendarForm`. A calendar that's gone says so.
  */
+import type { Problem } from '@open-scheduler/core';
 import { useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { problemOf, unwrap } from '../api/problems';
@@ -27,7 +28,7 @@ export function CalendarsPage() {
   const catalog = useApi((signal) => readCatalog(library, signal, { calendars: true }), [library]);
   useRereadOnForbidden(catalog.problem);
   const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
-  const [refusal, setRefusal] = useState<{ id: string; text: string } | null>(null);
+  const [refusal, setRefusal] = useState<{ id: string; problem: Problem } | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const statusLine = useRef<HTMLParagraphElement>(null);
   const listArea = useRef<HTMLDivElement>(null);
@@ -44,7 +45,7 @@ export function CalendarsPage() {
       const found = problemOf(error);
       if (found.handled) return;
       if (found.problem.status !== 404) {
-        setRefusal({ id: calendar.id, text: translator.formatProblem(found.problem) });
+        setRefusal({ id: calendar.id, problem: found.problem });
         return;
       }
     }
@@ -99,7 +100,7 @@ export function CalendarsPage() {
                 />
                 {refusal?.id === calendar.id && (
                   <p className="field-error" role="alert">
-                    {refusal.text}
+                    {translator.formatProblem(refusal.problem)}
                   </p>
                 )}
               </>

@@ -2,6 +2,7 @@
  * Approve, decline (with an optional comment) and cancel, for a booking or a series. A refusal shows under the
  * buttons; a 412 (it changed meanwhile) goes to `onStale`.
  */
+import type { Problem } from '@open-scheduler/core';
 import { useState } from 'react';
 import { problemOf } from '../api/problems';
 import { useI18n } from '../i18n/provider';
@@ -19,7 +20,7 @@ export function DecisionActions(props: {
   const { t, translator } = useI18n();
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<Problem | null>(null);
   const act = async (decision: Decision) => {
     setBusy(true);
     setRefusal(null);
@@ -31,7 +32,7 @@ export function DecisionActions(props: {
       const found = problemOf(error);
       if (found.handled) return;
       if (stale(found.problem)) props.onStale();
-      else setRefusal(translator.formatProblem(found.problem));
+      else setRefusal(found.problem);
     } finally {
       setBusy(false);
     }
@@ -70,7 +71,7 @@ export function DecisionActions(props: {
       </div>
       {refusal && (
         <p className="notice problem" role="alert">
-          {refusal}
+          {translator.formatProblem(refusal)}
         </p>
       )}
     </div>

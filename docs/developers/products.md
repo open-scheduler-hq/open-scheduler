@@ -210,9 +210,10 @@ Email gets an emailed invitation; the answer lists `invited` (`person_id`, `invi
 `reason`: `no_email`, `email_invalid`, `linked`, `invited` for a member's address or a pending invitation, `not_found`,
 or `limit` past the organization's invitations an hour). The invitation gives no groups or roles of its own: accepting
 it gives every active product's `default_roles.invited` (both parts of the role), while its inviter may still invite
-people; otherwise it answers 403 `invitation.not_allowed`, as for any inviter who lost what they gave. The library's
-`Scheduler.give_default_roles(tenant_id, user_id, "invited" | "external", actor=...)` gives them, for a host of its
-own. Without the products plugin the route answers 404 `people.unavailable`.
+people and the person is still in People, hasn't left and has the Email it went to; otherwise it answers 403
+`invitation.not_allowed`, as for any inviter who lost what they gave. After correcting an Email, invite again. The
+library's `Scheduler.give_default_roles(tenant_id, user_id, "invited" | "external", actor=...)` gives them, for a host
+of its own. Without the products plugin the route answers 404 `people.unavailable`.
 
 Each invitation from People remembers its person. For the same members, `GET
 /api/app/v1/organization/people-invitations` lists the pending ones (`id`, `person_id`, `created_at`, `expires_at`;

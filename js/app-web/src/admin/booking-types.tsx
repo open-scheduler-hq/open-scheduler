@@ -7,7 +7,7 @@
  * sends only what changed and takes the server's answer as the new start. Without `admin` in the workspace's
  * actions everything is off.
  */
-import type { ApiClient, FieldDef } from '@open-scheduler/core';
+import type { ApiClient, FieldDef, Problem } from '@open-scheduler/core';
 import { useId, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { problemOf, unwrap } from '../api/problems';
@@ -392,7 +392,7 @@ export function BookingTypesPage() {
   const { workspace, admin, base } = useWorkspaceAdmin();
   const read = useApi((signal) => readBookingTypes(library, signal, workspace.id), [library, workspace.id]);
   const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
-  const [refusal, setRefusal] = useState<{ id: string; text: string } | null>(null);
+  const [refusal, setRefusal] = useState<{ id: string; problem: Problem } | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const statusLine = useRef<HTMLParagraphElement>(null);
   const listArea = useRef<HTMLDivElement>(null);
@@ -411,11 +411,7 @@ export function BookingTypesPage() {
       const found = problemOf(error);
       if (found.handled) return;
       if (found.problem.status !== 404) {
-        const text = translator.formatProblem(found.problem);
-        setRefusal({
-          id: type.id,
-          text: found.problem.code === 'forbidden' ? `${text} ${t(FORBIDDEN_PRIVATE)}` : text,
-        });
+        setRefusal({ id: type.id, problem: found.problem });
         return;
       }
     }
@@ -493,7 +489,8 @@ export function BookingTypesPage() {
                 />
                 {refusal?.id === type.id && (
                   <p className="field-error" role="alert">
-                    {refusal.text}
+                    {translator.formatProblem(refusal.problem)}
+                    {refusal.problem.code === 'forbidden' && ` ${t(FORBIDDEN_PRIVATE)}`}
                   </p>
                 )}
               </>

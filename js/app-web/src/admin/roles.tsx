@@ -3,6 +3,7 @@
  * "Add missing preset roles" creates and catches up the six presets and says what changed; "New role" makes one from
  * core's and plugins' permissions and opens it.
  */
+import type { Problem } from '@open-scheduler/core';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { problemOf, unwrap } from '../api/problems';
@@ -49,7 +50,7 @@ export function RolesPage() {
   const permissions = useRolePermissions();
   const [making, setMaking] = useState(false);
   const [note, setNote] = useState<string | null>(null);
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<Problem | null>(null);
 
   const addPresets = async () => {
     setNote(null);
@@ -67,7 +68,7 @@ export function RolesPage() {
       names.reload();
     } catch (error) {
       const found = problemOf(error);
-      if (!found.handled) setRefusal(refusalText(translator, found.problem));
+      if (!found.handled) setRefusal(found.problem);
     }
   };
 
@@ -92,7 +93,7 @@ export function RolesPage() {
       </p>
       {refusal && (
         <p className="notice problem" role="alert">
-          {refusal}
+          {refusalText(translator, refusal)}
         </p>
       )}
       <div className="admin-toolbar">

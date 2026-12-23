@@ -5,6 +5,7 @@
  * its name and members as the provider sets them; its description and roles change here. A group that's gone says so.
  * After a change the focus goes on: to the next member, the picker, or the line saying it's saved.
  */
+import type { Problem } from '@open-scheduler/core';
 import { useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { problemOf, unwrap } from '../api/problems';
@@ -80,8 +81,8 @@ function GroupBody(props: { group: GroupOut; names: AdminNames; onSaved(group: G
   const { group, names } = props;
   const provider = groupProvider(group, status);
   const [note, setNote] = useState<string | null>(null);
-  const [membersRefusal, setMembersRefusal] = useState<string | null>(null);
-  const [deleteRefusal, setDeleteRefusal] = useState<string | null>(null);
+  const [membersRefusal, setMembersRefusal] = useState<Problem | null>(null);
+  const [deleteRefusal, setDeleteRefusal] = useState<Problem | null>(null);
   // Those added here whom the page's names don't know yet (they joined after it read them).
   const [picked, setPicked] = useState<ReadonlyMap<string, string>>(new Map());
   const statusLine = useRef<HTMLParagraphElement>(null);
@@ -93,15 +94,15 @@ function GroupBody(props: { group: GroupOut; names: AdminNames; onSaved(group: G
     return known ? memberName(known) : (picked.get(id) ?? t('app.names.formerMember'));
   };
 
-  /** A refusal's text, or null when it was the group being gone (the page says so) or the connection's to show. */
-  const refusalOf = (error: unknown): string | null => {
+  /** A refusal, or null when it was the group being gone (the page says so) or the connection's to show. */
+  const refusalOf = (error: unknown): Problem | null => {
     const found = problemOf(error);
     if (found.handled) return null;
     if (found.problem.status === 404) {
       props.onGone();
       return null;
     }
-    return refusalText(translator, found.problem);
+    return found.problem;
   };
 
   const rename = async (data: FormData) => {
@@ -166,8 +167,8 @@ function GroupBody(props: { group: GroupOut; names: AdminNames; onSaved(group: G
       setNote(t(change.add ? 'app.groups.memberAdded' : 'app.groups.memberRemoved', { name }));
       if (moveOn) later(moveOn);
     } catch (error) {
-      const text = refusalOf(error);
-      if (text) setMembersRefusal(text);
+      const problem = refusalOf(error);
+      if (problem) setMembersRefusal(problem);
     }
   };
 
@@ -177,8 +178,8 @@ function GroupBody(props: { group: GroupOut; names: AdminNames; onSaved(group: G
       await unwrap(app.DELETE('/v1/organization/groups/{group_id}', { params: { path: { group_id: group.id } } }));
       navigate(`/o/${org}/admin/groups`);
     } catch (error) {
-      const text = refusalOf(error);
-      if (text) setDeleteRefusal(text);
+      const problem = refusalOf(error);
+      if (problem) setDeleteRefusal(problem);
     }
   };
 
@@ -218,7 +219,7 @@ function GroupBody(props: { group: GroupOut; names: AdminNames; onSaved(group: G
         {!synced && disabled && <p className="field-hint">{t('app.groups.disabledNote')}</p>}
         {membersRefusal && (
           <p className="notice problem" role="alert">
-            {membersRefusal}
+            {refusalText(translator, membersRefusal)}
           </p>
         )}
         {group.member_ids.length === 0 ? <p>{t('app.groups.noMembers')}</p> : null}
@@ -263,7 +264,7 @@ function GroupBody(props: { group: GroupOut; names: AdminNames; onSaved(group: G
         />
         {deleteRefusal && (
           <p className="field-error" role="alert">
-            {deleteRefusal}
+            {refusalText(translator, deleteRefusal)}
           </p>
         )}
       </section>

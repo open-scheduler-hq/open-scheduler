@@ -8,7 +8,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { Person } from '../src/api/types';
 import { type Handler, json, refused } from './fake-api';
-import { MUNICH, PEOPLE, peopleWorld, personOut } from './people';
+import { MUNICH, PEOPLE, peopleWorld, personOut, personType } from './people';
 import { renderApp } from './render';
 
 const ANA = personOut('p-ana', 'Ana', {
@@ -59,6 +59,24 @@ describe('a person’s page', () => {
     await waitFor(() => expect(sentTo(api, 'PATCH')).toHaveLength(1));
     expect(sentTo(api, 'PATCH')[0]?.body).toEqual({ fields: { team: 'sales', location: MUNICH } });
     expect(await screen.findByText('Saved.')).toBeTruthy();
+  });
+
+  it('keeps the organization’s own fields when it is saved before the plugins, and so those fields, are there', async () => {
+    const type = personType();
+    const badge = { ...type.field_defs[0], key: 'badge', label: 'Badge', type: 'text' } as (typeof type.field_defs)[0];
+    const ana = { ...ANA, fields: { ...ANA.fields, badge: 'B-7' } };
+    const api = world(ana, MANAGER, {
+      'GET /api/v1/plugins': () => new Promise<Response>(() => undefined),
+      'GET /api/v1/resource-types': () =>
+        json({ items: [{ ...type, field_defs: [...type.field_defs, badge] }], next_cursor: null }),
+      'PATCH /api/v1/plugins/products/people/{person_id}': () => json(ana),
+    });
+    renderApp('/o/a/people/p-ana', api);
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Team' }), { target: { value: 'sales' } });
+    expect(screen.queryByText('Badge')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(sentTo(api, 'PATCH')).toHaveLength(1));
+    expect(sentTo(api, 'PATCH')[0]?.body).toEqual({ fields: { team: 'sales' } });
   });
 
   it('shows what the server kept after a save (another manager may have saved meanwhile)', async () => {

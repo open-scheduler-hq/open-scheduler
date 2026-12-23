@@ -7,6 +7,7 @@
  * menu closed) asks for nothing more; a tree the Catalogue reads again, after a change, is asked about anew. A refusal
  * is a sentence beside the button, and no file is saved.
  */
+import type { Problem } from '@open-scheduler/core';
 import { saveDownload } from '@open-scheduler/elements/plugins';
 import { useState } from 'react';
 import { problemOf, unwrap } from '../../api/problems';
@@ -46,7 +47,7 @@ export function DownloadItemsButton(props: { category: EquipmentCategory; tree: 
   const { t, translator, language } = useI18n();
   const { library, products } = useClients();
   const [busy, setBusy] = useState(false);
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<Problem | null>(null);
   const { category } = props;
 
   /** The tree, once every item of the category has an ID. */
@@ -83,7 +84,7 @@ export function DownloadItemsButton(props: { category: EquipmentCategory; tree: 
       saveDownload(new Blob(['﻿', csv], { type: 'text/csv;charset=utf-8' }), fileNameOf(category.name));
     } catch (error) {
       const found = problemOf(error);
-      if (!found.handled) setRefusal(translator.formatProblem(found.problem));
+      if (!found.handled) setRefusal(found.problem);
     } finally {
       setBusy(false);
     }
@@ -94,7 +95,7 @@ export function DownloadItemsButton(props: { category: EquipmentCategory; tree: 
       <button type="button" className="button" disabled={busy} onClick={() => void download()}>
         {t('app.equipment.csv.download')}
       </button>
-      {refusal && <span role="alert">{refusal}</span>}
+      {refusal && <span role="alert">{translator.formatProblem(refusal)}</span>}
     </>
   );
 }

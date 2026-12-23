@@ -6,6 +6,7 @@
  * the first product by id).
  */
 
+import type { Problem } from '@open-scheduler/core';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { problemOf, unwrap } from '../api/problems';
@@ -25,7 +26,7 @@ export function SamplePanel() {
   const navigate = useNavigate();
   const state = useApi((signal) => unwrap(app.GET('/v1/sample-organization', { signal })), [app]);
   const [busy, setBusy] = useState(false);
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<Problem | null>(null);
   // The answer of the last "make" or "finish", over the read: it says what it made.
   const [answered, setAnswered] = useState<SampleOrganizationOut | null>(null);
   const found = answered ?? state.data;
@@ -50,7 +51,7 @@ export function SamplePanel() {
     } catch (error) {
       const problem = problemOf(error);
       setBusy(false);
-      if (!problem.handled) setRefusal(translator.formatProblem(problem.problem));
+      if (!problem.handled) setRefusal(problem.problem);
       state.reload();
     }
   };
@@ -84,7 +85,7 @@ export function SamplePanel() {
       )}
       {refusal && (
         <p className="notice problem" role="alert">
-          {refusal}
+          {translator.formatProblem(refusal)}
         </p>
       )}
     </section>

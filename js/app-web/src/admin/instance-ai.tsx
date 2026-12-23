@@ -5,6 +5,7 @@
  * organization. What the environment sets shows read-only and wins; private networks show as the operator set them.
  * Every write goes through the confirmation the server may ask for, as the email section's do.
  */
+import type { Problem } from '@open-scheduler/core';
 import { useRef, useState } from 'react';
 import { problemOf, unwrap } from '../api/problems';
 import type { InstanceAiIn, InstanceAiOut } from '../api/types';
@@ -57,7 +58,7 @@ export function InstanceAiPage() {
   const [saved, setSaved] = useState<InstanceAiOut | null>(null);
   const [round, setRound] = useState(0);
   const [note, setNote] = useState<string | null>(null);
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<Problem | null>(null);
   const [tested, setTested] = useState<Tested | null>(null);
   const statusLine = useRef<HTMLParagraphElement>(null);
   const later = useFocusLater();
@@ -89,7 +90,7 @@ export function InstanceAiPage() {
       shown(await unwrap(app.GET('/v1/instance/ai', {})), t('app.ai.removed'));
     } catch (error) {
       const found = problemOf(error);
-      if (!found.handled) setRefusal(refusalText(translator, found.problem));
+      if (!found.handled) setRefusal(found.problem);
     }
   };
 
@@ -120,7 +121,7 @@ export function InstanceAiPage() {
       </p>
       {refusal && (
         <p className="notice problem" role="alert">
-          {refusal}
+          {refusalText(translator, refusal)}
         </p>
       )}
       <Loaded loading={state.loading && !state.data} problem={state.problem} reload={state.reload}>

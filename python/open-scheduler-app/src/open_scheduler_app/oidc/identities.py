@@ -81,6 +81,7 @@ class NewAccount:
     """An account to make, with the invitations for its email."""
 
     invitations: tuple[uuid.UUID, ...]
+    invited_only: bool = False  # nothing but an invitation lets them in: no account when none can be accepted
 
 
 Resolved = SignIn | PendingLink | NewAccount
@@ -208,14 +209,19 @@ def resolve(state: "AppState", provider: Provider, claims: Claims) -> Resolved:
         ]
         home = provider.organization_id
         claimed = [found for found in claimed_by(s, email) if home is None or found == home]
-        if invited or provider.allow_sign_up or claimed:
-            return NewAccount(tuple(invitation.id for invitation in invited))
+        welcome = provider.allow_sign_up or bool(claimed)
+        if invited or welcome:
+            return NewAccount(tuple(invitation.id for invitation in invited), invited_only=not welcome)
     raise OidcRefused("oidc.not_allowed", f"no account, invitation or open sign-up for the email at {provider.slug!r}")
 
 
 def _language(locale: str | None) -> str | None:
     primary = (locale or "").replace("_", "-").partition("-")[0].lower()
     return primary if primary in LANGUAGES else None
+
+
+def _uninvited(provider: Provider) -> OidcRefused:
+    return OidcRefused("oidc.not_allowed", f"no invitation of the email at {provider.slug!r} can be accepted")
 
 
 def _accepted(state: "AppState", plan: NewAccount) -> list[Grants]:
@@ -243,11 +249,13 @@ def create_account(state: "AppState", provider: Provider, claims: Claims, plan: 
     invitation's role first; the roles after the commit), the organizations auto-joining its domain (from a provider
     bound to an organization, that one alone: `resolve` kept only its invitations), and the provider's organization,
     with the provider's default groups, else that organization's, when the provider is open to sign-ups or that
-    organization invited it. `OidcRefused` `oidc.failed` when another request made an account of that email (or that
-    identity) meanwhile."""
+    organization invited it. `OidcRefused` `oidc.not_allowed` when only invitations let them in and none can be accepted
+    any more; `oidc.failed` when another request made an account of that email (or that identity) meanwhile."""
     if claims.email is None:
         raise ValueError("an account needs the provider's verified email")
     usable = _accepted(state, plan)
+    if plan.invited_only and not usable:
+        raise _uninvited(provider)
     user_id = uuid.uuid4()
     owners = [grants.organization_id for grants in usable if grants.owner]
     for organization_id in owners:  # as part D's sign-up: the library's owner first, the app's write after
@@ -273,15 +281,19 @@ def create_account(state: "AppState", provider: Provider, claims: Claims, plan: 
                     _log.warning("invitation %s was used or withdrawn meanwhile", grants.invitation_id)
                     continue
                 joined.append(grants)
+            if plan.invited_only and not joined:  # withdrawn since they were checked: nothing lets them in any more
+                raise _uninvited(provider)
             home = provider.organization_id
             # The provider's organization takes in whom the provider admits on its own (allow_sign_up), or whom that
             # organization invited: never someone another organization invited.
             if home is not None and (provider.allow_sign_up or any(g.organization_id == home for g in joined)):
                 join_organization(s, home, user.id, provider.default_groups, clock=state.clock)
             identity_id = identity.id
-    except (AppError, IntegrityError) as error:
+    except (AppError, IntegrityError, OidcRefused) as error:
         for organization_id in owners:  # the account wasn't made: its owner roles name nobody
             forget_owner(state, organization_id, user_id)
+        if isinstance(error, OidcRefused):
+            raise
         reason = error.code if isinstance(error, AppError) else "a unique key"
         raise OidcRefused("oidc.failed", f"the account couldn't be made ({reason}): another request made it?") from None
     for grants in usable:

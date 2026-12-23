@@ -243,8 +243,10 @@ describe('the lists', () => {
       },
     });
     renderApp('/o/a/equipment/qualifications', api);
-    const retry = await screen.findAllByRole('button', { name: 'Try again' });
-    for (const button of retry) fireEvent.click(button);
+    // Both lists are refused, each at its own time.
+    const retry = () => screen.getAllByRole('button', { name: 'Try again' });
+    await waitFor(() => expect(retry()).toHaveLength(2));
+    for (const button of retry()) fireEvent.click(button);
     expect(await region('All qualifications').findByText('Bob')).toBeTruthy();
   });
 });
@@ -463,6 +465,7 @@ describe('changing and removing one', () => {
     await open(
       world({ more: { 'PATCH /api/v1/plugins/products/equipment/qualifications/{qualification_id}': patched } }),
     );
+    await region('Ending in the next 30 days').findByText('Anna');
     const anna = bodyRows(region('Ending in the next 30 days'))[0] as HTMLElement;
     fireEvent.click(within(anna).getByRole('button', { name: 'Change the last day' }));
     await screen.findByRole('dialog', { name: 'Change the last day' });
@@ -479,6 +482,39 @@ describe('changing and removing one', () => {
     expect(patched.mock.calls[0]?.[0].body).toEqual({ valid_until: null });
   });
 
+  it('changes or removes nobody’s before the page can say whose it is', async () => {
+    let answer = () => {};
+    const waiting = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const api = world({
+      all: [ANNA_MICROSCOPE],
+      more: {
+        'GET /api/v1/principals': async () => {
+          await waiting;
+          return json([{ kind: 'user', id: 'u-anna', name: 'Anna', known: true }]);
+        },
+        'PATCH /api/v1/plugins/products/equipment/qualifications/{qualification_id}': () =>
+          json({ ...ANNA_MICROSCOPE, future_bookings: 1 }),
+      },
+    });
+    await open(api);
+    const soon = region('Ending in the next 30 days');
+    const press = (name: string) => fireEvent.click(soon.getByRole('button', { name }));
+    press('Remove');
+    // Never “Remove ’s qualification for Microscope?”.
+    expect(soon.queryByText(/’s qualification for Microscope/)).toBeNull();
+    press('Change the last day');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    answer();
+    await soon.findByText('Anna');
+    press('Change the last day');
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText('Anna · Microscope')).toBeTruthy();
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText(NOT_COVERED.en.one)).toBeTruthy();
+  });
+
   it('says “Saved.” alone when every booking ahead is still covered', async () => {
     await open(
       world({
@@ -488,6 +524,7 @@ describe('changing and removing one', () => {
         },
       }),
     );
+    await region('Ending in the next 30 days').findByText('Anna');
     fireEvent.click(
       within(bodyRows(region('Ending in the next 30 days'))[0] as HTMLElement).getByRole('button', {
         name: 'Change the last day',
@@ -530,6 +567,7 @@ describe('changing and removing one', () => {
         },
       }),
     );
+    await region('All qualifications').findByText('Bob');
     const bob = bodyRows(region('All qualifications'))[0] as HTMLElement;
     fireEvent.click(within(bob).getByRole('button', { name: 'Remove' }));
     fireEvent.click(within(bob).getByRole('button', { name: 'Yes, remove it' }));
@@ -545,6 +583,7 @@ describe('changing and removing one', () => {
         },
       }),
     );
+    await region('All qualifications').findByText('Bob');
     const bob = bodyRows(region('All qualifications'))[0] as HTMLElement;
     fireEvent.click(within(bob).getByRole('button', { name: 'Remove' }));
     fireEvent.click(within(bob).getByRole('button', { name: 'Yes, remove it' }));

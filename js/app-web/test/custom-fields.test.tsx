@@ -198,6 +198,20 @@ describe('CustomFields', () => {
     expect(handle?.changed()).toBe(false);
   });
 
+  it('reads the stored values of its definitions, unchanged, until its editors are there', async () => {
+    renderTree(
+      '/o/a/x',
+      apiFor(sessionOut(), undefined, { 'GET /api/v1/plugins': () => new Promise<Response>(() => undefined) }),
+      <Routes>
+        <Route path="/o/:org/x" element={<Harness defs={DEFS} values={{ serial: 'S-1', bought: null, gone: 1 }} />} />
+      </Routes>,
+    );
+    await screen.findByRole('button', { name: 'Save' });
+    expect(screen.queryByLabelText('Serial')).toBeNull();
+    expect(handle?.read()).toEqual({ serial: 'S-1' });
+    expect(handle?.changed()).toBe(false);
+  });
+
   it('builds nothing before the server’s plugins are read', async () => {
     // Loading reads the plugins twice in turn (their UI modules, then the server's): both wait until `released`.
     let released = false;

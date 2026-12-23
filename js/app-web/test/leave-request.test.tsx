@@ -297,6 +297,29 @@ describe('whom it is for', () => {
     expect(posts().at(-1)?.body).not.toHaveProperty('booked_for');
   });
 
+  it('never shows the last person’s allowance or refusal under the new one', async () => {
+    const { form, posts } = await open({
+      held: HR,
+      initial: { days: WEEK },
+      answers: (request) => {
+        const [first] = (request.body as { resources: { resource_id: string }[] }).resources;
+        if (first?.resource_id === 'p-alice') return json(answer(), 201);
+        return first?.resource_id === 'p-ben'
+          ? refused(409, 'booking.overlap')
+          : new Promise<Response>(() => undefined);
+      },
+    });
+    expect(await form.findByText('3 working days')).toBeTruthy();
+    pick('For', 'p-cleo');
+    expect(form.queryByText('3 working days')).toBeNull();
+    expect(form.getByText('Checking…')).toBeTruthy();
+    pick('For', 'p-ben');
+    await waitFor(() => expect(posts().at(-1)?.body).toMatchObject({ resources: [{ resource_id: 'p-ben' }] }));
+    await waitFor(() => expect(form.queryByText('Checking…')).toBeNull());
+    pick('For', 'p-cleo');
+    expect(form.getByText('Checking…')).toBeTruthy();
+  });
+
   it('starts empty for HR who isn’t in People', async () => {
     const { form, posts } = await open({ held: HR, own: [], initial: { days: WEEK } });
     await form.findByRole('option', { name: 'Cleo' });

@@ -88,12 +88,13 @@ export function RowActions(props: { name?: string; open?: boolean; children: Rea
 
 /**
  * Where the focus goes when the row `key` of the list holding `from` leaves (decision 13): the next row's first
- * button, else the previous row's, else `fallback`. Read it before the row goes.
+ * button that isn't off (one that is takes no focus), else the previous row's, else `fallback`. Read it before the row
+ * goes.
  */
 export function focusAfterRow(from: Element | null, fallback: HTMLElement | null): () => void {
   const row = from?.closest('tr[data-row]');
   const next = row?.nextElementSibling ?? row?.previousElementSibling ?? null;
-  const target = next?.querySelector<HTMLElement>('button, a[href]') ?? fallback;
+  const target = next?.querySelector<HTMLElement>('button:not(:disabled), a[href]') ?? fallback;
   return () => target?.focus();
 }
 

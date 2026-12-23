@@ -3,6 +3,7 @@
  * once the workspace's name is typed exactly; afterwards the list says it's deleted (in the location's state: a
  * sentence, no secret).
  */
+import type { Problem } from '@open-scheduler/core';
 import { useId, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { problemOf, unwrap } from '../api/problems';
@@ -28,7 +29,7 @@ export function DeleteWorkspace(props: { workspace: WorkspaceOut; disabled?: boo
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<Problem | null>(null);
   const { workspace } = props;
   const product = productName(t, useShell(), workspace);
 
@@ -44,7 +45,7 @@ export function DeleteWorkspace(props: { workspace: WorkspaceOut; disabled?: boo
       setBusy(false);
       if (found.handled) return;
       if (found.problem.status !== 404) {
-        setRefusal(translator.formatProblem(found.problem));
+        setRefusal(found.problem);
         return;
       }
     }
@@ -98,7 +99,7 @@ export function DeleteWorkspace(props: { workspace: WorkspaceOut; disabled?: boo
           </div>
           {refusal && (
             <p className="notice problem" role="alert">
-              {refusal}
+              {translator.formatProblem(refusal)}
             </p>
           )}
           <div className="form-actions">

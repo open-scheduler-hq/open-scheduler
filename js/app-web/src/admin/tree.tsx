@@ -7,6 +7,7 @@
  * after it, so nothing shows where the server didn't put it. Resources are added by name, groups by label, under
  * the place chosen. Without `admin` in the workspace's actions everything is off.
  */
+import type { Problem } from '@open-scheduler/core';
 import { type DragEvent, useEffect, useId, useRef, useState } from 'react';
 import { problemOf, unwrap } from '../api/problems';
 import type { NodeOut, ResourceOut } from '../api/types';
@@ -173,7 +174,7 @@ export function TreePage() {
     },
     [library, workspace.id],
   );
-  const [status, setStatus] = useState<string | null>(null);
+  const [status, setStatus] = useState<Problem | string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
   /** The drop target under the pointer while dragging: `before:<id>`, `into:<id>` or `end`. */
@@ -217,7 +218,7 @@ export function TreePage() {
   const refused = (error: unknown) => {
     const found = problemOf(error);
     if (found.handled) return;
-    setStatus(translator.formatProblem(found.problem));
+    setStatus(found.problem);
     read.reload();
   };
 
@@ -422,7 +423,7 @@ export function TreePage() {
   return (
     <WorkspaceSection label="app.workspaceAdmin.tree">
       <p className="list-note tree-status" role="status" tabIndex={-1} ref={statusLine}>
-        {status}
+        {typeof status === 'string' ? status : status && translator.formatProblem(status)}
       </p>
       {!admin && <p className="notice">{t('app.adminWorkspaces.onlyAdmins')}</p>}
       <Loaded loading={read.loading && !read.data} problem={read.problem} reload={read.reload}>

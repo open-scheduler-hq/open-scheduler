@@ -4,6 +4,7 @@
  * status line, there from the start, says "Working…" while the AI works and then its question; a draft clears the
  * field only when it still holds what was sent (text typed meanwhile stays).
  */
+import type { Problem } from '@open-scheduler/core';
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { problemOf, unwrap } from '../api/problems';
 import type { AiProposeOut } from '../api/types';
@@ -103,7 +104,7 @@ export function BookIt(props: {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [hidden, setHidden] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Problem | string | null>(null);
   // `original`: everything said so far; `typed`: the field's text it started from.
   const [asked, setAsked] = useState<{ original: string; typed: string; answer: AiProposeOut } | null>(null);
   // The latest props for an answer that comes late, and whether this field is still shown.
@@ -144,7 +145,7 @@ export function BookIt(props: {
       if (found.problem.code === 'ai.not_configured') setHidden(true);
       // The page's sentence for the server's reason, else the server's, in the person's language.
       else if (found.problem.code === 'ai.booking_unclear' && typeof sentence === 'string') setNotice(sentence);
-      else if (!found.handled) setNotice(translator.formatProblem(found.problem));
+      else if (!found.handled) setNotice(found.problem);
     } finally {
       if (live.current) setBusy(false);
     }
@@ -175,7 +176,7 @@ export function BookIt(props: {
       <p className="book-it-status" role="status">
         {busy ? t('app.bookIt.working') : (asked?.answer.question ?? '')}
       </p>
-      {notice && <p role="alert">{notice}</p>}
+      {notice && <p role="alert">{typeof notice === 'string' ? notice : translator.formatProblem(notice)}</p>}
       {asked && (
         <div className="book-it-question">
           {asked.answer.choices.map((choice, index) => (

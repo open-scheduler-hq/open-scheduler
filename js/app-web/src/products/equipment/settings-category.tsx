@@ -4,6 +4,7 @@
  * qualification and whether they are checked at all, a limit per person (a quota of its booking type alone, in hours
  * a week or a month), its opening hours, and its items with limits or hours of their own.
  */
+
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { unwrap } from '../../api/problems';
@@ -15,6 +16,7 @@ import { CheckboxField, SelectField } from '../../ui/field';
 import { Form } from '../../ui/form';
 import { Loaded } from '../../ui/loaded';
 import { Section, useStatus } from '../leave/section';
+import { useStored } from '../use-stored';
 import type { EquipmentCategory, Handover } from './data';
 import type { SettingsViewProps } from './settings';
 import { OwnHoursSection } from './settings-own-hours';
@@ -69,36 +71,42 @@ export function CategorySettings(props: SettingsViewProps & { id: string }) {
 function CategoryView(props: SettingsViewProps & { category: EquipmentCategory }) {
   const { t } = useI18n();
   const { category } = props;
-  const type = useBookingType(category.bookingType);
+  const read = useBookingType(category.bookingType);
+  // One for all the sections: what one has just saved, the next one starts from.
+  const [type, store] = useStored(read.data);
+  const saved = (answer: BookingTypeOut) => {
+    store(() => answer);
+    read.reload();
+  };
   return (
     <>
       <p className="equipment-settings-of">{t('app.equipment.settings.ofCategory', { name: category.name })}</p>
       <AllSettings />
-      <Loaded loading={type.loading && !type.data} problem={type.data ? null : type.problem} reload={type.reload}>
-        {type.data && (
+      <Loaded loading={read.loading && !type} problem={type ? null : read.problem} reload={read.reload}>
+        {type && (
           <>
-            <CategoryLimitsSection category={category} type={type.data} reload={type.reload} />
-            <BookingsSection type={type.data} reload={type.reload} />
+            <CategoryLimitsSection category={category} type={type} saved={saved} />
+            <BookingsSection type={type} saved={saved} />
             <QualificationsSection
               category={category}
-              type={type.data}
+              type={type}
               reload={() => {
-                type.reload();
+                read.reload();
                 props.reload();
               }}
-              reloadType={type.reload}
+              saved={saved}
             />
           </>
         )}
       </Loaded>
       <PerPersonSection workspace={props.workspace} category={category} />
       <OwnHoursSection of={{ category: category.id }} />
-      {type.data && <OwnItemsSection category={category} type={type.data} tree={props.tree} />}
+      {type && <OwnItemsSection category={category} type={type} tree={props.tree} />}
     </>
   );
 }
 
-function BookingsSection(props: { type: BookingTypeOut; reload(): void }) {
+function BookingsSection(props: { type: BookingTypeOut; saved(answer: BookingTypeOut): void }) {
   const { t } = useI18n();
   const { library } = useClients();
   const status = useStatus();
@@ -119,14 +127,14 @@ function BookingsSection(props: { type: BookingTypeOut; reload(): void }) {
       status.say(t('app.admin.unchanged'));
       return;
     }
-    await unwrap(
+    const answer = await unwrap(
       library.PATCH('/v1/booking-types/{booking_type_id}', {
         params: { path: { booking_type_id: type.id } },
         body: changes,
       }),
     );
     status.say(t('app.admin.saved'), true);
-    props.reload();
+    props.saved(answer);
   };
 
   return (
@@ -183,20 +191,22 @@ function QualificationsSection(props: {
   type: BookingTypeOut;
   /** The booking type and Equipment's categories read again. */
   reload(): void;
-  reloadType(): void;
+  saved(answer: BookingTypeOut): void;
 }) {
   const { t } = useI18n();
   const { products } = useClients();
   const status = useStatus();
   const [busy, setBusy] = useState(false);
   const checked = qualificationChecked(props.type.rules);
+  const [category, store] = useStored(props.category);
 
   /** The limits saved as they are: the plugin's route puts the check back. */
   const checkAgain = async () => {
     status.say(null);
     setBusy(true);
+    let answer: BookingTypeOut;
     try {
-      await putCategoryLimits(products, props.category.id, categoryLimits(props.type.rules));
+      answer = await putCategoryLimits(products, props.category.id, categoryLimits(props.type.rules));
     } catch (error) {
       status.refuse(error);
       return;
@@ -204,22 +214,23 @@ function QualificationsSection(props: {
       setBusy(false);
     }
     status.say(t('app.equipment.settings.checkedAgain'), true);
-    props.reloadType();
+    props.saved(answer);
   };
 
   const save = async (form: FormData) => {
     status.say(null);
     const wanted = form.get('required') === 'on';
-    if (wanted === props.category.qualificationRequired) {
+    if (wanted === category.qualificationRequired) {
       status.say(t('app.admin.unchanged'));
       return;
     }
-    await unwrap(
+    const changed = await unwrap(
       products.PATCH('/v1/plugins/products/equipment/categories/{resource_type_id}', {
-        params: { path: { resource_type_id: props.category.id } },
+        params: { path: { resource_type_id: category.id } },
         body: { qualification_required: wanted },
       }),
     );
+    store((before) => ({ ...before, qualificationRequired: changed.qualification_required }));
     status.say(t('app.admin.saved'), true);
     props.reload();
   };
@@ -235,7 +246,7 @@ function QualificationsSection(props: {
         </div>
       )}
       <Form
-        key={String(props.category.qualificationRequired)}
+        key={String(category.qualificationRequired)}
         label={t('app.equipment.settings.qualifications')}
         submit={t('app.save')}
         onSubmit={save}
@@ -244,7 +255,7 @@ function QualificationsSection(props: {
           name="required"
           label={t('app.equipment.settings.everyItem')}
           hint={t('app.equipment.settings.everyItemHint')}
-          defaultChecked={props.category.qualificationRequired}
+          defaultChecked={category.qualificationRequired}
         />
       </Form>
     </Section>

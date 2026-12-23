@@ -7,6 +7,7 @@
  * since the API keeps it), calendar (the type's, or one), the person it is, description, and its custom field values.
  * Saving sends only what changed, `fields` whole when a value changed or the type did.
  */
+import type { Problem } from '@open-scheduler/core';
 import { unitLabel } from '@open-scheduler/core';
 import { useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
@@ -194,7 +195,7 @@ export function ResourcesPage() {
     (resource) => resource.id,
   );
   useRereadOnForbidden(paged.problem ?? catalog.problem);
-  const [refusal, setRefusal] = useState<{ id: string; text: string } | null>(null);
+  const [refusal, setRefusal] = useState<{ id: string; problem: Problem } | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const statusLine = useRef<HTMLParagraphElement>(null);
   const listArea = useRef<HTMLDivElement>(null);
@@ -213,7 +214,7 @@ export function ResourcesPage() {
       const found = problemOf(error);
       if (found.handled) return;
       if (found.problem.status !== 404) {
-        setRefusal({ id: resource.id, text: translator.formatProblem(found.problem) });
+        setRefusal({ id: resource.id, problem: found.problem });
         return;
       }
     }
@@ -299,7 +300,7 @@ export function ResourcesPage() {
                 />
                 {refusal?.id === resource.id && (
                   <p className="field-error" role="alert">
-                    {refusal.text}
+                    {translator.formatProblem(refusal.problem)}
                   </p>
                 )}
               </>

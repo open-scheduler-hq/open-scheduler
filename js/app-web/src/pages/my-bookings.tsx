@@ -2,7 +2,7 @@
  * My bookings (`/o/:org/my`): the person's bookings from today to 400 days ahead (the library's widest window), by
  * start, with their status, their workspace, and "Cancel booking" where the server allows it.
  */
-import type { ApiClient, Booking, BookingAction, User } from '@open-scheduler/core';
+import type { ApiClient, Booking, BookingAction, Problem, User } from '@open-scheduler/core';
 import { type ReactNode, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { problemOf, unwrap } from '../api/problems';
@@ -127,7 +127,7 @@ export function MyBookingRow(props: {
   const { library } = useClients();
   const [booking, setBooking] = useState(props.row.booking);
   const [busy, setBusy] = useState(false);
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<Problem | null>(null);
   const { names, allowed } = props.row;
   const org = encodeURIComponent(props.organization);
   const cancel = async () => {
@@ -137,7 +137,7 @@ export function MyBookingRow(props: {
       setBooking(await decideBooking(library, booking.id, 'cancel', booking.version));
     } catch (error) {
       const found = problemOf(error);
-      if (!found.handled) setRefusal(translator.formatProblem(found.problem));
+      if (!found.handled) setRefusal(found.problem);
     } finally {
       setBusy(false);
     }
@@ -173,7 +173,7 @@ export function MyBookingRow(props: {
       )}
       {refusal && (
         <p className="notice problem" role="alert">
-          {refusal}
+          {translator.formatProblem(refusal)}
         </p>
       )}
     </li>

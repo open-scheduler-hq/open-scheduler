@@ -6,7 +6,7 @@
  * description. A booking type the quota names that's gone is noted, kept through a rename and dropped when the list
  * changes. The quota's page then shows its balances. Without `admin` in the workspace's actions everything is off.
  */
-import type { ApiClient } from '@open-scheduler/core';
+import type { ApiClient, Problem } from '@open-scheduler/core';
 import { useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { problemOf, unwrap } from '../api/problems';
@@ -250,7 +250,7 @@ export function QuotasPage() {
     [library, workspace.id],
   );
   const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
-  const [refusal, setRefusal] = useState<{ id: string; text: string } | null>(null);
+  const [refusal, setRefusal] = useState<{ id: string; problem: Problem } | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const statusLine = useRef<HTMLParagraphElement>(null);
   const listArea = useRef<HTMLDivElement>(null);
@@ -266,7 +266,7 @@ export function QuotasPage() {
       const found = problemOf(error);
       if (found.handled) return;
       if (found.problem.status !== 404) {
-        setRefusal({ id: quota.id, text: translator.formatProblem(found.problem) });
+        setRefusal({ id: quota.id, problem: found.problem });
         return;
       }
     }
@@ -340,7 +340,7 @@ export function QuotasPage() {
                 />
                 {refusal?.id === quota.id && (
                   <p className="field-error" role="alert">
-                    {refusal.text}
+                    {translator.formatProblem(refusal.problem)}
                   </p>
                 )}
               </>

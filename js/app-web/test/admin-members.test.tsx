@@ -185,6 +185,23 @@ describe('the members', () => {
     expect(screen.getByText('Bob was removed.')).toBeTruthy();
   });
 
+  it('move the focus past a button that is off, as "Groups" is while the names are read', async () => {
+    renderApp(
+      '/o/a/admin/members',
+      api({
+        'GET /api/app/v1/organization/groups': () => new Promise<Response>(() => undefined), // still being read
+        'DELETE /api/app/v1/organization/members/{user_id}': () => new Response(null, { status: 204 }),
+      }),
+    );
+    const bob = rowOf(await membersTable(), 'Bob');
+    fireEvent.click(within(bob).getByRole('button', { name: 'Remove' }));
+    fireEvent.click(within(bob).getByRole('button', { name: 'Yes, remove Bob' }));
+    expect(await screen.findByText('Bob was removed.')).toBeTruthy();
+    const carol = rowOf(screen.getByRole('table', { name: 'Members' }), 'Carol');
+    expect((within(carol).getByRole('button', { name: 'Groups' }) as HTMLButtonElement).disabled).toBe(true);
+    await waitFor(() => expect(document.activeElement).toBe(within(carol).getByRole('button', { name: 'Remove' })));
+  });
+
   it.each([
     ['member.last_admin', 409, /without an admin/],
     ['forbidden', 403, /You can only give or take away what you hold yourself/],

@@ -28,7 +28,7 @@ from .clock import Clock
 from .errors import AppError
 from .giving import RoleGrant, check_groups, check_roles
 from .organizations import MANUAL, add_member, forget_leftovers, group_ids, member
-from .people import INVITE_PEOPLE, people_active
+from .people import can_invite, people_active
 from .storage import GroupMemberRow, GroupRow, InvitationRow, MembershipRow, OneTimeCodeRow, UserRow, reading
 
 if TYPE_CHECKING:
@@ -71,6 +71,8 @@ class Grants:
     owner: bool
     handed: bool  # the code was given to an admin: accepting it verifies nothing
     from_people: bool = False  # sent from People: the products' default roles, while its inviter may invite people
+    person_id: uuid.UUID | None = None  # whom it was sent to in People, who must still be there
+    email_key: str = ""  # the address it went to, which must still be that person's
 
 
 def stored_groups(invitation: InvitationRow) -> tuple[uuid.UUID, ...]:
@@ -84,6 +86,10 @@ def stored_roles(invitation: InvitationRow) -> tuple[RoleGrant, ...]:
         workspace = item.get("workspace_id")
         found.append(RoleGrant(uuid.UUID(str(item["role_id"])), uuid.UUID(workspace) if workspace else None))
     return tuple(found)
+
+
+def _person(invitation: InvitationRow) -> uuid.UUID | None:
+    return uuid.UUID(invitation.person_id) if invitation.person_id is not None else None
 
 
 def _issue(s: Session, invitation: InvitationRow, *, handed: bool, lifetime: timedelta, clock: Clock) -> str:
@@ -268,6 +274,8 @@ def grants(s: Session, code: str, email: str, *, clock: Clock) -> Grants:
         owner=invitation.owner,
         handed=cast("dict[str, object]", row.data).get("handed") is True,
         from_people=invitation.from_people,
+        person_id=_person(invitation),
+        email_key=invitation.email_key,
     )
 
 
@@ -294,21 +302,27 @@ def _inviter(state: "AppState", grants: Grants) -> User:
 def check_grants(state: "AppState", grants: Grants) -> None:
     """The inviter may still give what the invitation gives: as `_inviter`; and, but for an owner invitation, they
     hold `tenant.admin` (giving the membership), and can give its groups and roles, those deleted meanwhile left out;
-    for one sent from People, they may still invite people (`products.people_invite`), with People on this server.
-    403 `invitation.not_allowed` otherwise. Asks the library: call it with no write open."""
+    for one sent from People, they may still invite people (`products.people_invite`), with People on this server, and
+    its person is still in People, hasn't left, and has the Email it went to: whoever removed them or corrected the
+    Email may not see the invitation, which outlives both. 403 `invitation.not_allowed` otherwise. Asks the library:
+    call it with no write open."""
     user = _inviter(state, grants)
     if grants.owner:
         return
-    action, groups, roles = "tenant.admin", grants.groups, grants.roles
-    if grants.from_people:
-        if not people_active(state.scheduler):
-            raise AppError(403, "invitation.not_allowed")
-        action, groups, roles = INVITE_PEOPLE, (), ()
+    if grants.from_people and not people_active(state.scheduler):
+        raise AppError(403, "invitation.not_allowed")
     try:
+        if grants.from_people:  # no groups or roles of its own
+            person = grants.person_id
+            if person is None or not can_invite(
+                state.scheduler, grants.organization_id, user, person, grants.email_key
+            ):
+                raise AppError(403, "invitation.not_allowed")
+            return
         with state.scheduler.session(str(grants.organization_id), user) as ss:
-            ss.authorize(action)
-            check_groups(ss, groups)
-            for role in roles:
+            ss.authorize("tenant.admin")
+            check_groups(ss, grants.groups)
+            for role in grants.roles:
                 try:
                     check_roles(ss, [role], placeholder=f"invitation-{grants.invitation_id}")
                 except ValidationFailed:  # the role or its workspace went: it's left out when the roles are assigned
@@ -410,6 +424,8 @@ def grants_of(s: Session, invitation_id: uuid.UUID, *, clock: Clock) -> Grants |
         owner=invitation.owner,
         handed=cast("dict[str, object]", row.data).get("handed") is True,
         from_people=invitation.from_people,
+        person_id=_person(invitation),
+        email_key=invitation.email_key,
     )
 
 

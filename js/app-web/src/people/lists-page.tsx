@@ -4,6 +4,7 @@
  * reads the Person type again and applies these changes to the options it has then, so an option someone else added
  * meanwhile stays; every other field is sent as it was read (the server lets a people manager change options only).
  */
+import type { Problem } from '@open-scheduler/core';
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router';
 import { problemOf, unwrap } from '../api/problems';
@@ -72,7 +73,7 @@ export function ListsPage() {
   const type = usePersonType();
   const [lists, setLists] = useState<Record<ListKey, Edited[]> | null>(null);
   const [adding, setAdding] = useState<Record<ListKey, string>>({ team: '', job_role: '', skills: '' });
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<Problem | string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [read, setRead] = useState<ResourceTypeOut | null>(null);
@@ -133,7 +134,7 @@ export function ListsPage() {
       setNote(t('app.people.saved'));
     } catch (error) {
       const found = problemOf(error);
-      if (!found.handled) setProblem(translator.formatProblem(found.problem));
+      if (!found.handled) setProblem(found.problem);
     } finally {
       setBusy(false);
     }
@@ -201,7 +202,7 @@ export function ListsPage() {
                 </form>
               </fieldset>
             ))}
-            {problem && <p role="alert">{problem}</p>}
+            {problem && <p role="alert">{typeof problem === 'string' ? problem : translator.formatProblem(problem)}</p>}
             {note && <p role="status">{note}</p>}
             <div className="form-actions">
               <button type="button" className="button primary" disabled={busy} onClick={() => void save()}>

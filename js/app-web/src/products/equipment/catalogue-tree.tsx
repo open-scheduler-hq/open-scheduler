@@ -7,6 +7,7 @@
  * "Add an item inside" stays in view, an item's name opens it. After a move the tree is read again and the focus goes
  * back to the same action, as Advanced's tree does; a group's form closed with Cancel gives it back to the menu.
  */
+import type { Problem } from '@open-scheduler/core';
 import { Children, isValidElement, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import { useFocusLater } from '../../admin/list';
@@ -227,7 +228,7 @@ export function CatalogueTree(props: {
   const { tree, organization } = props;
   const said = useSaid();
   const [status, setStatus] = useState<string | null | undefined>(undefined);
-  const [refusal, setRefusal] = useState<{ node: string; text: string } | null>(null);
+  const [refusal, setRefusal] = useState<{ node: string; problem: Problem } | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [focusAfter, setFocusAfter] = useState<FocusAfter | null>(null);
   const statusLine = useRef<HTMLParagraphElement>(null);
@@ -285,7 +286,7 @@ export function CatalogueTree(props: {
     } catch (error) {
       const found = problemOf(error);
       if (found.handled) return;
-      setRefusal({ node: node.id, text: translator.formatProblem(found.problem) });
+      setRefusal({ node: node.id, problem: found.problem });
       props.changed(false); // what the server has, which may no longer be what the page shows
       return;
     }
@@ -303,7 +304,7 @@ export function CatalogueTree(props: {
       const found = problemOf(error);
       if (found.handled) return;
       if (found.problem.status !== 404) {
-        setRefusal({ node: node.id, text: translator.formatProblem(found.problem) });
+        setRefusal({ node: node.id, problem: found.problem });
         return;
       }
     }
@@ -404,7 +405,7 @@ export function CatalogueTree(props: {
         </div>
         {refusal?.node === node.id && (
           <p className="field-error" role="alert">
-            {refusal.text}
+            {translator.formatProblem(refusal.problem)}
           </p>
         )}
         {editing?.node === node.id &&

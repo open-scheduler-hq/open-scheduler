@@ -8,7 +8,7 @@
  * browser's zone; a time is sent only when its input's text changed, and a list only when the choice changed, gone ids
  * dropped then.
  */
-import type { ApiClient } from '@open-scheduler/core';
+import type { ApiClient, Problem } from '@open-scheduler/core';
 import { useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { ApiProblem, problemOf, unwrap } from '../api/problems';
@@ -373,7 +373,7 @@ export function BlockedPeriodsPage() {
     [library, workspace.id],
   );
   const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
-  const [refusal, setRefusal] = useState<{ id: string; text: string } | null>(null);
+  const [refusal, setRefusal] = useState<{ id: string; problem: Problem } | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const statusLine = useRef<HTMLParagraphElement>(null);
   const listArea = useRef<HTMLDivElement>(null);
@@ -393,7 +393,7 @@ export function BlockedPeriodsPage() {
       const found = problemOf(error);
       if (found.handled) return;
       if (found.problem.status !== 404) {
-        setRefusal({ id: item.id, text: translator.formatProblem(found.problem) });
+        setRefusal({ id: item.id, problem: found.problem });
         return;
       }
     }
@@ -460,7 +460,7 @@ export function BlockedPeriodsPage() {
           />
           {refusal?.id === item.id && (
             <p className="field-error" role="alert">
-              {refusal.text}
+              {translator.formatProblem(refusal.problem)}
             </p>
           )}
         </>

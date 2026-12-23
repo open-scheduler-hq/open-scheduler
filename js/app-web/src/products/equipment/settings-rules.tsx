@@ -8,6 +8,7 @@
  * through the plugin's routes, which keep every other rule as it is stored: this page never sends a booking type's
  * rules. A bound left as it was is sent as it is stored (a year stays `P1Y`, not 12 months).
  */
+
 import { useId, useState } from 'react';
 import { DURATION_UNITS, type DurationUnit, joinDuration, splitDuration } from '../../admin/duration';
 import { formProblem } from '../../admin/refusal';
@@ -20,6 +21,7 @@ import { useClients } from '../../session/session';
 import { FieldGroup } from '../../ui/field';
 import { Form } from '../../ui/form';
 import { Section, useStatus } from '../leave/section';
+import { useStored } from '../use-stored';
 import type { EquipmentCategory } from './data';
 import type { EquipmentItem } from './tree';
 
@@ -335,21 +337,15 @@ async function putItemLimits(products: ProductsClient, item: string, limits: Lim
   }
 }
 
-/**
- * The booking type as it is stored: the server's answer to this section's save, until the type is read again. The
- * form shows what the server answered as soon as it says "Saved.".
- */
-function useStored(type: BookingTypeOut): [BookingTypeOut, (answer: BookingTypeOut) => void] {
-  const [answer, setAnswer] = useState<{ to: BookingTypeOut; type: BookingTypeOut } | null>(null);
-  return [answer?.to === type ? answer.type : type, (next) => setAnswer({ to: type, type: next })];
-}
-
-export function CategoryLimitsSection(props: { category: EquipmentCategory; type: BookingTypeOut; reload(): void }) {
+export function CategoryLimitsSection(props: {
+  category: EquipmentCategory;
+  type: BookingTypeOut;
+  saved(answer: BookingTypeOut): void;
+}) {
   const { t } = useI18n();
   const { products } = useClients();
   const status = useStatus();
-  const [type, store] = useStored(props.type);
-  const stored = categoryLimits(type.rules);
+  const stored = categoryLimits(props.type.rules);
 
   const save = async (form: FormData) => {
     status.say(null);
@@ -358,9 +354,9 @@ export function CategoryLimitsSection(props: { category: EquipmentCategory; type
       status.say(t('app.admin.unchanged'));
       return;
     }
-    store(await putCategoryLimits(products, props.category.id, limits));
+    const answer = await putCategoryLimits(products, props.category.id, limits);
     status.say(t('app.admin.saved'), true);
-    props.reload();
+    props.saved(answer);
   };
 
   return (
@@ -372,7 +368,7 @@ export function CategoryLimitsSection(props: { category: EquipmentCategory; type
         onSubmit={save}
       >
         <p className="field-hint">{t('app.equipment.settings.limitsHint')}</p>
-        <LimitsFields limits={stored} others={otherCategoryRules(type.rules)} />
+        <LimitsFields limits={stored} others={otherCategoryRules(props.type.rules)} />
       </Form>
     </Section>
   );
@@ -393,7 +389,7 @@ export function ItemLimitsSection(props: { item: EquipmentItem; type: BookingTyp
         type={type}
         say={status.say}
         saved={(answer) => {
-          store(answer);
+          store(() => answer);
           status.say(t('app.admin.saved'), true);
           props.reload();
         }}

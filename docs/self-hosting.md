@@ -886,11 +886,12 @@ Register the app at the provider with this redirect URI, where `<slug>` is the p
 
 **Who gets in.** The app trusts only a verified email: a provider without one answers `oidc.email_unverified`. A
 sign-in whose email has no account makes one only when the provider has `allow_sign_up`, an invitation for that email
-is waiting, or an organization auto-joins its domain; otherwise `oidc.not_allowed` (ask for an invitation). An
-account is never linked to a provider by its email unless the provider has `link_by_email`, the account's own email
-is verified, and the account isn't an instance admin's (they link from their settings). An account with a password
-or a second factor is linked only after its owner proves it: the sign-in stops at `/sign-in/link`, where
-`POST /api/app/v1/auth/oidc/link` takes the password and, with a second factor, a code. Every link emails the account.
+is waiting and can still be accepted (its inviter may still give what it gives), or an organization auto-joins its
+domain; otherwise `oidc.not_allowed` (ask for an invitation). An account is never linked to a provider by its email
+unless the provider has `link_by_email`, the account's own email is verified, and the account isn't an instance
+admin's (they link from their settings). An account with a password or a second factor is linked only after its owner
+proves it: the sign-in stops at `/sign-in/link`, where `POST /api/app/v1/auth/oidc/link` takes the password and, with
+a second factor, a code. Every link emails the account.
 
 **Whom a provider is trusted for.** Whoever runs a provider can make it say any address is verified. A provider
 without an `organization_id` is trusted for **every address on the instance**: it can sign up anyone an invitation is

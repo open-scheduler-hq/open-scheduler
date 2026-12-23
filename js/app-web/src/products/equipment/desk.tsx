@@ -10,7 +10,7 @@
  * beside a hand-over it touches, and the button stays: the server decides. A refusal's times are in Equipment's zone
  * too.
  */
-import { type ApiClient, type Booking, CHECK_OUT_AHEAD_MS, type Schemas } from '@open-scheduler/core';
+import { type ApiClient, type Booking, CHECK_OUT_AHEAD_MS, type Problem, type Schemas } from '@open-scheduler/core';
 import { Fragment, type ReactNode, useId, useState } from 'react';
 import { Link } from 'react-router';
 import type { ProductsClient } from '../../api/clients';
@@ -415,7 +415,7 @@ function OutageRow(props: RowContext & { outage: Outage; onReopened(): void }) {
   const { outage, data, organization } = props;
   const { booking } = outage;
   const [busy, setBusy] = useState(false);
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<Problem | null>(null);
   const at = (instant: string) =>
     new Intl.DateTimeFormat(tag, { timeZone: data.zone, dateStyle: 'medium', timeStyle: 'short' }).format(
       new Date(instant),
@@ -434,7 +434,7 @@ function OutageRow(props: RowContext & { outage: Outage; onReopened(): void }) {
       props.onReopened();
     } catch (error) {
       const found = problemOf(error);
-      if (!found.handled) setRefusal(translator.formatProblem(found.problem));
+      if (!found.handled) setRefusal(found.problem);
     } finally {
       setBusy(false);
     }
@@ -475,7 +475,7 @@ function OutageRow(props: RowContext & { outage: Outage; onReopened(): void }) {
         )}
         {refusal && (
           <p className="notice problem equipment-outage-line" role="alert">
-            {refusal}
+            {translator.formatProblem(refusal)}
           </p>
         )}
       </div>

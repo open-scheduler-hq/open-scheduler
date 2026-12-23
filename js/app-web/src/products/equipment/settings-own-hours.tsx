@@ -3,6 +3,7 @@
  * or its category's), or weeks of its own, a calendar under the general one, so the general public holidays and closed
  * days still apply. A closing time before the opening is said at its field before anything is sent.
  */
+
 import { useState } from 'react';
 import { formProblem } from '../../admin/refusal';
 import { normalWeeks, WeekEditor } from '../../admin/week-editor';
@@ -17,6 +18,7 @@ import { FieldGroup } from '../../ui/field';
 import { Form } from '../../ui/form';
 import { Loaded } from '../../ui/loaded';
 import { Section, useStatus } from '../leave/section';
+import { useStored } from '../use-stored';
 import { type Problem, readWeeks } from './settings-hours';
 
 type OwnHours = components['schemas']['OwnHoursOut'];
@@ -86,7 +88,7 @@ export function OwnHoursSection(props: { of: HoursOf; onSaved?(): void }) {
   const key = JSON.stringify(props.of);
   // `props.of` is a new object each render; `key` changes only when it names another category or item.
   const read = useApi((signal) => readOwn(products, props.of, signal), [products, key]);
-  const stored = read.data;
+  const [stored, store] = useStored(read.data);
 
   const save = async (form: FormData) => {
     if (!stored) return;
@@ -102,13 +104,15 @@ export function OwnHoursSection(props: { of: HoursOf; onSaved?(): void }) {
         status.say(t('app.admin.unchanged'));
         return;
       }
-      await putOwn(products, props.of, weeks);
+      const made = await putOwn(products, props.of, weeks);
+      store(() => ({ own: true, ...made }));
     } else {
       if (!stored.own) {
         status.say(t('app.admin.unchanged'));
         return;
       }
       await deleteOwn(products, props.of);
+      store(() => ({ ...stored, own: false }));
     }
     status.say(t('app.admin.saved'), true);
     read.reload();

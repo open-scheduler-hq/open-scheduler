@@ -3,7 +3,7 @@
  * time. Opening one marks it read and goes to its booking or series; a private one, or one whose subject is gone, is
  * only marked read. "Mark all as read" too; the bell then reads its count again.
  */
-import type { Schemas } from '@open-scheduler/core';
+import type { Problem, Schemas } from '@open-scheduler/core';
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { problemOf, unwrap } from '../api/problems';
@@ -26,7 +26,7 @@ export function InboxPage() {
   const navigate = useNavigate();
   const [read, setRead] = useState<Set<string>>(new Set());
   const [allRead, setAllRead] = useState(false);
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<Problem | null>(null);
   const paged = usePaged<Notice>(
     (cursor, signal) =>
       unwrap(
@@ -53,7 +53,7 @@ export function InboxPage() {
       return true;
     } catch (error) {
       const found = problemOf(error);
-      if (!found.handled) setRefusal(translator.formatProblem(found.problem));
+      if (!found.handled) setRefusal(found.problem);
       return false;
     }
   };
@@ -83,7 +83,7 @@ export function InboxPage() {
       )}
       {refusal && (
         <p className="notice problem" role="alert">
-          {refusal}
+          {translator.formatProblem(refusal)}
         </p>
       )}
       <Loaded loading={paged.loading && !paged.items} problem={paged.problem} reload={paged.reload}>

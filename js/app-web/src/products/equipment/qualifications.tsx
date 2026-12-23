@@ -223,14 +223,22 @@ function Qualifications(props: { data: EquipmentData; items: ReadonlyMap<string,
         what: (row) => <What row={row} items={items} categoryName={categoryName} />,
         until: (row) => <Until row={row} today={today} />,
       }}
+      // Until the person's name is read, nothing could say whose qualification it is: the actions wait for it.
       actions={(row) => (
         <RowActions>
-          <button key="change" type="button" className="button" onClick={() => setEditing(row)}>
+          <button
+            key="change"
+            type="button"
+            className="button"
+            disabled={!names.named.has(row.user_id)}
+            onClick={() => setEditing(row)}
+          >
             {t('app.equipment.qualifications.change')}
           </button>
           <ConfirmButton
             key="remove"
             label={t('app.equipment.qualifications.remove')}
+            disabled={!names.named.has(row.user_id)}
             confirm={t('app.equipment.qualifications.removeConfirm')}
             question={t('app.equipment.qualifications.removeQuestion', {
               person: personOf(row.user_id),
@@ -310,6 +318,7 @@ function Qualifications(props: { data: EquipmentData; items: ReadonlyMap<string,
 }
 
 function StatusLines(props: { status: SectionStatus }) {
+  const { translator } = useI18n();
   const { status } = props;
   return (
     <>
@@ -318,7 +327,7 @@ function StatusLines(props: { status: SectionStatus }) {
       </p>
       {status.refusal && (
         <p className="field-error" role="alert" tabIndex={-1} ref={status.alert}>
-          {status.refusal}
+          {translator.formatProblem(status.refusal)}
         </p>
       )}
     </>

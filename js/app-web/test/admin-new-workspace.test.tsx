@@ -105,6 +105,27 @@ describe('a template’s defaults', () => {
       closing: null,
     });
   });
+
+  it.each([
+    ['the countries', '/api/v1/holidays/countries'],
+    ['the plugins', '/api/v1/plugins'],
+  ])('are sent, not null, when "Create workspace" is pressed before %s are read', async (_, path) => {
+    const fake = api({
+      'GET /api/v1/templates': () => json([DEFAULTED]),
+      'GET /api/v1/holidays/countries': () => json([{ code: 'DE' }]),
+      [`GET ${path}`]: () => new Promise<Response>(() => undefined), // still being read
+    });
+    await installed(fake);
+    await waitFor(() => expect(sent(fake.requests, 'GET', path)).toHaveLength(1));
+    expect(screen.queryByLabelText('Opens at')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Create workspace' }));
+    await waitFor(() => expect(applies(fake)).toHaveLength(1));
+    expect((applies(fake)[0] as { parameters: unknown }).parameters).toEqual({
+      time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      opening: '08:00',
+      closing: '18:00',
+    });
+  });
 });
 
 describe('a workspace from an installed template', () => {

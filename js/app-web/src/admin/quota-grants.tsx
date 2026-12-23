@@ -129,7 +129,7 @@ function Entries<T extends Entry>(props: {
   const read = useApi((signal) => kind.read(signal), [kind]);
   const [rows, setRows] = useState<T[] | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
-  const [refusal, setRefusal] = useState<{ id: string; text: string } | null>(null);
+  const [refusal, setRefusal] = useState<{ id: string; problem: Problem } | null>(null);
   const [round, setRound] = useState(0);
   const [status, setStatus] = useState<string | null>(null);
   const statusLine = useRef<HTMLParagraphElement>(null);
@@ -206,7 +206,7 @@ function Entries<T extends Entry>(props: {
       const found = problemOf(error);
       if (found.handled) return;
       if (found.problem.status !== 404) {
-        setRefusal({ id: entry.id, text: translator.formatProblem(found.problem) });
+        setRefusal({ id: entry.id, problem: found.problem });
         return;
       }
     }
@@ -302,7 +302,7 @@ function Entries<T extends Entry>(props: {
                         {locked && <p className="field-hint">{locked}</p>}
                         {refusal?.id === entry.id && (
                           <p className="field-error" role="alert">
-                            {refusal.text}
+                            {translator.formatProblem(refusal.problem)}
                           </p>
                         )}
                       </td>

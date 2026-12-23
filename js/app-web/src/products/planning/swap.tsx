@@ -89,11 +89,12 @@ const NOTHING: Check = { checking: false, answer: null, problem: null };
 /** The dry run of the swap `body` of `role` once the form rests (`body` null: nothing to check); late answers drop. */
 function useSwapCheck(role: string, body: SwapIn | null): Check {
   const { products } = useClients();
-  const [found, setFound] = useState<{ of: string } & Check>({ of: '', ...NOTHING });
+  const [found, setFound] = useState<{ of: string; person: string } & Check>({ of: '', person: '', ...NOTHING });
   const asked = body === null ? null : JSON.stringify(body);
+  const person = body?.person_id ?? '';
   useEffect(() => {
     if (asked === null) {
-      setFound({ of: '', ...NOTHING });
+      setFound({ of: '', person: '', ...NOTHING });
       return;
     }
     const controller = new AbortController();
@@ -107,12 +108,13 @@ function useSwapCheck(role: string, body: SwapIn | null): Check {
         }),
       ).then(
         (answer) => {
-          if (!signal.aborted) setFound({ of: asked, checking: false, answer, problem: null });
+          if (!signal.aborted) setFound({ of: asked, person, checking: false, answer, problem: null });
         },
         (error: unknown) => {
           if (signal.aborted) return;
           const problem = problemOf(error);
-          if (!problem.handled) setFound({ of: asked, checking: false, answer: null, problem: problem.problem });
+          if (problem.handled) return;
+          setFound({ of: asked, person, checking: false, answer: null, problem: problem.problem });
         },
       );
     }, REST_MS);
@@ -120,10 +122,11 @@ function useSwapCheck(role: string, body: SwapIn | null): Check {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [products, role, asked]);
+  }, [products, role, asked, person]);
   if (asked === null) return NOTHING;
-  // Until the newest answer is there, the last one stays, marked as being checked: the lines don't jump.
-  return found.of === asked ? found : { ...found, checking: true };
+  // Until the newest answer is there, the person's last one stays, marked as being checked: the lines don't jump.
+  // Another person's isn't theirs.
+  return found.of === asked ? found : { ...(found.person === person ? found : NOTHING), checking: true };
 }
 
 export interface SwapProps {
@@ -222,7 +225,7 @@ function SwapForm(props: SwapProps) {
   );
 }
 
-/** What the dry run says, or why it would be refused; "Checking…" only until its first answer. */
+/** What the dry run says, or why it would be refused; "Checking…" only until a person's first answer. */
 function SwapLines(props: { check: Check; name: string }) {
   const { t, translator } = useI18n();
   const { answer, problem, checking } = props.check;

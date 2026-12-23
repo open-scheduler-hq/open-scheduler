@@ -4,6 +4,7 @@
  * one is switched off (its pages hide from everyone, its data stays) and on again, or its data deleted after its
  * name is typed. Below, "Try it with sample data".
  */
+import type { Problem } from '@open-scheduler/core';
 import { useId, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { problemOf, unwrap } from '../api/problems';
@@ -53,7 +54,7 @@ function ProductCard(props: { organization: string; product: ProductStateOut; ch
   const navigate = useNavigate();
   const { product, organization } = props;
   const [adding, setAdding] = useState(false);
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<Problem | null>(null);
   const name = keyOrText(t, product.name);
   const path = { params: { path: { product_id: product.id } } };
 
@@ -68,7 +69,7 @@ function ProductCard(props: { organization: string; product: ProductStateOut; ch
       changed();
     } catch (error) {
       const found = problemOf(error);
-      if (!found.handled) setRefusal(translator.formatProblem(found.problem));
+      if (!found.handled) setRefusal(found.problem);
     }
   };
   const status = !product.added
@@ -126,7 +127,7 @@ function ProductCard(props: { organization: string; product: ProductStateOut; ch
       )}
       {refusal && (
         <p className="notice problem" role="alert">
-          {refusal}
+          {translator.formatProblem(refusal)}
         </p>
       )}
     </li>

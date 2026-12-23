@@ -303,6 +303,21 @@ describe('for whom', () => {
     expect(form.getByText('For you')).toBeTruthy();
   });
 
+  it('never shows the last person’s refusal under the new one', async () => {
+    const { form } = await open({
+      held: DESK,
+      answer: (request) =>
+        (request.body as { booked_for?: string }).booked_for === 'u-bob'
+          ? notQualified()
+          : new Promise<Response>(() => undefined),
+    });
+    await pickPerson('Bob');
+    expect(await form.findByText(/needs a qualification that the person doesn’t have/)).toBeTruthy();
+    fireEvent.click(form.getByRole('button', { name: 'Book for yourself' }));
+    expect(form.getByText('For you')).toBeTruthy();
+    expect(form.queryByText(/needs a qualification/)).toBeNull();
+  });
+
   it('says a qualification that ends before the booking does', async () => {
     const { form } = await open({ answer: () => notQualified('products.qualification_expired') });
     expect(await form.findByText(/doesn’t last until the end of the booking/)).toBeTruthy();

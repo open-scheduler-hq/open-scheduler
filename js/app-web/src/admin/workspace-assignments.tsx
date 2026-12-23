@@ -8,6 +8,7 @@
  * organization's assignments for those who may open them. Without `admin` here the section says who can see it and
  * reads nothing.
  */
+import type { Problem } from '@open-scheduler/core';
 import { useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { problemOf, unwrap } from '../api/problems';
@@ -66,7 +67,7 @@ function Assignments(props: { workspaceId: string }) {
   const [adding, setAdding] = useState(false);
   const [added, setAdded] = useState<RoleAssignmentOut[]>([]);
   const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
-  const [refusal, setRefusal] = useState<{ id: string; text: string } | null>(null);
+  const [refusal, setRefusal] = useState<{ id: string; problem: Problem } | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const statusLine = useRef<HTMLParagraphElement>(null);
   const listArea = useRef<HTMLDivElement>(null);
@@ -104,7 +105,7 @@ function Assignments(props: { workspaceId: string }) {
         reread();
         return;
       }
-      setRefusal({ id: assignment.id, text: refusalText(translator, found.problem) });
+      setRefusal({ id: assignment.id, problem: found.problem });
     }
   };
 
@@ -184,7 +185,7 @@ function Assignments(props: { workspaceId: string }) {
                     />
                     {refusal?.id === item.id && (
                       <p className="field-error" role="alert">
-                        {refusal.text}
+                        {refusalText(translator, refusal.problem)}
                       </p>
                     )}
                   </>

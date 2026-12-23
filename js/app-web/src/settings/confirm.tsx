@@ -5,6 +5,7 @@
  * provider: the browser goes there and comes back to the page, where the person repeats the action. Cancelling
  * rejects with a problem the connection "handled", so the page shows nothing.
  */
+import type { Problem } from '@open-scheduler/core';
 import { createContext, type ReactNode, useCallback, useContext, useRef, useState } from 'react';
 import { useLocation } from 'react-router';
 import { ApiProblem, problemOf, unwrap } from '../api/problems';
@@ -158,7 +159,7 @@ function ProviderConfirm(props: {
   const { pathname, search } = useLocation();
   const form = useRef<HTMLFormElement>(null);
   const [busy, setBusy] = useState(false);
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<Problem | null>(null);
   const start = async (slug: string) => {
     setBusy(true);
     setRefusal(null);
@@ -173,7 +174,7 @@ function ProviderConfirm(props: {
       away.go(answer.redirect);
     } catch (error) {
       const found = problemOf(error);
-      if (!found.handled) setRefusal(translator.formatProblem(found.problem));
+      if (!found.handled) setRefusal(found.problem);
       setBusy(false);
     }
   };
@@ -183,7 +184,7 @@ function ProviderConfirm(props: {
       {props.totp && <SecondFactorFields />}
       {refusal && (
         <p className="notice problem" role="alert">
-          {refusal}
+          {translator.formatProblem(refusal)}
         </p>
       )}
       <div className="form-actions">

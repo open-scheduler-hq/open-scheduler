@@ -5,7 +5,7 @@
  * the weeks with hours listed. Those show a range of at most 400 days, the reads' widest: the project's own days when they fit, else the 400 days
  * from twelve weeks before this week, kept within its days; the page says which. Planners edit and archive it here.
  */
-import type { Booking } from '@open-scheduler/core';
+import type { Booking, Problem } from '@open-scheduler/core';
 import { useId, useRef, useState } from 'react';
 import { AdminList, useFocusLater } from '../../admin/list';
 import { formatDay } from '../../admin/numbers';
@@ -404,7 +404,7 @@ function EditProject(props: {
   const { products } = useClients();
   const id = useId();
   const [busy, setBusy] = useState(false);
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<Problem | null>(null);
   const { project } = props;
 
   const archive = async (archived: boolean) => {
@@ -420,7 +420,7 @@ function EditProject(props: {
       props.onChanged(t(archived ? 'app.planning.project.archivedDone' : 'app.planning.project.restored'));
     } catch (error) {
       const found = problemOf(error);
-      if (!found.handled) setRefusal(translator.formatProblem(found.problem));
+      if (!found.handled) setRefusal(found.problem);
     } finally {
       setBusy(false);
     }
@@ -438,7 +438,7 @@ function EditProject(props: {
       />
       {refusal && (
         <p className="field-error" role="alert">
-          {refusal}
+          {translator.formatProblem(refusal)}
         </p>
       )}
       {!project.archived && <p className="field-hint">{t('app.planning.project.archiveHint')}</p>}

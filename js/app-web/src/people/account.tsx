@@ -31,7 +31,7 @@ export function AccountSection(props: {
   const { t, tag, translator } = useI18n();
   const { library, app, products } = useClients();
   const { person } = props;
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<Problem | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
   const [blind, setBlind] = useState(false); // the principals answered 403 or 501
@@ -63,7 +63,7 @@ export function AccountSection(props: {
       await run();
     } catch (error) {
       const found = problemOf(error);
-      if (!found.handled) setProblem(translator.formatProblem(found.problem));
+      if (!found.handled) setProblem(found.problem);
     }
   };
   const unlink = () =>
@@ -91,7 +91,7 @@ export function AccountSection(props: {
   const invite = () =>
     act(async () => {
       const answer: Invited = await invitePeople(app, [person.id]);
-      if (answer.problem) setProblem(translator.formatProblem(answer.problem));
+      if (answer.problem) setProblem(answer.problem);
       else if (answer.invited.length > 0) setNote(t('app.people.invitedOne'));
       for (const skipped of answer.skipped) {
         setNote(
@@ -183,7 +183,7 @@ export function AccountSection(props: {
           </p>
         ))}
       {note && <p role="status">{note}</p>}
-      {problem && <p role="alert">{problem}</p>}
+      {problem && <p role="alert">{translator.formatProblem(problem)}</p>}
     </section>
   );
 }

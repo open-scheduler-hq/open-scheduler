@@ -7,7 +7,7 @@
  * and an item's page (`only`: that item's units, not the loan's other items') return with it. A return is the whole
  * loan's: on an item's page, a loan of more items than that one says so and names them all.
  */
-import type { ApiClient, Booking } from '@open-scheduler/core';
+import type { ApiClient, Booking, Problem } from '@open-scheduler/core';
 import { useId, useState } from 'react';
 import type { ProductsClient } from '../../api/clients';
 import { problemOf, unwrap } from '../../api/problems';
@@ -91,9 +91,9 @@ export function ReturnLoan(props: {
   const noteId = useId();
   const [amount, setAmount] = useState(String(single?.amount ?? 1));
   const [busy, setBusy] = useState(false);
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<Problem | null>(null);
   /** After the return: the units still to take out, and why the last try failed. */
-  const [left, setLeft] = useState<{ units: Units[]; reason: string } | null>(null);
+  const [left, setLeft] = useState<{ units: Units[]; problem: Problem } | null>(null);
   const name = (id: string) => items.get(id)?.name ?? t('app.names.unknown');
   // On an item's page the return still takes back the loan's other items: it says so, with them all.
   const whole =
@@ -116,7 +116,7 @@ export function ReturnLoan(props: {
       } catch (error) {
         const found = problemOf(error);
         if (found.handled) return false;
-        setLeft({ units: wanted.slice(index), reason: translator.formatProblem(found.problem) });
+        setLeft({ units: wanted.slice(index), problem: found.problem });
         return false;
       }
     }
@@ -140,7 +140,7 @@ export function ReturnLoan(props: {
       const found = problemOf(error);
       if (!found.handled) {
         if (stale(found.problem)) props.onStale();
-        else setRefusal(translator.formatProblem(found.problem));
+        else setRefusal(found.problem);
       }
       setBusy(false);
       return;
@@ -178,7 +178,7 @@ export function ReturnLoan(props: {
     return (
       <div className="decision-actions">
         <p className="notice problem" role="alert">
-          {t('app.equipment.return.stillInService', { item, reason: left.reason })}
+          {t('app.equipment.return.stillInService', { item, reason: translator.formatProblem(left.problem) })}
         </p>
         <div className="actions">
           <button type="button" className="button primary" disabled={busy} onClick={() => void retry()}>
@@ -262,7 +262,7 @@ export function ReturnLoan(props: {
       </div>
       {refusal && (
         <p className="notice problem" role="alert">
-          {refusal}
+          {translator.formatProblem(refusal)}
         </p>
       )}
     </form>

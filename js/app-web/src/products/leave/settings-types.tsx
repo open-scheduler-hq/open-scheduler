@@ -4,7 +4,7 @@
  * refused, the form shows what is stored now, with the refusal. Turning "Needs approval" off leaves the type's waiting
  * requests waiting: the form says how many, and so does "Saved.".
  */
-import type { ApiClient, Booking } from '@open-scheduler/core';
+import type { ApiClient, Booking, Problem } from '@open-scheduler/core';
 import { useEffect, useRef, useState } from 'react';
 import { problemOf, unwrap } from '../../api/problems';
 import type { BookingTypeOut, BookingTypePatch } from '../../api/types';
@@ -144,7 +144,7 @@ export function TypesSection(props: SectionProps) {
   const { data, reload } = props;
   const status = useStatus();
   const [editing, setEditing] = useState<string | 'new' | null>(null);
-  const [refusal, setRefusal] = useState<{ id: string; text: string } | null>(null);
+  const [refusal, setRefusal] = useState<{ id: string; problem: Problem } | null>(null);
   /** Counts the forms started over, to show what is stored in place of what was typed. */
   const [round, setRound] = useState(0);
   const quota = vacationQuota(data);
@@ -169,7 +169,7 @@ export function TypesSection(props: SectionProps) {
     );
   const refuse = (id: string, error: unknown) => {
     const found = problemOf(error);
-    if (!found.handled) setRefusal({ id, text: translator.formatProblem(found.problem) });
+    if (!found.handled) setRefusal({ id, problem: found.problem });
   };
   const start = (id: string | 'new' | null) => {
     setRefusal(null);
@@ -261,7 +261,7 @@ export function TypesSection(props: SectionProps) {
             <p className="field-hint">{facts(type)}</p>
             {refusal?.id === type.id && (
               <p className="field-error" role="alert" tabIndex={-1} ref={alert}>
-                {refusal.text}
+                {translator.formatProblem(refusal.problem)}
               </p>
             )}
             {editing === type.id ? (

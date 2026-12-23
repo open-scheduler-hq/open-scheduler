@@ -6,6 +6,7 @@
  * lists, it asks for more of the name: above the answers, or instead of "No one found." when everyone on the page is
  * left out (`exclude`). `search` replaces where it looks (the instance's users).
  */
+import type { Problem } from '@open-scheduler/core';
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
 import { problemOf, unwrap } from '../api/problems';
 import type { PersonOut } from '../api/types';
@@ -41,7 +42,7 @@ export function PersonPicker(props: {
   const [more, setMore] = useState(false); // the search found more than its page
   const [active, setActive] = useState(-1);
   const [open, setOpen] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<Problem | null>(null);
   const away = useRef(false); // the focus was in the input and has left it
   const search = useRef(props.search);
   search.current = props.search;
@@ -75,7 +76,7 @@ export function PersonPicker(props: {
         (error: unknown) => {
           if (controller.signal.aborted) return;
           const answer = problemOf(error);
-          if (!answer.handled) setProblem(translator.formatProblem(answer.problem));
+          if (!answer.handled) setProblem(answer.problem);
         },
       );
     }, SEARCH_DELAY);
@@ -83,7 +84,7 @@ export function PersonPicker(props: {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [app, text, translator]);
+  }, [app, text]);
 
   const options = (found ?? []).filter((person) => !props.exclude?.has(person.id));
   const optionId = (person: PersonOut) => `${id}-option-${person.id}`;
@@ -180,7 +181,7 @@ export function PersonPicker(props: {
         </div>
       )}
       <p role="status" className="field-hint">
-        {problem ?? hint()}
+        {problem ? translator.formatProblem(problem) : hint()}
       </p>
     </div>
   );

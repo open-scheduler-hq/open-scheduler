@@ -4,6 +4,7 @@
  * once and is held only by the page; a webhook's page that sends only what changed (never a secret), sends a ping,
  * rotates the secret once asked, and lists the recent attempts.
  */
+import type { Problem } from '@open-scheduler/core';
 import { type FormEvent, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { ApiProblem, problemOf, unwrap } from '../api/problems';
@@ -150,7 +151,7 @@ export function WebhooksPage() {
     (webhook) => webhook.id,
   );
   useRereadOnForbidden(paged.problem);
-  const [refusal, setRefusal] = useState<{ id: string; text: string } | null>(null);
+  const [refusal, setRefusal] = useState<{ id: string; problem: Problem } | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const statusLine = useRef<HTMLParagraphElement>(null);
   const listArea = useRef<HTMLDivElement>(null);
@@ -166,7 +167,7 @@ export function WebhooksPage() {
       const found = problemOf(error);
       if (found.handled) return;
       if (found.problem.status !== 404) {
-        setRefusal({ id: webhook.id, text: translator.formatProblem(found.problem) });
+        setRefusal({ id: webhook.id, problem: found.problem });
         return;
       }
     }
@@ -233,7 +234,7 @@ export function WebhooksPage() {
                 />
                 {refusal?.id === webhook.id && (
                   <p className="field-error" role="alert">
-                    {refusal.text}
+                    {translator.formatProblem(refusal.problem)}
                   </p>
                 )}
               </>
@@ -420,7 +421,7 @@ export function WebhookPage() {
   const [saved, setSaved] = useState<WebhookOut | null>(null);
   const [gone, setGone] = useState(false);
   const [note, setNote] = useState<string | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<Problem | null>(null);
   const [secret, setSecret] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
   const statusLine = useRef<HTMLParagraphElement>(null);
@@ -452,7 +453,7 @@ export function WebhookPage() {
     const found = problemOf(error);
     if (found.handled) return;
     if (found.problem.status === 404) setGone(true);
-    else setProblem(translator.formatProblem(found.problem));
+    else setProblem(found.problem);
   };
 
   const save = async (data: FormData) => {
@@ -522,7 +523,7 @@ export function WebhookPage() {
       </p>
       {problem && (
         <p className="notice problem" role="alert">
-          {problem}
+          {translator.formatProblem(problem)}
         </p>
       )}
       {secret && <ShownOnce label={t('app.webhooks.secret')} value={secret} note={t('app.webhooks.shownOnce')} />}

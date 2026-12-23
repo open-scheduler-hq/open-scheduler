@@ -5,7 +5,7 @@
  * parameters, "Check", "Create"), the summary marked as the AI's. Cancel, a reload, an expired setup, a failed one and
  * a throttled one each say what happened.
  */
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SETUP_POLL } from '../src/admin/describe-it';
 import { adminApi, sent, workspaceOut } from './admin';
@@ -271,6 +271,39 @@ describe('Describe it', () => {
     expect((screen.getByLabelText('Describe it') as HTMLInputElement).checked).toBe(true);
     now = DONE;
     await tick();
+    expect(await screen.findByText('A lab with three microscopes.')).toBeTruthy();
+  });
+
+  it.each([
+    [
+      'the name typed',
+      () => fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Ops' } }),
+      () => expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Ops'),
+    ],
+    [
+      'another start chosen',
+      () => fireEvent.click(screen.getByLabelText('A template file')),
+      () => expect(screen.getByLabelText('Template file')).toBeTruthy(),
+    ],
+  ])('keeps %s before the AI’s status is read, and resumes a setup once chosen', async (_, begin, kept) => {
+    window.sessionStorage.setItem(
+      STORED,
+      JSON.stringify({ id: 's-1', description: 'Three microscopes', locale: 'en', samples: false }),
+    );
+    let answer: (response: Response) => void = () => undefined;
+    // Made before the request, so that it can be answered whenever the request arrives.
+    const status = new Promise<Response>((resolve) => {
+      answer = resolve;
+    });
+    renderApp('/o/a/admin/advanced/workspaces/new', api({ 'GET /api/v1/plugins/ai/status': () => status }));
+    await screen.findByLabelText('Name');
+    begin();
+    answer(json({ setup: true, booking: false, mcp: false }));
+    const choice = (await screen.findByLabelText('Describe it')) as HTMLInputElement;
+    await act(tick); // the choice shows a moment before a setup would be resumed
+    kept();
+    expect(choice.checked).toBe(false);
+    fireEvent.click(choice);
     expect(await screen.findByText('A lab with three microscopes.')).toBeTruthy();
   });
 
