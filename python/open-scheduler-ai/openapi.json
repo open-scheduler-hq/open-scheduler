@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Open Scheduler AI plugin",
-    "version": "0.1.0.dev0"
+    "version": "0.1.0rc1"
   },
   "paths": {
     "/v1/plugins/ai/setup": {

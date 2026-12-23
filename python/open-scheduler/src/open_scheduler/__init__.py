@@ -1,3 +1,3 @@
 """Open Scheduler: an embeddable, generic scheduling engine with a mountable REST API."""
 
-__version__ = "0.1.0.dev0"
+__version__ = "0.1.0rc1"

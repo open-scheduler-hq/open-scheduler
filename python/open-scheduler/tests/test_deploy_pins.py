@@ -126,7 +126,7 @@ def test_dependabot_moves_the_pins() -> None:
     for name, update in updates.items():
         assert update["schedule"]["interval"] == "weekly", name
         assert update.get("groups"), name
-        assert 0 <= update["open-pull-requests-limit"] <= 5, name  # 0 while CI is off
+        assert update["open-pull-requests-limit"] == 5, name  # CI is on and tests each
 
 
 RUN = re.compile(r"^docker run (?:[^\n]*\\\n)*[^\n]*", re.MULTILINE)  # the command with its continued lines

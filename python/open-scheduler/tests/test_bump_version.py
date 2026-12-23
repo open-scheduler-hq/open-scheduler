@@ -65,10 +65,11 @@ def test_a_version_npm_cant_spell_the_same_is_refused(given: str) -> None:
 def test_every_file_that_spells_the_version_is_one_the_bump_changes() -> None:
     """A new place holding the version literal makes this fail: teach the bump about it, or read the version instead
     of spelling it. History (the specs, the plans, the changelog), the locks (`uv lock` rewrites them) and the plugins'
-    ranges of core versions aren't places the version lives. A release's version (`0.1.0`) is also any example's, so
-    this looks while the version is a development or pre-release one (`0.2.0.dev0`), as between releases."""
-    if not Version(current()).is_prerelease:
-        pytest.skip(f"{current()} is a release: examples and tests spell it for other reasons")
+    ranges of core versions aren't places the version lives. A release's or a candidate's version (`0.1.0`,
+    `0.1.0rc1`) is also any example's, so this looks while the version is a development one (`0.2.0.dev0`), as between
+    releases."""
+    if not Version(current()).is_devrelease:
+        pytest.skip(f"{current()} is a release or a candidate: examples and tests spell it for other reasons")
     tracked = subprocess.run(["git", "ls-files"], cwd=REPO, capture_output=True, text=True, check=True).stdout
     known = {path.relative_to(REPO).as_posix() for path in bump.version_files(REPO)}
     skipped = re.compile(

@@ -1,6 +1,6 @@
 {
   "name": "@open-scheduler/elements",
-  "version": "0.1.0-dev.0",
+  "version": "0.1.0-rc.1",
   "description": "Framework-free web components for Open Scheduler: <os-timeline>, <os-list>, <os-calendar>, <os-booking-form> and <os-balances>, built on Bryntum Community.",
   "keywords": [
     "scheduling",

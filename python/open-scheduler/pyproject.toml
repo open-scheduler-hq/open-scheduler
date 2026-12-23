@@ -1,6 +1,6 @@
 [project]
 name = "open-scheduler"
-version = "0.1.0.dev0"
+version = "0.1.0rc1"
 description = "Open Scheduler: an embeddable, generic scheduling engine with a mountable REST API"
 readme = "README.md"
 requires-python = ">=3.11"

@@ -5,7 +5,10 @@ All notable changes to Open Scheduler are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); before 1.0, a minor version may change APIs. The Python
 packages, the npm packages, the container images and the Helm chart share one version.
 
-## [Unreleased]
+## [0.1.0-rc.1] - 2026-12-23
+
+The release candidate of 0.1.0, to try before 0.1.0 itself: `pip install open-scheduler-app==0.1.0rc1`,
+`npm install @open-scheduler/core@next`, the images' tag `0.1.0rc1` and the chart's `--version 0.1.0-rc.1`.
 
 The first release of Open Scheduler: a self-hosted, MIT-licensed app for leave, equipment and rooms, and project
 staffing, and the scheduling engine underneath it, which you can build into your own product. It completes the v1
@@ -334,4 +337,4 @@ MCP, the web app, and deployment. What it changed:
   are pinned by digest, with Dependabot configured; the engine's `docker run` example listens on `127.0.0.1` and runs
   read-only without capabilities.
 
-[Unreleased]: https://github.com/open-scheduler-hq/open-scheduler/commits/main
+[0.1.0-rc.1]: https://github.com/open-scheduler-hq/open-scheduler/releases/tag/v0.1.0-rc.1

@@ -320,7 +320,7 @@ wheels = [
 
 [[package]]
 name = "open-scheduler"
-version = "0.1.0.dev0"
+version = "0.1.0rc1"
 source = { editable = "../../python/open-scheduler" }
 dependencies = [
     { name = "alembic" },
@@ -352,7 +352,7 @@ provides-extras = ["postgres", "jwt", "server", "secrets"]
 
 [[package]]
 name = "open-scheduler-flask-example"
-version = "0.1.0.dev0"
+version = "0.1.0rc1"
 source = { editable = "." }
 dependencies = [
     { name = "a2wsgi" },

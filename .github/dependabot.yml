@@ -3,8 +3,7 @@
 # pnpm-lock.yaml. A release has to be a week old first (`cooldown`), so a hijacked one is usually caught and pulled
 # before it gets here; security updates don't wait. The images the release workflow runs QEMU and BuildKit from are
 # pinned in its `env` and moved by hand: Dependabot reads only `FROM` lines.
-# While CI is switched off nothing would test its pull requests, so each limit is 0 (no version updates); set them
-# to 5 when CI is back on.
+# At most 5 open pull requests per ecosystem; CI tests each.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -13,7 +12,7 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
-    open-pull-requests-limit: 0
+    open-pull-requests-limit: 5
     groups:
       actions:
         patterns: ["*"]
@@ -27,7 +26,7 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
-    open-pull-requests-limit: 0
+    open-pull-requests-limit: 5
     groups:
       images:
         patterns: ["*"]
@@ -46,7 +45,7 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
-    open-pull-requests-limit: 0
+    open-pull-requests-limit: 5
     groups:
       python:
         patterns: ["*"]
@@ -58,7 +57,7 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
-    open-pull-requests-limit: 0
+    open-pull-requests-limit: 5
     groups:
       js:
         patterns: ["*"]

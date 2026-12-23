@@ -18,17 +18,23 @@ def run(*args: str) -> subprocess.CompletedProcess[str]:
 
 
 @pytest.fixture
-def released(tmp_path: Path) -> Path:
-    """Today's changelog with its `[Unreleased]` heading renamed as at the tag."""
+def released(tmp_path: Path) -> tuple[Path, str]:
+    """Today's changelog as at its first section's tag, and that tag: `[Unreleased]` renamed to 0.1.0, or the version
+    a release commit already named."""
     text = (REPO / "CHANGELOG.md").read_text("utf-8")
-    assert "\n## [Unreleased]\n" in text
+    first = re.search(r"^## \[([^\]]+)\]", text, re.MULTILINE)
+    assert first is not None
     path = tmp_path / "CHANGELOG.md"
-    path.write_text(text.replace("\n## [Unreleased]\n", "\n## [0.1.0] - 2027-01-15\n", 1), "utf-8")
-    return path
+    if first[1] == "Unreleased":
+        path.write_text(text.replace("\n## [Unreleased]\n", "\n## [0.1.0] - 2027-01-15\n", 1), "utf-8")
+        return path, "v0.1.0"
+    path.write_text(text, "utf-8")
+    return path, f"v{first[1]}"
 
 
-def test_todays_changelog_renamed_prints_the_first_release(released: Path) -> None:
-    done = run("v0.1.0", "--changelog", str(released))
+def test_todays_changelog_renamed_prints_the_first_release(released: tuple[Path, str]) -> None:
+    path, tag = released
+    done = run(tag, "--changelog", str(path))
     assert done.returncode == 0, done.stderr
     notes = done.stdout
     assert notes.strip() and notes == notes.strip() + "\n"
@@ -37,17 +43,23 @@ def test_todays_changelog_renamed_prints_the_first_release(released: Path) -> No
     assert not re.search(r"^## ", notes, re.MULTILINE), "one section only"
     assert "[Unreleased]:" not in notes and "keepachangelog.com" not in notes  # not the file's intro or links
     for guide in ("docs/products/leave.md", "docs/products/equipment.md", "docs/products/planning.md"):
-        assert f"]({GITHUB}/blob/v0.1.0/{guide})" in notes
+        assert f"]({GITHUB}/blob/{tag}/{guide})" in notes
     relative = re.findall(r"\]\((?!https?://|#|mailto:)([^)]+)\)", notes)
     assert relative == [], f"a release's page has no repository to resolve these against: {relative}"
     assert "\n  " not in notes, "each list item on one line"
 
 
-def test_a_tag_without_its_section_fails_saying_to_rename_unreleased() -> None:
-    done = run("v0.1.0", "--changelog", str(REPO / "CHANGELOG.md"))
+def test_a_tag_without_its_section_fails_saying_to_rename_unreleased(tmp_path: Path) -> None:
+    done = run("v0.3.0", "--changelog", str(write(tmp_path, CHANGELOG)))
     assert done.returncode == 1
     assert done.stdout == ""
-    assert "## [0.1.0]" in done.stderr and "[Unreleased]" in done.stderr, done.stderr
+    assert "## [0.3.0]" in done.stderr and "rename ## [Unreleased]" in done.stderr, done.stderr
+
+
+def test_a_tag_without_its_section_and_no_unreleased_fails_saying_to_add_it(tmp_path: Path) -> None:
+    done = run("v0.3.0", "--changelog", str(write(tmp_path, CHANGELOG.replace("## [Unreleased]\n\n- Next.\n\n", ""))))
+    assert done.returncode == 1
+    assert "## [0.3.0]" in done.stderr and "add it before tagging" in done.stderr, done.stderr
 
 
 def write(tmp_path: Path, text: str) -> Path:

@@ -2,7 +2,7 @@
 # Its own uv project, so it uses the library the way any outside project would.
 [project]
 name = "open-scheduler-demo-host"
-version = "0.1.0.dev0"
+version = "0.1.0rc1"
 description = "Open Scheduler demo host: FastAPI, SQLite and sample data"
 requires-python = ">=3.11"
 license = "MIT"
