@@ -792,8 +792,12 @@ def _worker(url: str, plugins: _Plugins, settings: _WorkerSettings) -> int:
             notes.append(f"files {settings.files.kind}")
         if scheduler.secrets is not None:
             notes.append("secret key set")
-        print(f"worker started ({'; '.join(notes)})", flush=True)
-        _until_stopped(scheduler.run_worker)
+
+        def run() -> None:
+            print(f"worker started ({'; '.join(notes)})", flush=True)  # from here on a stop is graceful
+            scheduler.run_worker()
+
+        _until_stopped(run)
         print("worker stopped", flush=True)
     finally:
         database.engine.dispose()
@@ -850,17 +854,24 @@ def _sealed(scheduler: "Scheduler") -> str | None:
 
 def _until_stopped(run: Callable[[], object]) -> None:
     """Call `run`, with SIGTERM and SIGINT raising KeyboardInterrupt, so a service manager's stop is graceful. SIGINT
-    too, since a process started with it ignored (a shell's background job) would otherwise not stop on it."""
+    too, since a process started with it ignored (a shell's background job) would otherwise not stop on it. The
+    worker's loop catches the interrupt and waits for its jobs; one that comes before the loop runs, again during that
+    wait, or while the handlers change, ends here."""
     if threading.current_thread() is not threading.main_thread():
         run()
         return
     stops = (signal.SIGTERM, signal.SIGINT)
-    previous = {stop: signal.signal(stop, signal.default_int_handler) for stop in stops}
+    previous = {stop: signal.getsignal(stop) for stop in stops}
     try:
-        run()
-    finally:
-        for stop, handler in previous.items():
-            signal.signal(stop, handler if handler is not None else signal.SIG_DFL)
+        try:
+            for stop in stops:
+                signal.signal(stop, signal.default_int_handler)
+            run()
+        finally:
+            for stop, handler in previous.items():
+                signal.signal(stop, handler if handler is not None else signal.SIG_DFL)
+    except KeyboardInterrupt:
+        pass
 
 
 def _key(parser: argparse.ArgumentParser, name: str) -> bytes | None:

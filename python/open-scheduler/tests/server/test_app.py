@@ -4,7 +4,6 @@ checked as configured, one database, the host's own hooks or keys, the role map 
 
 import logging
 import os
-import sqlite3
 import stat
 import sys
 import threading
@@ -15,7 +14,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import event, text
+from sqlalchemy import text
 
 import open_scheduler.server.app as server_app
 import open_scheduler.server.blocks as server_blocks
@@ -425,11 +424,10 @@ def test_a_failed_insert_logs_no_webhooks_secret(minimal: dict[str, str], keys: 
     in the error a failing write raised."""
     app = engine(minimal, ROLE_MAP='{"admins": "owner"}')
 
-    def fault(conn: Any, cursor: Any, statement: str, parameters: Any, context: Any, many: bool) -> None:
-        if statement.startswith("INSERT INTO os_webhook "):
-            raise sqlite3.IntegrityError("simulated storage fault")
-
-    event.listen(server_state(app).database.engine, "before_cursor_execute", fault)
+    with server_state(app).database.engine.begin() as connection:
+        connection.exec_driver_sql(
+            "CREATE TRIGGER fault BEFORE INSERT ON os_webhook BEGIN SELECT RAISE(ABORT, 'simulated storage fault'); END"
+        )
     body = {"url": "https://hooks.example.com/b"}
     with TestClient(app) as client, pytest.raises(Exception, match="simulated storage fault") as raised:
         client.post("/v1/webhooks", json=body, headers=bearer(keys.rsa, "alice", "admins"))

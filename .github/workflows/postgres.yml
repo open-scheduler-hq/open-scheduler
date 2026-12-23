@@ -44,16 +44,17 @@ jobs:
           if [ "$passed" -eq 0 ]; then echo "run=true"; else echo "run=false"; fi | tee -a "$GITHUB_OUTPUT"
 
   postgres:
-    name: Python ${{ matrix.python }} · PostgreSQL ${{ matrix.postgres }}
+    name: Python ${{ matrix.python }} · PostgreSQL ${{ matrix.postgres }} · ${{ matrix.suite }}
     needs: wanted
     if: needs.wanted.outputs.run == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 60 # the library about 18 minutes, the app about 10: room for a slow runner
+    timeout-minutes: 60 # the library takes about 31 on a runner, the app 14 or more: in a row they passed the limit
     strategy:
       fail-fast: false
       matrix:
         python: ["3.11", "3.15"]
         postgres: ["15", "19"] # the oldest and the newest supported
+        suite: [library, app, plugins]
     services:
       postgres:
         image: postgres:${{ matrix.postgres }}
@@ -79,21 +80,25 @@ jobs:
           enable-cache: true
       # CI's SQLite jobs (ci.yml) run every other test; these are the ones that need PostgreSQL.
       - name: Library on PostgreSQL ${{ matrix.postgres }}
+        if: matrix.suite == 'library'
         working-directory: python
         env:
           OS_TEST_POSTGRES_URL: postgresql+psycopg://postgres:os@127.0.0.1:5432/os_test
-        run: uv run pytest -m postgres
+        run: uv run pytest -m postgres open-scheduler/tests
       - name: App on PostgreSQL ${{ matrix.postgres }}
+        if: matrix.suite == 'app'
         working-directory: python
         env:
           OS_TEST_POSTGRES_URL: postgresql+psycopg://postgres:os@127.0.0.1:5432/os_test
         run: uv run pytest -m postgres open-scheduler-app/tests
       - name: Template packs on PostgreSQL ${{ matrix.postgres }}
+        if: matrix.suite == 'plugins'
         working-directory: python
         env:
           OS_TEST_POSTGRES_URL: postgresql+psycopg://postgres:os@127.0.0.1:5432/os_test
         run: uv run pytest -m postgres open-scheduler-products/tests
       - name: AI plugin on PostgreSQL ${{ matrix.postgres }}
+        if: matrix.suite == 'plugins'
         working-directory: python
         env:
           OS_TEST_POSTGRES_URL: postgresql+psycopg://postgres:os@127.0.0.1:5432/os_test

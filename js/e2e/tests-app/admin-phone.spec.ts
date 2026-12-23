@@ -287,6 +287,9 @@ for (const viewport of [
       // Plugins and the data exports.
       await openSection(page, ORGANIZATION, 'app.admin.plugins', t);
       await fits(page, t('app.admin.plugins'), width);
+      // A permission's name has no space to break at: it stays in its column in any font.
+      const main = await page.getByRole('main').evaluate((it) => ({ text: it.scrollWidth, column: it.clientWidth }));
+      expect(main.text, 'the plugins’ lists').toBeLessThanOrEqual(main.column);
       await openSection(page, ORGANIZATION, 'app.admin.data', t);
       await fits(page, t('app.admin.data'), width);
       await page.getByLabel(t('app.data.resourcesScope.one'), { exact: true }).check();

@@ -171,9 +171,12 @@ def worker(settings: AppSettings) -> int:
         housekeeping(state)
         keeper = Housekeeper(state)
         keeper.start()
-        print("worker started", flush=True)
-        with _stops_raise():
-            state.scheduler.run_worker(drain=GRACE_S)
+        try:
+            with _stops_raise():
+                print("worker started", flush=True)  # from here on a stop is graceful
+                state.scheduler.run_worker(drain=GRACE_S)
+        except KeyboardInterrupt:
+            pass  # it came before the worker's loop, which catches it, or again while that waited for its jobs
         print("worker stopped", flush=True)
         return 0
     finally:

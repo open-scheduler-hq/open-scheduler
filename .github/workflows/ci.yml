@@ -46,13 +46,14 @@ jobs:
         run: uv run ruff check . && uv run ruff format --check . && uv run pyright
 
   python:
-    name: Python ${{ matrix.python }} · SQLite
+    name: Python ${{ matrix.python }} · SQLite · ${{ matrix.suite }}
     runs-on: ubuntu-latest
-    timeout-minutes: 45 # the library alone takes about 18 on a runner
+    timeout-minutes: 45 # the library takes up to 28 on a runner, the app 14: in a row they passed the limit
     strategy:
       fail-fast: false
       matrix:
         python: ["3.11", "3.15"] # the oldest and the newest supported
+        suite: [library, app, plugins]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -63,26 +64,35 @@ jobs:
           python-version: ${{ matrix.python }}
           enable-cache: true
       - name: Library
+        if: matrix.suite == 'library'
         working-directory: python
-        run: uv run pytest
+        run: uv run pytest open-scheduler/tests
       - name: App
+        if: matrix.suite == 'app'
         working-directory: python
         run: uv run pytest open-scheduler-app/tests
       - name: Template packs
+        if: matrix.suite == 'plugins'
         working-directory: python
         run: uv run pytest open-scheduler-products/tests
       - name: AI plugin
+        if: matrix.suite == 'plugins'
         working-directory: python
         run: uv run pytest open-scheduler-ai/tests
       - name: Demo host
+        if: matrix.suite == 'plugins'
         working-directory: examples/fastapi
         run: uv run pytest
 
   lowest:
     # What a host with older packages gets: the lowest versions the pyproject.toml files allow (`just test-lowest`).
-    name: Python 3.11 · lowest direct versions
+    name: Python 3.11 · lowest direct versions · ${{ matrix.suite }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [library, app, plugins]
     env:
       UV_LOCKED: "0" # this job resolves anew, in its own checkout; the committed uv.lock holds the newest versions
     steps:
@@ -99,15 +109,19 @@ jobs:
         run: uv sync --resolution lowest-direct --python 3.11
       # Without the API reference's check: the reference is generated with the locked versions.
       - name: Library
+        if: matrix.suite == 'library'
         working-directory: python
-        run: uv run --no-sync pytest --ignore=open-scheduler/tests/test_openapi_drift.py
+        run: uv run --no-sync pytest --ignore=open-scheduler/tests/test_openapi_drift.py open-scheduler/tests
       - name: App
+        if: matrix.suite == 'app'
         working-directory: python
         run: uv run --no-sync pytest open-scheduler-app/tests
       - name: Template packs
+        if: matrix.suite == 'plugins'
         working-directory: python
         run: uv run --no-sync pytest open-scheduler-products/tests
       - name: AI plugin
+        if: matrix.suite == 'plugins'
         working-directory: python
         run: uv run --no-sync pytest open-scheduler-ai/tests
 

@@ -2,6 +2,7 @@
 command line with the app's entry point installed: every command reads the environment `serve` reads; only `app
 serve` and `app migrate` create anything."""
 
+import io
 import os
 import re
 import signal
@@ -508,6 +509,42 @@ def test_the_worker_runs_the_jobs_with_the_apps_hooks_and_the_housekeeping(
         assert s.scalar(select(SessionRow.id).where(SessionRow.user_id == alice.id)) is None  # the housekeeping ran
     with seen[0].session(tenant, User(id=str(alice.id))) as s:
         assert [notice.kind for notice in s.notices.list().items] == ["booking.requested"]
+
+
+@pytest.mark.parametrize("window", ["as it says it started", "before its loop"])
+def test_a_stop_right_after_the_worker_started_is_graceful_too(
+    window: str, database: Database, tmp_path: Path, environ: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As the library's worker: a pod replaced the moment it started stops with 0, though no loop runs yet to catch the
+    interrupt."""
+    environ(app_environ(database, tmp_path / "data"))
+    assert run("app", "migrate") == 0
+
+    class Out(io.StringIO):
+        def write(self, text: str, /) -> int:
+            written = super().write(text)
+            if window == "as it says it started" and "worker started" in text:
+                signal.raise_signal(signal.SIGINT)
+            return written
+
+    def stopped(self: Scheduler, **_: object) -> bool:
+        signal.raise_signal(signal.SIGTERM)
+        return True
+
+    out = Out()
+    monkeypatch.setattr(sys, "stdout", out)
+    if window == "before its loop":
+        monkeypatch.setattr(Scheduler, "run_worker", stopped)
+    # Were the command not to take SIGTERM, one test fails rather than the whole run ending.
+    before = signal.signal(signal.SIGTERM, signal.default_int_handler)
+    try:
+        code = run("app", "worker")
+    except KeyboardInterrupt:  # it would end pytest itself
+        pytest.fail("the interrupt escaped the worker command")
+    finally:
+        signal.signal(signal.SIGTERM, before)
+    assert code == 0
+    assert out.getvalue().endswith("worker stopped\n")
 
 
 def free_port() -> int:

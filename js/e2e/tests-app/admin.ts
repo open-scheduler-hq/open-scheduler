@@ -29,8 +29,9 @@ export async function openSection(page: Page, area: string, label: string, t: Te
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(t(label));
 }
 
-/** Opens a row's folded actions, when they're folded. */
+/** Opens a row's folded actions, when they're folded: once the row is there, since a list comes after its heading. */
 export async function openRowActions(row: Locator): Promise<void> {
+  await expect(row).toBeVisible();
   const fold = row.getByRole('button', { name: /^(Actions for|Aktionen für)/ });
   if ((await fold.count()) > 0 && (await fold.getAttribute('aria-expanded')) !== 'true') await fold.click();
 }

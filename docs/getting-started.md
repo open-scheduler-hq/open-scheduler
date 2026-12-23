@@ -3027,12 +3027,14 @@ resource_type_id}`) of the field's types; without them it shows the stored id, r
 admin screens use it.
 
 **What the user may do.** `GET /v1/me` answers the user, as your `get_current_user` hook gives them, and whether they
-are a tenant admin: `{"user": {"id": "bob", "display_name": "Bob", "groups": ["staff"]}, "tenant_admin": false}`, or 401
-without a user.
+are a tenant admin: `{"user": {"id": "bob", "display_name": "Bob", "groups": ["staff"]}, "tenant_admin": false,
+"permissions": null}`, or 401 without a user. With `workspace_id`, `permissions` lists what the roles assigned to the user
+give them in that workspace, the tenant-wide ones too (404 for a workspace they may not view). It doesn't ask your hook:
+use `actions`, below, when your hook or a role map decides.
 `GET /v1/workspaces` with `include=actions` adds `actions` to each page: a map from each workspace's id to what the user
 may do there, from `book`, `book_others`, `approve`, `override` and `admin`; it asks your hook five times per workspace. The timeline read carries the same `actions`, the
 `user`, and, in each booking's `allowed`, `view_private` where the type has private fields and the user may see them.
-These are hints for the UI, each asked of your `authorize` hook (section 9); every write is still checked as before.
+`actions` and `allowed` are hints for the UI, each asked of your `authorize` hook (section 9); every write is still checked as before.
 
 ### Repeating bookings
 

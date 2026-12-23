@@ -331,7 +331,8 @@ PIN = re.compile(r"^([A-Za-z0-9._-]+)==([^\s;\\]+)", re.MULTILINE)
 def test_the_build_constraints_pin_every_build_requirement_by_hash() -> None:
     """Each package's [build-system] requires is pinned there, each pin with its hashes (`uv build --require-hashes`
     refuses anything else), hatchling at the version the tests build with (uv.lock). After hatchling moves in uv.lock:
-    the command at the file's top writes it again."""
+    the command at the file's top writes it again. `just test-lowest` rewrites its copy's uv.lock with the lowest
+    versions, which nothing is built with."""
     import tomllib
 
     from packaging.requirements import Requirement
@@ -347,8 +348,28 @@ def test_the_build_constraints_pin_every_build_requirement_by_hash() -> None:
             name = canonicalize_name(requirement.name)
             assert name in pins and requirement.specifier.contains(pins[name]), (path.parent.name, given, pins)
     lock = tomllib.loads((REPO / "python" / "uv.lock").read_text(encoding="utf-8"))
+    if lock.get("options", {}).get("resolution-mode", "highest") != "highest":
+        return
     [locked] = [package["version"] for package in lock["package"] if package["name"] == "hatchling"]
     assert pins["hatchling"] == locked, "hatchling moved in uv.lock: write python/build-constraints.txt again"
+
+
+@pytest.mark.parametrize(("name", "job"), [("ci.yml", "python"), ("ci.yml", "lowest"), ("postgres.yml", "postgres")])
+def test_the_python_jobs_run_every_suite(name: str, job: str) -> None:
+    """The suites run side by side, one job each (in a row they passed the job's time limit). Each has its steps, by
+    its name, so none is a job that tests nothing; and between them they run every package's tests."""
+    found = yaml.safe_load((REPO / ".github" / "workflows" / name).read_text(encoding="utf-8"))["jobs"][job]
+    given = [step for step in found["steps"] if "pytest" in step.get("run", "")]
+    wanted = [re.fullmatch(r"matrix\.suite == '([^']+)'", step.get("if", "")) for step in given]
+    assert all(wanted), [step["name"] for step in given]
+    assert {match[1] for match in wanted if match} == set(found["strategy"]["matrix"]["suite"])
+    assert "${{ matrix.suite }}" in found["name"]
+    run = " ".join(step["run"] for step in given)
+    for tests in sorted((REPO / "python").glob("*/tests")):
+        assert re.search(rf"pytest( \S+)* {tests.parent.name}/tests( |$)", run), tests.parent.name
+    option = {"python": "uv run pytest", "lowest": "uv run --no-sync pytest", "postgres": "uv run pytest -m postgres"}
+    assert all(step["run"].startswith(option[job]) for step in given), run
+    assert job != "python" or "examples/fastapi" in [step["working-directory"] for step in given]  # the demo host
 
 
 def test_every_build_of_the_packages_uses_the_build_constraints() -> None:

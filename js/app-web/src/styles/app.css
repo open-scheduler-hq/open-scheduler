@@ -1498,6 +1498,11 @@ a {
   max-width: 24rem;
 }
 
+/* A permission's or a template's name has no space to break at. */
+.plugin-adds {
+  overflow-wrap: anywhere;
+}
+
 .plain-list {
   margin: 0;
   padding: 0;

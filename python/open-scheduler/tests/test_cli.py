@@ -1,5 +1,6 @@
 """The `open-scheduler` command (spec §4.3, §5.7)."""
 
+import io
 import json
 import os
 import queue
@@ -672,6 +673,84 @@ def test_the_worker_command_prunes_when_it_starts_and_stops_on_a_signal(
             process.wait()
     assert process.stderr is not None
     assert "Traceback" not in process.stderr.read()
+
+
+class StopsWhenItSays(io.StringIO):
+    """Standard output where a stop arrives as `said` is written, before anything after it runs."""
+
+    def __init__(self, said: str) -> None:
+        super().__init__()
+        self._said = said
+
+    def write(self, text: str, /) -> int:
+        written = super().write(text)
+        if self._said in text:
+            signal.raise_signal(signal.SIGINT)
+        return written
+
+
+@pytest.mark.parametrize("window", ["as it says it started", "before its loop"])
+def test_a_stop_right_after_the_worker_started_is_graceful_too(
+    window: str, worker_env: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A service manager may stop a worker that has only just started: it stops as it does later, without a traceback
+    and with 0, though no loop runs yet to catch the interrupt."""
+    url = upgraded(tmp_path, capsys)
+    out = StopsWhenItSays("worker started" if window == "as it says it started" else "never said")
+    worker_env.setattr(sys, "stdout", out)
+
+    def stopped(self: Scheduler, **options: Any) -> bool:
+        signal.raise_signal(signal.SIGTERM)
+        return True
+
+    if window == "before its loop":
+        worker_env.setattr(Scheduler, "run_worker", stopped)
+    # Were the command not to take SIGTERM, one test fails rather than the whole run ending.
+    before = signal.signal(signal.SIGTERM, signal.default_int_handler)
+    try:
+        code = main(["worker", "--url", url])
+    except KeyboardInterrupt:  # it would end pytest itself
+        pytest.fail("the interrupt escaped the worker command")
+    finally:
+        signal.signal(signal.SIGTERM, before)
+    assert code == 0
+    assert out.getvalue().endswith("worker stopped\n")
+
+
+@pytest.mark.parametrize(
+    ("change", "stop"),
+    [(1, signal.SIGTERM), (3, signal.SIGINT)],
+    ids=["while it takes the signals", "while it gives them back"],
+)
+def test_a_stop_while_the_signals_handlers_change_is_graceful_too(
+    change: int,
+    stop: signal.Signals,
+    worker_env: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    url = upgraded(tmp_path, capsys)
+    worker_env.setattr(Scheduler, "run_worker", lambda self, **options: True)  # pyright: ignore[reportUnknownLambdaType]
+    real, changes = signal.signal, 0
+
+    def changed(which: signal.Signals, handler: Any) -> Any:
+        nonlocal changes
+        before = real(which, handler)
+        changes += 1
+        if changes == change:
+            signal.raise_signal(stop)
+        return before
+
+    # Were the command not to take SIGTERM first, this test fails rather than the whole run ending.
+    before = real(signal.SIGTERM, signal.default_int_handler)
+    worker_env.setattr(signal, "signal", changed)
+    try:
+        code = main(["worker", "--url", url])
+    except KeyboardInterrupt:  # it would end pytest itself
+        pytest.fail("the interrupt escaped the worker command")
+    finally:
+        real(signal.SIGTERM, before)
+    assert code == 0 and changes >= change
 
 
 # --- plugins (M4 spec §2.3, §6) -----------------------------------------------------------------------------------

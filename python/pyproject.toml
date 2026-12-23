@@ -111,3 +111,4 @@ reportMissingTypeStubs = false
 testpaths = ["open-scheduler/tests"]
 markers = ["postgres: needs a PostgreSQL server (OS_TEST_POSTGRES_URL)"]
 addopts = "-q"
+faulthandler_timeout = 600 # a test that hangs says where, before its CI job runs out of time

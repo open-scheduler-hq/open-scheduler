@@ -149,11 +149,16 @@ test('Bob books Room 2 but may not approve it, in the menu or through the API; A
   const bobs = await browser.newPage();
   const bobErrors = await watchErrors(bobs);
   await signIn(bobs, 'bob');
-  const me = await json<{ user: { id: string; display_name: string; groups: string[] }; tenant_admin: boolean }>(
-    bobs.request,
-    'me',
-  );
-  expect(me).toEqual({ user: { id: 'bob', display_name: 'Bob Member', groups: ['staff'] }, tenant_admin: false });
+  const me = await json<{
+    user: { id: string; display_name: string; groups: string[] };
+    tenant_admin: boolean;
+    permissions: string[] | null;
+  }>(bobs.request, 'me');
+  expect(me).toEqual({
+    user: { id: 'bob', display_name: 'Bob Member', groups: ['staff'] },
+    tenant_admin: false,
+    permissions: null, // no workspace asked for
+  });
   const at = await rooms(bobs.request);
   const made = await api(bobs.request, 'POST', 'bookings', {
     booking_type_id: at.meeting,
