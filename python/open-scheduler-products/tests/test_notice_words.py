@@ -5,10 +5,12 @@ German), and Planning's never says booking or type either. The words are the web
 (`js/app-web/src/products/equipment/admin-words.ts`, `test/planning.ts`)."""
 
 import re
+from datetime import UTC, datetime
 from typing import Final
 
 import pytest
 
+from open_scheduler.notices.texts import render
 from open_scheduler.plugins.declarations import notice_text_key
 from open_scheduler_products.plugin import ProductsPlugin
 from open_scheduler_products.texts import MESSAGES
@@ -36,7 +38,8 @@ PRODUCTS: Final = ("products.leave", "products.equipment", "products.planning")
 
 def notice_keys() -> dict[str, list[str]]:
     """Per product, the keys of its notices' texts: its booking notices' (`notice_texts`), and its own notice kinds'
-    (reminders), each a title, numbered lines, and the name the notice settings show."""
+    (reminders), each a title, numbered lines, and the name the notice settings show; and the words a title says for
+    a value it lacks (`<key>.missing.<name>`, under the kind's key or one it starts with)."""
     plugin = ProductsPlugin()
     starts: dict[str, list[str]] = {
         product.id: list(product.notice_texts.values()) for product in plugin.products() if product.id in PRODUCTS
@@ -55,6 +58,7 @@ def notice_keys() -> dict[str, list[str]]:
             name
             for name in MESSAGES["en"]
             if any(name in (f"{k}.title", f"{k}.name") or name.startswith(f"{k}.line.") for k in keys)
+            or any(f"{k}.".startswith(f"{name.split('.missing.')[0]}.") for k in keys if ".missing." in name)
         ]
     return found
 
@@ -103,3 +107,51 @@ def test_the_check_finds_the_engines_words() -> None:
     assert BOOKING["en"].findall("Booked for you: a type") == ["Booked", "type"]
     assert BOOKING["de"].findall("Gebucht: Buchung, Art, Typ; Arten") == ["Gebucht", "Buchung", "Art", "Typ"]
     assert ENGINE["en"].findall(said("{resource} is due back")) == []
+
+
+WHEN: Final = (datetime(2027, 3, 1, 8, tzinfo=UTC), datetime(2027, 3, 1, 10, tzinfo=UTC))
+OTHERS: Final = {"count": "3", "until": "2027-04-01"}
+"""A title's values besides the names it may lack."""
+
+
+def title(key: str, language: str, **values: str) -> str:
+    return render(key.removesuffix(".title"), MESSAGES, {**OTHERS, **values}, WHEN, language, "UTC").title
+
+
+@pytest.mark.parametrize("language", ["en", "de"])
+@pytest.mark.parametrize("product", PRODUCTS)
+def test_a_title_lacking_its_names_has_no_gap_and_says_the_products_words(product: str, language: str) -> None:
+    """A name a title lacks (the person or the item deleted before the notice was made, a reader who no longer sees
+    the booking) is a word: the product's, else the core's ("someone"); never a gap, and never the engine's words."""
+    for key in [k for k in notice_keys()[product] if k.endswith(".title")]:
+        found = title(key, language)
+        assert found == found.strip() and "  " not in found and "()" not in found, (key, found)
+        assert not found[:1].islower(), (key, found)
+        words = ENGINE[language].findall(found) + (BOOKING[language].findall(found) if product == PRODUCTS[2] else [])
+        assert words == [], (key, found)
+
+
+@pytest.mark.parametrize(
+    ("key", "values", "english", "german"),
+    [
+        ("products.leave.notice.withdrawn", {"type": "Urlaub"}, "Urlaub for someone withdrawn",
+         "Urlaub für jemanden zurückgezogen"),
+        ("products.leave.notice.requested", {}, "Someone asked for leave", "Jemand hat beantragt: Abwesenheit"),
+        ("products.leave_waiting", {}, "A leave request from someone is still waiting for you",
+         "Ein Antrag auf Abwesenheit von jemandem wartet noch auf Sie"),
+        ("products.planning.notice.booking.changed", {}, "Someone’s allocation on a project changed",
+         "Zuteilung von jemandem für ein Projekt wurde geändert"),
+        ("products.planning.notice.series.booked_for_you", {}, "You’re planned on a project, repeating",
+         "Sie sind wiederkehrend für ein Projekt eingeplant"),
+        ("products.equipment.notice.approved", {"type": "Instruments"}, "Booking approved: an item (Instruments)",
+         "Buchung genehmigt: ein Gegenstand (Instruments)"),
+        ("products.equipment_return_due", {}, "An item is due back", "Ein Gegenstand: Rückgabe steht an"),
+        ("products.qualification_expiring", {}, "Your qualification for an item ends soon",
+         "Ihre Einweisung für einen Gegenstand endet bald"),
+    ],
+)  # fmt: skip
+def test_the_words_for_a_missing_name_fit_each_title(
+    key: str, values: dict[str, str], english: str, german: str
+) -> None:
+    """German declines them: "für jemanden", "von jemandem"; the products say their own kind of thing."""
+    assert (title(key, "en", **values), title(key, "de", **values)) == (english, german)

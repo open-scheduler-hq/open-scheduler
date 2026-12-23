@@ -9,13 +9,16 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
+import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
 from alembic.script import ScriptDirectory
-from sqlalchemy import Connection, Engine, create_engine, event, inspect, select
+from sqlalchemy import Connection, Engine, create_engine, event, inspect, make_url, select, text
+from sqlalchemy.exc import IntegrityError
 from standardwebhooks.webhooks import Webhook as StandardWebhook
 
 from open_scheduler import __version__
@@ -45,7 +48,7 @@ from open_scheduler.storage import Database
 from open_scheduler.storage.migrate import alembic_config
 from open_scheduler.storage.models import Event
 
-from .conftest import REAL_ENTRY_POINTS, library_entry_points
+from .conftest import POSTGRES_URL, REAL_ENTRY_POINTS, library_entry_points
 from .plugins.notes import NOTES, Note
 from .service.build import at, book, booking_type, place, resource, resource_type, workspace
 from .service.receivers import Receiver
@@ -109,6 +112,45 @@ def test_every_command_hides_a_failed_statements_values(tmp_path: Path) -> None:
     finally:
         event.remove(Engine, "engine_connect", connected)
     assert seen and all(seen), seen
+
+
+@pytest.mark.skipif(not POSTGRES_URL, reason="OS_TEST_POSTGRES_URL is not set")
+def test_db_upgrade_keeps_postgresqls_detail_out_of_a_failed_statements_error() -> None:
+    """Follow-up of security review L1: `db upgrade`'s own engine hid a failed statement's values, but not PostgreSQL's
+    own words for it, whose DETAIL shows them (`Key (v)=(…) already exists`)."""
+    assert POSTGRES_URL
+    secret = "whsec_" + "MARKER"
+    schema = f"os_test_cli_{uuid.uuid4().hex[:12]}"
+    admin = create_engine(POSTGRES_URL)
+    with admin.begin() as connection:
+        connection.execute(text(f'CREATE SCHEMA "{schema}"'))
+    url = make_url(POSTGRES_URL).update_query_dict({"options": f"-csearch_path={schema}"})
+    engines: list[Engine] = []
+
+    def connected(connection: Connection) -> None:
+        engines.append(connection.engine)
+
+    event.listen(Engine, "engine_connect", connected)
+    try:
+        assert main(["db", "upgrade", "--url", url.render_as_string(hide_password=False)]) == 0
+        event.remove(Engine, "engine_connect", connected)
+        assert engines
+        for engine in set(engines):
+            with engine.connect() as connection:
+                connection.execute(text("CREATE TEMP TABLE os_t (v TEXT CONSTRAINT os_t_v_key UNIQUE)"))
+                connection.execute(text("INSERT INTO os_t VALUES (:v)"), {"v": secret})
+                with pytest.raises(IntegrityError) as raised:
+                    connection.execute(text("INSERT INTO os_t VALUES (:v)"), {"v": secret})
+            engine.dispose()
+            logged = "".join(traceback.format_exception(raised.value))
+            assert secret not in logged
+            assert "SQLSTATE 23505, constraint os_t_v_key" in logged
+    finally:
+        if event.contains(Engine, "engine_connect", connected):
+            event.remove(Engine, "engine_connect", connected)
+        with admin.begin() as connection:
+            connection.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))
+        admin.dispose()
 
 
 @pytest.mark.skipif(os.name != "posix", reason="file modes are POSIX's")

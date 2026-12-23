@@ -1,5 +1,5 @@
 /** A button that shows and hides a panel (a header menu): Escape, a click elsewhere and a navigation close it. */
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { createContext, type FocusEvent, type ReactNode, useContext, useEffect, useId, useRef, useState } from 'react';
 import { useLocation } from 'react-router';
 
 /**
@@ -18,18 +18,35 @@ export function useOnNavigation(handler: () => void): void {
   }, [location.key]);
 }
 
+/** Closes the menu around its caller (nothing outside one). */
+const Close = createContext<() => void>(() => undefined);
+
+/**
+ * Closes the Disclosure the caller is in: an entry that opens a form in place, on its own, before the form takes the
+ * focus. The focus leaving can't do it in Safari, where a clicked button gets no focus and the menu has none to lose.
+ */
+export function useCloseDisclosure(): () => void {
+  return useContext(Close);
+}
+
 export function Disclosure(props: {
   label: ReactNode;
   ariaLabel?: string;
   className?: string;
   /** Whether it's open when first drawn (an admin tree's entry reopening its actions after a move). */
   initialOpen?: boolean;
+  /**
+   * Whether the focus leaving it for elsewhere on the page closes it (a row's menu, left by keyboard for the next row);
+   * a dialog opened from it doesn't. An entry that opens a form closes it itself (`useCloseDisclosure`).
+   */
+  closeOnFocusOut?: boolean;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(props.initialOpen ?? false);
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
+  const close = useRef(() => setOpen(false)).current;
 
   useOnNavigation(() => setOpen(false));
 
@@ -57,8 +74,19 @@ export function Disclosure(props: {
     };
   }, [open]);
 
+  // Only to somewhere else: an entry the panel replaces (a question asked in place) leaves no element to go to.
+  const left = (event: FocusEvent<HTMLDivElement>) => {
+    const next = event.relatedTarget;
+    if (next instanceof Element && !root.current?.contains(next) && !next.closest('dialog[open]')) setOpen(false);
+  };
+
   return (
-    <div ref={root} className={props.className ? `disclosure ${props.className}` : 'disclosure'}>
+    // biome-ignore lint/a11y/noStaticElementInteractions: the focus leaving its entries bubbles here.
+    <div
+      ref={root}
+      className={props.className ? `disclosure ${props.className}` : 'disclosure'}
+      onBlur={props.closeOnFocusOut ? left : undefined}
+    >
       <button
         ref={button}
         type="button"
@@ -71,7 +99,7 @@ export function Disclosure(props: {
         {props.label}
       </button>
       <div id={id} className="disclosure-panel" hidden={!open}>
-        {props.children}
+        <Close.Provider value={close}>{props.children}</Close.Provider>
       </div>
     </div>
   );

@@ -187,6 +187,34 @@ function treeEntry(page: Page, name: string): Locator {
 }
 
 /**
+ * The Catalogue's tree on a phone (M10 spec §6.3): no entry wider than the screen, and each entry's actions (a group's
+ * "Add an item inside" beside its menu) on one line. The message names the entries that don't.
+ */
+async function catalogueFits(page: Page): Promise<void> {
+  const width = page.viewportSize()?.width ?? 0;
+  const found = await page.evaluate((screen) => {
+    const out = [...document.querySelectorAll('.catalogue-entry')].flatMap((entry) => {
+      const name = entry.querySelector('.catalogue-entry-name')?.textContent ?? '';
+      const middles = [
+        ...entry.querySelectorAll(
+          ':scope > .catalogue-actions > .button, :scope > .catalogue-actions .disclosure-button',
+        ),
+      ].map((control) => {
+        const box = control.getBoundingClientRect();
+        return box.top + box.height / 2;
+      });
+      return [
+        ...(entry.getBoundingClientRect().right > screen + 0.5 ? [`${name}: wider than the screen`] : []),
+        ...(Math.max(...middles) - Math.min(...middles) > 1 ? [`${name}: its actions on more than one line`] : []),
+      ];
+    });
+    return { scrolled: document.documentElement.scrollWidth, out };
+  }, width);
+  expect(found.out).toEqual([]);
+  expect(found.scrolled).toBeLessThanOrEqual(width);
+}
+
+/**
  * Draws from `from` to `to` (hours of the day: 8.1 is six minutes past eight) on `day`'s column of the rooms' calendar,
  * which starts its day view at 7 AM.
  */
@@ -372,6 +400,27 @@ for (const run of RUNS) {
         has: page.getByRole('link', { name: words.imported[1], exact: true }),
       });
       await expect(pair).toContainText(filled(t('app.equipment.catalogue.units'), { count: 2 }));
+      // On a phone each entry and its actions fit the screen, its actions on one line, the group's open menu too.
+      if (!desktop) await catalogueFits(page);
+      await openRowActions(group);
+      if (!desktop) {
+        const panel = (await group.locator('.disclosure-panel').boundingBox()) ?? { x: -1, width: 0 };
+        expect(panel.x, JSON.stringify(panel)).toBeGreaterThanOrEqual(0);
+        expect(panel.x + panel.width, JSON.stringify(panel)).toBeLessThanOrEqual(page.viewportSize()?.width ?? 0);
+      }
+      // Rename closes the menu, its field takes the focus (Safari gives a clicked button none, so the menu never had
+      // it to lose); Cancel gives the focus back to the menu.
+      const groupMenu = group.getByRole('button', { name: t('app.admin.actionsFor', { name: words.group }) });
+      await group.getByRole('button', { name: t('app.equipment.catalogue.rename'), exact: true }).click();
+      await expect(groupMenu).toHaveAttribute('aria-expanded', 'false');
+      const newName = page.getByLabel(t('app.equipment.catalogue.newName', { name: words.group }), { exact: true });
+      await expect(newName).toBeVisible();
+      await expect(newName).toBeFocused();
+      await page
+        .locator('form.catalogue-group-form')
+        .getByRole('button', { name: t('app.cancel'), exact: true })
+        .click();
+      await expect(groupMenu).toBeFocused();
       await openRowActions(group);
       await group.getByRole('link', { name: t('app.equipment.catalogue.qr'), exact: true }).click();
       await expect(viewHeading(page)).toHaveText(t('app.equipment.admin.qr'));

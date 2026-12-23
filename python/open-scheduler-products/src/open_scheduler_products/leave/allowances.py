@@ -4,7 +4,11 @@ year; a changed default or a move to another location applies from the next one,
 someone mid-year (HR grants the difference by hand when they want it now). A personal allowance always wins.
 
 The decision is `plan_rows`, without a session; the rest reads and writes as the plugin, after a route's own check or
-in the plugin's handler and jobs, and locks the directory row first, so two runs take turns."""
+in the plugin's handler and jobs, and locks the directory row first, so two runs take turns.
+
+Writing an allowance locks its quota, and booking writes lock quotas before resources: `sync_allowances` takes every
+quota it may write first, in id order, and a write that changes a person's row before it brings their allowances in
+step calls `hold_allowances` first, before that row, or it would deadlock with a leave request on the person."""
 
 import uuid
 from collections.abc import Collection, Iterable, Sequence
@@ -27,7 +31,7 @@ from open_scheduler.schemas import (
     ResourceOut,
 )
 from open_scheduler.service import SchedulerSession
-from open_scheduler.storage.models import QuotaAllowance
+from open_scheduler.storage.models import Quota, QuotaAllowance
 
 from ..directory import lock_directory
 from ..models import FormerRow, LeaveAllowanceRow, LeaveDefaultRow, LocationRow
@@ -44,6 +48,7 @@ __all__ = [
     "copy_defaults",
     "drop_location",
     "drop_quota",
+    "hold_allowances",
     "leave_quotas",
     "leave_workspace_id",
     "next_period_start",
@@ -238,13 +243,15 @@ def sync_allowances(
             quotas = [q for q in quotas if q.id in wanted]
         if not quotas:
             return 0
+        defaults = _defaults(s)
+        # booking writes lock quotas, then resources: every quota this may write, now, before any of them
+        _lock(s, {q.id for q in quotas} & {quota for quota, _ in defaults})
         if person_ids is None:
             found = people(session, directory.person_type_id)
         else:
             found = list(session.resources.get_many(set(person_ids)).values())
         formers = set(s.scalars(select(FormerRow.resource_id)))
         chosen = [p for p in found if p.resource_type_id == directory.person_type_id and p.id not in formers]
-        defaults = _defaults(s)
         rows_of = _all_rows(s, [q.id for q in quotas], None if person_ids is None else [p.id for p in chosen])
         todays: dict[uuid.UUID | None, date] = {}
         written = 0
@@ -269,6 +276,29 @@ def sync_allowances(
                         _delete(session, s, change.id)
                     written += 1
         return written
+
+
+def hold_allowances(session: SchedulerSession) -> None:
+    """Lock now, in id order, every quota `sync_allowances` may write an allowance of later in this write: Leave's
+    quotas with a location's default. A write that changes a person's row and then brings their allowances in step
+    (People's edit, the import, the plugin's handler) calls it before that row, so it takes the quotas before the
+    resources, as booking writes do (the directory row first, then the plan's row, the quotas, the resources). Without
+    Leave or People it does nothing."""
+    leave = session.products.workspace_ids().get(LEAVE)
+    if leave is None:
+        return
+    with session.write() as s:
+        if lock_directory(s) is None:
+            return
+        defaulted = select(LeaveDefaultRow.quota_id)
+        _lock(s, set(s.scalars(select(Quota.id).where(Quota.workspace_id == leave, Quota.id.in_(defaulted)))))
+
+
+def _lock(s: Session, quotas: Collection[uuid.UUID]) -> None:
+    """Hold the quotas (PostgreSQL: `FOR UPDATE`, in id order; SQLite's write lock holds them already), as the core's
+    allowance writes and booking writes lock them."""
+    if quotas:
+        s.execute(select(Quota.id).where(Quota.id.in_(sorted(quotas))).order_by(Quota.id).with_for_update()).all()
 
 
 def _location_ids(s: Session) -> list[uuid.UUID]:

@@ -10,7 +10,7 @@ from sqlalchemy import delete, update
 from open_scheduler.plugins import Delivery
 from open_scheduler.service import Scheduler
 from open_scheduler.storage import Database
-from open_scheduler.storage.models import RoleAssignment, Workspace
+from open_scheduler.storage.models import BookingType, RoleAssignment, Workspace
 
 from ..plugins.product_plugin import MESSAGES, Shelf
 from . import notice_build as nb
@@ -60,6 +60,27 @@ def test_a_title_alone_keeps_the_generic_lines(db: Database, office: Office, mon
     texts = requested(db, office, Shelf())["chris"].texts("en", "UTC")
     assert texts.title == "Desk request: Leave"
     assert "What: Leave" in texts.lines
+
+
+@pytest.mark.parametrize("lines", [True, False])
+def test_a_products_title_says_its_own_word_for_a_value_it_lacks(
+    db: Database, office: Office, monkeypatch: pytest.MonkeyPatch, lines: bool
+) -> None:
+    """Chris may approve the request but not see a private one: once its type is private, his title lacks the type's
+    name, and says the product's word for it (`<key>.missing.<name>`), with its own lines or the generic ones."""
+    english = {
+        **{k: v for k, v in MESSAGES["en"].items() if lines or not k.startswith("shelf.notice.requested.line")},
+        "shelf.notice.missing.type": "a desk",
+    }
+    monkeypatch.setitem(MESSAGES, "en", english)
+
+    def private() -> None:
+        with db.session(nb.TENANT) as s:
+            s.execute(update(BookingType).where(BookingType.id == office.leave.id).values(privacy="private"))
+            s.commit()
+
+    texts = requested(db, office, Shelf(), before_delivery=private)["chris"].texts("en", "UTC")
+    assert texts.title == "Desk request: a desk"
 
 
 def test_a_plain_workspace_uses_the_generic_texts(db: Database, office: Office) -> None:

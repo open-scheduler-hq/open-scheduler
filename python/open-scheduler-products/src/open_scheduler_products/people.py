@@ -28,7 +28,7 @@ from open_scheduler.schemas import (
 from open_scheduler.service import SchedulerSession
 
 from .directory import directory, locked_directory
-from .leave.allowances import sync_allowances
+from .leave.allowances import hold_allowances, sync_allowances
 from .models import DirectoryRow, FormerRow, LinkConflictRow
 from .planning.access import PLANNING
 from .planning.capacity import follow_working_day, hold_quotas
@@ -277,6 +277,7 @@ def update_person(session: SchedulerSession, person_id: uuid.UUID, patch: Person
             changes["fields"] = {**current.fields, **_trimmed(patch.fields)}
         if changes:
             hold_quotas(session, [person_id])  # before the person's row, as booking writes lock them (spec §7.2)
+            hold_allowances(session)  # and Leave's, which their allowances are written in (spec §5.2)
             session.resources.update(person_id, ResourcePatch.model_validate(changes))
             with session.as_plugin():
                 sync_person(session, person_id)

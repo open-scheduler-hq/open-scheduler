@@ -13,7 +13,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from open_scheduler.storage import Database
-from open_scheduler.storage.db import engine_url
+from open_scheduler.storage.db import engine_url, hide_server_detail
 
 
 def test_hide_parameters_keeps_a_failed_statements_values_out_of_its_error(tmp_path: Path) -> None:
@@ -57,6 +57,84 @@ def test_a_failed_statement_on_either_database_names_no_value(db: Database) -> N
     logged = "".join(traceback.format_exception(raised.value))
     assert "os_no_such_table" in logged
     assert secret not in logged
+
+
+_TABLES = (
+    "CREATE TEMP TABLE os_p (id TEXT PRIMARY KEY)",
+    "CREATE TEMP TABLE os_t (v TEXT CONSTRAINT os_t_v_key UNIQUE, n TEXT NOT NULL,"
+    " c INTEGER CONSTRAINT os_t_c_check CHECK (c > 0), p TEXT CONSTRAINT os_t_p_fkey REFERENCES os_p (id))",
+)
+# A statement that fails, the SQLSTATE PostgreSQL answers, and the name its error keeps. PostgreSQL's DETAIL shows
+# the values: "Key (v)=(…) already exists", "Failing row contains (…)", "Key (p)=(…) is not present", a JSON's token
+# (and its CONTEXT the text); a data error's message quotes the value itself.
+_FAILING = (
+    ("INSERT INTO os_t VALUES (:v, 'x', 1, NULL)", "23505", "os_t_v_key"),
+    ("INSERT INTO os_t VALUES ('a', :v, -1, NULL)", "23514", "os_t_c_check"),
+    ("INSERT INTO os_t VALUES (:v || '-2', NULL, 1, NULL)", "23502", '"n"'),
+    ("INSERT INTO os_t VALUES ('b', 'x', 1, :v)", "23503", "os_t_p_fkey"),
+)
+_FAILING_ON_POSTGRESQL = (
+    ("SELECT CAST('{\"a\": ' || :v || '}' AS JSONB)", "22P02", "json"),
+    ("SELECT CAST(:v AS UUID)", "22P02", "uuid"),
+    # The server quotes the value as it is: a quote in it doesn't end it (`"a" whsec_… 'b' "c"`).
+    ("SELECT CAST('a\" ' || :v || ' ''b'' \"c\" ' || :v AS INTEGER)", "22P02", "integer"),
+    ("SELECT CAST('a\"' || chr(10) || :v || '\"' AS INTEGER)", "22P02", "integer"),
+)
+
+
+def test_the_servers_own_words_for_a_failed_statement_name_no_value(db: Database) -> None:
+    """Follow-up of security review L1: PostgreSQL's own text of a failed statement shows values in its DETAIL, which
+    `hide_parameters` doesn't reach. An engine that hides the parameters keeps the server's first line, with its
+    values out, and says the SQLSTATE and the constraint's name."""
+    secret = "whsec_" + "MARKER"
+    postgres = db.dialect_name == "postgresql"
+    with db.engine.connect() as connection:
+        for table in _TABLES:
+            connection.execute(text(table))
+        connection.execute(text("INSERT INTO os_t VALUES (:v, 'x', 1, NULL)"), {"v": secret})
+        connection.commit()
+        for statement, sqlstate, name in _FAILING + (_FAILING_ON_POSTGRESQL if postgres else ()):
+            with pytest.raises(DBAPIError) as raised:
+                connection.execute(text(statement), {"v": secret})
+            connection.rollback()
+            logged = "".join(traceback.format_exception(raised.value))
+            assert secret not in logged, statement
+            if postgres:
+                assert f"SQLSTATE {sqlstate}" in logged, logged
+                assert name in str(raised.value.orig), logged  # what the services tell a taken key by
+                assert getattr(raised.value.orig, "sqlstate", None) == sqlstate
+
+
+def test_a_hosts_engine_hides_the_servers_detail_when_asked(db: Database) -> None:
+    engine = create_engine(db.engine.url, hide_parameters=True)
+    hide_server_detail(engine)
+    hide_server_detail(engine)  # once is enough; twice changes nothing
+    try:
+        with engine.connect() as connection:
+            for table in _TABLES:
+                connection.execute(text(table))
+            connection.execute(text("INSERT INTO os_t VALUES ('MARKER', 'x', 1, NULL)"))
+            with pytest.raises(IntegrityError) as raised:
+                connection.execute(text("INSERT INTO os_t VALUES (:v, 'x', 1, NULL)"), {"v": "MARKER"})
+        assert "Key (v)" not in "".join(traceback.format_exception(raised.value))
+        assert ("SQLSTATE 23505, constraint os_t_v_key" in str(raised.value)) is (db.dialect_name == "postgresql")
+    finally:
+        engine.dispose()
+
+
+def test_the_servers_detail_stays_for_debugging(db: Database) -> None:
+    """`hide_parameters=False` shows the values, PostgreSQL's DETAIL too."""
+    database = Database(db.engine.url, hide_parameters=False)
+    try:
+        with database.engine.connect() as connection:
+            for table in _TABLES:
+                connection.execute(text(table))
+            connection.execute(text("INSERT INTO os_t VALUES ('MARKER', 'x', 1, NULL)"))
+            with pytest.raises(IntegrityError) as raised:
+                connection.execute(text("INSERT INTO os_t VALUES ('MARKER', 'x', 1, NULL)"))
+        assert ("DETAIL:  Key (v)=(MARKER) already exists" in str(raised.value)) is (db.dialect_name == "postgresql")
+    finally:
+        database.engine.dispose()
 
 
 def test_hide_parameters_is_for_the_engine_it_makes(tmp_path: Path) -> None:

@@ -24,9 +24,12 @@ from sqlalchemy.pool import QueuePool
 from open_scheduler.engine import Blocks
 from open_scheduler.errors import Forbidden, NotFound
 from open_scheduler.hooks import AuthCheck, User
+from open_scheduler.identity import KnownUsers
 from open_scheduler.schemas import (
     BookingTypeOut,
     LiveBookingOp,
+    LivePrivateOp,
+    LiveReloadOp,
     Principal,
     ResourceOut,
     RoleAssignmentIn,
@@ -611,3 +614,240 @@ def test_streams_end_after_fifteen_minutes_by_default(db: Database) -> None:
     for wrong in (timedelta(0), timedelta(seconds=-1)):
         with pytest.raises(ValueError, match="stream_max_age must be positive"):
             Scheduler(db, load_entry_points=False, stream_max_age=wrong)
+
+
+class Grouped(Decided):
+    """`Decided`, with `get_user`: each user as they are now, in the groups of `groups`; those in `gone` unknown."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.groups: dict[str, tuple[str, ...]] = {}
+        self.gone: set[str] = set()
+        self.failing = False
+        self.asked: int = 0  # get_user's calls
+
+    def get_user(self, tenant_id: str, user_id: str) -> User | None:
+        self.asked += 1
+        if self.failing:
+            raise RuntimeError("the directory is down")
+        return None if user_id in self.gone else User(id=user_id, groups=self.groups.get(user_id, ()))
+
+
+@dataclass
+class Staff:
+    """Gil views the team through the group `staff`, which no role event changes: only the host knows its members."""
+
+    scheduler: Scheduler
+    hooks: Grouped
+    setup: SchedulerSession
+    team: WorkspaceOut
+    room: ResourceOut
+    meeting: BookingTypeOut
+
+
+@pytest.fixture
+def staff(db: Database) -> Iterator[Staff]:
+    hooks = Grouped()
+    scheduler = Scheduler(db, hooks, load_entry_points=False)
+    scheduler.hub.ping_every = scheduler.hub.check_every = 60.0
+    with scheduler.session("acme", User(id="setup")) as setup:
+        team, room = workspace(setup, "Team"), resource(setup, "Room")
+        place(setup, team, room)
+        viewer = next(role for role in setup.roles.presets() if role.preset == "viewer")
+        group = Principal(kind="group", id="staff")
+        setup.role_assignments.create(RoleAssignmentIn(role_id=viewer.id, principal=group, workspace_id=team.id))
+        hooks.groups["gil"] = ("staff",)
+        yield Staff(scheduler, hooks, setup, team, room, booking_type(setup, team, "Meeting"))
+
+
+async def test_a_user_taken_out_of_the_group_that_lets_them_view_is_told_forbidden(staff: Staff) -> None:
+    """Follow-up of the 0.1.0 review: the host takes Gil out of `staff`, which writes nothing to the log. The stream
+    asks again as he is now (`get_user`) every `recheck_every`, and ends with `forbidden`, not after `max_age`."""
+    staff.scheduler.hub.recheck_every = 0.05
+    with staff.scheduler.session("acme", User(id="gil", groups=("staff",))) as gil:
+        stream = Watch(gil.stream(staff.team.id).messages())
+    try:
+        stream.ahead()
+        await until(lambda: staff.scheduler.hub.waiting("acme") == 1)
+        made = book(staff.setup, staff.meeting, at(9), at(10), staff.room)
+        assert booked(await stream.next()) == [made.id]  # rechecked meanwhile: still in the group
+        staff.hooks.groups["gil"] = ()
+        assert await stream.next() == StreamMessage("forbidden")
+        with pytest.raises(StopAsyncIteration):
+            await stream.next()
+    finally:
+        await stream.close()
+
+
+async def test_a_user_the_host_no_longer_knows_is_told_forbidden(staff: Staff) -> None:
+    staff.scheduler.hub.recheck_every = 0.05
+    with staff.scheduler.session("acme", User(id="gil", groups=("staff",))) as gil:
+        stream = Watch(gil.stream(staff.team.id).messages())
+    try:
+        staff.hooks.gone.add("gil")
+        assert await stream.next() == StreamMessage("forbidden")
+    finally:
+        await stream.close()
+
+
+async def test_a_failing_get_user_is_logged_and_asked_again_while_the_stream_goes_on(
+    staff: Staff, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A directory that is down denies nothing: restarting every minute would only load every timeline again. The
+    stream logs it and asks again at the next check, which narrows as usual once the directory answers."""
+    staff.scheduler.hub.recheck_every = 0.05
+    with staff.scheduler.session("acme", User(id="gil", groups=("staff",))) as gil:
+        stream = Watch(gil.stream(staff.team.id).messages())
+    try:
+        staff.hooks.failing = True
+        stream.ahead()
+        asked = staff.hooks.asked
+        await until(lambda: staff.hooks.asked >= asked + 2)
+        made = book(staff.setup, staff.meeting, at(9), at(10), staff.room)
+        assert booked(await stream.next()) == [made.id]
+        assert "the directory is down" in caplog.text
+        staff.hooks.failing = False
+        staff.hooks.groups["gil"] = ()
+        assert await stream.next() == StreamMessage("forbidden")
+    finally:
+        await stream.close()
+
+
+def owners_see_private(staff: Staff) -> BookingTypeOut:
+    """The group `owners` gets the owner role in the team, which may see private bookings; a private type there."""
+    owner = next(role for role in staff.setup.roles.presets() if role.preset == "owner")
+    owners = Principal(kind="group", id="owners")
+    staff.setup.role_assignments.create(
+        RoleAssignmentIn(role_id=owner.id, principal=owners, workspace_id=staff.team.id)
+    )
+    return booking_type(staff.setup, staff.team, "Sick", privacy="private", private_label="Away")
+
+
+async def test_a_group_the_host_adds_doesnt_widen_an_open_stream(staff: Staff) -> None:
+    """Review of the follow-up: a check only narrows. Gil opened the stream as a member of `staff`; the host now also
+    lists him in `owners`, who may see private bookings: the stream goes on as he opened it, and what `owners` may see
+    waits for a reconnect, which asks the host as the request's credentials say."""
+    sick = owners_see_private(staff)
+    staff.scheduler.hub.recheck_every = 0.05
+    with staff.scheduler.session("acme", User(id="gil", groups=("staff",))) as gil:
+        stream = Watch(gil.stream(staff.team.id).messages())
+    try:
+        staff.hooks.groups["gil"] = ("owners", "staff")
+        stream.ahead()
+        asked = staff.hooks.asked
+        await until(lambda: staff.hooks.asked >= asked + 2)
+        book(staff.setup, sick, at(9), at(10), staff.room)
+        message = await stream.next()
+        assert [type(op) for op in message.ops] == [LivePrivateOp]
+    finally:
+        await stream.close()
+
+
+class Remembered(Grouped):
+    """`get_user` as the identity adapter answers it in service mode: from `KnownUsers`, the newest token's groups."""
+
+    def __init__(self, known: KnownUsers) -> None:
+        super().__init__()
+        self.known = known
+
+    def get_user(self, tenant_id: str, user_id: str) -> User | None:
+        self.asked += 1
+        return self.known.get(tenant_id, user_id)
+
+
+async def test_a_check_that_narrows_the_groups_has_the_client_load_again(staff: Staff) -> None:
+    """Review of the follow-up: the host takes Gil out of `owners` but keeps him in `staff`, so he may still view. The
+    page holds what it loaded as an owner (Bob's private booking in full): the check that narrows his groups sends
+    `reload`, as a role event does, and only that check."""
+    owners_see_private(staff)
+    staff.scheduler.hub.recheck_every = 0.05
+    staff.hooks.groups["gil"] = ("owners", "staff")
+    with staff.scheduler.session("acme", User(id="gil", groups=("owners", "staff"))) as gil:
+        stream = Watch(gil.stream(staff.team.id).messages())
+    try:
+        stream.ahead()
+        await until(lambda: staff.scheduler.hub.waiting("acme") == 1)
+        staff.hooks.groups["gil"] = ("staff",)
+        message = await stream.next()
+        assert (message.kind, message.ops) == ("ops", (LiveReloadOp(op="reload", reason="group"),))
+        stream.ahead()
+        asked = staff.hooks.asked
+        await until(lambda: staff.hooks.asked >= asked + 2)  # checks since: nothing more narrows, nothing is sent
+        made = book(staff.setup, staff.meeting, at(9), at(10), staff.room)
+        assert booked(await stream.next()) == [made.id]
+    finally:
+        await stream.close()
+
+
+async def test_a_newer_tokens_groups_dont_widen_an_older_tokens_stream(db: Database) -> None:
+    """Service mode: `KnownUsers` answers `get_user` with the newest token's groups. Gil's stream, opened with a token
+    of `staff` only, stays so after a newer token of his also names `owners`."""
+    known = KnownUsers(db, memory=timedelta(0))
+    hooks = Remembered(known)
+    scheduler = Scheduler(db, hooks, load_entry_points=False)
+    scheduler.hub.ping_every = scheduler.hub.check_every = 60.0
+    with scheduler.session("acme", User(id="setup")) as setup:
+        team, room = workspace(setup, "Team"), resource(setup, "Room")
+        place(setup, team, room)
+        viewer = next(role for role in setup.roles.presets() if role.preset == "viewer")
+        group = Principal(kind="group", id="staff")
+        setup.role_assignments.create(RoleAssignmentIn(role_id=viewer.id, principal=group, workspace_id=team.id))
+        staff = Staff(scheduler, hooks, setup, team, room, booking_type(setup, team, "Meeting"))
+        sick = owners_see_private(staff)
+        issued = datetime.now(UTC) - timedelta(minutes=5)
+        narrow = User(id="gil", groups=("staff",))
+        known.record("acme", narrow, issued_at=issued)
+        scheduler.hub.recheck_every = 0.05
+        with scheduler.session("acme", narrow) as gil:
+            stream = Watch(gil.stream(team.id).messages())
+        try:
+            known.record("acme", User(id="gil", groups=("owners", "staff")), issued_at=issued + timedelta(minutes=1))
+            assert known.get("acme", "gil") == User(id="gil", groups=("owners", "staff"))
+            stream.ahead()
+            asked = hooks.asked
+            await until(lambda: hooks.asked >= asked + 2)
+            book(setup, sick, at(9), at(10), room)
+            message = await stream.next()
+            assert [type(op) for op in message.ops] == [LivePrivateOp]
+        finally:
+            await stream.close()
+
+
+def test_the_checks_spread_over_a_tenth_either_side() -> None:
+    """Streams that reconnect together don't all ask the host again at the same moment on the hub's threads."""
+    found = [stream_module.jittered(60.0) for _ in range(200)]
+    assert all(54.0 <= value <= 66.0 for value in found)
+    assert len(set(found)) > 100
+
+
+class Closing(Decided):
+    """`Decided`, but `workspace.view` is refused to the users in `closed`: a rule of the host's own."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.closed: set[str] = set()
+
+    def authorize(self, check: AuthCheck) -> bool:
+        return not (check.action == "workspace.view" and check.user.id in self.closed) and super().authorize(check)
+
+
+async def test_without_get_user_the_host_is_asked_again_as_the_user_opened_it(db: Database, world: World) -> None:
+    """A host without `get_user` changes a rule of its own, outside the log: the next check asks its `authorize`
+    again, with the user the stream was opened with."""
+    hooks = Closing()
+    scheduler = Scheduler(db, hooks, load_entry_points=False)
+    scheduler.hub.ping_every = scheduler.hub.check_every = 60.0
+    scheduler.hub.recheck_every = 0.05
+    with scheduler.session("acme", User(id="vera")) as vera:
+        stream = Watch(vera.stream(world.team.id).messages())
+    try:
+        stream.ahead()
+        await until(lambda: scheduler.hub.waiting("acme") == 1)
+        hooks.closed.add("vera")
+        assert await stream.next() == StreamMessage("forbidden")
+    finally:
+        await stream.close()
+
+
+def test_streams_ask_again_every_minute_by_default(db: Database) -> None:
+    assert Scheduler(db, load_entry_points=False).hub.recheck_every == 60.0

@@ -170,7 +170,8 @@ telemetry ([our promises](README.md#our-promises)).
   "Describe what you need" on Find & book, when AI is on: a sentence puts its time in Find & book's fields and opens
   the booking dialog filled in, for an item the person may book; nothing is booked before they confirm. In English and
   German, without the library's words.
-- **Equipment & rooms' admin pages** (M10 spec §6.3): the Catalogue (the tree of sites, groups and items, categories
+- **Equipment & rooms' admin pages** (M10 spec §6.3): the Catalogue (the tree of sites, groups and items, each row's
+  actions in a menu, categories
   and their fields, an item's form with its picture, place, retiring and deleting; each category's items downloaded and
   imported as CSV in Equipment's words; QR sheets of a group or of everything), Qualifications (ending in the next 30
   days first, given, changed or taken away with how many bookings ahead aren't covered), Reports (use per item and
@@ -200,7 +201,12 @@ telemetry ([our promises](README.md#our-promises)).
   each reader. A webhook on `workspace.*` gets the event too, without its `about`.
 - **The notification settings name a plugin's notices** by the plugin's own text `<kind>.name`.
 - **Every built-in booking and series notice offers `{resource}`**, the names of the booking's resources, so a text can
-  say whose leave or which item it is. Leave's request email names the person: "Anna asked for Vacation".
+  say whose leave or which item it is. Leave's request email names the person: "Anna asked for Vacation"; Leave's
+  and Resource planning's notices name the person ("Vacation for Anna withdrawn", "Anna's allocation on Apollo
+  changed") and Equipment's the item. After a booking is deleted, its earlier notices still say what they said
+  only to readers who could see it as it was deleted (the rest read ids only), a deleted or removed person's name
+  no longer shows in them, and a missing name reads as a neutral word ("someone", "an item"; plugins set theirs with
+  `<key>.missing.<name>`).
 - **For plugins:** inside `as_plugin()`, a booking with `override_rules` is saved over a capacity conflict too, which
   comes back as an overridden warning; `RefusalCheck` has the time (`now`) and the workspace's `time_zone`.
 - **`<os-balances>` and `<Balances>` take a `registry`**, as the other elements do: a page can replace their texts.
@@ -290,7 +296,13 @@ MCP, the web app, and deployment. What it changed:
   groups and an import makes at most 500 (`csv.path_too_deep`, `csv.too_many_groups`); a tree is at most 20 levels deep
   (`node.too_deep`). Describing a whole template document needs `tenant.admin`.
 - **Privacy:** a stream catching up from an old `after` shows bookings only as they are now, with today's type and
-  workspace names; a list's `next_cursor` no longer counts bookings the caller can't see.
+  workspace names; a list's `next_cursor` no longer counts bookings the caller can't see. Utilization counts other
+  workspaces' bookings as time away, as their busy blocks do, so a workspace's numbers don't tell an absence there
+  from an allocation. An open stream asks about every minute whether the user may still view the workspace, and
+  ends with `forbidden` when not; the check only narrows (an added group, or a newer token's broader groups, count
+  from the next reconnect, and fewer groups reload the page), and a directory that's down is logged and asked
+  again. An external id held by a record the caller can't
+  see is refused as `external_id.unavailable`, not `external_id.taken`.
 - **Webhooks:** at most 20 per tenant (`webhook.too_many`); one that fails 20 times in a row over a day or more is
   switched off. Signing secrets are sealed with the host's key (migration 0026), and the worker seals existing ones. The
   job worker takes turns between tenants, and one tenant's deliveries use at most half its threads. `open-scheduler
@@ -300,8 +312,9 @@ MCP, the web app, and deployment. What it changed:
   stays on for requests a browser may send by itself (cookies, cross-site). ICS feeds escape U+0085, U+2028 and U+2029
   and send `X-Content-Type-Options: nosniff`.
 - **Storage:** `Database(url)` hides a failed statement's values in errors and logs (`hide_parameters=False` shows
-  them); a SQLite file the library opens, with its `-wal` and `-shm`, is kept to its owner (0600), and the engine
-  image's `/data` is 0700.
+  them), and on PostgreSQL also drops the server's DETAIL and CONTEXT, which quote a row's values
+  (`hide_server_detail(engine)` for a host's own engine; `db upgrade` and `db downgrade` too); a SQLite file the
+  library opens, with its `-wal` and `-shm`, is kept to its owner (0600), and the engine image's `/data` is 0700.
 - **AI:** an organization's own key is never held to the instance's daily ceiling, and its use isn't shown to the
   instance admin. On the instance's key, the model list shows only the model in use and is throttled. One AI setup per
   organization at a time (409 `ai.setup_busy`). MCP refuses invalid Unicode with -32600. Booking from a sentence doesn't

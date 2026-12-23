@@ -166,11 +166,60 @@ def test_resources_come_in_tree_order_each_once(client: TestClient) -> None:
 
 
 def test_loads_from_other_workspaces_count_and_workspace_only_ones_do_not(client: TestClient) -> None:
+    """Support's allocation is time away in Projects (as a busy block), booked in Support."""
     t = team(client)
     book(client, t.elsewhere, t.alice, berlin(11), berlin(12), 25)  # Support's allocation, Monday
     book(client, t.on_call, t.alice, berlin(11), berlin(16))  # blocks only Projects: no shared capacity
-    assert ratios(read(client, t.workspace), t.alice)[:2] == [0.25, 0]
+    projects = values(read(client, t.workspace), t.alice)
+    assert [(value["available"], value["booked"]) for value in projects[:2]] == [(6, 0), (8, 0)]
     assert ratios(read(client, t.other), t.alice)[:2] == [0.25, 0]
+
+
+def test_another_workspaces_absence_and_allocation_read_the_same(client: TestClient) -> None:
+    """Follow-up of the 0.1.0 review: Projects mustn't learn from Alice's numbers whether Support's load on her is an
+    absence (sick leave is health data) or an allocation. Like the timeline's busy blocks, other workspaces' load is
+    one kind, time away; Support's own read keeps the two apart."""
+    t = team(client)
+    sick = create(
+        client,
+        "/booking-types",
+        {"workspace_id": t.other, "name": "Sick", "blocks": "everywhere", "on_conflict": "warn", "privacy": "private"},
+    )["id"]
+    book(client, t.elsewhere, t.alice, berlin(11), berlin(12), 50)  # Monday: Support's allocation
+    book(client, sick, t.alice, berlin(12), berlin(13), 50)  # Tuesday: half a day sick, booked in Support
+    monday, tuesday, *_ = values(read(client, t.workspace), t.alice)
+    assert monday == tuesday
+    assert monday == {
+        "state": "working",
+        "present": 8,
+        "available": 4,
+        "booked": 0,
+        "ratio": 0,
+        "peak": 50,
+        "tentative": 0,
+    }
+    support_monday, support_tuesday, *_ = values(read(client, t.other), t.alice)
+    assert (support_monday["available"], support_monday["booked"]) == (8, 4)
+    assert (support_tuesday["available"], support_tuesday["booked"]) == (4, 0)
+
+
+def test_own_and_other_workspaces_load_together(client: TestClient) -> None:
+    """Pins the rule: Alice at 60 % in Projects and 60 % in Support is, in each workspace's read, 60 % away (the other's
+    load) and 60 % booked (its own): booked 4.8 h of the 3.2 h left, a ratio of 1.5, and 120 % at the peak."""
+    t = team(client)
+    book(client, t.allocation, t.alice, berlin(11), berlin(12), 60)  # Monday, Projects
+    book(client, t.elsewhere, t.alice, berlin(11), berlin(12), 60)  # Monday, Support
+    expected = {
+        "state": "working",
+        "present": 8,
+        "available": 3.2,
+        "booked": 4.8,
+        "ratio": 1.5,
+        "peak": 120,
+        "tentative": 0,
+    }
+    assert values(read(client, t.workspace), t.alice)[0] == expected
+    assert values(read(client, t.other), t.alice)[0] == expected
 
 
 def test_cancelled_and_declined_bookings_count_nothing_and_a_request_counts_as_away(
@@ -279,8 +328,9 @@ def test_peak_is_the_most_units_out_at_once(client: TestClient) -> None:
 
 
 def test_tentative_load_is_its_own_share_only_in_the_workspace_read(client: TestClient) -> None:
-    """Alice's tentative allocation here is a lighter share of `booked`; her tentative
-    one in Support, and a tentative one of a private type, count as firm load, so the share tells nothing of them."""
+    """Alice's tentative allocation here is a lighter share of `booked`; her tentative one in Support is time away,
+    as all of Support's load, and a tentative one of a private type counts as firm load, so the share tells nothing
+    of them."""
     t = team(client)
     maybe = create(
         client,
@@ -314,7 +364,7 @@ def test_tentative_load_is_its_own_share_only_in_the_workspace_read(client: Test
     tentative(hidden, berlin(13), berlin(14), 50)  # Wednesday, private
     monday, tuesday, wednesday, *_ = values(read(client, t.workspace), t.alice)
     assert (monday["booked"], monday["tentative"]) == (6, 2)
-    assert (tuesday["booked"], tuesday["tentative"]) == (4, 0)
+    assert (tuesday["available"], tuesday["booked"], tuesday["tentative"]) == (4, 0, 0)
     assert (wednesday["booked"], wednesday["tentative"]) == (4, 0)
     _, support_tuesday, *_ = values(read(client, t.other), t.alice)
     assert (support_tuesday["booked"], support_tuesday["tentative"]) == (4, 4)

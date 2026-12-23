@@ -25,6 +25,7 @@ from open_scheduler.schemas import (
     WorkspaceOut,
 )
 from open_scheduler.service import Scheduler
+from open_scheduler.service.notice_views import notice_ref
 from open_scheduler.storage import Database
 from open_scheduler.storage.models import Notice, NoticeRecipient
 
@@ -169,7 +170,7 @@ def test_the_next_stages_request_names_whose_it_is(db: Database, scheduler: Sche
     act(scheduler, "carol", "approve", id)
     nb.make_notices(scheduler)
     asked = next(notice for notice in nb.notices(db) if notice.kind == "booking.requested")
-    assert (asked.actor, asked.values) == ("carol", {"resource": "Bob"})
+    assert (asked.actor, notice_ref(asked).values) == ("carol", {"resource": "Bob"})
 
 
 def test_a_group_in_the_field_reaches_its_members(db: Database, scheduler: Scheduler, team: Team) -> None:
@@ -206,7 +207,7 @@ def test_a_substitutes_approval_says_for_whom(db: Database, scheduler: Scheduler
     act(scheduler, "ed", "approve", id)
     nb.make_notices(scheduler)
     notice = next(notice for notice in nb.notices(db) if notice.kind == "booking.stage_approved")
-    assert notice.values == {"on_behalf_of": "carol", "resource": "Bob"}
+    assert notice_ref(notice).values == {"on_behalf_of": "carol", "resource": "Bob"}
     for locale, said in (("en", "Acting for: Carol Example"), ("de", "In Vertretung für: Carol Example")):
         with as_user(scheduler, "bob") as bob:
             (item,) = bob.notices.list(locale=locale).items

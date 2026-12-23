@@ -84,6 +84,11 @@ A page's `delivery` says how it's shown:
 - `{"kind": "element", "tag": "x-lane-board"}`: a web component from the plugin's UI module
 - `{"kind": "builtin", "page": "…"}`: a page the app ships
 
+A generic page shows its times in the product's workspace's zone, whatever the person's own. On a phone a timeline
+page shows as the calendar, as the workspace page does, and the calendar opens in its agenda, as it does anywhere under
+600 px ([M5 spec §11.1](../specs/2026-12-05-m5-ui-depth.md)); a page can't ask otherwise. The calendar's toolbar
+switches to a day, a week or a month, and a link with `?scale=week` (or `day`, `month`, `year`) opens that.
+
 ## The checks at load
 
 A wrong declaration stops the plugin's load with an error naming the plugin, the product and the field: an unknown
@@ -235,6 +240,9 @@ it: `<key>.title`, and `<key>.line.1`, `<key>.line.2`, … with the same `{place
 `{resource}`, the names of the booking's resources: whose leave it is, which item. The actor isn't always that person;
 at a second approval stage it's the first stage's approver. Approvals, declines and stage approvals also offer
 `{on_behalf_of}`, whom a substitute acted for. Like every value, they show only to a reader who may view the booking.
+A title never shows a gap for a value it lacks (the person deleted, a reader who no longer sees the booking): it says
+the word `<key>.missing.<name>` gives, or the same under a key its key starts with (`products.leave.notice.missing.type`
+for all of Leave's kinds), the nearest first; else the core's: "someone" for a person, "booking" for a type.
 A product that gives only a title keeps the generic lines. A language the product leaves out gets the product's English.
 A recipient who can't see the product's workspace gets the generic texts, and so does every recipient once the
 product's plugin is gone.

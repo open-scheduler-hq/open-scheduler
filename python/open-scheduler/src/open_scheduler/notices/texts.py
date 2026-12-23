@@ -7,21 +7,25 @@ the common ones (`COMMON_VALUES`) and the kind's own. `{start}` and `{end}` are 
 recipient's zone (the workspace's for a recipient without one) with the server's date names (`date.*` in `i18n`). A
 booking of a whole-day type (`day`, `half_day`) is written in the workspace's zone, as every view shows it; one from
 midnight to midnight as its days, the last one included. A line whose values are
-missing or empty is left out; a title's missing values are left empty. Startup refuses a kind without an English title,
-or with a placeholder its values don't offer (`check_texts`).
+missing or empty is left out. A title keeps no gap: a missing value is the word the kind's texts give for it,
+`<key>.missing.<name>` or the same under a key its key starts with (a product's, for all its kinds), the nearest first;
+else the core's (`MISSING`: "someone" for a person, "booking" for a type); else empty. One that starts the title starts
+with a capital. Startup refuses a kind without an English title, or with a placeholder its values don't offer
+(`check_texts`).
 """
 
 import string
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection, Mapping
 from contextlib import suppress
 from datetime import date, datetime, time, timedelta
+from functools import partial
 from typing import Final
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .. import i18n
 from ..plugins.declarations import COMMON_VALUES, RenderedTexts
 
-__all__ = ["MESSAGES", "check_texts", "placeholders", "render"]
+__all__ = ["MESSAGES", "MISSING", "check_texts", "placeholders", "render"]
 
 _LINES: Final = {
     "en": ("When: {start} – {end}", "What: {type}", "By: {actor}", "Where: {workspace}", "Comment: {comment}"),
@@ -75,10 +79,21 @@ _TITLES: Final = {
 }
 
 
+MISSING: Final[Mapping[str, Mapping[str, str]]] = {
+    "en": {"actor": "someone", "resource": "someone", "type": "booking"},
+    "de": {"actor": "jemand", "resource": "jemand", "type": "Buchung"},
+}
+"""A title's word for a value it lacks, when the kind's texts give none: a person's, a type's."""
+
+_OVERDUE_ITEM: Final = {"en": "an item", "de": "ein Gegenstand"}
+"""What an overdue loan's title says of its resources when it can't name them: a thing, not a person."""
+
+
 def _built_in() -> dict[str, dict[str, str]]:
     messages: dict[str, dict[str, str]] = {}
     for locale, titles in _TITLES.items():
         texts = messages.setdefault(locale, {})
+        texts["notices.booking.overdue.missing.resource"] = _OVERDUE_ITEM[locale]
         for kind, title in titles.items():
             texts[f"notices.{kind}.title"] = title
             lines = list(_LINES[locale])
@@ -163,7 +178,7 @@ def render(
     if when is not None:
         zone = _zone(home_zone if whole_days or time_zone is None else time_zone)
         filled["start"], filled["end"] = _when(when, zone, i18n.messages(locale), whole_days)
-    title = string.Formatter().vformat(texts.get(f"{key}.title", ""), (), _Blank(filled))
+    title = _title(texts.get(f"{key}.title", ""), filled, partial(_missing, texts, key, locale))
     numbered = sorted(
         (int(name.rsplit(".", 1)[1]), text)
         for name, text in texts.items()
@@ -173,9 +188,32 @@ def render(
     return RenderedTexts(title, lines)
 
 
-class _Blank(dict[str, str]):
+def _title(text: str, filled: Mapping[str, str], missing: Callable[[str], str]) -> str:
+    """`text` filled from `filled`, a missing value by its word (`missing`); capitalized when one starts it."""
+    title = string.Formatter().vformat(text, (), _Missing(filled, missing))
+    first = next(iter(string.Formatter().parse(text)), None)
+    if first is not None and first[0] == "" and first[1] is not None and first[1] not in filled:
+        return title[:1].upper() + title[1:]
+    return title
+
+
+def _missing(texts: Mapping[str, str], key: str, locale: str, name: str) -> str:
+    """The word for the missing value `name` in the title of the kind under `key` (the module's rule)."""
+    parts = key.split(".")
+    for end in range(len(parts), 0, -1):
+        found = texts.get(f"{'.'.join(parts[:end])}.missing.{name}")
+        if found:
+            return found
+    return i18n.pick(MISSING, locale).get(name, "")
+
+
+class _Missing(dict[str, str]):
+    def __init__(self, filled: Mapping[str, str], missing: Callable[[str], str]) -> None:
+        super().__init__(filled)
+        self._missing = missing
+
     def __missing__(self, key: str) -> str:
-        return ""
+        return self._missing(key)
 
 
 def check_texts(

@@ -4,12 +4,13 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parse } from '@formatjs/icu-messageformat-parser';
+import { parse, TYPE } from '@formatjs/icu-messageformat-parser';
 import { createRegistry, createTranslator, pluginMessages } from '@open-scheduler/core';
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appMessages } from '../src/i18n';
 import { useI18n } from '../src/i18n/provider';
+import { forbiddenIn } from '../src/products/equipment/admin-words';
 import { linkedDay, useEquipment } from '../src/products/equipment/data';
 import { equipmentRegistry, equipmentWords } from '../src/products/equipment/words';
 import { ShellProvider } from '../src/products/shell-data';
@@ -47,6 +48,21 @@ const CORE = Object.fromEntries(
 ) as Record<'en' | 'de', Record<string, string>>;
 
 type Element = ReturnType<typeof parse>[number];
+
+/** What a message shows: its literal text in every branch, an argument a space; never an argument's name or keys. */
+function shownOf(elements: Element[]): string {
+  return elements
+    .map((element) => {
+      if (element.type === TYPE.literal) return element.value;
+      if ('options' in element)
+        return Object.values(element.options)
+          .map((option) => shownOf(option.value))
+          .join(' ');
+      if ('children' in element) return shownOf(element.children);
+      return ' ';
+    })
+    .join('');
+}
 
 function argumentsOf(elements: Element[], into = new Set<string>()): Set<string> {
   for (const element of elements) {
@@ -153,6 +169,22 @@ describe('Equipment’s words', () => {
     expect(texts.length).toBeGreaterThan(15);
     // An ICU argument's name (`{resource_name}`) isn't shown.
     const found = texts.filter(([, text]) => ENGINE_WORDS.test(text.replace(/\{\w+(, \w+)*/g, '')));
+    expect(found).toEqual([]);
+  });
+
+  it.each(['en', 'de'] as const)('leave no refusal of a series saying an engine word in %s', (language) => {
+    // Equipment books an item or a room again and again: each `series.*` code, as the Equipment registry gives it.
+    const said: Record<string, string> = Object.assign(
+      {},
+      CORE[language],
+      ...pluginMessages(equipmentRegistry(createRegistry()), server, language),
+    );
+    const codes = Object.keys(CORE.en).filter((code) => code.startsWith('series.'));
+    expect(codes.length).toBeGreaterThan(5);
+    const found = codes.flatMap((code) => {
+      const words = forbiddenIn(shownOf(parse(said[code] ?? '')), language);
+      return words.length > 0 ? [`${code}: ${words.join(', ')}`] : [];
+    });
     expect(found).toEqual([]);
   });
 

@@ -894,9 +894,11 @@ export interface paths {
          * Get Utilization
          * @description What each resource of the workspace's tree uses of its capacity over `[from, to)` (at most 400 days), per
          *     day, week or month of the workspace's zone; weeks start on `week_start` (1 Monday to 7 Sunday). For each bucket:
-         *     the hours a resource works and isn't wholly away (`present`), what's left of its capacity and what its shared
-         *     bookings in any workspace use, as shares of its capacity over those hours (`available`, `booked`), and `ratio`.
-         *     Bookings that block only their own workspace count for nothing. Only loads: no booking, type or reason.
+         *     the hours a resource works and isn't wholly away (`present`), what's left of its capacity and what this
+         *     workspace's shared bookings use, as shares of its capacity over those hours (`available`, `booked`), and `ratio`.
+         *     Other workspaces' `everywhere` and `shared` bookings count as time away, so they don't tell an absence from an
+         *     allocation. Bookings that block only their own workspace count for nothing. Only loads: no booking, type or
+         *     reason.
          */
         get: operations["get_utilization"];
         put?: never;
@@ -4027,8 +4029,9 @@ export interface components {
          * @description A notice in the caller's inbox, as they may see it now (M7 spec §2.5): `level` `full`, `subject` is the booking
          *     or series as its `GET` gives it to them; `private`, its private block; `ids`, no subject (it's gone, or they may
          *     no longer see even that). `title` and `lines` are its texts in the asked locale and time zone, cut to the level, as
-         *     are `actor_name` and `comment`; a deletion's still say the type and the dates of what was deleted, to who could see
-         *     it. A notice about a workspace has no `subject`. `read_at`: when they marked it read.
+         *     are `actor_name` and `comment`; once its booking or series is deleted, they still say its type, its dates and the
+         *     notice's own values, to who could see it as it was deleted. A notice about a workspace has no `subject`. `read_at`:
+         *     when they marked it read.
          */
         NoticeItem: {
             /**
@@ -6201,9 +6204,10 @@ export interface components {
         /**
          * UtilizationValueOut
          * @description One resource in one bucket (M5 spec §13.2), in hours. `present`: the working time it isn't wholly away.
-         *     `available` and `booked`: what's left of its capacity and what its shared bookings use, as shares of its
-         *     capacity over that time. `ratio`: `booked ÷ available` while `working`, else null. `off`: no working time in
-         *     the bucket; `away`: working time, all of it away.
+         *     `available` and `booked`: what's left of its capacity and what this workspace's shared bookings use, as shares
+         *     of its capacity over that time; other workspaces' `shared` bookings count as time away. `ratio`:
+         *     `booked ÷ available` while `working`, else null. `off`: no working time in the bucket; `away`: working time, all
+         *     of it away.
          */
         UtilizationValueOut: {
             /**
@@ -6226,7 +6230,7 @@ export interface components {
             peak?: number | null;
             /**
              * Tentative
-             * @description The part of `booked` that tentative bookings use (M8 spec §7.1), in the same hours; only this workspace's bookings of types that aren't private count here, others' count as firm.
+             * @description The part of `booked` that tentative bookings use (M8 spec §7.1), in the same hours; only this workspace's bookings of types that aren't private count here: its private ones count as firm, and other workspaces' as time away.
              * @default 0
              */
             tentative?: number;

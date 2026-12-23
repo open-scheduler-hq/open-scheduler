@@ -1661,7 +1661,10 @@ A client starts after the timeline's `last_seq`, which the timeline reads before
 behind, and at an event it can't read (your
 hook raised on it, or an older release wrote it; the server logs which): the client loads the timeline again and
 reconnects after its `last_seq`, so changes to your hooks' rules reach open pages too. `forbidden` (the user
-may no longer view the workspace) and `gone` (it was deleted) end it for good.
+may no longer view the workspace) and `gone` (it was deleted) end it for good. About every minute the stream asks
+again whether the user may view the workspace, in the groups it was opened with that your `get_user` still lists, so
+someone you take out of a group stops getting the stream within a minute; if they may still view it, a `reload` has
+the page load again as they now are. It never adds a group: one you add counts from the next reconnect.
 
 `<os-timeline>` follows its workspace's stream while it's on a page: what others change shows at once, and a small
 "Offline" mark shows while the connection is down. A bar the user drags, resizes, edits or approves keeps what they
@@ -3200,7 +3203,9 @@ locale's first day) in the year view. It's off by default, since only some works
   address.
 - **What a cell counts:** the bookings of every workspace of the tenant that use the resource's shared capacity, while
   it works (its calendar's working time) and isn't wholly away. Bookings whose type blocks `everywhere`, such as
-  vacations, count as time away: a cell of a day the resource is away is hatched and reads "Away". Requested bookings
+  vacations, count as time away: a cell of a day the resource is away is hatched and reads "Away". Other workspaces'
+  `shared` bookings count as time away too, as their busy blocks do, so a cell doesn't tell an absence there from an
+  allocation; only the workspace's own `shared` bookings are booked. Requested bookings
   count, as they do for conflicts; cancelled and declined ones don't. A booking that blocks only its own workspace,
   such as an on-call shift, counts for nothing.
 - **Colours:** up to 80 % booked is calm, up to 100 % full, and above 100 % red; away is hatched grey, and a day off
@@ -4097,9 +4102,14 @@ only with the booking itself.
 **A deletion's notice** still says what was deleted: its type and its dates (a series' first), though the booking is
 gone and the level is `ids`. Since nobody can be asked about it later, that is decided when the notice is made: only
 people who could see the booking as it was deleted are told, and each one's row in the inbox keeps the type's name and
-the dates, nothing else. Of a private type it keeps the private label instead of the name, and a type made private
-afterwards shows its label too. Who may no longer view the workspace reads only that a booking was deleted. What was
-kept goes with the notice, after `notice_retention`, and when the person is purged (section 21).
+the dates, nothing else; with them the notice shows its kind's own values as it made them (whose booking it was). Of a
+private type it keeps the private label instead of the name, and a type made private afterwards shows its label too.
+The notices made before the deletion get the same then, for those of their recipients who could see the booking as it
+was deleted, checked the same way, so they still say what they said; the others read ids only. A name the values held
+goes once its resource is deleted or anonymized: the title says "someone" (or the notice's own word) instead. Who may
+no longer view
+the workspace reads only that a booking was deleted. What was kept goes with the notice, after `notice_retention`, and
+when the person is purged (section 21).
 
 **Channels** are plugins: `notification_channels()` returns `NotificationChannel(name, deliver, retries)`, named
 `<plugin>.<channel>`. `deliver` gets a `Delivery` per notice and recipient, as a job of its own (`notices.<channel>`),
@@ -4209,8 +4219,11 @@ invalid bodies as the library's API does. The Open Scheduler app answers its own
 
 **Values in errors.** `Database(url)` keeps the values a failed statement was given out of its error's text and the
 engine's log, as `Database(url, hide_parameters=True)` would: a failed insert then can't carry a webhook's secret, or
-an app's password hash, into a log through the error. `hide_parameters=False` shows them, to debug a statement. It
-applies to the engine `Database` makes from a URL; a host passing its own engine sets `hide_parameters` on it.
+an app's password hash, into a log through the error. On PostgreSQL it also drops the server's own DETAIL and CONTEXT,
+which show a row's values (`Key (v)=(…) already exists`), and keeps the server's first line, the SQLSTATE and the
+constraint's name. `hide_parameters=False` shows them all, to debug a statement. It applies to the engine `Database`
+makes from a URL; a host passing its own engine sets `hide_parameters` on it and calls
+`open_scheduler.storage.db.hide_server_detail(engine)`.
 
 **The SQLite file's mode.** The engine `Database` makes from a URL keeps a SQLite file to its owner: a new one is made
 0600 before SQLite opens it (its `-wal` and `-shm` get the same mode), and one others may read is set to 0600. A host
@@ -4352,8 +4365,10 @@ workspace, through your hooks.
   `step` is `day` (the default), `week` or `month` in the workspace's zone, and weeks start on `week_start` (1 for
   Monday, the default, to 7 for Sunday). Each bucket's `state` is `off` (no working time), `away` or `working`. Its
   `present` hours are the working time the resource isn't wholly away; `available` and `booked` are the hours weighted
-  by the share of its capacity left after time away (types that block `everywhere`) and the share its `shared`
-  bookings use, from any workspace; `ratio` is `booked ÷ available`, above 1 when it's over-allocated. Being shares,
+  by the share of its capacity left after time away (types that block `everywhere`, in any workspace, and other
+  workspaces' `shared` ones, so they don't tell an absence from an allocation) and the share this workspace's
+  `shared` bookings use; types that block only their own workspace count for nothing;
+  `ratio` is `booked ÷ available`, above 1 when it's over-allocated. Being shares,
   they add up across resources with different units. It needs `workspace.view`, and shows no booking.
 - `GET /v1/bookings` lists a workspace's bookings in a window, by status, by `external_id` or by series. With
   `include=allowed,users` the page adds `allowed`, what the user may do with each of its bookings (as in the

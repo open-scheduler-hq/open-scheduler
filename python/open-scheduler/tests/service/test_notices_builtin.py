@@ -7,6 +7,7 @@ import pytest
 
 from open_scheduler.schemas import AllocationIn, BookingPatch, BookingTypeOut, SeriesPatch, SeriesWrite
 from open_scheduler.service import Scheduler
+from open_scheduler.service.notice_views import notice_ref
 from open_scheduler.storage import Database
 
 from . import notice_build as nb
@@ -279,9 +280,9 @@ def test_a_stage_approval_tells_the_people_and_the_next_approvers(db: Database, 
 
 
 def values(db: Database, host: Scheduler) -> list[tuple[str, dict[str, str]]]:
-    """Make the due notices, then each notice's kind and values, in the log's order."""
+    """Make the due notices, then each notice's kind and values (as its texts read them), in the log's order."""
     nb.make_notices(host)
-    return [(notice.kind, dict(notice.values)) for notice in nb.notices(db)]
+    return [(notice.kind, dict(notice_ref(notice).values)) for notice in nb.notices(db)]
 
 
 def test_every_kind_offers_the_names_of_its_resources() -> None:

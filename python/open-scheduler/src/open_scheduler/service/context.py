@@ -15,7 +15,7 @@ from sqlalchemy import Select, select
 from sqlalchemy.exc import IntegrityError
 
 from ..engine.fields import FieldDef, FieldType, Issue
-from ..errors import ExternalIdTaken, Forbidden, NotFound, ValidationFailed
+from ..errors import ExternalIdTaken, ExternalIdUnavailable, Forbidden, NotFound, ValidationFailed
 from ..files import FileStore
 from ..hooks import (
     ACTIONS,
@@ -33,7 +33,7 @@ from ..plugins import Plugins
 from ..schemas import BookingDraft, BookingOut, Page, SeriesOut, WorkspaceOut
 from ..storage import Database, OSSession
 from ..storage.base import MainEntity, Record
-from ..storage.models import QuotaGrant
+from ..storage.models import Booking, BookingSeries, Quota, QuotaGrant, Workspace
 from . import access, events, jobs, stages
 from .users import lookup_user
 
@@ -637,13 +637,41 @@ def refuse_reserved_external_id(external_id: str | None) -> None:
 def ensure_external_id_free(
     s: OSSession, model: type[MainEntity] | type[QuotaGrant], external_id: str | None, own_id: uuid.UUID | None = None
 ) -> None:
+    """409 when another record of `model`'s table holds `external_id`, which is unique per tenant and table (M1 spec
+    §2.1): `external_id.taken` when the caller may see that record (`_sees`), else `external_id.unavailable`, which
+    doesn't say which record, nor where (the refusal still tells that the id is held). A dry run answers the same."""
     if external_id is None:
         return
-    statement = select(model.id).where(model.external_id == external_id)  # pyright: ignore[reportAttributeAccessIssue,reportUnknownMemberType,reportUnknownArgumentType]
+    statement = select(model).where(model.external_id == external_id)  # pyright: ignore[reportAttributeAccessIssue,reportUnknownMemberType,reportUnknownArgumentType]
     if own_id is not None:
         statement = statement.where(model.id != own_id)  # pyright: ignore[reportAttributeAccessIssue,reportUnknownMemberType]
-    if s.scalar(statement.limit(1)) is not None:
-        raise ExternalIdTaken("this external_id is already used")
+    held: object = s.scalars(statement.limit(1)).first()
+    if held is None:
+        return
+    ctx = s.info.get(CONTEXT_KEY)
+    if isinstance(ctx, Context) and not _sees(ctx, s, held):
+        raise ExternalIdUnavailable("this external_id can't be used: choose another")
+    raise ExternalIdTaken("this external_id is already used")
+
+
+def _sees(ctx: Context, s: OSSession, record: object) -> bool:
+    """Whether the caller may see `record`, which holds an external id they asked for: a booking or a series when
+    `booking.view` allows it (M3 spec §4.1, so not another's private one); a workspace, or a record of one (a grant:
+    its quota's), when they may view the workspace; the tenant's other records, which those who write them read whole,
+    always."""
+    from .convert import booking_out, series_out, workspace_out  # convert imports this module
+
+    if isinstance(record, Booking):
+        return ctx.allowed("booking.view", booking_out(record))
+    if isinstance(record, BookingSeries):
+        return ctx.allowed("booking.view", series_out(record))
+    if isinstance(record, QuotaGrant):
+        record = s.get(Quota, record.quota_id)
+    workspace = record if isinstance(record, Workspace) else None
+    workspace_id = getattr(record, "workspace_id", None)
+    if workspace is None and isinstance(workspace_id, uuid.UUID):
+        workspace = s.get(Workspace, workspace_id)
+    return workspace is None or ctx.allowed("workspace.view", workspace_out(workspace))
 
 
 def field_defs(stored: Sequence[dict[str, Any]]) -> list[FieldDef]:

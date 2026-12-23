@@ -2585,20 +2585,61 @@ a {
   }
 }
 
-/* Equipment's Catalogue (M10 spec §6.3): each entry of the tree its picture, name and notes, its actions beside it
-   (on a phone, a menu under it); a category's notes under its name. */
+/* Equipment's Catalogue (M10 spec §6.3): each entry of the tree its picture, name and notes, its actions beside it (a
+   group's "Add an item inside" and the menu of the rest, in one size, on one line: deep in the tree on a phone, the
+   link's text takes two lines rather than the menu a line of its own); a category's notes under its name. */
 .catalogue-actions {
+  flex-wrap: nowrap;
+  align-items: center;
+}
+
+.catalogue-entry .catalogue-actions > .button {
   min-inline-size: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
+  text-align: center;
+}
+
+.catalogue-actions > .disclosure {
+  flex: none;
+}
+
+/* A link in the menu (QR codes, Import CSV) centred as its buttons are. */
+.catalogue-actions .menu-list a.button {
+  justify-content: center;
+}
+
+/* On a phone an entry's actions take a line of their own under its name, and a menu opens in the page (as every menu
+   there): its panel a line of its own under them, the link and the menu's button staying side by side above it, the
+   button where it was. */
+@media (max-width: 599.98px) {
+  .catalogue-actions {
+    flex-wrap: wrap;
+  }
+
+  .catalogue-entry .catalogue-actions {
+    flex-basis: 100%;
+  }
+
+  .catalogue-actions > .disclosure {
+    display: contents;
+  }
+
+  .catalogue-entry .catalogue-actions > .button {
+    flex: 1 1 0;
+    max-inline-size: max-content;
+  }
+
+  .catalogue-actions .disclosure-panel {
+    flex-basis: 100%;
+    min-inline-size: 0;
+  }
 }
 
 .catalogue-entry .row-actions {
   justify-content: flex-end;
 }
 
-.catalogue-entry .row-actions .button {
+.catalogue-entry .row-actions .button,
+.catalogue-entry .row-actions .disclosure-button {
   font-size: 0.875rem;
 }
 

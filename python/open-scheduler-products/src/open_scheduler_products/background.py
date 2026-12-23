@@ -18,7 +18,7 @@ from . import linking
 from .equipment.categories import delete_item_rows
 from .equipment.hours import delete_own_calendar
 from .equipment.limits import prune_item
-from .leave.allowances import LEAVE, drop_quota, leave_quotas, seed_defaults, sync_allowances
+from .leave.allowances import LEAVE, drop_quota, hold_allowances, leave_quotas, seed_defaults, sync_allowances
 from .linking import link_people
 from .models import DirectoryRow, PersonCapacityRow
 from .planning.access import PLANNING
@@ -86,6 +86,7 @@ def _handle(handling: Handling) -> None:
                 mark_former(session, subject, today_at(session, _first_location(session)))
                 return
             with session.write():
+                hold_allowances(session)  # before `sync_person` may write the person's row, as booking writes lock them
                 sync_person(session, subject)
                 sync_trees(session, [subject])
                 sync_allowances(session, [subject])

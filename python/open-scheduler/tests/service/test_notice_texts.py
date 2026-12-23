@@ -59,6 +59,27 @@ def test_an_unknown_locale_or_zone_falls_back_to_english_and_utc() -> None:
     assert built_in("booking.deleted", "de-AT").title == built_in("booking.deleted", "de").title
 
 
+def test_a_title_without_its_value_says_a_neutral_word() -> None:
+    """A title keeps no gap where a value is missing (the person deleted, or the reader may no longer see it): a
+    person is "someone", a type "booking", capitalized at the title's start; a word the kind's texts give for the value
+    (`<key>.missing.<name>`, or under a key its key starts with: a product's, for all its kinds) wins, the nearest
+    first; a value with no word stays empty."""
+    texts = {
+        "en": {"p.k.a.title": "{actor} asked for {type} for {resource}{extra}", "p.k.b.title": "{type} for {resource}"},
+        "de": {"p.k.a.title": "{actor} hat {type} für {resource} beantragt{extra}"},
+    }
+    assert render("p.k.a", texts, {}, WHEN, "en", "UTC").title == "Someone asked for booking for someone"
+    assert render("p.k.a", texts, {}, WHEN, "de", "UTC").title == "Jemand hat Buchung für jemand beantragt"
+    words = {"p.missing.type": "leave", "p.k.missing.type": "absence", "p.k.b.missing.resource": "a person"}
+    given = {"en": {**texts["en"], **words}}
+    assert render("p.k.b", given, {}, WHEN, "en", "UTC").title == "Absence for a person"
+    vacation = render("p.k.a", given, {"type": "Vacation"}, WHEN, "en", "UTC").title
+    assert vacation == "Someone asked for Vacation for someone"
+    overdue = built_in("booking.overdue", resource="")
+    assert overdue.title == "Overdue: an item, due Monday, December 14, 2026, 09:30"
+    assert built_in("booking.overdue", "de", resource="").title.startswith("Überfällig: ein Gegenstand, fällig")
+
+
 def test_a_line_without_its_value_is_left_out() -> None:
     texts = render(notice_text_key("notices", "booking.cancelled"), MESSAGES, {"actor": "Dana"}, None, "en", "UTC")
     assert texts.lines == ("By: Dana",)

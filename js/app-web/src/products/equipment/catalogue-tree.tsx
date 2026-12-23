@@ -3,8 +3,9 @@
  * picture, category, units, whether it needs a qualification and its last day offered; then the items in no place of
  * it. Each entry's actions move it up, down, into the group above or out of its group, one write each; a group's also
  * add a group or an item inside it, rename it, print its QR codes, or remove it, which the server allows only when it
- * is empty and otherwise says how many entries are in it. On a phone each entry's actions are a menu. After a move the
- * tree is read again and the focus goes back to the same action, as Advanced's tree does.
+ * is empty and otherwise says how many entries are in it. Each entry's actions are a menu, at any width; a group's
+ * "Add an item inside" stays in view, an item's name opens it. After a move the tree is read again and the focus goes
+ * back to the same action, as Advanced's tree does; a group's form closed with Cancel gives it back to the menu.
  */
 import { Children, isValidElement, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router';
@@ -16,8 +17,7 @@ import { problemOf } from '../../api/problems';
 import { useImages } from '../../api/use-images';
 import { useI18n } from '../../i18n/provider';
 import { useClients } from '../../session/session';
-import { Disclosure } from '../../shell/disclosure';
-import { useNarrow } from '../../shell/narrow';
+import { Disclosure, useCloseDisclosure } from '../../shell/disclosure';
 import { ConfirmButton } from '../../ui/confirm-button';
 import { Field } from '../../ui/field';
 import { Form } from '../../ui/form';
@@ -50,30 +50,60 @@ export function useSaid(): string | null {
 }
 
 /**
- * A row's actions: beside it on a wide screen, a group named for the row; in a menu on a phone (`open`: the menu
- * starts open, for an entry the tree drew anew after its move).
+ * A row's actions, at any width: `primary` in view, the rest in a menu named for the row ("Actions for Lab"), which
+ * closes when the focus leaves it (by keyboard, for the next row); none without any. `open`: the menu starts
+ * open, for an entry the tree drew anew after its move. (Side by side, a group's nine wrapped onto lines of their own.)
  */
-export function RowMenu(props: { name: string; open?: boolean; children: ReactNode }) {
+export function RowMenu(props: { name: string; open?: boolean; primary?: ReactNode; children?: ReactNode }) {
   const { t } = useI18n();
-  const narrow = useNarrow();
-  const label = t('app.admin.actionsFor', { name: props.name });
   const items = Children.toArray(props.children);
-  if (!narrow) {
-    return (
-      <fieldset className="row-actions catalogue-actions" aria-label={label}>
-        {items}
-      </fieldset>
-    );
-  }
   return (
-    <Disclosure label={t('app.admin.actions')} ariaLabel={label} className="row-actions-menu" initialOpen={props.open}>
-      <ul className="menu-list">
-        {items.map((item, index) => (
-          <li key={isValidElement(item) && item.key !== null ? item.key : index}>{item}</li>
-        ))}
-      </ul>
-    </Disclosure>
+    <span className="row-actions catalogue-actions">
+      {props.primary}
+      {items.length > 0 && (
+        <Disclosure
+          label={t('app.admin.actions')}
+          ariaLabel={t('app.admin.actionsFor', { name: props.name })}
+          className="row-actions-menu"
+          initialOpen={props.open}
+          closeOnFocusOut
+        >
+          <ul className="menu-list">
+            {items.map((item, index) => (
+              <li key={isValidElement(item) && item.key !== null ? item.key : index}>{item}</li>
+            ))}
+          </ul>
+        </Disclosure>
+      )}
+    </span>
   );
+}
+
+/** A menu's entry that opens a group's form in place: it closes the menu, which mustn't lie over the form. */
+function FormEntry(props: { action: string; onChoose(): void; children: ReactNode }) {
+  const close = useCloseDisclosure();
+  return (
+    <button
+      type="button"
+      className="button"
+      data-action={props.action}
+      onClick={() => {
+        close();
+        props.onChoose();
+      }}
+    >
+      {props.children}
+    </button>
+  );
+}
+
+/** The menu button of the tree's entry `id` in `list`, else the toolbar's "Add a site" (`site`). */
+function menuOf(list: HTMLUListElement | null, id: string | null, site: HTMLButtonElement | null): HTMLElement | null {
+  if (id === null) return site;
+  const row = [...(list?.querySelectorAll<HTMLElement>('li[data-node]') ?? [])].find(
+    (element) => element.dataset.node === id,
+  );
+  return row?.querySelector<HTMLElement>(':scope > .catalogue-entry .disclosure-button') ?? null;
 }
 
 /** An item's picture, decorative beside its name. */
@@ -202,6 +232,7 @@ export function CatalogueTree(props: {
   const [focusAfter, setFocusAfter] = useState<FocusAfter | null>(null);
   const statusLine = useRef<HTMLParagraphElement>(null);
   const list = useRef<HTMLUListElement>(null);
+  const siteButton = useRef<HTMLButtonElement>(null);
   const later = useFocusLater();
   const outsideId = useId();
 
@@ -299,32 +330,19 @@ export function CatalogueTree(props: {
     props.changed(node.parentId === null);
   };
 
+  /** Closes a group's form without a change: the focus goes back to the menu it was opened from. */
+  const cancel = (node: string | null) => {
+    setEditing(null);
+    later(() => menuOf(list.current, node, siteButton.current)?.focus());
+  };
+
   const groupActions = (node: EquipmentNode) => [
-    <button
-      key="add"
-      type="button"
-      className="button"
-      data-action="add"
-      onClick={() => setEditing({ node: node.id, kind: 'add' })}
-    >
+    <FormEntry key="add" action="add" onChoose={() => setEditing({ node: node.id, kind: 'add' })}>
       {t('app.equipment.catalogue.addGroupInside')}
-    </button>,
-    <Link
-      key="item"
-      className="button"
-      to={catalogueHref(organization, `?item=new&place=${encodeURIComponent(node.id)}`)}
-    >
-      {t('app.equipment.catalogue.addItemInside')}
-    </Link>,
-    <button
-      key="rename"
-      type="button"
-      className="button"
-      data-action="rename"
-      onClick={() => setEditing({ node: node.id, kind: 'rename' })}
-    >
+    </FormEntry>,
+    <FormEntry key="rename" action="rename" onChoose={() => setEditing({ node: node.id, kind: 'rename' })}>
       {t('app.equipment.catalogue.rename')}
-    </button>,
+    </FormEntry>,
     <Link key="qr" className="button" to={catalogueHref(organization, `?qr=${encodeURIComponent(node.id)}`)}>
       {t('app.equipment.catalogue.qr')}
     </Link>,
@@ -366,7 +384,21 @@ export function CatalogueTree(props: {
           ) : (
             <span className="catalogue-entry-name">{name}</span>
           )}
-          <RowMenu name={name} open={focusAfter?.id === node.id}>
+          <RowMenu
+            name={name}
+            open={focusAfter?.id === node.id}
+            primary={
+              group && (
+                <Link
+                  className="button"
+                  to={catalogueHref(organization, `?item=new&place=${encodeURIComponent(node.id)}`)}
+                  aria-label={t('app.equipment.catalogue.addItemInsideOf', { name })}
+                >
+                  {t('app.equipment.catalogue.addItemInside')}
+                </Link>
+              )
+            }
+          >
             {group ? groupActions(node) : moveActions(node)}
           </RowMenu>
         </div>
@@ -382,7 +414,7 @@ export function CatalogueTree(props: {
               field={t('app.equipment.catalogue.groupName', { name })}
               submit={t('app.equipment.catalogue.add')}
               onSubmit={(label) => add(node.id, label)}
-              onCancel={() => setEditing(null)}
+              onCancel={() => cancel(node.id)}
             />
           ) : (
             <GroupForm
@@ -391,7 +423,7 @@ export function CatalogueTree(props: {
               submit={t('app.save')}
               initial={node.label ?? ''}
               onSubmit={(label) => rename(node, label)}
-              onCancel={() => setEditing(null)}
+              onCancel={() => cancel(node.id)}
             />
           ))}
         {kids.length > 0 && <ul className="tree-children">{kids.map(entry)}</ul>}
@@ -405,7 +437,12 @@ export function CatalogueTree(props: {
         {status === undefined ? said : status}
       </p>
       <div className="admin-toolbar">
-        <button type="button" className="button" onClick={() => setEditing({ node: null, kind: 'add' })}>
+        <button
+          ref={siteButton}
+          type="button"
+          className="button"
+          onClick={() => setEditing({ node: null, kind: 'add' })}
+        >
           {t('app.equipment.catalogue.addSite')}
         </button>
         <Link className="button" to={catalogueHref(organization, '?item=new')}>
@@ -421,7 +458,7 @@ export function CatalogueTree(props: {
           field={t('app.equipment.catalogue.siteName')}
           submit={t('app.equipment.catalogue.add')}
           onSubmit={(label) => add(null, label)}
-          onCancel={() => setEditing(null)}
+          onCancel={() => cancel(null)}
         />
       )}
       {tree.nodes.length === 0 ? (

@@ -525,8 +525,9 @@ class RenderedTexts:
 @dataclass(frozen=True)
 class Delivery:
     """One notice for one recipient, as a channel delivers it (M7 spec §2.5, §2.6). `level` says what the recipient may
-    see now: `full`, the subject as the API gives it to them; `private`, its private block; `ids`, nothing but ids (a
-    deletion's `texts` still say the type and the dates of what was deleted, to who could see it).
+    see now: `full`, the subject as the API gives it to them; `private`, its private block; `ids`, nothing but ids (once
+    its booking or series is deleted, `texts` still say its type, its dates and the kind's own values, to who could see
+    it as it was deleted).
     `subject`, `comment`, the workspace's and actor's names and `texts(locale, time_zone)` are cut to that level;
     `texts` with the time zone None writes times in the workspace's zone, for a recipient without a zone of their own.
     `tenant_id`: the notice's tenant, so a channel can link into it and read the host's own data for it."""

@@ -144,7 +144,8 @@ Templates: the **format and loader** are in the library; **template packs** are 
   implementations of the gap features, shared translations.
 - `@open-scheduler/elements`: our own framework-free web components (`<os-timeline>`, `<os-calendar>`,
   `<os-booking-form>`). Bryntum's `<bryntum-scheduler>` tag is only a proof of concept, so we don't build on it.
-- `@open-scheduler/react`: a thin wrapper, shipping in v1. Angular and Vue wrappers come later.
+- `@open-scheduler/react`: a thin wrapper, shipping in v1. **No Angular or Vue wrappers** (owner, 2026-12-22, dropped):
+  those apps use the web components of `@open-scheduler/elements` directly.
 
 ### 4.5 Plugins
 

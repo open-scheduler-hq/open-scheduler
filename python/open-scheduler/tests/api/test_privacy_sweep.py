@@ -500,6 +500,12 @@ def _(frank: TestClient, s: Seed) -> None:
             # `tentative` counts only this workspace's non-private bookings.
             assert value.keys() == {"state", "present", "available", "booked", "ratio", "peak", "tentative"}
     assert any(value["state"] != "off" for entry in found["resources"] for value in entry["values"])
+    # The lab has no shared bookings of its own: the clinic's load on Bob, his sick leave and his meeting alike, is
+    # time away there, so it doesn't tell an absence from an allocation.
+    lab = ask(frank, "GET", f"/workspaces/{s.lab}/utilization", status=200, params=TIMELINE)
+    [bob] = [entry["values"] for entry in lab["resources"] if entry["resource_id"] == s.bob]
+    assert all(value["booked"] == 0 for value in bob)
+    assert bob[0]["present"] == 17  # 14 December: a day less the clinic's 5 hours on him and the lab's own 2
 
 
 @probe("GET", "/workspaces/{workspace_id}/timeline")

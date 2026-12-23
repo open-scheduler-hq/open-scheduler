@@ -21,12 +21,14 @@ from open_scheduler_app.secrets import (
     EncryptedColumn,
     SecretBox,
     SecretError,
+    SettingFieldRotator,
+    app_rotators,
     check_fingerprint,
     load_secret_key,
     rotate_secrets,
 )
 from open_scheduler_app.settings import read_app_settings
-from open_scheduler_app.storage import EmailRow, OidcProviderRow, OneTimeCodeRow, SettingRow, reading, writing
+from open_scheduler_app.storage import Base, EmailRow, OidcProviderRow, OneTimeCodeRow, SettingRow, reading, writing
 
 from .conftest import FakeClock, Secrets
 
@@ -259,6 +261,17 @@ def test_part_es_sealed_columns_and_settings() -> None:
     assert EncryptedColumn("osa_oidc_provider", "client_secret") == OIDC_CLIENT_SECRET in ENCRYPTED
     assert EncryptedColumn("osa_email", "message") == EMAIL_MESSAGE in ENCRYPTED
     assert ("smtp", "password") in SEALED_SETTINGS
+
+
+def test_every_app_rotator_names_the_tables_it_reads() -> None:
+    """`rotate-secrets` leaves a rotator out where the database lacks one of its `tables` (an engine's database where
+    the app is installed too): each of the app's names its own, so none reads a table that isn't there; the sealed
+    settings' is `osa_setting`."""
+    ours = {table.name for table in Base.metadata.sorted_tables}
+    for rotator in app_rotators():
+        named: tuple[str, ...] = getattr(rotator, "tables", ())
+        assert named and set(named) <= ours, rotator
+    assert SettingFieldRotator("smtp", "password").tables == ("osa_setting",)
 
 
 def test_a_sealed_setting_opens_only_as_the_field_it_was_sealed_as() -> None:

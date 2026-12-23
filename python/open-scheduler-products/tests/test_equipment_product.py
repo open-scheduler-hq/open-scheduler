@@ -240,7 +240,24 @@ def test_the_notices_speak_of_equipment(shop: Shop) -> None:
     booking = shop.book("room", room, "2027-03-15T09:00:00Z", "2027-03-15T10:00:00Z", user="desk", booked_for="mia")
     shop.place.run_jobs()
     told = shop.call("GET", "/notices", status=200, user="mia")["items"]
-    assert [(n["subject_id"], n["title"]) for n in told] == [(booking["id"], "Booked for you: Meeting rooms")]
+    assert [(n["subject_id"], n["title"]) for n in told] == [(booking["id"], "Booked for you: Room 1 (Meeting rooms)")]
+
+
+def test_the_notices_name_the_item(shop: Shop) -> None:
+    """Spec §6.4: whom a notice reaches may look after many items or have booked several: each names the item (the
+    core's `{resource}`), with its category."""
+    shop.place.hooks.known.add("rita")
+    scope = shop.item("Microscope", fields={"responsible": [{"kind": "user", "id": "rita"}]})
+    asked = shop.book("instrument", scope, "2027-03-15T09:00:00Z", "2027-03-15T11:00:00Z")
+    other = shop.book("instrument", scope, "2027-03-16T09:00:00Z", "2027-03-16T11:00:00Z")
+    shop.call("POST", f"/bookings/{asked['id']}/approve", {}, status=200, user="rita")
+    shop.call("POST", f"/bookings/{other['id']}/decline", {}, status=200, user="rita")
+    shop.place.run_jobs()
+    titles = {user: [n["title"] for n in shop.call("GET", "/notices", status=200, user=user)["items"]]
+              for user in ("rita", "mia")}  # fmt: skip
+    item = "Microscope (Instruments)"
+    assert titles["rita"] == [f"A request to book is waiting for you: {item}"] * 2
+    assert sorted(titles["mia"]) == [f"Booking approved: {item}", f"Booking declined: {item}"]
 
 
 ITEM_TEXTS = (

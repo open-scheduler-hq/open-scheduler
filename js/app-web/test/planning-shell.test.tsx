@@ -211,18 +211,20 @@ describe('Planning’s words', () => {
     expect(Object.keys(planningWords('de')).sort()).toEqual(Object.keys(planningWords('en')).sort());
   });
 
-  it.each(LANGUAGES)('leave no text of the elements’ or a booking’s saying an engine word in %s', (language) => {
-    // Every text the Schedule's timeline, its filter panel, menus, tooltips and forms, and a refusal of a move may say:
-    // each `ui.*` and `booking.*` code, as the Planning registry gives it.
+  it.each(LANGUAGES)('leave no text of the elements, a booking or a series saying an engine word in %s', (language) => {
+    // Every text the Schedule's timeline, its filter panel, menus, tooltips and forms, and a refusal of a move or of a
+    // repeating allocation's change may say: each `ui.*`, `booking.*` and `series.*` code, as the Planning registry
+    // gives it.
     const said: Record<string, string> = Object.assign(
       {},
       CORE[language],
       ...pluginMessages(planningRegistry(createRegistry()), server, language),
     );
     const codes = [...new Set([...Object.keys(CORE.en), ...Object.keys(CORE[language])])].filter((code) =>
-      /^(ui|booking)\./.test(code),
+      /^(ui|booking|series)\./.test(code),
     );
     expect(codes.length).toBeGreaterThan(200);
+    expect(codes.filter((code) => code.startsWith('series.')).length).toBeGreaterThan(5);
     const found = codes.flatMap((code) => {
       const words = planningForbiddenIn(shownOf(parse(said[code] ?? '')), language);
       return words.length > 0 ? [`${code}: ${words.join(', ')}`] : [];

@@ -12,6 +12,7 @@ the workspace's quota counting shared, and a quota write that adds a type to a q
 
 import uuid
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
@@ -37,7 +38,6 @@ from ..engine.quotas import (
     balance,
     buckets,
     by_period,
-    combined,
     deductions,
 )
 from ..engine.rules import OnViolation
@@ -50,7 +50,9 @@ from .calendars import resolved_calendars, resource_calendar_id
 from .convert import carry_over_in
 
 __all__ = [
+    "QuotaLedger",
     "Usage",
+    "add_usage",
     "allowance_specs",
     "drop_usage",
     "employments",
@@ -238,15 +240,177 @@ def quota_checks(s: OSSession, quotas: Sequence[QuotaSpec], booking_id: uuid.UUI
         allowances = allowance_specs(s, quota_id, subjects)
         others = _others(s, quota_id, subjects, booking_id)
         employed = employments(s, quota, subjects)
-        found: list[SubjectUsage] = []
-        for subject in subjects:
-            theirs = combined(others.get(subject, {}), deductions(grants[subject]))
-            mine, candidate = before.get(subject, {}), after.get(subject, {})
-            days = {*theirs, *mine, *candidate}
-            available = buckets(quota, allowances[subject], grants[subject], days, employment=employed.get(subject))
-            found.append(SubjectUsage(subject, theirs, mine, candidate, tuple(available)))
+        found = [
+            _subject_usage(
+                quota,
+                subject,
+                others.get(subject, {}),
+                _Inputs(grants[subject], allowances[subject], employed.get(subject)),
+                before.get(subject, {}),
+                after.get(subject, {}),
+            )
+            for subject in subjects
+        ]
         checks.append(QuotaCheck(quota, tuple(found)))
     return checks
+
+
+@dataclass(frozen=True, slots=True)
+class _Inputs:
+    """What a subject may use of a quota besides its usage: its grants, oldest first, its own allowances, and its
+    employment when the quota pro-rates."""
+
+    grants: list[GrantSpec]
+    allowances: list[AllowanceSpec]
+    employment: Employment | None
+
+
+def _subject_usage(
+    quota: QuotaSpec,
+    subject: str,
+    others: Mapping[date, Decimal],
+    inputs: _Inputs,
+    mine: Mapping[date, Decimal],
+    candidate: Mapping[date, Decimal],
+) -> SubjectUsage:
+    """A subject's part of the check: `others`, its other bookings' usage, plus its deductions; `mine`, the booking's
+    stored rows; `candidate`, what it would use; its buckets over every date involved."""
+    theirs = dict(others)  # `combined(others, deductions)`, without walking every date
+    for day, amount in deductions(inputs.grants).items():
+        theirs[day] = theirs.get(day, Decimal(0)) + amount
+    days = {*theirs, *mine, *candidate}
+    available = buckets(quota, inputs.allowances, inputs.grants, days, employment=inputs.employment)
+    return SubjectUsage(subject, theirs, mine, candidate, tuple(available))
+
+
+_Days = dict[date, tuple[Decimal, int]]  # per date: the amount of some usage rows, and how many rows they are
+_Rows = dict[str, dict[str, _Days]]  # a booking's usage rows: per quota id, subject and date
+
+
+class QuotaLedger:
+    """The quota side of the checks of a series' occurrences (M2 spec §6.4, §7.3), read once for the whole write.
+
+    Each subject's usage, grants, allowances and employment are read the first time a check needs them; the usage is
+    then kept as the write changes it (`written`), so a check reads nothing more and gets what `quota_checks` would
+    read at that moment. The caller holds the quotas' locks (`lock_booking_quotas`) throughout, so nothing else
+    changes them meanwhile. `bookings`: stored bookings the write checks as updates, whose rows are read together."""
+
+    def __init__(self, s: OSSession, quotas: Sequence[QuotaSpec], bookings: Iterable[uuid.UUID] = ()) -> None:
+        self._s = s
+        self.quotas = list(quotas)
+        self._unread = list(dict.fromkeys(bookings))
+        self._rows: dict[uuid.UUID, _Rows] = {}  # the rows of the bookings checked or written, as they are now
+        self._subjects: dict[tuple[str, str], _Subject] = {}
+
+    def checks(self, booking_id: uuid.UUID, usage: Usage, *, stored: bool) -> list[QuotaCheck]:
+        """`quota_checks(s, quotas, booking_id, usage)` as the write stands now. `stored`: whether the booking is
+        stored (an update), else new (it has no rows)."""
+        mine = self._stored(booking_id) if stored else self._rows.setdefault(booking_id, {})
+        checks: list[QuotaCheck] = []
+        for quota in self.quotas:
+            before, after = mine.get(quota.id, {}), usage.get(quota.id, {})
+            subjects = sorted(set(before) | set(after))
+            if not subjects:
+                continue
+            self._read(quota, subjects)
+            found: list[SubjectUsage] = []
+            for subject in subjects:
+                held = self._subjects[quota.id, subject]
+                days = before.get(subject, {})
+                stored_days = {day: amount for day, (amount, _) in days.items()}
+                found.append(
+                    _subject_usage(quota, subject, held.others(days), held.inputs, stored_days, after.get(subject, {}))
+                )
+            checks.append(QuotaCheck(quota, tuple(found)))
+        return checks
+
+    def written(self, booking_id: uuid.UUID, usage: Usage) -> None:
+        """The booking's rows are `usage` now (`write_usage`). A booking the ledger hasn't checked: what it had is
+        unknown, so every subject is read again when next needed."""
+        rows: _Rows = {
+            quota_id: {who: {day: (amount, 1) for day, amount in days.items()} for who, days in subjects.items()}
+            for quota_id, subjects in usage.items()
+        }  # `_rows` writes a row a date
+        before = self._rows.get(booking_id)
+        self._rows[booking_id] = rows
+        if before is None:
+            self._subjects.clear()
+            return
+        for change, sign in ((before, -1), (rows, 1)):
+            for quota_id, subjects in change.items():
+                for subject, days in subjects.items():
+                    if (held := self._subjects.get((quota_id, subject))) is not None:
+                        held.add(days, sign)
+
+    def _stored(self, booking_id: uuid.UUID) -> _Rows:
+        if booking_id not in self._rows:
+            wanted = [booking_id, *(id for id in self._unread if id != booking_id and id not in self._rows)]
+            self._unread = []
+            for start in range(0, len(wanted), _BATCH):
+                batch = wanted[start : start + _BATCH]
+                for id in batch:
+                    self._rows[id] = {}
+                columns = (QuotaUsage.booking_id, QuotaUsage.quota_id, QuotaUsage.subject, QuotaUsage.date)
+                rows = self._s.execute(select(*columns, QuotaUsage.amount).where(QuotaUsage.booking_id.in_(batch)))
+                for id, quota_id, subject, day, amount in rows:
+                    days = self._rows[id].setdefault(str(quota_id), {}).setdefault(subject, {})
+                    had, count = days.get(day, (Decimal(0), 0))
+                    days[day] = (had + amount, count + 1)
+        return self._rows[booking_id]
+
+    def _read(self, quota: QuotaSpec, subjects: Sequence[str]) -> None:
+        """Read the subjects of `quota` the ledger doesn't hold yet: the usage of every booking, as `_others` reads
+        it, grants, allowances and employment."""
+        missing = [subject for subject in subjects if (quota.id, subject) not in self._subjects]
+        if not missing:
+            return
+        quota_id = uuid.UUID(quota.id)
+        amounts: dict[str, dict[date, Decimal]] = {subject: {} for subject in missing}
+        counts: dict[str, dict[date, int]] = {subject: {} for subject in missing}
+        rows = self._s.execute(
+            select(QuotaUsage.subject, QuotaUsage.date, QuotaUsage.amount, func.count())
+            .where(QuotaUsage.quota_id == quota_id, QuotaUsage.subject.in_(missing))
+            .group_by(QuotaUsage.subject, QuotaUsage.date, QuotaUsage.amount)
+        )
+        for subject, day, amount, times in rows:
+            amounts[subject][day] = amounts[subject].get(day, Decimal(0)) + amount * times
+            counts[subject][day] = counts[subject].get(day, 0) + times
+        grants = grant_specs(self._s, quota_id, missing)
+        allowances = allowance_specs(self._s, quota_id, missing)
+        employed = employments(self._s, quota, missing)
+        for subject in missing:
+            inputs = _Inputs(grants[subject], allowances[subject], employed.get(subject))
+            self._subjects[quota.id, subject] = _Subject(amounts[subject], counts[subject], inputs)
+
+
+@dataclass(slots=True)
+class _Subject:
+    """A quota's subject in a `QuotaLedger`: per date, the amount of all its usage rows and how many rows they are."""
+
+    amounts: dict[date, Decimal]
+    counts: dict[date, int]
+    inputs: _Inputs
+
+    def add(self, days: _Days, sign: int) -> None:
+        for day, (amount, count) in days.items():
+            left = self.counts.get(day, 0) + sign * count
+            if left > 0:
+                self.counts[day] = left
+                self.amounts[day] = self.amounts.get(day, Decimal(0)) + (amount if sign > 0 else -amount)
+            else:
+                self.counts.pop(day, None)
+                self.amounts.pop(day, None)
+
+    def others(self, mine: _Days) -> dict[date, Decimal]:
+        """The usage of every row but `mine`, a booking's: a date only those rows have is left out, as `_others`
+        leaves it out."""
+        found = dict(self.amounts)
+        for day, (amount, count) in mine.items():
+            if self.counts.get(day, 0) > count:
+                found[day] -= amount
+            else:
+                found.pop(day, None)
+        return found
 
 
 def _others(
@@ -270,6 +434,11 @@ def _others(
 def write_usage(s: OSSession, booking_id: uuid.UUID, usage: Usage) -> None:
     """Replace the booking's usage rows with `usage`."""
     drop_usage(s, booking_id)
+    s.add_all(_rows(booking_id, usage))
+
+
+def add_usage(s: OSSession, booking_id: uuid.UUID, usage: Usage) -> None:
+    """Add a new booking's usage rows: it has none to replace."""
     s.add_all(_rows(booking_id, usage))
 
 

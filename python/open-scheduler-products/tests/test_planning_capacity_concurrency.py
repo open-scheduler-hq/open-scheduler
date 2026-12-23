@@ -45,17 +45,42 @@ def bookings(place: Place, person: str) -> list[Any]:
     return list(place.call("GET", "/bookings", status=200, params=window)["items"])
 
 
+def allocation(project: str, person: str) -> dict[str, Any]:
+    """Two hours a day of `project` for the person, in the first week of May 2027."""
+    return {
+        "booking_type_id": project,
+        "resources": [{"resource_id": person, "amount": 2}],
+        "start": day("2027-05-03"),
+        "end": day("2027-05-08"),
+    }
+
+
 def booking_meanwhile(
-    place: Place, monkeypatch: pytest.MonkeyPatch, module: Any, write: Callable[[Any], Any], project: str, person: str
+    place: Place,
+    monkeypatch: pytest.MonkeyPatch,
+    module: Any,
+    write: Callable[[Any], Any],
+    body: dict[str, Any],
+    *,
+    after: bool = False,
 ) -> dict[str, Any]:
-    """Run `write` as the plugin's route does and, once it has written the person's row (its first `sync_person`,
-    which comes right after), book `project` on the person; the write goes on once the booking waits for a lock it
-    holds. Each one's answer, or the error it raised, and `waited`: whether the booking waited for the write."""
+    """Run `write` in a session as the plugin's route has it and, once it has written the person's row, book `body` as
+    the owner; the write goes on once the booking waits for a lock it holds. The row is written before the write's
+    first `sync_person` in `module`, which comes right after, or, with `after`, by that `sync_person` itself. Each
+    one's answer, or the error it raised, and `waited`: whether the booking waited for the write."""
     written, booked = threading.Event(), threading.Event()
     real = module.sync_person
     outcomes: dict[str, Any] = {"waited": False}
 
     def gated(session: Any, person_id: uuid.UUID) -> Any:
+        if after:
+            done = real(session, person_id)
+            hold(session)
+            return done
+        hold(session)
+        return real(session, person_id)
+
+    def hold(session: Any) -> None:
         if not written.is_set():
             with session.write() as s:
                 backend = int(s.scalar(text("SELECT pg_backend_pid()")))
@@ -66,7 +91,6 @@ def booking_meanwhile(
                     outcomes["waited"] = True
                     break
                 time.sleep(0.02)
-        return real(session, person_id)
 
     monkeypatch.setattr(module, "sync_person", gated)
 
@@ -79,12 +103,6 @@ def booking_meanwhile(
 
     def booking() -> None:
         written.wait(10)
-        body = {
-            "booking_type_id": project,
-            "resources": [{"resource_id": person, "amount": 2}],
-            "start": day("2027-05-03"),
-            "end": day("2027-05-08"),
-        }
         try:
             with place.scheduler.session("acme", User(id=OWNER)) as session:
                 outcomes["booking"] = session.bookings.create(BookingIn.model_validate(body))
@@ -111,7 +129,7 @@ def test_a_move_and_a_booking_on_the_person_at_once_both_go_through(place: Place
     def move(session: Any) -> Any:
         return update_person(session, uuid.UUID(anna), PersonPatch(fields={"location": hamburg}))
 
-    outcomes = booking_meanwhile(place, monkeypatch, people, move, apollo, anna)
+    outcomes = booking_meanwhile(place, monkeypatch, people, move, allocation(apollo, anna))
     assert outcomes["waited"] and not any(isinstance(o, Exception) for o in outcomes.values()), outcomes
     assert outcomes["people"].hours_per_day == 7
     assert capacity(place, anna) == 7
@@ -129,7 +147,7 @@ def test_an_import_and_a_booking_on_the_person_at_once_both_go_through(place: Pl
     def imported(session: Any) -> Any:
         return import_people(session, PeopleImportIn(csv=csv))
 
-    outcomes = booking_meanwhile(place, monkeypatch, importing, imported, apollo, anna)
+    outcomes = booking_meanwhile(place, monkeypatch, importing, imported, allocation(apollo, anna))
     assert outcomes["waited"] and not any(isinstance(o, Exception) for o in outcomes.values()), outcomes
     assert outcomes["people"].applied
     assert place.call("GET", f"{PEOPLE}/{anna}", status=200)["hours_per_day"] == 7

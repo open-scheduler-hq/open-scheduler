@@ -505,6 +505,7 @@ Errors use the standard problem format (RFC 9457, `application/problem+json`) wi
 | 409 | `booking.conflict` | the capacity check rejected the booking (§3.3) |
 | 409 | `resource.in_use`, `resource_type.in_use`, `booking_type.in_use`, `node.in_use` | a delete is blocked (§2.2) |
 | 409 | `external_id.taken` | the `external_id` is already used in this tenant and table (the response doesn't say by which record) |
+| 409 | `external_id.unavailable` | the `external_id` is held by a record the caller may not see (another workspace's, or a private booking; M3 spec §4). The answer doesn't say which record, nor where; the refusal itself still tells that the id is held, which uniqueness per tenant can't avoid (changed 2026-12-23) |
 | 412 | `booking.stale` | `If-Match` names an outdated version |
 | 415 | `unsupported_media_type` | a request body that isn't `application/json` |
 | 422 | `validation_failed` | the request is invalid; `errors` lists each problem |

@@ -18,7 +18,7 @@ from open_scheduler.schemas import IMPORT_MAX_CHARS, ResourceImportOut
 from open_scheduler.service import SchedulerSession
 
 from .directory import locked_directory
-from .leave.allowances import sync_allowances
+from .leave.allowances import hold_allowances, sync_allowances
 from .models import LocationRow
 from .planning.capacity import follow_working_day, hold_quotas
 from .sync import sync_person, sync_trees
@@ -94,6 +94,7 @@ def import_people(session: SchedulerSession, data: PeopleImportIn) -> ResourceIm
             names = _location_names(session, [r.calendar_id for r in rows])
             if not data.dry_run:  # the rows it changes aren't known yet: everyone's, before any of them is written
                 hold_quotas(session)
+                hold_allowances(session)
         answer = import_resources(
             session,
             csv=_prepared(data.csv, columns, names),

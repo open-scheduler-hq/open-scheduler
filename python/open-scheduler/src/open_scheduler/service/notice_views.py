@@ -6,10 +6,18 @@ it; `ids`, when it's gone or they may no longer view the workspace. Everything e
 name and the kind's own values only at `full`, the comment only where the API shows comments (`Visibility.comments`),
 and the workspace's and the actor's names only to those who may view the workspace.
 
-**A deletion's notice** can't read its subject, and nobody can be asked about it any more. So what it may say is kept
-per recipient when it's made (`Deleted`), for recipients who could see the booking as it was deleted: its type and its
-times, or of a private type its private label and its times. Its level is `ids` all the same, and its texts say them
-only to a recipient who may still view the workspace."""
+**A deleted subject** can't be read, and nobody can be asked about it any more. So what a notice about a booking or a
+series may say of it once it's gone is kept on its recipient's row (`Deleted`), for recipients who could see it as it
+was deleted (M7 spec §2.5, amended 2026-12-22): its type and its times, or of a private type its private label and its
+times. The deletion's notice keeps it when it's made; the notices made before it get it then too, for those of their
+recipients who pass the same check, and the others read ids only. With it, the kind's own values (whose booking it
+was, `{resource}`) are read as the notice made them. Its level is `ids` all the same, and its texts say them only to a
+recipient who may still view the workspace.
+
+**A deleted resource's name** goes from the kind's own values: a booking's or a series' notice keeps the ids of the
+resources it had when it was made (`RESOURCES`, among its stored values), and when one of them is gone, the values are
+read as missing (their titles' words, `notices.texts`). An anonymized one (M10 spec §3.11) stays, so its anonymizing
+write takes the values from the notices that had it (`forget_names`)."""
 
 import logging
 import uuid
@@ -17,16 +25,17 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from functools import partial
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Final, Literal, cast
 
-from sqlalchemy import select
+from sqlalchemy import Text, select
+from sqlalchemy import cast as sql_cast
 
 from .. import i18n
 from ..engine import ACTIVE_STATUSES
 from ..hooks import SYSTEM_USER_ID, User, UserLookup, reserved_user_id
 from ..plugins.declarations import RenderedTexts, notice_text_key
 from ..schemas import BookingOut, PrivateBookingOut, SeriesOut
-from ..storage.models import Booking, BookingSeries, BookingType, Notice, NoticeRecipient, Workspace
+from ..storage.models import Booking, BookingSeries, BookingType, Notice, NoticeRecipient, Resource, Workspace
 from ..storage.tenant import OSSession
 from .context import Context, field_defs
 from .convert import booking_out, series_out, workspace_out
@@ -41,16 +50,20 @@ if TYPE_CHECKING:
 
 __all__ = [
     "LIBRARY_NAME",
+    "RESOURCES",
     "Deleted",
     "NoticeRef",
     "Seen",
     "deleted_subject",
+    "forget_names",
     "notice_ref",
     "read_notice",
     "seen",
     "user_context",
 ]
 
+RESOURCES: Final = "@resources"
+"""Among a notice's stored values, the ids of its subject's resources when it was made: never a placeholder."""
 _USER_VALUES = frozenset({"on_behalf_of"})
 """The core's values that hold a user id: read out by display name."""
 _UNKNOWN_KIND = "notice.unknown"  # the core's texts for a kind whose plugin is gone
@@ -64,9 +77,9 @@ Level = Literal["full", "private", "ids"]
 
 @dataclass(frozen=True)
 class Deleted:
-    """What a deletion's notice tells a recipient of what was deleted, as their row keeps it: its type's id and name (a
-    private type's private label, which may be empty, never its name), its times, and whether they're written as
-    days."""
+    """What a notice tells a recipient of its subject once it's deleted, as their row keeps it: its type's id and name
+    (a private type's private label, which may be empty, never its name), its times, and whether they're written as
+    days. Only on the row of a recipient who could see it as it was deleted."""
 
     type_id: uuid.UUID
     type: str
@@ -95,8 +108,8 @@ class Deleted:
 
 
 def deleted_subject(s: OSSession, target: BookingOut | SeriesOut, known: Mapping[str, Any]) -> Deleted:
-    """What the notice of `target`'s deletion keeps for those who could see it, from its event's facts then (`known`).
-    Nothing else of it: no description, field, resource or person."""
+    """What the notices about `target` keep, once it's deleted, for those who could see it as it was deleted: from its
+    deletion's facts (`known`). Nothing else of it: no description, field, resource or person."""
     kind = s.get(BookingType, target.booking_type_id)
     return Deleted(
         type_id=target.booking_type_id,
@@ -121,10 +134,13 @@ class NoticeRef:
     values: Mapping[str, str]
     created_at: datetime
     deleted: Deleted | None = None
+    resources: tuple[uuid.UUID, ...] | None = None  # its subject's when it was made; None: not kept (an older one)
 
 
 def notice_ref(row: Notice, deleted: Mapping[str, Any] | None = None) -> NoticeRef:
     """The notice, with `deleted` as its recipient's row keeps it."""
+    stored: dict[str, Any] = dict(row.values or {})
+    held = stored.pop(RESOURCES, None)
     return NoticeRef(
         id=row.id,
         kind=row.kind,
@@ -133,9 +149,10 @@ def notice_ref(row: Notice, deleted: Mapping[str, Any] | None = None) -> NoticeR
         subject_id=row.subject_id,
         actor=row.actor,
         comment=row.comment,
-        values={str(k): str(v) for k, v in (row.values or {}).items()},
+        values={str(k): str(v) for k, v in stored.items()},
         created_at=row.created_at,
         deleted=Deleted.read(deleted) if deleted else None,
+        resources=tuple(uuid.UUID(str(id)) for id in cast(list[object], held)) if isinstance(held, list) else None,
     )
 
 
@@ -196,12 +213,16 @@ def seen(ctx: Context, notice: NoticeRef, names: dict[str, str] | None = None) -
                     comment = notice.comment
             elif (block := _private_block(s, row, defs)) is not None:
                 level, subject = "private", block
+        # The kind's own values are read at `full`, and of a deleted subject told as it was; never once a resource
+        # they may name is gone.
+        named = level == "full" and (not notice.resources or _all_there(s, notice.resources))
         when = (subject.start, subject.end) if subject is not None else None
         if row is None and sees_workspace and notice.deleted is not None:
             gone = notice.deleted
             when, whole_days = (gone.start, gone.end), gone.whole_days
             kind = s.get(BookingType, gone.type_id)  # made private since: its name is hidden from now on
             type_name = kind.private_label if kind is not None and kind.privacy == "private" else gone.type
+            named = bool(notice.resources) and _all_there(s, notice.resources or ())
     actor_name = None
     if sees_workspace:
         found = names if names is not None else {}
@@ -210,7 +231,7 @@ def seen(ctx: Context, notice: NoticeRef, names: dict[str, str] | None = None) -
         actor_name = found[notice.actor]
     if not sees_workspace:
         workspace_name = None
-    values: dict[str, str] = dict(notice.values) if level == "full" else {}
+    values: dict[str, str] = dict(notice.values) if named else {}
     declared = ctx.plugins.notice_kinds.get(notice.kind)
     users = _USER_VALUES | set(declared.user_values if declared is not None else ())
     for key in users & values.keys():  # a user id the kind's texts show by name, as the actor's
@@ -231,12 +252,32 @@ def seen(ctx: Context, notice: NoticeRef, names: dict[str, str] | None = None) -
     return Seen(level, subject, notice.workspace_id, workspace_name, actor_name, comment, texts)
 
 
+def forget_names(s: OSSession, resource_id: uuid.UUID) -> int:
+    """In the write that anonymizes the resource: the notices whose subject had it when they were made lose their
+    kind's own values, which may name it, and keep its id (`RESOURCES`); their titles say the words for what they lack.
+    How many notices."""
+    id = str(resource_id)
+    forgot = 0
+    for notice in s.scalars(select(Notice).where(sql_cast(Notice.values, Text).like(f"%{id}%"))):
+        held = (notice.values or {}).get(RESOURCES)
+        if isinstance(held, list) and id in held and len(notice.values) > 1:
+            notice.values = {RESOURCES: held}
+            forgot += 1
+    return forgot
+
+
+def _all_there(s: OSSession, resources: tuple[uuid.UUID, ...]) -> bool:
+    """Whether none of the resources was deleted: the notice's values may name any of them."""
+    return len(set(s.scalars(select(Resource.id).where(Resource.id.in_(resources))))) == len(set(resources))
+
+
 def _product_texts(
     ctx: Context, product: str, kind: str, messages: Mapping[str, Mapping[str, str]], key: str
 ) -> tuple[Mapping[str, Mapping[str, str]], str]:
     """The texts of a booking's notice in a product's workspace (M10 spec §3.12): the product's for the kind, when its
-    plugin is active and gives them; its title alone keeps the generic lines. Each locale the product leaves out
-    takes the product's English."""
+    plugin is active and gives them; its title alone keeps the generic lines, and takes the product's words for the
+    values it lacks (`<key>.missing.<name>`, `notices.texts`). Each locale the product leaves out takes the product's
+    English."""
     own = ctx.plugins.product_notice_texts.get(product, {}).get(kind)
     if own is None:
         return messages, key
@@ -250,8 +291,23 @@ def _product_texts(
     for locale in {*messages, *theirs}:
         texts = dict(messages.get(locale, {}))
         texts[title] = theirs.get(locale, {}).get(f"{own}.title") or english[f"{own}.title"]
+        words = {**_missing_words(english, own), **_missing_words(theirs.get(locale, {}), own)}
+        texts.update({f"{key}.missing.{name}": word for name, word in words.items()})
         retitled[locale] = texts
     return retitled, key
+
+
+def _missing_words(texts: Mapping[str, str], own: str) -> dict[str, str]:
+    """The words `texts` give for the values a title under `own` lacks: under `own` or a key it starts with, the
+    nearest first."""
+    words: dict[str, str] = {}
+    parts = own.split(".")
+    for end in range(len(parts), 0, -1):
+        prefix = f"{'.'.join(parts[:end])}.missing."
+        for name, word in texts.items():
+            if name.startswith(prefix) and word:
+                words.setdefault(name.removeprefix(prefix), word)
+    return words
 
 
 def _private_block(s: OSSession, row: Booking | BookingSeries, defs: Any) -> PrivateBookingOut | None:

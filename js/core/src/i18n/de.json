@@ -17,6 +17,7 @@
   "node.in_use": "Eine Ressource in diesem Teil des Baums hat in diesem Arbeitsbereich noch Buchungen.",
   "field.in_use": "Das Limit einer Buchungsart gruppiert nach „{key}“, daher kann das Feld nicht entfernt werden oder eine andere Art von Wert enthalten. Ändern Sie zuerst dieses Limit.",
   "external_id.taken": "Diese externe ID wird bereits verwendet.",
+  "external_id.unavailable": "Diese externe ID kann nicht verwendet werden. Bitte wählen Sie eine andere.",
   "product.active": "Diese Organisation hat dieses Produkt bereits.",
   "workspace.product": "Dieser Arbeitsbereich gehört zu einem Produkt: Er behält seine externe ID und wird nur mit den Daten des Produkts gelöscht.",
   "role.product": "Diese Rolle gehört zu einem Produkt und behält ihre externe ID.",

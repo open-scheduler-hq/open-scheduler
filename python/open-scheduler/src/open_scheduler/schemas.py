@@ -2343,9 +2343,10 @@ class UtilizationBucketOut(_Out):
 
 class UtilizationValueOut(_Out):
     """One resource in one bucket (M5 spec §13.2), in hours. `present`: the working time it isn't wholly away.
-    `available` and `booked`: what's left of its capacity and what its shared bookings use, as shares of its
-    capacity over that time. `ratio`: `booked ÷ available` while `working`, else null. `off`: no working time in
-    the bucket; `away`: working time, all of it away."""
+    `available` and `booked`: what's left of its capacity and what this workspace's shared bookings use, as shares
+    of its capacity over that time; other workspaces' `shared` bookings count as time away. `ratio`:
+    `booked ÷ available` while `working`, else null. `off`: no working time in the bucket; `away`: working time, all
+    of it away."""
 
     state: Literal["off", "away", "working"]
     present: Number
@@ -2360,7 +2361,8 @@ class UtilizationValueOut(_Out):
     tentative: Number = Field(
         default=Decimal(0),
         description="The part of `booked` that tentative bookings use (M8 spec §7.1), in the same hours; only this "
-        "workspace's bookings of types that aren't private count here, others' count as firm.",
+        "workspace's bookings of types that aren't private count here: its private ones count as firm, and other "
+        "workspaces' as time away.",
     )
 
 
@@ -2975,8 +2977,9 @@ class NoticeItem(_Out):
     """A notice in the caller's inbox, as they may see it now (M7 spec §2.5): `level` `full`, `subject` is the booking
     or series as its `GET` gives it to them; `private`, its private block; `ids`, no subject (it's gone, or they may
     no longer see even that). `title` and `lines` are its texts in the asked locale and time zone, cut to the level, as
-    are `actor_name` and `comment`; a deletion's still say the type and the dates of what was deleted, to who could see
-    it. A notice about a workspace has no `subject`. `read_at`: when they marked it read."""
+    are `actor_name` and `comment`; once its booking or series is deleted, they still say its type, its dates and the
+    notice's own values, to who could see it as it was deleted. A notice about a workspace has no `subject`. `read_at`:
+    when they marked it read."""
 
     id: uuid.UUID
     kind: str

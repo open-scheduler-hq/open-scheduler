@@ -17,7 +17,7 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Final, cast
+from typing import TYPE_CHECKING, ClassVar, Final, cast
 
 from sqlalchemy import Connection, Text, column, select, table, update
 
@@ -178,6 +178,7 @@ class SettingFieldRotator:
 
     key: str
     field: str
+    tables: ClassVar[tuple[str, ...]] = ("osa_setting",)  # left out where the database lacks it (`Rotator`)
 
     def rotate(self, connection: Connection, box: SecretStore) -> int:
         settings = table("osa_setting", column("key", Text()), column("value", JSONType))

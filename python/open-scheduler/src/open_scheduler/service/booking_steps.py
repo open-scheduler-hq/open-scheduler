@@ -14,10 +14,11 @@ from sqlalchemy import func, select
 
 from ..engine import ACTIVE_STATUSES, Allocation, Blocks, BookingSpec, BookingStatus, OnConflict
 from ..engine.approval import stage_at
+from ..engine.calendars import Calendar as ResolvedCalendar
 from ..engine.fields import CustomFieldType, FieldDef, Issue, validate_values, visible_values
 from ..engine.localtime import local_date, zone
-from ..engine.quotas import QuotaSpec
-from ..engine.rules import ConcurrentRule, Granularity, OnViolation
+from ..engine.quotas import QuotaCheck, QuotaSpec
+from ..engine.rules import BlockedPeriodSpec, ConcurrentRule, Granularity, OnViolation
 from ..engine.usage import WorkingTimeUse, working_time_used
 from ..errors import Conflict, NotFound, RuleRejected, Stale
 from ..plugins import BookingCheck, Finding
@@ -42,14 +43,15 @@ from .calendars import resolved_calendars, resource_calendar_id
 from .context import Context, calendar_range_issues, get_or_404, raise_issues
 from .convert import booking_out, quota_out
 from .quota_usage import (
+    QuotaLedger,
     Usage,
+    add_usage,
     quota_checks,
     quota_spec,
     resource_calendars,
     subject_balances,
     usage_of,
     usage_out,
-    write_usage,
 )
 from .rule_read import SessionRead
 from .visibility import SplitIds, Visibility
@@ -60,6 +62,7 @@ __all__ = [
     "MAX_LENGTH_YEARS",
     "Allocations",
     "Plan",
+    "SeriesReads",
     "answer",
     "apply",
     "authorize_confirm",
@@ -384,6 +387,7 @@ def check(
     quotas: Sequence[Quota],
     stored: Booking | None = None,
     read: WorkspaceRead | None = None,
+    shared: "SeriesReads | None" = None,
 ) -> tuple[list[WarningOut], Usage]:
     """Run every `validate_booking` plugin (M2 spec §8.1): rejecting rule findings raise `ValidationFailed` (422),
     else a rejecting conflict raises `Conflict` (409); otherwise return every finding as a warning, and the usage
@@ -392,7 +396,8 @@ def check(
     `as_plugin()`, neither do conflicts (M10 spec §3.3).
 
     `stored`: on an update, the booking as stored, still unchanged. `read`: the write's view of the workspace for
-    rules (M8 spec §2.3), shared by a series' occurrences; one is made when not given.
+    rules (M8 spec §2.3), shared by a series' occurrences; one is made when not given. `shared`: what a series'
+    occurrences read once for the write, made for `quotas`, instead of reading it for each.
     """
     candidate = _spec(
         booking_id,
@@ -456,10 +461,21 @@ def check(
     workspace = s.get(Workspace, workspace_id)
     assert workspace is not None  # a booking's workspace is a foreign key
     uses = {r: resource_calendar_id(resources[r]) for r in ids}
-    resolved = resolved_calendars(s, {c for c in uses.values() if c is not None})
+    used = {c for c in uses.values() if c is not None}
+    resolved = shared.calendars(used) if shared is not None else resolved_calendars(s, used)
     calendars = {str(r): None if c is None else resolved.get(c) for r, c in uses.items()}
     specs = quota_specs(quotas)
     usage = usage_of(specs, candidate, calendars, zone(workspace.time_zone), capacities) if specs else {}
+    if not specs:
+        quota_inputs: list[QuotaCheck] = []
+    elif shared is not None:
+        quota_inputs = shared.ledger.checks(booking_id, usage, stored=stored is not None)
+    else:
+        quota_inputs = quota_checks(s, specs, booking_id, usage)
+    if shared is not None:
+        blocked = shared.blocked(plan.start, plan.end)
+    else:
+        blocked = covering_periods(s, workspace_id, plan.start, plan.end)
     booking_check = BookingCheck(
         candidate=candidate,
         stored=before,
@@ -470,8 +486,8 @@ def check(
         calendars=calendars,
         time_zone=workspace.time_zone,
         user=ctx.user,
-        blocked_periods=covering_periods(s, workspace_id, plan.start, plan.end),
-        quotas=quota_checks(s, specs, booking_id, usage) if specs else (),
+        blocked_periods=blocked,
+        quotas=quota_inputs,
         read=read if read is not None else SessionRead(ctx, s, workspace_id),
         tables=s,  # the plugins' own tables, filtered to the tenant (M10 spec §3.8)
     )
@@ -500,6 +516,43 @@ def check(
         for f, split in zip(findings, splits, strict=True)
     ]  # each finding that still rejects here was overridden
     return warnings, usage
+
+
+class SeriesReads:
+    """What the checks of a series' occurrences read once for the whole write (M2 spec §7.3), instead of once for
+    each: the quota usage (`QuotaLedger`, kept as the write saves occurrences), the resolved calendars of each set of
+    resources, and the workspace's blocked periods over the span of `plans`. The write changes neither calendars nor
+    blocked periods. `bookings`: the stored occurrences the write checks as updates."""
+
+    def __init__(
+        self,
+        s: OSSession,
+        workspace_id: uuid.UUID,
+        quotas: Sequence[Quota],
+        plans: Sequence[Plan],
+        bookings: Iterable[uuid.UUID] = (),
+    ) -> None:
+        self.ledger = QuotaLedger(s, quota_specs(quotas), bookings)
+        self._s, self._workspace_id = s, workspace_id
+        self._span = (min(p.start for p in plans), max(p.end for p in plans)) if plans else None
+        self._periods: list[BlockedPeriodSpec] | None = None
+        self._calendars: dict[frozenset[uuid.UUID], dict[uuid.UUID, ResolvedCalendar]] = {}
+
+    def calendars(self, ids: Collection[uuid.UUID]) -> dict[uuid.UUID, ResolvedCalendar]:
+        """`resolved_calendars(s, ids)`."""
+        key = frozenset(ids)
+        if key not in self._calendars:
+            self._calendars[key] = resolved_calendars(self._s, key)
+        return self._calendars[key]
+
+    def blocked(self, start: datetime, end: datetime) -> list[BlockedPeriodSpec]:
+        """`covering_periods(s, workspace_id, start, end)`: those over the span that overlap `[start, end)`, in their
+        order."""
+        if self._span is None or start < self._span[0] or end > self._span[1]:
+            return covering_periods(self._s, self._workspace_id, start, end)
+        if self._periods is None:
+            self._periods = covering_periods(self._s, self._workspace_id, *self._span)
+        return [period for period in self._periods if period.start < end and period.end > start]
 
 
 # What a finding about a quota subject whose numbers the user may not see keeps (M3 spec §4.5).
@@ -659,7 +712,7 @@ def insert(
     s.add(booking)
     s.flush()
     record_status(s, booking.id, plan.status, plan.created_by)
-    write_usage(s, booking.id, usage)
+    add_usage(s, booking.id, usage)
     s.flush()
     return booking
 

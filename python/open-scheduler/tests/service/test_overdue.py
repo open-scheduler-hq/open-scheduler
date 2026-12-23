@@ -11,6 +11,7 @@ from sqlalchemy import select
 
 from open_scheduler.schemas import BookingOut, BookingPatch
 from open_scheduler.service import Scheduler, overdue
+from open_scheduler.service.notice_views import notice_ref
 from open_scheduler.service.schedules import CORE_SCHEDULES
 from open_scheduler.storage import Database
 from open_scheduler.storage.models import Booking, Event, Notice, NoticeRecipient
@@ -163,7 +164,7 @@ def test_the_notice_goes_to_the_people_and_the_handlers(
     with db.session("acme") as session:
         [notice] = session.scalars(select(Notice).where(Notice.kind == "booking.overdue")).all()
         told = sorted(session.scalars(select(NoticeRecipient.user_id).where(NoticeRecipient.notice_id == notice.id)))
-    assert notice.subject_id == made.id and notice.values == {"resource": "Laptops"}
+    assert notice.subject_id == made.id and notice_ref(notice).values == {"resource": "Laptops"}
     assert "mia" in told and "hank" in told and "max" not in told
     for locale, title in (("en", "Overdue: Laptops, due"), ("de", "Überfällig: Laptops, fällig")):
         page = users("mia").notices.list(locale=locale)

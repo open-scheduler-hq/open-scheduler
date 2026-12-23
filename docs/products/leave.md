@@ -209,9 +209,9 @@ whether email is wanted: Notification settings, in the account menu.
 | When | Who hears | What it says |
 |---|---|---|
 | leave is requested | the first stage's approvers; after the first stage, HR | "Anna asked for Vacation" |
-| the manager approved the first stage | the person | "Max approved the first stage of a Vacation request" |
-| leave is approved or declined | the person | "Vacation approved", "Vacation declined", with the approver's comment when there is one |
-| leave is withdrawn or cancelled | the person, and the approvers while it waited | "Vacation withdrawn" |
+| the manager approved the first stage | the person, and who asked for them | "Max approved the first stage of a Vacation request for Anna" |
+| leave is approved or declined | the person, and who asked for them | "Vacation for Anna approved", "Vacation for Anna declined", with the approver's comment when there is one |
+| leave is withdrawn or cancelled | the person, and the approvers while it waited | "Vacation for Anna withdrawn" |
 | a request has waited more than three working days | its stage's approvers, once per stage | "A Vacation request from Anna is still waiting for you" |
 
 Each notice names the leave's first and last day. Emails go out in the person's language, with times in their time

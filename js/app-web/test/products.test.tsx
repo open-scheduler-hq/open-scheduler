@@ -16,11 +16,22 @@ import { organizationOut } from './admin';
 import { type Handler, json, refused } from './fake-api';
 import { apiFor, renderApp, sessionOut } from './render';
 
+/** The last props each mocked view got. */
+const seen = vi.hoisted(() => ({ props: {} as Record<string, Record<string, unknown>> }));
+
 vi.mock('@open-scheduler/react', () => {
-  const view = (name: string) => () => <div data-testid={name} />;
+  const view = (name: string) => (props: Record<string, unknown>) => {
+    seen.props[name] = props;
+    return <div data-testid={name} />;
+  };
   return { Timeline: view('timeline'), BookingList: view('list'), BookingForm: view('form'), Balances: view('b') };
 });
-vi.mock('@open-scheduler/react/calendar', () => ({ Calendar: () => <div data-testid="calendar" /> }));
+vi.mock('@open-scheduler/react/calendar', () => ({
+  Calendar: (props: Record<string, unknown>) => {
+    seen.props.calendar = props;
+    return <div data-testid="calendar" />;
+  },
+}));
 
 function workspaceOut(id: string, name: string, product: string | null = null) {
   return {
@@ -128,7 +139,10 @@ const linkNames = (element: HTMLElement) =>
     .getAllByRole('link')
     .map((link) => link.textContent);
 
-beforeEach(() => window.localStorage.clear());
+beforeEach(() => {
+  window.localStorage.clear();
+  seen.props = {};
+});
 afterEach(() => vi.restoreAllMocks());
 
 describe('the addresses', () => {
@@ -307,6 +321,40 @@ describe('a product page', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Book a desk' })).toBeTruthy();
     expect(await screen.findByTestId('list')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Timeline' })).toBeNull();
+  });
+
+  it.each(['timeline', 'calendar', 'list'])(
+    'shows a generic %s page’s times in its product’s zone, not the person’s, its booking form too',
+    async (view) => {
+      const desks = { ...DESKS, pages: [page('home', 'Desk board', [], { view })] };
+      const session = sessionOut({ user: { ...sessionOut().user, time_zone: 'America/New_York' } });
+      renderApp('/o/a/p/shelf.desks', world({ products: [desks], session }));
+      await screen.findByTestId(view);
+      expect(seen.props[view]?.timeZone).toBe('Europe/Berlin');
+      fireEvent.click(screen.getByRole('button', { name: 'New booking' }));
+      await screen.findByTestId('form');
+      expect(seen.props.form?.timeZone).toBe('Europe/Berlin');
+    },
+  );
+
+  it('keeps a workspace of the organization’s own in the person’s zone', async () => {
+    const session = sessionOut({ user: { ...sessionOut().user, time_zone: 'America/New_York' } });
+    renderApp('/o/a/w/w-team?view=calendar', world({ session }));
+    await screen.findByTestId('calendar');
+    expect(seen.props.calendar?.timeZone).toBe('America/New_York');
+  });
+
+  // A phone shows a timeline as the calendar (its agenda), as the workspace page does (M5 spec §11.1).
+  it.each([
+    ['timeline', 'calendar'],
+    ['calendar', 'calendar'],
+    ['list', 'list'],
+  ])('shows a generic %s page as the %s on a phone', async (view, shown) => {
+    narrowScreen(true);
+    const desks = { ...DESKS, pages: [page('home', 'Desk board', [], { view })] };
+    renderApp('/o/a/p/shelf.desks', world({ products: [desks] }));
+    expect(await screen.findByTestId(shown)).toBeTruthy();
+    expect(Object.keys(seen.props).filter((name) => name !== 'form')).toEqual([shown]);
   });
 
   it('opens a built-in product at its own address', async () => {

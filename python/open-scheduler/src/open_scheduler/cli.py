@@ -637,11 +637,14 @@ def _up_to_date(engine: Engine, registry: "Plugins") -> bool:
 
 def _migration_engine(url: str) -> Engine:
     """The engine `db upgrade` and `db downgrade` migrate on: SQLite's file as it is (its foreign keys and journal mode
-    as it has them), but kept to its owner and the values of a failed statement hidden, as `Database` does."""
-    from .storage.db import engine_url, keep_sqlite_file_private
+    as it has them), but kept to its owner and the values of a failed statement hidden, PostgreSQL's words for it too,
+    as `Database` does."""
+    from .storage.db import engine_url, hide_server_detail, keep_sqlite_file_private
 
     keep_sqlite_file_private(url)
-    return create_engine(engine_url(url), hide_parameters=True)
+    engine = create_engine(engine_url(url), hide_parameters=True)
+    hide_server_detail(engine)
+    return engine
 
 
 def _upgrade(url: str, plugins: _Plugins) -> int:

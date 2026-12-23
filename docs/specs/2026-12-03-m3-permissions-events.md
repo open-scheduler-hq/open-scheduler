@@ -576,6 +576,14 @@ serve the API.
   the user could view it, one of a type made private since, or an older version of one (changed 2026-12-22).
 - A stream ends with `restart` after 15 minutes (`stream_max_age`). The client loads the timeline again, so changes
   to a host's own rules reach open timelines within that time.
+- About every minute (a tenth either side) a stream asks again whether its user may view the workspace, with their
+  role assignments read again. A check only narrows: of the groups the stream was opened with, it keeps those the
+  host's `get_user` still lists (unknown to the host: no access), and never adds one, so a group added, or a newer
+  token's broader groups, wait for a reconnect. A host without `get_user` gets `authorize` asked again as the user
+  opened it. A user who may not any more gets `forbidden`, so a group's members, which change outside the log, reach
+  open streams within a minute; one who still may with fewer groups gets `reload` (`group`), as after a role event,
+  so the page holds nothing the narrower user can't see. A `get_user` that raises is logged and asked again at the
+  next check; it denies nothing (changed 2026-12-23).
 - The stream is the library's first `async` endpoint (M1 §4.5).
 
 ### 6.6 `core` and `<os-timeline>`

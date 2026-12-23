@@ -451,6 +451,47 @@ describe('the workspace’s own entries', () => {
     });
   }
 
+  // A late loan's red stripes lie on the entry itself in a calendar: an all-day bar's fill, at rest and selected, and
+  // the day under an entry without a bar (the month's). The day and week views' block is opaque over the entry.
+  for (const scheme of ['light', 'dark'] as const) {
+    it(`read at 4.5:1 or more in ${scheme} mode when late, under the red stripes, for every type color`, () => {
+      const red = stripeOf(declarations('.b-cal-event-wrap.os-overdue .b-cal-event', CALENDAR), scheme);
+      // A late loan's own value of a property, else an own entry's, else Bryntum's.
+      const late = lateEntry();
+      const entry = ownEntry();
+      const intraday = /--b-calendar-intraday-event-color:\s*([^;]+);/.exec(THIN)?.[1]?.trim();
+      const own = (property: string) => late.get(property) ?? entry.get(property);
+      const cases: { under: string; share: number | null; text: string | undefined }[] = [
+        {
+          under: 'an all-day bar',
+          share: calendarShade('--b-calendar-solid-bar-background'),
+          text: own('--b-calendar-solid-bar-color'),
+        },
+        {
+          under: 'an all-day bar, selected',
+          share: ownTint(own('--b-calendar-solid-bar-selected-background'), scheme),
+          text: own('--b-calendar-solid-bar-selected-color'),
+        },
+        {
+          under: 'the month’s entry',
+          share: null,
+          text: late.get('--b-calendar-intraday-event-color') ?? intraday,
+        },
+      ];
+      const worst = worstOf(
+        COLORS.flatMap((primary) =>
+          cases.flatMap(({ under, share, text }) =>
+            (share === null ? days(scheme) : [tint(hex(primary), share, scheme)]).map((fill) => {
+              const ground = overlay(red, fill);
+              return { primary, ground, under, ratio: contrast(lateInk(text, hex(primary), scheme), ground) };
+            }),
+          ),
+        ),
+      );
+      expect(worst?.ratio, JSON.stringify(worst)).toBeGreaterThanOrEqual(4.5);
+    });
+  }
+
   it('stay stronger than another workspace’s: more of the type’s color in their text, and bolder', () => {
     const others = /var\(--b-primary\) (\d+)%/.exec(OTHER.get('color') ?? '');
     expect(ownShare(ownBar().get('--b-sch-event-color'))).toBeGreaterThan(Number(others?.[1]) / 100);
@@ -459,6 +500,34 @@ describe('the workspace’s own entries', () => {
     expect(THIN).toMatch(/--b-calendar-solid-bar-font-weight: 500/); // others: 400
   });
 });
+
+/** A late loan's own text colors (calendar.css), if it sets them; otherwise an own entry's are its. */
+function lateEntry(): Map<string, string> {
+  const selector = '.b-cal-event-wrap.os-overdue.b-colorize, .b-cal-event-wrap.os-overdue .b-colorize';
+  try {
+    return declarations(selector, CALENDAR);
+  } catch {
+    return new Map();
+  }
+}
+
+/**
+ * A text color for the type `primary` in `scheme`: the type's color in black or white
+ * (`color-mix(in srgb, var(--b-primary) N%, var(--b-opposite))`), Bryntum's shade `var(--b-primary-N)` (a mix with
+ * `--b-opposite` below 50), or `var(--b-opposite)` itself.
+ */
+function lateInk(value: string | undefined, primary: Rgb, scheme: Scheme): Rgb {
+  if (value === 'var(--b-opposite)') return opposite(scheme);
+  const level = /^var\(--b-primary-(\d+)\)$/.exec(value ?? '');
+  if (level) {
+    const found = new RegExp(
+      `--b-primary-${level[1]}:\\s*color-mix\\(in srgb, var\\(--b-primary\\), var\\(--b-opposite\\) (\\d+)%\\)`,
+    ).exec(SCHEDULER);
+    if (!found) throw new Error(`no --b-primary-${level[1]} mixed with --b-opposite`);
+    return mix(primary, 1 - Number(found[1]) / 100, opposite(scheme));
+  }
+  return mix(primary, ownShare(value), opposite(scheme));
+}
 
 /** A stripe's color in `scheme`, from a rule's `background-image`. */
 function stripeOf(rule: Map<string, string>, scheme: Scheme): string {

@@ -12,9 +12,9 @@ from open_scheduler.storage import Database
 from open_scheduler_products.leave import LEAVE_PRODUCT_TEMPLATE, product_template
 from open_scheduler_products.plugin import HERE
 
-from .helpers import apply, call, client_at
+from .helpers import OWNER, apply, call, client_at
 from .leave_helpers import BASICS, activate_leave, linked, role_id, types_of
-from .people_helpers import LOCATIONS, Place, place_at
+from .people_helpers import LOCATIONS, PEOPLE, Place, place_at
 from .test_sync import tree
 
 LEAVE = json.loads((HERE / "leave.json").read_text(encoding="utf-8"))
@@ -233,6 +233,20 @@ class Office:
 JUNE = ("2027-06-06T22:00:00Z", "2027-06-09T22:00:00Z")
 
 
+def test_a_removed_persons_name_goes_from_the_leave_notices(place: Place) -> None:
+    """People's Remove keeps a person with leave, anonymized (spec §3.11): the notices that named them say "someone"
+    instead (not even the new name), about a request withdrawn and one still waiting."""
+    office = Office(place)
+    withdrawn = office.request("Vacation", *JUNE)
+    place.call("POST", f"/bookings/{withdrawn['id']}/cancel", {}, status=200, user="u-anna")
+    office.request("Vacation", "2027-08-01T22:00:00Z", "2027-08-03T22:00:00Z")
+    assert {"Vacation for Anna withdrawn", "Anna asked for Vacation"} <= set(office.titles("u-ben"))
+    assert place.call("POST", f"{PEOPLE}/{office.anna['id']}/remove", status=200)["outcome"] == "anonymized"
+    told = office.titles("u-ben")
+    assert {"Vacation for someone withdrawn", "Someone asked for Vacation"} <= set(told), told
+    assert not [title for title in told if "Anna" in title or "Former" in title], told
+
+
 def test_roles_allowed_and_refused(place: Place) -> None:
     office = Office(place)
     asked = office.request("Vacation", *JUNE)
@@ -273,7 +287,29 @@ def test_leave_notices_use_the_products_words(place: Place) -> None:
     assert "Anna asked for Vacation" in office.titles("u-ben")
     office.approve(asked, "u-ben")
     assert "Anna asked for Vacation" in office.titles("hr")  # whose it is, not the manager who approved before
-    assert "U-Ben approved the first stage of a Vacation request" in office.titles("u-anna")
+    assert "U-Ben approved the first stage of a Vacation request for Anna" in office.titles("u-anna")
+
+
+def test_leave_notices_name_whose_leave_it_is(place: Place) -> None:
+    """Spec §5.4: a notice that may reach someone other than the person names whose leave it is (the core's
+    `{resource}`): a request withdrawn, which its approvers hear of; and leave HR asked for on the person's behalf,
+    whose first stage, approval and decline HR hears of."""
+    office = Office(place)
+    asked = office.request("Vacation", *JUNE)
+    place.call("POST", f"/bookings/{asked['id']}/cancel", {}, status=200, user="u-anna")
+    assert "Vacation for Anna withdrawn" in office.titles("u-ben")
+    for_her = office.request("Vacation", "2027-08-01T22:00:00Z", "2027-08-03T22:00:00Z", user="hr")
+    office.approve(for_her, "u-ben")
+    office.approve(for_her, OWNER)  # an admin, at HR's stage: HR asked, so HR hears of it
+    declined = office.request("Vacation", "2027-09-05T22:00:00Z", "2027-09-07T22:00:00Z", user="hr")
+    place.call("POST", f"/bookings/{declined['id']}/decline", {}, status=200, user="u-ben")
+    told = office.titles("hr")
+    for title in (
+        "U-Ben approved the first stage of a Vacation request for Anna",
+        "Vacation for Anna approved",
+        "Vacation for Anna declined",
+    ):
+        assert title in told, told
 
 
 def test_removing_and_adding_leave_again(place: Place) -> None:

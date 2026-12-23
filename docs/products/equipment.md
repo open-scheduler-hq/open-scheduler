@@ -150,8 +150,9 @@ The Catalogue holds what people book, in a tree: sites at the top, then groups s
   category's fields (Picture, Serial number, Location and Responsible; a meeting room has Seats instead of a serial
   number) and its place in the tree. An item of several pieces is one entry, booked a piece at a time: Find & book
   says "3 of 5 free".
-- **Moving and grouping.** Each entry's actions move it up, down, into the entry above or out of its group. A group can
-  get groups and items inside it ("Add a group inside", "Add an item inside"). Only an empty group can be removed.
+- **Moving and grouping.** Each entry's actions, in its "Actions" menu, move it up, down, into the entry above or out of
+  its group. A group can get groups and items inside it ("Add a group inside" in the menu, "Add an item inside" beside
+  it). Only an empty group can be removed.
 - **Retiring.** An item with bookings can't be deleted: "No longer offer it after this day" takes it out of Find & book
   and Rooms from then on and keeps its history.
 - **Categories.** "Add a category" asks for a name and a kind: Instruments, Loan items or Meeting rooms. The kind
@@ -219,9 +220,9 @@ is wanted: Notification settings, in the account menu.
 
 | When | Who hears | What it says |
 |---|---|---|
-| a booking needs approval | the item's Responsible person, else the equipment admins | "A request to book is waiting for you: Instruments" |
-| the desk books for someone | the person it's for | "Booked for you: Loan items" |
-| a booking is approved or declined | the person, with the comment | "Booking approved: Instruments" |
+| a booking needs approval | the item's Responsible person, else the equipment admins | "A request to book is waiting for you: Confocal (Instruments)" |
+| the desk books for someone | the person it's for | "Booked for you: Projector 2 (Loan items)" |
+| a booking is approved or declined | the person, with the comment | "Booking approved: Confocal (Instruments)" |
 | a loan is overdue | the borrower and the desk | "Overdue: Projector 2 was due back …" |
 | a loan that is out is due back the next working day | the person who has it | "Projector 2 is due back" |
 | a qualification ends within 30 days | the person; the equipment admins get a summary | "Your qualification for Confocal ends soon" |

@@ -352,13 +352,32 @@ def test_the_person_hears_of_the_allocations_they_now_hold(team: Team) -> None:
     assert team.plan.call("GET", "/events", status=200, params={"after": seq})["items"]  # a real swap writes events
     assert _told(team) == sorted(
         [
-            (whole, "Your allocation on Apollo changed"),
+            (whole, "Anna’s allocation on Apollo changed"),
             (split["new_ids"][0], "You’re planned on Apollo"),
-            (made["id"], "Your repeating allocation on Apollo changed"),
+            (made["id"], "Anna’s repeating allocation on Apollo changed"),
         ]
     )
     assert crossing == split["booking_id"]
     assert _told(team, "u-ben") == []
+
+
+def test_who_made_an_allocation_reads_whose_it_is(team: Team) -> None:
+    """An allocation's changes and removal reach its people (who made it, whom it's for, the person), so a planner
+    reads them of another planner's change too: none says "your", each names whose allocation it is. Read after the
+    allocations are gone, the changes still say what they said."""
+    team.plan.enlist("paul", "planner")
+    one = team.allocate(team.anna, "2027-05-03", "2027-05-08")
+    made = _series(team, "2027-05-10", 2, team.anna)
+    team.plan.call("PATCH", f"/bookings/{one}", {"end": day("2027-05-07")}, status=200, user="paul")
+    now = team.plan.call("PATCH", f"/series/{made['id']}", {"rule": "FREQ=WEEKLY;COUNT=3"}, status=200, user="paul")
+    team.plan.call("DELETE", f"/bookings/{one}", status=204, user="paul")
+    team.plan.call("DELETE", f"/series/{now['id']}", status=204, user="paul")
+    assert sorted(title for _, title in _told(team, "pia")) == [
+        "Anna’s allocation on Apollo changed",
+        "Anna’s allocation on Apollo was removed",
+        "Anna’s repeating allocation on Apollo changed",
+        "Anna’s repeating allocation on Apollo was removed",
+    ]
 
 
 @pytest.mark.parametrize("what", ["move", "split", "series"])

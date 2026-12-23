@@ -53,6 +53,6 @@ describe('the routes', () => {
   it('show the page in the person’s language', async () => {
     renderApp('/nope', apiFor(sessionOut({ user: { ...sessionOut().user, locale: 'de-DE' } })));
     expect(await screen.findByRole('heading', { level: 1, name: 'Seite nicht gefunden' })).toBeTruthy();
-    expect(document.documentElement.lang).toBe('de-DE');
+    await waitFor(() => expect(document.documentElement.lang).toBe('de-DE')); // set in an effect, after the text
   });
 });

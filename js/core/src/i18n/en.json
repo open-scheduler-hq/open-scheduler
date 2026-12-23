@@ -17,6 +17,7 @@
   "node.in_use": "A resource in this part of the tree still has bookings in this workspace.",
   "field.in_use": "A booking type’s limit groups by “{key}”, so it can’t be removed or hold another kind of value. Change that limit first.",
   "external_id.taken": "This external ID is already in use.",
+  "external_id.unavailable": "This external ID can’t be used. Choose another one.",
   "product.active": "This organization already has this product.",
   "workspace.product": "This workspace belongs to a product: it keeps its external ID and goes only with the product’s data.",
   "role.product": "This role belongs to a product and keeps its external ID.",

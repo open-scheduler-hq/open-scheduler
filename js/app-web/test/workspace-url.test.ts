@@ -65,6 +65,15 @@ describe('the workspace page’s address', () => {
     expect(writeWorkspaceUrl({ view: 'today', scale: 'week', date: '2026-12-14' }).toString()).toBe('view=today');
   });
 
+  it('opens the calendar for a timeline on a narrow screen though only the timeline is offered (a product’s page)', () => {
+    expect(readWorkspaceUrl(new URLSearchParams(''), true, 'timeline', ['timeline']).view).toBe('calendar');
+    expect(readWorkspaceUrl(new URLSearchParams('scale=week'), true, 'timeline', ['timeline'])).toEqual({
+      view: 'calendar',
+      scale: 'week',
+      date: null,
+    });
+  });
+
   it('opens the remembered view when the address names none, if the workspace offers it (decision 18)', () => {
     const today: readonly WorkspaceView[] = [...WORKSPACE_VIEWS, 'today'];
     const at = (query: string, narrow: boolean, offered: readonly WorkspaceView[], remembered: WorkspaceView) =>

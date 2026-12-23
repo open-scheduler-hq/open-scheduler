@@ -189,8 +189,9 @@ Settings are for planners.
 ## Notices and emails
 
 A person with an account hears when someone else plans them. "You're planned on Website relaunch" goes to the bell and
-by email; "Your allocation on Website relaunch changed" and "… was removed" go to the bell only, unless the person
-asks for email too. Each person chooses under Notification settings, in the account menu.
+by email; "Anna’s allocation on Website relaunch changed" and "… was removed" go to the bell only, unless the person
+asks for email too. Who made the allocation hears of another planner's change too.
+Each person chooses under Notification settings, in the account menu.
 
 ## Data out
 

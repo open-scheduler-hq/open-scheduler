@@ -15,9 +15,10 @@ import uuid
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
+from functools import cache, partial
 from typing import TYPE_CHECKING, Any, Final, cast
 
-from sqlalchemy import CursorResult, Engine, delete, func, select
+from sqlalchemy import CursorResult, Engine, and_, delete, func, select, update
 from sqlalchemy.orm import Session
 
 from ..hooks import NotificationPreferences, User, UserLookup, reserved_user_id
@@ -30,7 +31,7 @@ from .context import Context
 from .event_facts import asked
 from .event_reads import event_out
 from .holders import Principals, expand, may_as
-from .notice_views import Deleted, deleted_subject, read_notice, seen, user_context
+from .notice_views import RESOURCES, Deleted, deleted_subject, read_notice, seen, user_context
 from .stages import substitutes_of
 from .users import lookup_user
 
@@ -66,7 +67,10 @@ DEFAULT_NOTICE_RETENTION: Final = timedelta(days=90)
 CORE_JOB_KINDS: Final = frozenset({MAKE})
 """Job kinds no plugin may declare: a plugin named `notices` could otherwise shadow the core's."""
 
+_Users = Callable[[str], User | None]
 _VIEW: Final = "booking.view"
+_GONE: Final = frozenset({"booking.deleted", "series.deleted"})
+_CHUNK: Final = 500  # notice rows per statement: far below SQLite's and PostgreSQL's limits on parameters
 _APPROVE: Final = "booking.approve"
 _SELF_APPROVE: Final = "booking.self_approve"
 _HANDOVER: Final = "booking.handover"
@@ -130,6 +134,7 @@ class _Planned:
     draft: NoticeDraft
     recipients: tuple[_Recipient, ...]
     deleted: Deleted | None = None  # what the recipients, who could all see it, are told of a deleted subject
+    resources: tuple[str, ...] = ()  # its subject's resources' ids, whose names its values may hold
 
 
 def _make(running: jobs.Running) -> None:
@@ -146,11 +151,15 @@ def _make(running: jobs.Running) -> None:
         )}  # fmt: skip
         write = [event_out(row, row.data, row.changes, row.comment) for row in rows]
         facts: dict[uuid.UUID, dict[str, Any]] = {row.id: dict(row.facts) for row in rows}
-    planned, failed = _plan(running, write, facts, made)
+    users = _users(running)
+    planned, failed = _plan(running, write, facts, made, users)
+    earlier = _told_before(running, write, facts, users)
     now = running.ctx.now()
     with running.ctx.write() as s:
         for plan in planned:
             _store(s, scheduler, plan, now)
+        for ids, kept in earlier:
+            _keep(s, running.job.tenant_id, ids, kept)
     if failed:  # the others are stored: a run again asks only the failing ones, until the job's retries run out
         raise jobs.Retry(f"notice kinds {', '.join(sorted(failed))} failed: they run again")
 
@@ -160,6 +169,7 @@ def _plan(
     write: Sequence[EventOut],
     facts: Mapping[uuid.UUID, Mapping[str, Any]],
     made: Collection[tuple[uuid.UUID, str]],
+    users: "_Users",
 ) -> tuple[list[_Planned], set[str]]:
     """Phase 1: each kind's drafts for each event of the write, with their checked recipients, and the kinds that
     failed (raised, or the host's hooks did for them): one failing kind holds up no other. Asks the kinds and the host;
@@ -173,7 +183,7 @@ def _plan(
             if (event.id, name) in made or not event_patterns_match(kind.events, event.type):
                 continue
             try:
-                plan = _plan_one(running, name, kind, event, write, facts)
+                plan = _plan_one(running, name, kind, event, write, facts, users)
             except Exception:
                 _log.exception("notice kind %r failed on event %d of tenant %r", name, event.seq, running.job.tenant_id)
                 failed.add(name)
@@ -190,6 +200,7 @@ def _plan_one(
     event: EventOut,
     write: Sequence[EventOut],
     facts: Mapping[uuid.UUID, Mapping[str, Any]],
+    users: "_Users",
 ) -> _Planned | None:
     scheduler = running.scheduler
     plugin = scheduler.plugins.notice_kind_plugins[name]
@@ -207,12 +218,14 @@ def _plan_one(
     if isinstance(acted_for, str) and "on_behalf_of" in kind.values and "on_behalf_of" not in draft.values:
         draft = replace(draft, values={**draft.values, "on_behalf_of": acted_for})  # whom a substitute acted for
     if draft.subject_kind == "workspace":
-        told = _workspace_recipients(running, name, event, draft)
+        told = _workspace_recipients(running, name, event, draft, users)
         return _Planned(name, event, draft, tuple(told)) if told else None
-    recipients = _recipients(running, name, event, draft, write, facts)
+    recipients = _recipients(running, name, event, draft, write, facts, users)
     if not recipients:
         return None
-    return _Planned(name, event, draft, tuple(recipients), _deleted(running, draft, write, facts))
+    found = _subject(draft, write, facts)
+    resources = tuple(str(item.resource_id) for item in found[1].resources) if found is not None else ()
+    return _Planned(name, event, draft, tuple(recipients), _deleted(running, draft, write, facts), resources)
 
 
 def _deleted(
@@ -230,6 +243,64 @@ def _deleted(
         return deleted_subject(s, found[1], found[2])
 
 
+def _told_before(
+    running: jobs.Running, write: Sequence[EventOut], facts: Mapping[uuid.UUID, Mapping[str, Any]], users: "_Users"
+) -> list[tuple[list[uuid.UUID], dict[str, object] | None]]:
+    """Phase 1, for each booking or series the write deleted: the rows of the recipients of the notices made about it
+    before, with what each keeps of it (M7 spec §2.5, amended 2026-12-22): what its deletion's notice keeps, for those
+    who could see it as it was deleted, each checked as the deletion's own recipients are (§2.4); nothing for the
+    others, who read ids only from now on. Asks the host; writes nothing."""
+    scheduler, tenant = running.scheduler, running.job.tenant_id
+    first = min(event.seq for event in write)
+    found: list[tuple[list[uuid.UUID], dict[str, object] | None]] = []
+    for event in write:
+        subject = _about(event.subject_kind, event.subject_id, write, facts) if event.type in _GONE else None
+        if subject is None or subject[0].id != event.id:
+            continue
+        about, target, known = subject
+        mine = and_(Notice.id == NoticeRecipient.notice_id, Notice.tenant_id == NoticeRecipient.tenant_id)
+        with running.ctx.read() as s:
+            rows = s.execute(
+                select(NoticeRecipient.id, NoticeRecipient.user_id)
+                .join(Notice, mine)
+                .where(
+                    Notice.subject_kind == event.subject_kind,
+                    Notice.subject_id == event.subject_id,
+                    Notice.event_seq < first,  # this write's own are checked as they're made
+                )
+            ).all()
+            kept = deleted_subject(s, target, known).stored() if rows else None
+        staged = target.model_copy(update={"approval_stage": _stage(about)})
+        asked_of = {user for _, user in rows}
+        seeing = {user for user in asked_of if _saw(scheduler, tenant, users(user), target, staged, known)}
+        found.append(([id for id, user in rows if user in seeing], kept))
+        found.append(([id for id, user in rows if user not in seeing], None))
+    return found
+
+
+def _saw(
+    scheduler: "Scheduler",
+    tenant: str,
+    user: User | None,
+    target: BookingOut | SeriesOut,
+    staged: BookingOut | SeriesOut,
+    known: Mapping[str, Any],
+) -> bool:
+    """Whether the user could view the target as it was deleted, as the API would have checked them then (§2.4)."""
+    if user is None:
+        return False
+    ctx = Context(scheduler.db, tenant, user, scheduler.hooks, scheduler.plugins, scheduler.clock)
+    return may_as(ctx, _VIEW, target, facts=asked(user.id, staged, known, user.groups))
+
+
+def _keep(s: Session, tenant: str, ids: Sequence[uuid.UUID], kept: Mapping[str, object] | None) -> None:
+    """Phase 2: what the rows `ids` keep of their deleted subject (`_told_before`)."""
+    for start in range(0, len(ids), _CHUNK):
+        chunk = ids[start : start + _CHUNK]
+        rows = update(NoticeRecipient).where(NoticeRecipient.tenant_id == tenant, NoticeRecipient.id.in_(chunk))
+        s.execute(rows.values(deleted=kept).execution_options(synchronize_session=False))
+
+
 def _plugin_session(running: jobs.Running, plugin: str) -> "Any":
     """A session of the job's tenant acting as the kind's plugin, without the host's hooks (as event handlers get)."""
     from . import SchedulerSession  # the package imports this module
@@ -244,9 +315,16 @@ def _subject(
     draft: NoticeDraft, write: Sequence[EventOut], facts: Mapping[uuid.UUID, Mapping[str, Any]]
 ) -> tuple[EventOut, BookingOut | SeriesOut, Mapping[str, Any]] | None:
     """The draft's subject as the write's last event about it shows it, with its facts then."""
+    return _about(draft.subject_kind, draft.subject_id, write, facts)
+
+
+def _about(
+    kind: str, id: uuid.UUID, write: Sequence[EventOut], facts: Mapping[uuid.UUID, Mapping[str, Any]]
+) -> tuple[EventOut, BookingOut | SeriesOut, Mapping[str, Any]] | None:
+    """The booking or series `id` as the write's last event about it shows it, with its facts then."""
     for event in reversed(write):
-        if event.subject_kind == draft.subject_kind and event.subject_id == draft.subject_id:
-            model = BookingOut if draft.subject_kind == "booking" else SeriesOut
+        if event.subject_kind == kind and event.subject_id == id:
+            model = BookingOut if kind == "booking" else SeriesOut
             known = facts[event.id]
             then = known.get("after") or known.get("before")
             return (event, model.model_validate(event.data), then) if then is not None else None
@@ -312,7 +390,16 @@ def _candidates(found: Collection[str], kind: str, event: EventOut, tenant: str)
     return candidates[:MAX_RECIPIENTS]
 
 
-def _workspace_recipients(running: jobs.Running, kind: str, event: EventOut, draft: NoticeDraft) -> list[_Recipient]:
+def _users(running: jobs.Running) -> "_Users":
+    """The host's users by id (`lookup_user`), each asked once in the job's run: a write that deletes a series with
+    its occurrences checks the same people against each."""
+    scheduler, tenant = running.scheduler, running.job.tenant_id
+    return cache(partial(lookup_user, scheduler.hooks, tenant))
+
+
+def _workspace_recipients(
+    running: jobs.Running, kind: str, event: EventOut, draft: NoticeDraft, users: "_Users"
+) -> list[_Recipient]:
     """A workspace notice's audiences as users (M10 spec §3.12): the users named who may view the workspace, and for
     `"admins"` the holders of `workspace.admin`, each checked through the host's hooks."""
     scheduler, tenant = running.scheduler, running.job.tenant_id
@@ -330,7 +417,7 @@ def _workspace_recipients(running: jobs.Running, kind: str, event: EventOut, dra
             asked_for.setdefault(audience, set()).add(_VIEW_WORKSPACE)
     recipients: list[_Recipient] = []
     for user_id in _candidates(asked_for, kind, event, tenant):
-        user = lookup_user(scheduler.hooks, tenant, user_id)
+        user = users(user_id)
         if user is None:
             continue
         ctx = Context(scheduler.db, tenant, user, scheduler.hooks, scheduler.plugins, scheduler.clock)
@@ -348,6 +435,7 @@ def _recipients(
     draft: NoticeDraft,
     write: Sequence[EventOut],
     facts: Mapping[uuid.UUID, Mapping[str, Any]],
+    users: "_Users",
 ) -> list[_Recipient]:
     """The draft's audiences as users, each checked as the API would check them (M7 spec §2.3, §2.4): the people may
     view it, the approvers may approve it, the users named may view it. Never the actor, never the library's ids."""
@@ -384,7 +472,7 @@ def _recipients(
 
     def passes(user_id: str, actions: set[str]) -> str | None:
         """The first of `actions` the user may take, approving first, as the API would check them; or None."""
-        user = lookup_user(scheduler.hooks, tenant, user_id)
+        user = users(user_id)
         if user is None:
             return None
         ctx = Context(scheduler.db, tenant, user, scheduler.hooks, scheduler.plugins, scheduler.clock)
@@ -452,7 +540,10 @@ def _store(s: Session, scheduler: "Scheduler", plan: _Planned, now: datetime) ->
         write_id=event.write,
         actor=event.actor,
         comment=draft.comment,
-        values={str(key): str(value) for key, value in draft.values.items()},
+        values={
+            **{str(key): str(value) for key, value in draft.values.items() if key != RESOURCES},
+            **({RESOURCES: list(plan.resources)} if plan.resources else {}),
+        },
         created_at=now,
         updated_at=now,
     )

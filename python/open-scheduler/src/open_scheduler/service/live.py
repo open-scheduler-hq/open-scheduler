@@ -11,6 +11,10 @@ past that event.
 The stream's idea of the workspace's tree is read when it opens, and again after each change of the tree's nodes or
 of the resources on it, when the client loads the timeline again too.
 
+What the log doesn't tell, such as who is in a group (the host's), or a rule of the host's own, `recheck` asks again:
+whether the user may still view the workspace, in the groups they opened it with that the host's `get_user` still
+lists. The stream asks it about every minute (`Hub.recheck_every`).
+
 An event's facts are what was true when it happened. While the stream catches up on the log (`Live.changes`), whose
 events may be older than what the user may see now, each op that shows a booking goes out only when the booking as
 it is now gives the user the same op: of the same version, with the same fields, and another workspace's named as
@@ -23,7 +27,7 @@ told as they are.
 import logging
 import uuid
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from typing import Any, Literal
 
@@ -31,7 +35,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
 from ..errors import EventsExpired
-from ..hooks import BookingFacts
+from ..hooks import BookingFacts, UserLookup
 from ..schemas import (
     BookingOut,
     LiveBookingOp,
@@ -53,6 +57,7 @@ from .context import Context, get_or_404
 from .convert import booking_out, workspace_out
 from .event_facts import asked, of_booking
 from .timeline import Place, booking_actions, place
+from .users import lookup_user
 from .visibility import Visibility, private_block, private_block_id
 
 __all__ = ["MAX_BEHIND", "Change", "Ending", "Live", "LiveBatch", "ViewerState"]
@@ -143,6 +148,44 @@ class Live:
         self._prepare(viewer)
         with self._ctx.read() as s:
             return _look(self._ctx, s, viewer, rows, after)
+
+    def recheck(self, viewer: ViewerState) -> Change | None:
+        """Whether the user may still view the workspace, asked again (M3 spec §6.5), with their role assignments read
+        again. A check only narrows: of the groups the stream was opened with, it keeps those the host's `get_user`
+        still lists, where it has it, and never adds one (a group added, or a newer token's, waits for a reconnect).
+        None while they may as before, and `reload` (`group`) when they may with fewer groups, as a role event sends:
+        the client loads what it holds again, as the narrower user, and the changes after it look as that user.
+        `forbidden` when they may not, or the host no longer knows them; `restart` when `authorize` raised (logged). A
+        `get_user` that raises denies nothing: it's logged, and asked again at the next check. For what the log
+        doesn't tell, such as a group's members: the stream asks every `Hub.recheck_every` seconds, and a transport of
+        a host's own should ask as often."""
+        ctx = self._ctx
+        narrowed = False
+        if isinstance(ctx.hooks, UserLookup):
+            try:
+                found = lookup_user(ctx.hooks, ctx.tenant_id, ctx.user.id)
+            except Exception:
+                _log.exception("a stream can't look %r up again: it asks again at its next check", ctx.user.id)
+                found = ctx.user
+            if found is None:
+                return "forbidden"
+            kept = tuple(group for group in ctx.user.groups if group in found.groups)
+            if kept != ctx.user.groups:  # another user to the checks: whom they stand in for is asked again
+                ctx = self._ctx = replace(ctx, user=ctx.user.model_copy(update={"groups": kept}))
+                viewer.stages_prepared = False
+                narrowed = True
+        try:
+            with ctx.read() as s:
+                allowed = ctx.allowed("workspace.view", viewer.workspace)
+                viewer.assignments = ctx.known_assignments(s)
+        except SQLAlchemyError:
+            raise  # the database, not the user: the stream breaks, and the client comes back to the same place
+        except Exception:
+            _log.exception("a stream can't ask again whether %r may view its workspace: it restarts", ctx.user.id)
+            return "restart"
+        if not allowed:
+            return "forbidden"
+        return [LiveReloadOp(op="reload", reason="group")] if narrowed else None
 
     def last_seq(self) -> int:
         """The log's last seq: a stream opened without `after` goes on from it."""

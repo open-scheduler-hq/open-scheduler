@@ -42,6 +42,7 @@ from .convert import calendar_out, resource_out, resource_type_out
 from .files import canonical_pictures, picture_issues
 from .names import name_principals, resources_principal_keys
 from .nodes import record_moves, tree_outs
+from .notice_views import forget_names
 from .references import reference_issues, type_for_values, unique_issues
 from .visibility import Visibility
 from .write_targets import changed_keys
@@ -351,8 +352,9 @@ class Resources:
         """Keep the row and its bookings, and clear what identifies it (M10 spec §3.11): the name becomes "Former
         member" and a six-digit number in the tenant's language; its fields, `user_id`, description, metadata and
         external id are cleared. What its quotas count by stays, so its balances don't change: the date fields a
-        pro-rating quota reads, and its calendar, which takes the new name when only it uses it. The events it records
-        name what changed without the values before; earlier events and bookings' `booked_for` keep what they hold."""
+        pro-rating quota reads, and its calendar, which takes the new name when only it uses it. The notices that named
+        it lose their own values (`forget_names`). The events it records name what changed without the values before;
+        earlier events and bookings' `booked_for` keep what they hold."""
         with self._ctx.write() as s:
             resource = get_or_404(s, Resource, id)
             defs = field_defs(resource.resource_type.field_defs)
@@ -373,6 +375,7 @@ class Resources:
             s.flush()
             if resource.calendar_id is not None:
                 _rename_if_own(s, resource.calendar_id, id, name)
+            forget_names(s, id)  # the notices that named it say "someone" (M7 spec §2.5, amended 2026-12-22)
             out = resource_out(resource, defs)
             facts = resource_event_facts(defs, people=resource.resource_type.people)
             events.updated(s, "resource", before, out, workspace_id=None, facts=facts, forget_before=True)

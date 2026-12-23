@@ -725,7 +725,8 @@ class Webhook(MainEntity, Base):
 
 class Notice(Record, Base):
     """Something people should hear about (M7 spec §2.2), made from one event by one notice kind: at most one per
-    event and kind. It holds ids, never a copy of the booking; `values` are its kind's own values for its texts.
+    event and kind. It holds ids, never a copy of the booking; `values` are its kind's own values for its texts, and
+    of a booking's or series' notice the ids of its resources then (`service.notice_views.RESOURCES`).
     `event_seq` orders the inbox; `created_at` is when it was made, which retention counts from."""
 
     __tablename__ = "os_notice"
@@ -749,9 +750,9 @@ class Notice(Record, Base):
 
 class NoticeRecipient(Record, Base):
     """One recipient of a notice (M7 spec §2.6): `inbox`, whether it's in their inbox (their preferences may leave it
-    out); `read_at`, when they marked it read. `deleted`, on the notice of a deletion: what it may tell them of what was
-    deleted (`service.notice_views.Deleted`), decided when it was made and never more than they could see. Deleted with
-    its notice."""
+    out); `read_at`, when they marked it read. `deleted`, once the notice's booking or series is deleted: what it may
+    tell them of it (`service.notice_views.Deleted`), only if they could see it as it was deleted, decided then (M7
+    spec §2.5, amended 2026-12-22), and never more than they could see. Deleted with its notice."""
 
     __tablename__ = "os_notice_recipient"
     __table_args__ = (

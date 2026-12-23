@@ -11,6 +11,7 @@ __all__ = [
     "Conflict",
     "EventsExpired",
     "ExternalIdTaken",
+    "ExternalIdUnavailable",
     "Forbidden",
     "InUse",
     "InvalidState",
@@ -131,6 +132,13 @@ class ProductActive(SchedulerError):
 class ExternalIdTaken(SchedulerError):
     status = 409
     default_code = "external_id.taken"
+
+
+class ExternalIdUnavailable(ExternalIdTaken):
+    """The external id is held by a record the caller may not see (M1 spec §2.1): the answer doesn't say which, nor
+    where; the refusal itself still tells that the id is held."""
+
+    default_code = "external_id.unavailable"
 
 
 class UserIdTaken(SchedulerError):

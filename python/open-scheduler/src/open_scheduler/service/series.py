@@ -512,6 +512,7 @@ class Series:
         retyped = changes.keys() & {"fields", "resources"}
         recorded: list[tuple[BookingOut, BookingOut, Facts, Facts, list[str]]] = []
         read = SessionRead(self._ctx, s, series.workspace_id)  # one view for every occurrence (M8 spec §2.3)
+        shared = steps.SeriesReads(s, series.workspace_id, quotas, [plan for _, plan in planned], ids)
         for (booking, plan), before in zip(planned, befores, strict=True):
             warnings: list[Any] = []
             usage = None
@@ -523,7 +524,7 @@ class Series:
                     raise_issues(steps.business_issues(s, series.workspace_id, plan, resources, kept=kept, held=held))
                 if plan.allocations != held_now or plan.booked_for != booking.booked_for:
                     warnings, usage = steps.check(
-                        self._ctx, s, booking.id, series.workspace_id, plan, resources, quotas, booking, read
+                        self._ctx, s, booking.id, series.workspace_id, plan, resources, quotas, booking, read, shared
                     )
             except (ValidationFailed, Conflict) as error:
                 rejected.append(_rejected(_as_occurrence(booking), error))
@@ -532,6 +533,7 @@ class Series:
             steps.apply(s, booking, plan, self._ctx.user.id)
             if usage is not None:
                 write_usage(s, booking.id, usage)
+                shared.ledger.written(booking.id, usage)
             changed = changed or booking.version != version
             after = booking_out(booking, plan.defs)
             known = facts(s, plan.booking_type, [r for r, _ in plan.allocations])
@@ -722,11 +724,12 @@ class Series:
         rejected: list[RejectedOccurrence] = []
         made: list[tuple[BookingOut, list[str]]] = []
         read = SessionRead(self._ctx, s, series.workspace_id)  # one view for every occurrence (M8 spec §2.3)
+        shared = steps.SeriesReads(s, series.workspace_id, quotas, [plan for _, plan in planned])
         for occurrence, plan in planned:
             booking_id = uuid7()
             try:
                 warnings, usage = steps.check(
-                    self._ctx, s, booking_id, series.workspace_id, plan, resources, quotas, read=read
+                    self._ctx, s, booking_id, series.workspace_id, plan, resources, quotas, read=read, shared=shared
                 )
             except (ValidationFailed, Conflict) as error:
                 rejected.append(_rejected(occurrence, error))
@@ -734,6 +737,7 @@ class Series:
             booking = steps.insert(
                 s, booking_id, plan, usage, series_id=series.id, recurrence_id=occurrence.recurrence_id
             )
+            shared.ledger.written(booking_id, usage)
             made.append((booking_out(booking, plan.defs), steps.overridden(warnings)))
             saved.append(visibility.redacted(steps.answer(booking, plan.defs, warnings, None), plan.defs))
         return saved, rejected, made

@@ -197,17 +197,17 @@ def test_leaves_emails_say_what_happened_in_leaves_words(office: Office, smtp: S
         assert [e.subject for e in sent["ben@x.example"]] == [f"Anna asked for {vacation}"] * 2
         assert [e.subject for e in sent["hana@x.example"]] == [f"Anna asked for {vacation}"]
         assert [e.subject for e in sent["anna@x.example"]] == [
-            f"Ben approved the first stage of a {vacation} request",
-            f"{vacation} approved",
-            f"{vacation} declined",
+            f"Ben approved the first stage of a {vacation} request for Anna",
+            f"{vacation} for Anna approved",
+            f"{vacation} for Anna declined",
         ]
     else:
         assert [e.subject for e in sent["ben@x.example"]] == [f"Anna hat beantragt: {vacation}"] * 2
         assert [e.subject for e in sent["hana@x.example"]] == [f"Anna hat beantragt: {vacation}"]
         assert [e.subject for e in sent["anna@x.example"]] == [
-            f"Ben hat die erste Stufe eines Antrags auf {vacation} genehmigt",
-            f"{vacation} genehmigt",
-            f"{vacation} abgelehnt",
+            f"Ben hat die erste Stufe eines Antrags auf {vacation} für Anna genehmigt",
+            f"{vacation} für Anna genehmigt",
+            f"{vacation} für Anna abgelehnt",
         ]
     dates = [words["march"], words["april"]]
     assert [said(e, *dates) for e in sent["ben@x.example"]] == dates
@@ -269,6 +269,20 @@ def test_a_leave_requests_email_names_whose_leave_it_is(office: Office, smtp: Sm
     assert "Ben" not in to_hr.subject  # Ben approved the first stage: he didn't ask
 
 
+def test_a_withdrawals_email_names_whose_leave_it_is(office: Office, smtp: SmtpServer) -> None:
+    """Spec §5.4: a request withdrawn tells its approver whose it was, as the request did (a manager may withdraw
+    leave too, so the actor wouldn't say it)."""
+    vacation = WORDS[office.language]["vacation"]
+    asked = office.request("2027-02-28T23:00:00Z", "2027-03-03T23:00:00Z")
+    office.mail()
+    office.act(asked, "cancel", "anna", {"comment": "Plans changed"})
+    office.mail()
+    (_, withdrawn) = by_recipient(smtp)["ben@x.example"]
+    expected = {"en": f"{vacation} for Anna withdrawn", "de": f"{vacation} für Anna zurückgezogen"}
+    assert withdrawn.subject == expected[office.language]
+    assert forbidden(withdrawn, office.language) == [], (withdrawn.subject, withdrawn.text)
+
+
 def test_equipments_and_plannings_emails_use_their_words(office: Office, smtp: SmtpServer) -> None:
     language, words = office.language, WORDS[office.language]
     bob = str(office.users["bob"].id)
@@ -303,9 +317,12 @@ def test_equipments_and_plannings_emails_use_their_words(office: Office, smtp: S
     assert forbidden(planned, language, planning=True) == [], (planned.subject, planned.text)
     name = category["name"]
     if language == "en":
-        assert (lent.subject, planned.subject) == (f"Booked for you: {name}", "You’re planned on Apollo")
+        assert (lent.subject, planned.subject) == (f"Booked for you: Beamer 1 ({name})", "You’re planned on Apollo")
     else:
-        assert (lent.subject, planned.subject) == (f"Für Sie gebucht: {name}", "Sie sind für Apollo eingeplant")
+        assert (lent.subject, planned.subject) == (
+            f"Für Sie gebucht: Beamer 1 ({name})",
+            "Sie sind für Apollo eingeplant",
+        )
     assert (said(lent, words["december"]), said(planned, words["april"])) == (words["december"], words["april"])
 
 

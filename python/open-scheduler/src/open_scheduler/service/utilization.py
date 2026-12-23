@@ -1,5 +1,9 @@
 """Utilization (M5 spec §13): for each resource of a workspace's tree, what its shared bookings use of its capacity,
-bucket by bucket, from the bookings of every workspace of the tenant. The numbers come from `engine.utilization`."""
+bucket by bucket, from the bookings of every workspace of the tenant. The numbers come from `engine.utilization`.
+
+The workspace's own bookings count by what their type blocks: `everywhere` as time away, `shared` as booked. Other
+workspaces' bookings of either kind count as time away (§13.3), so the numbers don't tell an absence there from an
+allocation."""
 
 import uuid
 from collections import defaultdict
@@ -90,7 +94,10 @@ def build_utilization(
             # the share tells nothing of other workspaces or private bookings.
             shown = tentative and where == workspace_id and privacy != "private"
             load = Load(begin, finish, resources[resource_id].capacity if amount is None else amount, shown)
-            (away if blocks == Blocks.EVERYWHERE.value else booked)[resource_id].append(load)
+            # Another workspace's load is time away, `everywhere` or `shared` alike: as the timeline's busy blocks, it
+            # doesn't tell an absence there (sick leave is health data) from an allocation.
+            here_shared = where == workspace_id and blocks == Blocks.SHARED.value
+            (booked if here_shared else away)[resource_id].append(load)
 
         uses = {id: resource_calendar_id(resources[id]) for id in order}
         calendars = resolved_calendars(s, {c for c in uses.values() if c is not None})

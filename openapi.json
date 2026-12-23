@@ -5231,7 +5231,7 @@
           "comment"
         ],
         "title": "NoticeItem",
-        "description": "A notice in the caller's inbox, as they may see it now (M7 spec §2.5): `level` `full`, `subject` is the booking\nor series as its `GET` gives it to them; `private`, its private block; `ids`, no subject (it's gone, or they may\nno longer see even that). `title` and `lines` are its texts in the asked locale and time zone, cut to the level, as\nare `actor_name` and `comment`; a deletion's still say the type and the dates of what was deleted, to who could see\nit. A notice about a workspace has no `subject`. `read_at`: when they marked it read."
+        "description": "A notice in the caller's inbox, as they may see it now (M7 spec §2.5): `level` `full`, `subject` is the booking\nor series as its `GET` gives it to them; `private`, its private block; `ids`, no subject (it's gone, or they may\nno longer see even that). `title` and `lines` are its texts in the asked locale and time zone, cut to the level, as\nare `actor_name` and `comment`; once its booking or series is deleted, they still say its type, its dates and the\nnotice's own values, to who could see it as it was deleted. A notice about a workspace has no `subject`. `read_at`:\nwhen they marked it read."
       },
       "NoticeKindOut": {
         "properties": {
@@ -10845,7 +10845,7 @@
               }
             ],
             "title": "Tentative",
-            "description": "The part of `booked` that tentative bookings use (M8 spec §7.1), in the same hours; only this workspace's bookings of types that aren't private count here, others' count as firm.",
+            "description": "The part of `booked` that tentative bookings use (M8 spec §7.1), in the same hours; only this workspace's bookings of types that aren't private count here: its private ones count as firm, and other workspaces' as time away.",
             "default": 0
           }
         },
@@ -10858,7 +10858,7 @@
           "ratio"
         ],
         "title": "UtilizationValueOut",
-        "description": "One resource in one bucket (M5 spec §13.2), in hours. `present`: the working time it isn't wholly away.\n`available` and `booked`: what's left of its capacity and what its shared bookings use, as shares of its\ncapacity over that time. `ratio`: `booked ÷ available` while `working`, else null. `off`: no working time in\nthe bucket; `away`: working time, all of it away."
+        "description": "One resource in one bucket (M5 spec §13.2), in hours. `present`: the working time it isn't wholly away.\n`available` and `booked`: what's left of its capacity and what this workspace's shared bookings use, as shares\nof its capacity over that time; other workspaces' `shared` bookings count as time away. `ratio`:\n`booked ÷ available` while `working`, else null. `off`: no working time in the bucket; `away`: working time, all\nof it away."
       },
       "WarningOut": {
         "properties": {
@@ -19401,7 +19401,7 @@
           "utilization"
         ],
         "summary": "Get Utilization",
-        "description": "What each resource of the workspace's tree uses of its capacity over `[from, to)` (at most 400 days), per\nday, week or month of the workspace's zone; weeks start on `week_start` (1 Monday to 7 Sunday). For each bucket:\nthe hours a resource works and isn't wholly away (`present`), what's left of its capacity and what its shared\nbookings in any workspace use, as shares of its capacity over those hours (`available`, `booked`), and `ratio`.\nBookings that block only their own workspace count for nothing. Only loads: no booking, type or reason.",
+        "description": "What each resource of the workspace's tree uses of its capacity over `[from, to)` (at most 400 days), per\nday, week or month of the workspace's zone; weeks start on `week_start` (1 Monday to 7 Sunday). For each bucket:\nthe hours a resource works and isn't wholly away (`present`), what's left of its capacity and what this\nworkspace's shared bookings use, as shares of its capacity over those hours (`available`, `booked`), and `ratio`.\nOther workspaces' `everywhere` and `shared` bookings count as time away, so they don't tell an absence from an\nallocation. Bookings that block only their own workspace count for nothing. Only loads: no booking, type or\nreason.",
         "operationId": "get_utilization",
         "parameters": [
           {

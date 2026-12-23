@@ -106,6 +106,21 @@
   );
 }
 
+/* Under the red stripes, the type's color in the text took it to about 2.6:1 for a white or black type (and Bryntum's
+   month's entry to 1.5:1): a late loan's text is black or white, and selected its bar a lighter tint (40%, 30% in dark
+   mode) than another entry's, at 4.5:1 or more on the stripes for any type color in light and dark
+   (test/other-bars.test.ts measures it). */
+.b-cal-event-wrap.os-overdue.b-colorize,
+.b-cal-event-wrap.os-overdue .b-colorize {
+  --b-calendar-solid-bar-color: var(--b-opposite);
+  --b-calendar-solid-bar-selected-color: var(--b-opposite);
+  --b-calendar-solid-bar-selected-background: light-dark(
+    color-mix(in srgb, var(--b-primary) 40%, var(--b-mix)),
+    color-mix(in srgb, var(--b-primary) 30%, var(--b-mix))
+  );
+  --b-calendar-intraday-event-color: var(--b-opposite);
+}
+
 /* A tentative booking (M8 spec §7.1): stripes the other way, and a dashed edge; a tentative request shows both. */
 .b-cal-event-wrap.os-tentative .b-cal-event {
   background-image: repeating-linear-gradient(

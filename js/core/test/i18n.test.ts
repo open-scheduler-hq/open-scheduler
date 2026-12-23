@@ -22,6 +22,7 @@ const CODES = [
   'node.in_use',
   'field.in_use',
   'external_id.taken',
+  'external_id.unavailable',
   'product.active',
   'value.required',
   'value.unknown',

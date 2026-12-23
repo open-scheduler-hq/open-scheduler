@@ -1,11 +1,13 @@
 /**
  * The Catalogue's first view and a category's form (M10 spec §6.3): Equipment's tree in its order with each item's
- * notes, then the items in no place of it; each entry's actions, a menu on a phone; a group removed only when empty;
+ * notes, then the items in no place of it; each row's actions in a menu, a group's "Add an item inside" in view, at any
+ * width and by keyboard; a group removed only when empty;
  * the categories with their kinds, counts, CSV and deletion; adding and renaming a category and changing its fields;
  * and none of the engine's words, in English and German.
  */
 import type { Schemas } from '@open-scheduler/core';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { forbiddenIn } from '../src/products/equipment/admin-words';
 import { NARROW_PX } from '../src/shell/narrow';
@@ -92,6 +94,16 @@ function entry(name: string): HTMLElement {
   return found;
 }
 
+/** The actions of the row `scope` named `name`, its menu opened. */
+function opened(scope: HTMLElement, name: string) {
+  const menu = within(scope).getByRole('button', { name: `Actions for ${name}` });
+  if (menu.getAttribute('aria-expanded') !== 'true') fireEvent.click(menu);
+  return within(scope);
+}
+
+/** The tree's entry `name`'s actions, its menu opened. */
+const actions = (name: string) => opened(entry(name), name);
+
 const names = (root: HTMLElement) =>
   [...root.querySelectorAll('.catalogue-entry .catalogue-entry-name')].map((element) => element.textContent);
 
@@ -158,7 +170,7 @@ describe('the tree', () => {
   it('moves an entry in one write, says so and reads the tree again', async () => {
     const api = world();
     await openCatalogue(api);
-    const lab = within(entry('Lab'));
+    const lab = actions('Lab');
     expect((lab.getByRole('button', { name: 'Move up' }) as HTMLButtonElement).disabled).toBe(true);
     const reads = sent(api.requests, 'GET', `/api/v1/workspaces/${EQUIPMENT_WORKSPACE}/nodes`).length;
     fireEvent.click(lab.getByRole('button', { name: 'Out of its group' }));
@@ -180,7 +192,7 @@ describe('the tree', () => {
   it('moves an item into the group above it', async () => {
     const api = world();
     await openCatalogue(api);
-    fireEvent.click(within(entry('Laptop')).getByRole('button', { name: 'Into the entry above' }));
+    fireEvent.click(actions('Laptop').getByRole('button', { name: 'Into the entry above' }));
     expect(await screen.findByText('Moved Laptop.')).toBeTruthy();
     expect(sent(api.requests, 'PATCH', '/api/v1/nodes/n-laptop').map((request) => request.body)).toEqual([
       { parent_id: 'n-lab', position: 2 },
@@ -190,7 +202,7 @@ describe('the tree', () => {
   it('offers to move an entry into the one above only when that is a group', async () => {
     await openCatalogue();
     const into = (name: string) =>
-      (within(entry(name)).getByRole('button', { name: 'Into the entry above' }) as HTMLButtonElement).disabled;
+      (actions(name).getByRole('button', { name: 'Into the entry above' }) as HTMLButtonElement).disabled;
     expect(into('Old microscope')).toBe(true); // the microscope above it is an item
     expect(into('Laptop')).toBe(false); // the lab
     expect(into('Room Ada')).toBe(false); // North
@@ -204,7 +216,7 @@ describe('the tree', () => {
     fireEvent.change(screen.getByLabelText('Name of the new site'), { target: { value: ' South ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     expect(await screen.findByText('Added South.')).toBeTruthy();
-    fireEvent.click(within(entry('Lab')).getByRole('button', { name: 'Add a group inside' }));
+    fireEvent.click(actions('Lab').getByRole('button', { name: 'Add a group inside' }));
     fireEvent.change(screen.getByLabelText('Name of the new group in Lab'), { target: { value: 'Shelf 2' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     expect(await screen.findByText('Added Shelf 2.')).toBeTruthy();
@@ -230,7 +242,7 @@ describe('the tree', () => {
   it('says at the name’s field that a group’s name can’t hold “ / ”, sending nothing', async () => {
     const api = world();
     await openCatalogue(api);
-    fireEvent.click(within(entry('Lab')).getByRole('button', { name: 'Rename' }));
+    fireEvent.click(actions('Lab').getByRole('button', { name: 'Rename' }));
     const field = screen.getByLabelText('New name of Lab');
     fireEvent.change(field, { target: { value: 'Lab B / Shelf 2' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -243,7 +255,7 @@ describe('the tree', () => {
     const api = world();
     await openCatalogue(api);
     const reads = sent(api.requests, 'GET', '/api/v1/plugins/products/equipment').length;
-    fireEvent.click(within(entry('North')).getByRole('button', { name: 'Rename' }));
+    fireEvent.click(actions('North').getByRole('button', { name: 'Rename' }));
     const field = screen.getByLabelText('New name of North') as HTMLInputElement;
     expect(field.value).toBe('North');
     fireEvent.change(field, { target: { value: 'South' } });
@@ -259,16 +271,16 @@ describe('the tree', () => {
 
   it('links a group’s QR codes and an item added inside it, and the toolbar’s', async () => {
     await openCatalogue();
-    const lab = within(entry('Lab'));
+    const lab = actions('Lab');
     expect(lab.getByRole('link', { name: 'QR codes' }).getAttribute('href')).toBe(`${CATALOGUE}?qr=n-lab`);
-    expect(lab.getByRole('link', { name: 'Add an item inside' }).getAttribute('href')).toBe(
+    expect(lab.getByRole('link', { name: 'Add an item inside Lab' }).getAttribute('href')).toBe(
       `${CATALOGUE}?item=new&place=n-lab`,
     );
     expect(screen.getByRole('link', { name: 'Add an item' }).getAttribute('href')).toBe(`${CATALOGUE}?item=new`);
     expect(screen.getByRole('link', { name: 'Print QR codes' }).getAttribute('href')).toBe(`${CATALOGUE}?qr=all`);
     // An item's entry only moves.
-    expect(within(entry('Laptop')).queryByRole('button', { name: 'Rename' })).toBeNull();
-    expect(within(entry('Laptop')).queryByRole('button', { name: 'Remove' })).toBeNull();
+    expect(actions('Laptop').queryByRole('button', { name: 'Rename' })).toBeNull();
+    expect(actions('Laptop').queryByRole('button', { name: 'Remove' })).toBeNull();
   });
 
   it.each([
@@ -277,7 +289,7 @@ describe('the tree', () => {
   ])('keeps the group %s that has entries, and says how many', async (name, said) => {
     const api = world();
     await openCatalogue(api);
-    fireEvent.click(within(entry(name)).getByRole('button', { name: 'Remove' }));
+    fireEvent.click(actions(name).getByRole('button', { name: 'Remove' }));
     fireEvent.click(within(entry(name)).getByRole('button', { name: 'Yes, remove it' }));
     expect((await screen.findByRole('alert')).textContent).toBe(said);
     expect(names(section('Items'))).toContain(name);
@@ -287,7 +299,7 @@ describe('the tree', () => {
     const api = world({ nodes: [...ADMIN_NODES, SHELF] });
     await openCatalogue(api);
     const reads = sent(api.requests, 'GET', `/api/v1/workspaces/${EQUIPMENT_WORKSPACE}/nodes`).length;
-    fireEvent.click(within(entry('Shelf')).getByRole('button', { name: 'Remove' }));
+    fireEvent.click(actions('Shelf').getByRole('button', { name: 'Remove' }));
     fireEvent.click(within(entry('Shelf')).getByRole('button', { name: 'Yes, remove it' }));
     expect(await screen.findByText('Removed Shelf.')).toBeTruthy();
     expect(sent(api.requests, 'DELETE', '/api/v1/plugins/products/equipment/groups/n-shelf')).toHaveLength(1);
@@ -305,31 +317,121 @@ describe('the tree', () => {
     ).toBeTruthy();
   });
 
-  it('shows each entry’s actions beside it on a wide screen', async () => {
-    await openCatalogue();
-    expect(screen.queryByRole('button', { name: 'Actions for Lab' })).toBeNull();
-    const actions = screen.getByRole('group', { name: 'Actions for Lab' });
-    expect(within(actions).getByRole('button', { name: 'Move down' })).toBeTruthy();
-  });
-
-  it('folds each row’s actions into a menu on a phone', async () => {
-    narrowScreen();
+  it.each([
+    ['a wide screen', false],
+    ['a phone', true],
+  ])('keeps each row’s actions in a menu on %s, a group’s “Add an item inside” in view', async (_, phone) => {
+    if (phone) narrowScreen();
     const api = world();
     await openCatalogue(api);
-    const menu = within(entry('Lab')).getByRole('button', { name: 'Actions for Lab' });
+    const lab = within(entry('Lab'));
+    expect(lab.getByRole('link', { name: 'Add an item inside Lab' }).closest('[hidden]')).toBeNull();
+    const menu = lab.getByRole('button', { name: 'Actions for Lab' });
     expect(menu.getAttribute('aria-expanded')).toBe('false');
-    expect(within(entry('Lab')).queryByRole('button', { name: 'Move down' })).toBeNull(); // hidden until opened
+    expect(lab.queryByRole('button', { name: 'Move down' })).toBeNull(); // hidden until opened
+    expect(lab.queryByRole('button', { name: 'Remove' })).toBeNull();
     fireEvent.click(menu);
     expect(menu.getAttribute('aria-expanded')).toBe('true');
-    fireEvent.click(within(entry('Lab')).getByRole('button', { name: 'Move down' }));
+    expect(
+      within(document.getElementById(menu.getAttribute('aria-controls') ?? '') as HTMLElement)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual([
+      'Add a group inside',
+      'Rename',
+      'QR codes',
+      'Move up',
+      'Move down',
+      'Into the entry above',
+      'Out of its group',
+      'Remove',
+    ]);
+    fireEvent.click(lab.getByRole('button', { name: 'Move down' }));
     expect(await screen.findByText('Moved Lab.')).toBeTruthy();
     expect(sent(api.requests, 'PATCH', '/api/v1/nodes/n-lab').map((request) => request.body)).toEqual([
       { parent_id: 'n-main', position: 1 },
     ]);
-    // The categories' rows too.
+    // An item's entry: its name opens it, its moves are in its menu.
+    const laptop = within(entry('Laptop'));
+    expect(laptop.getAllByRole('link').map((link) => link.textContent)).toEqual(['Laptop']);
+    expect(laptop.queryByRole('button', { name: 'Move up' })).toBeNull();
+    expect(laptop.getByRole('button', { name: 'Actions for Laptop' })).toBeTruthy();
+    // The categories' rows too: their name opens the category, the rest is in the menu.
     const categories = section('Categories');
-    expect(within(categories).getByRole('button', { name: 'Actions for Loan items' })).toBeTruthy();
-    expect(within(categories).queryByRole('link', { name: 'Import CSV' })).toBeNull();
+    const loans = within(categories).getAllByRole('row')[2] as HTMLElement;
+    expect(within(loans).getByRole('link', { name: 'Loan items' })).toBeTruthy();
+    expect(within(loans).queryByRole('link', { name: 'Import CSV' })).toBeNull();
+    expect(within(loans).queryByRole('button', { name: 'Download CSV' })).toBeNull();
+    expect(opened(loans, 'Loan items').getByRole('link', { name: 'Import CSV' })).toBeTruthy();
+  });
+
+  it.each([
+    ['en', 'Add an item inside', (name: string) => `Add an item inside ${name}`],
+    ['de', 'Gegenstand darin hinzufügen', (name: string) => `Gegenstand darin hinzufügen: ${name}`],
+  ] as const)('names each group’s “Add an item inside” for the group to a screen reader (%s)', async (...row) => {
+    const [language, text, named] = row;
+    await openCatalogue(world({ language }));
+    const groups = [...document.querySelectorAll('.catalogue-group .catalogue-entry-name')].map(
+      (name) => name.textContent,
+    );
+    expect(groups.length).toBeGreaterThan(2);
+    for (const name of groups) {
+      const link = within(entry(name ?? '')).getByRole('link', { name: named(name ?? '') });
+      expect(link.textContent).toBe(text);
+    }
+  });
+
+  it.each([
+    ['Rename', 'New name of Lab'],
+    ['Add a group inside', 'Name of the new group in Lab'],
+  ])(
+    'closes the menu when %s opens its form, though the click gave the entry no focus (Safari)',
+    async (name, field) => {
+      await openCatalogue();
+      const menu = within(entry('Lab')).getByRole('button', { name: 'Actions for Lab' });
+      // fireEvent's clicks move no focus, as Safari's don't: the menu never had it to lose.
+      fireEvent.click(menu);
+      fireEvent.click(within(entry('Lab')).getByRole('button', { name }));
+      expect(menu.getAttribute('aria-expanded')).toBe('false');
+      expect(document.activeElement).toBe(screen.getByLabelText(field));
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(document.activeElement).toBe(menu));
+    },
+  );
+
+  it('works by keyboard: Escape and leaving the menu close it, a form opened from it takes the focus', async () => {
+    const user = userEvent.setup();
+    await openCatalogue();
+    const menu = within(entry('Lab')).getByRole('button', { name: 'Actions for Lab' });
+    menu.focus();
+    await user.keyboard('{Enter}');
+    expect(menu.getAttribute('aria-expanded')).toBe('true');
+    await user.tab();
+    expect(document.activeElement?.textContent).toBe('Add a group inside');
+    await user.keyboard('{Escape}');
+    expect(menu.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(menu);
+    // Rename: the menu closes, the name's field has the focus; Cancel gives it back to the menu.
+    await user.keyboard('{Enter}');
+    await user.tab();
+    await user.tab();
+    expect(document.activeElement?.textContent).toBe('Rename');
+    await user.keyboard('{Enter}');
+    expect(document.activeElement).toBe(screen.getByLabelText('New name of Lab'));
+    expect(menu.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(document.activeElement).toBe(menu));
+    // Leaving the open menu for the next row closes it.
+    await user.keyboard('{Enter}');
+    expect(menu.getAttribute('aria-expanded')).toBe('true');
+    // Its entries that are on (a move that can't be made is off), then the next row's name.
+    for (const name of ['Add a group inside', 'Rename', 'QR codes', 'Move down', 'Out of its group', 'Remove']) {
+      await user.tab();
+      expect(document.activeElement?.textContent).toBe(name);
+    }
+    await user.tab();
+    expect(document.activeElement).toBe(within(entry('Microscope')).getByRole('link', { name: 'Microscope' }));
+    expect(menu.getAttribute('aria-expanded')).toBe('false');
   });
 });
 
@@ -354,7 +456,7 @@ describe('the categories', () => {
     expect(within(instruments).getAllByRole('cell')[2]?.textContent).toBe('2 items');
     expect(within(loans).getAllByRole('cell')[2]?.textContent).toBe('2 items');
     expect(within(rooms).getAllByRole('cell')[2]?.textContent).toBe('1 item');
-    expect(within(loans).getByRole('link', { name: 'Import CSV' }).getAttribute('href')).toBe(
+    expect(opened(loans, 'Loan items').getByRole('link', { name: 'Import CSV' }).getAttribute('href')).toBe(
       `${CATALOGUE}?import=rt-loan`,
     );
     expect(within(loans).getByRole('button', { name: 'Download CSV' })).toBeTruthy();
@@ -367,7 +469,7 @@ describe('the categories', () => {
     const api = world();
     await openCatalogue(api);
     const row = within(section('Categories')).getAllByRole('row')[2] as HTMLElement;
-    fireEvent.click(within(row).getByRole('button', { name: 'Delete' }));
+    fireEvent.click(opened(row, 'Loan items').getByRole('button', { name: 'Delete' }));
     fireEvent.click(within(row).getByRole('button', { name: 'Yes, delete it' }));
     expect((await within(row).findByRole('alert')).textContent).toBe(
       'This category still has items or bookings: move or delete them first.',
@@ -380,7 +482,7 @@ describe('the categories', () => {
     await openCatalogue(api);
     const reads = sent(api.requests, 'GET', '/api/v1/plugins/products/equipment').length;
     const row = within(section('Categories')).getAllByRole('row')[3] as HTMLElement;
-    fireEvent.click(within(row).getByRole('button', { name: 'Delete' }));
+    fireEvent.click(opened(row, 'Meeting rooms').getByRole('button', { name: 'Delete' }));
     expect(
       within(row).getByText(
         'Deletes the category with its rules, opening hours, qualifications and its limit per person.',

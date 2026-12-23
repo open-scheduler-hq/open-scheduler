@@ -8,6 +8,10 @@ while the hub has streams and listens (`LISTEN open_scheduler_events`) on a conn
 up from the log by itself, then follows its feed, and goes back to the log whenever the feed no longer reaches back to
 it.
 
+About every `recheck_every` seconds (a tenth either side, so streams opened together don't ask together) a stream
+asks again whether its user may view the workspace (`Live.recheck`), in the groups the host's `get_user` still lists:
+a group's members, say, change outside the log. A user who may not any more gets `forbidden`.
+
 A stream holds no database connection while it waits. Its reads and the hook calls that decide what it sends run on
 the hub's own small thread pool, so streams don't take the threads that serve the API. Streams run on asyncio: a
 stream waits on the event loop that iterates it.
@@ -15,6 +19,7 @@ stream waits on the event loop that iterates it.
 
 import asyncio
 import logging
+import random
 import threading
 import time
 import uuid
@@ -41,11 +46,12 @@ from .live import Live, LiveBatch, ViewerState
 if TYPE_CHECKING:
     import psycopg
 
-__all__ = ["DEFAULT_MAX_AGE", "LISTENER_NAME", "Hub", "LiveStream", "StreamMessage"]
+__all__ = ["DEFAULT_MAX_AGE", "LISTENER_NAME", "Hub", "LiveStream", "StreamMessage", "jittered"]
 
 DEFAULT_MAX_AGE = timedelta(minutes=15)
 CHECK_EVERY = 5.0  # seconds between a feed's checks for events no commit in this process announced
 PING_EVERY = 15.0  # seconds between a stream's pings
+RECHECK_EVERY = 60.0  # seconds between a stream's checks of whether its user may still view the workspace
 KEEP = 1000  # the latest events a feed keeps for its streams; also how many it reads at once
 WORKERS = 4  # the hub's threads
 LISTENER_NAME: Final = "open-scheduler-events"  # the listener connection's application_name (pg_stat_activity)
@@ -70,14 +76,15 @@ class StreamMessage:
 
 
 class Hub:
-    """The streams of one `Scheduler` (M3 spec §6.4). `max_age`, `ping_every` and `check_every` (seconds) are read as
-    streams go, so tests can shorten them. `listen`: on PostgreSQL, hear of other instances' commits at once (it needs
-    the psycopg driver; without it, streams find them at the next check)."""
+    """The streams of one `Scheduler` (M3 spec §6.4). `max_age`, `ping_every`, `check_every` and `recheck_every`
+    (seconds) are read as streams go, so tests can shorten them. `listen`: on PostgreSQL, hear of other instances'
+    commits at once (it needs the psycopg driver; without it, streams find them at the next check)."""
 
     def __init__(self, db: Database, *, max_age: timedelta = DEFAULT_MAX_AGE) -> None:
         self.max_age = max_age
         self.ping_every = PING_EVERY
         self.check_every = CHECK_EVERY
+        self.recheck_every = RECHECK_EVERY
         self.listen = True
         self._db = db
         self._lock = threading.Lock()
@@ -384,11 +391,23 @@ class LiveStream:
             if self.until is not None:  # the caller's credentials expire first: end then (`max_age`: reload, reconnect)
                 deadline = min(deadline, started + (self.until - datetime.now(UTC)).total_seconds())
             next_ping = started + hub.ping_every
+            next_check = started + jittered(hub.recheck_every)
             seq, epoch = self.after, None  # epoch: None while the stream catches up from the log
             while True:
                 if hub.closed:  # checked after each wait too: the close wakes every stream
                     yield StreamMessage("restart", reason="closing")
                     return
+                if loop.time() >= next_check:  # before the events: those after it look as the user is now
+                    checked = await hub.run(partial(self._live.recheck, self._viewer))
+                    if checked == "restart":
+                        yield StreamMessage("restart", reason="error")
+                        return
+                    if isinstance(checked, str):
+                        yield StreamMessage(checked)
+                        return
+                    if checked:  # fewer groups: the client loads again, as the narrower user
+                        yield StreamMessage("ops", seq, tuple(checked))
+                    next_check = loop.time() + jittered(hub.recheck_every)
                 woken.clear()  # before reading: news while it reads cuts the wait short
                 if epoch is None:
                     try:
@@ -426,10 +445,16 @@ class LiveStream:
                     continue  # there may be more
                 # in this task, not wait_for's: on Python 3.11 a cancellation that came with the news lost to it
                 with feed.waiter(), suppress(TimeoutError):
-                    async with asyncio.timeout_at(min(deadline, next_ping, now + hub.check_every)):
+                    async with asyncio.timeout_at(min(deadline, next_ping, next_check, now + hub.check_every)):
                         await woken.wait()
         finally:
             hub.leave(feed, wake)
+
+
+def jittered(every: float) -> float:
+    """`every` seconds, a tenth more or less at random: when a stream asks next whether its user may still view the
+    workspace, so streams that reconnected together don't all ask the host at once on the hub's threads."""
+    return every * random.uniform(0.9, 1.1)
 
 
 def _waker(loop: asyncio.AbstractEventLoop, woken: asyncio.Event) -> Callable[[], None]:

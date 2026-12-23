@@ -28,6 +28,7 @@ from ..storage.models import (
 from . import events
 from .booking_status import drop_history
 from .context import (
+    PRODUCT_PREFIX,
     Context,
     check_filters,
     ensure_external_id_free,
@@ -124,8 +125,10 @@ class Workspaces:
             s.add(workspace)
             try:
                 s.flush()
-            except IntegrityError as error:  # another write made it first (the unique constraint)
-                if product is None or "product" not in str(error.orig).lower():
+            except IntegrityError as error:  # another activation made it first: the product's key, or its external id's
+                text = str(error.orig).lower()  # names the key, not its values (`hide_server_detail`)
+                reserved = data.external_id is not None and data.external_id.startswith(PRODUCT_PREFIX)
+                if product is None or not ("product" in text or (reserved and "external_id" in text)):
                     raise
                 raise ProductActive(f"there's already a workspace of the product {product!r}") from error
             out = workspace_out(workspace)

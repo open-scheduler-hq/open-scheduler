@@ -4,6 +4,7 @@
 import json
 import logging
 import os
+import re
 import sqlite3
 import threading
 import uuid
@@ -13,13 +14,21 @@ from pathlib import Path
 from typing import Any, Final, cast
 
 from sqlalchemy import Connection, Engine, create_engine, event, func, select, text
-from sqlalchemy.engine import URL, make_url
+from sqlalchemy.engine import URL, ExceptionContext, make_url
 from sqlalchemy.orm import Session, sessionmaker
 
 from .models import Booking, BookingSeries, BookingType, Calendar, Quota, Resource, ResourceType, Workspace
 from .tenant import TENANT_KEY, OSSession
 
-__all__ = ["EVENTS_CHANNEL", "Database", "engine_url", "keep_sqlite_file_private", "lowercase", "read_notice"]
+__all__ = [
+    "EVENTS_CHANNEL",
+    "Database",
+    "engine_url",
+    "hide_server_detail",
+    "keep_sqlite_file_private",
+    "lowercase",
+    "read_notice",
+]
 
 # PostgreSQL's channel for new events. Each notice is JSON: {"tenant": <the tenant id>, "seq": <its log's last seq>}.
 EVENTS_CHANNEL: Final = "open_scheduler_events"
@@ -169,12 +178,54 @@ class _OwnerOnly:
             _log.warning("the database file can be read by others, and its mode can't be changed: %s", refused)
 
 
+# A data error's value, from its opening quote to the end: the server quotes it as it is, so a quote or a line break in
+# it doesn't end it (`invalid input syntax for type integer: "a" b"`).
+_QUOTED: Final = re.compile(r'".*', re.DOTALL)
+
+
+def _server_words(context: ExceptionContext) -> None:
+    error = context.original_exception
+    diag = getattr(error, "diag", None)
+    primary: object = getattr(diag, "message_primary", None)
+    if not isinstance(primary, str):
+        return  # not the server's words, but the driver's own (a connection refused, say): they show no row
+    sqlstate: object = getattr(diag, "sqlstate", None)
+    constraint: object = getattr(diag, "constraint_name", None)
+    if isinstance(sqlstate, str) and sqlstate.startswith("22"):
+        primary = _QUOTED.sub('"<hidden>"', primary, count=1)  # `invalid input syntax for type uuid: "<hidden>"`
+    said = [f"SQLSTATE {sqlstate}"] if isinstance(sqlstate, str) else []
+    said += [f"constraint {constraint}"] if isinstance(constraint, str) else []
+    text = f"{primary}\n({', '.join([*said, 'the detail hidden: it may show values'])})"
+    before = str(error)
+    error.args = (text,)
+    wrapped = context.sqlalchemy_exception
+    if wrapped is not None and wrapped.args and isinstance(message := wrapped.args[0], str):
+        kind = type(error)
+        wrapped.args = (
+            message.replace(before, text) if before in message else f"({kind.__module__}.{kind.__name__}) {text}",
+        )
+
+
+def hide_server_detail(engine: Engine) -> None:
+    """Keep the values a failed statement's row holds out of PostgreSQL's own words for it, which `hide_parameters`
+    doesn't reach: its DETAIL (`Key (v)=(…) already exists`, `Failing row contains (…)`) and CONTEXT (a JSON's text)
+    are dropped, and a data error's first line (SQLSTATE class 22) is hidden from the quote its value starts with
+    (`invalid input syntax for type uuid: "<hidden>"`). What's left says what failed: the server's first line (it names
+    the constraint, column or table), the SQLSTATE and the constraint's name, in the driver's error and in
+    SQLAlchemy's, so in their tracebacks and the log. The driver's `diag` still holds them all. `Database(url)` does
+    this on its PostgreSQL engine unless `hide_parameters=False`, and so do `db upgrade` and `db downgrade`; a host
+    passing its own engine calls it. Nothing for SQLite, whose words show no row."""
+    if engine.dialect.name == "postgresql" and not event.contains(engine, "handle_error", _server_words):
+        event.listen(engine, "handle_error", _server_words)
+
+
 class Database:
     """Our handle on a database. Pass a URL (we create and own the engine, and a SQLite file gets a write-ahead log,
     foreign keys and mode 0600) or the host's engine (left untouched: no listener of ours, no `PRAGMA`, its file's mode
     as it is). The engine we create keeps the values a failed statement was given out of its error's text and the
-    engine's log (they may be secrets, such as a webhook's); `hide_parameters=False` shows them, to debug a
-    statement. A host passing its own engine sets `hide_parameters` on it."""
+    engine's log (they may be secrets, such as a webhook's), PostgreSQL's own words for it too (`hide_server_detail`);
+    `hide_parameters=False` shows them, to debug a statement. A host passing its own engine sets `hide_parameters` on
+    it, and calls `hide_server_detail`."""
 
     def __init__(self, url_or_engine: str | URL | Engine, *, hide_parameters: bool | None = None) -> None:
         if isinstance(url_or_engine, Engine):
@@ -184,6 +235,8 @@ class Database:
         else:
             url = engine_url(url_or_engine)
             self.engine = create_engine(url, hide_parameters=hide_parameters is not False)
+            if hide_parameters is not False:
+                hide_server_detail(self.engine)
             if self.engine.dialect.name == "sqlite":
                 # Our own engine: the file the owner's alone, made so before SQLite opens it; a write-ahead log;
                 # foreign keys, which back the tenant guard (spec §2.1); and 30 s for a writer to wait for the write

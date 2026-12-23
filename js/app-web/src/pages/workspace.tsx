@@ -40,8 +40,9 @@ type Refused = CustomEvent<{ problem: Problem; message: string }>;
 type ViewChanged = CustomEvent<{ view: string; date: string }>;
 
 /**
- * `/o/<org>/w/<workspace>`, or a product's generic page (M10 spec §2.4): `workspace` its product's workspace, `view` the
- * one view it shows (no switch), `title` its heading.
+ * `/o/<org>/w/<workspace>`, or a product's generic page (M10 spec §2.4): `workspace` its product's workspace, whose
+ * zone its times are in, `view` the one view it shows (no switch; a timeline, as the calendar on a phone), `title` its
+ * heading.
  */
 export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView; title?: string } = {}) {
   const { t, tag, translator } = useI18n();
@@ -152,11 +153,14 @@ export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView;
 
   if (state.problem?.status === 404) return <NotFound />;
   const workspace = state.data;
+  // A product's page shows its times in the product's zone, its workspace's, as the product's own pages do (M10 spec
+  // §6.3); a workspace of the organization's own, in the person's (the elements' default: the workspace's).
+  const zone = props.workspace !== undefined ? workspace?.time_zone : translator.timeZone;
   const common = {
     workspace: id,
     apiBase: API_BASE,
     locale: tag,
-    timeZone: translator.timeZone,
+    timeZone: zone,
     theme: 'auto' as const,
     getHeaders,
     filter,
@@ -241,7 +245,7 @@ export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView;
             {fromAssistant && <p className="proposal-intro">{t('app.proposal.intro')}</p>}
             {proposal && workspace && (
               <p className="book-it-line">
-                {draftLine(proposal, t, tag, workspace.time_zone, translator.timeZone ?? workspace.time_zone)}
+                {draftLine(proposal, t, tag, workspace.time_zone, zone ?? workspace.time_zone)}
               </p>
             )}
             <div className="booking-dialog-body">
@@ -249,7 +253,7 @@ export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView;
                 workspace={id}
                 apiBase={API_BASE}
                 locale={tag}
-                timeZone={translator.timeZone}
+                timeZone={zone}
                 theme="auto"
                 getHeaders={getHeaders}
                 {...(bookFor && !proposal ? { resources: [bookFor] } : {})}

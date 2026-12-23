@@ -158,7 +158,7 @@ def test_a_deleted_booking_gives_ids_with_names_only_to_who_may_view_the_workspa
     assert (eve.level, eve.subject, eve.workspace_name, eve.actor_name) == ("ids", None, "Team", "Dana")
     assert (gina.level, gina.subject, gina.workspace_name, gina.actor_name) == ("ids", None, None, None)
     assert gina.workspace_id == office.ws.id
-    assert gina.texts("en", "UTC").title == " pinged you"  # a title's missing values are left empty
+    assert gina.texts("en", "UTC").title == "Someone pinged you"  # a title's missing value: its neutral word
     assert gina.texts("en", "UTC").lines == ()
 
 
@@ -355,6 +355,7 @@ def test_no_delivery_shows_what_the_api_hides(
     with as_user(host, "alice") as alice:
         alice.bookings.approve(made.id, "M-comment")
     nb.make_notices(host)
+    then = _oracle(host, made.id)
     with as_user(host, "alice") as alice:
         if change == "type made private":
             alice.booking_types.update(type_.id, BookingTypePatch(privacy="private"))
@@ -363,7 +364,9 @@ def test_no_delivery_shows_what_the_api_hides(
         elif change == "deleted":
             alice.bookings.delete(made.id)
     nb.deliver(host)
-    shown = _oracle(host, made.id)
+    # A deleted booking's notice says what its reader could see of it when it was made (its type, its times): the API
+    # showed them that then, and can't be asked now.
+    shown = then if change == "deleted" else _oracle(host, made.id)
     if not private_type or role == "nurse":  # Gina could view it when the notice was made
         assert set(delivered(pings)) == {"gina"}
     for delivery in delivered(pings).values():

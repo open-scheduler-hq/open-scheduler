@@ -216,7 +216,9 @@ def get_utilization(
 ) -> UtilizationOut:
     """What each resource of the workspace's tree uses of its capacity over `[from, to)` (at most 400 days), per
     day, week or month of the workspace's zone; weeks start on `week_start` (1 Monday to 7 Sunday). For each bucket:
-    the hours a resource works and isn't wholly away (`present`), what's left of its capacity and what its shared
-    bookings in any workspace use, as shares of its capacity over those hours (`available`, `booked`), and `ratio`.
-    Bookings that block only their own workspace count for nothing. Only loads: no booking, type or reason."""
+    the hours a resource works and isn't wholly away (`present`), what's left of its capacity and what this
+    workspace's shared bookings use, as shares of its capacity over those hours (`available`, `booked`), and `ratio`.
+    Other workspaces' `everywhere` and `shared` bookings count as time away, so they don't tell an absence from an
+    allocation. Bookings that block only their own workspace count for nothing. Only loads: no booking, type or
+    reason."""
     return s.utilization(workspace_id, start=start, end=end, step=step, week_start=week_start)

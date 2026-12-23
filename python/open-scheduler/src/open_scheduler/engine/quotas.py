@@ -5,6 +5,7 @@ service stores it and passes it back in here.
 """
 
 import heapq
+from bisect import bisect_right
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -45,6 +46,7 @@ __all__ = [
 
 QUANTUM = Decimal("0.0001")  # usage and balances keep 4 decimal places (NUMERIC(12,4))
 Period = tuple[date, date]  # the first and the last date, both included
+_DAY = timedelta(days=1)
 
 
 class QuotaUnit(StrEnum):
@@ -211,10 +213,13 @@ def buckets(
 ) -> list[Bucket]:
     """The allowance of every period that contains one of `days` (pro-rated by `employment`), then every grant with a
     positive amount, in the order given (oldest first)."""
-    periods = sorted(
-        {period_of(day, quota.period, quota.year_start_month) for day in days},
-        key=lambda period: date.min if period is None else period[0],
-    )
+    ordered = sorted(set(days))
+    periods: list[Period | None] = []  # in date order, each looked up once: the next is after the last one's end
+    index = 0
+    while index < len(ordered):
+        period = period_of(ordered[index], quota.period, quota.year_start_month)
+        periods.append(period)
+        index = len(ordered) if period is None else bisect_right(ordered, period[1], index)
     found: list[Bucket] = []
     for period in periods:
         amount = allowance_for(quota, allowances, period, employment)
@@ -290,10 +295,14 @@ def allocate(usage: Mapping[date, Decimal], buckets: Sequence[Bucket]) -> Alloca
 
 
 def by_period(amounts: Mapping[date, Decimal], quota: QuotaSpec) -> dict[Period | None, Decimal]:
-    """Amounts per date, summed per period of `quota`."""
+    """Amounts per date, summed per period of `quota`. A date in the period of the date before it doesn't look its
+    period up again, so dates in order look up each period once."""
     total: dict[Period | None, Decimal] = {}
+    period: Period | None = None
+    known = False
     for day, amount in amounts.items():
-        period = period_of(day, quota.period, quota.year_start_month)
+        if not known or (period is not None and not period[0] <= day <= period[1]):
+            period, known = period_of(day, quota.period, quota.year_start_month), True
         total[period] = total.get(period, Decimal(0)) + amount
     return total
 
@@ -337,13 +346,19 @@ class QuotaViolation:
 
 
 def check_quota(check: QuotaCheck) -> list[QuotaViolation]:
-    """Per subject: the first period whose amount over quota the change raises (spec §6.4)."""
+    """Per subject: the first period whose amount over quota the change raises (spec §6.4).
+
+    Only the dates the change can reach are allocated (`_Reach`): every other date takes from buckets that none of
+    those is valid on, so it takes the same amounts before and after the change, and a period's amount over quota
+    changes by what its dates in reach leave over. A series checks each occurrence against everything stored before
+    it, so this keeps each check to the periods it touches."""
     quota = check.quota
     found: list[QuotaViolation] = []
     for subject in check.subjects:
-        after = combined(subject.others, subject.candidate)
-        over_before = by_period(allocate(combined(subject.others, subject.stored), subject.buckets).over, quota)
-        over_after = by_period(allocate(after, subject.buckets).over, quota)
+        reach = _Reach.of((*subject.stored, *subject.candidate), subject.buckets)
+        others, held = reach.within(subject.others), reach.buckets(subject.buckets)
+        over_before = by_period(allocate(_plus(others, subject.stored), held).over, quota)
+        over_after = by_period(allocate(_plus(others, subject.candidate), held).over, quota)
         raised = [period for period, amount in over_after.items() if amount > over_before.get(period, Decimal(0))]
         if not raised:
             continue
@@ -356,9 +371,81 @@ def check_quota(check: QuotaCheck) -> list[QuotaViolation]:
             "period_start": None if period is None else period[0],
             "period_end": None if period is None else period[1],
             "available": sum((b.amount for b in subject.buckets if b.overlaps(period)), Decimal(0)),
-            "used": sum((amount for day, amount in after.items() if _in(day, period)), Decimal(0)),
+            "used": _total(subject.others, period) + _total(subject.candidate, period),  # every date of the period
         }
         found.append(QuotaViolation(subject.subject, quota.on_exceed is OnViolation.REJECT, params))
+    return found
+
+
+def _plus(base: Mapping[date, Decimal], more: Mapping[date, Decimal]) -> dict[date, Decimal]:
+    """`combined(base, more)`, for a small `more`."""
+    total = dict(base)
+    for day, amount in more.items():
+        total[day] = total.get(day, Decimal(0)) + amount
+    return total
+
+
+def _total(amounts: Mapping[date, Decimal], period: Period | None) -> Decimal:
+    return sum((amount for day, amount in amounts.items() if _in(day, period)), Decimal(0))
+
+
+@dataclass(frozen=True, slots=True)
+class _Reach:
+    """The dates a change can move usage on, as ranges in date order, apart (first and last dates included): the
+    dates it changes, then every date of each bucket valid on one of those, and so on. `everything`: no bound."""
+
+    ranges: tuple[tuple[date, date], ...]
+    everything: bool = False
+
+    @classmethod
+    def of(cls, changed: Iterable[date], found: Sequence[Bucket]) -> "_Reach":
+        ranges = _joined([(day, day) for day in sorted(set(changed))])
+        spans = [(b.first or date.min, b.last or date.max) for b in found]
+        spans = [(first, last) for first, last in spans if first <= last]  # one valid on no date reaches nothing
+        reach = cls(tuple(ranges))
+        while joining := [span for span in spans if reach._meets(*span) and not reach._holds(*span)]:
+            reach = cls(tuple(_joined([*reach.ranges, *joining])))
+        if reach.ranges and reach.ranges[0][0] == date.min and reach.ranges[0][1] == date.max:
+            return cls((), everything=True)
+        return reach
+
+    def within(self, amounts: Mapping[date, Decimal]) -> Mapping[date, Decimal]:
+        if self.everything:
+            return amounts
+        if len(self.ranges) == 1:
+            first, last = self.ranges[0]
+            return {day: amount for day, amount in amounts.items() if first <= day <= last}
+        return {day: amount for day, amount in amounts.items() if self._meets(day, day)}
+
+    def buckets(self, found: Sequence[Bucket]) -> Sequence[Bucket]:
+        if self.everything:
+            return found
+        return [b for b in found if (b.first or date.min) <= (b.last or date.max) and self._meets(b.first, b.last)]
+
+    def _range(self, day: date) -> tuple[date, date] | None:
+        """The last range that starts on or before `day`."""
+        index = bisect_right(self.ranges, (day, date.max)) - 1
+        return self.ranges[index] if index >= 0 else None
+
+    def _meets(self, first: date | None, last: date | None) -> bool:
+        """Whether a range of the reach has a date from `first` to `last` (None: no bound)."""
+        last = last or date.max
+        found = self._range(last)
+        return found is not None and (first or date.min) <= found[1]
+
+    def _holds(self, first: date, last: date) -> bool:
+        found = self._range(first)
+        return found is not None and last <= found[1]
+
+
+def _joined(ranges: Iterable[tuple[date, date]]) -> list[tuple[date, date]]:
+    """`ranges` in date order, those that overlap or follow each other made one."""
+    found: list[tuple[date, date]] = []
+    for first, last in sorted(ranges):
+        if found and (found[-1][1] == date.max or first <= found[-1][1] + _DAY):
+            found[-1] = (found[-1][0], max(found[-1][1], last))
+        else:
+            found.append((first, last))
     return found
 
 
