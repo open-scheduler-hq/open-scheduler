@@ -28,6 +28,7 @@ from open_scheduler.server.database import MIGRATION_LOCK
 from open_scheduler.storage.migrate import VERSION_TABLE
 
 from ..conftest import POSTGRES_URL
+from ..timing import quick
 from .conftest import Keys, P, bearer, engine
 
 OWNER = '{"admins": "owner"}'
@@ -205,13 +206,12 @@ def test_a_stop_ends_open_streams_with_restart_at_once(
     threading.Thread(target=listen, daemon=True).start()
     assert received.get(timeout=10) == "status 200"
     time.sleep(0.5)  # the stream is open
-    stopped_at = time.monotonic()
-    running.process.send_signal(stop)
     lines: list[str] = []
-    while not (len(lines) >= 2 and lines[-2] == "event: restart"):
-        lines.append(received.get(timeout=2))
+    with quick(2):
+        running.process.send_signal(stop)
+        while not (len(lines) >= 2 and lines[-2] == "event: restart"):
+            lines.append(received.get(timeout=2))
     assert json.loads(lines[-1].removeprefix("data: ")) == {"reason": "closing"}
-    assert time.monotonic() - stopped_at < 2
     assert running.process.wait(5) == 0
     assert "Traceback" not in running.text
 
@@ -380,9 +380,8 @@ def test_a_stop_while_waiting_for_the_migration_lock_exits_1(minimal: dict[str, 
             while "waiting for another engine's migration" not in running.text:
                 assert time.monotonic() < deadline and running.process.poll() is None, running.text
                 time.sleep(0.1)
-            stopped_at = time.monotonic()
-            assert running.stop(timeout=5) == 1
-            assert time.monotonic() - stopped_at < 2
+            with quick(2):
+                assert running.stop(timeout=5) == 1
             assert "stopped before the database was ready" in running.text
             assert "Traceback" not in running.text
         finally:

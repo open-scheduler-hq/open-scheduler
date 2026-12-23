@@ -26,6 +26,7 @@ from open_scheduler.identity import (
 )
 
 from ..service.receivers import Resolver
+from ..timing import quick
 from .conftest import Clock, Keys, Reply, Server, Tls, jwk, pem, private_jwk, sign, signed_by
 
 KEY_ALGORITHMS = ["RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512", "EdDSA"]
@@ -207,10 +208,8 @@ def test_a_failed_fetch_keeps_the_keys_and_is_logged(
 
 def test_a_fetch_that_drips_past_its_deadline_fails(server: Server) -> None:
     server.replies["/slow"] = Reply(body=b'{"keys": []}', drip=0.2)
-    began = time.monotonic()
-    with pytest.raises(OSError, match="deadline"):
+    with quick(1.5), pytest.raises(OSError, match="deadline"):
         default_fetch(server.base + "/slow", deadline_s=0.5)
-    assert time.monotonic() - began < 1.5
 
 
 def test_a_fetch_reads_at_most_its_limit(server: Server) -> None:
@@ -308,9 +307,8 @@ def test_with_keys_a_thread_doesnt_wait_for_a_fetch_under_way(keys: Keys, server
     refetching.start()
     try:
         server.wait_for(2)
-        began = time.monotonic()
-        assert len(jwks.candidates("a", "RS256")) == 1
-        assert time.monotonic() - began < 0.5
+        with quick(0.5):
+            assert len(jwks.candidates("a", "RS256")) == 1
     finally:
         hold.set()
         refetching.join(10)
@@ -494,10 +492,8 @@ def test_a_fetcher_can_be_given(keys: Keys, clock: Clock) -> None:
 def test_a_shorter_deadline_can_be_given(server: Server, clock: Clock) -> None:
     server.replies["/certs"] = Reply(body=b'{"keys": []}', drip=0.2)
     jwks = ring(server, clock, fetch=partial(default_fetch, deadline_s=0.3))
-    began = time.monotonic()
-    with pytest.raises(KeysUnavailable):
+    with quick(1.5), pytest.raises(KeysUnavailable):
         jwks.candidates("a", "RS256")
-    assert time.monotonic() - began < 1.5
 
 
 # --- edge cases -------------------------------------------------------------------------------------------------------

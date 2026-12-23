@@ -142,7 +142,7 @@ describe('a person’s page', () => {
     });
     renderApp('/o/a/people/p-ana', api);
     const section = (await screen.findByRole('heading', { name: 'Working week' })).parentElement as HTMLElement;
-    fireEvent.click(within(section).getByRole('checkbox', { name: 'Their location’s week' }));
+    fireEvent.click(await within(section).findByRole('checkbox', { name: 'Their location’s week' }));
     fireEvent.click(within(section).getByRole('button', { name: 'Save the week' }));
     await waitFor(() => expect(sentTo(api, 'PUT')).toHaveLength(1));
     const sent = sentTo(api, 'PUT')[0]?.body as { weeks: unknown[] } | undefined;
@@ -159,7 +159,7 @@ describe('a person’s page', () => {
     );
     renderApp('/o/a/people/p-ana', api);
     const section = (await screen.findByRole('heading', { name: 'Working week' })).parentElement as HTMLElement;
-    fireEvent.click(within(section).getByRole('checkbox', { name: 'Their location’s week' }));
+    fireEvent.click(await within(section).findByRole('checkbox', { name: 'Their location’s week' }));
     fireEvent.click(within(section).getByRole('button', { name: 'Save the week' }));
     await waitFor(() => expect(sentTo(api, 'PUT')[0]?.body).toEqual({ weeks: [] }));
   });
@@ -172,7 +172,7 @@ describe('a person’s page', () => {
     renderApp('/o/a/people/p-ana', api);
     const section = (await screen.findByRole('heading', { name: 'Working week' })).parentElement as HTMLElement;
     expect(within(section).getByText('Hours a day: 8')).toBeTruthy();
-    fireEvent.click(within(section).getByRole('checkbox', { name: 'Their location’s week' }));
+    fireEvent.click(await within(section).findByRole('checkbox', { name: 'Their location’s week' }));
     fireEvent.click(within(section).getByRole('button', { name: 'Save the week' }));
     expect(await screen.findByText('Hours a day: 6')).toBeTruthy();
   });
@@ -319,6 +319,35 @@ describe('removing a person', () => {
     await waitFor(() => expect(sentTo(api, 'POST', '/remove')).toHaveLength(1));
     const order = api.requests.filter((r) => r.method !== 'GET').map((r) => r.method);
     expect(order).toEqual(['DELETE', 'POST']);
+  });
+
+  it('withdraws an invitation the page hasn’t read yet, so it doesn’t outlive the person', async () => {
+    let reads = 0;
+    const api = world(ANA, MANAGER, {
+      'GET /api/app/v1/organization/people-invitations': () => {
+        reads += 1;
+        return reads === 1 ? new Promise<Response>(() => {}) : json({ items: [PENDING] });
+      },
+      'DELETE /api/app/v1/organization/people-invitations/{invitation_id}': () => new Response(null, { status: 204 }),
+      'POST /api/v1/plugins/products/people/{person_id}/remove': () => json({ outcome: 'deleted' }),
+    });
+    renderApp('/o/a/people/p-ana', api);
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove Ana' }));
+    await waitFor(() => expect(sentTo(api, 'POST', '/remove')).toHaveLength(1));
+    expect(api.requests.filter((r) => r.method !== 'GET').map((r) => r.method)).toEqual(['DELETE', 'POST']);
+  });
+
+  it('removes nobody while the invitations can’t be read, and says so', async () => {
+    const api = world(ANA, MANAGER, {
+      'GET /api/app/v1/organization/people-invitations': () => refused(500, 'internal'),
+      'POST /api/v1/plugins/products/people/{person_id}/remove': () => json({ outcome: 'deleted' }),
+    });
+    renderApp('/o/a/people/p-ana', api);
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove Ana' }));
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(sentTo(api, 'POST', '/remove')).toHaveLength(0);
   });
 
   it('opens a former person from a link, and says what they are', async () => {

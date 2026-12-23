@@ -117,6 +117,15 @@ async function openSwap(names = { swap: 'Swap in a person', title: 'Swap a perso
   return within(await screen.findByRole('dialog', { name: names.title }));
 }
 
+type Dialog = Awaited<ReturnType<typeof openSwap>>;
+
+/** Chooses `name` as the person, once the dialog's own read of People offers them. */
+async function choosePerson(dialog: Dialog, name: string) {
+  const select = await dialog.findByLabelText('Person');
+  const option = (await within(select).findByRole('option', { name })) as HTMLOptionElement;
+  fireEvent.change(select, { target: { value: option.value } });
+}
+
 const dryRuns = (requests: readonly FakeRequest[]) =>
   sent(requests, 'POST', SWAP_PATH).filter((request) => (request.body as { dry_run?: boolean }).dry_run === true);
 const swaps = (requests: readonly FakeRequest[]) =>
@@ -167,7 +176,7 @@ describe('the swap dialog', () => {
     const world = swapWorld();
     renderTree('/o/a/planning', world, <Roles />);
     const dialog = await openSwap();
-    await dialog.findByLabelText('Person');
+    await within(await dialog.findByLabelText('Person')).findByRole('option', { name: 'Alice' });
     await new Promise((resolve) => window.setTimeout(resolve, 600));
     expect(dryRuns(world.requests)).toEqual([]);
   });
@@ -176,7 +185,7 @@ describe('the swap dialog', () => {
     const world = swapWorld();
     renderTree('/o/a/planning', world, <Roles />);
     const dialog = await openSwap();
-    fireEvent.change(await dialog.findByLabelText('Person'), { target: { value: 'p-alice' } });
+    await choosePerson(dialog, 'Alice');
     expect(await dialog.findByText('1 allocation moves to Alice.')).toBeTruthy();
     expect(dryRuns(world.requests).map((request) => request.body)).toEqual([
       { person_id: 'p-alice', from: '2027-03-11', dry_run: true },
@@ -207,7 +216,7 @@ describe('the swap dialog', () => {
     };
     renderTree('/o/a/planning', swapWorld({ answer: () => json(archived) }), <Roles />);
     const dialog = await openSwap();
-    fireEvent.change(await dialog.findByLabelText('Person'), { target: { value: 'p-alice' } });
+    await choosePerson(dialog, 'Alice');
     expect(await dialog.findByText('2 allocations are on archived projects and stay with the open role.')).toBeTruthy();
     expect(dialog.queryByText('The open role has no allocations in this period.')).toBeNull();
   });
@@ -228,7 +237,7 @@ describe('the swap dialog', () => {
     };
     renderTree('/o/a/planning', swapWorld({ answer: () => json(warned) }), <Roles />);
     const dialog = await openSwap();
-    fireEvent.change(await dialog.findByLabelText('Person'), { target: { value: 'p-alice' } });
+    await choosePerson(dialog, 'Alice');
     await dialog.findByText('1 allocation moves to Alice.');
     const lines = [...dialog.getAllByText(/./, { selector: '.planning-swap-line' })].map((line) => line.textContent);
     expect(lines[1]).toMatch(
@@ -240,7 +249,7 @@ describe('the swap dialog', () => {
     const world = swapWorld();
     renderTree('/o/a/planning', world, <Roles />);
     const dialog = await openSwap();
-    fireEvent.change(await dialog.findByLabelText('Person'), { target: { value: 'p-ben' } });
+    await choosePerson(dialog, 'Ben');
     fireEvent.change(dialog.getByLabelText('Last day'), { target: { value: '2027-03-31' } });
     await waitFor(() =>
       expect(dryRuns(world.requests).at(-1)?.body).toEqual({
@@ -258,7 +267,7 @@ describe('the swap dialog', () => {
   it('says when the open role has nothing in the period', async () => {
     renderTree('/o/a/planning', swapWorld({ answer: () => json(NOTHING) }), <Roles />);
     const dialog = await openSwap();
-    fireEvent.change(await dialog.findByLabelText('Person'), { target: { value: 'p-cleo' } });
+    await choosePerson(dialog, 'Cleo');
     expect(await dialog.findByText('The open role has no allocations in this period.')).toBeTruthy();
   });
 
@@ -269,7 +278,7 @@ describe('the swap dialog', () => {
     });
     renderTree('/o/a/planning', world, <Roles />);
     const dialog = await openSwap();
-    fireEvent.change(await dialog.findByLabelText('Person'), { target: { value: 'p-dan' } });
+    await choosePerson(dialog, 'Dan');
     expect(await dialog.findByText(/^Over 100% from .*: 16 h a day planned, 8 available\.$/)).toBeTruthy();
     expect((dialog.getByRole('button', { name: 'Swap' }) as HTMLButtonElement).disabled).toBe(false);
   });
@@ -278,7 +287,7 @@ describe('the swap dialog', () => {
     const world = swapWorld({ swap: () => json({ ...ANSWER, warnings: [] }) });
     renderTree('/o/a/planning', world, <Roles />);
     const dialog = await openSwap();
-    fireEvent.change(await dialog.findByLabelText('Person'), { target: { value: 'p-alice' } });
+    await choosePerson(dialog, 'Alice');
     await dialog.findByText('1 allocation moves to Alice.');
     const reads = sent(world.requests, 'GET', '/api/v1/plugins/products/planning').length;
     fireEvent.click(dialog.getByRole('button', { name: 'Swap' }));
@@ -298,7 +307,7 @@ describe('the swap dialog', () => {
     const world = swapWorld();
     renderTree('/o/a/planning', world, <Roles />);
     const dialog = await openSwap();
-    await dialog.findByLabelText('Person');
+    await within(await dialog.findByLabelText('Person')).findByRole('option', { name: 'Alice' });
     fireEvent.click(dialog.getByRole('button', { name: 'Swap' }));
     expect(await dialog.findByText('Choose who takes the allocations.')).toBeTruthy();
     expect(dialog.getByLabelText('Person').getAttribute('aria-invalid')).toBe('true');
@@ -309,7 +318,7 @@ describe('the swap dialog', () => {
     const world = swapWorld({ swap: () => refused(409, 'products.swap_stale') });
     renderTree('/o/a/planning', world, <Roles />);
     const dialog = await openSwap();
-    fireEvent.change(await dialog.findByLabelText('Person'), { target: { value: 'p-alice' } });
+    await choosePerson(dialog, 'Alice');
     await dialog.findByText('1 allocation moves to Alice.');
     fireEvent.click(dialog.getByRole('button', { name: 'Swap' }));
     expect(
@@ -329,7 +338,7 @@ describe('the swap dialog', () => {
     });
     renderTree('/o/a/planning', world, <Roles />);
     const dialog = await openSwap();
-    fireEvent.change(await dialog.findByLabelText('Person'), { target: { value: 'p-fay' } });
+    await choosePerson(dialog, 'Fay');
     fireEvent.click(dialog.getByRole('button', { name: 'Swap' }));
     expect(await dialog.findByText('This isn’t a person in People.')).toBeTruthy();
     expect(dialog.getByLabelText('Person').getAttribute('aria-invalid')).toBe('true');
@@ -353,14 +362,14 @@ describe('the swap dialog', () => {
 
 describe('Planning’s words', () => {
   const NAMES = {
-    en: { swap: 'Swap in a person', title: 'Swap a person into Senior designer', person: 'Person' },
-    de: { swap: 'Person einsetzen', title: 'Person für Senior designer einsetzen', person: 'Person' },
+    en: { swap: 'Swap in a person', title: 'Swap a person into Senior designer' },
+    de: { swap: 'Person einsetzen', title: 'Person für Senior designer einsetzen' },
   } as const;
 
   it('says it is checking as the other German texts of Planning do', async () => {
     renderTree('/o/a/planning', swapWorld({ language: 'de' }), <Roles />);
     const dialog = await openSwap(NAMES.de);
-    fireEvent.change(await dialog.findByLabelText(NAMES.de.person), { target: { value: 'p-alice' } });
+    await choosePerson(dialog, 'Alice');
     expect(dialog.getByText('Wird geprüft …')).toBeTruthy();
   });
 
@@ -368,7 +377,7 @@ describe('Planning’s words', () => {
     const names = NAMES[language];
     renderTree('/o/a/planning', swapWorld({ language }), <Roles />);
     const dialog = await openSwap(names);
-    fireEvent.change(await dialog.findByLabelText(names.person), { target: { value: 'p-alice' } });
+    await choosePerson(dialog, 'Alice');
     await waitFor(() => expect(dialog.getAllByText(/./, { selector: '.planning-swap-line' }).length).toBe(8));
     expectPlanningWords(document.body, language);
   });

@@ -4,7 +4,6 @@ adds, names nobody, and a rejecting one takes the workspace's lock, so two peopl
 
 `at(hour, day)` counts days from Monday, December 14, 2026."""
 
-import time
 import uuid
 from dataclasses import dataclass
 from decimal import Decimal
@@ -43,6 +42,7 @@ from open_scheduler.service.series import Series
 from open_scheduler.storage import Database
 from open_scheduler.storage.models import Booking, BookingResource, BookingType, Resource, WorkspaceNode
 
+from ..timing import quick
 from .build import alloc, at, book, booking_type, place, problems, resource, resource_type, workspace
 from .conftest import ALICE
 from .series_build import repeat
@@ -508,14 +508,12 @@ def test_a_check_in_a_big_workspace_is_quick(s: SchedulerSession) -> None:
                         allocations=[allocation],
                     )
                 )
-    started = time.perf_counter()
-    with pytest.raises(RuleRejected):
+    with quick(1.0), pytest.raises(RuleRejected):
         s.bookings.create(
             BookingIn(
                 booking_type_id=kind.id, start=at(0, 3), end=at(24, 3), resources=[AllocationIn(resource_id=people[7])]
             )
         )
-    assert time.perf_counter() - started < 1.0
 
 
 # --- simultaneous requests (PostgreSQL is where the lock is tested; SQLite passes by construction) -------------------

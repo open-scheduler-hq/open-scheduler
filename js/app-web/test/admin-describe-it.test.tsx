@@ -52,7 +52,12 @@ function polled(states: Setup[]): Handler {
 }
 
 function api(routes: Record<string, Handler> = {}, on = true) {
-  return adminApi({
+  let pluginReads = 0;
+  const fake = adminApi({
+    'GET /api/v1/plugins': () => {
+      pluginReads += 1;
+      return json([]);
+    },
     'GET /api/v1/templates': () => json([]),
     'GET /api/v1/plugins/ai/status': () => json({ setup: on, booking: false, mcp: false }),
     'POST /api/v1/plugins/ai/setup': () => json({ id: 's-1' }, 202),
@@ -67,10 +72,14 @@ function api(routes: Record<string, Handler> = {}, on = true) {
     'GET /api/v1/workspaces/{workspace_id}': () => json(MADE),
     ...routes,
   });
+  /** How often the plugins were read: twice, for their UI modules and then their texts. */
+  return { ...fake, pluginReads: () => pluginReads };
 }
 
 async function describeIt(fake: ReturnType<typeof api>) {
   const app = renderApp('/o/a/admin/advanced/workspaces/new', fake);
+  // The plugins' texts start a running setup's reads anew: they are in before one starts, so `polled` counts right.
+  await waitFor(() => expect(fake.pluginReads()).toBe(2));
   fireEvent.click(await screen.findByLabelText('Describe it'));
   return app;
 }
@@ -170,6 +179,7 @@ describe('Describe it', () => {
     expect(statusLine()).toBe(status); // the same live region, there from the start
     await waitFor(() => expect(document.activeElement).toBe(status));
     await tick();
+    await screen.findByText('The AI is writing the template…'); // the next read is due from its answer
     await tick();
     const heading = await screen.findByRole('heading', { name: 'What the AI wrote' });
     await waitFor(() => expect(document.activeElement).toBe(heading));
@@ -203,7 +213,8 @@ describe('Describe it', () => {
     await describeIt(api({ 'GET /api/v1/plugins/ai/setup/{setup_id}': polled([setup('writing'), DONE]) }));
     await started();
     await tick();
-    (await screen.findByRole('button', { name: 'Cancel' })).focus();
+    await screen.findByText('The AI is writing the template…');
+    screen.getByRole('button', { name: 'Cancel' }).focus();
     await tick();
     const heading = await screen.findByRole('heading', { name: 'What the AI wrote' });
     await waitFor(() => expect(document.activeElement).toBe(heading));
@@ -252,10 +263,13 @@ describe('Describe it', () => {
       STORED,
       JSON.stringify({ id: 's-1', description: 'Three microscopes', locale: 'en', samples: false }),
     );
-    const fake = api({ 'GET /api/v1/plugins/ai/setup/{setup_id}': polled([setup('writing'), DONE]) });
+    // Not by the count of reads: the plugins' texts, arriving meanwhile, start them anew.
+    let now = setup('writing');
+    const fake = api({ 'GET /api/v1/plugins/ai/setup/{setup_id}': () => json(now) });
     renderApp('/o/a/admin/advanced/workspaces/new', fake);
     expect(await screen.findByText('The AI is writing the template…')).toBeTruthy();
     expect((screen.getByLabelText('Describe it') as HTMLInputElement).checked).toBe(true);
+    now = DONE;
     await tick();
     expect(await screen.findByText('A lab with three microscopes.')).toBeTruthy();
   });
@@ -280,16 +294,14 @@ describe('Describe it', () => {
       STORED,
       JSON.stringify({ id: 's-1', description: 'Three microscopes', locale: 'en', samples: false }),
     );
-    let reads = 0;
+    let failing = true; // until the page has said so, however often it reads
     const fake = api({
-      'GET /api/v1/plugins/ai/setup/{setup_id}': () => {
-        reads += 1;
-        return reads === 1 ? refused(503, 'server.unavailable') : json(DONE);
-      },
+      'GET /api/v1/plugins/ai/setup/{setup_id}': () => (failing ? refused(503, 'server.unavailable') : json(DONE)),
     });
     renderApp('/o/a/admin/advanced/workspaces/new', fake);
     expect(await screen.findByRole('alert')).toBeTruthy(); // the failing server, while it's tried again
     expect(screen.getByText('Waiting for the AI…')).toBeTruthy();
+    failing = false;
     await tick();
     expect(await screen.findByText('A lab with three microscopes.')).toBeTruthy();
   });

@@ -105,7 +105,7 @@ describe('the admin’s pages and Rooms', () => {
   it('shows an admin the four admin pages too, after the desk', async () => {
     renderApp('/o/a/equipment', adminWorld());
     const nav = await screen.findByRole('navigation', { name: 'Navigation' });
-    await within(nav).findByRole('link', { name: 'Rooms' });
+    await within(nav).findByRole('link', { name: 'Settings' }); // the pages for everyone show first
     const shown = within(nav)
       .getAllByRole('link')
       .map((link) => [link.textContent, link.getAttribute('href')]);

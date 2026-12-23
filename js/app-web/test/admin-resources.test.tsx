@@ -182,8 +182,11 @@ describe('the resources', () => {
     await screen.findByRole('link', { name: 'Ana' });
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search resources' }), { target: { value: 'micro' } });
     await waitFor(() => expect(screen.queryByRole('link', { name: 'Ana' })).toBeNull());
-    expect(screen.getByRole('link', { name: 'Microscope 1' })).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'rt-person' } });
+    expect(await screen.findByRole('link', { name: 'Microscope 1' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Ana' })).toBeNull();
+    const type = screen.getByLabelText('Type');
+    await within(type).findByRole('option', { name: 'Person' }); // the types are read beside the list
+    fireEvent.change(type, { target: { value: 'rt-person' } });
     await waitFor(() => expect(screen.queryByRole('link', { name: 'Microscope 1' })).toBeNull());
     const reads = sent(fake.requests, 'GET', '/api/v1/resources');
     expect(reads.map((request) => [request.query.get('q'), request.query.get('resource_type_id')])).toContainEqual([

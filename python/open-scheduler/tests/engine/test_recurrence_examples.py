@@ -1,6 +1,5 @@
 """The repeat rule and its occurrences (M2 spec §7.2)."""
 
-import time
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -19,6 +18,8 @@ from open_scheduler.engine.recurrence import (
     expand_local,
     parse_rule,
 )
+
+from ..timing import quick
 
 BERLIN = zone("Europe/Berlin")
 NEW_YORK = zone("America/New_York")
@@ -215,19 +216,15 @@ def test_the_last_occurrence_starts_within_three_years_of_the_first() -> None:
     ],
 )
 def test_a_rule_without_occurrences_is_empty_quickly(text: str) -> None:
-    started = time.perf_counter()
-    with pytest.raises(SeriesEmpty):
+    with quick(0.5), pytest.raises(SeriesEmpty):
         series(text, local(2027, 1, 1, 9))
-    # dateutil.rrule scans every period up to the year 9999 for these: seconds for a daily rule.
-    assert time.perf_counter() - started < 0.5
+        # dateutil.rrule scans every period up to the year 9999 for these: seconds for a daily rule.
 
 
 def test_a_sparse_rule_is_too_long_when_its_next_occurrence_comes_before_until() -> None:
     # Mondays that are February 29: 2044, 2072, 2112.
-    started = time.perf_counter()
-    with pytest.raises(SeriesTooLong):
+    with quick(0.5), pytest.raises(SeriesTooLong):
         series("FREQ=DAILY;BYMONTH=2;BYMONTHDAY=29;BYDAY=MO;UNTIL=99991231", local(2043, 6, 1, 9))
-    assert time.perf_counter() - started < 0.5
     found = series("FREQ=DAILY;BYMONTH=2;BYMONTHDAY=29;BYDAY=MO;UNTIL=20711231", local(2043, 6, 1, 9))
     assert walls(found) == [datetime(2044, 2, 29, 9)]
 

@@ -13,7 +13,7 @@ import { visiblePages } from '../src/products/shell-data';
 import { readAnswers } from '../src/products/wizard';
 import { NARROW_PX } from '../src/shell/narrow';
 import { organizationOut } from './admin';
-import { type Handler, json, refused } from './fake-api';
+import { type Handler, json } from './fake-api';
 import { apiFor, renderApp, sessionOut } from './render';
 
 /** The last props each mocked view got. */
@@ -446,14 +446,29 @@ describe("a product's workspace address", () => {
     await waitFor(() => expect(app.location()).toBe('/o/a/p/shelf.desks?date=2026-12-21'));
   });
 
+  // A proposal that is there: one that is gone leaves the address, and the page goes to the product's.
+  const PROPOSAL = {
+    id: 'p-1',
+    workspace_id: 'w-shelf.desks',
+    kind: 'cancel',
+    draft: null,
+    labels: null,
+    check: null,
+    booking: null,
+    created_at: '2026-12-11T10:00:00Z',
+    expires_at: '2026-12-18T10:00:00Z',
+    link: null,
+  };
+
   it.each(['proposal=p-1', 'book=r-1'])(
     'stays the workspace page when the link opens something (%s)',
     async (query) => {
       const app = renderApp(
         `/o/a/w/w-shelf.desks?${query}`,
-        world({ more: { 'GET /api/v1/plugins/ai/proposals/{proposal_id}': () => refused(404, 'not_found') } }),
+        world({ more: { 'GET /api/v1/plugins/ai/proposals/{proposal_id}': () => json(PROPOSAL) } }),
       );
       await screen.findByRole('heading', { level: 1, name: 'shelf.desks' });
+      await screen.findByRole('dialog');
       expect(app.location()).toBe(`/o/a/w/w-shelf.desks?${query}`);
     },
   );
@@ -639,12 +654,16 @@ describe('the sample company (M10 spec §8.2)', () => {
       { id: null, member: false, admins: [], may_create: true, offered: false },
       { id: null, member: false, admins: [], may_create: false, offered: true },
     ]) {
-      const api = sampleApi(sample);
+      let answered = false;
+      const api = sampleApi(sample, {
+        'GET /api/app/v1/sample-organization': () => {
+          answered = true;
+          return json({ incomplete: false, ...sample });
+        },
+      });
       const shown = renderApp('/o/a/admin/products', api);
       await screen.findByRole('heading', { level: 1, name: 'Products' });
-      await waitFor(() =>
-        expect(api.requests.some((request) => request.path === '/api/app/v1/sample-organization')).toBe(true),
-      );
+      await waitFor(() => expect(answered).toBe(true));
       await new Promise((resolve) => setTimeout(resolve, 20));
       expect(screen.queryByRole('region', { name: 'Try it with sample data' })).toBeNull();
       shown.unmount();
@@ -680,7 +699,7 @@ describe('the start page', () => {
     await waitFor(() => expect(app.location()).toBe('/o/a/start?step=products'));
     expect(patched).toEqual([{ country: 'DE', region: 'BY', time_zone: 'Europe/Berlin', language: 'en' }]);
     expect(await screen.findByRole('heading', { level: 2, name: 'Products' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Add' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Add' })).toBeTruthy();
     app.go('/o/a/start?step=products'); // a reload resumes here: the company has its time zone
     fireEvent.click(await screen.findByRole('button', { name: 'Later' }));
     expect(await screen.findByRole('heading', { level: 2, name: 'People' })).toBeTruthy();

@@ -86,7 +86,9 @@ describe('a calendar’s public holidays', () => {
       'Vereinigte Staaten',
     ]);
     fireEvent.change(country, { target: { value: 'DE' } });
-    const categories = await within(await screen.findByRole('group', { name: 'Kategorien' })).findAllByRole('checkbox');
+    const shown = within(await screen.findByRole('group', { name: 'Kategorien' }));
+    await shown.findByRole('checkbox', { name: 'mystery' }); // the country's own, read once it is chosen
+    const categories = shown.getAllByRole('checkbox');
     expect(categories.map((box) => box.closest('label')?.textContent?.trim())).toEqual([
       'Gesetzliche Feiertage',
       'Katholische Feiertage',

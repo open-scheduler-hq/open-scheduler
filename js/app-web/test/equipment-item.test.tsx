@@ -804,6 +804,6 @@ describe('for desk staff', () => {
     expect(await screen.findByText('2 von 5 außer Betrieb bis zur Wiederinbetriebnahme')).toBeTruthy();
     expect(await screen.findByRole('heading', { level: 2, name: 'An der Ausgabe' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Außer Betrieb nehmen' })).toBeTruthy();
-    expect(screen.getByText('Für Bob')).toBeTruthy();
+    expect(await screen.findByText('Für Bob')).toBeTruthy();
   });
 });

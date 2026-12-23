@@ -42,6 +42,7 @@ function world(can: string[], more: Record<string, Handler> = {}) {
   });
 }
 
+/** A location's row; its buttons come once what the person may change is read, beside the locations. */
 const rowOf = (name: string) => screen.getByRole('heading', { level: 2, name }).closest('li') as HTMLElement;
 const sent = (api: ReturnType<typeof world>, method: string) =>
   api.requests.filter((request) => request.method === method && request.path.startsWith(LOCATIONS_PATH));
@@ -86,7 +87,7 @@ describe('locations', () => {
     });
     renderApp('/o/a/locations', api);
     await screen.findAllByRole('heading', { level: 2 });
-    fireEvent.click(within(rowOf('Berlin')).getByRole('button', { name: 'Edit' }));
+    fireEvent.click(await within(rowOf('Berlin')).findByRole('button', { name: 'Edit' }));
     const form = screen.getByRole('form', { name: 'Edit Berlin' });
     expect(((await within(form).findByRole('combobox', { name: 'Region' })) as HTMLSelectElement).value).toBe('BY');
     fireEvent.change(within(form).getByRole('textbox', { name: 'Name' }), { target: { value: 'Berlin HQ' } });
@@ -104,8 +105,40 @@ describe('locations', () => {
     });
     renderApp('/o/a/locations', api);
     await screen.findAllByRole('heading', { level: 2 });
-    fireEvent.click(within(rowOf('Berlin')).getByRole('button', { name: 'Edit' }));
+    fireEvent.click(await within(rowOf('Berlin')).findByRole('button', { name: 'Edit' }));
     const form = screen.getByRole('form', { name: 'Edit Berlin' });
+    fireEvent.change(within(form).getByRole('textbox', { name: 'Name' }), { target: { value: 'Berlin HQ' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(sent(api, 'PATCH')).toHaveLength(1));
+    expect(sent(api, 'PATCH')[0]?.body).toEqual({ name: 'Berlin HQ' });
+  });
+
+  it('keeps the region when the country is changed and changed back', async () => {
+    const regions: Record<string, { code: string; name: string }[]> = {
+      DE: [
+        { code: 'BY', name: 'Bayern' },
+        { code: 'BE', name: 'Berlin' },
+      ],
+      AT: [{ code: '9', name: 'Wien' }],
+    };
+    const api = world(WRITER, {
+      'GET /api/v1/holidays/countries/{code}': (request) =>
+        json({ code: request.params.code, categories: [], languages: [], regions: regions[request.params.code ?? ''] }),
+      'PATCH /api/v1/plugins/products/locations/{location_id}': () => json(LOCATIONS[0]),
+    });
+    renderApp('/o/a/locations', api);
+    await screen.findAllByRole('heading', { level: 2 });
+    fireEvent.click(await within(rowOf('Berlin')).findByRole('button', { name: 'Edit' }));
+    const form = screen.getByRole('form', { name: 'Edit Berlin' });
+    const region = () => within(form).queryByRole<HTMLSelectElement>('combobox', { name: 'Region' });
+    const country = await within(form).findByRole('combobox', { name: 'Country (public holidays)' });
+    await waitFor(() => expect(region()?.value).toBe('BY'));
+    fireEvent.change(country, { target: { value: 'AT' } });
+    expect(region(), 'no other country’s regions while its own are read').toBeNull();
+    await within(form).findByRole('option', { name: 'Wien' });
+    fireEvent.change(country, { target: { value: 'DE' } });
+    await within(form).findByRole('option', { name: 'Bayern' });
+    expect(region()?.value).toBe('BY');
     fireEvent.change(within(form).getByRole('textbox', { name: 'Name' }), { target: { value: 'Berlin HQ' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(sent(api, 'PATCH')).toHaveLength(1));
@@ -119,7 +152,8 @@ describe('locations', () => {
     renderApp('/o/a/locations', api);
     await screen.findAllByRole('heading', { level: 2 });
     expect(
-      (within(rowOf('Munich')).getByRole('button', { name: 'Move Munich down' }) as HTMLButtonElement).disabled,
+      ((await within(rowOf('Munich')).findByRole('button', { name: 'Move Munich down' })) as HTMLButtonElement)
+        .disabled,
     ).toBe(true);
     fireEvent.click(within(rowOf('Berlin')).getByRole('button', { name: 'Move Berlin down' }));
     await waitFor(() => expect(sent(api, 'PATCH')[0]?.body).toEqual({ position: 1 }));
@@ -133,7 +167,7 @@ describe('locations', () => {
       }),
     );
     await screen.findAllByRole('heading', { level: 2 });
-    fireEvent.click(within(rowOf('Berlin')).getByRole('button', { name: 'Delete' }));
+    fireEvent.click(await within(rowOf('Berlin')).findByRole('button', { name: 'Delete' }));
     fireEvent.click(within(rowOf('Berlin')).getByRole('button', { name: 'Delete Berlin' }));
     expect(
       await within(rowOf('Berlin')).findByText('People work at this location: move them to another one first.'),

@@ -27,13 +27,17 @@ export function CountryRegionFields(props: {
   const known = new Set((countries.data ?? []).map((country) => country.code));
   const [country, setCountry] = useState<string | null>(null);
   const chosen = country ?? props.country ?? (guessed && known.has(guessed) ? guessed : '');
-  const regions = useApi(
-    (signal) =>
-      chosen
-        ? unwrap(library.GET('/v1/holidays/countries/{code}', { params: { path: { code: chosen } }, signal }))
-        : Promise.resolve(null),
+  const read = useApi(
+    async (signal) => {
+      if (!chosen) return null;
+      const params = { path: { code: chosen } };
+      const found = await unwrap(library.GET('/v1/holidays/countries/{code}', { params, signal }));
+      return { country: chosen, regions: found.regions };
+    },
     [library, chosen],
   );
+  // The country chosen before keeps its answer until this one's is there: its regions aren't this one's.
+  const regions = read.data?.country === chosen ? read.data.regions : undefined;
   const names = new Intl.DisplayNames([tag], { type: 'region' });
   const countryOptions = [
     { value: '', label: t('app.start.noCountry') },
@@ -43,12 +47,12 @@ export function CountryRegionFields(props: {
   ];
   const regionOptions = [
     { value: '', label: t('app.start.wholeCountry') },
-    ...(regions.data?.regions ?? []).map((region) => ({ value: region.code, label: region.name })),
+    ...(regions ?? []).map((region) => ({ value: region.code, label: region.name })),
   ];
   // Until the lists are read (or when reading them failed), the stored values go with the form, so a save made
   // meanwhile keeps the place's public holidays.
   const keepCountry = countries.data === undefined;
-  const keepRegion = keepCountry || (chosen === props.country && regions.data === undefined);
+  const keepRegion = keepCountry || (chosen !== '' && chosen === props.country && regions === undefined);
   return (
     <>
       {keepCountry && <input type="hidden" name={props.nameCountry} value={props.country ?? ''} />}

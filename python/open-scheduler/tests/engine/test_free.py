@@ -19,6 +19,7 @@ from open_scheduler.engine.rules import (
     WorkingTimeRule,
 )
 
+from ..timing import quick
 from .calendar_helpers import OFFICE, level, week
 from .free_helpers import oracle, query
 from .rule_helpers import BERLIN, NO_HOLIDAYS, OFFICE_CALENDAR, d, local
@@ -282,58 +283,46 @@ def test_a_half_day_type_with_the_some_scope_leaves_out_the_halves_nobody_works(
 
 def test_a_some_rule_on_a_one_minute_grid_answers_quickly() -> None:
     """20 resources that share no working time, over 62 days: each start is judged from working time computed once."""
-    import time
-
     nobody = resolve([level("never", weeks=[week()])])
     everyone = [ResourceFacts(f"r{n}", Decimal(1), OFFICE_CALENDAR) for n in range(19)]
     start = local(2027, 1, 4)
     rules = TypeRules(Granularity.MINUTE, 1, (WorkingTimeRule(Scope.SOME),))
     many = query(start, start + timedelta(days=62), step=1, rules=rules)
-    began = time.perf_counter()
-    assert free_slots(many, [*everyone, ResourceFacts("r19", Decimal(1), nobody)], [], []).slots == ()
-    assert time.perf_counter() - began < 3
+    with quick(3):
+        assert free_slots(many, [*everyone, ResourceFacts("r19", Decimal(1), nobody)], [], []).slots == ()
 
 
 def test_a_window_the_notice_rule_refuses_answers_quickly() -> None:
     """62 days on a one-minute grid, 20 resources, an `endpoints` rule, and a notice that refuses every
     start: the notice bounds clip the starts before any rule is checked."""
-    import time
-
     everyone = [ResourceFacts(f"r{n}", Decimal(1), OFFICE_CALENDAR) for n in range(20)]
     start = local(2027, 1, 4)
     for scope in (Scope.ENDPOINTS, Scope.ENTIRE):
         rules = TypeRules(Granularity.MINUTE, 1, (NoticeRule(None, d("P1D")), WorkingTimeRule(scope)))
         far = query(start, start + timedelta(days=62), step=1, rules=rules, now=start - timedelta(days=400))
-        began = time.perf_counter()
-        assert free_slots(far, everyone, [], []).slots == ()
-        assert time.perf_counter() - began < 3, scope
+        with quick(3, scope):
+            assert free_slots(far, everyone, [], []).slots == ()
 
 
 def test_an_endpoints_rule_on_a_one_minute_grid_answers_quickly() -> None:
     """With every start allowed by the notice, the endpoints are pre-checked against working time
     computed once per resource, and only the slots that pass meet the booking check."""
-    import time
-
     everyone = [ResourceFacts(f"r{n}", Decimal(1), OFFICE_CALENDAR) for n in range(20)]
     start = local(2027, 1, 4)
     rules = TypeRules(Granularity.MINUTE, 1, (WorkingTimeRule(Scope.ENDPOINTS),))
     many = query(start, start + timedelta(days=62), length="PT20H", step=1, rules=rules, limit=50)
-    began = time.perf_counter()
-    found = free_slots(many, everyone, [], [])
-    assert time.perf_counter() - began < 3
+    with quick(3):
+        found = free_slots(many, everyone, [], [])
     assert found.slots == () or all(s.start.astimezone(BERLIN).hour >= 9 for s in found.slots)
 
 
 def test_a_duration_rule_that_refuses_every_slot_answers_quickly() -> None:
     """The cheap rules (duration, notice) are checked before working time, so a length the type never
     allows doesn't walk each resource's calendar for every start."""
-    import time
-
     everyone = [ResourceFacts(f"r{n}", Decimal(1), OFFICE_CALENDAR) for n in range(20)]
     start = local(2027, 1, 4)
     for scope in (Scope.ENDPOINTS, Scope.ENTIRE):
         rules = TypeRules(Granularity.MINUTE, 1, (DurationRule(None, d("PT1H")), WorkingTimeRule(scope)))
         long = query(start, start + timedelta(days=62), step=1, rules=rules, now=start - timedelta(days=1))
-        began = time.perf_counter()
-        assert free_slots(long, everyone, [], []).slots == ()
-        assert time.perf_counter() - began < 3, scope
+        with quick(3, scope):
+            assert free_slots(long, everyone, [], []).slots == ()

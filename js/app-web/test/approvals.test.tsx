@@ -1,5 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import { APPROVALS_LIST_PAGE } from '../src/pages/approvals';
 import { booking, page, ROOM, series, VACATION, WORKSPACE } from './bookings';
 import { type FakeRequest, json, refused } from './fake-api';
 import { apiFor, renderApp, sessionOut } from './render';
@@ -148,12 +149,13 @@ describe('approvals', () => {
     const fake = api({
       'POST /api/v1/bookings/{booking_id}/approve': () => refused(412, 'booking.stale'),
     });
-    fake.route('GET /api/v1/series', () => {
-      reads += 1;
+    fake.route('GET /api/v1/series', (request) => {
+      if (request.query.get('limit') === String(APPROVALS_LIST_PAGE)) reads += 1; // the header's count reads them too
       return json(page([series()]));
     });
     renderApp('/o/a/approvals', fake);
     await waitFor(() => expect(rows()).toHaveLength(3));
+    expect(reads).toBe(1);
     fireEvent.click(within(rows()[1] as HTMLElement).getByRole('button', { name: 'Approve' }));
     await waitFor(() => expect(reads).toBe(2));
     expect((await screen.findByRole('status')).textContent).toContain('changed meanwhile');
@@ -211,9 +213,12 @@ describe('my bookings', () => {
     });
     renderApp('/o/a/my', fake);
     await screen.findByRole('heading', { level: 1, name: 'My bookings' });
-    const list = await screen.findAllByRole('listitem');
-    const items = list.filter((item) => item.classList.contains('booking-row'));
-    expect(items).toHaveLength(2);
+    const items = await waitFor(() => {
+      // The header's menu has list items too, before the bookings are read.
+      const found = screen.getAllByRole('listitem').filter((item) => item.classList.contains('booking-row'));
+      expect(found).toHaveLength(2);
+      return found;
+    });
     const read = fake.requests.find((request) => request.path === '/api/v1/bookings');
     expect(read?.query.get('mine')).toBe('true');
     const from = Date.parse(read?.query.get('from') ?? '');

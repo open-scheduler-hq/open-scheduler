@@ -245,7 +245,7 @@ describe('a workspace from a template file', () => {
       template: DOCUMENT,
       locale: 'en',
     });
-    fireEvent.change(screen.getByLabelText('Team name'), { target: { value: 'Ops' } });
+    fireEvent.change(await screen.findByLabelText('Team name'), { target: { value: 'Ops' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create workspace' }));
     await waitFor(() => expect(app.location()).toBe('/o/a/admin/advanced/workspaces/w-new'));
     expect(applies(fake)).toEqual([
@@ -317,7 +317,7 @@ describe('the preview of what a template makes (M9 spec §3.5)', () => {
       locale: 'en',
       parameters: {},
     });
-    fireEvent.change(screen.getByLabelText('Team name'), { target: { value: 'Ops' } });
+    fireEvent.change(await screen.findByLabelText('Team name'), { target: { value: 'Ops' } });
     fireEvent.click(screen.getByRole('button', { name: 'Check' }));
     expect(await screen.findByText('The workspace Ops leave, in Europe/Berlin')).toBeTruthy();
     expect(sent(fake.requests, 'POST', '/api/v1/templates/describe').at(-1)?.body).toEqual({

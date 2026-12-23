@@ -3,7 +3,6 @@ already open"). A call inside `session.write()` runs in that transaction: no com
 its own, so everything commits together or not at all. `session.savepoint()` runs a part that may fail alone. Another
 session's write in the same thread is still refused at once."""
 
-import time
 import uuid
 
 import pytest
@@ -16,6 +15,7 @@ from open_scheduler.schemas import BookingIn, BookingTypePatch, ResourcePatch
 from open_scheduler.service import Scheduler, SchedulerSession
 from open_scheduler.storage.models import Event
 
+from ..timing import quick
 from .build import alloc, at, book, booking_type, workspace
 from .conftest import ALICE
 from .series_build import make_lab, series_in
@@ -82,14 +82,13 @@ def test_a_service_call_inside_a_read_joins_it_but_a_write_there_is_refused(sche
 
 
 def test_another_sessions_write_in_the_thread_is_refused_at_once(scheduler: Scheduler) -> None:
-    started = time.monotonic()
     with scheduler.session("acme", ALICE) as alice, scheduler.session("acme", BOB) as bob:
-        with pytest.raises(RuntimeError, match=r"another session"), alice.write():
-            workspace(alice, "Alice's")
-            workspace(bob, "Bob's")
-        with pytest.raises(RuntimeError, match=r"another session"), alice.write():
-            bob.workspaces.list()
-        assert time.monotonic() - started < 2
+        with quick(2):
+            with pytest.raises(RuntimeError, match=r"another session"), alice.write():
+                workspace(alice, "Alice's")
+                workspace(bob, "Bob's")
+            with pytest.raises(RuntimeError, match=r"another session"), alice.write():
+                bob.workspaces.list()
         assert {"Alice's", "Bob's"}.isdisjoint(names(alice))
 
 

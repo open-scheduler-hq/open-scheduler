@@ -56,7 +56,7 @@ describe('the user menu', () => {
     await openUserMenu();
     await screen.findByRole('link', { name: 'Account settings' });
     expect(screen.queryByRole('link', { name: 'Administration' })).toBeNull();
-    const nav = screen.getByRole('navigation', { name: 'Navigation' }); // the sidebar lists them (M10 spec §2.4)
+    const nav = await screen.findByRole('navigation', { name: 'Navigation' }); // the sidebar lists them (M10 spec §2.4)
     expect(await within(nav).findByRole('link', { name: 'Team' })).toBeTruthy();
   });
 

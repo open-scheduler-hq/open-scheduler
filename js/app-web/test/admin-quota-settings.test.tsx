@@ -149,6 +149,7 @@ describe('a new quota’s settings over time', () => {
     fireEvent.change(screen.getByLabelText('Expiry unit'), { target: { value: 'M' } });
     fireEvent.click(screen.getByLabelText('Pro-rate for people who join or leave'));
     const start = await screen.findByLabelText('First day employed');
+    await within(start).findByRole('option', { name: 'Start date (Person)' }); // the resource types are read
     expect([...(start as HTMLSelectElement).options].map((option) => option.textContent)).toEqual([
       'None',
       'Start date (Person)',

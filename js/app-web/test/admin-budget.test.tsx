@@ -61,12 +61,19 @@ async function section() {
   return within(await screen.findByRole('region', { name: 'Budget' }));
 }
 
+/** The hours field once the quotas are read: it takes nothing before. */
+async function hoursOnceRead(area: Awaited<ReturnType<typeof section>>) {
+  const hours = (await area.findByLabelText('Hours')) as HTMLInputElement;
+  await waitFor(() => expect(hours.disabled).toBe(false));
+  return hours;
+}
+
 describe('a booking type’s budget', () => {
   it('starts empty, with Save off until hours are typed, and creates the quota', async () => {
     const fake = api([budget('q-user', 50, '2026-01-01T00:00:00Z', { per: 'user' })]); // not a budget: per user
     renderApp(PAGE, fake);
     const area = await section();
-    const hours = (await area.findByLabelText('Hours')) as HTMLInputElement;
+    const hours = await hoursOnceRead(area);
     expect(hours.value).toBe('');
     const save = area.getByRole('button', { name: 'Save budget' }) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
@@ -115,14 +122,14 @@ describe('a booking type’s budget', () => {
     fireEvent.click(await area.findByRole('button', { name: 'Remove budget' }));
     fireEvent.click(area.getByRole('button', { name: 'Remove this budget' }));
     await waitFor(() => expect(sent(fake.requests, 'DELETE', '/api/v1/quotas/q-old')).toHaveLength(1));
-    expect(((await area.findByLabelText('Hours')) as HTMLInputElement).value).toBe('');
+    await waitFor(() => expect((area.getByLabelText('Hours') as HTMLInputElement).value).toBe('')); // read again
   });
 
   it('says a refusal', async () => {
     const fake = api([], balanceOut('w-lab'), { 'POST /api/v1/quotas': () => refused(403, 'forbidden') });
     renderApp(PAGE, fake);
     const area = await section();
-    fireEvent.change(await area.findByLabelText('Hours'), { target: { value: '5' } });
+    fireEvent.change(await hoursOnceRead(area), { target: { value: '5' } });
     fireEvent.click(area.getByRole('button', { name: 'Save budget' }));
     expect(await area.findByRole('alert')).toBeTruthy();
   });

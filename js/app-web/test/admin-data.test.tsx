@@ -195,12 +195,14 @@ describe('the balances’ quotas belong to the chosen workspace', () => {
 
   it('offers nothing while the chosen workspace’s quotas are read', async () => {
     let answer: (response: Response) => void = () => undefined;
+    // Made before the request, so that it can be answered whenever the request arrives.
+    const newYork = new Promise<Response>((resolve) => {
+      answer = resolve;
+    });
     const fake = api({
       'GET /api/v1/quotas': (request) =>
         request.query.get('workspace_id') === 'w-ny'
-          ? new Promise<Response>((resolve) => {
-              answer = resolve;
-            })
+          ? newYork
           : json({ items: [{ id: 'q-team', name: 'Vacation' }], next_cursor: null }),
     });
     renderApp('/o/a/admin/data', fake);

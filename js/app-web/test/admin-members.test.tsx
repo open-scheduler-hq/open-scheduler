@@ -69,6 +69,13 @@ async function openRowActions(row: HTMLElement) {
   if (fold) fireEvent.click(fold);
 }
 
+/** Opens a row's "Groups", which is off until the groups' names are read. */
+async function openGroups(row: HTMLElement) {
+  const groups = within(row).getByRole('button', { name: 'Groups' }) as HTMLButtonElement;
+  await waitFor(() => expect(groups.disabled).toBe(false));
+  fireEvent.click(groups);
+}
+
 afterEach(() => {
   vi.restoreAllMocks();
 });
@@ -83,7 +90,7 @@ describe('the members', () => {
     expect(within(alice).getByText('On')).toBeTruthy();
     expect(within(alice).getByText(/with a password/)).toBeTruthy();
     const bob = rowOf(table, 'Bob');
-    expect(within(bob).getByText('Crew, Corp')).toBeTruthy();
+    expect(await within(bob).findByText('Crew, Corp')).toBeTruthy(); // named by a read of its own
     expect(within(bob).getByText(/with Test ID/)).toBeTruthy();
     expect(within(rowOf(table, 'Carol')).getByText('Disabled')).toBeTruthy();
     expect(within(rowOf(table, 'Carol')).getByText('Never')).toBeTruthy();
@@ -123,7 +130,7 @@ describe('the members', () => {
     renderApp('/o/a/admin/members', app);
     const bob = rowOf(await membersTable(), 'Bob');
     await openRowActions(bob);
-    fireEvent.click(within(bob).getByRole('button', { name: 'Groups' }));
+    await openGroups(bob);
     const dialog = await screen.findByRole('dialog', { name: 'Groups of Bob' });
     const corp = within(dialog).getByRole('checkbox', { name: /Corp/ }) as HTMLInputElement;
     expect(corp.disabled).toBe(true);
@@ -149,7 +156,7 @@ describe('the members', () => {
     );
     const bob = rowOf(await membersTable(), 'Bob');
     await openRowActions(bob);
-    fireEvent.click(within(bob).getByRole('button', { name: 'Groups' }));
+    await openGroups(bob);
     const dialog = await screen.findByRole('dialog', { name: 'Groups of Bob' });
     fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Crew' }));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));

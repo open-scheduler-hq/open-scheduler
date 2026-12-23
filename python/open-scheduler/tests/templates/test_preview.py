@@ -3,11 +3,12 @@ itself with the parameters given, in a locale, for any template: one written by 
 
 import copy
 import json
-import time
 from pathlib import Path
 from typing import Any
 
 from open_scheduler.templates import template_preview
+
+from ..timing import quick
 
 HERE = Path(__file__).parent
 LAB: dict[str, Any] = json.loads((HERE / "lab.json").read_text())
@@ -163,9 +164,8 @@ def test_a_large_document_is_previewed_in_linear_time() -> None:
             for i in range(quotas)
         ],
     }
-    began = time.perf_counter()
-    preview = template_preview(document, locale="en", parameters={})
-    assert time.perf_counter() - began < 3  # about 0.05 seconds
+    with quick(3):  # about 0.05 seconds
+        preview = template_preview(document, locale="en", parameters={})
     assert preview.booking_types[0].quotas == [f"Q{i}" for i in range(quotas) if (0 - i) % kinds < named]
     assert preview.booking_types[0].quotas[:2] == ["Q0", "Q951"]
     assert [t.resources for t in preview.resource_types[:8]] == [143, 143, 143, 143, 143, 143, 142, 0]

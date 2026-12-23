@@ -59,9 +59,9 @@ describe('the substitutes', () => {
     renderApp(PAGE, api());
     await screen.findByText('Holidays');
     const rows = screen.getAllByRole('listitem');
-    const mine = rows.find((item) => item.textContent?.includes('Holidays'));
-    expect(mine?.textContent).toContain('Bob approves for Alice');
-    expect(mine?.textContent).toContain('Team');
+    const mine = rows.find((item) => item.textContent?.includes('Holidays')) as HTMLElement;
+    expect(mine.textContent).toContain('Bob approves for Alice');
+    expect(await within(mine).findByText('Team')).toBeTruthy(); // the workspaces are read beside the rows
     const theirs = rows.find((item) => item.textContent?.includes('Carol'));
     expect(theirs?.textContent).toContain('Alice approves for Carol');
     expect(theirs?.textContent).toContain('All workspaces');
@@ -85,6 +85,7 @@ describe('the substitutes', () => {
     );
     fireEvent.click(await screen.findByRole('button', { name: 'Add a substitute' }));
     fireEvent.change(screen.getByLabelText('Colleague’s email'), { target: { value: 'dana@x.example' } });
+    await within(screen.getByLabelText('Workspace')).findByRole('option', { name: 'Team' }); // read beside the form
     fireEvent.change(screen.getByLabelText('Workspace'), { target: { value: 'w-1' } });
     fireEvent.change(screen.getByLabelText('First day'), { target: { value: '2026-12-21' } });
     fireEvent.change(screen.getByLabelText('Last day'), { target: { value: '2027-01-03' } });

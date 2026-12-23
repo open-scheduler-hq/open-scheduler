@@ -1,6 +1,5 @@
 """Utilization's fixed cases (M5 spec §13.2, §20): what a resource's shared bookings use of what it has, per bucket."""
 
-import time
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from fractions import Fraction
@@ -21,6 +20,7 @@ from open_scheduler.engine.utilization import (
     utilization_buckets,
 )
 
+from ..timing import quick
 from .calendar_helpers import OFFICE, FakeHolidays, level, week
 
 BERLIN = zone("Europe/Berlin")
@@ -186,9 +186,8 @@ def test_a_year_of_working_pieces_is_measured_in_one_pass() -> None:
         load(first + timedelta(days=offset), first + timedelta(days=offset + 3), "30") for offset in range(0, 399, 2)
     ]
     buckets = days(0, 398)
-    started = time.perf_counter()
-    found = measure(loads(working, booked=booked), buckets)
-    assert time.perf_counter() - started < 0.15
+    with quick(0.15):
+        found = measure(loads(working, booked=booked), buckets)
     assert len(found) == 399
     assert found[0].present == Fraction(50 * 10, 60)
 

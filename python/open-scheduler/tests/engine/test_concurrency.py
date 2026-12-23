@@ -2,7 +2,6 @@
 resource's added time at which more than `limit` resources are busy and that resource is busy only because of the
 candidate."""
 
-import time
 from datetime import UTC, datetime, timedelta
 
 from hypothesis import given
@@ -10,6 +9,8 @@ from hypothesis import strategies as st
 
 from open_scheduler.engine.concurrency import first_excess
 from open_scheduler.engine.intervals import Interval
+
+from ..timing import quick
 
 DAY = datetime(2026, 12, 14, tzinfo=UTC)
 
@@ -126,6 +127,5 @@ def test_a_year_against_10000_bookings_is_quick() -> None:
     starts = {f"r{n}": [(n * 37 + k * 977) % hours_in_year for k in range(20)] for n in range(500)}
     others = {name: [(h(start), h(start + 8)) for start in found] for name, found in starts.items()}
     year = [(h(0), h(hours_in_year))]
-    started = time.perf_counter()
-    assert first_excess(others, {"me": year}, "me", year, 1000) is None
-    assert time.perf_counter() - started < 1.0
+    with quick(1.0):
+        assert first_excess(others, {"me": year}, "me", year, 1000) is None

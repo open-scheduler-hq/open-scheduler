@@ -22,15 +22,23 @@ const rowOf = async (name: string) => {
   return link.closest('tr') as HTMLElement;
 };
 
+/** Filters by `option`, once the filter offers it: its options are read beside the people. */
+async function filterBy(filter: string, option: string) {
+  const select = screen.getByRole('combobox', { name: filter });
+  const found = (await within(select).findByRole('option', { name: option })) as HTMLOptionElement;
+  fireEvent.change(select, { target: { value: found.value } });
+}
+
 describe('the People list', () => {
   it('lists people with their team, job role and location', async () => {
     renderApp('/o/a/people', peopleWorld({ people: [ANA, BO], can: MANAGER }));
+    // The labels, the locations and what the manager may see are reads of their own, beside the people.
     const ana = await rowOf('Ana');
-    expect(within(ana).getByText('Design')).toBeTruthy();
-    expect(within(ana).getByText('Engineer')).toBeTruthy();
-    expect(within(ana).getByText('Berlin')).toBeTruthy();
-    expect(within(ana).getByText('ana@x.example')).toBeTruthy();
-    expect(within(await rowOf('Bo')).getByText('Munich')).toBeTruthy();
+    expect(await within(ana).findByText('Design')).toBeTruthy();
+    expect(await within(ana).findByText('Engineer')).toBeTruthy();
+    expect(await within(ana).findByText('Berlin')).toBeTruthy();
+    expect(await within(ana).findByText('ana@x.example')).toBeTruthy();
+    expect(await within(await rowOf('Bo')).findByText('Munich')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Ana' }).getAttribute('href')).toBe('/o/a/people/p-ana');
   });
 
@@ -66,9 +74,9 @@ describe('the People list', () => {
     renderApp('/o/a/people', api);
     await rowOf('Ana');
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search people' }), { target: { value: 'an' } });
-    fireEvent.change(screen.getByRole('combobox', { name: 'Team' }), { target: { value: 'design' } });
-    fireEvent.change(screen.getByRole('combobox', { name: 'Job role' }), { target: { value: 'engineer' } });
-    fireEvent.change(screen.getByRole('combobox', { name: 'Location' }), { target: { value: MUNICH } });
+    await filterBy('Team', 'Design');
+    await filterBy('Job role', 'Engineer');
+    await filterBy('Location', 'Munich');
     await waitFor(() => {
       const last = api.requests.filter((request) => request.path === PEOPLE).at(-1);
       expect(Object.fromEntries(last?.query ?? [])).toMatchObject({
@@ -144,8 +152,7 @@ describe('inviting from the list', () => {
       },
     });
     renderApp('/o/a/people', api);
-    await rowOf('Ana');
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Ana' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select Ana' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select Bo' }));
     fireEvent.click(screen.getByRole('button', { name: 'Invite 2 people' }));
     const status = await screen.findByText('Invited 1.');
@@ -157,9 +164,8 @@ describe('inviting from the list', () => {
 
   it('forgets the selection when the search or a filter changes', async () => {
     renderApp('/o/a/people', peopleWorld({ people: [ANA, BO], can: MANAGER }));
-    await rowOf('Ana');
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Ana' }));
-    fireEvent.change(screen.getByRole('combobox', { name: 'Team' }), { target: { value: 'sales' } });
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select Ana' }));
+    await filterBy('Team', 'Sales');
     await waitFor(() =>
       expect((screen.getByRole('checkbox', { name: 'Select Ana' }) as HTMLInputElement).checked).toBe(false),
     );
@@ -184,8 +190,7 @@ describe('inviting from the list', () => {
       },
     });
     renderApp('/o/a/people', api);
-    await rowOf('Ana');
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all shown' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select all shown' }));
     fireEvent.click(screen.getByRole('button', { name: 'Invite 2 people' }));
     expect(await screen.findByText(/hourly limit of invitations/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Invite them again' }));
@@ -206,7 +211,7 @@ describe('inviting from the list', () => {
     await rowOf('Ana');
     fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
     await rowOf('Bo');
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all shown' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select all shown' }));
     expect(screen.getByRole('button', { name: 'Invite 2 people' })).toBeTruthy();
   });
 
@@ -225,7 +230,7 @@ describe('inviting from the list', () => {
         more: { 'GET /api/app/v1/organization/people-invitations': () => json({ items: [pending] }) },
       }),
     );
-    expect(within(await rowOf('Bo')).getByText('Invited')).toBeTruthy();
+    expect(await within(await rowOf('Bo')).findByText('Invited')).toBeTruthy();
     expect(within(await rowOf('Cy')).getByText('Linked')).toBeTruthy();
     expect(within(await rowOf('Ana')).queryByText('Invited')).toBeNull();
   });

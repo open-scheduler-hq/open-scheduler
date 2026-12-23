@@ -160,6 +160,20 @@ export function refused(status: number, code: string, extra: Partial<Problem> = 
 }
 
 /**
+ * `OS_TEST_LATE=<n> pnpm test` answers each read 0 to 100 ms late, a time of its own for each operation and `n`: a slow
+ * machine, where answers come in another order. A test passes then too, since it waits for what it uses.
+ * A list's further pages come at once: fifty of them, each late, only add up.
+ */
+const LATE = Number(process.env.OS_TEST_LATE ?? 0);
+const realTimeout = globalThis.setTimeout; // a test may fake the clock
+
+function late(template: string): Promise<void> {
+  let hash = LATE * 7919;
+  for (const letter of template) hash = (hash * 31 + letter.charCodeAt(0)) >>> 0;
+  return new Promise((resolve) => realTimeout(resolve, (hash % 5) * 25));
+}
+
+/**
  * A `fetch` answering by `routes` (`'GET /api/app/v1/session'`, templates as the documents write them:
  * `'POST /api/v1/bookings/{booking_id}/approve'`). `route` adds or replaces one later.
  */
@@ -198,6 +212,7 @@ export function fakeApi(routes: Record<string, Handler> = {}) {
     requests.push(fake);
     const handler = table.get(`${operation.method} ${operation.template}`);
     if (!handler) throw new Error(`no handler for ${operation.method} ${operation.template}`);
+    if (LATE && operation.method === 'GET' && !url.searchParams.has('cursor')) await late(operation.template);
     return handler(fake);
   };
 

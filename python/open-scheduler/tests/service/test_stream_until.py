@@ -15,6 +15,7 @@ from open_scheduler.service import Scheduler
 from open_scheduler.service.stream import StreamMessage
 from open_scheduler.storage import Database
 
+from ..timing import quick, undisturbed
 from .build import workspace
 from .rules import Decided
 from .test_live_stream import WAIT, Watch
@@ -68,9 +69,10 @@ async def watch(scheduler: Scheduler, spaces: dict[str, WorkspaceOut]) -> AsyncI
 
 async def timed(stream: Watch) -> tuple[StreamMessage, float]:
     """The stream's next message, and the seconds it took."""
-    began = time.monotonic()
-    message = await stream.next()
-    return message, time.monotonic() - began
+    with undisturbed():
+        began = time.monotonic()
+        message = await stream.next()
+        return message, time.monotonic() - began
 
 
 async def ends_at_until(watch: Opener, until: datetime) -> None:
@@ -124,10 +126,9 @@ async def test_close_ends_every_open_stream_with_closing(scheduler: Scheduler, w
     while scheduler.hub.waiting("acme") + scheduler.hub.waiting("globex") < 2:
         assert loop.time() < deadline, "the streams never waited"
         await asyncio.sleep(0.002)
-    began = time.monotonic()
-    scheduler.hub.close()
-    assert [await acme.next(), await globex.next()] == [CLOSING, CLOSING]
-    assert time.monotonic() - began < 1.0
+    with quick(1.0):
+        scheduler.hub.close()
+        assert [await acme.next(), await globex.next()] == [CLOSING, CLOSING]
     with pytest.raises(StopAsyncIteration):
         await acme.next()
     assert scheduler.hub.closed

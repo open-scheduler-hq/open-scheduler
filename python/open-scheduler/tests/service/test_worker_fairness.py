@@ -15,6 +15,7 @@ from open_scheduler.schemas import WebhookIn, WorkspaceIn
 from open_scheduler.service import Scheduler
 from open_scheduler.storage import Database
 
+from ..timing import quick
 from .receivers import Receiver
 
 ALICE = User(id="alice")
@@ -99,11 +100,10 @@ def test_a_tenants_stuck_deliveries_queued_first_dont_hold_up_another_tenants(
     scheduler = make_scheduler(db, timedelta(seconds=1))
     stuck_tenant(scheduler, tarpit)
     victim_writes(scheduler, receiver)
-    started = time.monotonic()
-    scheduler.start_worker(poll_every=timedelta(milliseconds=200))
     try:
-        wait_for(receiver, within=30)
-        assert time.monotonic() - started < 2
+        with quick(2):
+            scheduler.start_worker(poll_every=timedelta(milliseconds=200))
+            wait_for(receiver, within=30)
     finally:
         tarpit.close()
         scheduler.stop_worker(timeout=10)

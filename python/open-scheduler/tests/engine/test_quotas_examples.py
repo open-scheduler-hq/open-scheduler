@@ -1,6 +1,5 @@
 """Allowances, grants, buckets, the date-by-date allocation, the quota check and balances (spec §6.3–6.5)."""
 
-import time
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -23,6 +22,7 @@ from open_scheduler.engine.quotas import (
 )
 from open_scheduler.engine.rules import OnViolation
 
+from ..timing import quick
 from .quota_helpers import n, quota
 
 ANNUAL = quota()  # 25 days a year per resource
@@ -210,7 +210,6 @@ def test_a_balance_counts_the_whole_period_and_goes_below_zero_when_over() -> No
 def test_ten_years_of_daily_usage_allocate_quickly() -> None:
     daily = quota(QuotaUnit.BOOKINGS, period=QuotaPeriod.DAY, allowance=Decimal(1))
     usage = days(date(2020, 1, 1), 3650, "2")
-    started = time.perf_counter()
-    allocated = allocate(usage, buckets(daily, [], [], usage))
-    assert time.perf_counter() - started < 1.0
+    with quick(1.0):
+        allocated = allocate(usage, buckets(daily, [], [], usage))
     assert sum(allocated.over.values()) == Decimal(3650)

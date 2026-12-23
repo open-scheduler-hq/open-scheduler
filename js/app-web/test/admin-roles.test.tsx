@@ -280,7 +280,7 @@ describe("a role's page", () => {
       }),
     );
     await screen.findByRole('heading', { name: 'Lab lead', level: 1 });
-    fireEvent.click(screen.getByRole('button', { name: 'Delete role' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete role' }));
     fireEvent.click(screen.getByRole('button', { name: 'Yes, delete Lab lead' }));
     expect((await screen.findByRole('alert')).textContent).toMatch(/still assigned/);
     inUse = false;

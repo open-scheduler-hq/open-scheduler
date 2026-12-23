@@ -74,11 +74,15 @@ export function PersonPage() {
     if (!person) return;
     setProblem(null);
     try {
-      if (pending) {
+      // Read now, not taken from the page: one not read there yet would outlive the person, and still let them join.
+      const open = inviting
+        ? (await unwrap(app.GET('/v1/organization/people-invitations'))).items.filter((item) => item.person_id === id)
+        : [];
+      for (const invitation of open) {
         try {
           await unwrap(
             app.DELETE('/v1/organization/people-invitations/{invitation_id}', {
-              params: { path: { invitation_id: pending.id } },
+              params: { path: { invitation_id: invitation.id } },
             }),
           );
         } catch (error) {

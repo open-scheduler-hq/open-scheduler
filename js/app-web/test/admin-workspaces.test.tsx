@@ -234,7 +234,7 @@ describe('the workspaces in the admin area', () => {
     it('is marked with its product on the list', async () => {
       renderApp('/o/a/admin/advanced/workspaces', withProduct());
       const row = await waitFor(() => rowOf('Desk board'));
-      expect(within(row).getByText('Products')).toBeTruthy();
+      expect(await within(row).findByText('Products')).toBeTruthy(); // the products are read beside the list
       expect(within(rowOf('Team')).queryByText('Products')).toBeNull();
     });
 

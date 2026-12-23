@@ -1,7 +1,6 @@
 """The quota check reads a subject's whole history (M2 spec §6.3: buckets can span periods), so it must stay fast
 over years of bookings: ten years of weekly vacations, then one more booking."""
 
-import time
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -9,6 +8,7 @@ from open_scheduler.service import SchedulerSession
 from open_scheduler.storage import Database
 from open_scheduler.storage.models import Booking, BookingResource, BookingStatusChange, QuotaUsage
 
+from ..timing import quick
 from .quota_build import annual_leave, balance_of, days_off, make_office, midnight
 
 WEEKS = 520
@@ -43,8 +43,7 @@ def test_a_check_over_ten_years_of_weekly_vacations_is_fast(db: Database, s: Sch
             )
         raw.commit()
 
-    started = time.perf_counter()
-    days_off(s, office, office.alice, date(2027, 1, 4))
-    assert time.perf_counter() - started < 3.0
+    with quick(3.0):
+        days_off(s, office, office.alice, date(2027, 1, 4))
     assert balance_of(s, quota, office.alice, date(2026, 6, 1)).used == Decimal(50)  # Jan 5 to Dec 14
     assert balance_of(s, quota, office.alice, date(2027, 6, 1)).used == Decimal(1)

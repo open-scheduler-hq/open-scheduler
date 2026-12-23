@@ -500,7 +500,7 @@ describe('the Reports page', () => {
   it('downloads each as a CSV file named for the period', async () => {
     renderApp('/o/a/planning/reports', world());
     await table('Planned hours per client');
-    fireEvent.click(screen.getByRole('button', { name: 'Utilization as CSV' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Utilization as CSV' })); // a read of its own
     fireEvent.click(screen.getByRole('button', { name: 'Projects as CSV' }));
     fireEvent.click(screen.getByRole('button', { name: 'Clients as CSV' }));
     expect(downloads.map((item) => item.name)).toEqual([
