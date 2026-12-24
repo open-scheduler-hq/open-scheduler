@@ -39,12 +39,13 @@ test('Alice asks for vacation, Bob approves it, and Alice sees it confirmed', as
   const seed = readSeed();
   const org = seed.organization;
   const aliceApi = await signedIn(PEOPLE.alice);
-  const team = await seedWorkspace(aliceApi, org, project, seed.bob);
+  const team = await seedWorkspace(aliceApi, org, `${project} asks ${info.retry + 1}`, seed.bob);
   const bobApi = await signedIn(PEOPLE.bob);
   const waitingBefore = await approvable(bobApi, org);
   const unreadBefore = await unread(aliceApi, org);
-  const monday = mondayIn(WEEKS[project] ?? 5);
-  const [tuesday, wednesday] = [addDays(monday, 1), addDays(monday, 2)];
+  // Tuesday and Wednesday; a retry, whose first try may have booked them, takes Thursday and Friday.
+  const first = addDays(mondayIn(WEEKS[project] ?? 5), 1 + 2 * info.retry);
+  const last = addDays(first, 1);
 
   // Alice signs in and opens the workspace from its card.
   await signIn(page, PEOPLE.alice, t);
@@ -53,9 +54,9 @@ test('Alice asks for vacation, Bob approves it, and Alice sees it confirmed', as
   await expect(page).toHaveURL(new RegExp(`/o/${org}/w/${team.workspace.id}`));
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(team.workspace.name);
 
-  // She asks for Tuesday and Wednesday off: drawn on her row of the timeline, or through "New booking" on a phone.
+  // She asks for the two days off: drawn on her row of the timeline, or through "New booking" on a phone.
   const view = phone ? 'calendar' : 'timeline';
-  await page.goto(`/o/${org}/w/${team.workspace.id}?view=${view}&scale=week&date=${tuesday}`);
+  await page.goto(`/o/${org}/w/${team.workspace.id}?view=${view}&scale=week&date=${first}`);
   let form = page.locator('os-timeline dialog.os-sheet os-booking-form');
   if (phone) {
     await page.getByRole('button', { name: t('app.workspace.newBooking'), exact: true }).click();
@@ -72,8 +73,8 @@ test('Alice asks for vacation, Bob approves it, and Alice sees it confirmed', as
         new Date(`${date}T00:00:00Z`),
       );
     for (const [edge, date] of [
-      ['start', tuesday],
-      ['end', wednesday],
+      ['start', first],
+      ['end', last],
     ] as const) {
       const field = form.locator(`.osf-time[data-edge="${edge}"] .osf-date input`);
       await field.fill(typed(date));
@@ -82,7 +83,7 @@ test('Alice asks for vacation, Bob approves it, and Alice sees it confirmed', as
     }
   } else {
     await expect(treeRows(page)).toHaveText(['Alice', 'Bob']);
-    await drawDays(page, 'Alice', tuesday, wednesday);
+    await drawDays(page, 'Alice', first, last);
   }
   await expect(form.locator('h2')).toHaveText(t('ui.form.new_title'));
   const save = form.locator('[name="save"]');

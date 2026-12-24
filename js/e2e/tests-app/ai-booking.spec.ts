@@ -13,8 +13,9 @@ import { textsOf } from './texts';
 
 const t = textsOf('en');
 const STUB = (process.env.OS_APP_E2E_CONTROL ?? '').replace(/\/control$/, '/llm/v1');
-const YEAR = new Date().getUTCFullYear() + 1;
-// Alice's row is shared by her workspaces, so each run takes its own days in February (a rerun doesn't conflict).
+// Alice's row is shared by her workspaces, so each run takes its own days in February of the year after next (a rerun
+// doesn't conflict): the other specs book in the coming weeks, which may be next year's.
+const YEAR = new Date().getUTCFullYear() + 2;
 const DAY = 1 + (Math.floor(Date.now() / 1000) % 24);
 const day = (n: number) => `${YEAR}-02-${String(n).padStart(2, '0')}`;
 

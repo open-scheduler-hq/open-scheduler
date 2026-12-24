@@ -13,8 +13,9 @@ import { textsOf } from './texts';
 const t = textsOf('en');
 const APP = `http://127.0.0.1:${process.env.OS_APP_E2E_PORT}`;
 const MCP = '/api/v1/plugins/ai/mcp';
-// Alice's row is shared by her workspaces, so each run looks at its own month (a rerun finds other free days).
-const FROM = addDays(`${new Date().getUTCFullYear() + 1}-01-01`, Math.floor(Date.now() / 1000) % 300);
+// Alice's row is shared by her workspaces, so each run looks at its own month in the year after next (a rerun finds
+// other free days): the other specs book in the coming weeks, which may be next year's.
+const FROM = addDays(`${new Date().getUTCFullYear() + 2}-01-01`, Math.floor(Date.now() / 1000) % 300);
 
 interface ToolResult {
   isError: boolean;
