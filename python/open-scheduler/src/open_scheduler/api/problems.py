@@ -8,15 +8,17 @@ that aren't in it, such as a union's tag (`rules/0/duration/min`), are left out 
 becomes 500 `internal_error`.
 """
 
+import logging
 from collections.abc import Mapping, Sequence
 from http import HTTPStatus
 from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.requests import ClientDisconnect
 
 from ..engine.fields import Issue
 from ..errors import Conflict, SchedulerError, SeriesRejected, ValidationFailed
@@ -31,6 +33,8 @@ __all__ = [
     "problem_response",
     "validation_problem",
 ]
+
+_log = logging.getLogger(__name__)
 
 PROBLEM_JSON = "application/problem+json"
 
@@ -163,8 +167,16 @@ async def _unexpected_error(request: Request, error: Exception) -> JSONResponse:
     return problem_response(500, "internal_error", "internal error")
 
 
+async def _client_gone(request: Request, error: Exception) -> Response:
+    """The client went away before its whole request came: no error of ours, so no traceback in the server's log. Nobody
+    reads the answer; its status is the one proxies log for this."""
+    _log.debug("a client went away before its whole %s request came", request.method)
+    return Response(status_code=499)
+
+
 def install_problem_handlers(app: FastAPI) -> None:
     app.add_exception_handler(SchedulerError, _scheduler_error)
     app.add_exception_handler(RequestValidationError, _request_validation_error)
     app.add_exception_handler(StarletteHTTPException, _http_error)
+    app.add_exception_handler(ClientDisconnect, _client_gone)
     app.add_exception_handler(Exception, _unexpected_error)

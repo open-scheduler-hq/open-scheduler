@@ -116,3 +116,25 @@ def test_another_dropped_error_is_still_reported() -> None:
     broken = ("class Broken:", "    def __del__(self): raise ValueError('its own')", "Broken()")
     code, out, err = ended("SIGTERM", *broken)
     assert (code, out) == (0, "went on\nnext step\ncleaned up\n") and "its own" in err
+
+
+POOL = (  # a connection given back to the pool, where `{during}` happens in the middle of its reset
+    "from sqlalchemy import event",
+    "from open_scheduler.storage import Database",
+    "engine = Database('sqlite://').engine",
+    "def reset(*_): {during}",
+    "event.listen(engine, 'reset', reset)",
+    "engine.connect().close()",
+)
+
+
+@both
+def test_a_stop_while_a_connection_goes_back_to_the_pool_logs_no_error(stop: str) -> None:
+    """SQLAlchemy logs whatever ends a reset as an error with its traceback, a stop too; the stop itself goes on."""
+    assert ended(stop, *(line.format(during="signal.raise_signal(stop)") for line in POOL)) == STOPPED
+
+
+def test_a_failed_reset_is_still_logged() -> None:
+    code, out, err = ended("SIGTERM", *(line.format(during="raise OSError('gone')") for line in POOL))
+    assert (code, out) == (0, "went on\nnext step\ncleaned up\n")
+    assert "Exception during reset or similar" in err and "OSError: gone" in err

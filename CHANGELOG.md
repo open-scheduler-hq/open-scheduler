@@ -29,6 +29,11 @@ packages, the npm packages, the container images and the Helm chart share one ve
   was, as with Escape, also when the page moves the timeline; elsewhere the drag goes on, and the view stays where it is.
 - **Screen readers hear the days on screen** as the timeline's axis is named: "Time axis showing Dec 13, 2026 to
   Dec 24, 2026". The dates could be months off and didn't follow Back and Forward, and a year's were "00:00 to 00:00".
+- A client that goes away in the middle of a request (a closed tab, a lost connection) is no longer logged as a server
+  error with a traceback, but as a line at debug level. This is for the scheduling API, with its picture uploads, and
+  the MCP server.
+- Stopping a worker (`open-scheduler worker`) no longer logs "Exception during reset or similar" with a traceback now
+  and then. The stop itself always went well. A connection that really fails is logged as before.
 
 ## [0.1.1] - 2026-12-24
 

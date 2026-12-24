@@ -17,6 +17,7 @@ from sqlalchemy import Connection, Engine, create_engine, event, func, select, t
 from sqlalchemy.engine import URL, ExceptionContext, make_url
 from sqlalchemy.orm import Session, sessionmaker
 
+from ..stopping import Stopped
 from .models import Booking, BookingSeries, BookingType, Calendar, Quota, Resource, ResourceType, Workspace
 from .tenant import TENANT_KEY, OSSession
 
@@ -219,6 +220,17 @@ def hide_server_detail(engine: Engine) -> None:
         event.listen(engine, "handle_error", _server_words)
 
 
+class _NoStops(logging.Filter):
+    """Keeps a stop signal (`Stopped`) out of the pool's log: SQLAlchemy logs whatever ends the reset of a connection
+    going back to the pool as an error, with its traceback, and raises it again. That is how a command stops."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return not (record.exc_info and isinstance(record.exc_info[1], Stopped))
+
+
+_NO_STOPS = _NoStops()
+
+
 class Database:
     """Our handle on a database. Pass a URL (we create and own the engine, and a SQLite file gets a write-ahead log,
     foreign keys and mode 0600) or the host's engine (left untouched: no listener of ours, no `PRAGMA`, its file's mode
@@ -237,6 +249,8 @@ class Database:
             self.engine = create_engine(url, hide_parameters=hide_parameters is not False)
             if hide_parameters is not False:
                 hide_server_detail(self.engine)
+            if isinstance(pool_log := self.engine.pool.logger, logging.Logger):
+                pool_log.addFilter(_NO_STOPS)  # once: a logger takes the same filter only once
             if self.engine.dialect.name == "sqlite":
                 # Our own engine: the file the owner's alone, made so before SQLite opens it; a write-ahead log;
                 # foreign keys, which back the tenant guard (spec §2.1); and 30 s for a writer to wait for the write
