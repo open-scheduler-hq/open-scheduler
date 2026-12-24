@@ -325,7 +325,7 @@ wheels = [
 
 [[package]]
 name = "open-scheduler"
-version = "0.1.1"
+version = "0.1.2.dev0"
 source = { editable = "../../python/open-scheduler" }
 dependencies = [
     { name = "alembic" },
@@ -357,7 +357,7 @@ provides-extras = ["postgres", "jwt", "server", "secrets"]
 
 [[package]]
 name = "open-scheduler-demo-host"
-version = "0.1.1"
+version = "0.1.2.dev0"
 source = { editable = "." }
 dependencies = [
     { name = "itsdangerous" },

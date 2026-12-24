@@ -48,6 +48,24 @@ export function visibleRange(view: View, date: Date, weekStartDay: number): Rang
   return { start, end: addDays(start, 7) };
 }
 
+/**
+ * The first day to show of `period` where only `fits` whole days are on screen: its start, or as far on as it takes for
+ * the last of `days` to be on screen, and further for the ones before it where they fit beside it. Days outside the
+ * period don't count.
+ */
+export function opensAt(period: Range, days: readonly Date[], fits: number): Date {
+  let start = period.start;
+  if (fits < 1) return start; // not laid out
+  for (const date of days) {
+    const day = startOfDay(date);
+    if (day < period.start || day >= period.end) continue;
+    const earliest = addDays(day, 1 - fits);
+    if (day < start) start = period.start;
+    if (earliest > start) start = earliest;
+  }
+  return start;
+}
+
 /** The visible range in whole days plus a margin on each side, at most `MAX_WINDOW_DAYS` long. */
 export function loadWindow(view: View, visible: Range): Range {
   const margin = MARGIN_DAYS[view];

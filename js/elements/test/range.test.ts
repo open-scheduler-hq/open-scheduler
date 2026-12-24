@@ -6,6 +6,7 @@ import {
   isoDate,
   loadWindow,
   MAX_WINDOW_DAYS,
+  opensAt,
   periodTitle,
   step,
   visibleRange,
@@ -26,6 +27,40 @@ describe('visibleRange', () => {
     expect(visibleRange('week', day(2026, 12, 16), 1)).toEqual({ start: day(2026, 12, 14), end: day(2026, 12, 21) });
     expect(visibleRange('week', day(2026, 12, 16), 0)).toEqual({ start: day(2026, 12, 13), end: day(2026, 12, 20) });
     expect(visibleRange('week', day(2026, 12, 14), 1).start).toEqual(day(2026, 12, 14));
+  });
+});
+
+describe('opensAt', () => {
+  const december = { start: day(2026, 12, 1), end: day(2027, 1, 1) };
+
+  it('is the period’s start while the day fits on screen', () => {
+    expect(opensAt(december, [day(2026, 12, 23, 15)], 23)).toEqual(day(2026, 12, 1));
+    expect(opensAt(december, [day(2026, 12, 31)], 31)).toEqual(day(2026, 12, 1));
+  });
+
+  it('is as far on as the day needs to be the last one on screen', () => {
+    expect(opensAt(december, [day(2026, 12, 24, 15)], 23)).toEqual(day(2026, 12, 2));
+    expect(opensAt(december, [day(2026, 12, 31, 23)], 23)).toEqual(day(2026, 12, 9));
+    const week = { start: day(2026, 12, 14), end: day(2026, 12, 21) };
+    expect(opensAt(week, [day(2026, 12, 17)], 2)).toEqual(day(2026, 12, 16));
+  });
+
+  it('shows every day given where they fit together, else the last one, from the start where that will do', () => {
+    expect(opensAt(december, [day(2026, 12, 28), day(2026, 12, 10)], 23)).toEqual(day(2026, 12, 6));
+    expect(opensAt(december, [day(2026, 12, 28), day(2026, 12, 3)], 23)).toEqual(day(2026, 12, 1));
+    expect(opensAt(december, [day(2026, 12, 31), day(2026, 12, 12)], 10)).toEqual(day(2026, 12, 3));
+    expect(opensAt(december, [day(2026, 12, 3), day(2026, 12, 28)], 23)).toEqual(day(2026, 12, 6));
+  });
+
+  it('leaves out days of other periods, and a width that isn’t known yet', () => {
+    expect(opensAt(december, [day(2027, 1, 1), day(2026, 11, 30)], 23)).toEqual(day(2026, 12, 1));
+    expect(opensAt(december, [], 23)).toEqual(day(2026, 12, 1));
+    expect(opensAt(december, [day(2026, 12, 28)], 0)).toEqual(day(2026, 12, 1));
+  });
+
+  it('counts calendar days across a clock change', () => {
+    const march = { start: day(2026, 3, 1), end: day(2026, 4, 1) }; // Berlin and New York both change in March
+    expect(opensAt(march, [day(2026, 3, 31, 12)], 25)).toEqual(day(2026, 3, 7));
   });
 });
 

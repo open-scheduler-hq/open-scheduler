@@ -1040,7 +1040,7 @@ wheels = [
 
 [[package]]
 name = "open-scheduler"
-version = "0.1.1"
+version = "0.1.2.dev0"
 source = { editable = "open-scheduler" }
 dependencies = [
     { name = "alembic" },
@@ -1086,7 +1086,7 @@ provides-extras = ["postgres", "jwt", "server", "secrets"]
 
 [[package]]
 name = "open-scheduler-ai"
-version = "0.1.1"
+version = "0.1.2.dev0"
 source = { editable = "open-scheduler-ai" }
 dependencies = [
     { name = "httpx2" },
@@ -1112,7 +1112,7 @@ provides-extras = ["anthropic", "openai"]
 
 [[package]]
 name = "open-scheduler-app"
-version = "0.1.1"
+version = "0.1.2.dev0"
 source = { editable = "open-scheduler-app" }
 dependencies = [
     { name = "argon2-cffi" },
@@ -1146,7 +1146,7 @@ provides-extras = ["postgres"]
 
 [[package]]
 name = "open-scheduler-products"
-version = "0.1.1"
+version = "0.1.2.dev0"
 source = { editable = "open-scheduler-products" }
 dependencies = [
     { name = "idna" },

@@ -1,6 +1,6 @@
 {
   "name": "@open-scheduler/react",
-  "version": "0.1.1",
+  "version": "0.1.2-dev.0",
   "description": "React components for Open Scheduler: <Timeline>, <BookingList>, <BookingForm>, <Calendar> and <Balances>, thin wrappers around @open-scheduler/elements.",
   "keywords": [
     "scheduling",

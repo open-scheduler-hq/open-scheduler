@@ -5,6 +5,25 @@ All notable changes to Open Scheduler are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); before 1.0, a minor version may change APIs. The Python
 packages, the npm packages, the container images and the Helm chart share one version.
 
+## [Unreleased]
+
+### Changed
+
+- `<os-timeline>`: `os-view-change`'s `date` is the first day on screen, which in a week or a month wider than the
+  element may now be later than the period's first day, after Today and as it opens too. `start` and `end` are the whole
+  period, as before: a page that asks whether a day is in it compares with those.
+
+### Fixed
+
+- **The timeline's week and month show today** where they're wider than the screen. A month always opened on its 1st, so
+  late in a month today was off screen, and Today didn't bring it back; on a phone that was so for most of a week too.
+  They now open far enough on for today, or the day in the address, to be on screen, and keep it there as the
+  element's width changes, until you scroll. Back and Forward open on the period's first day, as before.
+- Another view picked in the toolbar opens for the day the one before was opened for, until you scroll: Week, picked in
+  a month opened late in it, went to the month's first week.
+- A timeline first drawn, or moved to another period, while the page hides it (in a tab, for example) is drawn right
+  once it's shown. It could show a single day across its whole width, or an empty header.
+
 ## [0.1.1] - 2026-12-24
 
 Two fixes, and current versions of what the images ship. The database and the settings stay as they are when you update
@@ -381,6 +400,7 @@ MCP, the web app, and deployment. What it changed:
 
 The release candidate of 0.1.0, with everything above but "Changed since 0.1.0-rc.1".
 
+[Unreleased]: https://github.com/open-scheduler-hq/open-scheduler/compare/v0.1.1...HEAD
 [0.1.1]: https://github.com/open-scheduler-hq/open-scheduler/releases/tag/v0.1.1
 [0.1.0]: https://github.com/open-scheduler-hq/open-scheduler/releases/tag/v0.1.0
 [0.1.0-rc.1]: https://github.com/open-scheduler-hq/open-scheduler/releases/tag/v0.1.0-rc.1

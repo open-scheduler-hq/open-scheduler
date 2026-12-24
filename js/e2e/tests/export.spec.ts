@@ -129,6 +129,7 @@ test('the toolbar has “Export CSV” and “Subscribe”, in the page’s lang
 test('“Export CSV” saves the visible range: a row per booking and resource, the workspace’s fields as columns', async ({
   page,
 }) => {
+  await page.clock.setFixedTime(new Date('2026-12-14T10:00:00Z')); // late in December the month opens on to today
   await open(page, DECEMBER);
   await showWorkspace(page, 'Vacation', VACATION_ROWS);
   const file = await exportCsv(page);

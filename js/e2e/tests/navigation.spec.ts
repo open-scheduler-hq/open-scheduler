@@ -4,7 +4,7 @@
  * follows in its address.
  */
 import { expect, type Locator, type Page, test } from '@playwright/test';
-import { open, requestsTo, showWorkspace, VACATION_ROWS } from './helpers';
+import { onScreen, open, requestsTo, showsAllOf, showWorkspace, VACATION_ROWS } from './helpers';
 
 const DAY_MS = 86_400_000;
 
@@ -263,6 +263,7 @@ test('Month from the year scrolls again when Bryntum’s shifting axis lands it 
 test('a month picked on a page whose view is day loads with a month’s margin, so a small scroll reads nothing', async ({
   page,
 }) => {
+  await page.clock.setFixedTime(new Date('2026-12-16T10:00:00Z')); // late in December the month opens on to today
   const reads = requestsTo(page.context(), '/timeline');
   await open(page, 'locale=en&view=day&date=2026-12-16');
   await control(page, 'view').selectOption('month');
@@ -349,6 +350,222 @@ test('the year view fits its element as it widens and narrows, and below 3 px a 
   await expect(control(page, 'view')).toHaveValue('year');
   await control(page, 'back').click();
   await expect(title(page)).toHaveText('2025');
+});
+
+/** Waits until the view opens on `first` (`YYYY-MM-DD`) and stays there. */
+async function opensOn(page: Page, first: string): Promise<void> {
+  await expect.poll(async () => (await onScreen(page))[0]).toBe(`${first} 00:00`);
+  await page.waitForTimeout(600);
+  expect((await onScreen(page))[0]).toBe(`${first} 00:00`);
+}
+
+test('a month opened late in it shows today, and Today comes back to it; Back and Forward open on the 1st', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date('2026-12-30T10:00:00Z'));
+  await open(page, 'locale=en&view=month');
+  await expect(title(page)).toHaveText('December 2026');
+  await showsAllOf(page, '2026-12-30');
+  const opened = (await onScreen(page))[0].slice(0, 10);
+  expect(opened > '2026-12-01', opened).toBe(true); // the month is wider than the page
+  await listen(page);
+
+  await control(page, 'forward').click();
+  await expect(title(page)).toHaveText('January 2027');
+  await opensOn(page, '2027-01-01');
+  await control(page, 'today').click();
+  await expect(title(page)).toHaveText('December 2026');
+  await opensOn(page, opened);
+  // Again, where it is already: nothing moves, and the page is told the day it shows first.
+  await control(page, 'today').click();
+  await opensOn(page, opened);
+  expect((await lastView(page))?.date).toBe(opened);
+  // The demo page follows in its address, and a reload shows today too.
+  await expect(page).toHaveURL(new RegExp(`view=month&date=${opened}`));
+  await page.reload();
+  await expect(title(page)).toHaveText('December 2026');
+  await opensOn(page, opened);
+
+  // Another language keeps the place, and so does the way through another view, which shows today itself.
+  await page.locator('#locale').selectOption('de');
+  await expect(title(page)).toHaveText('Dezember 2026');
+  await opensOn(page, opened);
+  await page.locator('#locale').selectOption('en');
+  await control(page, 'today').click();
+  for (const view of ['week', 'year']) {
+    await control(page, 'view').selectOption(view);
+    await expect(title(page)).toHaveText(view === 'week' ? 'Week 52, 2026' : '2026');
+    if (view === 'week') await showsAllOf(page, '2026-12-30');
+    await control(page, 'view').selectOption('month');
+    await expect(title(page)).toHaveText('December 2026');
+    await opensOn(page, opened);
+  }
+
+  await control(page, 'back').click();
+  await expect(title(page)).toHaveText('November 2026');
+  await opensOn(page, '2026-11-01');
+  // Forward into the month that holds today: its 1st all the same.
+  await control(page, 'forward').click();
+  await expect(title(page)).toHaveText('December 2026');
+  await opensOn(page, '2026-12-01');
+});
+
+test('a month opens on its 1st while today fits beside it; the day the page asks for comes before today', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date('2026-12-10T10:00:00Z'));
+  await open(page, 'locale=en&view=month');
+  await expect(title(page)).toHaveText('December 2026');
+  await opensOn(page, '2026-12-01');
+
+  await page.clock.setFixedTime(new Date('2026-12-30T10:00:00Z'));
+  for (const date of ['2026-12-01', '2026-12-03']) {
+    await page.goto(`/?locale=en&view=month&date=${date}`);
+    await expect(title(page)).toHaveText('December 2026');
+    await opensOn(page, '2026-12-01');
+  }
+});
+
+test('a month keeps today on screen as the page’s width changes, until the user scrolls on', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-30T10:00:00Z'));
+  await open(page, 'locale=en&view=month');
+  await showsAllOf(page, '2026-12-30');
+  // A little narrower, as when a scrollbar takes its place beside the rows, and a lot; neither is the narrow layout.
+  for (const width of [1385, 900, 1400]) {
+    await page.setViewportSize({ width, height: 800 });
+    await showsAllOf(page, '2026-12-30');
+  }
+  await page.locator('os-timeline .b-grid-sub-grid-normal').evaluate((node) => {
+    node.scrollLeft -= 400; // ten days
+  });
+  await page.waitForTimeout(600);
+  const [scrolled] = await onScreen(page);
+  await page.setViewportSize({ width: 900, height: 800 });
+  await page.waitForTimeout(600);
+  expect((await onScreen(page))[0]).toBe(scrolled);
+});
+
+/** Hides the timeline, until the function it returns shows it again. */
+async function hide(page: Page): Promise<() => Promise<void>> {
+  const style = await page.addStyleTag({ content: 'os-timeline { display: none !important; }' });
+  return () => style.evaluate((node) => (node as unknown as Element).remove());
+}
+
+/** Opens the demo page with the timeline hidden from the start, and answers what shows it. */
+async function openHidden(page: Page, query: string): Promise<() => Promise<void>> {
+  await page.goto(`/?${query}`);
+  const show = await hide(page);
+  const read = page.waitForResponse((response) => response.url().includes('/timeline?'));
+  await page.getByRole('button', { name: 'Alice' }).click();
+  await read;
+  await page.waitForTimeout(300);
+  return show;
+}
+
+/** The month is drawn in days of their own width: at 1400 px, 27 of them. */
+async function showsTheMonthFrom(page: Page, first: string): Promise<void> {
+  await expect(title(page)).toHaveText('December 2026');
+  await opensOn(page, first);
+  const [from, to] = await onScreen(page);
+  expect(Math.floor((Date.parse(to) - Date.parse(from)) / DAY_MS)).toBe(27);
+}
+
+test('a month made while the element is hidden opens as any other once it’s shown', async ({ page }) => {
+  for (const [today, first] of [
+    ['2026-12-30', '2026-12-04'],
+    ['2026-12-10', '2026-12-01'],
+  ] as const) {
+    await page.clock.setFixedTime(new Date(`${today}T10:00:00Z`));
+    const show = await openHidden(page, 'locale=en&view=month');
+    await show();
+    await showsTheMonthFrom(page, first);
+    await page.context().clearCookies();
+  }
+});
+
+test('a month the page moves to while the element is hidden shows today once it’s shown', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-30T10:00:00Z'));
+  const moveTo = (view: string) =>
+    page.locator('os-timeline').evaluate((node, view) => node.setAttribute('view', view), view);
+  let show = await openHidden(page, 'locale=en&view=week');
+  await moveTo('month');
+  await page.waitForTimeout(300);
+  await show();
+  await showsTheMonthFrom(page, '2026-12-04');
+  // The same for one that was on the page before.
+  await moveTo('week');
+  await opensOn(page, '2026-12-27');
+  show = await hide(page);
+  await moveTo('month');
+  await page.waitForTimeout(300);
+  await show();
+  await showsTheMonthFrom(page, '2026-12-04');
+});
+
+test('hidden and shown again, every view keeps the place the user scrolled to', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 800 }); // the year is wider than that
+  await page.clock.setFixedTime(new Date('2026-12-30T10:00:00Z'));
+  await open(page, 'locale=en&view=day');
+  for (const view of ['day', 'week', 'month', 'year']) {
+    await control(page, 'view').selectOption(view);
+    await page.waitForTimeout(600);
+    const [opened] = await onScreen(page);
+    await page.locator('os-timeline .b-grid-sub-grid-normal').evaluate((node) => {
+      node.scrollLeft += 300;
+    });
+    await page.waitForTimeout(600);
+    const [scrolled] = await onScreen(page);
+    expect(scrolled > opened, `${view}: ${opened} to ${scrolled}`).toBe(true);
+    const show = await hide(page);
+    await page.waitForTimeout(400);
+    await show();
+    await page.waitForTimeout(600);
+    expect((await onScreen(page))[0], view).toBe(scrolled);
+    await control(page, 'today').click();
+  }
+});
+
+test('a week and a month in a narrow element show today, though only a few days fit', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.setFixedTime(new Date('2026-12-17T10:00:00Z')); // a Thursday
+  await open(page, 'locale=en&view=week');
+  await opensOn(page, '2026-12-16'); // two days fit
+  await page.locator('os-timeline .os-toolbar-more').click();
+  await control(page, 'view').selectOption('month');
+  await showsAllOf(page, '2026-12-17');
+  // Wide, the whole week fits; narrow again, today comes back.
+  await page.locator('os-timeline .os-toolbar-more').click();
+  await control(page, 'view').selectOption('week');
+  await showsAllOf(page, '2026-12-17');
+  await page.setViewportSize({ width: 1400, height: 800 });
+  await opensOn(page, '2026-12-13');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await opensOn(page, '2026-12-16');
+  // Not once the user scrolled on: they keep what they were looking at, which the week it opened on doesn't hold.
+  await page.locator('os-timeline .b-grid-sub-grid-normal').evaluate((node) => {
+    node.scrollLeft += 1500;
+  });
+  await opensOn(page, '2026-12-31');
+  await page.setViewportSize({ width: 1400, height: 800 });
+  await showsAllOf(page, '2026-12-31');
+});
+
+test('a move the element is hidden in the middle of lands once it’s shown', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-30T10:00:00Z'));
+  await open(page, 'locale=en&view=month');
+  await opensOn(page, '2026-12-04');
+  for (const [view, first] of [
+    ['week', '2026-12-27'],
+    ['month', '2026-12-04'],
+  ] as const) {
+    await control(page, 'view').selectOption(view);
+    const show = await hide(page);
+    await page.waitForTimeout(400);
+    await show();
+    await opensOn(page, first);
+    const day = new RegExp(`\\b${first.slice(-2)}$`); // "Su 27", "04"
+    await expect(page.locator('os-timeline .b-sch-header-time-axis-cell').filter({ hasText: day })).toBeInViewport();
+  }
 });
 
 test('in New York, Today is New York’s day, though the workspace keeps Berlin time', async ({ page }) => {

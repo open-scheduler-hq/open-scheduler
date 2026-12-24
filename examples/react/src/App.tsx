@@ -12,16 +12,11 @@ function isoDay(date: Date): string {
 
 type View = NonNullable<TimelineProps['view']>;
 
-/**
- * Whether `day` is in the period of `view` that the timeline names by `date`, its first day (`os-view-change`): the
- * same year, month or day, or the 7 days of the week from `date`. Both are `YYYY-MM-DD` in the timeline's zone.
- */
-function samePeriod(view: View, date: string, day: string): boolean {
-  if (view === 'year') return date.slice(0, 4) === day.slice(0, 4);
-  if (view === 'month') return date.slice(0, 7) === day.slice(0, 7);
-  if (view === 'day') return date === day;
-  const days = Math.round((Date.parse(`${day}T00:00:00Z`) - Date.parse(`${date}T00:00:00Z`)) / 86_400_000);
-  return days >= 0 && days < 7;
+/** The day `time` falls on in `zone`, as the date input takes it: `YYYY-MM-DD`. */
+function dayIn(zone: string, time: Date): string {
+  const parts = new Intl.DateTimeFormat('en', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' });
+  const part = Object.fromEntries(parts.formatToParts(time).map(({ type, value }) => [type, value]));
+  return `${part.year}-${part.month}-${part.day}`;
 }
 
 export function App() {
@@ -163,12 +158,13 @@ function Planner({ user, onSignOut, onSignedOut }: PlannerProps) {
             theme="auto"
             view={view}
             date={day}
-            // The toolbar's view picker, Back, Forward and Today move the view and the day too. The timeline names its
-            // period by the period's first day, so a day in the period stays as picked: a new booking starts on it.
+            // The toolbar's view picker, Back, Forward and Today move the view and the day too. `date` is the first day
+            // on screen, `start` and `end` the whole period: a day in it stays as picked, and a new booking starts on it.
             onViewChange={(event) => {
-              const { view, date } = event.detail;
+              const { view, date, start, end } = event.detail;
+              const [first, next] = [dayIn(workspace.timeZone, start), dayIn(workspace.timeZone, end)];
               setView(view);
-              setDay((picked) => (samePeriod(view, date, picked) ? picked : date));
+              setDay((picked) => (picked >= first && picked < next ? picked : date));
             }}
             onError={(event) => {
               if (event.detail.problem.status === 401) onSignedOut();

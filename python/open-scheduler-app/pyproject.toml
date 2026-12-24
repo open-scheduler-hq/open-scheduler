@@ -1,6 +1,6 @@
 [project]
 name = "open-scheduler-app"
-version = "0.1.1"
+version = "0.1.2.dev0"
 description = "Open Scheduler, the app: accounts, sessions, organizations and the web app on the Open Scheduler library"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -22,12 +22,12 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
-    "open-scheduler[jwt,server,secrets]==0.1.1",  # the versions move together (CLAUDE.md §4.10)
+    "open-scheduler[jwt,server,secrets]==0.1.2.dev0",  # the versions move together (CLAUDE.md §4.10)
     # The products, Leave, Equipment & rooms and Resource planning (M10 spec §2), offered at setup and under Admin →
     # Products, and their templates under Advanced → Workspaces.
-    "open-scheduler-products==0.1.1",
+    "open-scheduler-products==0.1.2.dev0",
     # The optional AI with the admin's own key (M9 spec §2.1), off until turned on; both providers' SDKs.
-    "open-scheduler-ai[anthropic,openai]==0.1.1",
+    "open-scheduler-ai[anthropic,openai]==0.1.2.dev0",
     # Password hashing with argon2id (M7 spec §4.5, decision 6). MIT.
     "argon2-cffi>=23.1",
     # AES-GCM and HKDF for the secrets the app keeps (spec §5.7). Apache-2.0 or BSD; also what PyJWT's crypto uses.
@@ -50,7 +50,7 @@ Changelog = "https://github.com/open-scheduler-hq/open-scheduler/blob/main/CHANG
 [project.optional-dependencies]
 # PostgreSQL's driver, as the library's extra: psycopg is LGPL-3.0, so the published image leaves it out and a build
 # argument adds it.
-postgres = ["open-scheduler[postgres]==0.1.1"]
+postgres = ["open-scheduler[postgres]==0.1.2.dev0"]
 
 # `open-scheduler app …` and `open-scheduler admin …`, through the library's command-line extension point (M7 spec §3.3).
 [project.entry-points."open_scheduler.cli"]

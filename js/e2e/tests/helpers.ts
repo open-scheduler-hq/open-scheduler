@@ -420,3 +420,29 @@ export function requestsTo(context: BrowserContext, suffix: string): Requests {
   context.on('requestfailed', done);
   return seen;
 }
+
+/** What's on screen of the time axis: from and to, as the display zone's `YYYY-MM-DD HH:mm`. */
+export async function onScreen(page: Page): Promise<[string, string]> {
+  return page.evaluate(() => {
+    const { bryntum } = globalThis as unknown as { bryntum: { query(test: (widget: unknown) => boolean): unknown } };
+    const { startDate, endDate } = (
+      bryntum.query((widget) => (widget as { isScheduler?: boolean }).isScheduler === true) as {
+        visibleDateRange: { startDate: Date; endDate: Date };
+      }
+    ).visibleDateRange;
+    // Bryntum's dates are the display zone's wall clock; a pixel of a month is 36 minutes, so whole hours will do.
+    const text = (date: Date) => {
+      const hour = new Date(Math.round(date.getTime() / 3_600_000) * 3_600_000);
+      return new Date(hour.getTime() - hour.getTimezoneOffset() * 60_000).toISOString().slice(0, 16).replace('T', ' ');
+    };
+    return [text(startDate), text(endDate)];
+  });
+}
+
+/** Whether all of `day` is on screen, once the view stands still. */
+export async function showsAllOf(page: Page, day: string): Promise<void> {
+  const next = new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+  await page.waitForTimeout(600);
+  const [from, to] = await onScreen(page);
+  expect(from <= `${day} 00:00` && to >= `${next} 00:00`, `${day} within ${from} to ${to}`).toBe(true);
+}

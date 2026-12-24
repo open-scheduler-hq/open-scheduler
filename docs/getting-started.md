@@ -3089,6 +3089,11 @@ by", and the Filter button. The plugins' buttons follow (section 13). A page wit
 
 - **Back and Forward** move by the view's length, and **Today** moves to the period that holds today in the zone
   shown (the `time-zone` attribute's, or the workspace's).
+- **Where a week or a month opens:** on its first day, if the day it was opened for (`date`, or today) is on screen
+  then. Where the period is wider than the element, it opens as many days later as that day needs to be on screen, and
+  today beside it where both fit. Back and Forward always open on the first day. Another view picked in the toolbar
+  opens for the same day, or for the first day on screen once the user has scrolled. Until then, the period is placed
+  again as the element's width changes.
 - **The title** names the period: "Wednesday, December 16, 2026", "Week 50, 2026", "December 2026", "2026". A week
   is numbered as the time axis's header numbers it: it starts on the locale's first day, belongs to the year of its
   fourth day, and week 1 is the first with four days in the year. With German's Monday weeks that is ISO 8601, so

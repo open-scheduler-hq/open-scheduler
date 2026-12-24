@@ -17,6 +17,8 @@ export interface Session {
 export interface Workspace {
   id: string;
   name: string;
+  /** The zone the timeline shows the workspace in. */
+  timeZone: string;
   /** Whether the user may book here; elsewhere they may only look. */
   book: boolean;
 }
@@ -48,8 +50,13 @@ export async function signOut(): Promise<void> {
 export async function readWorkspaces(): Promise<Workspace[]> {
   const response = await ok(await fetch('/scheduler/v1/workspaces?include=actions&limit=100'));
   const page = (await response.json()) as {
-    items: { id: string; name: string }[];
+    items: { id: string; name: string; time_zone: string }[];
     actions?: Record<string, string[]>;
   };
-  return page.items.map(({ id, name }) => ({ id, name, book: (page.actions?.[id] ?? []).includes('book') }));
+  return page.items.map(({ id, name, time_zone }) => ({
+    id,
+    name,
+    timeZone: time_zone,
+    book: (page.actions?.[id] ?? []).includes('book'),
+  }));
 }

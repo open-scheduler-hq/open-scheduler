@@ -451,6 +451,12 @@ removal; it isn't in the TypeScript types), remove the stale rows, add the serve
 - **Ticks narrower than the view stretch** to fill it (3 px asked, 3.09 px drawn on a 1,145 px axis); wider ones
   scroll (`tickSize = 10` gave a 3,710 px scroll width). Bryntum fits them again when the element's width changes, so
   the year asks for 3 px and lets Bryntum widen them: a width computed when the view opens doesn't follow a resize.
+- **A scheduler made while its element is hidden** (`display: none`) has one tick, stretched to the axis's width once
+  it's shown (`tickSize` 1,105 px where the preset asks for 40), until the first `scrollToDate`.
+- **Hidden in the middle of a `scrollToDate`** and shown again, the axis has its scroll position back, but Bryntum
+  still draws the place it computed at position 0: the header is empty, `visibleDateRange` is weeks off, and another
+  `scrollToDate` to the same day does nothing, since the position is right. A pixel's scroll before it helps. We scroll
+  again whenever the axis gets its width back before the view was placed.
 - **`infiniteScroll` can change on a live scheduler.** With it on, `setTimeSpan` widens the span to a buffer of
   years (4,207 days asked for one year); off, the span is the one set. Switching back on and to `dayAndWeek` works.
 

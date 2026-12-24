@@ -4,8 +4,8 @@ description: Open Scheduler, self-hosted scheduling for people and things, as on
 type: application
 # The chart's version is SemVer: the packages' version in npm's spelling (1.2.0rc1 is 1.2.0-rc.1); appVersion is the
 # image's tag, Python's spelling. scripts/bump_version.py sets both, and scripts/check-release-tag.py checks them.
-version: 0.1.1
-appVersion: "0.1.1"
+version: 0.1.2-dev.0
+appVersion: "0.1.2.dev0"
 kubeVersion: ">=1.29.0-0"
 home: https://github.com/open-scheduler-hq/open-scheduler
 sources:

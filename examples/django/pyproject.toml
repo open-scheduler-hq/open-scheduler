@@ -2,7 +2,7 @@
 # Its own uv project, so it uses the library the way any outside project would.
 [project]
 name = "open-scheduler-django-example"
-version = "0.1.1"
+version = "0.1.2.dev0"
 description = "Open Scheduler embedded in Django: Django's login and admin, the API under /scheduler/"
 requires-python = ">=3.11"
 license = "MIT"

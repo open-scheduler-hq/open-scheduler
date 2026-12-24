@@ -46,9 +46,9 @@ its own way; the components only need the API to know who's asking (cookies, or 
 
    The props are the element's attributes in camelCase: `date` follows the day picker, and `onViewChange` (the
    element's `os-view-change`) moves the picker when the toolbar's Back, Forward or Today moves the timeline. The
-   event names the period by its first day (a month by the 1st), so the example keeps a picked day that is still in
-   the period (`samePeriod`), and a new booking starts on it. It keeps the view too: `view` comes back to the element
-   with the next render, and without it the element would go back to its default, the month.
+   event's `date` is the first day on screen, and its `start` and `end` are the whole period: the example keeps a
+   picked day that is in it, and a new booking starts on that day. It keeps the view too: `view` comes back to the
+   element with the next render, and without it the element would go back to its default, the month.
    `locale` takes the browser's language tag, so `en-US` weeks start on Sunday and `de` or `en-GB` weeks on Monday.
    `theme="auto"` follows the system's light or dark mode. Bookings that change elsewhere show up by themselves
    (`live` is on unless set to `false`).

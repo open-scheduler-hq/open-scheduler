@@ -1,6 +1,6 @@
 [project]
 name = "open-scheduler-products"
-version = "0.1.1"
+version = "0.1.2.dev0"
 description = "Open Scheduler's products: Leave, Equipment & rooms and Resource planning, and the People directory they share"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -22,7 +22,7 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
-    "open-scheduler==0.1.1",  # the versions move together (CLAUDE.md §4.10)
+    "open-scheduler==0.1.2.dev0",  # the versions move together (CLAUDE.md §4.10)
     "idna>=3.7",  # People's linking compares an email's domain under IDNA 2008, as the app does
 ]
 

@@ -160,8 +160,7 @@ test('a plugin product added from Admin → Products through its wizard: its gen
     approval: 'none',
     color: '#0d9488',
   });
-  const today = todayIn(zone);
-  const midnight = Date.parse(startOfDay(today, zone));
+  const midnight = Date.parse(startOfDay(todayIn(zone), zone));
   await library('POST', '/bookings', {
     booking_type_id: type.id,
     start: new Date(midnight + 10 * 3_600_000).toISOString(),
@@ -175,9 +174,6 @@ test('a plugin product added from Admin → Products through its wizard: its gen
   if ((page.viewportSize()?.width ?? 1400) < 600) {
     await expect(page.locator('os-calendar').getByRole('button', { name: /^Hot desk\b/ })).toBeVisible();
   } else {
-    await expect(treeRows(page)).toHaveText(names);
-    // The booking in the week view: a month opens on its 1st, and its last days are off screen.
-    await page.goto(`/o/${organization}/p/shelf.desk?scale=week&date=${today}`);
     await expect(treeRows(page)).toHaveText(names);
     await expect(page.locator(`os-timeline .b-sch-event-wrap[data-resource-id="${north}"]`)).toHaveCount(1);
   }

@@ -30,7 +30,7 @@
  * or none) with Expand all and Collapse all, and the Filter. The `filter` and `groupBy` properties set them, and
  * `os-view-change` and `os-filter-change` tell the page what the user changed.
  */
-import { type MenuItemEntry, type Model, StringHelper, Tooltip } from '@bryntum/core-community';
+import { DomHelper, type MenuItemEntry, type Model, StringHelper, Tooltip } from '@bryntum/core-community';
 // Grid registers its tree column and tree feature when these modules load, and Scheduler's entry doesn't import them.
 import '@bryntum/grid-community/lib/Grid/column/TreeColumn.js';
 import '@bryntum/grid-community/lib/Grid/feature/Tree.js';
@@ -133,7 +133,7 @@ import {
   type View,
 } from './options';
 import { viewPreset } from './presets';
-import { afterYear, covers, isoDate, loadWindow, periodTitle, type Range, step, visibleRange } from './range';
+import { afterYear, covers, isoDate, loadWindow, opensAt, periodTitle, type Range, step, visibleRange } from './range';
 import { type Resolution, rangeAt, rangesHtml, resolutionFor, tailsHtml } from './ranges';
 import { allowedOf, dialogTexts, ITEM_RIGHTS, isHandover } from './status';
 import { storeEvent } from './store';
@@ -169,6 +169,16 @@ const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 /** How often a move to a period scrolls before it leaves the view where it is (`#scrollTo`). */
 const SCROLL_TRIES = 8;
+
+/** The period a view opened on or moved to last, the day it was taken around, and the day it put first. */
+interface Opened {
+  range: Range;
+  around: Date | undefined;
+  start: Date;
+  /** Whether the element has shown since: a scroll while it's hidden lands anywhere. */
+  placed: boolean;
+}
+
 /**
  * The bars' margins in a row (Bryntum's `resourceMargin`): with the utilization strip on, bars end 18 px above the row's
  * bottom and the 14 px strip sits in that band (M5 spec §14). `null` would keep the old value (docs/bryntum.md).
@@ -269,6 +279,13 @@ export class OsTimeline extends HTMLElement {
   #loadToken = 0;
   /** Counts the moves to a period, so only the latest one scrolls again (`#scrollTo`). */
   #move = 0;
+  /** Whether the latest move is on its way: what's on screen meanwhile isn't where the user scrolled. */
+  #moving = false;
+  #opened: Opened | undefined;
+  /** Watches the time axis's width, which the days on screen depend on. */
+  #axis: ResizeObserver | undefined;
+  /** How wide the rows' scrollbar was when it last showed. */
+  #scrollbar: number | undefined;
   #rangeTimer: ReturnType<typeof setTimeout> | undefined;
   #scheduled = false;
   #rebuildClient = true;
@@ -575,6 +592,8 @@ export class OsTimeline extends HTMLElement {
     this.#resourceTip = undefined;
     this.#images?.dispose();
     this.#images = undefined;
+    this.#axis?.disconnect();
+    this.#axis = undefined;
     this.#scheduler?.destroy();
     this.#scheduler = undefined;
     this.#loaded = undefined;
@@ -675,6 +694,11 @@ export class OsTimeline extends HTMLElement {
       this.#scheduler = this.#createScheduler(options.view, visible);
       this.#resourceTip = this.#createResourceTip(this.#scheduler);
       this.#visible = visible;
+      const placed = this.#axisWidth(this.#scheduler) > 0;
+      this.#opened = { range: visible, around: options.date, start: visible.start, placed };
+      this.#refit();
+      this.#axis = new ResizeObserver(() => this.#axisChanged());
+      this.#axis.observe(this.#scheduler.timeAxisSubGrid.element);
       this.#yearAround = options.date;
     } else if (moved) {
       this.#go(options.view, visibleRange(options.view, options.date, this.#weekStart()), options.date);
@@ -682,7 +706,11 @@ export class OsTimeline extends HTMLElement {
       // The middle of the period shown: a week from Sunday becomes the week from Monday that holds most of it.
       const shown = visibleRange(this.#view, anchor, weekStartDay(before.locale));
       const middle = new Date((shown.start.getTime() + shown.end.getTime()) / 2);
-      this.#go(this.#view, visibleRange(this.#view, middle, this.#weekStart()));
+      this.#go(
+        this.#view,
+        visibleRange(this.#view, middle, this.#weekStart()),
+        this.#view === 'year' ? undefined : (this.#unmoved()?.around ?? anchor),
+      );
     }
     // The attribute sets the strip when it changes; absent at first, it leaves what the property set.
     const attribute = this.getAttribute('utilization');
@@ -1178,8 +1206,65 @@ export class OsTimeline extends HTMLElement {
   }
 
   /**
-   * Shows `range` in `view`: a year spans its twelve months without infinite scrolling; the rest scroll to its start.
-   * `around`: the day the range was taken around, which a year keeps for the view after it.
+   * Where a week or a month opens: on its first day, or as far on as it takes for `around`, the day it was taken
+   * around, to be on screen, and today where both fit (M5 spec §10). A day opens on its first hour.
+   */
+  #opensAt(range: Range, around: Date | undefined): Date {
+    const scheduler = this.#scheduler;
+    if (!scheduler || !around || (this.#view !== 'week' && this.#view !== 'month')) return range.start;
+    // Made while the element was hidden, the scheduler has one day as wide as the axis until its first move.
+    const day = Math.min(scheduler.tickSize, (scheduler.viewPreset as ViewPreset).tickWidth);
+    const fits = Math.floor(this.#axisWidth(scheduler) / day);
+    return opensAt(range, [this.#now(), around], fits);
+  }
+
+  /** The period the view opened, while it's still where it opened, or on its way there: not once the user scrolled on. */
+  #unmoved(): Opened | undefined {
+    const [opened, anchor] = [this.#opened, this.#anchor()];
+    if (!opened || !anchor) return undefined;
+    return this.#moving || !opened.placed || isoDate(anchor) === isoDate(opened.start) ? opened : undefined;
+  }
+
+  /**
+   * The time axis's width, as if the rows' scrollbar were beside it: its coming and going, as groups open and close,
+   * moves no day. 0 while the element is hidden.
+   */
+  #axisWidth(scheduler: Scheduler): number {
+    const axis = scheduler.timeAxisSubGrid.element.clientWidth;
+    const rows = (scheduler.scrollable as unknown as { element: HTMLElement }).element; // not in its types
+    const beside = rows.offsetWidth - rows.clientWidth;
+    if (beside > 0) this.#scrollbar = beside;
+    // Bryntum measures its width in the page, whose own styles for scrollbars don't reach in here.
+    return axis === 0 || beside > 0 ? axis : axis - (this.#scrollbar ?? DomHelper.scrollBarWidth);
+  }
+
+  /**
+   * The axis's width changed: with the element's or the name column's, or as the element was hidden or shown. A move it
+   * was hidden in the middle of, or made while hidden, is placed once it's shown.
+   */
+  #axisChanged(): void {
+    if (!this.#scheduler) return;
+    if (this.#axisWidth(this.#scheduler) > 0) {
+      this.#refit();
+      return;
+    }
+    if (this.#moving && this.#opened) this.#opened = { ...this.#opened, placed: false };
+  }
+
+  /** Opens the period again for the axis's width now, unless the user scrolled on. */
+  #refit(): void {
+    const opened = this.#unmoved();
+    if (!opened || !this.#scheduler || this.#axisWidth(this.#scheduler) === 0) return;
+    const start = this.#opensAt(opened.range, opened.around);
+    if (opened.placed && start.getTime() === opened.start.getTime()) return;
+    this.#opened = { ...opened, start, placed: true };
+    this.#visible = { start, end: opened.range.end };
+    void this.#scrollTo(start);
+  }
+
+  /**
+   * Shows `range` in `view`: a year spans its twelve months without infinite scrolling; the rest scroll to its start,
+   * or on to `around` (`#opensAt`): the day the range was taken around, which a year keeps for the view after it.
    */
   #go(view: View, range: Range, around?: Date): void {
     const scheduler = this.#scheduler;
@@ -1191,9 +1276,13 @@ export class OsTimeline extends HTMLElement {
     if (scheduler.infiniteScroll === yearly) scheduler.infiniteScroll = !yearly;
     if (changed) scheduler.viewPreset = { ...viewPreset(view), options: {} };
     this.#move++; // an earlier move's second scroll is off
+    this.#moving = false;
+    const start = this.#opensAt(range, around);
     if (yearly) scheduler.setTimeSpan(range.start, range.end);
-    else void this.#scrollTo(range.start);
-    this.#visible = range;
+    else void this.#scrollTo(start);
+    this.#visible = { start, end: range.end };
+    const inside = around && around >= range.start && around < range.end; // not after another first day of the week
+    this.#opened = { range, around: inside ? around : undefined, start, placed: this.#axisWidth(scheduler) > 0 };
     this.#viewMoved = true;
     this.#snapToFinest();
     this.#dropOtherKind();
@@ -1204,7 +1293,9 @@ export class OsTimeline extends HTMLElement {
   /**
    * Scrolls to `start`, again while that lands elsewhere: leaving the year turns infinite scroll on, and Bryntum then
    * shifts its time axis over the next frames. A scroll worked out before a shift can end a month early, and one asked
-   * for during a shift may not move at all, so where it landed counts only once it stayed for a frame.
+   * for during a shift may not move at all, so where it landed counts only once it stayed for a frame. Hidden in the
+   * middle of a scroll and shown again, the axis may stand where it should while Bryntum draws another place: a scroll
+   * to where it stands tells Bryntum nothing, so each further try starts a pixel off.
    */
   async #scrollTo(start: Date): Promise<void> {
     const scheduler = this.#scheduler;
@@ -1214,11 +1305,14 @@ export class OsTimeline extends HTMLElement {
       const shown = scheduler?.visibleDateRange as { startDate: Date } | undefined;
       return !shown || Math.abs(shown.startDate.getTime() - start.getTime()) < DAY_MS / 2;
     };
+    this.#moving = true;
     for (let tries = 0; tries < SCROLL_TRIES && scheduler && current(); tries++) {
+      if (tries > 0) scheduler.timeAxisSubGrid.element.scrollLeft -= 1;
       await scheduler.scrollToDate(start, { block: 'start' });
       await new Promise((resolve) => setTimeout(resolve, 20)); // about a frame, in a page in the background too
-      if (current() && there()) return;
+      if (current() && there()) break;
     }
+    if (move === this.#move) this.#moving = false;
   }
 
   /** Now, in the display zone. */
@@ -1241,11 +1335,15 @@ export class OsTimeline extends HTMLElement {
     void this.#session.requestLoad('range');
   }
 
-  /** Another view, of the period that holds the one shown; from the year view, around the day `afterYear` says. */
+  /**
+   * Another view, around the day the one shown was opened on, or once the user scrolled on, the first on screen; from
+   * the year view, around the day `afterYear` says.
+   */
   #pickView(view: View): void {
     const anchor = this.#anchor();
     if (!anchor || view === this.#view) return;
-    const from = this.#view === 'year' ? afterYear(anchor, this.#yearAround, this.#now()) : anchor;
+    const from =
+      this.#view === 'year' ? afterYear(anchor, this.#yearAround, this.#now()) : (this.#unmoved()?.around ?? anchor);
     this.#go(view, visibleRange(view, from, this.#weekStart()), from);
     void this.#session.requestLoad('range');
   }

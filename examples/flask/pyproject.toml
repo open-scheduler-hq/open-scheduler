@@ -2,7 +2,7 @@
 # Its own uv project, so it uses the library the way any outside project would.
 [project]
 name = "open-scheduler-flask-example"
-version = "0.1.1"
+version = "0.1.2.dev0"
 description = "Open Scheduler embedded in Flask: Flask's session, the API under /scheduler/ through a2wsgi"
 requires-python = ">=3.11"
 license = "MIT"

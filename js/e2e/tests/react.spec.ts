@@ -57,13 +57,14 @@ test('done-when 17: the React example signs in, shows Projects with Alice’s ba
   const alice = await rowId(page, 'Alice');
   await expect(timeline.locator(`.b-sch-event-wrap[data-resource-id="${alice}"]`).first()).toBeVisible();
 
-  // The timeline shows the month around the day picked and reports the month's first; the picker keeps the day, also
-  // one late in the month that the 1400 px view doesn't reach.
+  // The timeline shows the month around the day picked, on to that day where the 1400 px view doesn't reach it from the
+  // month's first, and reports the first day on screen; the picker keeps the day.
   const day = page.getByRole('banner').getByLabel('Day');
   let reported = viewChange(page, { date: '2027-08' });
   await day.fill('2027-08-31');
-  expect((await reported).date).toBe('2027-08-01');
+  expect((await reported).date > '2027-08-01').toBe(true);
   await expect(timeline.locator('.os-period')).toHaveText('August 2027');
+  await expect(timeline.locator('.b-sch-header-time-axis-cell').filter({ hasText: /^31$/ }).last()).toBeInViewport();
   expect(await day.inputValue()).toBe('2027-08-31');
 
   // The timeline's own view picker: Day stays Day.
@@ -119,4 +120,31 @@ test('the React example signs out, and Dana, who may only look at Projects, gets
   await page.getByRole('banner').getByLabel('Workspace').selectOption({ label: 'Projects (view only)' });
   await expect(treeRows(page)).toHaveText(PROJECTS_ROWS);
   await expect(page.getByRole('button', { name: 'New booking' })).toHaveCount(0);
+});
+
+test('on a phone, Today keeps the day picked in the week shown, though the week opens on a later one', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.setFixedTime(new Date('2026-12-17T10:00:00Z')); // a Thursday
+  await signIn(page, 'Alice');
+  const day = page.getByRole('banner').getByLabel('Day');
+  await day.fill('2026-12-14');
+  const more = page.locator('os-timeline .os-toolbar-more');
+  let reported = viewChange(page, { view: 'week' });
+  await more.click();
+  await page.locator('os-timeline [name="view"]').selectOption('week');
+  await reported;
+  expect(await day.inputValue()).toBe('2026-12-14');
+  reported = viewChange(page, { view: 'week', date: '2026-12-16' });
+  if (!(await page.locator('os-timeline [name="today"]').isVisible())) await more.click();
+  await page.locator('os-timeline [name="today"]').click();
+  await reported; // Wednesday and Thursday fit
+  expect(await day.inputValue()).toBe('2026-12-14');
+  // Another week: its first day on screen.
+  reported = viewChange(page, { view: 'week', date: '2026-12-20' });
+  if (!(await page.locator('os-timeline [name="forward"]').isVisible())) await more.click();
+  await page.locator('os-timeline [name="forward"]').click();
+  await reported;
+  expect(await day.inputValue()).toBe('2026-12-20');
 });

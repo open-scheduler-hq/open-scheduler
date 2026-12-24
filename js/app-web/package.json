@@ -1,6 +1,6 @@
 {
   "name": "@open-scheduler/app-web",
-  "version": "0.1.1",
+  "version": "0.1.2-dev.0",
   "private": true,
   "description": "The Open Scheduler app's web front end (M7 part F): built by Vite into the app package's web_dist.",
   "license": "MIT",
