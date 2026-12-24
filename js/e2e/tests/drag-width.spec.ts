@@ -179,7 +179,7 @@ test.describe('where a new width moves the days under the pointer, the bar goes 
     expect(Math.abs(fresh.width - width), `${width} for ${fresh.width}`).toBeLessThan(1);
   }
 
-  for (const to of [1800, 1390]) {
+  for (const to of [1800, 1390, 1399]) {
     test(`a bar dragged in a year, whose days get another width at ${to} px`, async ({ page }) => {
       const target = await openWith(page, 'year', WEEKS);
       const at = await stillCenter(page, target);
@@ -316,6 +316,23 @@ test('a year too narrow for its days scrolls, and a new width leaves a drag in i
   await page.mouse.move(at.x + 21, at.y, { steps: 4 }); // a week, of 3 px a day
   const moved = await drop(page);
   expect(moved.start.slice(0, 10)).toBe('2026-11-08'); // midnight on the 9th in Berlin
+});
+
+test('a page scrolled sideways leaves a drag alone', async ({ page }) => {
+  const target = await openWith(page, 'month', DAYS);
+  await page.evaluate(() => {
+    document.body.style.width = '3000px'; // so that the page scrolls
+    (document.querySelector('os-timeline') as HTMLElement).style.width = '1385px';
+  });
+  await page.waitForTimeout(600);
+  const at = await stillCenter(page, target);
+  await hold(page, at, { x: at.x + 30, y: at.y });
+  await page.evaluate(() => window.scrollBy(100, 0));
+  expect(await page.evaluate(() => window.scrollX)).toBe(100);
+  await page.mouse.move(at.x + 40, at.y);
+  const moved = await drop(page);
+  // A day by the pointer, and two and a half by the page: where the bar was drawn.
+  expect(moved.start).toBe('2026-12-11T20:00:00Z');
 });
 
 test('a bar let go right after the timeline moved on the page lands on the days it showed', async ({ page }) => {
