@@ -28,7 +28,9 @@ packages, the npm packages, the container images and the Helm chart share one ve
   could end up months away, and be saved. Where other days come under the pointer, the bar now goes back to where it
   was, as with Escape, also when the page moves the timeline; elsewhere the drag goes on, and the view stays where it is.
 - **Screen readers hear the days on screen** as the timeline's axis is named: "Time axis showing Dec 13, 2026 to
-  Dec 24, 2026". The dates could be months off and didn't follow Back and Forward, and a year's were "00:00 to 00:00".
+  Dec 24, 2026", in a day with the hours. The dates could be months off and didn't follow Back and Forward, and a
+  year's were "00:00 to 00:00".
+- Changing the language no longer raises an error in the browser's console.
 - A client that goes away in the middle of a request (a closed tab, a lost connection) is no longer logged as a server
   error with a traceback, but as a line at debug level. This is for the scheduling API, with its picture uploads, and
   the MCP server.

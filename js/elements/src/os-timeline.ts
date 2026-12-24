@@ -841,7 +841,8 @@ export class OsTimeline extends HTMLElement {
       cls: 'os-resource-tooltip',
       maxWidth: 320,
       getHtml: async ({ activeTarget }) => {
-        const record = scheduler.getRecordFromElement(activeTarget) as Model | undefined;
+        // Bryntum asks again on another locale, over no row then.
+        const record = activeTarget ? (scheduler.getRecordFromElement(activeTarget) as Model | undefined) : undefined;
         const resourceId = record?.get('resourceId') as string | null | undefined;
         const read = this.#controller?.timeline;
         const resource = resourceId ? read?.resources.find((r) => r.id === resourceId) : undefined;
@@ -1480,21 +1481,23 @@ export class OsTimeline extends HTMLElement {
   }
 
   /**
-   * Names the time axis after the days on screen, for screen readers. In place of Bryntum's own
-   * (`#createScheduler`), which names it once, before the view is where it opens, and by the hour: "00:00 to 00:00"
-   * in a year.
+   * Names the time axis after the days on screen, in a day view the hours, for screen readers. In place of Bryntum's
+   * own (`#createScheduler`), which names it once, before the view is where it opens, and by the hour: "00:00 to
+   * 00:00" in a year.
    */
   #nameAxis = (): void => {
     const scheduler = this.#scheduler;
     const shown = scheduler?.visibleDateRange as { startDate: Date; endDate: Date } | undefined;
     const column = scheduler?.timeAxisColumn as unknown as AxisColumn | undefined;
     if (!shown || !column?.element) return;
-    const { format } = osDateFormat(this.#plugins.translator.locale, { dateStyle: 'medium' });
+    const { startDate: start, endDate: end } = shown;
+    const hours = this.#view === 'day';
+    const { format } = osDateFormat(this.#plugins.translator.locale, {
+      dateStyle: 'medium',
+      ...(hours ? { timeStyle: 'short' } : {}),
+    });
     const name = column.L('L{TimeAxisColumn.ariaLabel}');
-    column.element.setAttribute(
-      'aria-label',
-      name(format(shown.startDate), format(lastDay(shown.startDate, shown.endDate))),
-    );
+    column.element.setAttribute('aria-label', name(format(start), format(hours ? end : lastDay(start, end))));
   };
 
   /** Tells the page the view, its range or the grouping changed, once the changes settle (M5 spec §2.1). */

@@ -613,3 +613,21 @@ test('the time axis is named after the days on screen, for screen readers', asyn
   await page.locator('#locale').selectOption('de');
   await expect(axis).toHaveAccessibleName('Zeitachse zeigt 01.01.2026 bis 31.12.2026');
 });
+
+test('in a day, the time axis’s name says the hours on screen', async ({ page }) => {
+  await open(page, 'locale=en&view=day&date=2026-12-14');
+  const axis = page.locator('os-timeline .b-grid-header[data-column-id="timeaxiscolumn"]');
+  await expect(axis).toHaveAccessibleName(
+    /^Time axis showing Dec 14, 2026, \d{1,2}:\d\d\s[AP]M to Dec 14, 2026, \d{1,2}:\d\d\s[AP]M$/,
+  );
+});
+
+test('another language raises no error on the page', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(String(error)));
+  await open(page, 'locale=en&view=week&date=2026-12-14');
+  await page.locator('#locale').selectOption('de');
+  await expect(page.locator('os-timeline .b-sch-header-time-axis-cell', { hasText: /^Di\b/ }).first()).toBeVisible();
+  await page.waitForTimeout(300);
+  expect(errors).toEqual([]);
+});
