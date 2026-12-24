@@ -2,8 +2,6 @@
  * Booking an item (M10 spec §6.3): the item, its times in Equipment's zone, how many, a note and, for desk staff, for
  * whom; the server's dry run says what it would refuse, warn of, and whether it needs approval.
  */
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -12,6 +10,7 @@ import { BookDialog } from '../src/products/equipment/book';
 import { useEquipment } from '../src/products/equipment/data';
 import { EquipmentWords } from '../src/products/equipment/words';
 import { pluginOut } from './admin';
+import { appCss } from './css';
 import {
   BORROWER,
   DESK,
@@ -535,7 +534,7 @@ describe('the style sheet', () => {
 
   it('takes the check out of the form’s grid while it says nothing: no track, so no gap around it', () => {
     const style = document.createElement('style');
-    style.textContent = readFileSync(join(import.meta.dirname, '..', 'src', 'styles', 'app.css'), 'utf8');
+    style.textContent = appCss();
     document.head.append(style);
     document.body.innerHTML =
       '<form class="form"><div class="equipment-check" role="status"></div></form>' +

@@ -1,0 +1,56 @@
+/*
+ * What the whole page has from the theme (theme.ts), as a file: it's there before the app's script has run, and in no
+ * cascade layer. `scheme.js` and MUI set `data-scheme` on <html>.
+ */
+
+/* The browser's own controls, and the elements (`--b-widget-color-scheme`, which reaches into their shadow roots, the
+   form a timeline opens included), are light or dark as the page is, not as the system is. Paper is white: dark is the
+   screen's alone. */
+:root {
+  color-scheme: light;
+  --b-widget-color-scheme: light;
+}
+
+@media screen {
+  :root[data-scheme="dark"] {
+    color-scheme: dark;
+    --b-widget-color-scheme: dark;
+  }
+}
+
+/* The page's ground: the theme's, and the same two colours until the app's script has made its variables. */
+:root {
+  background: var(--mui-palette-background-default, light-dark(#ffffff, #121317));
+}
+
+/* The names the app's own styles use. */
+:root {
+  --os-app-bg: var(--mui-palette-background-default);
+  --os-app-surface: var(--mui-palette-background-paper);
+  --os-app-text: var(--mui-palette-text-primary);
+  --os-app-muted: var(--mui-palette-text-secondary);
+  --os-app-border: var(--mui-palette-divider);
+  --os-app-control: var(--mui-palette-control-border);
+  --os-app-accent: var(--mui-palette-primary-main);
+  --os-app-accent-text: var(--mui-palette-primary-contrastText);
+  --os-app-danger: var(--mui-palette-error-main);
+  --os-app-danger-bg: var(--mui-palette-Alert-errorStandardBg);
+  --os-app-notice-bg: var(--mui-palette-Alert-infoStandardBg);
+  --os-app-warning-bg: var(--mui-palette-Alert-warningStandardBg);
+  --os-app-focus: var(--mui-palette-primary-main);
+  --os-app-radius: var(--mui-shape-borderRadius);
+  --os-app-touch: 36px;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --os-app-touch: 44px;
+  }
+
+  /* Safari on an iPhone zooms the page into a field whose text is smaller than this. */
+  input,
+  select,
+  textarea {
+    font-size: 1rem;
+  }
+}

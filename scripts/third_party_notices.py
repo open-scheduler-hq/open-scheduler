@@ -7,6 +7,7 @@ Two builds bundle third-party code: the app's web build (`js/app-web`, shipped i
 aside), through our own workspace packages, which aren't listed, less those the bundler drops (`LEFT_OUT`). Each
 package's license files are copied as it ships them, and Bryntum's `licenses.md` (its own third-party notices, with
 the SIL Open Font License) with them. A license that isn't in `ALLOWED_LICENSES` stops the script: a person decides.
+The one exception is that font license on a font package (`FONT_PACKAGES`), as the web app's Inter is.
 
     python scripts/third_party_notices.py          # rewrite THIRD_PARTY_NOTICES.md (`just third-party-notices`)
     python scripts/third_party_notices.py --check  # exit 1 when it's out of date (`just lint`)
@@ -31,6 +32,9 @@ LICENSE_FILE = re.compile(r"^(licen[cs]e|copying|notice)([.-].*)?$", re.IGNORECA
 # The licenses (SPDX ids, as `package.json` names them) we may bundle in our MIT packages, with their texts. For
 # another, or an expression: check what it asks for before adding it here, or do without the package.
 ALLOWED_LICENSES = frozenset({"MIT", "ISC", "0BSD", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0"})
+# A font's license, for the packages that hold nothing but a font: their names begin so. On code it stops the script.
+FONT_LICENSE = "OFL-1.1"
+FONT_PACKAGES = ("@fontsource/", "@fontsource-variable/")
 # Bryntum ships its own third-party notices beside its license (Font Awesome, chronograph, the OFL's text).
 EXTRA_FILES = {"@bryntum/": ("licenses.md",)}
 FONT_AWESOME_FROM = "@bryntum/core-community"
@@ -40,6 +44,14 @@ LEFT_OUT = {
     "cookie-es": "react-router's server-side cookies",
     "@remix-run/route-pattern": "an entry point of react-router's the app doesn't import",
     "openapi-typescript-helpers": "openapi-fetch's types only",
+    "@emotion/babel-plugin": "a build step of Emotion's we don't use, with all of Babel behind it",
+    "@mui/types": "MUI's types only",
+    "@types/prop-types": "types only",
+    "@types/react": "types only",
+    "@types/react-transition-group": "types only",
+    "csstype": "types only",
+    "loose-envify": "a build step of prop-types and react-transition-group for older bundlers",
+    "object-assign": "prop-types' checks while developing",
 }
 FONT_AWESOME_CSS = Path("fontawesome/css/fontawesome.css")
 
@@ -95,9 +107,15 @@ def normalized(text: str) -> str:
     return "\n".join(line.rstrip() for line in text.replace("\r\n", "\n").strip("\n").split("\n"))
 
 
+def is_allowed(package: Package) -> bool:
+    return package.license in ALLOWED_LICENSES or (
+        package.license == FONT_LICENSE and package.name.startswith(FONT_PACKAGES)
+    )
+
+
 def bundled(root: Path, left_out: dict[str, str] = LEFT_OUT) -> list[Package]:
     """The third-party packages the bundles hold, by name, without those `left_out` and what only they need. Stops
-    (`SystemExit`) on one without a license file, or whose license isn't in `ALLOWED_LICENSES`."""
+    (`SystemExit`) on one without a license file, or whose license isn't in `ALLOWED_LICENSES` (a font's aside)."""
     js = (root / "js").resolve()
     todo = [js / bundle for bundle in BUNDLES]
     seen: set[Path] = set()
@@ -133,7 +151,7 @@ def bundled(root: Path, left_out: dict[str, str] = LEFT_OUT) -> list[Package]:
             name, version, str(manifest.get("license", "")), url_of(manifest), texts, folder
         )
     packages = [found[key] for key in sorted(found)]
-    if refused := [package for package in packages if package.license not in ALLOWED_LICENSES]:
+    if refused := [package for package in packages if not is_allowed(package)]:
         names = "\n".join(f"{package.name} {package.version}: {package.license or '(none)'}" for package in refused)
         raise SystemExit(f"Bundled packages whose license isn't in ALLOWED_LICENSES (scripts/{SCRIPT}):\n{names}")
     return packages

@@ -7,6 +7,7 @@ import { AppRoutes } from './routing/routes';
 import { SessionProvider, useSessionLoading } from './session/session';
 import { ConfirmProvider } from './settings/confirm';
 import { NewVersion } from './shell/new-version';
+import { AppTheme } from './theme/provider';
 
 export interface AppProps {
   /** The `fetch` to send with (tests). */
@@ -20,11 +21,13 @@ export function AppProviders(props: AppProps & { children: ReactNode }) {
   return (
     <SessionProvider fetchImpl={props.fetchImpl}>
       <Localized>
-        <PluginsProvider host={props.plugins}>
-          <Started>
-            <ConfirmProvider>{props.children}</ConfirmProvider>
-          </Started>
-        </PluginsProvider>
+        <AppTheme>
+          <PluginsProvider host={props.plugins}>
+            <Started>
+              <ConfirmProvider>{props.children}</ConfirmProvider>
+            </Started>
+          </PluginsProvider>
+        </AppTheme>
       </Localized>
     </SessionProvider>
   );

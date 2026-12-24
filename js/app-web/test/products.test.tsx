@@ -129,6 +129,8 @@ function narrowScreen(narrow: boolean) {
         media: query,
         addEventListener: () => undefined,
         removeEventListener: () => undefined,
+        addListener: () => undefined,
+        removeListener: () => undefined,
       }) as unknown as MediaQueryList,
   );
 }

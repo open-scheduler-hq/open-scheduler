@@ -3,15 +3,14 @@
  * Approvals shows as an icon with its count and is named in words, as the bell is; the instance's name takes the room
  * left and ends in an ellipsis. The end-to-end run measures the height; here, the markup, the names and the rules.
  */
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NARROW_PX } from '../src/shell/narrow';
+import { appCss } from './css';
 import { json } from './fake-api';
 import { apiFor, renderApp, sessionOut, statusOut } from './render';
 
-const CSS = readFileSync(join(import.meta.dirname, '..', 'src', 'styles', 'app.css'), 'utf8');
+const CSS = appCss();
 const LONG_NAME = 'Scheduling at the Institute for Applied Microscopy and Materials Research';
 
 function narrowScreen(narrow: boolean) {
@@ -22,6 +21,8 @@ function narrowScreen(narrow: boolean) {
         media: query,
         addEventListener: () => undefined,
         removeEventListener: () => undefined,
+        addListener: () => undefined,
+        removeListener: () => undefined,
       }) as unknown as MediaQueryList,
   );
 }

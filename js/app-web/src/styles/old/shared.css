@@ -1,0 +1,1001 @@
+/* What pages of more than one area use: menus and folded panels, cards, the workspace's views, bookings and their
+   decisions, admin lists, rules and custom fields, trees, QR sheets. */
+
+.disclosure-button {
+  min-height: var(--os-app-touch);
+}
+
+.field-def-actions .button {
+  justify-self: start;
+}
+
+.disclosure-button {
+  font: inherit;
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--os-app-control);
+  border-radius: var(--os-app-radius);
+  background: var(--os-app-surface);
+  color: inherit;
+  cursor: pointer;
+}
+
+.disclosure {
+  position: relative;
+}
+
+.disclosure-panel {
+  position: absolute;
+  right: 0;
+  z-index: 10;
+  min-width: 14rem;
+  margin-top: 0.25rem;
+  padding: 0.5rem;
+  border: 1px solid var(--os-app-border);
+  border-radius: var(--os-app-radius);
+  background: var(--os-app-surface);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 15%);
+}
+
+.disclosure-panel[hidden] {
+  display: none;
+}
+
+.menu-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.menu-list a,
+.menu-list .link-button {
+  display: flex;
+  align-items: center;
+  min-height: var(--os-app-touch);
+  padding: 0 0.5rem;
+}
+
+@media (max-width: 599.98px) {
+  .disclosure-panel {
+    position: static;
+    box-shadow: none;
+  }
+}
+
+/* Lists of cards, a read's states. */
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: 1rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.card {
+  padding: 1rem;
+  border: 1px solid var(--os-app-border);
+  border-radius: var(--os-app-radius);
+  background: var(--os-app-surface);
+}
+
+.card h2 {
+  margin: 0 0 0.25rem;
+  font-size: 1.125rem;
+}
+
+/* A workspace's card is its link: anywhere on it opens the workspace. */
+.cards .card {
+  position: relative;
+}
+
+.cards .card:hover {
+  border-color: var(--os-app-accent);
+  background: var(--os-surface-hover);
+}
+
+.card-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.card-link::after {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--os-app-radius);
+  content: "";
+}
+
+.card-link:focus-visible {
+  outline: none;
+}
+
+.card-link:focus-visible::after {
+  outline: 2px solid var(--os-app-focus);
+  outline-offset: 2px;
+}
+
+.card p {
+  margin: 0;
+  color: var(--os-app-muted);
+}
+
+/* A workspace. */
+.workspace-page {
+  max-width: none;
+}
+
+.workspace-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.view-switch {
+  display: flex;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* A product's generic page shows its one view (M10 spec §2.4): no switch. */
+.view-switch[hidden] {
+  display: none;
+}
+
+.view-switch .button[aria-pressed="true"] {
+  background: var(--os-app-accent);
+  color: var(--os-app-accent-text);
+}
+
+.workspace-view {
+  display: block;
+  height: calc(100dvh - 14rem);
+  min-height: 24rem;
+}
+
+/* Balances: the person's own above the view; in the dialog beside the form, below it when narrow. */
+.workspace-balances {
+  display: block;
+  margin-block-end: 0.75rem;
+}
+
+.booking-dialog.with-balances {
+  width: min(64rem, calc(100vw - 2rem));
+}
+
+.booking-dialog-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+
+.with-balances .booking-dialog-body {
+  grid-template-columns: minmax(0, 2fr) minmax(14rem, 1fr);
+  align-items: start;
+}
+
+/* An <os-balances> with nothing the reader may see hides itself: so does its place. */
+.workspace-balances[hidden],
+.booking-balances[hidden] {
+  display: none;
+}
+
+.booking-dialog.with-balances:has(.booking-balances[hidden]) {
+  width: min(40rem, calc(100vw - 2rem));
+}
+
+.with-balances .booking-dialog-body:has(> .booking-balances[hidden]) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.view-message:empty {
+  display: none;
+}
+
+/* "Describe a booking" (M9 part C): the label above a field and "Go" on one line, wrapping on a phone; the status
+   line (empty until the AI works or asks) and the question's choices under it. */
+.book-it {
+  margin-block-end: 0.75rem;
+}
+
+.book-it-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.book-it-form label {
+  flex-basis: 100%;
+  font-weight: 600;
+}
+
+.book-it-form input {
+  flex: 1 1 16rem;
+  min-width: 0;
+  min-height: var(--os-app-touch);
+  font: inherit;
+  padding: 0.375rem 0.75rem;
+  border: 1px solid var(--os-app-control);
+  border-radius: var(--os-app-radius);
+  background: var(--os-app-surface);
+  color: inherit;
+}
+
+.book-it-status {
+  margin: 0.5rem 0 0;
+  color: var(--os-app-muted);
+}
+
+/* Empty, it takes no room but stays shown: a live region that appears with its text isn't always read out. */
+.book-it-status:empty {
+  margin: 0;
+}
+
+.book-it-question {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-block-start: 0.5rem;
+}
+
+@media (max-width: 599.98px) {
+  .workspace-view {
+    height: calc(100dvh - 12rem);
+  }
+
+  .booking-dialog.with-balances,
+  .booking-dialog.with-balances:has(.booking-balances[hidden]) {
+    width: 100vw;
+  }
+
+  .with-balances .booking-dialog-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Approvals, bookings and their descriptions. */
+.decisions,
+.booking-list,
+.booking-rows {
+  display: grid;
+  gap: 0.75rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.proposals {
+  margin-bottom: 1.5rem;
+}
+
+.proposal-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+  border: 1px dashed var(--os-app-border);
+  border-radius: var(--os-app-radius);
+  background: var(--os-app-surface);
+}
+
+.proposal-summary {
+  flex: 1 1 16rem;
+  overflow-wrap: anywhere;
+}
+
+.decision,
+.booking-row {
+  padding: 1rem;
+  border: 1px solid var(--os-app-border);
+  border-radius: var(--os-app-radius);
+  background: var(--os-app-surface);
+}
+
+.decision-title {
+  margin: 0 0 0.5rem;
+  font-size: 1.125rem;
+}
+
+.decision-actions {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.decision-comment textarea {
+  width: 100%;
+  min-height: 4rem;
+}
+
+.described {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 1rem;
+  margin: 0;
+}
+
+.described dt {
+  color: var(--os-app-muted);
+}
+
+.described dd {
+  margin: 0;
+}
+
+.described .described-field {
+  grid-column: 2;
+}
+
+.booking-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.booking-row-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 1rem;
+}
+
+.booking-row-title {
+  font-weight: 600;
+}
+
+.booking-status {
+  padding: 0 0.5rem;
+  border: 1px solid var(--os-app-border);
+  border-radius: 999px;
+  font-size: 0.875rem;
+}
+
+.booking-status.status-requested {
+  color: var(--os-warning-text);
+}
+
+.booking-status.status-declined,
+.booking-status.status-cancelled {
+  color: var(--os-app-muted);
+  text-decoration: line-through;
+}
+
+@media (max-width: 599.98px) {
+  .described {
+    grid-template-columns: 1fr;
+  }
+
+  .described .described-field {
+    grid-column: 1;
+  }
+
+  .booking-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+/* The settings: the sections beside the page, above it on a narrow screen. */
+.settings {
+  display: grid;
+  grid-template-columns: 14rem 1fr;
+  gap: 1rem;
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 0 1rem;
+}
+
+.settings-nav h2 {
+  margin: 1rem 0 0.25rem;
+  color: var(--os-app-muted);
+  font-size: 0.875rem;
+  text-transform: uppercase;
+}
+
+.settings-nav h3 {
+  margin: 0.75rem 0 0.25rem;
+  padding: 0 0.75rem;
+  color: var(--os-app-muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.settings-nav ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.settings-nav a {
+  display: flex;
+  align-items: center;
+  min-height: var(--os-app-touch);
+  padding: 0 0.75rem;
+  border-radius: var(--os-app-radius);
+  color: inherit;
+  text-decoration: none;
+}
+
+.settings-nav a[aria-current="page"] {
+  background: var(--os-app-notice-bg);
+  font-weight: 600;
+}
+
+.settings-body .page {
+  margin: 0;
+  padding: 1rem 0;
+}
+
+.tag {
+  margin-left: 0.5rem;
+  padding: 0 0.5rem;
+  border: 1px solid var(--os-app-border);
+  border-radius: 999px;
+  color: var(--os-app-muted);
+  font-size: 0.75rem;
+}
+
+.settings-panel {
+  margin: 1rem 0;
+}
+
+@media (max-width: 599.98px) {
+  .settings {
+    grid-template-columns: 1fr;
+    gap: 0;
+    padding: 0 0.5rem;
+  }
+}
+
+/* The setup's checklist and steps (M10 spec §8.1). */
+.checklist {
+  max-width: 72rem;
+  margin: 1rem auto 0;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--os-app-border);
+  border-radius: var(--os-app-radius);
+}
+
+.checklist h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+.checklist li[data-done="true"] {
+  color: var(--os-app-muted);
+  text-decoration: line-through;
+}
+
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  padding-left: 1.25rem;
+  color: var(--os-app-muted);
+}
+
+.steps [aria-current="step"] {
+  color: inherit;
+  font-weight: 600;
+}
+
+.admin-list {
+  container-type: inline-size;
+  margin: 1rem 0;
+}
+
+.admin-list table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.admin-list th,
+.admin-list td {
+  padding: 0.5rem;
+  border-bottom: 1px solid var(--os-app-border);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+/* A header breaks between words or, hyphenated in the page's language, between syllables: never mid-word anywhere
+   (German "Organ/isatio/nen" at about 900 px). A cell's long value may still break anywhere. */
+.admin-list th {
+  color: var(--os-app-muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+  overflow-wrap: normal;
+  hyphens: auto;
+}
+
+.admin-actions {
+  white-space: nowrap;
+}
+
+/* A wide table of numbers (a quota's balances): its headers stay on one line and the table scrolls sideways, rather
+   than the table squeezing every header down to a letter a line; its numbers line up on the right. */
+.admin-list.wide {
+  overflow-x: auto;
+}
+
+.admin-list.wide thead th {
+  white-space: nowrap;
+}
+
+.admin-list .number {
+  text-align: right;
+}
+
+.row-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.row-actions-menu .menu-list .button {
+  width: 100%;
+}
+
+/* Narrow lists are cards: each row a block, each cell under its column's label. */
+@container (max-width: 599.98px) {
+  .admin-list thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .admin-list table,
+  .admin-list tbody,
+  .admin-list tr,
+  .admin-list tbody th,
+  .admin-list td {
+    display: block;
+  }
+
+  .admin-list tr {
+    margin-bottom: 0.75rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--os-app-border);
+    border-radius: var(--os-app-radius);
+  }
+
+  .admin-list td {
+    padding: 0.25rem 0;
+    border-bottom: 0;
+  }
+
+  .admin-list td::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--os-app-muted);
+    font-size: 0.75rem;
+  }
+
+  .admin-actions {
+    white-space: normal;
+  }
+}
+
+.admin-empty {
+  color: var(--os-app-muted);
+}
+
+/* A booking type's rules: each rule framed on its own; a bound's number and unit side by side; the
+   new rule's kind beside its button; a nested list of choices indented under its choice. */
+.rules > .rule {
+  margin-bottom: 0.75rem;
+  padding: 0.75rem;
+  border: 1px solid var(--os-app-border);
+  border-radius: var(--os-app-radius);
+}
+
+/* A refused one has the refused field's edge (base.css), which the frame would hide. */
+.rules > .rule[aria-invalid="true"] {
+  padding-left: 0.5rem;
+  border-left: 3px solid var(--os-app-danger);
+}
+
+.rule > legend {
+  padding: 0 0.25rem;
+}
+
+.rule-bound-controls,
+.rule-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.rule-add select {
+  flex: 1 1 10rem;
+  width: auto;
+  min-width: 0;
+}
+
+.field .rule-bound-controls input {
+  flex: 0 1 7rem;
+  width: auto;
+  min-width: 0;
+}
+
+.field .rule-bound-controls select {
+  flex: 1 1 10rem;
+  width: auto;
+  min-width: 0;
+}
+
+.checkboxes .checkbox {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  min-height: var(--os-app-touch);
+}
+
+.checkboxes .checkbox input {
+  width: auto;
+  min-height: 0;
+}
+
+.checkboxes .tag {
+  margin-left: 0;
+}
+
+.person-picker {
+  position: relative;
+}
+
+/* Below the whole field: in a grid, `top: auto` would put it over the label and what's typed. */
+.person-picker-list {
+  position: absolute;
+  z-index: 10;
+  top: 100%;
+  left: 0;
+  right: 0;
+  max-height: 16rem;
+  margin: 0.25rem 0 0;
+  padding: 0.25rem;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--os-app-border);
+  border-radius: var(--os-app-radius);
+  background: var(--os-app-surface);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 15%);
+}
+
+.person-picker-list [role="option"] {
+  display: flex;
+  align-items: center;
+  min-height: var(--os-app-touch);
+  padding: 0 0.5rem;
+  border-radius: var(--os-app-radius);
+  cursor: pointer;
+}
+
+.person-picker-list [role="option"][aria-selected="true"],
+.person-picker-list [role="option"]:hover {
+  background: var(--os-app-notice-bg);
+}
+
+.admin-section {
+  margin-top: 2rem;
+}
+
+.plain-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.picked {
+  margin: 0.25rem 0 0;
+}
+
+.facts {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0 0 1rem;
+}
+
+.facts > div {
+  display: grid;
+  grid-template-columns: minmax(8rem, 12rem) minmax(0, 1fr);
+  gap: 1rem;
+}
+
+.facts dt {
+  font-weight: 600;
+}
+
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A day's hours on one line: start, end and their remove button. */
+.week-hours {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.5rem;
+}
+
+.week-hours .field {
+  flex: 0 1 8rem;
+  min-width: 7rem;
+}
+
+.week-day {
+  margin-bottom: 0.5rem;
+}
+
+/* Custom field definitions (part H1): one bordered row per field, its buttons in a wrapping line. */
+.field-defs .field-def {
+  margin: 0 0 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--os-app-border);
+  border-radius: var(--os-app-radius);
+}
+
+.field-defs .field-def legend {
+  font-weight: 600;
+}
+
+.field-def-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.field-defs .field-def-actions button {
+  min-height: var(--os-app-touch);
+}
+
+/* Custom field values as the form around them: spaced as its fields, each caption a label like theirs. */
+.custom-fields {
+  display: grid;
+  gap: 1rem;
+}
+
+.custom-fields .field-label {
+  font-weight: 600;
+}
+
+/* A workspace's tree (decision 4): entries indented by depth, drop targets while dragging. */
+.tree,
+.tree-children {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.tree-children {
+  padding-left: 1.25rem;
+  border-left: 1px solid var(--os-app-border);
+  margin-left: 0.5rem;
+}
+
+.tree-entry {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-height: var(--os-app-touch);
+  padding: 0.125rem 0.25rem;
+  border-radius: var(--os-app-radius);
+}
+
+.tree-entry[draggable="true"] {
+  cursor: grab;
+}
+
+.tree-group > .tree-name {
+  font-weight: 600;
+}
+
+.drop-target {
+  display: flex;
+  align-items: center;
+  min-height: var(--os-app-touch);
+  margin: 0.125rem 0;
+  padding: 0 0.5rem;
+  border: 1px dashed var(--os-app-border);
+  border-radius: var(--os-app-radius);
+  color: var(--os-app-muted);
+  font-size: 0.875rem;
+}
+
+/* "Into …" lies over an entry's end (its actions' place), so starting a drag moves nothing on the page. */
+.drop-into {
+  position: absolute;
+  inset-block: 0.125rem;
+  inset-inline-end: 0.25rem;
+  max-width: 50%;
+  min-height: 0;
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  background: var(--os-app-surface);
+}
+
+.drop-over {
+  outline: 2px solid var(--os-app-accent);
+  outline-offset: -2px;
+  color: inherit;
+}
+
+/* A booking type's color beside its name. */
+.type-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.swatch {
+  display: inline-block;
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  border: 1px solid var(--os-app-border);
+  border-radius: 0.25rem;
+}
+
+.choice-hint {
+  display: block;
+}
+
+/* Print QR codes (decision 26): the paper is a class picking a named @page; print shows the sheet alone. */
+@page qr-a4 {
+  size: A4;
+  margin: 10mm;
+}
+
+@page qr-letter {
+  size: letter;
+  margin: 0.4in;
+}
+
+/* The controls' bar: each choice a field with its label above it, its bottom in line with Print's. */
+.qr-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+  align-items: end;
+  margin-bottom: 1rem;
+}
+
+.qr-controls > .field {
+  flex: 0 1 16rem;
+  min-width: 10rem;
+}
+
+.qr-intro {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.qr-warning {
+  flex-basis: 100%;
+  padding: 0.5rem 0.75rem;
+  color: var(--os-app-danger);
+  background: var(--os-app-danger-bg);
+  border-radius: var(--os-app-radius);
+}
+
+.qr-sheet {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(42mm, 1fr));
+  gap: 6mm;
+}
+
+.qr-sheet.paper-a4 {
+  page: qr-a4;
+}
+
+.qr-sheet.paper-letter {
+  page: qr-letter;
+}
+
+.qr-code {
+  margin: 0;
+  text-align: center;
+  break-inside: avoid;
+}
+
+.qr-code svg {
+  width: 100%;
+  height: auto;
+  shape-rendering: crispEdges;
+}
+
+.qr-code figcaption {
+  display: flex;
+  flex-direction: column;
+  font-size: 0.8rem;
+}
+
+.qr-name {
+  font-weight: 600;
+}
+
+.qr-link {
+  color: var(--os-app-muted);
+  font-size: 0.65rem;
+  overflow-wrap: anywhere;
+}
+
+@media print {
+  body:has(.qr-sheet) .app-header,
+  body:has(.qr-sheet) .app-menu,
+  body:has(.qr-sheet) .workspace-nav,
+  body:has(.qr-sheet) .settings-nav,
+  body:has(.qr-sheet) .sidebar,
+  body:has(.qr-sheet) .phone-bar,
+  body:has(.qr-sheet) .back-link,
+  body:has(.qr-sheet) .qr-controls,
+  body:has(.qr-sheet) .page h1 {
+    display: none;
+  }
+
+  .qr-sheet {
+    color: #000;
+    background: #fff;
+  }
+}
+
+/* "Describe it"'s status line: there from the start (a live region), taking no room while empty. */
+.describe-it-status:empty {
+  margin: 0;
+}
+
+/* The AI's summary of a setup keeps its lines. */
+.describe-it-text {
+  white-space: pre-line;
+}
+
+.people-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem 1rem;
+  margin: 0 0 1rem;
+}
+
+.people-filters .field {
+  flex: 0 1 12rem;
+}
+
+.people-filters .checkbox {
+  min-height: var(--os-app-touch);
+}
+
+@media (max-width: 599.98px) {
+  .people-filters .field {
+    flex: 1 1 100%;
+  }
+}
+
+/* A dialog opened from a card has its own title's (base.css). */
+.card .dialog-header h2 {
+  margin: 0;
+}

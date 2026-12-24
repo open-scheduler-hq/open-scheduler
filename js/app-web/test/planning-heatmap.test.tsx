@@ -3,14 +3,13 @@
  * while there is more to see (a class, set again on each scroll and resize); the names column, and its heading,
  * stay where they are.
  */
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Heatmap, moreToScroll } from '../src/products/planning/heatmap';
+import { appCss } from './css';
 import { apiFor, renderTree, sessionOut } from './render';
 
-const CSS = readFileSync(join(import.meta.dirname, '..', 'src', 'styles', 'app.css'), 'utf8');
+const CSS = appCss();
 
 describe('moreToScroll', () => {
   it('is true while the end edge hides part of what is inside', () => {

@@ -4,7 +4,7 @@
  * beside the bell), the bell and the person's menu. On an account page it names the session's current organization;
  * without one only the person's menu shows, and nothing is polled. Under 600 px all but the name, approvals and the
  * bell fold behind "Menu", and the header keeps one line: approvals become an icon with the count, as the bell is,
- * and the instance's name ends in an ellipsis (app.css).
+ * and the instance's name ends in an ellipsis (styles/old/shell.css).
  */
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';

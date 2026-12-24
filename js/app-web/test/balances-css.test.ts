@@ -2,11 +2,10 @@
  * The app's balances: its layout must not show an `<os-balances>` that
  * hid itself (nothing the reader may see), and the dialog keeps its single column then.
  */
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { appCss } from './css';
 
-const CSS = readFileSync(join(import.meta.dirname, '..', 'src', 'styles', 'app.css'), 'utf8');
+const CSS = appCss();
 
 afterEach(() => {
   document.head.innerHTML = '';

@@ -1,0 +1,339 @@
+/* What every page stands on: the reset, links, headings, forms, fields, buttons, dialogs and messages. The layout is in
+   files, as the content security policy wants (no <style>, no inline styles). */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+}
+
+:focus-visible {
+  outline: 2px solid var(--os-app-focus);
+  outline-offset: 2px;
+}
+
+/* The height of a control: 36 px, 44 px for a finger (page.css). */
+.button,
+.field input,
+.field select,
+.field textarea {
+  min-height: var(--os-app-touch);
+}
+
+h1:focus {
+  outline: none;
+}
+
+a {
+  color: var(--os-app-accent);
+}
+
+.page {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 1rem;
+}
+
+/* A name or a webhook's address may have no space to break at: it breaks anywhere rather than widen a phone's page. */
+.page h1 {
+  font-size: 1.5rem;
+  margin: 0.5rem 0 1rem;
+  overflow-wrap: anywhere;
+}
+
+.form {
+  display: grid;
+  gap: 1rem;
+  max-width: 28rem;
+}
+
+.field {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.field label {
+  font-weight: 600;
+}
+
+.field input,
+.field select,
+.field textarea {
+  font: inherit;
+  padding: 0.375rem 0.75rem;
+  border: 1px solid var(--os-app-control);
+  border-radius: var(--os-app-radius);
+  background: var(--os-app-surface);
+  color: inherit;
+  width: 100%;
+}
+
+.field [aria-invalid="true"] {
+  border-color: var(--os-app-danger);
+}
+
+.field-hint {
+  margin: 0;
+  color: var(--os-app-muted);
+  font-size: 0.875rem;
+}
+
+.field-error {
+  margin: 0;
+  color: var(--os-app-danger);
+  font-size: 0.875rem;
+}
+
+.form-summary {
+  padding: 0.75rem 1rem;
+  border-radius: var(--os-app-radius);
+  background: var(--os-app-danger-bg);
+  color: var(--os-app-danger);
+}
+
+.form-summary p {
+  margin: 0;
+}
+
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.button {
+  font: inherit;
+  font-weight: 550;
+  padding: 0.375rem 0.875rem;
+  border: 1px solid var(--os-app-control);
+  border-radius: var(--os-app-radius);
+  background: var(--os-app-surface);
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+/* A link's text stands in the middle, as a button's does by itself. */
+a.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.button.primary {
+  background: var(--os-app-accent);
+  border-color: var(--os-app-accent);
+  color: var(--os-app-accent-text);
+}
+
+.button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+/* A button in a field or group is as wide as its text, not the field. */
+.field > .button {
+  justify-self: start;
+}
+
+.notice {
+  max-width: 72rem;
+  margin: 1rem auto 0;
+  padding: 0.75rem 1rem;
+  border-radius: var(--os-app-radius);
+  background: var(--os-app-notice-bg);
+}
+
+.link-list {
+  padding-left: 1.25rem;
+}
+
+.page.narrow {
+  max-width: 30rem;
+}
+
+.link-button {
+  font: inherit;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--os-app-accent);
+  text-decoration: underline;
+  cursor: pointer;
+  justify-self: start;
+}
+
+.notice.problem {
+  background: var(--os-app-danger-bg);
+  color: var(--os-app-danger);
+}
+
+.notice p {
+  margin: 0;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (max-width: 599.98px) {
+  .page {
+    padding: 0.75rem;
+  }
+}
+
+.read-loading {
+  color: var(--os-app-muted);
+}
+
+/* The dialog. */
+.dialog {
+  width: min(40rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  padding: 0;
+  border: 1px solid var(--os-app-border);
+  border-radius: var(--os-app-radius);
+  background: var(--os-app-surface);
+  color: var(--os-app-text);
+}
+
+.dialog::backdrop {
+  background: rgb(0 0 0 / 40%);
+}
+
+.dialog-header {
+  padding: 0.75rem 1rem 0;
+}
+
+.dialog-header h2 {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.dialog-body {
+  padding: 0.75rem 1rem 1rem;
+}
+
+/* A form fills its dialog, which is narrow enough itself: no empty strip beside the fields. */
+.dialog-body .form {
+  max-width: none;
+}
+
+@media (max-width: 599.98px) {
+  .dialog {
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+  }
+}
+
+/* Buttons that act, a destructive one, and a question asked in place. */
+.actions,
+.confirm-inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.button.danger {
+  border-color: var(--os-app-danger);
+  color: var(--os-app-danger);
+}
+
+.list-note {
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--os-app-radius);
+  background: var(--os-app-notice-bg);
+}
+
+.list-note:empty,
+.read-problem:empty {
+  display: none;
+}
+
+.show-more {
+  margin-top: 1rem;
+}
+
+.field-group {
+  margin: 0 0 1rem;
+  padding: 0;
+  border: 0;
+}
+
+.field-group > legend {
+  margin-bottom: 0.25rem;
+  font-weight: 600;
+}
+
+.choices.nested {
+  padding-inline-start: 1.75rem;
+}
+
+.past-periods {
+  margin-top: 1rem;
+}
+
+.field-group[aria-invalid="true"] {
+  padding-left: 0.5rem;
+  border-left: 3px solid var(--os-app-danger);
+}
+
+.checkbox-field label {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+}
+
+/* A checkbox or radio keeps its own size, beside its label: `.field input` fills the width. */
+.field input:is([type="checkbox"], [type="radio"]) {
+  flex: none;
+  width: auto;
+  min-height: 0;
+  margin: 0.25rem 0 0;
+  padding: 0;
+}
+
+/* One option of a group: the box, then its text; the whole line is the touch target. */
+.choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  min-height: var(--os-app-touch);
+  padding-block: 0.5rem;
+  box-sizing: border-box;
+}
+
+.field label.choice {
+  font-weight: 400;
+}
+
+.choices {
+  display: grid;
+}
+
+.confirm-question {
+  flex-basis: 100%;
+  color: var(--os-app-muted);
+  font-size: 0.875rem;
+}
+
+.notice.warning {
+  background: var(--os-app-warning-bg);
+  color: var(--os-warning-text);
+}

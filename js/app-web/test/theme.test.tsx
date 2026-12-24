@@ -1,0 +1,192 @@
+/**
+ * The app's theme (M11 spec §3): its colours and their contrast in light and dark, MUI's texts in the app's language,
+ * paper that stays white, the focus ring, and the static style files that repeat a value of it.
+ */
+
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import Button from '@mui/material/Button';
+import Link from '@mui/material/Link';
+import TextField from '@mui/material/TextField';
+import { screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { appTheme, CONTROL, CONTROL_TOUCH } from '../src/theme/theme';
+import { appCss } from './css';
+import { apiFor, renderTree, sessionOut } from './render';
+
+const SCHEMES = ['light', 'dark'] as const;
+const theme = appTheme('en');
+
+/** A scheme's palette, as the theme gives it. */
+function palette(scheme: (typeof SCHEMES)[number]) {
+  const found = theme.colorSchemes[scheme]?.palette;
+  if (!found) throw new Error(`no ${scheme} palette`);
+  return found;
+}
+
+/** WCAG 2's relative luminance of `#rrggbb`. */
+function luminance(color: string): number {
+  const hex = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i.exec(color);
+  if (!hex) throw new Error(`${color} isn't #rrggbb`);
+  const [r = 0, g = 0, b = 0] = hex.slice(1).map((part) => {
+    const value = Number.parseInt(part, 16) / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrast(text: string, ground: string): number {
+  const [light = 0, dark = 0] = [luminance(text), luminance(ground)].sort((a, b) => b - a);
+  return (light + 0.05) / (dark + 0.05);
+}
+
+describe('the theme’s colours', () => {
+  it('have one accent, the cobalt', () => {
+    expect(palette('light').primary.main).toBe('#2F5BEA');
+    expect(palette('dark').primary.main).toBe('#8FA8FF');
+  });
+
+  it.each(SCHEMES)('read at 4.5:1 or more as text, %s', (scheme) => {
+    const { text, primary, error, warning, success, background, Alert } = palette(scheme);
+    const inks = {
+      text: text.primary,
+      muted: text.secondary,
+      primary: primary.main,
+      error: error.main,
+      warning: warning.main,
+      success: success.main,
+    };
+    const pairs: [string, string, string][] = Object.entries(inks).flatMap(([name, ink]) => [
+      [`${name} on paper`, ink, background.paper],
+      [`${name} on the page`, ink, background.default],
+    ]);
+    pairs.push(
+      ['text beside the page', text.primary, background.side],
+      ['muted beside the page', text.secondary, background.side],
+      ['text on a pointed-at row', text.primary, background.hover],
+      ['muted on a pointed-at row', text.secondary, background.hover],
+      ['the text on the accent', primary.contrastText, primary.main],
+      ['the text on the accent, pointed at', primary.contrastText, primary.dark],
+      ['a notice', text.primary, Alert.infoStandardBg],
+      ['the current entry', primary.main, Alert.infoStandardBg],
+      ['a warning', warning.main, Alert.warningStandardBg],
+      ['a refusal', error.main, Alert.errorStandardBg],
+    );
+    for (const [name, ink, ground] of pairs) {
+      expect(contrast(ink, ground), `${name}: ${ink} on ${ground}`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+});
+
+describe('the theme’s controls', () => {
+  it('are 44 px or more for a finger, in every size they have', () => {
+    const TOUCH = '@media (pointer: coarse)';
+    const short: string[] = [];
+    let sizes = 0;
+    for (const name of [
+      'MuiButton',
+      'MuiIconButton',
+      'MuiToggleButton',
+      'MuiTab',
+      'MuiMenuItem',
+      'MuiListItemButton',
+      'MuiOutlinedInput',
+      'MuiPickersOutlinedInput',
+    ] as const) {
+      const slots = theme.components?.[name]?.styleOverrides as Record<string, Record<string, unknown>>;
+      for (const slot of Object.keys(slots).filter((key) => key === 'root' || key.startsWith('size'))) {
+        const style = slots[slot] ?? {};
+        for (const side of ['minHeight', 'height', 'width']) {
+          if (typeof style[side] !== 'number') continue;
+          sizes += 1;
+          const touch = (style[TOUCH] as Record<string, unknown> | undefined)?.[side] ?? style[side];
+          if (Number(touch) < CONTROL_TOUCH) short.push(`${name} ${slot} ${side}: ${touch}`);
+        }
+      }
+    }
+    expect(short).toEqual([]);
+    expect(sizes).toBeGreaterThan(9);
+  });
+});
+
+describe('the theme’s language', () => {
+  it('is the app’s, for MUI’s own texts and the pickers’', () => {
+    const german = appTheme('de').components;
+    expect(german?.MuiAutocomplete?.defaultProps?.noOptionsText).toBe('Keine Optionen');
+    expect(german?.MuiLocalizationProvider?.defaultProps?.localeText?.cancelButtonLabel).toBe('Abbrechen');
+    expect(theme.components?.MuiAutocomplete?.defaultProps?.noOptionsText ?? 'No options').toBe('No options');
+    expect(theme.components?.MuiLocalizationProvider?.defaultProps?.localeText?.cancelButtonLabel).toBe('Cancel');
+  });
+});
+
+describe('paper', () => {
+  it('is white: the dark colours are the screen’s alone', () => {
+    const sheets = theme.generateStyleSheets();
+    const dark = sheets.filter((sheet) => JSON.stringify(sheet).includes('#121317'));
+    expect(dark).toHaveLength(1);
+    expect(Object.keys(dark[0] ?? {})).toEqual(['@media screen']);
+    // What is left on paper: `:root`'s, the light ones.
+    expect(sheets.some((sheet) => Object.keys(sheet).some((selector) => selector.startsWith(':root,')))).toBe(true);
+  });
+});
+
+describe('the style files beside the theme', () => {
+  const page = readFileSync(join(import.meta.dirname, '..', 'src', 'theme', 'page.css'), 'utf8');
+
+  it('draw the page’s ground, before the app’s script runs, in the theme’s colours', () => {
+    const ground = /--mui-palette-background-default, light-dark\((#\w+), (#\w+)\)/.exec(page);
+    expect(ground?.slice(1).map((color) => color.toUpperCase())).toEqual(
+      SCHEMES.map((scheme) => palette(scheme).background.default.toUpperCase()),
+    );
+  });
+
+  it('give the controls the theme’s heights', () => {
+    expect([...page.matchAll(/--os-app-touch: (\d+)px;/g)].map((match) => Number(match[1]))).toEqual([
+      CONTROL,
+      CONTROL_TOUCH,
+    ]);
+  });
+
+  it('name only variables the theme has', () => {
+    const named = new Set([...appCss().matchAll(/var\((--mui-[\w-]+)/g)].map((match) => match[1] ?? ''));
+    const made = new Set(
+      theme.generateStyleSheets().flatMap((sheet) => JSON.stringify(sheet).match(/--mui-[\w-]+(?=":)/g) ?? []),
+    );
+    expect(named.size).toBeGreaterThan(5);
+    expect([...named].filter((name) => !made.has(name))).toEqual([]);
+  });
+});
+
+describe('the focus ring', () => {
+  const RING = '#2F5BEA solid 2px';
+
+  it('shows on a button, a link and a field reached with Tab', async () => {
+    renderTree(
+      '/',
+      apiFor(sessionOut()),
+      <>
+        <Button>Save</Button>
+        <Link href="/somewhere">More</Link>
+        <Link component="button">Less</Link>
+        <TextField label="Name" id="name" />
+      </>,
+    );
+    const save = await screen.findByRole('button', { name: 'Save' });
+    const user = userEvent.setup();
+    await user.tab();
+    expect(document.activeElement).toBe(save);
+    expect(getComputedStyle(save).outline).toContain(RING);
+    await user.tab();
+    const more = screen.getByRole('link', { name: 'More' });
+    expect(document.activeElement).toBe(more);
+    expect(getComputedStyle(more).outline).toContain(RING);
+    expect(getComputedStyle(save).outline).not.toContain(RING);
+    await user.tab();
+    expect(getComputedStyle(screen.getByRole('button', { name: 'Less' })).outline).toContain(RING);
+    await user.tab();
+    const field = screen.getByRole('textbox', { name: 'Name' });
+    expect(document.activeElement).toBe(field);
+    expect(getComputedStyle(field.parentElement as Element).boxShadow).toContain('0 0 0 3px');
+  });
+});

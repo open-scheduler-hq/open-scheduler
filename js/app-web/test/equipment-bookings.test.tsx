@@ -3,11 +3,10 @@
  * with when they are due back, then what comes with its status and Cancel, then their qualifications; and on the
  * approvals, a request whose item is out of service in its time (D2 decision 5).
  */
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { booking, page } from './bookings';
+import { appCss } from './css';
 import { BOOKING_TYPES, ENGINE_WORDS, EQUIPMENT_WORKSPACE, equipmentWorld } from './equipment';
 import { type FakeRequest, json, refused } from './fake-api';
 import { renderApp } from './render';
@@ -332,7 +331,7 @@ describe('the approvals', () => {
 
 describe('the style sheet', () => {
   it('makes an overdue loan’s line stand out, as an item’s page does', () => {
-    const css = readFileSync(join(import.meta.dirname, '..', 'src', 'styles', 'app.css'), 'utf8');
+    const css = appCss();
     const style = document.createElement('style');
     style.textContent = css;
     document.head.append(style);

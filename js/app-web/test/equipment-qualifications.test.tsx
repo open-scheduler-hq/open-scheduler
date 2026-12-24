@@ -4,11 +4,10 @@
  * Equipment's day; filtered by person, category or item; given, changed and removed, and how many of the person's
  * bookings ahead that leaves uncovered.
  */
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { forbiddenIn } from '../src/products/equipment/admin-words';
+import { appCss } from './css';
 import { adminWorld, pageText } from './equipment-admin';
 import { type FakeRequest, type Handler, json, refused } from './fake-api';
 import { renderApp } from './render';
@@ -615,7 +614,7 @@ describe('the page', () => {
     expect(screen.getByRole('group', { name: 'Filters' }).classList.contains('equipment-qualifications-filters')).toBe(
       true,
     );
-    const css = readFileSync(join(import.meta.dirname, '..', 'src', 'styles', 'app.css'), 'utf8');
+    const css = appCss();
     const rule = /\.equipment-qualifications-filters \{([^}]*)\}/.exec(css)?.[1] ?? '';
     expect(rule).toMatch(/grid-template-columns: repeat\(auto-fit, minmax\(min\(\d+rem, 100%\), 1fr\)\)/);
   });

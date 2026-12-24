@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -8,6 +6,7 @@ import { useSessionLoading } from '../src/session/session';
 import { Disclosure } from '../src/shell/disclosure';
 import { NARROW_PX } from '../src/shell/narrow';
 import { OrganizationSwitcher } from '../src/shell/organization-switcher';
+import { appCss } from './css';
 import { json } from './fake-api';
 import { apiFor, renderApp, renderTree, sessionOut } from './render';
 
@@ -83,6 +82,8 @@ function narrowScreen(narrow: boolean) {
         media: query,
         addEventListener: () => undefined,
         removeEventListener: () => undefined,
+        addListener: () => undefined,
+        removeListener: () => undefined,
       }) as unknown as MediaQueryList,
   );
 }
@@ -94,7 +95,7 @@ afterEach(() => {
 describe('the narrow breakpoint', () => {
   it("is the elements' and the stylesheet's", () => {
     expect(NARROW_PX).toBe(ELEMENTS_NARROW_PX);
-    const css = readFileSync(join(import.meta.dirname, '..', 'src', 'styles', 'app.css'), 'utf8');
+    const css = appCss();
     const widths = [...css.matchAll(/@media \((?:max|min)-width: ([\d.]+)px\)/g)].map((match) => Number(match[1]));
     expect(widths.length).toBeGreaterThan(0);
     for (const width of widths) expect([NARROW_PX - 0.02, NARROW_PX]).toContain(width);

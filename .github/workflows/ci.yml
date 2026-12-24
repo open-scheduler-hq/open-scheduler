@@ -253,7 +253,7 @@ jobs:
         run: |
           (cd js && pnpm install --frozen-lockfile)
           (cd python && uv sync)
-          (cd js/e2e && pnpm exec playwright install --with-deps chromium webkit)
+          (cd js/e2e && pnpm exec playwright install --with-deps chromium firefox webkit)
       - name: Build the web app
         run: just app-web
       - name: The app's wheel carries the web app

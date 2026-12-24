@@ -57,6 +57,8 @@ describe('the organization’s People entries', () => {
           media: query,
           addEventListener: () => undefined,
           removeEventListener: () => undefined,
+          addListener: () => undefined,
+          removeListener: () => undefined,
         }) as unknown as MediaQueryList,
     );
     renderApp('/o/a/my', world({ ready: true, can: [] }));

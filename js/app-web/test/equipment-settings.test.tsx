@@ -5,8 +5,6 @@
  * removed when empty; the categories' links; on a phone; without the engine's words.
  */
 
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import type { Schemas } from '@open-scheduler/core';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -14,6 +12,7 @@ import type { components } from '../src/api/products-schema';
 import { forbiddenIn } from '../src/products/equipment/admin-words';
 import { NARROW_PX } from '../src/shell/narrow';
 import { sent } from './admin';
+import { appCss } from './css';
 import { EQUIPMENT_WORKSPACE } from './equipment';
 import { ADMIN_NODES, adminWorld, pageText } from './equipment-admin';
 import { type Handler, json, refused } from './fake-api';
@@ -382,12 +381,14 @@ describe('on a phone', () => {
           media: query,
           addEventListener: () => undefined,
           removeEventListener: () => undefined,
+          addListener: () => undefined,
+          removeListener: () => undefined,
         }) as unknown as MediaQueryList,
     );
     await openSettings();
     const sites = await section('Sites');
     expect(sites.getByRole('button', { name: 'Actions for Main' }).getAttribute('aria-expanded')).toBe('false');
-    const css = readFileSync(join(import.meta.dirname, '..', 'src', 'styles', 'app.css'), 'utf8');
+    const css = appCss();
     expect(css).toMatch(/\.equipment-closed-day \{[^}]*flex-wrap: wrap;/);
     expect(css).toMatch(/\.equipment-sites li \{[^}]*flex-wrap: wrap;/);
   });

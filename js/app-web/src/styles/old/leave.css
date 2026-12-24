@@ -1,0 +1,101 @@
+/* Leave (M10 spec §5.3): its request form and its pages. */
+.leave-home-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.75rem 1.5rem;
+  margin-block-end: 1rem;
+}
+
+.leave-home-ask .book-it {
+  flex: 1 1 20rem;
+}
+
+.leave-not-in-people {
+  max-width: none;
+  margin: 0 0 1rem;
+}
+
+.leave-waits {
+  color: var(--os-app-muted);
+}
+
+.leave-request-days {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
+  gap: 0.75rem 1rem;
+}
+
+.leave-check {
+  display: grid;
+  min-height: 3rem;
+  align-content: start;
+  gap: 0.25rem;
+}
+
+.leave-check-line {
+  margin: 0;
+}
+
+.leave-check[aria-busy="true"] {
+  opacity: 0.6;
+}
+
+.leave-check-warning {
+  color: var(--os-warning-text);
+}
+
+.leave-check-error {
+  color: var(--os-app-danger);
+}
+
+.leave-today {
+  margin-block-end: 1rem;
+}
+
+.leave-today ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.leave-also {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.leave-settings {
+  margin-block-end: 2rem;
+}
+
+.leave-types {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.leave-types li {
+  display: grid;
+  gap: 0.5rem;
+  padding-block: 0.75rem;
+  border-block-end: 1px solid var(--os-app-border);
+}
+
+.leave-types h3 {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0;
+  font-size: 1rem;
+}
+
+.leave-type-color {
+  flex: none;
+  inline-size: 0.9rem;
+  block-size: 0.9rem;
+  border-radius: 0.2rem;
+}

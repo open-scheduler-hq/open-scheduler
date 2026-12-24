@@ -24,7 +24,7 @@ You need [uv](https://docs.astral.sh/uv/), Node 24 or newer, [pnpm](https://pnpm
 [just](https://just.systems/):
 
 ```sh
-just setup   # Python and JS dependencies, and the Chromium and WebKit that the end-to-end tests drive
+just setup   # Python and JS dependencies, and the browsers that the end-to-end tests drive
 just demo    # sample data on http://127.0.0.1:8000
 ```
 

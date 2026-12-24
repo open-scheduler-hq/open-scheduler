@@ -1,0 +1,197 @@
+/* Plugins' settings panels render plain controls into the page: here they take the app's look and touch size, so a
+   plugin needn't know the app's classes. */
+.settings-panel button {
+  font: inherit;
+  font-weight: 550;
+  min-height: var(--os-app-touch);
+  padding: 0.375rem 0.875rem;
+  border: 1px solid var(--os-app-control);
+  border-radius: var(--os-app-radius);
+  background: var(--os-app-surface);
+  color: inherit;
+  cursor: pointer;
+}
+
+.settings-panel button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.settings-panel label {
+  display: grid;
+  gap: 0.25rem;
+  font-weight: 600;
+}
+
+.settings-panel input:not([type="checkbox"], [type="radio"]),
+.settings-panel select,
+.settings-panel textarea {
+  font: inherit;
+  font-weight: normal;
+  min-height: var(--os-app-touch);
+  padding: 0.375rem 0.75rem;
+  border: 1px solid var(--os-app-control);
+  border-radius: var(--os-app-radius);
+  background: var(--os-app-surface);
+  color: inherit;
+  width: 100%;
+  min-width: 0;
+}
+
+@media (pointer: coarse) {
+  .settings-panel input:not([type="checkbox"], [type="radio"]),
+  .settings-panel select,
+  .settings-panel textarea {
+    font-size: 1rem;
+  }
+}
+
+.settings-panel [role="alert"]:not(:empty) {
+  color: var(--os-app-danger);
+}
+
+/* The calendar feeds (the built-in `ics` UI plugin's panel). */
+.os-ics-feeds {
+  display: grid;
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.os-ics-feed {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--os-app-border);
+  border-radius: var(--os-app-radius);
+  overflow-wrap: anywhere;
+}
+
+.os-ics-feed-meta,
+.os-ics-feed-problem,
+.os-ics-feed-address p {
+  margin: 0;
+}
+
+.os-ics-feed-meta {
+  color: var(--os-app-muted);
+}
+
+.os-ics-feed-problem:empty {
+  display: none;
+}
+
+.os-ics-feed-actions,
+.os-ics-feed-address p:last-child {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.os-ics-feed-actions > span {
+  flex-basis: 100%;
+}
+
+.os-ics-feed-address {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.os-ics-feed-address:empty {
+  display: none;
+}
+
+/* Custom field values (part H1): an editor of the booking form's fills its field's width. */
+.custom-fields .field-editor > * {
+  box-sizing: border-box;
+  max-width: 100%;
+}
+
+/* A list value's chips in a custom field (M8 spec §2.1, §2.2): people and groups, a choice list's several values. */
+.custom-fields .osf-chips,
+.custom-fields .osf-principals-results {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.custom-fields .osf-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.125rem 0.5rem;
+  border: 1px solid var(--os-app-border);
+  border-radius: 999px;
+}
+
+.custom-fields .osf-chip-remove,
+.custom-fields .osf-principals-results button {
+  min-height: var(--os-app-touch);
+}
+
+.custom-fields .osf-multi,
+.custom-fields .osf-principals {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+/* A required yes or no: its two answers side by side, each line a touch target. */
+.custom-fields .osf-answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+}
+
+.custom-fields .osf-answers label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: var(--os-app-touch);
+  font-weight: 400;
+}
+
+.custom-fields .osf-answers input {
+  margin: 0;
+}
+
+/* An image field's editor (M8 spec §6.1): the picture, the file input, then "Remove" as the app's other buttons. */
+.custom-fields .os-image-field {
+  display: grid;
+  gap: 0.5rem;
+  justify-items: start;
+}
+
+.custom-fields .os-image-field img {
+  max-width: 10rem;
+  max-height: 7.5rem;
+  border-radius: var(--os-app-radius);
+  object-fit: contain;
+}
+
+.custom-fields .os-image-field button {
+  font: inherit;
+  font-weight: 550;
+  min-height: var(--os-app-touch);
+  padding: 0.375rem 0.875rem;
+  border: 1px solid var(--os-app-control);
+  border-radius: var(--os-app-radius);
+  background: var(--os-app-surface);
+  color: inherit;
+  cursor: pointer;
+}
+
+.custom-fields .os-image-field button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.custom-fields .os-image-error {
+  color: var(--os-app-danger);
+  font-size: 0.875rem;
+}

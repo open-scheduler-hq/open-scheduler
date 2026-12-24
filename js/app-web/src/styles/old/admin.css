@@ -1,0 +1,148 @@
+/* The admin areas. The body never grows past its column: a wide list scrolls or folds. */
+.settings.admin {
+  grid-template-columns: 14rem minmax(0, 1fr);
+}
+
+@media (max-width: 599.98px) {
+  .settings.admin {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.settings.admin .settings-body {
+  min-width: 0;
+}
+
+.admin-search {
+  max-width: 24rem;
+}
+
+/* A permission's or a template's name has no space to break at. */
+.plugin-adds {
+  overflow-wrap: anywhere;
+}
+
+.role-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0 0.75rem;
+  margin: 0 0 0.75rem;
+  padding: 0.5rem 0;
+  border: 0;
+  border-bottom: 1px solid var(--os-app-border);
+}
+
+.role-row .field {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.role-row-remove {
+  margin-bottom: 1rem;
+}
+
+.permission-group {
+  margin: 0 0 1rem;
+  padding: 0;
+  border: 0;
+}
+
+.permission-group legend {
+  font-weight: 600;
+  margin-bottom: 0.25rem;
+}
+
+.permission-group .checkbox {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+  margin: 0.35rem 0;
+}
+
+.permission-group .field-hint {
+  display: block;
+}
+
+.danger-zone {
+  border-top: 1px solid var(--os-app-border);
+  padding-top: 1rem;
+}
+
+.group-members li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0;
+  border-bottom: 1px solid var(--os-app-border);
+}
+
+.group-member-remove {
+  margin-left: auto;
+}
+
+.provider-cards {
+  display: grid;
+  gap: 1rem;
+}
+
+.provider-card {
+  padding: 1rem;
+  border: 1px solid var(--os-app-border);
+  border-radius: 0.5rem;
+}
+
+.provider-card h2 {
+  margin-top: 0;
+}
+
+.workspace-choices,
+.checkbox-list {
+  display: grid;
+}
+
+/* A kind's line keeps its disclosure triangle (a list item) and a touch-sized height. */
+.event-picker summary {
+  padding-block: 0.625rem;
+  cursor: pointer;
+}
+
+.event-picker details > .field-group {
+  margin: 0 0 0.5rem 1.25rem;
+}
+
+/* A workspace's own admin area: its sections' links wrap under its name. */
+.workspace-admin .back-link {
+  margin: 1rem 0 0;
+}
+
+.workspace-nav h2 {
+  margin: 0.5rem 0 0.25rem;
+  font-size: 1.125rem;
+}
+
+.workspace-nav ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0.5rem;
+  border-bottom: 1px solid var(--os-app-border);
+}
+
+.workspace-nav a {
+  display: flex;
+  align-items: center;
+  min-height: var(--os-app-touch);
+  padding: 0 0.75rem;
+  border-radius: var(--os-app-radius);
+  color: inherit;
+  text-decoration: none;
+}
+
+.workspace-nav a[aria-current="page"] {
+  background: var(--os-app-notice-bg);
+  font-weight: 600;
+}

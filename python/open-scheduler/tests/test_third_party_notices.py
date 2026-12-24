@@ -156,6 +156,32 @@ def test_a_license_that_isnt_on_the_list_stops_the_script(repo: Path, license_id
     assert not (repo / "THIRD_PARTY_NOTICES.md").exists()
 
 
+def test_the_open_font_license_is_allowed_for_font_packages_alone(repo: Path) -> None:
+    """Fontsource's packages hold a font, which it is made for; on code it would be a person's decision, as any other
+    license that isn't on the list."""
+    store = repo / "js" / "node_modules" / ".pnpm"
+    inter = package(
+        store,
+        "@fontsource-variable/inter",
+        "5.0.0",
+        "Copyright (c) Inter authors\n\nSIL OPEN FONT LICENSE\n",
+        license="OFL-1.1",
+    )
+    link(repo / "js" / "app-web", inter, "@fontsource-variable/inter")
+    path = repo / "js" / "app-web" / "package.json"
+    fields = json.loads(path.read_text())
+    fields["dependencies"]["@fontsource-variable/inter"] = "^5"
+    path.write_text(json.dumps(fields))
+    text = load().render(load().bundled(repo))
+    assert "| @fontsource-variable/inter | 5.0.0 | OFL-1.1 |" in text and "Copyright (c) Inter authors" in text
+
+    cookie = next(store.glob("cookie@*")) / "node_modules/cookie/package.json"
+    cookie.write_text(json.dumps(json.loads(cookie.read_text()) | {"license": "OFL-1.1"}))
+    with pytest.raises(SystemExit, match=r"cookie 1\.2\.0: OFL-1\.1") as stopped:
+        load().bundled(repo)
+    assert "inter" not in str(stopped.value)
+
+
 def test_the_task_runner_uses_the_projects_python() -> None:
     """Not whichever `python3` is first on the PATH: macOS's own is 3.9, too old for the script."""
     recipes = [line for line in (REPO / "justfile").read_text().splitlines() if SCRIPT.name in line]
@@ -177,7 +203,14 @@ def test_the_committed_notices_are_current() -> None:
     done = run("--check")
     assert done.returncode == 0, done.stderr
     text = (REPO / "THIRD_PARTY_NOTICES.md").read_text()
-    for name in ("@bryntum/scheduler-community", "@bryntum/calendar-community", "react-dom", "intl-messageformat"):
+    for name in (
+        "@bryntum/scheduler-community",
+        "@bryntum/calendar-community",
+        "react-dom",
+        "intl-messageformat",
+        "@mui/material",
+        "@fontsource-variable/inter",
+    ):
         assert f"| {name} |" in text, name
     assert "Font Awesome Free" in text and "SIL OPEN FONT LICENSE" in text
 
@@ -192,8 +225,22 @@ def test_a_package_the_bundler_drops_is_left_out_with_what_it_alone_needs(repo: 
 @pytest.mark.skipif(not (REPO / "js" / "node_modules").is_dir(), reason="needs the JS dependencies (pnpm install)")
 def test_the_committed_notices_hold_only_what_the_bundles_ship_and_no_email_address() -> None:
     """Built with source maps, the web build and the standalone bundle hold none of these;
-    cookie-es's license names its authors' email addresses, which the notices would serve from every installation."""
+    cookie-es's license names its authors' email addresses, which the notices would serve from every installation.
+    clsx is in the bundle, and its copyright line, which its license asks us to keep, holds its author's: it stays."""
     text = (REPO / "THIRD_PARTY_NOTICES.md").read_text()
-    for dropped in ("cookie-es", "@remix-run/route-pattern", "openapi-typescript-helpers"):
+    for dropped in (
+        "cookie-es",
+        "@remix-run/route-pattern",
+        "openapi-typescript-helpers",
+        "@emotion/babel-plugin",
+        "@babel/parser",  # what only that one needs
+        "@mui/types",
+        "@types/react",
+        "csstype",
+        "loose-envify",
+        "object-assign",
+    ):
         assert f"| {dropped} |" not in text, dropped
-    assert re.search(r"[\w.+-]+@[\w-]+\.[\w.]+", text.replace("@bryntum/", "").replace("@formatjs/", "")) is None
+    for section in text.replace("@bryntum/", "").replace("@formatjs/", "").split("\n## "):
+        if not section.startswith("clsx "):
+            assert re.search(r"[\w.+-]+@[\w-]+\.[\w.]+", section) is None, section.partition("\n")[0]

@@ -2,8 +2,6 @@
  * Rooms (M10 spec §6.3): a meeting room's day or week on the calendar, picked in the page's own bar and kept in the
  * address; a drawn time, or "Book", opens Equipment's booking dialog at the room category's step, in Equipment's zone.
  */
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { type BookingContext, createRegistry, type Schemas } from '@open-scheduler/core';
 import { csvUi } from '@open-scheduler/elements/plugins';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
@@ -11,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { forbiddenIn } from '../src/products/equipment/admin-words';
 import type { equipmentRegistry } from '../src/products/equipment/words';
 import { pluginOut, resourceOut } from './admin';
+import { appCss } from './css';
 import { BORROWER, EQUIPMENT_WORKSPACE, equipmentBooking, isDryRun, ROOMS } from './equipment';
 import { ADMIN_NODES, ADMIN_RESOURCES, adminWorld, pageText, resourcesAnswer } from './equipment-admin';
 import { csvMessages, type Handler, json, productsMessages, refused } from './fake-api';
@@ -525,7 +524,7 @@ describe('the style sheet', () => {
 
   it('draws the period’s moves without the box a field set has, as the view switch beside them', () => {
     const style = document.createElement('style');
-    style.textContent = readFileSync(join(import.meta.dirname, '..', 'src', 'styles', 'app.css'), 'utf8');
+    style.textContent = appCss();
     document.head.append(style);
     document.body.innerHTML =
       '<fieldset class="equipment-rooms-nav"></fieldset><fieldset class="view-switch"></fieldset>';

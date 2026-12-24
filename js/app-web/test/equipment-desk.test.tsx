@@ -3,13 +3,12 @@
  * (folded) and what is out of service, in Equipment's day; a return with a problem that takes the loan's units out of
  * service; reopening; the items named by reading only the ids the lists show.
  */
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import type { Schemas } from '@open-scheduler/core';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { forbiddenIn } from '../src/products/equipment/admin-words';
 import { page as onePage, resourceOut, sent } from './admin';
+import { appCss } from './css';
 import {
   bookingsAnswer,
   DESK,
@@ -714,7 +713,7 @@ describe('out of service', () => {
 describe('the style sheet', () => {
   function styled(html: string) {
     const style = document.createElement('style');
-    style.textContent = readFileSync(join(import.meta.dirname, '..', 'src', 'styles', 'app.css'), 'utf8');
+    style.textContent = appCss();
     document.head.append(style);
     document.body.innerHTML = html;
     return (selector: string) => getComputedStyle(document.querySelector(selector) as Element);
@@ -750,7 +749,7 @@ describe('the style sheet', () => {
     expect(of('.equipment-outage').flexGrow).toBe('1');
     expect([of('.equipment-outage p').marginTop, of('.equipment-outage p').marginLeft]).toEqual(['0px', '0px']);
     // On a phone the row is a column: there the 20rem would be the column's height.
-    const css = readFileSync(join(import.meta.dirname, '..', 'src', 'styles', 'app.css'), 'utf8');
+    const css = appCss();
     const phone = [...css.matchAll(/@media \(max-width: 599\.98px\) \{([\s\S]*?)\n\}/g)].map((found) => found[1]);
     expect(phone.some((block) => /\.equipment-outage \{[^}]*flex-basis: auto;/.test(block ?? ''))).toBe(true);
   });
@@ -764,7 +763,7 @@ describe('the style sheet', () => {
   });
 
   it('gives Equipment’s booking dialog its content’s height on a phone, not the screen’s', () => {
-    const css = readFileSync(join(import.meta.dirname, '..', 'src', 'styles', 'app.css'), 'utf8');
+    const css = appCss();
     const phone = [...css.matchAll(/@media \(max-width: 599\.98px\) \{([\s\S]*?)\n\}/g)].map((found) => found[1]);
     expect(phone.some((block) => /\.dialog\.equipment-book \{[^}]*height: auto;/.test(block ?? ''))).toBe(true);
   });

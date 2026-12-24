@@ -1,0 +1,39 @@
+/*
+ * The theme's values for our elements, as the `--os-*` properties they document (docs/getting-started.md, "Themes").
+ * Each element sets its own on its `:host`: a rule on its tag, from outside, wins over that; one on :root wouldn't
+ * reach it. On :root they are for what the app draws like an element.
+ */
+:root,
+os-timeline,
+os-calendar,
+os-list,
+os-booking-form,
+os-balances {
+  --os-background: transparent;
+  --os-text: var(--mui-palette-text-primary);
+  --os-text-muted: var(--mui-palette-text-secondary);
+  --os-surface: var(--mui-palette-background-paper);
+  --os-surface-hover: var(--mui-palette-background-hover);
+  --os-line: var(--mui-palette-divider);
+  --os-toolbar-background: transparent;
+  --os-toolbar-line: var(--mui-palette-divider);
+  --os-error-text: var(--mui-palette-error-main);
+  --os-warning-text: var(--mui-palette-warning-main);
+  --os-form-accent: var(--mui-palette-primary-main);
+  --os-accent-text: var(--mui-palette-primary-contrastText);
+  --os-radius: var(--mui-shape-borderRadius);
+  --os-control-height: var(--os-app-touch);
+  --os-control-border: var(--mui-palette-control-border);
+  --os-field: var(--mui-palette-background-paper);
+}
+
+/* With a finger, their fields' text too is of the size Safari on an iPhone doesn't zoom into. */
+@media (pointer: coarse) {
+  os-timeline,
+  os-calendar,
+  os-list,
+  os-booking-form,
+  os-balances {
+    font-size: 1rem;
+  }
+}

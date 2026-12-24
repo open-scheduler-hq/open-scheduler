@@ -4,13 +4,12 @@
  * and deleting it, which an item with bookings turns into retiring it; and none of the engine's words.
  */
 
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import type { Schemas } from '@open-scheduler/core';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { forbiddenIn } from '../src/products/equipment/admin-words';
 import { page as onePage, resourceOut, resourceTypeOut, sent } from './admin';
+import { appCss } from './css';
 import {
   BOOKING_TYPES,
   CATALOGUE as CATALOGUE_ACTION,
@@ -486,12 +485,10 @@ describe('the item’s details', () => {
 
   /** The app's style sheets on the page, as the app has them. */
   function styled() {
-    for (const file of ['tokens.css', 'app.css']) {
-      const style = document.createElement('style');
-      style.dataset.testSheet = file;
-      style.textContent = readFileSync(join(import.meta.dirname, '..', 'src', 'styles', file), 'utf8');
-      document.head.append(style);
-    }
+    const style = document.createElement('style');
+    style.dataset.testSheet = '';
+    style.textContent = appCss();
+    document.head.append(style);
   }
 
   it('label their fields, space them and style the picture’s Remove as the form above does', async () => {
@@ -518,6 +515,7 @@ describe('the item’s details', () => {
       'borderTopLeftRadius',
       'backgroundColor',
       'minHeight',
+      'fontWeight',
       'cursor',
     ] as const) {
       expect([property, getComputedStyle(remove)[property]]).toEqual([property, getComputedStyle(button)[property]]);

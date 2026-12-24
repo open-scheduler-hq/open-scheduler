@@ -41,6 +41,10 @@ test('the calendar feeds panel reads apart, fits a phone, and keeps the keyboard
   await page.keyboard.press('Enter');
   const address = row.getByRole('textbox', { name: t('ui.ics.address') });
   await expect(address).toBeFocused();
+  // Safari on an iPhone zooms the page into a field with smaller text.
+  expect(await address.evaluate((input) => Number.parseFloat(getComputedStyle(input).fontSize))).toBeGreaterThanOrEqual(
+    16,
+  );
   const field = await address.boundingBox();
   const label = await row.locator('label').evaluate((element) => {
     const text = element.firstChild;

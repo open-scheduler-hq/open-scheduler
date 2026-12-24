@@ -4,14 +4,14 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 default:
     @just --list
 
-# Install Python and JS dependencies, and the Chromium that the end-to-end tests drive.
+# Install Python and JS dependencies, and the browsers that the end-to-end tests drive.
 setup:
     cd python && uv sync
     cd examples/fastapi && uv sync
     cd examples/django && uv sync
     cd examples/flask && uv sync
     cd js && pnpm install
-    cd js/e2e && pnpm exec playwright install chromium webkit
+    cd js/e2e && pnpm exec playwright install chromium firefox webkit
 
 # Lint, format check and type check everything.
 lint:
@@ -229,7 +229,7 @@ e2e-ui-only *ARGS: build
 
 # The app is served by `open-scheduler app serve` on a free port and a fresh SQLite data folder, with a test identity
 # provider and SMTP server (python/open-scheduler-app/tests/e2e_servers.py; js/e2e/playwright.app.config.ts).
-# Run the app's end-to-end tests: the web app, built first, in Chromium on a desktop, in German and on a phone, and in WebKit.
+# Run the app's end-to-end tests: the web app, built first, in Chromium (desktop, German, phone), WebKit and Firefox.
 e2e-app *ARGS: app-web
     cd js/e2e && pnpm exec playwright test -c playwright.app.config.ts {{ARGS}}
 
