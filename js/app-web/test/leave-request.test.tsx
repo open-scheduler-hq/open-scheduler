@@ -342,16 +342,15 @@ describe('whom it is for', () => {
 
   it('reads the people before it asks HR who isn’t in People, then starts at whom it’s for', async () => {
     let answerPeople: (response: Response) => void = () => undefined;
+    const people = new Promise<Response>((resolve) => {
+      answerPeople = resolve;
+    });
     const { form } = await open({
       held: HR,
       own: [],
       more: {
         'GET /api/v1/resources': (request) =>
-          request.query.has('user_id')
-            ? json({ items: [], next_cursor: null })
-            : new Promise<Response>((resolve) => {
-                answerPeople = resolve;
-              }),
+          request.query.has('user_id') ? json({ items: [], next_cursor: null }) : people,
       },
     });
     // No form yet: what's typed into it would be gone if there turned out to be nobody.
