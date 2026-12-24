@@ -241,6 +241,8 @@ export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView;
             title={t('app.workspace.newBooking')}
             onClose={() => closeForm(false)}
             className={booked ? 'booking-dialog with-balances' : 'booking-dialog'}
+            maxWidth={booked ? 'md' : 'sm'}
+            narrowWith=".booking-balances[hidden]"
           >
             {fromAssistant && <p className="proposal-intro">{t('app.proposal.intro')}</p>}
             {proposal && workspace && (

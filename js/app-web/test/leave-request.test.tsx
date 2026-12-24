@@ -1,11 +1,13 @@
 /** Leave's request form (M10 spec §5.3): picked days, the check as they change, and whom it books for. */
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useLeave } from '../src/products/leave/data';
 import { RequestDialog, type RequestInitial } from '../src/products/leave/request';
 import { LeaveWords } from '../src/products/leave/words';
 import { bookingTypeOut } from './admin';
+import { mouse } from './controls';
 import { type FakeRequest, json, refused } from './fake-api';
 import {
   EMPLOYEE,
@@ -251,6 +253,26 @@ describe('sending', () => {
     fireEvent.click(form.getByRole('button', { name: 'Request leave' }));
     expect(await form.findByText('Choose the days.')).toBeTruthy();
     expect(posts()).toHaveLength(0);
+  });
+
+  it.each([
+    ['half deleted', '{Backspace}'],
+    ['made one that isn’t', '02312027'],
+  ])('sends no day that was %s and then cleared, with a mouse', async (_, keys) => {
+    mouse();
+    const { posts, form } = await open({ initial: { days: WEEK } });
+    await form.findByText('3 working days');
+    const last = form.getByLabelText('Last day', { selector: '[role="group"]' });
+    const user = userEvent.setup();
+    await user.click(within(last).getAllByRole('spinbutton')[0] as HTMLElement);
+    await user.keyboard(keys);
+    const clear = within(last.closest('[data-field]') as HTMLElement).getByRole('button', { name: 'Clear' });
+    // Both in one go: nothing between them that would tell the page later.
+    fireEvent.click(clear);
+    fireEvent.click(form.getByRole('button', { name: 'Request leave' }));
+    expect(await form.findByText('Choose the days.')).toBeTruthy();
+    expect(posts().filter((request) => !isDryRun(request))).toEqual([]);
+    expect(saved).not.toHaveBeenCalled();
   });
 
   it('is “Save” for leave nobody has to approve', async () => {

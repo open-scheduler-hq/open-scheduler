@@ -8,7 +8,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { forbiddenIn } from '../src/products/equipment/admin-words';
 import { page as onePage, resourceOut, sent } from './admin';
-import { appCss } from './css';
+import { addSheet, appCss, removeSheets } from './css';
 import {
   bookingsAnswer,
   DESK,
@@ -712,14 +712,12 @@ describe('out of service', () => {
 
 describe('the style sheet', () => {
   function styled(html: string) {
-    const style = document.createElement('style');
-    style.textContent = appCss();
-    document.head.append(style);
+    addSheet();
     document.body.innerHTML = html;
     return (selector: string) => getComputedStyle(document.querySelector(selector) as Element);
   }
   afterEach(() => {
-    document.head.innerHTML = '';
+    removeSheets();
     document.body.innerHTML = '';
   });
 
@@ -760,11 +758,5 @@ describe('the style sheet', () => {
       '0px',
       '0px',
     ]);
-  });
-
-  it('gives Equipment’s booking dialog its content’s height on a phone, not the screen’s', () => {
-    const css = appCss();
-    const phone = [...css.matchAll(/@media \(max-width: 599\.98px\) \{([\s\S]*?)\n\}/g)].map((found) => found[1]);
-    expect(phone.some((block) => /\.dialog\.equipment-book \{[^}]*height: auto;/.test(block ?? ''))).toBe(true);
   });
 });

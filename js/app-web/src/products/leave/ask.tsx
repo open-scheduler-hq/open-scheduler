@@ -1,6 +1,8 @@
 /** A question before a form of Leave's Settings sends something far-reaching: `await ask(…)`, true for yes. */
+import Button from '@mui/material/Button';
 import { type ReactNode, useCallback, useState } from 'react';
 import { useI18n } from '../../i18n/provider';
+import { Actions } from '../../ui/actions';
 import { Dialog } from '../../ui/dialog';
 
 interface Question {
@@ -24,14 +26,12 @@ export function useAsk(): [(question: Question) => Promise<boolean>, ReactNode] 
   const dialog = asked && (
     <Dialog title={asked.title} onClose={() => answer(false)}>
       <p>{asked.text}</p>
-      <div className="form-actions">
-        <button type="button" className="button danger" onClick={() => answer(true)}>
+      <Actions>
+        <Button variant="contained" color="error" onClick={() => answer(true)}>
           {asked.confirm}
-        </button>
-        <button type="button" className="button" onClick={() => answer(false)}>
-          {t('app.cancel')}
-        </button>
-      </div>
+        </Button>
+        <Button onClick={() => answer(false)}>{t('app.cancel')}</Button>
+      </Actions>
     </Dialog>
   );
   return [ask, dialog];

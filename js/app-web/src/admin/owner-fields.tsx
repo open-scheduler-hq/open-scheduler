@@ -60,8 +60,8 @@ export function OwnerFields(props: { choice: OwnerChoice }) {
         name="owner_kind"
         label={t('app.owner.label')}
         value={choice.kind}
-        onChange={(event) => {
-          choice.setKind(event.currentTarget.value as OwnerKind);
+        onChange={(value) => {
+          choice.setKind(value as OwnerKind);
           choice.setPerson(null);
         }}
         options={[

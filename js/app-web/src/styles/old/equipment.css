@@ -373,6 +373,11 @@
   border: 0;
 }
 
+.equipment-qualifications-filters > div {
+  display: grid;
+  gap: 14px;
+}
+
 .equipment-qualifications-chosen {
   margin: 0.25rem 0 0;
   overflow-wrap: anywhere;
@@ -403,13 +408,6 @@
   border-radius: 999px;
   color: var(--os-app-muted);
   font-size: 0.875rem;
-}
-
-/* Equipment's booking dialog on a phone: as tall as what it holds, not the screen with space under its buttons. */
-@media (max-width: 599.98px) {
-  .dialog.equipment-book {
-    height: auto;
-  }
 }
 
 /* Equipment's Rooms (M10 spec §6.3): the room, the period's moves, the view and "Book" in one bar that wraps on a

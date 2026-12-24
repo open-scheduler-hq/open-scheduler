@@ -13,6 +13,7 @@ import { unwrap } from '../../api/problems';
 import type { components } from '../../api/products-schema';
 import { type I18n, useI18n } from '../../i18n/provider';
 import { useClients } from '../../session/session';
+import { DayField } from '../../ui/day-field';
 import { Field, SelectField } from '../../ui/field';
 import { Form } from '../../ui/form';
 import { productBase } from '../addresses';
@@ -192,7 +193,7 @@ export function ProjectForm(props: {
           ...[...data.clients.values()].map((each) => ({ value: each.id, label: each.name })),
         ]}
         value={client}
-        onChange={(event) => setClient(event.currentTarget.value)}
+        onChange={setClient}
       />
       <SelectField
         name="status"
@@ -200,13 +201,8 @@ export function ProjectForm(props: {
         options={STATUSES.map((status) => ({ value: status, label: t(`app.planning.shared.status.${status}`) }))}
         defaultValue={project?.status ?? 'active'}
       />
-      <Field
-        name="start"
-        type="date"
-        label={t('app.planning.project.form.start')}
-        defaultValue={project?.start ?? ''}
-      />
-      <Field name="end" type="date" label={t('app.planning.project.form.end')} defaultValue={project?.end ?? ''} />
+      <DayField name="start" label={t('app.planning.project.form.start')} defaultValue={project?.start ?? ''} />
+      <DayField name="end" label={t('app.planning.project.form.end')} defaultValue={project?.end ?? ''} />
       <Field
         name="budget_hours"
         type="number"

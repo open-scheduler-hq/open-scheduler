@@ -1,4 +1,5 @@
 /** The second factor's field: the authenticator app's code, or, after a switch, a recovery code. */
+import Button from '@mui/material/Button';
 import { useState } from 'react';
 import { useI18n } from '../i18n/provider';
 import { Field } from './field';
@@ -38,9 +39,14 @@ export function SecondFactorFields() {
           required
         />
       )}
-      <button type="button" className="link-button" onClick={() => setRecovery((value) => !value)}>
+      <Button
+        variant="text"
+        color="primary"
+        onClick={() => setRecovery((value) => !value)}
+        sx={{ justifySelf: 'start', ml: -1.25 }}
+      >
         {recovery ? t('app.secondFactor.useApp') : t('app.secondFactor.useRecovery')}
-      </button>
+      </Button>
     </>
   );
 }

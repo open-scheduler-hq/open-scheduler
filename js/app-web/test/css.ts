@@ -19,3 +19,17 @@ export function appCss(): string {
     .map(({ path }) => readFileSync(path, 'utf8'))
     .join('\n');
 }
+
+/** Puts the app's style sheets on the page, as the app has them. */
+export function addSheet(): HTMLStyleElement {
+  const style = document.createElement('style');
+  style.dataset.testSheet = '';
+  style.textContent = appCss();
+  document.head.append(style);
+  return style;
+}
+
+/** Takes them off again, and only them: MUI's own sheets are in the head too, once for all tests of a file. */
+export function removeSheets(): void {
+  for (const style of document.head.querySelectorAll('style[data-test-sheet]')) style.remove();
+}

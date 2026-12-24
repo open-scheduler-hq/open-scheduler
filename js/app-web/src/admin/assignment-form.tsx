@@ -94,8 +94,8 @@ export function AssignmentForm(props: {
             name="kind"
             label={t('app.assignments.who')}
             value={kind}
-            onChange={(event) => {
-              setKind(event.currentTarget.value as Kind);
+            onChange={(value) => {
+              setKind(value as Kind);
               setPerson(null);
             }}
             options={[

@@ -8,6 +8,7 @@
  */
 import type { Page } from '@playwright/test';
 import { invite, PEOPLE, type Person, personFor, readSeed, seedWorkspace, signedIn } from './api';
+import { choose, setDay } from './controls';
 import { expect, test, watch } from './fixtures';
 import { signIn } from './session';
 import { type Language, textsOf } from './texts';
@@ -97,8 +98,8 @@ test('a pro-rated allowance and last year’s carry-over reach the person’s ba
   await expect(heading(page)).toHaveText(`Leave ${project} ${run}`);
   await page.getByLabel(t('app.quotas.carryOver.on'), { exact: true }).check();
   await page.getByLabel(t('app.quotas.proRate.on'), { exact: true }).check();
-  await page.getByLabel(t('app.quotas.proRate.start'), { exact: true }).selectOption('joined');
-  await page.getByLabel(t('app.quotas.proRate.end'), { exact: true }).selectOption('leaves');
+  await choose(page.getByLabel(t('app.quotas.proRate.start'), { exact: true }), { value: 'joined' });
+  await choose(page.getByLabel(t('app.quotas.proRate.end'), { exact: true }), { value: 'leaves' });
   await page.getByRole('button', { name: t('app.save'), exact: true }).click();
   await expect(page.getByText(t('app.admin.saved'))).toBeVisible();
   const stored = await alice.library<{ carry_over: unknown; pro_rate: unknown }>(
@@ -112,13 +113,13 @@ test('a pro-rated allowance and last year’s carry-over reach the person’s ba
 
   // She carries last year over now, with the people added since: Alice's own row (24) and the person's (12).
   const carry = page.getByRole('region', { name: t('app.carryOver.title') });
-  await carry.getByLabel(t('app.carryOver.period'), { exact: true }).fill(`${year - 1}-06-01`);
+  await setDay(carry.getByLabel(t('app.carryOver.period'), { exact: true }), `${year - 1}-06-01`);
   await carry.getByLabel(t('app.carryOver.force'), { exact: true }).check();
   await carry.getByRole('button', { name: t('app.carryOver.run'), exact: true }).click();
   await expect(carry.getByRole('status')).toHaveText(t('app.carryOver.done', { created: 2, updated: 0, unchanged: 0 }));
 
   // The balances screen, for the person alone: 12 of 24, the 12 carried over added.
-  await page.getByLabel(t('app.quotas.only'), { exact: true }).selectOption(row.id);
+  await choose(page.getByLabel(t('app.quotas.only'), { exact: true }), { value: row.id });
   const balances = page.getByRole('table', { name: t('app.quotas.balances') });
   await expect(balances.locator('tbody tr')).toHaveCount(1);
   await expect(balances.locator(`td[data-label="${t('app.quotas.balance.allowance')}"]`)).toHaveText(

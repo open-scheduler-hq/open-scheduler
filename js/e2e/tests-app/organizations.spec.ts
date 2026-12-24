@@ -3,8 +3,10 @@
  * own; a member removed while her page is open lands on the welcome page at her next step; and a sign-in's `next`
  * that points at another site lands on the app's start page instead.
  */
+
 import { invite, PEOPLE, readSeed, seedWorkspace, signedIn } from './api';
 import { bookToday, ORGANIZATION_HEADER } from './booking';
+import { expectChosen } from './controls';
 import { expect, problems, test, watch } from './fixtures';
 import { navigation, signIn } from './session';
 import { textsOf } from './texts';
@@ -42,12 +44,12 @@ test('two tabs on two organizations each book in their own', async ({ page }) =>
   expect((await read(acme, other.booking.id)).status()).toBe(404);
 
   // Both header menus still name the organization of their own tab.
-  await expect((await navigation(page, t)).getByRole('combobox', { name: t('app.shell.organization') })).toHaveValue(
-    acme,
-  );
-  await expect((await navigation(second, t)).getByRole('combobox', { name: t('app.shell.organization') })).toHaveValue(
-    beta,
-  );
+  await expectChosen((await navigation(page, t)).getByRole('combobox', { name: t('app.shell.organization') }), {
+    value: acme,
+  });
+  await expectChosen((await navigation(second, t)).getByRole('combobox', { name: t('app.shell.organization') }), {
+    value: beta,
+  });
 
   // The first tab's account page, reached inside it, still reads the first tab's organization: the server's
   // current one is the second tab's now.

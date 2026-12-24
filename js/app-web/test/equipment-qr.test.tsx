@@ -107,8 +107,8 @@ describe('QR codes of Equipment', () => {
     await screen.findAllByRole('figure');
     for (const label of ['Site or group', 'Paper']) {
       const picker = screen.getByLabelText(label) as HTMLSelectElement;
-      const field = picker.parentElement as HTMLElement;
-      expect([label, field.classList.contains('field')]).toEqual([label, true]);
+      const field = picker.closest('.field') as HTMLElement;
+      expect([label, field === null]).toEqual([label, false]);
       expect(within(field).getByText(label).tagName).toBe('LABEL');
       expect(field.parentElement?.classList.contains('qr-controls')).toBe(true);
     }

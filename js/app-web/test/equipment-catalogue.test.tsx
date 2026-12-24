@@ -25,6 +25,7 @@ import {
 } from './equipment';
 import { ADMIN_NODES, adminWorld, pageText } from './equipment-admin';
 import { type FakeRequest, json, refused } from './fake-api';
+import { mediaOf } from './pointer';
 import { renderApp } from './render';
 
 vi.mock('@open-scheduler/react', () => {
@@ -117,15 +118,7 @@ async function openCatalogue(api = world()) {
 
 function narrowScreen() {
   vi.spyOn(window, 'matchMedia').mockImplementation(
-    (query: string) =>
-      ({
-        matches: query.includes(`max-width: ${NARROW_PX - 0.02}px`),
-        media: query,
-        addEventListener: () => undefined,
-        removeEventListener: () => undefined,
-        addListener: () => undefined,
-        removeListener: () => undefined,
-      }) as unknown as MediaQueryList,
+    mediaOf((query) => query.includes(`max-width: ${NARROW_PX - 0.02}px`)),
   );
 }
 

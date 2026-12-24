@@ -5,7 +5,9 @@
  * as the setup's samples step made them before M10; Bob joins Acme through an invitation, signing up in a request
  * context of his own.
  */
+
 import { asPerson, invite, PEOPLE, SETUP_CODE, writeSeed } from './api';
+import { choose } from './controls';
 import { expect, test } from './fixtures';
 import { PACK_IDS, PACKS, TEMPLATE_NAMES } from './templates';
 
@@ -27,7 +29,7 @@ test('Alice sets the installation up through its screen, and Bob joins her organ
   await expect(page).toHaveURL(/\/o\/[^/]+\/start$/);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Set up your organization');
   await expect(page.getByRole('heading', { level: 2 })).toHaveText('Your company');
-  await page.getByLabel('Country (public holidays)').selectOption('US');
+  await choose(page.getByLabel('Country (public holidays)'), { value: 'US' });
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
   await expect(page.getByRole('heading', { level: 2 })).toHaveText('Products');
   // The test plugin's desk and board, Leave, Equipment & rooms, and Resource planning.

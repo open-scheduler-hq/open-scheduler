@@ -15,8 +15,9 @@ import { problemOf, unwrap } from '../../api/problems';
 import type { components } from '../../api/products-schema';
 import { useI18n, WordsProvider } from '../../i18n/provider';
 import { useClients } from '../../session/session';
+import { DayField } from '../../ui/day-field';
 import { Dialog } from '../../ui/dialog';
-import { Field, SelectField } from '../../ui/field';
+import { SelectField } from '../../ui/field';
 import { Form } from '../../ui/form';
 import { type PlanningData, type PlanningRole, type PlanRow, usePlanPeople } from './data';
 import { planningWords } from './words';
@@ -193,29 +194,27 @@ function SwapForm(props: SwapProps) {
           name="person_id"
           label={t('app.planning.shared.person')}
           value={person ? personId : ''}
-          onChange={(event) => setPersonId(event.target.value)}
+          onChange={setPersonId}
           options={[
             { value: '', label: t('app.planning.swap.choose') },
             ...current.map((row) => ({ value: row.id, label: row.name, ...(row.team ? { group: row.team } : {}) })),
           ]}
         />
         <div className="planning-swap-period">
-          <Field
+          <DayField
             name="from"
-            type="date"
             label={t('app.planning.swap.from')}
             hint={t('app.planning.swap.fromHint')}
             value={from}
-            onChange={(event) => setFrom(event.target.value)}
+            onChange={setFrom}
           />
-          <Field
+          <DayField
             name="to"
-            type="date"
             label={t('app.planning.swap.last')}
             hint={t('app.planning.swap.lastHint')}
             value={last}
             min={from || undefined}
-            onChange={(event) => setLast(event.target.value)}
+            onChange={setLast}
           />
         </div>
         <p className="field-hint">{t('app.planning.shared.zone', { zone: data.zone })}</p>

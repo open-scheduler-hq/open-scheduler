@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { type RuleIn, RulesEditor, rulesOf, sameRules } from '../src/admin/rules-editor';
 import { ApiProblem } from '../src/api/problems';
 import { Form } from '../src/ui/form';
+import { choose, mouse } from './controls';
 import { problem } from './fake-api';
 import { apiFor, renderTree, sessionOut } from './render';
 
@@ -274,6 +275,27 @@ describe('RulesEditor', () => {
     await screen.findByRole('group', { name: 'Rule 1: Plugin rule' });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(row(1, 'Plugin rule').getByLabelText('Rule').getAttribute('aria-invalid')).toBe('true'));
+  });
+
+  it('notices a list changed with the mouse, which reports nothing to the row around it', async () => {
+    mouse();
+    show([
+      { kind: 'working_time', scope: 'entire', on_violation: 'reject' },
+      { kind: 'concurrent', max: 1, scope: 'group', on_violation: 'reject' },
+      { kind: 'allowed_users', field: 'qualified', if_empty: 'anyone', on_violation: 'reject' },
+    ]);
+    await screen.findByRole('group', { name: 'Rule 1: Working time' });
+    await choose(row(1, 'Working time').getByLabelText('When it’s broken'), 'Allow with a warning');
+    await choose(row(2, 'At most at once').getByLabelText('Counted among'), 'The whole workspace');
+    await choose(row(3, 'Listed people only').getByLabelText('When the field is empty'), 'No one may book');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(sent).toMatchObject([
+        { kind: 'working_time', on_violation: 'warn' },
+        { kind: 'concurrent', scope: 'workspace' },
+        { kind: 'allowed_users', if_empty: 'no_one' },
+      ]),
+    );
   });
 
   it('removes rows, sending the rest as read', async () => {

@@ -8,6 +8,7 @@
  */
 import type { Page } from '@playwright/test';
 import { addDays, invite, mondayIn, PEOPLE, type Person, personFor, readSeed, seedWorkspace, signedIn } from './api';
+import { choicesOf, choose, expectChosen, setDay } from './controls';
 import { expect, test, watch } from './fixtures';
 import { signIn } from './session';
 import { type Language, textsOf } from './texts';
@@ -89,13 +90,13 @@ test('a request passes the lead, then HR; a substitute approves for the lead', a
   await page.getByRole('button', { name: t('app.stages.add'), exact: true }).click();
   const first = page.getByRole('group', { name: t('app.stages.stage', { index: 1 }) });
   await first.getByLabel(t('app.stages.name'), { exact: true }).fill('Team lead');
-  await first.getByLabel(t('app.stages.by'), { exact: true }).selectOption('field');
-  await expect(first.getByRole('option', { name: 'Manager', exact: true })).toBeAttached();
-  await first.getByLabel(t('app.stages.field'), { exact: true }).selectOption('manager');
+  await choose(first.getByLabel(t('app.stages.by'), { exact: true }), { value: 'field' });
+  await expect.poll(() => choicesOf(first.getByLabel(t('app.stages.field'), { exact: true }))).toContain('Manager');
+  await choose(first.getByLabel(t('app.stages.field'), { exact: true }), { value: 'manager' });
   await page.getByRole('button', { name: t('app.stages.add'), exact: true }).click();
   const second = page.getByRole('group', { name: t('app.stages.stage', { index: 2 }) });
   await second.getByLabel(t('app.stages.name'), { exact: true }).fill('HR');
-  await expect(second.getByLabel(t('app.stages.permission'), { exact: true })).toHaveValue('booking.approve');
+  await expectChosen(second.getByLabel(t('app.stages.permission'), { exact: true }), { value: 'booking.approve' });
   await page.getByRole('button', { name: t('app.save'), exact: true }).click();
   await expect(page.getByText(t('app.admin.saved'))).toBeVisible();
   const stored = await alice.library<{ approval_stages: unknown[] }>(
@@ -155,8 +156,8 @@ test('a request passes the lead, then HR; a substitute approves for the lead', a
   await expect(heading(leadPage)).toHaveText(t('app.settings.substitutes'));
   await leadPage.getByRole('button', { name: t('app.substitutes.add'), exact: true }).click();
   await leadPage.getByLabel(t('app.substitutes.email'), { exact: true }).fill(PEOPLE.bob.email);
-  await leadPage.getByLabel(t('app.substitutes.start'), { exact: true }).fill(today);
-  await leadPage.getByLabel(t('app.substitutes.end'), { exact: true }).fill(addDays(today, 7));
+  await setDay(leadPage.getByLabel(t('app.substitutes.start'), { exact: true }), today);
+  await setDay(leadPage.getByLabel(t('app.substitutes.end'), { exact: true }), addDays(today, 7));
   await leadPage.getByRole('button', { name: t('app.save'), exact: true }).click();
   await expect(
     leadPage.getByText(t('app.substitutes.row', { substitute: PEOPLE.bob.name, user: lead.name }), { exact: true }),

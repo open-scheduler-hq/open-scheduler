@@ -3,9 +3,11 @@
  * then, or why not, in the words a refused booking has; and booking from it.
  */
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { instantOf, localOf } from '../src/products/times';
 import { page as onePage } from './admin';
+import { dayOf, mouse } from './controls';
 import {
   BORROWER,
   DESK,
@@ -111,6 +113,22 @@ describe('the time', () => {
     await open();
     change('Start time', '14:00');
     expect([field('End day').value, field('End time').value]).toEqual(['2027-03-22', '15:00']);
+  });
+
+  it('stays while another day is typed, key by key, and keeps the length', async () => {
+    mouse();
+    const { finds } = await open('?date=2027-03-22&from=10:00&until=2027-03-23&to=11:00');
+    const start = screen.getByLabelText('Start day', { selector: '[role="group"]' });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    // Month, day, year; the page drawn after each key, as a person types.
+    await user.click(within(start).getAllByRole('spinbutton')[0] as HTMLElement);
+    for (const key of '03252028') {
+      await user.keyboard(key);
+      await act(async () => undefined);
+    }
+    expect(dayOf(start)).toBe('2028-03-25');
+    expect(dayOf(screen.getByLabelText('End day', { selector: '[role="group"]' }))).toBe('2028-03-26');
+    await waitFor(() => expect(finds().at(-1)?.query.get('start')).toBe('2028-03-25T09:00:00.000Z'));
   });
 
   it('reads the choice from the address', async () => {

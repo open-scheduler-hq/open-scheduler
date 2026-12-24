@@ -22,7 +22,7 @@
  * description as its note and a line of what of the description was left out (`intro`).
  */
 import { type ApiClient, type Booking, dateFormat, type Problem } from '@open-scheduler/core';
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { PersonPicker } from '../../admin/person-picker';
 import { formProblem } from '../../admin/refusal';
 import { nextDay } from '../../admin/zoned';
@@ -33,9 +33,10 @@ import type { PersonOut } from '../../api/types';
 import { useApi } from '../../api/use-api';
 import { useI18n, WordsProvider } from '../../i18n/provider';
 import { useClients } from '../../session/session';
+import { DayField, TimeField } from '../../ui/day-field';
 import { Dialog } from '../../ui/dialog';
 import { Field, FieldGroup, TextAreaField } from '../../ui/field';
-import { Form, useFormState } from '../../ui/form';
+import { Form } from '../../ui/form';
 import { type BookingIn, type Check, useCheck } from '../leave/use-check';
 import { instantOf, localOf } from '../times';
 import type { EquipmentCategory, EquipmentData } from './data';
@@ -445,16 +446,14 @@ function BookForm(props: Parameters<typeof BookDialog>[0]) {
             <fieldset className="field-group equipment-book-times">
               <legend>{t('app.equipment.book.when')}</legend>
               <div className="equipment-book-day-times">
-                <TimeField
+                <DayField
                   name="day"
-                  type="date"
                   label={t('app.equipment.book.day')}
                   value={times.day}
                   onChange={(day) => setTimes({ ...times, day })}
                 />
                 <TimeField
                   name="start"
-                  type="time"
                   label={t('app.equipment.book.from')}
                   step={category.minuteStep}
                   value={times.from}
@@ -463,7 +462,6 @@ function BookForm(props: Parameters<typeof BookDialog>[0]) {
                 />
                 <TimeField
                   name="end"
-                  type="time"
                   label={t('app.equipment.book.to')}
                   step={category.minuteStep}
                   value={times.to}
@@ -525,42 +523,6 @@ function BookForm(props: Parameters<typeof BookDialog>[0]) {
         </Form>
       )}
     </Dialog>
-  );
-}
-
-/** A day or a time picked in the dialog, in Equipment's zone; `error` the page's own text, else the form's. */
-function TimeField(props: {
-  name: string;
-  type: 'date' | 'time';
-  label: string;
-  value: string;
-  /** In minutes. */
-  step?: number;
-  error?: string | undefined;
-  onChange(value: string): void;
-}) {
-  const { errors } = useFormState();
-  const id = useId();
-  const error = props.error || errors[props.name];
-  return (
-    <div className="field">
-      <label htmlFor={id}>{props.label}</label>
-      <input
-        id={id}
-        name={props.name}
-        type={props.type}
-        value={props.value}
-        step={props.step === undefined ? undefined : props.step * 60}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={error ? `${id}-error` : undefined}
-        onChange={(event) => props.onChange(event.target.value)}
-      />
-      {error && (
-        <p id={`${id}-error`} className="field-error">
-          {error}
-        </p>
-      )}
-    </div>
   );
 }
 

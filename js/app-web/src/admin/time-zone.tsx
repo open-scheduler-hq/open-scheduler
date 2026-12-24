@@ -20,6 +20,7 @@ export function TimeZoneField(props: {
   inherit?: string;
   hint?: string;
   disabled?: boolean;
+  onChange?(zone: string): void;
 }) {
   const zones = timeZones();
   const chosen = props.defaultValue || (props.inherit === undefined ? browserZone() : '');
@@ -36,6 +37,7 @@ export function TimeZoneField(props: {
       options={options}
       defaultValue={chosen}
       disabled={props.disabled}
+      onChange={props.onChange}
     />
   );
 }

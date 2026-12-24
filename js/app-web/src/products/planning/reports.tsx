@@ -29,11 +29,12 @@ import { useI18n } from '../../i18n/provider';
 import { useWorkspaceToday } from '../../pages/workspace-today';
 import { guardCell, writeCsv } from '../../people/csv';
 import { useClients } from '../../session/session';
+import { DayField } from '../../ui/day-field';
 import { Loaded } from '../../ui/loaded';
 import { Page } from '../../ui/page';
 import { productBase } from '../addresses';
 import type { BuiltinPageProps } from '../builtin';
-import { boundsOf, DayField, MAX_DAYS, type Period, periodOf } from '../equipment/reports';
+import { boundsOf, MAX_DAYS, type Period, periodOf } from '../equipment/reports';
 import {
   type PlanningClient,
   type PlanningData,
@@ -456,7 +457,7 @@ function Report(props: { organization: string; data: PlanningData }) {
   const refusal = (field: 'first' | 'last') =>
     bounds && 'field' in bounds && bounds.field === field
       ? t(`app.planning.reports.${bounds.code}`, { days: MAX_DAYS })
-      : null;
+      : undefined;
   const named = (file: string) => `planning-${file}-${period?.first}-${period?.last}.csv`;
 
   return (
@@ -486,17 +487,17 @@ function Report(props: { organization: string; data: PlanningData }) {
         {choice === CUSTOM && (
           <>
             <DayField
-              id={`${id}-first`}
+              name="first"
               label={t('app.planning.reports.first')}
               value={custom.first}
-              refusal={refusal('first')}
+              error={refusal('first')}
               onChange={(value) => setCustom((was) => ({ ...was, first: value }))}
             />
             <DayField
-              id={`${id}-last`}
+              name="last"
               label={t('app.planning.reports.last')}
               value={custom.last}
-              refusal={refusal('last')}
+              error={refusal('last')}
               onChange={(value) => setCustom((was) => ({ ...was, last: value }))}
             />
           </>

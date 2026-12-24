@@ -202,18 +202,26 @@ for (const [name, mode, system] of [
 test('the focus has the theme’s ring on a field, a link and a button', async ({ page, browserName }) => {
   await page.emulateMedia({ colorScheme: 'light' });
   await page.goto('/sign-in');
+  const field = page.getByLabel(t('app.signIn.email'));
   const reached = [
-    page.getByLabel(t('app.signIn.email')),
+    field,
     page.getByRole('link', { name: t('app.signIn.forgot'), exact: true }),
     page.getByRole('button', { name: t('app.signIn.submit'), exact: true }),
   ];
-  await expect(reached[0] as (typeof reached)[number]).toBeVisible();
+  await expect(field).toBeVisible();
   for (const target of reached) {
     for (let step = 0; step < 12; step += 1) {
       if (await target.evaluate((element) => element === document.activeElement)) break;
       await page.keyboard.press('Tab');
     }
     await expect(target, browserName).toBeFocused();
+    if (target === field) {
+      // The ring is around the box the field stands in: its edge in the accent, and a paler one outside it.
+      const box = field.locator('..');
+      await expect(box).toHaveCSS('box-shadow', /0px 0px 0px 3px/);
+      await expect(box.locator('fieldset')).toHaveCSS('border-top-color', ACCENT.light);
+      continue;
+    }
     await expect(target).toHaveCSS('outline-color', ACCENT.light);
     await expect(target).toHaveCSS('outline-style', 'solid');
     await expect(target).toHaveCSS('outline-width', '2px');

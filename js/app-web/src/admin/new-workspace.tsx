@@ -36,7 +36,7 @@ import { TimeZoneField } from './time-zone';
 
 export type StartFrom = 'empty' | 'installed' | 'file' | 'describe';
 
-function EmptyWorkspace() {
+function EmptyWorkspace(props: { onZone(): void }) {
   const { t } = useI18n();
   const { library } = useClients();
   const { org = '' } = useParams();
@@ -55,7 +55,7 @@ function EmptyWorkspace() {
   return (
     <Form onSubmit={create} submit={t('app.adminWorkspaces.create')}>
       <Field name="name" label={t('app.adminWorkspaces.name')} required autoComplete="off" />
-      <TimeZoneField name="time_zone" label={t('app.adminWorkspaces.timeZone')} />
+      <TimeZoneField name="time_zone" label={t('app.adminWorkspaces.timeZone')} onChange={props.onZone} />
       <TextAreaField name="description" label={t('app.adminWorkspaces.description')} rows={2} />
     </Form>
   );
@@ -342,8 +342,8 @@ function TemplateWorkspace(props: {
           label={t('app.adminWorkspaces.template')}
           options={props.templates.map((item) => ({ value: item.id, label: item.name }))}
           value={chosen}
-          onChange={(event) => {
-            setChosen(event.currentTarget.value);
+          onChange={(value) => {
+            setChosen(value);
             setChecked(null);
           }}
         />
@@ -450,7 +450,12 @@ export function NewWorkspacePage() {
             begun.current = true;
           }}
         >
-          <EmptyWorkspace />
+          {/* A list picked from with a mouse has no change event of the browser's. */}
+          <EmptyWorkspace
+            onZone={() => {
+              begun.current = true;
+            }}
+          />
         </div>
       )}
       {(from === 'installed' || from === 'file') && <TemplateWorkspace key={from} from={from} templates={installed} />}

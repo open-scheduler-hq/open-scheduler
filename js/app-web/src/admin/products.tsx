@@ -4,8 +4,9 @@
  * one is switched off (its pages hide from everyone, its data stays) and on again, or its data deleted after its
  * name is typed. Below, "Try it with sample data".
  */
+import Button from '@mui/material/Button';
 import type { Problem } from '@open-scheduler/core';
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { problemOf, unwrap } from '../api/problems';
 import type { ProductStateOut } from '../api/types';
@@ -17,8 +18,10 @@ import { SamplePanel } from '../products/sample-panel';
 import { useShell } from '../products/shell-data';
 import { ProductWizard } from '../products/wizard';
 import { useClients } from '../session/session';
+import { Actions } from '../ui/actions';
 import { ConfirmButton } from '../ui/confirm-button';
 import { Dialog } from '../ui/dialog';
+import { Field } from '../ui/field';
 import { Loaded } from '../ui/loaded';
 import { Page } from '../ui/page';
 
@@ -137,7 +140,6 @@ function ProductCard(props: { organization: string; product: ProductStateOut; ch
 /** "Delete the product's data": a dialog saying what goes, its button enabled once the product's name is typed. */
 function DeleteProduct(props: { name: string; onDelete(): Promise<void> }) {
   const { t } = useI18n();
-  const id = useId();
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
@@ -162,29 +164,25 @@ function DeleteProduct(props: { name: string; onDelete(): Promise<void> }) {
       {open && (
         <Dialog title={t('app.products.deleteTitle', { name: props.name })} onClose={() => setOpen(false)}>
           <p>{t('app.products.deleteGoes')}</p>
-          <div className="field">
-            <label htmlFor={`${id}-name`}>{t('app.products.typeName', { name: props.name })}</label>
-            <input
-              id={`${id}-name`}
-              autoComplete="off"
-              spellCheck={false}
-              value={typed}
-              onChange={(event) => setTyped(event.currentTarget.value)}
-            />
-          </div>
-          <div className="form-actions">
-            <button
-              type="button"
-              className="button danger"
+          <Field
+            name="name"
+            label={t('app.products.typeName', { name: props.name })}
+            autoComplete="off"
+            spellCheck={false}
+            value={typed}
+            onChange={(event) => setTyped(event.currentTarget.value)}
+          />
+          <Actions>
+            <Button
+              variant="contained"
+              color="error"
               disabled={typed !== props.name || busy}
               onClick={() => void remove()}
             >
               {t('app.delete')}
-            </button>
-            <button type="button" className="button" onClick={() => setOpen(false)}>
-              {t('app.cancel')}
-            </button>
-          </div>
+            </Button>
+            <Button onClick={() => setOpen(false)}>{t('app.cancel')}</Button>
+          </Actions>
         </Dialog>
       )}
     </>

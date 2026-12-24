@@ -15,6 +15,7 @@ import type { WeekPatternIn } from '../../api/types';
 import { useApi } from '../../api/use-api';
 import { useI18n } from '../../i18n/provider';
 import { useClients } from '../../session/session';
+import { DayField } from '../../ui/day-field';
 import { Field, FieldGroup } from '../../ui/field';
 import { Form } from '../../ui/form';
 import { Loaded } from '../../ui/loaded';
@@ -150,19 +151,17 @@ function ClosedDays(props: { defaultValue: readonly CalendarException[] }) {
           <FieldGroup key={row.id} name={at} legend={t('app.equipment.settings.closedDay', { n: index + 1 })}>
             <input type="hidden" name={`${at}.origin`} value={row.origin ?? ''} />
             <div className="equipment-closed-day">
-              <Field
+              <DayField
                 name={`${at}.start_date`}
                 label={t('app.equipment.settings.firstDay')}
-                type="date"
                 value={row.first}
-                onChange={(event) => change(row.id, { first: event.currentTarget.value })}
+                onChange={(value) => change(row.id, { first: value })}
               />
-              <Field
+              <DayField
                 name={`${at}.end_date`}
                 label={t('app.equipment.settings.lastDay')}
-                type="date"
                 value={row.last}
-                onChange={(event) => change(row.id, { last: event.currentTarget.value })}
+                onChange={(value) => change(row.id, { last: value })}
               />
               <Field
                 name={`${at}.name`}

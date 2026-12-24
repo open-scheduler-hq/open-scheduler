@@ -26,6 +26,7 @@ import { useI18n } from '../../i18n/provider';
 import { useWorkspaceToday } from '../../pages/workspace-today';
 import { guardCell, writeCsv } from '../../people/csv';
 import { useClients } from '../../session/session';
+import { DayField } from '../../ui/day-field';
 import { Loaded } from '../../ui/loaded';
 import { Page } from '../../ui/page';
 import type { BuiltinPageProps } from '../builtin';
@@ -406,7 +407,7 @@ function Report(props: { organization: string; workspace: string; data: Equipmen
   const refusal = (field: 'first' | 'last') =>
     bounds && 'field' in bounds && bounds.field === field
       ? t(`app.equipment.reports.${bounds.code}`, { days: MAX_DAYS })
-      : null;
+      : undefined;
   const download = () => {
     // The mark tells Excel the file is UTF-8.
     const blob = new Blob(['﻿', reportCsv(shown, tag, t)], { type: 'text/csv;charset=utf-8' });
@@ -478,17 +479,17 @@ function Report(props: { organization: string; workspace: string; data: Equipmen
         {choice === CUSTOM && (
           <>
             <DayField
-              id={`${id}-first`}
+              name="first"
               label={t('app.equipment.reports.first')}
               value={custom.first}
-              refusal={refusal('first')}
+              error={refusal('first')}
               onChange={(value) => setCustom((was) => ({ ...was, first: value }))}
             />
             <DayField
-              id={`${id}-last`}
+              name="last"
               label={t('app.equipment.reports.last')}
               value={custom.last}
-              refusal={refusal('last')}
+              error={refusal('last')}
               onChange={(value) => setCustom((was) => ({ ...was, last: value }))}
             />
           </>
@@ -529,33 +530,5 @@ function Report(props: { organization: string; workspace: string; data: Equipmen
         </Loaded>
       )}
     </>
-  );
-}
-
-/** A day of other dates, with what keeps it from being read said under it. */
-export function DayField(props: {
-  id: string;
-  label: string;
-  value: string;
-  refusal: string | null;
-  onChange(value: string): void;
-}) {
-  return (
-    <div className="field">
-      <label htmlFor={props.id}>{props.label}</label>
-      <input
-        id={props.id}
-        type="date"
-        value={props.value}
-        aria-invalid={props.refusal ? true : undefined}
-        aria-describedby={props.refusal ? `${props.id}-refusal` : undefined}
-        onChange={(event) => props.onChange(event.target.value)}
-      />
-      {props.refusal && (
-        <p id={`${props.id}-refusal`} className="field-error">
-          {props.refusal}
-        </p>
-      )}
-    </div>
   );
 }

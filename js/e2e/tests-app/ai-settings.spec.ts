@@ -5,8 +5,10 @@
  * answers too, and the organization's AI status turns on. The app runs with `OPEN_SCHEDULER_AI_PRIVATE_NETWORKS=true`,
  * since the stub is on the loopback.
  */
+
 import { openFromMenu, openSection } from './admin';
 import { asPerson, llmAnswers, PEOPLE, readSeed } from './api';
+import { choose } from './controls';
 import { expect, test } from './fixtures';
 import { signIn } from './session';
 import { textsOf } from './texts';
@@ -23,7 +25,7 @@ test("Alice sets the instance's provider, tests it, and her organization uses it
 
   await openFromMenu(page, PEOPLE.alice, 'app.shell.instanceAdministration', t);
   await openSection(page, 'app.instance.title', 'app.instance.ai', t);
-  await page.getByLabel(t('app.ai.provider'), { exact: true }).selectOption('openai_compatible');
+  await choose(page.getByLabel(t('app.ai.provider'), { exact: true }), { value: 'openai_compatible' });
   await page.getByLabel(t('app.ai.model'), { exact: true }).fill(MODEL);
   await page.getByLabel(t('app.ai.baseUrl'), { exact: true }).fill(STUB);
   await page.getByRole('button', { name: t('app.save'), exact: true }).click();
@@ -33,7 +35,7 @@ test("Alice sets the instance's provider, tests it, and her organization uses it
 
   await page.goto(`/o/${organization}/admin/organization`);
   await openSection(page, 'app.admin.title', 'app.admin.ai', t);
-  await page.getByLabel(t('app.ai.mode'), { exact: true }).selectOption('instance');
+  await choose(page.getByLabel(t('app.ai.mode'), { exact: true }), { value: 'instance' });
   await page.getByRole('button', { name: t('app.save'), exact: true }).click();
   await expect(page.getByRole('status')).toHaveText(t('app.admin.saved'));
   await expect(page.getByText(/^Requests use .*, model stub-model \(the instance's key\)\.$/)).toBeVisible();

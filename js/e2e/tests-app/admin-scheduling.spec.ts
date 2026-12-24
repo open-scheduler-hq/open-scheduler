@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { misplacedChoices, openSection, unstyledButtons } from './admin';
 import { every, invite, PEOPLE, personFor, readSeed, signedIn } from './api';
+import { choicesOf, choose } from './controls';
 import { expect, test } from './fixtures';
 import { signIn } from './session';
 import { textsOf } from './texts';
@@ -34,7 +35,7 @@ test('Alice makes a workspace, exports it, makes another from the file, and dele
   await page.getByRole('link', { name: t('app.adminWorkspaces.new'), exact: true }).click();
   await expect(heading(page)).toHaveText(t('app.adminWorkspaces.new'));
   await page.getByLabel(t('app.adminWorkspaces.name'), { exact: true }).fill(name);
-  await page.getByLabel(t('app.adminWorkspaces.timeZone'), { exact: true }).selectOption('Europe/Berlin');
+  await choose(page.getByLabel(t('app.adminWorkspaces.timeZone'), { exact: true }), { value: 'Europe/Berlin' });
   await page.getByRole('button', { name: t('app.adminWorkspaces.create'), exact: true }).click();
   await expect(heading(page)).toHaveText(name);
 
@@ -103,7 +104,7 @@ test('Alice makes a resource type with a choice, a calendar with Bavaria’s hol
   await page.getByRole('button', { name: t('app.fieldDefs.add'), exact: true }).click();
   const field = page.getByRole('group', { name: t('app.fieldDefs.row', { n: 1 }) });
   await field.getByLabel(t('app.fieldDefs.label'), { exact: true }).fill('Floor');
-  await field.getByLabel(t('app.fieldDefs.type'), { exact: true }).selectOption('select');
+  await choose(field.getByLabel(t('app.fieldDefs.type'), { exact: true }), { value: 'select' });
   await field.getByLabel(t('app.fieldDefs.options'), { exact: true }).fill('1=First\n2=Second');
   await page.getByRole('button', { name: t('app.resourceTypes.create'), exact: true }).click();
   await expect(heading(page)).toHaveText(type);
@@ -113,13 +114,13 @@ test('Alice makes a resource type with a choice, a calendar with Bavaria’s hol
   await page.getByRole('link', { name: t('app.calendars.new'), exact: true }).click();
   await expect(heading(page)).toHaveText(t('app.calendars.new'));
   await page.getByLabel(t('app.calendars.name'), { exact: true }).fill(calendar);
-  await page.getByLabel(t('app.calendars.timeZone'), { exact: true }).selectOption('Europe/Berlin');
+  await choose(page.getByLabel(t('app.calendars.timeZone'), { exact: true }), { value: 'Europe/Berlin' });
   await page.getByRole('button', { name: t('app.calendars.addHolidays'), exact: true }).click();
   const holidays = page.getByRole('group', { name: t('app.calendars.holidayRow', { n: 1 }) });
-  await holidays.getByLabel(t('app.calendars.country'), { exact: true }).selectOption('DE');
+  await choose(holidays.getByLabel(t('app.calendars.country'), { exact: true }), { value: 'DE' });
   const region = holidays.getByLabel(t('app.calendars.region'), { exact: true });
-  await expect(region.locator('option[value="BY"]')).toHaveCount(1);
-  await region.selectOption('BY');
+  await expect.poll(() => choicesOf(region)).toContain('Bayern');
+  await choose(region, { value: 'BY' });
   await page.getByRole('button', { name: t('app.calendars.create'), exact: true }).click();
   await expect(heading(page)).toHaveText(calendar);
   const year = new Date().getUTCFullYear();
@@ -138,9 +139,9 @@ test('Alice makes a resource type with a choice, a calendar with Bavaria’s hol
   for (const [index, name] of [`Bench ${run}A`, `Bench ${run}B`, lena.name].entries()) {
     await page.getByRole('link', { name: t('app.resources.new'), exact: true }).click();
     await expect(heading(page)).toHaveText(t('app.resources.new'));
-    await page.getByLabel(t('app.resources.type'), { exact: true }).selectOption({ label: type });
+    await choose(page.getByLabel(t('app.resources.type'), { exact: true }), type);
     await page.getByLabel(t('app.resources.name'), { exact: true }).fill(name);
-    if (index === 0) await page.getByLabel('Floor', { exact: true }).selectOption('2');
+    if (index === 0) await choose(page.getByLabel('Floor', { exact: true }), { value: '2' });
     if (index === 2) {
       await page.getByRole('combobox', { name: t('app.resources.findPerson') }).fill(lena.name);
       await page.getByRole('option', { name: lena.name, exact: true }).click();
@@ -213,7 +214,7 @@ test('Alice makes a webhook whose secret shows once, pings it, opens Plugins and
   // The bookings of a workspace as CSV, under the server's name, with a header row.
   await openSection(page, AREA, 'app.admin.data', t);
   const bookings = page.getByRole('form', { name: t('app.data.bookings') });
-  await bookings.getByLabel(t('app.data.workspace'), { exact: true }).selectOption({ label: workspace.name });
+  await choose(bookings.getByLabel(t('app.data.workspace'), { exact: true }), workspace.name);
   const [csv] = await Promise.all([
     page.waitForEvent('download'),
     bookings.getByRole('button', { name: t('app.data.downloadBookings'), exact: true }).click(),
@@ -247,10 +248,12 @@ test('the new forms show each checkbox and radio beside its label, and style the
   await page.goto(`/o/${organization}/admin/advanced/calendars/new`);
   await expect(heading(page)).toHaveText(t('app.calendars.new'));
   await page.getByRole('button', { name: t('app.calendars.addHolidays'), exact: true }).click();
-  await page
-    .getByRole('group', { name: t('app.calendars.holidayRow', { n: 1 }) })
-    .getByLabel(t('app.calendars.country'), { exact: true })
-    .selectOption('DE');
+  await choose(
+    page
+      .getByRole('group', { name: t('app.calendars.holidayRow', { n: 1 }) })
+      .getByLabel(t('app.calendars.country'), { exact: true }),
+    { value: 'DE' },
+  );
   await page.getByRole('button', { name: t('app.calendars.addException'), exact: true }).click();
   await page
     .getByRole('group', { name: t('app.calendars.exceptionRow', { n: 1 }) })

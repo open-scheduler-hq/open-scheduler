@@ -164,7 +164,7 @@ function QuotaFields(props: {
         options={UNITS.map((value) => ({ value, label: t(`app.quotas.unit.${value}`) }))}
         defaultValue={quota?.unit ?? 'days'}
         disabled={disabled || quota !== null}
-        onChange={(event) => setUnit(event.currentTarget.value)}
+        onChange={setUnit}
       />
       <SelectField
         name="per"
@@ -173,7 +173,7 @@ function QuotaFields(props: {
         options={PERS.map((value) => ({ value, label: t(`app.quotas.per.${value}`) }))}
         defaultValue={quota?.per ?? 'user'}
         disabled={disabled || quota !== null}
-        onChange={(event) => setPer(event.currentTarget.value)}
+        onChange={setPer}
       />
       <SelectField
         name="period"
@@ -181,7 +181,7 @@ function QuotaFields(props: {
         options={PERIODS.map((value) => ({ value, label: t(`app.quotas.period.${value}`) }))}
         defaultValue={quota?.period ?? 'year'}
         disabled={disabled}
-        onChange={(event) => setPeriod(event.currentTarget.value)}
+        onChange={setPeriod}
       />
       <div hidden={!yearly(period)}>
         <SelectField

@@ -8,6 +8,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NARROW_PX } from '../src/shell/narrow';
 import { json, refused } from './fake-api';
+import { mediaOf } from './pointer';
 import { apiFor, renderApp, sessionOut } from './render';
 
 function world(directory: { ready: boolean; can: string[] } | null) {
@@ -51,15 +52,7 @@ describe('the organization’s People entries', () => {
 
   it('are under More on a phone', async () => {
     vi.spyOn(window, 'matchMedia').mockImplementation(
-      (query: string) =>
-        ({
-          matches: query.includes(`max-width: ${NARROW_PX - 0.02}px`),
-          media: query,
-          addEventListener: () => undefined,
-          removeEventListener: () => undefined,
-          addListener: () => undefined,
-          removeListener: () => undefined,
-        }) as unknown as MediaQueryList,
+      mediaOf((query) => query.includes(`max-width: ${NARROW_PX - 0.02}px`)),
     );
     renderApp('/o/a/my', world({ ready: true, can: [] }));
     const bar = await screen.findByRole('navigation', { name: 'Navigation' });

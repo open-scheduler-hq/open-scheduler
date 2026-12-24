@@ -15,6 +15,7 @@ import { readFileSync } from 'node:fs';
 import type { Browser, BrowserContextOptions, Locator, Page } from '@playwright/test';
 import { openRowActions } from './admin';
 import { type Api, addDays, every, invite, PEOPLE, type Person, person, signedIn } from './api';
+import { choose, dayField, expectChosen, expectDay, expectNoWords, setDay, setTime } from './controls';
 import { expect, problems, test, watch } from './fixtures';
 import { signIn } from './session';
 import { type Language, textsOf } from './texts';
@@ -65,7 +66,7 @@ const WORDS = {
 /** The engine's words, which Equipment's pages never say (M10 spec §9); "booking" is Equipment's own. */
 const ENGINE = /workspace|resource|arbeitsbereich|ressource|buchungstyp|buchungsart/i;
 async function speaksEquipment(page: Page): Promise<void> {
-  await expect(page.getByRole('main')).not.toContainText(ENGINE);
+  await expectNoWords(page, ENGINE);
 }
 
 /** A message with its `{name}` and `{name, number}` placeholders filled, which `textsOf` leaves as they are. */
@@ -197,7 +198,7 @@ async function catalogueFits(page: Page): Promise<void> {
       const name = entry.querySelector('.catalogue-entry-name')?.textContent ?? '';
       const middles = [
         ...entry.querySelectorAll(
-          ':scope > .catalogue-actions > .button, :scope > .catalogue-actions .disclosure-button',
+          ':scope > .catalogue-actions > button, :scope > .catalogue-actions .disclosure-button',
         ),
       ].map((control) => {
         const box = control.getBoundingClientRect();
@@ -289,9 +290,10 @@ for (const run of RUNS) {
       await page.getByRole('link', { name: t('app.equipment.catalogue.addCategory'), exact: true }).click();
       await expect(viewHeading(page)).toHaveText(t('app.equipment.admin.newCategory'));
       await page.getByLabel(t('app.equipment.catalogue.name'), { exact: true }).fill(words.category);
-      await page
-        .getByLabel(t('app.equipment.catalogue.kind'), { exact: true })
-        .selectOption({ label: t('app.equipment.catalogue.kind.loan') });
+      await choose(
+        page.getByLabel(t('app.equipment.catalogue.kind'), { exact: true }),
+        t('app.equipment.catalogue.kind.loan'),
+      );
       await page.getByRole('button', { name: t('app.equipment.catalogue.createCategory'), exact: true }).click();
       await expect(said(page, t('app.equipment.catalogue.categoryAdded', { name: words.category }))).toBeVisible();
       await expect(viewHeading(page)).toHaveText(t('app.equipment.admin.category'));
@@ -301,11 +303,9 @@ for (const run of RUNS) {
       await page.getByRole('link', { name: t('app.equipment.catalogue.back'), exact: true }).click();
       await page.getByRole('link', { name: t('app.equipment.catalogue.addItem'), exact: true }).click();
       await expect(viewHeading(page)).toHaveText(t('app.equipment.admin.newItem'));
-      await page
-        .getByLabel(t('app.equipment.catalogue.category'), { exact: true })
-        .selectOption({ label: words.category });
+      await choose(page.getByLabel(t('app.equipment.catalogue.category'), { exact: true }), words.category);
       await page.getByLabel(t('app.equipment.catalogue.name'), { exact: true }).fill(words.item);
-      await page.getByLabel(t('app.equipment.catalogue.place'), { exact: true }).selectOption({ label: made.site });
+      await choose(page.getByLabel(t('app.equipment.catalogue.place'), { exact: true }), made.site);
       const picker = page.locator('.custom-fields .os-image-field');
       await picker
         .getByLabel(t('ui.form.image_choose'), { exact: true })
@@ -429,7 +429,9 @@ for (const run of RUNS) {
       const nodes = await library<{ id: string; label: string }[]>('GET', `/workspaces/${made.workspace}/nodes`);
       const groupNode = nodes.find((node) => node.label === words.group);
       await expect(page).toHaveURL(new RegExp(`[?&]qr=${groupNode?.id}`));
-      await expect(page.getByLabel(t('app.equipment.qr.part'), { exact: true })).toHaveValue(groupNode?.id ?? 'none');
+      await expectChosen(page.getByLabel(t('app.equipment.qr.part'), { exact: true }), {
+        value: groupNode?.id ?? 'none',
+      });
       await speaksEquipment(page);
 
       // The borrower is given a qualification for the category.
@@ -439,9 +441,7 @@ for (const run of RUNS) {
       const give = page.getByRole('dialog', { name: t('app.equipment.qualifications.give') });
       await give.getByRole('combobox', { name: t('app.equipment.qualifications.findPerson') }).fill(made.borrower.name);
       await give.getByRole('option', { name: made.borrower.name, exact: true }).click();
-      await give
-        .getByLabel(t('app.equipment.qualifications.qualifiedFor'), { exact: true })
-        .selectOption({ label: words.category });
+      await choose(give.getByLabel(t('app.equipment.qualifications.qualifiedFor'), { exact: true }), words.category);
       await give.getByRole('button', { name: t('app.equipment.qualifications.giveSubmit'), exact: true }).click();
       await expect(give).toHaveCount(0);
       await expect(
@@ -459,7 +459,7 @@ for (const run of RUNS) {
       const hours = page.getByRole('region', { name: t('app.equipment.settings.hours'), exact: true });
       await hours.getByRole('button', { name: t('app.equipment.settings.addClosedDay'), exact: true }).click();
       const closed = hours.getByRole('group', { name: t('app.equipment.settings.closedDay', { n: 1 }), exact: true });
-      await closed.getByLabel(t('app.equipment.settings.firstDay'), { exact: true }).fill(closedDay);
+      await setDay(closed.getByLabel(t('app.equipment.settings.firstDay'), { exact: true }), closedDay);
       await closed.getByLabel(t('app.equipment.settings.dayName'), { exact: true }).fill(words.closed);
       await speaksEquipment(page);
       await hours
@@ -475,18 +475,19 @@ for (const run of RUNS) {
         expect.objectContaining({ start_date: closedDay, end_date: closedDay, name: words.closed }),
       ]);
       await page.reload();
-      await expect(
+      await expectDay(
         page
           .getByRole('group', { name: t('app.equipment.settings.closedDay', { n: 1 }), exact: true })
           .getByLabel(t('app.equipment.settings.firstDay'), { exact: true }),
-      ).toHaveValue(closedDay);
+        closedDay,
+      );
 
       // The borrower books the meeting room a week ahead on Rooms.
       const ben = await pageOf(browser, { ...run.use, baseURL }, made.borrower, t);
       // No waiting for the calendar: a dialog opened while it and the plugins' texts still come must stay open.
       await ben.goto(`${base}/calendar`);
       await expect(heading(ben)).toHaveText(words.rooms);
-      await expect(ben.getByLabel(t('app.equipment.rooms.room'), { exact: true })).toHaveValue(made.room);
+      await expectChosen(ben.getByLabel(t('app.equipment.rooms.room'), { exact: true }), { value: made.room });
       await speaksEquipment(ben);
       const bookButton = ben
         .getByRole('main')
@@ -512,8 +513,8 @@ for (const run of RUNS) {
         await book();
         wanted.push(`${roomDay} 08:15–08:45`);
         await bookButton.click();
-        await expect(dialog.getByLabel(t('app.equipment.book.day'), { exact: true })).toHaveValue(roomDay);
-        await expect(dialog.getByLabel(t('app.equipment.book.from'), { exact: true })).toHaveValue('09:00');
+        await expectDay(dayField(dialog, t('app.equipment.book.day')), roomDay);
+        await expectDay(dialog.getByLabel(t('app.equipment.book.from'), { exact: true }), '09:00');
         await dialog.getByLabel(t('app.equipment.book.note'), { exact: true }).fill(words.note);
         await book();
         wanted.push(`${roomDay} 09:00–10:00`);
@@ -525,9 +526,9 @@ for (const run of RUNS) {
       } else {
         // The phone's way: "Book", with the day and the times picked in the dialog.
         await bookButton.click();
-        await dialog.getByLabel(t('app.equipment.book.day'), { exact: true }).fill(roomDay);
-        await dialog.getByLabel(t('app.equipment.book.from'), { exact: true }).fill('10:00');
-        await dialog.getByLabel(t('app.equipment.book.to'), { exact: true }).fill('11:00');
+        await setDay(dayField(dialog, t('app.equipment.book.day')), roomDay);
+        await setTime(dialog.getByLabel(t('app.equipment.book.from'), { exact: true }), '10:00');
+        await setTime(dialog.getByLabel(t('app.equipment.book.to'), { exact: true }), '11:00');
         await book();
         wanted.push(`${roomDay} 10:00–11:00`);
       }

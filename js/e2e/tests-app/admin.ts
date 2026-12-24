@@ -49,7 +49,9 @@ export function misplacedChoices(page: Page): Promise<string[]> {
     const found: string[] = [];
     for (const input of main.querySelectorAll<HTMLInputElement>('input[type="checkbox"], input[type="radio"]')) {
       const label = input.closest('label');
-      const box = input.getBoundingClientRect();
+      // MUI's own input lies unseen over the box it draws, as large as what a finger may press.
+      const drawn = getComputedStyle(input).opacity === '0' ? (input.nextElementSibling ?? input) : input;
+      const box = drawn.getBoundingClientRect();
       if (!label || box.width === 0) continue;
       const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
       let line: DOMRect | undefined;
@@ -70,11 +72,14 @@ export function misplacedChoices(page: Page): Promise<string[]> {
   });
 }
 
-/** The buttons in `main` without the app's button style, as their text. */
+/** The buttons in `main` that nothing styles, as their text: they have the browser's font, not the page's. */
 export function unstyledButtons(page: Page): Promise<string[]> {
-  return page
-    .locator('main button:not(.button, .menu-button, .disclosure-button)')
-    .evaluateAll((buttons) => buttons.map((button) => button.textContent?.trim() ?? ''));
+  return page.locator('main button').evaluateAll((buttons) => {
+    const { fontFamily } = getComputedStyle(document.body);
+    return buttons
+      .filter((button) => getComputedStyle(button).fontFamily !== fontFamily)
+      .map((button) => button.textContent?.trim() ?? '');
+  });
 }
 
 /** The headers of `table` that take more than one line, as `text: lines` (a word broken inside reads as two). */

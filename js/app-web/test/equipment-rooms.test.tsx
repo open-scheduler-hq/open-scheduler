@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { forbiddenIn } from '../src/products/equipment/admin-words';
 import type { equipmentRegistry } from '../src/products/equipment/words';
 import { pluginOut, resourceOut } from './admin';
-import { appCss } from './css';
+import { addSheet, removeSheets } from './css';
 import { BORROWER, EQUIPMENT_WORKSPACE, equipmentBooking, isDryRun, ROOMS } from './equipment';
 import { ADMIN_NODES, ADMIN_RESOURCES, adminWorld, pageText, resourcesAnswer } from './equipment-admin';
 import { csvMessages, type Handler, json, productsMessages, refused } from './fake-api';
@@ -518,14 +518,12 @@ describe('the words', () => {
 
 describe('the style sheet', () => {
   afterEach(() => {
-    document.head.innerHTML = '';
+    removeSheets();
     document.body.innerHTML = '';
   });
 
   it('draws the period’s moves without the box a field set has, as the view switch beside them', () => {
-    const style = document.createElement('style');
-    style.textContent = appCss();
-    document.head.append(style);
+    addSheet();
     document.body.innerHTML =
       '<fieldset class="equipment-rooms-nav"></fieldset><fieldset class="view-switch"></fieldset>';
     const of = (selector: string) => getComputedStyle(document.querySelector(selector) as Element);

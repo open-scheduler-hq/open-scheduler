@@ -13,6 +13,7 @@ import type { LocationOut, Person, ResourceTypeOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
+import { DayField } from '../ui/day-field';
 import { Field, FieldGroup, SelectField } from '../ui/field';
 import { Form } from '../ui/form';
 import { BUILT_IN, fieldLabel, optionsOf } from './person-type';
@@ -125,8 +126,8 @@ export function PersonForm(props: {
         disabled={!all}
         options={props.locations.map((item) => ({ value: item.id, label: item.name }))}
       />
-      <Field name="fields.joined" type="date" label={label('joined')} defaultValue={value('joined')} disabled={!all} />
-      <Field name="fields.left" type="date" label={label('left')} defaultValue={value('left')} disabled={!all} />
+      <DayField name="fields.joined" label={label('joined')} defaultValue={value('joined')} disabled={!all} />
+      <DayField name="fields.left" label={label('left')} defaultValue={value('left')} disabled={!all} />
       {custom.length > 0 && (
         <CustomFields defs={custom} values={before} name="fields" handle={handle} readOnly={!all} />
       )}

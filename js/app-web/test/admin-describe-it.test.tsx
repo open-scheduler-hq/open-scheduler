@@ -9,6 +9,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SETUP_POLL } from '../src/admin/describe-it';
 import { adminApi, sent, workspaceOut } from './admin';
+import { choose, chosen, mouse } from './controls';
 import { type FakeRequest, type Handler, json, refused } from './fake-api';
 import { renderApp } from './render';
 
@@ -281,11 +282,17 @@ describe('Describe it', () => {
       () => expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Ops'),
     ],
     [
+      'the time zone picked with the mouse',
+      () => choose(screen.getByLabelText('Time zone', { exact: false }), 'Asia/Tokyo'),
+      () => expect(chosen(screen.getByLabelText('Time zone', { exact: false }))).toBe('Asia/Tokyo'),
+    ],
+    [
       'another start chosen',
       () => fireEvent.click(screen.getByLabelText('A template file')),
       () => expect(screen.getByLabelText('Template file')).toBeTruthy(),
     ],
-  ])('keeps %s before the AI’s status is read, and resumes a setup once chosen', async (_, begin, kept) => {
+  ])('keeps %s before the AI’s status is read, and resumes a setup once chosen', async (what, begin, kept) => {
+    if (what.includes('mouse')) mouse();
     window.sessionStorage.setItem(
       STORED,
       JSON.stringify({ id: 's-1', description: 'Three microscopes', locale: 'en', samples: false }),
@@ -297,7 +304,7 @@ describe('Describe it', () => {
     });
     renderApp('/o/a/admin/advanced/workspaces/new', api({ 'GET /api/v1/plugins/ai/status': () => status }));
     await screen.findByLabelText('Name');
-    begin();
+    await begin();
     answer(json({ setup: true, booking: false, mcp: false }));
     const choice = (await screen.findByLabelText('Describe it')) as HTMLInputElement;
     await act(tick); // the choice shows a moment before a setup would be resumed

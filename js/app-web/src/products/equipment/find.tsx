@@ -39,6 +39,7 @@ import { useI18n } from '../../i18n/provider';
 import { BookIt } from '../../pages/book-it';
 import { MAX_PAGES } from '../../reads/pages';
 import { useClients } from '../../session/session';
+import { DayField, TimeField } from '../../ui/day-field';
 import { Loaded, ShowMore } from '../../ui/loaded';
 import { Page } from '../../ui/page';
 import type { BuiltinPageProps } from '../builtin';
@@ -728,44 +729,43 @@ function FindForm(props: {
   const { t } = useI18n();
   const { choice, errors, onChange } = props;
   const id = useId();
-  const seconds = props.step * 60;
   return (
     <search className="equipment-find" aria-label={t('app.equipment.find.search')}>
       <div className="equipment-find-times">
-        <TimeInput
+        <DayField
+          name="startDay"
           label={t('app.equipment.find.startDay')}
-          type="date"
           value={choice.startDay}
           error={errors.start}
           errorId={`${id}-start`}
+          showError={false}
           onChange={(value) => onChange({ startDay: value })}
         />
-        <TimeInput
+        <TimeField
+          name="startTime"
           label={t('app.equipment.find.startTime')}
-          type="time"
-          step={seconds}
+          step={props.step}
           value={choice.startTime}
           error={errors.start}
           errorId={`${id}-start`}
-          showError
           onChange={(value) => onChange({ startTime: value })}
         />
-        <TimeInput
+        <DayField
+          name="endDay"
           label={t('app.equipment.find.endDay')}
-          type="date"
           value={choice.endDay}
           error={errors.end}
           errorId={`${id}-end`}
+          showError={false}
           onChange={(value) => onChange({ endDay: value })}
         />
-        <TimeInput
+        <TimeField
+          name="endTime"
           label={t('app.equipment.find.endTime')}
-          type="time"
-          step={seconds}
+          step={props.step}
           value={choice.endTime}
           error={errors.end}
           errorId={`${id}-end`}
-          showError
           onChange={(value) => onChange({ endTime: value })}
         />
       </div>
@@ -826,39 +826,6 @@ function FindForm(props: {
         {t('app.equipment.find.onlyFree')}
       </label>
     </search>
-  );
-}
-
-/** A day or a time of the search, with what is wrong with it beside it (`showError`: this one says it). */
-function TimeInput(props: {
-  label: string;
-  type: 'date' | 'time';
-  value: string;
-  step?: number;
-  error: string | undefined;
-  errorId: string;
-  showError?: boolean;
-  onChange(value: string): void;
-}) {
-  const id = useId();
-  return (
-    <div className="field">
-      <label htmlFor={id}>{props.label}</label>
-      <input
-        id={id}
-        type={props.type}
-        value={props.value}
-        step={props.step}
-        aria-invalid={props.error ? true : undefined}
-        aria-describedby={props.error ? props.errorId : undefined}
-        onChange={(event) => props.onChange(event.target.value)}
-      />
-      {props.error && props.showError && (
-        <p id={props.errorId} className="field-error">
-          {props.error}
-        </p>
-      )}
-    </div>
   );
 }
 

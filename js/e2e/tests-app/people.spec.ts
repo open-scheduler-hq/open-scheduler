@@ -7,6 +7,7 @@
  */
 import type { Page } from '@playwright/test';
 import { mails, PEOPLE, readSeed } from './api';
+import { choose, expectChosen } from './controls';
 import { expect, test } from './fixtures';
 import { signIn } from './session';
 import { type Language, textsOf } from './texts';
@@ -63,15 +64,15 @@ test('People: the lists, an import, a week and a location, a new location, an in
       `Name;E-Mail;Team;Manager\n${ana.name};${ana.email};${team};\n${bo.name};${bo.email};${team};${ana.email}\n`,
     ),
   });
-  await expect(page.getByRole('combobox', { name: 'E-Mail' })).toHaveValue('field.email');
-  await expect(page.getByRole('combobox', { name: 'Manager' })).toHaveValue('field.manager');
+  await expectChosen(page.getByRole('combobox', { name: 'E-Mail' }), { value: 'field.email' });
+  await expectChosen(page.getByRole('combobox', { name: 'Manager' }), { value: 'field.manager' });
   await page.getByRole('button', { name: t('app.people.import.check') }).click();
   const rows = page.getByRole('table', { name: t('app.people.import.rows') });
   await expect(rows.getByText(t('app.people.import.outcome.create'), { exact: true })).toHaveCount(2);
   await page.getByRole('button', { name: t('app.people.import.apply') }).click();
   await expect(status(plural.imported)).toBeVisible();
   await page.getByRole('link', { name: t('app.people.backToList') }).click();
-  await page.getByRole('combobox', { name: teamLabel }).selectOption({ label: team });
+  await choose(page.getByRole('combobox', { name: teamLabel }), team);
   const list = page.getByRole('table', { name: t('app.people.title') });
   await expect(list.getByRole('link', { name: ana.name })).toBeVisible();
   await expect(list.getByRole('link', { name: bo.name })).toBeVisible();
@@ -81,12 +82,14 @@ test('People: the lists, an import, a week and a location, a new location, an in
   await page.getByRole('button', { name: t('app.locations.add') }).click();
   const added = page.getByRole('form', { name: t('app.locations.add') });
   await added.getByRole('textbox', { name: t('app.locations.name') }).fill(berlin);
-  await added.getByRole('combobox', { name: t('app.start.timeZone') }).selectOption('Europe/Berlin');
+  await choose(added.getByRole('combobox', { name: t('app.start.timeZone') }), { value: 'Europe/Berlin' });
   await added.getByRole('button', { name: t('app.locations.addButton'), exact: true }).click();
   await expect(status(t('app.locations.added', { name: berlin }))).toBeVisible();
 
   await page.goto(`/o/${org}/people`);
   await page.getByRole('searchbox', { name: t('app.people.search') }).fill(bo.name);
+  // The search asks a moment later, and its answer moves the rows: a click before it can miss.
+  await expect(list.getByRole('link')).toHaveText([bo.name]);
   await page.getByRole('link', { name: bo.name }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(bo.name);
   await page.getByRole('checkbox', { name: t('app.people.locationWeek') }).uncheck();
@@ -97,18 +100,19 @@ test('People: the lists, an import, a week and a location, a new location, an in
     .click();
   await page.getByRole('button', { name: t('app.people.saveWeek') }).click();
   await expect(status(t('app.people.weekSaved'))).toBeVisible();
-  await page.getByRole('combobox', { name: t('app.people.field.location') }).selectOption({ label: berlin });
+  await choose(page.getByRole('combobox', { name: t('app.people.field.location') }), berlin);
   await page.getByRole('button', { name: t('app.people.save'), exact: true }).click();
   await expect(status(t('app.people.saved'))).toBeVisible();
 
   await page.goto(`/o/${org}/people`);
-  await page.getByRole('combobox', { name: t('app.people.field.location') }).selectOption({ label: berlin });
+  await choose(page.getByRole('combobox', { name: t('app.people.field.location') }), berlin);
   await expect(list.getByRole('link')).toHaveCount(1);
   await expect(list.getByRole('link', { name: bo.name })).toBeVisible();
 
   // Ana is invited, gets the email, and the invitation is withdrawn from her page.
-  await page.getByRole('combobox', { name: t('app.people.field.location') }).selectOption({ index: 0 });
+  await choose(page.getByRole('combobox', { name: t('app.people.field.location') }), t('app.people.filterAll'));
   await page.getByRole('searchbox', { name: t('app.people.search') }).fill(ana.name);
+  await expect(list.getByRole('link')).toHaveText([ana.name]);
   await page.getByRole('checkbox', { name: t('app.people.selectOne', { name: ana.name }) }).check();
   await page.getByRole('button', { name: plural.inviteOne }).click();
   await expect(status(plural.invitedOne)).toBeVisible();

@@ -6,30 +6,22 @@
 import { screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NARROW_PX } from '../src/shell/narrow';
-import { appCss } from './css';
+import { addSheet, removeSheets } from './css';
 import { json } from './fake-api';
+import { mediaOf } from './pointer';
 import { apiFor, renderApp, sessionOut, statusOut } from './render';
 
-const CSS = appCss();
 const LONG_NAME = 'Scheduling at the Institute for Applied Microscopy and Materials Research';
 
 function narrowScreen(narrow: boolean) {
   vi.spyOn(window, 'matchMedia').mockImplementation(
-    (query: string) =>
-      ({
-        matches: narrow && query.includes(`max-width: ${NARROW_PX - 0.02}px`),
-        media: query,
-        addEventListener: () => undefined,
-        removeEventListener: () => undefined,
-        addListener: () => undefined,
-        removeListener: () => undefined,
-      }) as unknown as MediaQueryList,
+    mediaOf((query) => narrow && query.includes(`max-width: ${NARROW_PX - 0.02}px`)),
   );
 }
 
 afterEach(() => {
   vi.restoreAllMocks();
-  document.head.innerHTML = '';
+  removeSheets();
 });
 
 const WORKSPACES = {
@@ -124,9 +116,7 @@ describe('the header on a phone', () => {
 
 /** The style sheet's rules under the narrow breakpoint, as the browser reads them. */
 function narrowRules(): CSSStyleRule[] {
-  const style = document.createElement('style');
-  style.textContent = CSS;
-  document.head.append(style);
+  const style = addSheet();
   const media = [...(style.sheet?.cssRules ?? [])].filter(
     (rule): rule is CSSMediaRule => rule instanceof CSSMediaRule && rule.media.mediaText.includes('599.98px'),
   );
@@ -172,9 +162,7 @@ describe('the header’s rules on a phone', () => {
   });
 
   it('gives an icon link a touch target as wide as it is tall', () => {
-    const style = document.createElement('style');
-    style.textContent = CSS;
-    document.head.append(style);
+    const style = addSheet();
     const rules = [...(style.sheet?.cssRules ?? [])].filter((rule) => rule instanceof CSSStyleRule);
     expect(declared(rules, '.app-header .header-icon-link', 'min-width')).toContain('var(--os-app-touch)');
     expect(declared(rules, '.app-header .bell', 'min-width')).toContain('var(--os-app-touch)');

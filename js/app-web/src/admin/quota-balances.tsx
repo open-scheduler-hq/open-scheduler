@@ -12,6 +12,7 @@ import type { BalanceOut, QuotaOut } from '../api/types';
 import { usePaged } from '../api/use-paged';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
+import { DayField } from '../ui/day-field';
 import { Loaded, ShowMore } from '../ui/loaded';
 import { formatAmount, formatDay } from './numbers';
 import type { Subjects } from './quota-subjects';
@@ -67,18 +68,15 @@ export function Balances(props: {
 
   return (
     <>
-      <p className="field">
-        <label htmlFor={`${id}-date`}>{t('app.quotas.on')}</label>
-        <input
-          id={`${id}-date`}
-          type="date"
-          value={date}
-          onChange={(event) => {
-            const value = event.currentTarget.value;
-            if (value) setDate(value);
-          }}
-        />
-      </p>
+      <DayField
+        name="on"
+        label={t('app.quotas.on')}
+        value={date}
+        required
+        onChange={(value) => {
+          if (value) setDate(value);
+        }}
+      />
       {subjects?.per === 'resource' && (
         <p className="field">
           <label htmlFor={`${id}-only`}>{t('app.quotas.only')}</label>

@@ -3,6 +3,9 @@
  * question goes, either way, the focus comes back to the button; a list whose row the
  * action removes moves it on itself.
  */
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Typography from '@mui/material/Typography';
 import { useEffect, useRef, useState } from 'react';
 import { useI18n } from '../i18n/provider';
 
@@ -32,18 +35,22 @@ export function ConfirmButton(props: {
 
   if (!asking) {
     return (
-      <button ref={button} type="button" className="button" disabled={props.disabled} onClick={() => setAsking(true)}>
+      <Button ref={button} disabled={props.disabled ?? false} onClick={() => setAsking(true)}>
         {props.label}
-      </button>
+      </Button>
     );
   }
   return (
-    <span className="confirm-inline">
-      {props.question && <span className="confirm-question">{props.question}</span>}
-      <button
-        type="button"
-        className="button danger"
-        // biome-ignore lint/a11y/noAutofocus: the question replaces the button that had the focus.
+    <Box component="span" sx={{ display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
+      {props.question && (
+        <Typography component="span" variant="body2" sx={{ flexBasis: '100%', color: 'text.secondary' }}>
+          {props.question}
+        </Typography>
+      )}
+      <Button
+        variant="contained"
+        color="error"
+        // The question replaces the button that had the focus.
         autoFocus
         onClick={() => {
           answer();
@@ -51,10 +58,8 @@ export function ConfirmButton(props: {
         }}
       >
         {props.confirm}
-      </button>
-      <button type="button" className="button" onClick={answer}>
-        {t('app.keep')}
-      </button>
-    </span>
+      </Button>
+      <Button onClick={answer}>{t('app.keep')}</Button>
+    </Box>
   );
 }

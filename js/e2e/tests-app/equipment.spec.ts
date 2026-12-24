@@ -9,6 +9,7 @@
  */
 import type { Browser, Locator, Page } from '@playwright/test';
 import { type Api, addDays, asPerson, every, invite, PEOPLE, type Person, person } from './api';
+import { dayOf, expectNoWords, setDay } from './controls';
 import { expect, test, watch } from './fixtures';
 import { signIn } from './session';
 import { type Language, textsOf } from './texts';
@@ -36,7 +37,7 @@ interface Shop {
 /** The engine's words, which Equipment's pages never say (M10 spec §9); "booking" is Equipment's own. */
 const ENGINE = /workspace|resource|arbeitsbereich|ressource|buchungstyp|buchungsart/i;
 async function speaksEquipment(page: Page): Promise<void> {
-  await expect(page.getByRole('main')).not.toContainText(ENGINE);
+  await expectNoWords(page, ENGINE);
 }
 
 /** A message's text up to its first placeholder: what a test can match of an ICU message `textsOf` doesn't fill. */
@@ -225,7 +226,7 @@ test('Equipment: found and booked, handed over, returned broken and out of servi
   // The borrower sees that it isn't free tomorrow, and why. (Today the hour after its released loan's step is.)
   await ben.goto(`${base}/equipment`);
   const startDay = ben.getByLabel(t('app.equipment.find.startDay'), { exact: true });
-  await startDay.fill(addDays(await startDay.inputValue(), 1));
+  await setDay(startDay, addDays(await dayOf(startDay), 1));
   const onlyFree = ben.getByRole('switch', { name: t('app.equipment.find.onlyFree') });
   await onlyFree.click();
   await expect(onlyFree).not.toBeChecked();

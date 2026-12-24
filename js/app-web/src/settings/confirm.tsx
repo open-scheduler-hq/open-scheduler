@@ -5,6 +5,7 @@
  * provider: the browser goes there and comes back to the page, where the person repeats the action. Cancelling
  * rejects with a problem the connection "handled", so the page shows nothing.
  */
+import Button from '@mui/material/Button';
 import type { Problem } from '@open-scheduler/core';
 import { createContext, type ReactNode, useCallback, useContext, useRef, useState } from 'react';
 import { useLocation } from 'react-router';
@@ -13,10 +14,12 @@ import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { away } from '../routing/away';
 import { useClients } from '../session/session';
+import { Actions } from '../ui/actions';
 import { Dialog } from '../ui/dialog';
 import { Field } from '../ui/field';
 import { Form } from '../ui/form';
 import { Loaded } from '../ui/loaded';
+import { Notice } from '../ui/notice';
 import { SecondFactorFields, secondFactorOf } from '../ui/second-factor-fields';
 import { SECOND_FACTOR_FIELDS } from '../ui/sign-in-form';
 
@@ -95,11 +98,7 @@ function ConfirmDialog(props: { onConfirmed(): void; onCancel(): void }) {
     },
     [app],
   );
-  const cancel = (
-    <button type="button" className="button" onClick={props.onCancel}>
-      {t('app.cancel')}
-    </button>
-  );
+  const cancel = <Button onClick={props.onCancel}>{t('app.cancel')}</Button>;
   return (
     <Dialog title={t('app.confirm.title')} onClose={props.onCancel} className="confirm-dialog">
       {state.data ? (
@@ -114,7 +113,7 @@ function ConfirmDialog(props: { onConfirmed(): void; onCancel(): void }) {
           <Loaded loading={state.loading} problem={state.problem} reload={state.reload}>
             {null}
           </Loaded>
-          <div className="form-actions">{cancel}</div>
+          <Actions>{cancel}</Actions>
         </>
       )}
     </Dialog>
@@ -182,25 +181,21 @@ function ProviderConfirm(props: {
     <form ref={form} className="form" onSubmit={(event) => event.preventDefault()} noValidate>
       <p>{t('app.confirm.providerText')}</p>
       {props.totp && <SecondFactorFields />}
-      {refusal && (
-        <p className="notice problem" role="alert">
-          {translator.formatProblem(refusal)}
-        </p>
-      )}
-      <div className="form-actions">
+      {refusal && <Notice kind="error">{translator.formatProblem(refusal)}</Notice>}
+      <Actions>
         {props.identities.map((identity) => (
-          <button
+          <Button
             key={identity.provider}
-            type="button"
-            className="button primary"
+            variant="contained"
+            color="primary"
             disabled={busy}
             onClick={() => void start(identity.provider)}
           >
             {t('app.confirm.withProvider', { name: identity.name })}
-          </button>
+          </Button>
         ))}
         {props.cancel}
-      </div>
+      </Actions>
     </form>
   );
 }

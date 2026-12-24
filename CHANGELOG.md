@@ -19,6 +19,10 @@ packages, the npm packages, the container images and the Helm chart share one ve
 
 - **The app has a new look**, step by step: new colors, a new typeface (Inter, served by the app itself) and more even
   controls on every page, in light and dark. The pages are rebuilt with MUI next (M11).
+- **The app's forms have new fields, lists and dialogs.** With a mouse: a calendar, a list of times, and days typed in
+  the order the person's language and region have; on a phone, the system's own pickers. A day that is half typed or
+  doesn't exist is refused at its field, which says how to write it. Dialogs fill a phone's screen and have a button
+  that closes them.
 - What the app prints is dark on white, also while the page is dark.
 - A booking form that `<os-timeline>`, `<os-list>` or `<os-calendar>` opens takes the colors your page set on that
   view (`--os-background`, `--os-surface`, `--os-text`, `--os-line` and the others), and its light or dark. It showed

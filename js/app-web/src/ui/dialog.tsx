@@ -1,46 +1,100 @@
 /**
- * A modal dialog (`<dialog>` opened with `showModal()`): a title, the content, and closing by Escape (the `cancel`
- * the browser sends, or a keydown where the browser sends none) or by the caller. Bryntum's pickers inside the
- * booking form float in the form's own shadow root, so they sit in the dialog's top layer (docs/bryntum.md).
+ * A modal dialog: a title, the content, and a button that closes it, as Escape does. A click beside it closes nothing,
+ * so a half-filled form isn't lost. It fills a phone's screen. The focus starts at the first field and goes back to
+ * what opened it. Bryntum's pickers inside the booking form float in the form's own shadow root (docs/bryntum.md).
  */
-import { type ReactNode, useEffect, useId, useRef } from 'react';
+import CloseOutlined from '@mui/icons-material/CloseOutlined';
+import MuiDialog from '@mui/material/Dialog';
+import DialogContent from '@mui/material/DialogContent';
+import DialogTitle from '@mui/material/DialogTitle';
+import IconButton from '@mui/material/IconButton';
+import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from 'react';
+import { useI18n } from '../i18n/provider';
+import { useNarrow } from '../shell/narrow';
+import { FLOATING } from './floating';
+import { firstControl, openerNow } from './focus';
 
-export function Dialog(props: { title: string; onClose(): void; children: ReactNode; className?: string }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
-  const close = useRef(props.onClose);
-  close.current = props.onClose;
-
+/**
+ * Moves the focus into the dialog, and back to what opened it at the end. A part of its own in the dialog: MUI puts the
+ * dialog into the page only after its caller is drawn.
+ */
+function Focus(props: { paper: RefObject<HTMLElement | null>; before: HTMLElement | null }) {
+  const { paper, before } = props;
   useEffect(() => {
-    const dialog = ref.current;
-    if (!dialog) return;
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    if (!dialog.open) dialog.showModal();
-    const cancel = (event: Event) => {
-      event.preventDefault(); // the caller closes it, so its state says so
-      close.current();
-    };
-    const key = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
-      event.preventDefault();
-      close.current();
-    };
-    dialog.addEventListener('cancel', cancel);
-    dialog.addEventListener('keydown', key);
-    return () => {
-      dialog.removeEventListener('cancel', cancel);
-      dialog.removeEventListener('keydown', key);
-      if (dialog.open) dialog.close();
-      opener?.focus();
-    };
-  }, []);
+    // A field with `autoFocus` has the focus already: then what opened the dialog is what had it before.
+    const inside = paper.current?.contains(document.activeElement) ?? false;
+    const opener = inside ? before : openerNow();
+    const content = paper.current?.querySelector('.dialog-body');
+    if (!inside) ((content && firstControl(content)) ?? paper.current)?.focus();
+    return () => opener?.focus();
+  }, [paper, before]);
+  return null;
+}
+
+export function Dialog(props: {
+  title: string;
+  onClose(): void;
+  children: ReactNode;
+  className?: string;
+  /** How wide it may get (theme's breakpoints); `sm`, 600 px, unless it holds more than a form. */
+  maxWidth?: 'xs' | 'sm' | 'md' | 'lg';
+  /** While it holds what this selector finds, it's a form's width after all (a part beside the form that hid itself). */
+  narrowWith?: string;
+}) {
+  const { t } = useI18n();
+  const titleId = useId();
+  const narrow = useNarrow();
+  const paper = useRef<HTMLDivElement>(null);
+  const [before] = useState(openerNow);
 
   return (
-    <dialog ref={ref} aria-labelledby={titleId} className={props.className ? `dialog ${props.className}` : 'dialog'}>
-      <div className="dialog-header">
-        <h2 id={titleId}>{props.title}</h2>
-      </div>
-      <div className="dialog-body">{props.children}</div>
-    </dialog>
+    <MuiDialog
+      {...FLOATING}
+      open
+      fullWidth
+      maxWidth={props.maxWidth ?? 'sm'}
+      fullScreen={narrow}
+      onClose={(event: { defaultPrevented?: boolean; nativeEvent?: Event }, reason) => {
+        // What is open inside it may have taken Escape for itself (Bryntum's pickers do), or it is a dialog of the
+        // browser's own, which it closes (the elements' forms ask with one, in their shadow).
+        if (reason !== 'escapeKeyDown' || event.defaultPrevented) return;
+        if (event.nativeEvent?.composedPath().some((at) => at instanceof HTMLDialogElement && at.open)) return;
+        props.onClose();
+      }}
+      // The focus's way in and out is `Focus`.
+      disableAutoFocus
+      disableRestoreFocus
+      aria-labelledby={titleId}
+      className={props.className ? `dialog ${props.className}` : 'dialog'}
+      slotProps={{
+        paper: {
+          ref: paper,
+          tabIndex: -1,
+          sx: (theme) => ({
+            '&:focus': { outline: 'none' },
+            ...(narrow ? { borderRadius: 0 } : {}),
+            ...(props.narrowWith && !narrow
+              ? { [`&:has(${props.narrowWith})`]: { maxWidth: theme.breakpoints.values.sm } }
+              : {}),
+          }),
+        },
+      }}
+    >
+      <DialogTitle id={titleId} component="h2" sx={{ px: 3, pr: 8, pt: 2, pb: 1.5, overflowWrap: 'anywhere' }}>
+        {props.title}
+      </DialogTitle>
+      <DialogContent className="dialog-body" sx={{ px: 3, pb: 2.5, '&&': { pt: 0.5 } }}>
+        {props.children}
+      </DialogContent>
+      {/* After the content: the keyboard comes to the first field before the way out. */}
+      <IconButton
+        aria-label={t('app.close')}
+        onClick={props.onClose}
+        sx={{ position: 'absolute', top: 10, right: 12, color: 'text.secondary' }}
+      >
+        <CloseOutlined fontSize="small" />
+      </IconButton>
+      <Focus paper={paper} before={before} />
+    </MuiDialog>
   );
 }

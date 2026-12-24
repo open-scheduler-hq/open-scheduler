@@ -5,15 +5,31 @@
  * value starts without "Copied." (M1). It lives only in the component's state: never in storage, the history's state or
  * the address.
  */
+import ContentCopyOutlined from '@mui/icons-material/ContentCopyOutlined';
+import Alert from '@mui/material/Alert';
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import FormControl from '@mui/material/FormControl';
+import InputLabel from '@mui/material/InputLabel';
+import OutlinedInput from '@mui/material/OutlinedInput';
+import Typography from '@mui/material/Typography';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useI18n } from '../i18n/provider';
 
+const MONO = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace';
+
 export function ShownOnce(props: { label: string; value: string; note: string }) {
   return (
-    <div className="notice made-secret">
-      <p>{props.note}</p>
+    <Alert
+      severity="info"
+      icon={false}
+      role="none"
+      className="made-secret"
+      sx={{ '& .MuiAlert-message': { flex: 1, minWidth: 0 }, '& input': { fontFamily: MONO } }}
+    >
+      <Typography sx={{ mb: 1.5 }}>{props.note}</Typography>
       <CopyField key={props.value} label={props.label} value={props.value} focus />
-    </div>
+    </Alert>
   );
 }
 
@@ -39,16 +55,22 @@ export function CopyField(props: { label: string; value: string; focus?: boolean
   };
   return (
     <>
-      <div className="field">
-        <label htmlFor={id}>{props.label}</label>
-        <input id={id} ref={field} readOnly value={props.value} onFocus={(event) => event.currentTarget.select()} />
-      </div>
-      <p>
-        <button type="button" className="button" onClick={() => void copy()}>
+      <FormControl className="field">
+        <InputLabel htmlFor={id}>{props.label}</InputLabel>
+        <OutlinedInput
+          id={id}
+          inputRef={field}
+          readOnly
+          value={props.value}
+          onFocus={(event) => event.currentTarget.select()}
+        />
+      </FormControl>
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, mt: 1 }}>
+        <Button size="small" startIcon={<ContentCopyOutlined />} onClick={() => void copy()}>
           {t('app.shownOnce.copy')}
-        </button>{' '}
+        </Button>
         <span role="status">{status}</span>
-      </p>
+      </Box>
     </>
   );
 }

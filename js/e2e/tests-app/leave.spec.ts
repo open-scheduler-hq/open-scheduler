@@ -7,6 +7,7 @@
 import { readFileSync } from 'node:fs';
 import type { Browser, Page } from '@playwright/test';
 import { type Api, addDays, asPerson, invite, mondayIn, PEOPLE, type Person, person } from './api';
+import { choose, expectNoWords, setDay } from './controls';
 import { expect, test, watch } from './fixtures';
 import { workingMonday } from './products';
 import { signIn } from './session';
@@ -90,7 +91,7 @@ const status = (page: Page, text: string) => page.getByRole('status').filter({ h
 /** What a product's page says, without the engine's words (M10 spec §9). */
 const ENGINE = /workspace|resource|booking|quota|arbeitsbereich|ressource|buchung|kontingent/i;
 async function speaksLeave(page: Page): Promise<void> {
-  await expect(page.getByRole('main')).not.toContainText(ENGINE);
+  await expectNoWords(page, ENGINE);
 }
 
 test('Leave: asked for, approved by the manager and HR, reported; sick leave a colleague sees as away', async ({
@@ -117,9 +118,9 @@ test('Leave: asked for, approved by the manager and HR, reported; sick leave a c
   await page.goto(`${base}/leave/calendar`);
   await page.getByRole('button', { name: t('app.leave.home.record'), exact: true }).click();
   let dialog = page.getByRole('dialog');
-  await dialog.getByLabel(t('app.leave.request.for')).selectOption({ label: 'Nils' });
-  await dialog.getByLabel(t('app.leave.request.type')).selectOption({ label: words.vacation });
-  await dialog.getByLabel(t('app.leave.request.first')).fill(addDays(monday, 1));
+  await choose(dialog.getByLabel(t('app.leave.request.for')), 'Nils');
+  await choose(dialog.getByLabel(t('app.leave.request.type')), words.vacation);
+  await setDay(dialog.getByLabel(t('app.leave.request.first'), { exact: true }), addDays(monday, 1));
   await dialog.getByRole('button', { name: t('app.leave.request.submit'), exact: true }).click();
   await expect(status(page, t('app.leave.home.requestedFor', { name: 'Nils' }))).toBeVisible();
   await page.goto(`${base}/leave/approvals`);
@@ -136,10 +137,10 @@ test('Leave: asked for, approved by the manager and HR, reported; sick leave a c
   await emma.goto(`${base}/leave`);
   await emma.getByRole('button', { name: t('app.leave.home.request'), exact: true }).click();
   dialog = emma.getByRole('dialog');
-  await dialog.getByLabel(t('app.leave.request.type')).selectOption({ label: words.vacation });
-  await dialog.getByLabel(t('app.leave.request.first')).fill(monday);
-  await dialog.getByLabel(t('app.leave.request.last')).fill(wednesday);
-  await dialog.getByLabel(t('app.leave.request.lastPart')).selectOption('am');
+  await choose(dialog.getByLabel(t('app.leave.request.type')), words.vacation);
+  await setDay(dialog.getByLabel(t('app.leave.request.first'), { exact: true }), monday);
+  await setDay(dialog.getByLabel(t('app.leave.request.last'), { exact: true }), wednesday);
+  await choose(dialog.getByLabel(t('app.leave.request.lastPart')), { value: 'am' });
   await expect(dialog.getByText(words.days, { exact: true })).toBeVisible();
   await expect(dialog.getByRole('status')).toContainText(words.left);
   await dialog.getByRole('button', { name: t('app.leave.request.submit'), exact: true }).click();
@@ -170,7 +171,7 @@ test('Leave: asked for, approved by the manager and HR, reported; sick leave a c
 
   // Reports, in the leave year the week is in, and the file of it.
   await page.goto(`${base}/leave/reports`);
-  await page.getByLabel(t('app.leave.reports.year')).selectOption({ label: monday.slice(0, 4) });
+  await choose(page.getByLabel(t('app.leave.reports.year')), monday.slice(0, 4));
   const row = page.getByRole('row').filter({ has: page.getByRole('link', { name: 'Emma', exact: true }) });
   await expect(row.locator(`[data-label="${t('app.leave.reports.planned')}"]`)).toHaveText(words.half);
   await expect(row.locator(`[data-label="${t('app.leave.reports.remaining')}"]`)).toHaveText(words.left);
@@ -187,10 +188,10 @@ test('Leave: asked for, approved by the manager and HR, reported; sick leave a c
   await page.goto(`${base}/leave/calendar`);
   await page.getByRole('button', { name: t('app.leave.home.record'), exact: true }).click();
   dialog = page.getByRole('dialog');
-  await dialog.getByLabel(t('app.leave.request.for')).selectOption({ label: 'Nils' });
-  await dialog.getByLabel(t('app.leave.request.type')).selectOption({ label: words.sick });
+  await choose(dialog.getByLabel(t('app.leave.request.for')), 'Nils');
+  await choose(dialog.getByLabel(t('app.leave.request.type')), words.sick);
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin' }).format(new Date());
-  await dialog.getByLabel(t('app.leave.request.first')).fill(today);
+  await setDay(dialog.getByLabel(t('app.leave.request.first'), { exact: true }), today);
   await dialog.getByRole('button', { name: t('app.save'), exact: true }).click();
   await expect(status(page, t('app.leave.home.recordedFor', { name: 'Nils' }))).toBeVisible();
   const off = (at: Page) => at.getByRole('list', { name: t('app.leave.calendar.today') });
@@ -255,8 +256,8 @@ test('Leave’s settings and a person’s allowances', async ({ page, locale }, 
   const blocked = section('app.leave.settings.blocked');
   await blocked.getByRole('button', { name: t('app.leave.settings.blockedAdd') }).click();
   await blocked.getByLabel(t('app.blocked.name'), { exact: true }).fill('Inventory');
-  await blocked.getByLabel(t('app.blocked.firstDay')).fill(mondayIn(40));
-  await blocked.getByLabel(t('app.blocked.lastDay')).fill(addDays(mondayIn(40), 4));
+  await setDay(blocked.getByLabel(t('app.blocked.firstDay')), mondayIn(40));
+  await setDay(blocked.getByLabel(t('app.blocked.lastDay')), addDays(mondayIn(40), 4));
   await blocked.getByLabel(t('app.leave.words.app.blocked.chosenEntries')).check();
   await blocked.getByLabel('Lab', { exact: true }).check();
   await blocked.getByRole('button', { name: t('app.leave.settings.addButton'), exact: true }).click();

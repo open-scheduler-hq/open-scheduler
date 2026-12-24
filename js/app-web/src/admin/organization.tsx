@@ -124,7 +124,7 @@ export function OrganizationPage() {
               label={t('app.organization.secondFactor')}
               hint={t('app.organization.secondFactorHint')}
               defaultValue={stored.require_2fa}
-              onChange={(event) => setRequired(event.currentTarget.value)}
+              onChange={setRequired}
               options={[
                 { value: 'off', label: t('app.organization.secondFactorOff') },
                 { value: 'admins', label: t('app.organization.secondFactorAdmins') },

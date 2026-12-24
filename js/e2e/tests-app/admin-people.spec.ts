@@ -8,6 +8,7 @@
 import { openFromMenu, openSection } from './admin';
 import { e2ePersonType, invite, linkIn, mails, PEOPLE, personFor, readSeed, seedWorkspace, signedIn } from './api';
 import { bookToday } from './booking';
+import { choose } from './controls';
 import { expect, test, watch } from './fixtures';
 import { signIn } from './session';
 import { textsOf } from './texts';
@@ -79,8 +80,8 @@ test('Alice invites Hank, gives his group a role, and Hank books', async ({ page
   await expect(page.getByRole('list', { name: t('app.groups.membersOf') })).toContainText(hank.name);
   await page.getByRole('button', { name: t('app.groups.giveRole'), exact: true }).click();
   const give = page.getByRole('form', { name: t('app.groups.giveRole') });
-  await give.getByLabel(t('app.assignments.role'), { exact: true }).selectOption({ label: 'Member' });
-  await give.getByLabel(t('app.assignments.where'), { exact: true }).selectOption({ label: team.workspace.name });
+  await choose(give.getByLabel(t('app.assignments.role'), { exact: true }), 'Member');
+  await choose(give.getByLabel(t('app.assignments.where'), { exact: true }), team.workspace.name);
   await give.getByRole('button', { name: t('app.assignments.submit'), exact: true }).click();
   const roles = page.getByRole('table', { name: t('app.groups.rolesOf') });
   await expect(roles.getByRole('row').filter({ hasText: team.workspace.name })).toContainText('Member');

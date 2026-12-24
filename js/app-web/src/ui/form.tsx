@@ -5,22 +5,48 @@
  * of controls); a text about `roles.0.role_id` goes to the longest leading part of its path the form shows (`roles`),
  * and one about nothing it shows to the summary, never lost.
  */
+import Button from '@mui/material/Button';
+import CircularProgress from '@mui/material/CircularProgress';
+import { styled } from '@mui/material/styles';
 import type { Problem, Translator } from '@open-scheduler/core';
-import { createContext, type FormEvent, type ReactNode, useContext, useEffect, useRef, useState } from 'react';
+import {
+  createContext,
+  type FormEvent,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { fieldErrors, problemOf } from '../api/problems';
 import { useI18n } from '../i18n/provider';
+import { Actions } from './actions';
+import { firstControl } from './focus';
+import { Notice } from './notice';
+
+/** What a field finds about itself before the form is sent: false when it holds no value yet, and then says so. */
+export type FieldCheck = () => boolean;
 
 interface FormState {
   errors: Record<string, string>;
   busy: boolean;
+  /** Asks `check` before each sending; a field that isn't done keeps the form here. Gives back how to stop asking. */
+  guard(check: FieldCheck): () => void;
 }
 
-const FormContext = createContext<FormState>({ errors: {}, busy: false });
+const FormContext = createContext<FormState>({ errors: {}, busy: false, guard: () => () => undefined });
 
-/** The fields `form` shows: its controls, by name or id, and the elements marked `data-field`. */
+/**
+ * The fields `form` shows: its controls, by name or id, and the elements marked `data-field`. A hidden value is none:
+ * a text about it belongs in the summary.
+ */
 function fieldsShown(form: HTMLFormElement | null): ReadonlySet<string> {
   const names = new Set<string>();
-  for (const control of form?.elements ?? []) names.add(control.getAttribute('name') ?? '').add(control.id);
+  for (const control of form?.elements ?? []) {
+    if (control.getAttribute('type') === 'hidden') continue;
+    names.add(control.getAttribute('name') ?? '').add(control.id);
+  }
   for (const marked of form?.querySelectorAll('[data-field]') ?? []) names.add(marked.getAttribute('data-field') ?? '');
   names.delete('');
   return names;
@@ -68,6 +94,18 @@ export function useFormState(): FormState {
   return useContext(FormContext);
 }
 
+/** The fields one under the other, not wider than a line of text is read; in a dialog, as wide as that. */
+const FormRoot = styled('form')({
+  display: 'grid',
+  gap: 18,
+  maxWidth: '28rem',
+  '& > p': { margin: 0 },
+  '[role="dialog"] &': { maxWidth: 'none' },
+});
+
+/** What is invalid and can be seen: a control of MUI's keeps a hidden one beside it that says the same. */
+const INVALID = '[aria-invalid="true"]:not([aria-hidden="true"])';
+
 export function Form(props: {
   /** Sends the form; a thrown `ApiProblem` (or anything) is shown. */
   /** `submitter`: the button that sent the form, for a form with more than one (the event's `submitter`). */
@@ -103,20 +141,36 @@ export function Form(props: {
   const errors = words?.fields ?? {};
   const summary = words?.summary ?? null;
 
+  // Each field's own question before the form is sent (a day that is half typed).
+  const checks = useRef(new Set<FieldCheck>());
+  const guard = useCallback((check: FieldCheck) => {
+    checks.current.add(check);
+    return () => {
+      checks.current.delete(check);
+    };
+  }, []);
+
   // `round` counts the refusals: each moves the focus.
   useEffect(() => {
     if (round === 0) return;
-    const invalid = form.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
-    // An editor of several controls (a required yes or no, a choice list) takes no focus itself: its control does.
-    const control = invalid?.matches('div:not([tabindex])')
-      ? invalid.querySelector<HTMLElement>(':is(input, select, button):not(:disabled)')
-      : null;
+    const invalid = form.current?.querySelector<HTMLElement>(INVALID);
+    // Enter in the field that is refused: the person goes on where they are.
+    if (invalid?.contains(document.activeElement)) return;
+    // An editor of several controls (a day's parts, a required yes or no, a choice list) takes no focus itself: its
+    // first control does.
+    const control = invalid?.matches('div:not([tabindex])') ? firstControl(invalid) : null;
     (control ?? invalid ?? summaryRef.current)?.focus();
   }, [round]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
+    // All of them, so every field that isn't done says so.
+    if ([...checks.current].map((check) => check()).includes(false)) {
+      setRefused(null);
+      setRound((value) => value + 1);
+      return;
+    }
     const data = new FormData(event.currentTarget);
     const submitter = (event.nativeEvent as SubmitEvent).submitter ?? null;
     setBusy(true);
@@ -138,28 +192,32 @@ export function Form(props: {
   }
 
   return (
-    <FormContext.Provider value={{ errors, busy }}>
-      <form ref={form} className={props.className ?? 'form'} onSubmit={submit} noValidate aria-label={props.label}>
+    <FormContext.Provider value={{ errors, busy, guard }}>
+      <FormRoot ref={form} className={props.className ?? 'form'} onSubmit={submit} noValidate aria-label={props.label}>
         {summary && (
-          <div ref={summaryRef} className="form-summary" role="alert" tabIndex={-1}>
+          <Notice ref={summaryRef} kind="error" tabIndex={-1}>
             {summary.split('\n').map((line) => (
               <p key={line}>{line}</p>
             ))}
-          </div>
+          </Notice>
         )}
         {props.children}
-        <div className="form-actions">
-          <button
+        <Actions className="form-actions">
+          <Button
             type="submit"
-            className="button primary"
-            disabled={busy || props.disabled}
+            variant="contained"
+            color="primary"
+            disabled={props.disabled ?? false}
+            loading={busy}
+            // Seen, not read out: `aria-busy` says it, and the button keeps its name.
+            loadingIndicator={<CircularProgress aria-hidden color="inherit" size={16} />}
             aria-busy={busy || undefined}
           >
             {props.submit}
-          </button>
+          </Button>
           {props.actions}
-        </div>
-      </form>
+        </Actions>
+      </FormRoot>
     </FormContext.Provider>
   );
 }

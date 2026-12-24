@@ -43,7 +43,7 @@ export function RoleRows(props: { names: AdminNames; value: readonly RoleRow[]; 
             name={`roles.${index}.role_id`}
             label={t('app.invitations.role')}
             value={grant.role_id}
-            onChange={(event) => change(index, { role_id: event.currentTarget.value })}
+            onChange={(value) => change(index, { role_id: value })}
             options={[
               { value: '', label: t('app.roles.choose') },
               ...names.roles.map((role) => ({ value: role.id, label: roleName(t, role, names.roles) })),
@@ -53,7 +53,7 @@ export function RoleRows(props: { names: AdminNames; value: readonly RoleRow[]; 
             name={`roles.${index}.workspace_id`}
             label={t('app.invitations.where')}
             value={grant.workspace_id ?? ''}
-            onChange={(event) => change(index, { workspace_id: event.currentTarget.value || null })}
+            onChange={(value) => change(index, { workspace_id: value || null })}
             options={[
               { value: '', label: t('app.names.wholeOrganization') },
               ...names.workspaces.map((workspace) => ({ value: workspace.id, label: workspace.name })),

@@ -124,7 +124,7 @@ function Bound(props: { at: string; legend: string; value: string | null; unit: 
   );
 }
 
-function OnViolation(props: { at: string; value: string | undefined; disabled: boolean }) {
+function OnViolation(props: { at: string; value: string | undefined; disabled: boolean; onChange(): void }) {
   const { t } = useI18n();
   return (
     <SelectField
@@ -136,6 +136,7 @@ function OnViolation(props: { at: string; value: string | undefined; disabled: b
       }))}
       defaultValue={props.value ?? 'reject'}
       disabled={props.disabled}
+      onChange={props.onChange}
     />
   );
 }
@@ -223,6 +224,8 @@ export function RulesEditor(props: {
   };
 
   const body = (row: Row, at: string): ReactNode => {
+    // MUI's list with a mouse has no event of the browser's for the row around it to hear.
+    const touched = () => touch(row.id);
     const stored = row.origin === null ? undefined : props.defaultValue[row.origin];
     switch (row.kind) {
       case 'duration':
@@ -235,7 +238,7 @@ export function RulesEditor(props: {
           <>
             <Bound at={`${at}.min`} legend={t(min)} value={rule?.min ?? null} unit={unit} disabled={off} />
             <Bound at={`${at}.max`} legend={t(max)} value={rule?.max ?? null} unit={unit} disabled={off} />
-            <OnViolation at={at} value={rule?.on_violation} disabled={off} />
+            <OnViolation at={at} value={rule?.on_violation} disabled={off} onChange={touched} />
           </>
         );
       }
@@ -252,8 +255,9 @@ export function RulesEditor(props: {
               }))}
               defaultValue={rule?.scope ?? 'entire'}
               disabled={off}
+              onChange={touched}
             />
-            <OnViolation at={at} value={rule?.on_violation} disabled={off} />
+            <OnViolation at={at} value={rule?.on_violation} disabled={off} onChange={touched} />
           </>
         );
       }
@@ -271,7 +275,7 @@ export function RulesEditor(props: {
               known={known}
               disabled={off}
             />
-            <OnViolation at={at} value={rule?.on_violation} disabled={off} />
+            <OnViolation at={at} value={rule?.on_violation} disabled={off} onChange={touched} />
           </>
         );
       }
@@ -311,6 +315,7 @@ export function RulesEditor(props: {
               ]}
               defaultValue={value}
               disabled={off}
+              onChange={touched}
             />
             <TypeChoices
               at={`${at}.booking_type_ids`}
@@ -322,7 +327,7 @@ export function RulesEditor(props: {
               known={known}
               disabled={off}
             />
-            <OnViolation at={at} value={rule?.on_violation} disabled={off} />
+            <OnViolation at={at} value={rule?.on_violation} disabled={off} onChange={touched} />
           </>
         );
       }
@@ -343,6 +348,7 @@ export function RulesEditor(props: {
                 options={options}
                 defaultValue={rule?.field ?? options[0]?.value}
                 disabled={off}
+                onChange={touched}
               />
             )}
             <SelectField
@@ -354,8 +360,9 @@ export function RulesEditor(props: {
               }))}
               defaultValue={rule?.if_empty ?? 'anyone'}
               disabled={off}
+              onChange={touched}
             />
-            <OnViolation at={at} value={rule?.on_violation} disabled={off} />
+            <OnViolation at={at} value={rule?.on_violation} disabled={off} onChange={touched} />
           </>
         );
       }
@@ -379,6 +386,7 @@ export function RulesEditor(props: {
               options={props.ruleKinds.map((kind) => ({ value: kind.name, label: kind.name, group: kind.plugin }))}
               defaultValue={rule?.name ?? props.ruleKinds[0]?.name}
               disabled={off}
+              onChange={touched}
             />
             <TextAreaField
               name={`${at}.params`}
@@ -388,7 +396,7 @@ export function RulesEditor(props: {
               defaultValue={JSON.stringify(rule?.params ?? {}, null, 2)}
               disabled={off}
             />
-            <OnViolation at={at} value={rule?.on_violation} disabled={off} />
+            <OnViolation at={at} value={rule?.on_violation} disabled={off} onChange={touched} />
           </>
         );
       }
@@ -406,6 +414,7 @@ export function RulesEditor(props: {
             name={at}
             legend={t('app.rules.row', { n: index + 1, kind: t(`app.rules.kind.${row.kind}`) })}
             className="rule"
+            sx={{ p: 1.5, border: '1px solid', borderColor: 'divider', borderRadius: 1 }}
           >
             <div onInput={() => touch(row.id)} onChange={() => touch(row.id)}>
               <input type="hidden" name={`${at}.kind`} value={row.kind} />

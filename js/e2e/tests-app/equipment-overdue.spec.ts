@@ -12,6 +12,7 @@
  * that.
  */
 import { type Api, asPerson, invite, PEOPLE, type Person, person } from './api';
+import { expectNoWords } from './controls';
 import { expect, test } from './fixtures';
 import { giveRole, lead, pageOf, RUNS, tagOf } from './products';
 import { signIn } from './session';
@@ -133,7 +134,7 @@ for (const run of RUNS) {
       const made = await shop(alice, tag, language, words.item);
       const base = `/o/${made.organization}`;
       const desk = await pageOf(browser, { ...run.use, baseURL }, made.desk, t);
-      const speaksEquipment = async () => expect(desk.getByRole('main')).not.toContainText(ENGINE);
+      const speaksEquipment = () => expectNoWords(desk, ENGINE);
 
       // The loan, through the API: since two hours ago, ending at the first full minute 40 seconds from now.
       const now = Date.now();

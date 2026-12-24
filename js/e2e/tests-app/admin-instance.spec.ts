@@ -7,6 +7,7 @@
 import type { Page } from '@playwright/test';
 import { openFromMenu, openRowActions, openSection } from './admin';
 import { invite, mails, newPerson, PEOPLE, personFor, readSeed, signedIn } from './api';
+import { choose } from './controls';
 import { expect, test, watch } from './fixtures';
 import { signIn } from './session';
 import { textsOf } from './texts';
@@ -104,7 +105,7 @@ test('Alice makes an organization for an email owner, whose link shows once', as
   await page.getByRole('button', { name: t('app.organizations.new'), exact: true }).click();
   const form = page.getByRole('form', { name: t('app.organizations.new') });
   await form.getByLabel(t('app.organizations.name'), { exact: true }).fill(name);
-  await form.getByLabel(t('app.owner.label'), { exact: true }).selectOption('email');
+  await choose(form.getByLabel(t('app.owner.label'), { exact: true }), { value: 'email' });
   await form.getByLabel(t('app.owner.emailLabel'), { exact: true }).fill(owner);
   await form.getByRole('button', { name: t('app.organizations.create'), exact: true }).click();
   await expect(page.getByText(t('app.organizations.created', { name }))).toBeVisible();

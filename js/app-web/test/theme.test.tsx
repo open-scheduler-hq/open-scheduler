@@ -12,7 +12,11 @@ import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { appTheme, CONTROL, CONTROL_TOUCH } from '../src/theme/theme';
+import { DayField } from '../src/ui/day-field';
+import { Field, SelectField } from '../src/ui/field';
 import { appCss } from './css';
+import { renderPart } from './part';
+import { pointer } from './pointer';
 import { apiFor, renderTree, sessionOut } from './render';
 
 const SCHEMES = ['light', 'dark'] as const;
@@ -76,6 +80,40 @@ describe('the theme’s colours', () => {
     for (const [name, ink, ground] of pairs) {
       expect(contrast(ink, ground), `${name}: ${ink} on ${ground}`).toBeGreaterThanOrEqual(4.5);
     }
+  });
+});
+
+describe('what a field says without being filled', () => {
+  /** `ink` at `opacity` over `ground`. */
+  const faded = (ink: string, ground: string, opacity: number) =>
+    `#${[1, 3, 5]
+      .map((at) => [ink, ground].map((color) => Number.parseInt(color.slice(at, at + 2), 16)) as [number, number])
+      .map(([over, under]) => Math.round(over * opacity + under * (1 - opacity)))
+      .map((value) => value.toString(16).padStart(2, '0'))
+      .join('')}`;
+
+  it.each(SCHEMES)('reads at 4.5:1 or more: how a day is written, and a value one may only read, %s', (scheme) => {
+    const { text, background } = palette(scheme);
+    const placeholder = theme.colorSchemes[scheme]?.opacity?.inputPlaceholder ?? 0;
+    expect(contrast(faded(text.primary, background.paper, placeholder), background.paper)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(text.secondary, background.side)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('has the muted ink while disabled, in every kind of field', async () => {
+    pointer.coarse = false;
+    renderPart(
+      <>
+        <Field name="name" label="Name" defaultValue="Ana" disabled />
+        <SelectField name="team" label="Team" options={[{ value: 'a', label: 'Sales' }]} disabled />
+        <DayField name="joined" label="Joined" defaultValue="2027-03-04" disabled />
+      </>,
+    );
+    const ink = (label: string) =>
+      getComputedStyle(screen.getByLabelText(label).closest('[class*="InputBase-root"]') as Element).color;
+    const muted = palette('light').text.secondary;
+    expect([ink('Name'), ink('Team'), ink('Joined')]).toEqual([muted, muted, muted]);
+    const names = [...document.querySelectorAll('.MuiInputLabel-root')].map((label) => getComputedStyle(label).color);
+    expect(names).toEqual([muted, muted, muted]);
   });
 });
 

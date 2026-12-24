@@ -63,7 +63,7 @@ export function CountryRegionFields(props: {
           label={t('app.start.country')}
           options={countryOptions}
           value={chosen}
-          onChange={(event) => setCountry(event.currentTarget.value)}
+          onChange={setCountry}
         />
         {chosen && regionOptions.length > 1 && !keepRegion && (
           <SelectField

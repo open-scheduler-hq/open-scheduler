@@ -133,9 +133,7 @@ export function HolidaysEditor(props: { defaultValue: readonly HolidayRegionIn[]
               label={t('app.calendars.country')}
               options={countryOptions}
               value={row.country}
-              onChange={(event) =>
-                change(row.id, { country: event.currentTarget.value, subdivision: '', categories: ['public'] })
-              }
+              onChange={(value) => change(row.id, { country: value, subdivision: '', categories: ['public'] })}
             />
             <SelectField
               name={`${at}.subdivision`}
@@ -143,7 +141,7 @@ export function HolidaysEditor(props: { defaultValue: readonly HolidayRegionIn[]
               options={regionOptions}
               value={row.subdivision}
               disabled={!row.country}
-              onChange={(event) => change(row.id, { subdivision: event.currentTarget.value })}
+              onChange={(value) => change(row.id, { subdivision: value })}
             />
             {categories.length > 0 && (
               <FieldGroup name={`${at}.categories`} legend={t('app.calendars.categories')} className="checkbox-list">

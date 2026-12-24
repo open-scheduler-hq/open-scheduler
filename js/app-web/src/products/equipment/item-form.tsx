@@ -23,7 +23,9 @@ import { useI18n } from '../../i18n/provider';
 import { readAll } from '../../reads/pages';
 import { useClients } from '../../session/session';
 import { ConfirmButton } from '../../ui/confirm-button';
+import { DayField } from '../../ui/day-field';
 import { CheckboxField, Field, SelectField, TextAreaField } from '../../ui/field';
+import { firstControl } from '../../ui/focus';
 import { Form } from '../../ui/form';
 import { Loaded } from '../../ui/loaded';
 import type { CatalogueViewProps } from './catalogue';
@@ -334,7 +336,7 @@ function ItemEditor(props: {
           hint={item && categoryId !== item.categoryId ? t('app.equipment.catalogue.categoryLeft') : undefined}
           options={choices.map((each) => ({ value: each.id, label: each.name }))}
           value={categoryId}
-          onChange={(event) => setCategoryId(event.currentTarget.value)}
+          onChange={setCategoryId}
         />
         <Field
           name="name"
@@ -401,7 +403,7 @@ function RetireOrDelete(props: { view: CatalogueViewProps; item: EquipmentItem; 
   const navigate = useNavigate();
   const { item, view } = props;
   const id = useId();
-  const day = useRef<HTMLInputElement>(null);
+  const day = useRef<HTMLDivElement>(null);
   const later = useFocusLater();
   const [inUse, setInUse] = useState(false);
   const [refusal, setRefusal] = useState<Problem | null>(null);
@@ -444,7 +446,7 @@ function RetireOrDelete(props: { view: CatalogueViewProps; item: EquipmentItem; 
       if (found.handled) return;
       if (found.problem.code === 'resource.in_use') {
         setInUse(true);
-        later(() => day.current?.focus());
+        later(() => day.current && firstControl(day.current)?.focus());
         return;
       }
       if (found.problem.status !== 404) {
@@ -484,13 +486,13 @@ function RetireOrDelete(props: { view: CatalogueViewProps; item: EquipmentItem; 
           )
         }
       >
-        <Field
-          ref={day}
-          name="active_until"
-          type="date"
-          label={t('app.equipment.catalogue.lastDay')}
-          defaultValue={item.activeUntil ?? todayIn(view.data.zone)}
-        />
+        <div ref={day}>
+          <DayField
+            name="active_until"
+            label={t('app.equipment.catalogue.lastDay')}
+            defaultValue={item.activeUntil ?? todayIn(view.data.zone)}
+          />
+        </div>
       </Form>
       <p>
         <ConfirmButton

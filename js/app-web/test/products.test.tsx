@@ -14,6 +14,7 @@ import { readAnswers } from '../src/products/wizard';
 import { NARROW_PX } from '../src/shell/narrow';
 import { organizationOut } from './admin';
 import { type Handler, json } from './fake-api';
+import { mediaOf } from './pointer';
 import { apiFor, renderApp, sessionOut } from './render';
 
 /** The last props each mocked view got. */
@@ -123,15 +124,7 @@ function world(options: World = {}) {
 
 function narrowScreen(narrow: boolean) {
   vi.spyOn(window, 'matchMedia').mockImplementation(
-    (query: string) =>
-      ({
-        matches: narrow && query.includes(`max-width: ${NARROW_PX - 0.02}px`),
-        media: query,
-        addEventListener: () => undefined,
-        removeEventListener: () => undefined,
-        addListener: () => undefined,
-        removeListener: () => undefined,
-      }) as unknown as MediaQueryList,
+    mediaOf((query) => narrow && query.includes(`max-width: ${NARROW_PX - 0.02}px`)),
   );
 }
 
@@ -468,8 +461,9 @@ describe("a product's workspace address", () => {
         `/o/a/w/w-shelf.desks?${query}`,
         world({ more: { 'GET /api/v1/plugins/ai/proposals/{proposal_id}': () => json(PROPOSAL) } }),
       );
-      await screen.findByRole('heading', { level: 1, name: 'shelf.desks' });
       await screen.findByRole('dialog');
+      // `hidden`: behind the dialog the page is out of reach.
+      await screen.findByRole('heading', { level: 1, name: 'shelf.desks', hidden: true });
       expect(app.location()).toBe(`/o/a/w/w-shelf.desks?${query}`);
     },
   );
@@ -500,8 +494,8 @@ describe("a product's workspace address", () => {
           'POST /api/v1/bookings/{booking_id}/cancel': () => json({ id: 'b-1', status: 'cancelled' }),
         },
       });
-    /** The sidebar names the product's pages once the shell is read. */
-    const shellRead = () => screen.findByRole('link', { name: 'Desk board' });
+    /** The sidebar names the product's pages once the shell is read (`hidden`: a dialog may be open before it). */
+    const shellRead = () => screen.findByRole('link', { name: 'Desk board', hidden: true });
 
     /** Opens the proposal's link with the shell read, and cancels the booking. */
     async function cancelled() {

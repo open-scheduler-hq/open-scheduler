@@ -467,10 +467,8 @@ describe('changing and removing one', () => {
     await region('Ending in the next 30 days').findByText('Anna');
     const anna = bodyRows(region('Ending in the next 30 days'))[0] as HTMLElement;
     fireEvent.click(within(anna).getByRole('button', { name: 'Change the last day' }));
-    await screen.findByRole('dialog', { name: 'Change the last day' });
-    fireEvent.change(document.querySelector('dialog input[type="date"]') as HTMLInputElement, {
-      target: { value: '' },
-    });
+    const dialog = within(await screen.findByRole('dialog', { name: 'Change the last day' }));
+    fireEvent.change(dialog.getByLabelText('Last day'), { target: { value: '' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(
       await screen.findByText(

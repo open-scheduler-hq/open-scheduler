@@ -16,6 +16,7 @@ import { useApi } from '../../api/use-api';
 import { useI18n } from '../../i18n/provider';
 import { MAX_PAGES } from '../../reads/pages';
 import { useClients } from '../../session/session';
+import { DayField, TimeField } from '../../ui/day-field';
 import { Dialog } from '../../ui/dialog';
 import { FieldGroup } from '../../ui/field';
 import { Form, useFormState } from '../../ui/form';
@@ -54,38 +55,26 @@ export function DayAndTime(props: {
   const { errors } = useFormState();
   const id = useId();
   const error = props.error ?? errors[props.name];
-  const invalid = error ? true : undefined;
-  const described = error ? `${id}-error` : undefined;
   return (
     <div className="equipment-day-time" data-field={props.name}>
-      <div className="field">
-        <label htmlFor={`${id}-day`}>{props.dayLabel}</label>
-        <input
-          id={`${id}-day`}
-          type="date"
-          value={props.day}
-          aria-invalid={invalid}
-          aria-describedby={described}
-          onChange={(event) => props.onChange({ day: event.target.value, time: props.time })}
-        />
-      </div>
-      <div className="field">
-        <label htmlFor={`${id}-time`}>{props.timeLabel}</label>
-        <input
-          id={`${id}-time`}
-          type="time"
-          step={props.step * 60}
-          value={props.time}
-          aria-invalid={invalid}
-          aria-describedby={described}
-          onChange={(event) => props.onChange({ day: props.day, time: event.target.value })}
-        />
-        {error && (
-          <p id={`${id}-error`} className="field-error">
-            {error}
-          </p>
-        )}
-      </div>
+      <DayField
+        name={`${props.name}_day`}
+        label={props.dayLabel}
+        value={props.day}
+        error={error}
+        errorId={id}
+        showError={false}
+        onChange={(day) => props.onChange({ day, time: props.time })}
+      />
+      <TimeField
+        name={`${props.name}_time`}
+        label={props.timeLabel}
+        step={props.step}
+        value={props.time}
+        error={error}
+        errorId={id}
+        onChange={(time) => props.onChange({ day: props.day, time })}
+      />
     </div>
   );
 }

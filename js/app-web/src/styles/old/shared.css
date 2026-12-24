@@ -163,10 +163,6 @@
   margin-block-end: 0.75rem;
 }
 
-.booking-dialog.with-balances {
-  width: min(64rem, calc(100vw - 2rem));
-}
-
 .booking-dialog-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -182,10 +178,6 @@
 .workspace-balances[hidden],
 .booking-balances[hidden] {
   display: none;
-}
-
-.booking-dialog.with-balances:has(.booking-balances[hidden]) {
-  width: min(40rem, calc(100vw - 2rem));
 }
 
 .with-balances .booking-dialog-body:has(> .booking-balances[hidden]) {
@@ -246,11 +238,6 @@
 @media (max-width: 599.98px) {
   .workspace-view {
     height: calc(100dvh - 12rem);
-  }
-
-  .booking-dialog.with-balances,
-  .booking-dialog.with-balances:has(.booking-balances[hidden]) {
-    width: 100vw;
   }
 
   .with-balances .booking-dialog-body {
@@ -590,13 +577,11 @@
   color: var(--os-app-muted);
 }
 
-/* A booking type's rules: each rule framed on its own; a bound's number and unit side by side; the
+/* A booking type's rules: each rule framed on its own (rules-editor.tsx); a bound's number and unit side by side; the
    new rule's kind beside its button; a nested list of choices indented under its choice. */
-.rules > .rule {
-  margin-bottom: 0.75rem;
-  padding: 0.75rem;
-  border: 1px solid var(--os-app-border);
-  border-radius: var(--os-app-radius);
+.rule > div {
+  display: grid;
+  gap: 14px;
 }
 
 /* A refused one has the refused field's edge (base.css), which the frame would hide. */
@@ -636,6 +621,8 @@
 }
 
 .checkboxes .checkbox {
+  font-size: inherit;
+  font-weight: 400;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -692,6 +679,11 @@
   margin-top: 2rem;
 }
 
+/* A field outside a form: it has no margin of its own. */
+.admin-section > :where(.field:not(:last-child)) {
+  margin-bottom: 14px;
+}
+
 .plain-list {
   margin: 0;
   padding: 0;
@@ -743,8 +735,14 @@
   min-width: 7rem;
 }
 
-.week-day {
-  margin-bottom: 0.5rem;
+.week-hours + .week-hours {
+  margin-top: 0.5rem;
+}
+
+.week-days {
+  display: grid;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
 }
 
 /* Custom field definitions (part H1): one bordered row per field, its buttons in a wrapping line. */
@@ -772,11 +770,12 @@
 /* Custom field values as the form around them: spaced as its fields, each caption a label like theirs. */
 .custom-fields {
   display: grid;
-  gap: 1rem;
+  gap: 18px;
 }
 
 .custom-fields .field-label {
-  font-weight: 600;
+  font-size: 0.8125rem;
+  font-weight: 550;
 }
 
 /* A workspace's tree (decision 4): entries indented by depth, drop targets while dragging. */
@@ -993,9 +992,4 @@
   .people-filters .field {
     flex: 1 1 100%;
   }
-}
-
-/* A dialog opened from a card has its own title's (base.css). */
-.card .dialog-header h2 {
-  margin: 0;
 }

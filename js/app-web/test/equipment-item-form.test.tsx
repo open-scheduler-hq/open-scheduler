@@ -9,7 +9,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { forbiddenIn } from '../src/products/equipment/admin-words';
 import { page as onePage, resourceOut, resourceTypeOut, sent } from './admin';
-import { appCss } from './css';
+import { addSheet, removeSheets } from './css';
 import {
   BOOKING_TYPES,
   CATALOGUE as CATALOGUE_ACTION,
@@ -480,21 +480,13 @@ describe('the engine’s words', () => {
 
 describe('the item’s details', () => {
   afterEach(() => {
-    for (const style of document.head.querySelectorAll('style[data-test-sheet]')) style.remove();
+    removeSheets();
   });
-
-  /** The app's style sheets on the page, as the app has them. */
-  function styled() {
-    const style = document.createElement('style');
-    style.dataset.testSheet = '';
-    style.textContent = appCss();
-    document.head.append(style);
-  }
 
   it('label their fields, space them and style the picture’s Remove as the form above does', async () => {
     await open('?item=r-laptop');
     await screen.findByLabelText('Serial number');
-    styled();
+    addSheet();
     const details = document.querySelector('.catalogue-details') as HTMLElement;
     const picture = within(details).getByText('Picture').closest('.field-label') as HTMLElement;
     const name = document.querySelector(`label[for="${input('Name').id}"]`) as HTMLElement;
@@ -506,9 +498,13 @@ describe('the item’s details', () => {
     const remove = details.querySelector('.os-image-field button') as HTMLButtonElement;
     expect(remove.textContent).toBe('Remove');
     const button = screen.getByRole('button', { name: 'Delete the item' });
+    // The theme says its padding by `padding-block` and `padding-inline`, which happy-dom doesn't read as the sides'.
+    const padding = (style: CSSStyleDeclaration) => `${style.paddingTop} ${style.paddingLeft}`;
+    const of = getComputedStyle(button);
+    expect(padding(getComputedStyle(remove))).toBe(
+      `${of.getPropertyValue('padding-block')} ${of.getPropertyValue('padding-inline')}`,
+    );
     for (const property of [
-      'paddingTop',
-      'paddingLeft',
       'borderTopWidth',
       'borderTopStyle',
       'borderTopColor',

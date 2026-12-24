@@ -10,7 +10,7 @@ import { BookDialog } from '../src/products/equipment/book';
 import { useEquipment } from '../src/products/equipment/data';
 import { EquipmentWords } from '../src/products/equipment/words';
 import { pluginOut } from './admin';
-import { appCss } from './css';
+import { addSheet, removeSheets } from './css';
 import {
   BORROWER,
   DESK,
@@ -125,7 +125,10 @@ async function open(
 }
 
 async function pickPerson(name: string) {
-  fireEvent.change(screen.getByRole('combobox', { name: 'Find a person' }), { target: { value: name.slice(0, 2) } });
+  const search = screen.getByRole('combobox', { name: 'Find a person' });
+  // Typed into with the focus, as anyone does: the list stays closed for a search that lost it.
+  search.focus();
+  fireEvent.change(search, { target: { value: name.slice(0, 2) } });
   fireEvent.click(await screen.findByRole('option', { name }));
 }
 
@@ -528,14 +531,12 @@ describe('what the check says', () => {
 
 describe('the style sheet', () => {
   afterEach(() => {
-    document.head.innerHTML = '';
+    removeSheets();
     document.body.innerHTML = '';
   });
 
   it('takes the check out of the form’s grid while it says nothing: no track, so no gap around it', () => {
-    const style = document.createElement('style');
-    style.textContent = appCss();
-    document.head.append(style);
+    addSheet();
     document.body.innerHTML =
       '<form class="form"><div class="equipment-check" role="status"></div></form>' +
       '<div class="equipment-check said" role="status"><p class="equipment-check-line">Checking…</p></div>';

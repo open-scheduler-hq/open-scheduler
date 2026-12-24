@@ -8,6 +8,7 @@
 import type { Page } from '@playwright/test';
 import { openSection } from './admin';
 import { every, PEOPLE, readSeed, signedIn } from './api';
+import { choose } from './controls';
 import { expect, test, watch } from './fixtures';
 import { signIn } from './session';
 import { type Language, textsOf } from './texts';
@@ -63,7 +64,7 @@ test('a picture is uploaded on the admin form, shows in the tooltip and on the p
   await page.getByRole('button', { name: t('app.fieldDefs.add'), exact: true }).click();
   const field = page.getByRole('group', { name: t('app.fieldDefs.row', { n: 1 }) });
   await field.getByLabel(t('app.fieldDefs.label'), { exact: true }).fill('Photo');
-  await field.getByLabel(t('app.fieldDefs.type'), { exact: true }).selectOption('image');
+  await choose(field.getByLabel(t('app.fieldDefs.type'), { exact: true }), { value: 'image' });
   await page.getByRole('button', { name: t('app.resourceTypes.create'), exact: true }).click();
   await expect(heading(page)).toHaveText(typeName);
 
@@ -71,10 +72,10 @@ test('a picture is uploaded on the admin form, shows in the tooltip and on the p
   await openSection(page, AREA, 'app.admin.resources', t);
   await page.getByRole('link', { name: t('app.resources.new'), exact: true }).click();
   await expect(heading(page)).toHaveText(t('app.resources.new')); // the list has a "Type" filter of its own
-  await page.getByLabel(t('app.resources.type'), { exact: true }).selectOption({ label: typeName });
+  await choose(page.getByLabel(t('app.resources.type'), { exact: true }), typeName);
   await page.getByLabel(t('app.resources.name'), { exact: true }).fill(microscope);
   const picker = page.locator('.custom-fields .os-image-field');
-  const choose = picker.getByLabel(t('ui.form.image_choose'), { exact: true });
+  const chooseButton = picker.getByLabel(t('ui.form.image_choose'), { exact: true });
   const error = picker.locator('.os-image-error');
   const refusals: [{ name: string; mimeType: string; buffer: Buffer }, string][] = [
     [
@@ -91,11 +92,11 @@ test('a picture is uploaded on the admin form, shows in the tooltip and on the p
     ],
   ];
   for (const [file, message] of refusals) {
-    await choose.setInputFiles(file);
+    await chooseButton.setInputFiles(file);
     await expect(error).toBeVisible();
     await expect(error).toContainText(message);
   }
-  await choose.setInputFiles({ name: 'scope.png', mimeType: 'image/png', buffer: PNG });
+  await chooseButton.setInputFiles({ name: 'scope.png', mimeType: 'image/png', buffer: PNG });
   await expect(error).toBeHidden();
   await expect(picker.locator('img')).toHaveAttribute('src', /^blob:/);
   await page.getByRole('button', { name: t('app.resources.create'), exact: true }).click();

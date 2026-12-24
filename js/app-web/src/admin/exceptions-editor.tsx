@@ -6,6 +6,7 @@
 import { useState } from 'react';
 import type { CalendarExceptionIn } from '../api/types';
 import { useI18n } from '../i18n/provider';
+import { DayField, TimeField } from '../ui/day-field';
 import { Field, FieldGroup } from '../ui/field';
 import { hoursIn, hoursOut } from './week-editor';
 
@@ -95,25 +96,21 @@ export function ExceptionsEditor(props: { defaultValue: readonly CalendarExcepti
         const at = `exceptions.${index}`;
         return (
           <FieldGroup key={row.id} name={at} legend={t('app.calendars.exceptionRow', { n: index + 1 })}>
-            <Field
+            <DayField
               name={`${at}.start_date`}
               label={t('app.calendars.firstDay')}
-              type="date"
               required
               value={row.start}
-              onChange={(event) => {
-                const value = event.currentTarget.value;
+              onChange={(value) => {
                 change(row.id, (item) => ({ ...item, start: value, end: item.end || value }));
               }}
             />
-            <Field
+            <DayField
               name={`${at}.end_date`}
               label={t('app.calendars.lastDay')}
-              type="date"
               required
               value={row.end}
-              onChange={(event) => {
-                const value = event.currentTarget.value;
+              onChange={(value) => {
                 change(row.id, (item) => ({ ...item, end: value }));
               }}
             />
@@ -155,15 +152,13 @@ export function ExceptionsEditor(props: { defaultValue: readonly CalendarExcepti
                 {row.hours.map((interval, position) => (
                   <div key={interval.id} className="week-hours">
                     {(['start', 'end'] as const).map((side) => (
-                      <Field
+                      <TimeField
                         key={side}
                         name={`${at}.hours.${position}.${side}`}
                         label={t(`app.calendars.${side}`)}
-                        type="time"
                         required
                         value={interval[side]}
-                        onChange={(event) => {
-                          const value = event.currentTarget.value;
+                        onChange={(value) => {
                           change(row.id, (item) => ({
                             ...item,
                             hours: item.hours.map((hours) =>

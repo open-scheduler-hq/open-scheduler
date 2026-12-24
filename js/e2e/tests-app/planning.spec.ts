@@ -20,6 +20,7 @@
  */
 import type { Locator, Page } from '@playwright/test';
 import { type Api, addDays, every, invite, mondayIn, PEOPLE, type Person, person, signedIn } from './api';
+import { choose, expectDay, expectNoWords, setDay } from './controls';
 import { expect, test } from './fixtures';
 import { productSwitcher } from './products';
 import { navigation, signIn } from './session';
@@ -76,10 +77,9 @@ const WORDS = {
  */
 const ENGINE = /workspace|resource(?! planning)|booking|booked|arbeitsbereich|ressource(?!nplanung)|buchung|gebucht/i;
 async function speaksPlanning(page: Page): Promise<void> {
-  const main = page.getByRole('main');
-  await expect(main).not.toContainText(ENGINE);
-  // The elements draw in shadow roots: every element of the page's main part, inside them too.
-  const labels = await main.evaluate((element) => {
+  await expectNoWords(page, ENGINE);
+  // The elements draw in shadow roots: every element of the page's main part and of a dialog over it, inside them too.
+  const labels = await page.locator('main, [role="dialog"]').evaluateAll((elements) => {
     const found: string[] = [];
     const walk = (root: Element | ShadowRoot) => {
       for (const each of root.querySelectorAll('*')) {
@@ -90,7 +90,7 @@ async function speaksPlanning(page: Page): Promise<void> {
         }
       }
     };
-    walk(element);
+    elements.forEach(walk);
     return found;
   });
   expect(labels.filter((label) => ENGINE.test(label))).toEqual([]);
@@ -216,10 +216,10 @@ async function drawAllocation(page: Page, t: T, who: string, first: string, last
     }
     await expect(dialog).toBeVisible({ timeout: 2_000 });
   }).toPass({ timeout: 20_000 });
-  await expect(dialog.getByLabel(t('app.planning.allocate.first'), { exact: true })).toHaveValue(first);
+  await expectDay(dialog.getByLabel(t('app.planning.allocate.first'), { exact: true }), first);
   const lastDay = dialog.getByLabel(t('app.planning.allocate.last'), { exact: true });
-  if (phone) await lastDay.fill(last);
-  await expect(lastDay).toHaveValue(last);
+  if (phone) await setDay(lastDay, last);
+  await expectDay(lastDay, last);
   return dialog;
 }
 
@@ -317,7 +317,7 @@ for (const run of RUNS) {
       await expect(page).toHaveURL(/[?&]project=new/);
       const form = page.getByRole('form', { name: t('app.planning.project.form.label') });
       await form.getByLabel(t('app.planning.project.form.name'), { exact: true }).fill(words.project);
-      await form.getByLabel(t('app.planning.shared.client'), { exact: true }).selectOption({ label: words.client });
+      await choose(form.getByLabel(t('app.planning.shared.client'), { exact: true }), words.client);
       await form.getByLabel(t('app.planning.project.form.budget'), { exact: true }).fill('200');
       await speaksPlanning(page);
       await form.getByRole('button', { name: t('app.planning.project.form.create'), exact: true }).click();
@@ -363,9 +363,8 @@ for (const run of RUNS) {
       await speaksPlanning(page);
 
       // Ada at 6 hours a day all week: the budget counts 30 h of the 200.
-      const projectName = { label: words.project };
       let dialog = await drawAllocation(page, t, 'Ada', monday, friday, phone);
-      await dialog.getByLabel(t('app.planning.shared.project'), { exact: true }).selectOption(projectName);
+      await choose(dialog.getByLabel(t('app.planning.shared.project'), { exact: true }), words.project);
       await dialog.getByLabel(t('app.planning.allocate.unit.hours'), { exact: true }).fill('6');
       await expect(dialog.locator('.planning-check')).toContainText(
         filled(t('app.planning.allocate.countedLeft'), { hours: 30, left: 170 }),
@@ -380,7 +379,7 @@ for (const run of RUNS) {
 
       // Ben at 50 % from Monday to Wednesday: 4 hours a day.
       dialog = await drawAllocation(page, t, 'Ben', monday, wednesday, phone);
-      await dialog.getByLabel(t('app.planning.shared.project'), { exact: true }).selectOption(projectName);
+      await choose(dialog.getByLabel(t('app.planning.shared.project'), { exact: true }), words.project);
       await dialog.getByLabel(t('app.planning.allocate.in.percent'), { exact: true }).check();
       await dialog.getByLabel(t('app.planning.allocate.unit.percent'), { exact: true }).fill('50');
       await expect(dialog).toContainText(filled(t('app.planning.allocate.asHours'), { hours: 4 }));
@@ -394,7 +393,7 @@ for (const run of RUNS) {
       // The open role at 4 hours a day all week.
       dialog = await drawAllocation(page, t, words.role, monday, friday, phone);
       await expect(dialog).toContainText(filled(t('app.planning.allocate.forRole'), { name: words.role, capacity: 8 }));
-      await dialog.getByLabel(t('app.planning.shared.project'), { exact: true }).selectOption(projectName);
+      await choose(dialog.getByLabel(t('app.planning.shared.project'), { exact: true }), words.project);
       await dialog.getByLabel(t('app.planning.allocate.unit.hours'), { exact: true }).fill('4');
       await expect(dialog.locator('.planning-check')).toContainText(
         filled(t('app.planning.allocate.countedLeft'), { hours: 20, left: 138 }),
@@ -415,7 +414,7 @@ for (const run of RUNS) {
       const roleItem = roles.getByRole('listitem').filter({ hasText: words.role });
       await roleItem.getByRole('button', { name: t('app.planning.roles.swap'), exact: true }).click();
       const swap = page.getByRole('dialog', { name: t('app.planning.swap.title', { name: words.role }) });
-      await swap.getByLabel(t('app.planning.shared.person'), { exact: true }).selectOption({ label: 'Ada' });
+      await choose(swap.getByLabel(t('app.planning.shared.person'), { exact: true }), 'Ada');
       const lines = swap.locator('.planning-swap-check');
       await expect(lines).toContainText(words.moves('Ada'));
       await expect(lines).toContainText(words.over);
@@ -503,11 +502,12 @@ for (const run of RUNS) {
       // Reports: that week's heatmap marks Ada over 100 %, in words too.
       await page.goto(`${base}/reports`);
       await expect(heading).toHaveText(words.pages.reports);
-      await page
-        .getByLabel(t('app.planning.reports.period'), { exact: true })
-        .selectOption({ label: t('app.planning.reports.custom') });
-      await page.getByLabel(t('app.planning.reports.first'), { exact: true }).fill(monday);
-      await page.getByLabel(t('app.planning.reports.last'), { exact: true }).fill(friday);
+      await choose(
+        page.getByLabel(t('app.planning.reports.period'), { exact: true }),
+        t('app.planning.reports.custom'),
+      );
+      await setDay(page.getByLabel(t('app.planning.reports.first'), { exact: true }), monday);
+      await setDay(page.getByLabel(t('app.planning.reports.last'), { exact: true }), friday);
       const heat = page
         .locator('.planning-heatmap tbody tr')
         .filter({ has: page.getByRole('rowheader', { name: 'Ada' }) });

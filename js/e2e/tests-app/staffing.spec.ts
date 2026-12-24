@@ -7,6 +7,7 @@
  */
 import type { Page } from '@playwright/test';
 import { addDays, invite, mondayIn, PEOPLE, type Person, personFor, readSeed, signedIn } from './api';
+import { choose } from './controls';
 import { expect, test, watch } from './fixtures';
 import { signIn } from './session';
 import { type Language, textsOf } from './texts';
@@ -79,7 +80,7 @@ test('a tentative allocation is hatched, counted apart and fed as tentative; an 
   await page.getByLabel(t('app.bookingTypes.tentative'), { exact: true }).check();
   await page.getByLabel(t('app.bookingTypes.category'), { exact: true }).fill('Client work');
   await page.getByLabel(t('app.bookingTypes.amount'), { exact: true }).fill('50');
-  await page.getByLabel(t('app.bookingTypes.granularity'), { exact: true }).selectOption('day');
+  await choose(page.getByLabel(t('app.bookingTypes.granularity'), { exact: true }), { value: 'day' });
   await page.getByRole('button', { name: t('app.bookingTypes.create'), exact: true }).click();
   await expect(heading(page)).toHaveText(typeName);
   const typeId = page.url().split('/').at(-1) ?? '';

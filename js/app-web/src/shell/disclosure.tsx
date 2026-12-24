@@ -1,22 +1,7 @@
 /** A button that shows and hides a panel (a header menu): Escape, a click elsewhere and a navigation close it. */
 import { createContext, type FocusEvent, type ReactNode, useContext, useEffect, useId, useRef, useState } from 'react';
-import { useLocation } from 'react-router';
-
-/**
- * Runs `handler` after each navigation (a new location), never when first drawn: a menu opened before the page's
- * effects ran would close again.
- */
-export function useOnNavigation(handler: () => void): void {
-  const location = useLocation();
-  const seen = useRef(location.key);
-  const run = useRef(handler);
-  run.current = handler;
-  useEffect(() => {
-    if (seen.current === location.key) return;
-    seen.current = location.key;
-    run.current();
-  }, [location.key]);
-}
+import { useOnNavigation } from '../routing/on-navigation';
+import { inFloating } from '../ui/floating';
 
 /** Closes the menu around its caller (nothing outside one). */
 const Close = createContext<() => void>(() => undefined);
@@ -59,11 +44,11 @@ export function Disclosure(props: {
     };
     // Read in the capture phase, before the click changes anything: a button the click replaces (a question asked in
     // place) has left the page by the time the click bubbles to the document, but was in the panel. A
-    // click in an open modal dialog (one opened from the panel) isn't elsewhere either: the panel stays, so the
-    // dialog gives the focus back into it.
+    // click in what floats (a dialog opened from the panel, a list in it) isn't elsewhere either: the panel stays, so
+    // the dialog gives the focus back into it.
     const click = (event: MouseEvent) => {
       const target = event.target instanceof Element ? event.target : null;
-      if (target && (root.current?.contains(target) || target.closest('dialog[open]'))) return;
+      if (target && (root.current?.contains(target) || inFloating(target))) return;
       setOpen(false);
     };
     document.addEventListener('keydown', key);
@@ -77,7 +62,7 @@ export function Disclosure(props: {
   // Only to somewhere else: an entry the panel replaces (a question asked in place) leaves no element to go to.
   const left = (event: FocusEvent<HTMLDivElement>) => {
     const next = event.relatedTarget;
-    if (next instanceof Element && !root.current?.contains(next) && !next.closest('dialog[open]')) setOpen(false);
+    if (next instanceof Element && !root.current?.contains(next) && !inFloating(next)) setOpen(false);
   };
 
   return (

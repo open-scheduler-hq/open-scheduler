@@ -7,6 +7,7 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NARROW_PX } from '../src/shell/narrow';
 import { json } from './fake-api';
+import { mediaOf } from './pointer';
 import { apiFor, renderApp, sessionOut } from './render';
 
 const seen = vi.hoisted(() => ({ props: {} as Record<string, Record<string, unknown>> }));
@@ -44,15 +45,7 @@ function api(views: Record<string, unknown> = workspace.views, user = 'u-alice')
 
 function narrowScreen(narrow: boolean) {
   vi.spyOn(window, 'matchMedia').mockImplementation(
-    (query: string) =>
-      ({
-        matches: narrow && query.includes(`max-width: ${NARROW_PX - 0.02}px`),
-        media: query,
-        addEventListener: () => undefined,
-        removeEventListener: () => undefined,
-        addListener: () => undefined,
-        removeListener: () => undefined,
-      }) as unknown as MediaQueryList,
+    mediaOf((query) => narrow && query.includes(`max-width: ${NARROW_PX - 0.02}px`)),
   );
 }
 

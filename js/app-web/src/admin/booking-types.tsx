@@ -298,7 +298,7 @@ function TypeFields(props: {
         label={t('app.bookingTypes.granularity')}
         options={GRANULARITIES.map((value) => ({ value, label: t(`app.bookingTypes.granularity.${value}`) }))}
         value={granularity}
-        onChange={(event) => setGranularity(event.currentTarget.value)}
+        onChange={setGranularity}
         disabled={disabled}
       />
       <div hidden={granularity !== 'minute'}>

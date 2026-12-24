@@ -12,6 +12,7 @@ import type { Page } from '@playwright/test';
 import { openFromMenu, openSection, wrappedHeaders } from './admin';
 import { every, invite, PEOPLE, personFor, readSeed, signedIn } from './api';
 import { bookToday } from './booking';
+import { choicesOf, choose, expectDay, setDay } from './controls';
 import { expect, test } from './fixtures';
 import { signIn } from './session';
 import { textsOf } from './texts';
@@ -94,7 +95,7 @@ test('Alice sets a workspace up on its sections, Mia books in it, and the quota 
   await openSection(page, AREA, 'app.admin.workspaces', t);
   await page.getByRole('link', { name: t('app.adminWorkspaces.new'), exact: true }).click();
   await page.getByLabel(t('app.adminWorkspaces.name'), { exact: true }).fill(workspaceName);
-  await page.getByLabel(t('app.adminWorkspaces.timeZone'), { exact: true }).selectOption(ZONE);
+  await choose(page.getByLabel(t('app.adminWorkspaces.timeZone'), { exact: true }), { value: ZONE });
   await page.getByRole('button', { name: t('app.adminWorkspaces.create'), exact: true }).click();
   await expect(heading(page)).toHaveText(workspaceName);
   const workspaceId = new URL(page.url()).pathname.split('/').at(-1) ?? '';
@@ -113,12 +114,14 @@ test('Alice sets a workspace up on its sections, Mia books in it, and the quota 
   await openSection(page, AREA, 'app.admin.calendars', t);
   await page.getByRole('link', { name: t('app.calendars.new'), exact: true }).click();
   await page.getByLabel(t('app.calendars.name'), { exact: true }).fill(calendarName);
-  await page.getByLabel(t('app.calendars.timeZone'), { exact: true }).selectOption(ZONE);
+  await choose(page.getByLabel(t('app.calendars.timeZone'), { exact: true }), { value: ZONE });
   await page.getByRole('button', { name: t('app.calendars.addHolidays'), exact: true }).click();
-  await page
-    .getByRole('group', { name: t('app.calendars.holidayRow', { n: 1 }) })
-    .getByLabel(t('app.calendars.country'), { exact: true })
-    .selectOption('DE');
+  await choose(
+    page
+      .getByRole('group', { name: t('app.calendars.holidayRow', { n: 1 }) })
+      .getByLabel(t('app.calendars.country'), { exact: true }),
+    { value: 'DE' },
+  );
   await page.getByRole('button', { name: t('app.calendars.create'), exact: true }).click();
   await expect(heading(page)).toHaveText(calendarName);
 
@@ -127,9 +130,9 @@ test('Alice sets a workspace up on its sections, Mia books in it, and the quota 
   for (const name of [deskA, deskB, miaDesk]) {
     await page.getByRole('link', { name: t('app.resources.new'), exact: true }).click();
     await expect(heading(page)).toHaveText(t('app.resources.new'));
-    await page.getByLabel(t('app.resources.type'), { exact: true }).selectOption({ label: typeName });
+    await choose(page.getByLabel(t('app.resources.type'), { exact: true }), typeName);
     await page.getByLabel(t('app.resources.name'), { exact: true }).fill(name);
-    await page.getByLabel(t('app.resources.calendar'), { exact: true }).selectOption({ label: calendarName });
+    await choose(page.getByLabel(t('app.resources.calendar'), { exact: true }), calendarName);
     if (name === miaDesk) {
       await page.getByRole('combobox', { name: t('app.resources.findPerson') }).fill(mia.name);
       await page.getByRole('option', { name: mia.name, exact: true }).click();
@@ -156,7 +159,7 @@ test('Alice sets a workspace up on its sections, Mia books in it, and the quota 
   await expect(page.getByText(t('app.tree.added', { name: groupName }), { exact: true })).toBeVisible();
   const place = page.getByLabel(t('app.tree.place'), { exact: true });
   const groupValue = await place.locator('option', { hasText: groupName }).getAttribute('value');
-  await place.selectOption(groupValue ?? '');
+  await choose(place, { value: groupValue ?? '' });
   await addResource(deskB);
   const entry = (name: string) =>
     page.locator('.tree-entry', { has: page.locator('.tree-name', { hasText: new RegExp(`^${name}$`) }) });
@@ -196,7 +199,7 @@ test('Alice sets a workspace up on its sections, Mia books in it, and the quota 
   await expect(heading(page)).toHaveText(t('app.bookingTypes.new'));
   await page.getByLabel(t('app.bookingTypes.name'), { exact: true }).fill(leave);
   await page.getByLabel(t('app.bookingTypes.approval'), { exact: true }).check();
-  await page.getByLabel(t('app.bookingTypes.granularity'), { exact: true }).selectOption('day');
+  await choose(page.getByLabel(t('app.bookingTypes.granularity'), { exact: true }), { value: 'day' });
   await page.getByRole('button', { name: t('app.bookingTypes.create'), exact: true }).click();
   await expect(heading(page)).toHaveText(leave);
 
@@ -209,7 +212,7 @@ test('Alice sets a workspace up on its sections, Mia books in it, and the quota 
     .getByRole('group', { name: t('app.quotas.bookingTypes') })
     .getByLabel(leave, { exact: true })
     .check();
-  await page.getByLabel(t('app.quotas.per'), { exact: true }).selectOption('resource');
+  await choose(page.getByLabel(t('app.quotas.per'), { exact: true }), { value: 'resource' });
   await page.getByLabel(t('app.quotas.allowance'), { exact: true }).fill('25');
   await page.getByRole('button', { name: t('app.quotas.create'), exact: true }).click();
   await expect(heading(page)).toHaveText(quotaName);
@@ -221,26 +224,26 @@ test('Alice sets a workspace up on its sections, Mia books in it, and the quota 
   await expect(heading(page)).toHaveText(t('app.blocked.new'));
   await page.getByLabel(t('app.blocked.name'), { exact: true }).fill(closing);
   await expect(page.getByLabel(t('app.blocked.allDay'), { exact: true })).toBeChecked();
-  await page.getByLabel(t('app.blocked.firstDay'), { exact: true }).fill(`${year}-11-06`);
-  await page.getByLabel(t('app.blocked.lastDay'), { exact: true }).fill(`${year}-11-10`);
+  await setDay(page.getByLabel(t('app.blocked.firstDay'), { exact: true }), `${year}-11-06`);
+  await setDay(page.getByLabel(t('app.blocked.lastDay'), { exact: true }), `${year}-11-10`);
   await page.getByRole('button', { name: t('app.blocked.create'), exact: true }).click();
   await expect(heading(page)).toHaveText(closing);
   // On its page, the times follow the days when "All day" is unticked, and the days come back when it's ticked
   // (nothing saved): a browser blanks a reused input whose type changes.
   await page.getByLabel(t('app.blocked.allDay'), { exact: true }).uncheck();
-  await expect(page.getByLabel(t('app.blocked.start'), { exact: true })).toHaveValue(`${year}-11-06T00:00`);
-  await expect(page.getByLabel(t('app.blocked.end'), { exact: true })).toHaveValue(`${year}-11-11T00:00`);
+  await expectDay(page.getByLabel(t('app.blocked.start'), { exact: true }), `${year}-11-06T00:00`);
+  await expectDay(page.getByLabel(t('app.blocked.end'), { exact: true }), `${year}-11-11T00:00`);
   await page.getByLabel(t('app.blocked.allDay'), { exact: true }).check();
-  await expect(page.getByLabel(t('app.blocked.firstDay'), { exact: true })).toHaveValue(`${year}-11-06`);
-  await expect(page.getByLabel(t('app.blocked.lastDay'), { exact: true })).toHaveValue(`${year}-11-10`);
+  await expectDay(page.getByLabel(t('app.blocked.firstDay'), { exact: true }), `${year}-11-06`);
+  await expectDay(page.getByLabel(t('app.blocked.lastDay'), { exact: true }), `${year}-11-10`);
 
   // Mia gets the member role in this workspace.
   await openWorkspaceSection(page, workspaceName, 'app.workspaceAdmin.assignments');
   await page.getByRole('button', { name: t('app.assignments.add'), exact: true }).click();
   const give = page.getByRole('form', { name: t('app.assignments.add') });
   await expect(give.getByLabel(t('app.assignments.where'), { exact: true })).toHaveCount(0);
-  await give.getByLabel(t('app.assignments.role'), { exact: true }).selectOption({ label: member.name });
-  await give.getByLabel(t('app.assignments.who'), { exact: true }).selectOption('user');
+  await choose(give.getByLabel(t('app.assignments.role'), { exact: true }), member.name);
+  await choose(give.getByLabel(t('app.assignments.who'), { exact: true }), { value: 'user' });
   await give.getByRole('combobox', { name: t('app.assignments.member'), exact: true }).fill(mia.name);
   await give.getByRole('option', { name: mia.name, exact: true }).click();
   await give.getByRole('button', { name: t('app.assignments.submit'), exact: true }).click();
@@ -272,7 +275,7 @@ test('Alice sets a workspace up on its sections, Mia books in it, and the quota 
   expect(requested).toBeDefined();
   await page.goto(`/o/${organization}/admin/advanced/workspaces/${workspaceId}/quotas/${quotaId}`);
   await expect(heading(page)).toHaveText(quotaName);
-  await expect(page.getByLabel(t('app.quotas.on'), { exact: true })).toHaveValue(today);
+  await expectDay(page.getByLabel(t('app.quotas.on'), { exact: true }), today);
   // Every header of the balances on one line, never broken inside a word, and the numbers right-aligned.
   const balancesTable = page.getByRole('table', { name: t('app.quotas.balances') });
   expect(await wrappedHeaders(balancesTable)).toEqual([]);
@@ -368,7 +371,7 @@ test('an administrator of one workspace sees only Workspaces, that workspace’s
     if (label === 'app.workspaceAdmin.assignments') {
       await page.getByRole('button', { name: t('app.assignments.add'), exact: true }).click();
       const who = page.getByLabel(t('app.assignments.who'), { exact: true });
-      await expect(who.locator('option')).toHaveText([t('app.assignments.kindUser'), t('app.names.everyone')]);
+      expect(await choicesOf(who)).toEqual([t('app.assignments.kindUser'), t('app.names.everyone')]);
     }
     if (label === 'app.workspaceAdmin.data') {
       await expect(page.getByRole('form', { name: t('app.data.bookings') })).toBeVisible();

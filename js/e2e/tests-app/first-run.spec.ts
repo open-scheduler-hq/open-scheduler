@@ -9,6 +9,7 @@
  */
 import type { Page } from '@playwright/test';
 import { type Api, PEOPLE, signedIn } from './api';
+import { choose, expectChosen } from './controls';
 import { expect, test } from './fixtures';
 import { csvFile, productSwitcher, RUNS, said, type T, tagOf } from './products';
 import { navigation, signIn } from './session';
@@ -83,8 +84,8 @@ async function importPeople(page: Page, t: T, kind: Kind, language: Language, ta
   const lines = peopleFile(kind, language, tag);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('app.people.import.title'));
   await page.getByLabel(t('app.people.import.file')).setInputFiles(csvFile(lines));
-  await expect(page.getByRole('combobox', { name: 'E-Mail' })).toHaveValue('field.email');
-  await expect(page.getByRole('combobox', { name: 'Manager' })).toHaveValue('field.manager');
+  await expectChosen(page.getByRole('combobox', { name: 'E-Mail' }), { value: 'field.email' });
+  await expectChosen(page.getByRole('combobox', { name: 'Manager' }), { value: 'field.manager' });
   await page.getByRole('button', { name: t('app.people.import.check'), exact: true }).click();
   const addTeams = page.getByRole('button', { name: t('app.people.import.addOptions'), exact: true });
   const rows = page.getByRole('table', { name: t('app.people.import.rows') });
@@ -128,10 +129,10 @@ for (const run of RUNS) {
         await page.goto(`${base}/start`);
         await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('app.start.title'));
         await expect(step).toHaveText(t('app.start.step.company'));
-        await page.getByLabel(t('app.start.country'), { exact: true }).selectOption('DE');
-        await page.getByLabel(t('app.start.region'), { exact: true }).selectOption('BY');
-        await page.getByLabel(t('app.start.timeZone'), { exact: true }).selectOption(ZONE);
-        await page.getByLabel(t('app.start.language'), { exact: true }).selectOption(language);
+        await choose(page.getByLabel(t('app.start.country'), { exact: true }), { value: 'DE' });
+        await choose(page.getByLabel(t('app.start.region'), { exact: true }), { value: 'BY' });
+        await choose(page.getByLabel(t('app.start.timeZone'), { exact: true }), { value: ZONE });
+        await choose(page.getByLabel(t('app.start.language'), { exact: true }), { value: language });
         await page.getByRole('button', { name: t('app.start.continue'), exact: true }).click();
 
         // The products: each one an "Add" button; this one is added through its wizard.
@@ -208,7 +209,9 @@ for (const run of RUNS) {
         // One product: the header (on a phone, its Menu) has the organization's list and no product switcher (§1.4
         // item 1).
         const header = await navigation(page, t);
-        await expect(header.getByRole('combobox', { name: t('app.shell.organization') })).toHaveValue(organization);
+        await expectChosen(header.getByRole('combobox', { name: t('app.shell.organization') }), {
+          value: organization,
+        });
         await expect(productSwitcher(header, t)).toHaveCount(0);
         await expect(header.locator('.product-switcher')).toHaveCount(0);
         await alice.request.dispose();

@@ -11,6 +11,7 @@ import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { keyOrText } from '../plugins/load';
 import { useClients } from '../session/session';
+import { DayField, TimeField } from '../ui/day-field';
 import { Field, FieldGroup, SelectField, TextAreaField } from '../ui/field';
 import { Form } from '../ui/form';
 import { Loaded } from '../ui/loaded';
@@ -64,13 +65,9 @@ function QuestionField(props: { question: WizardQuestionOut }) {
     case 'number':
       return <Field name={name} label={label} hint={hint} type="number" step="any" defaultValue={value} />;
     case 'time':
-      return (
-        <Field name={name} label={label} hint={hint} type="time" defaultValue={value} required={question.required} />
-      );
+      return <TimeField name={name} label={label} hint={hint} defaultValue={value} required={question.required} />;
     case 'date':
-      return (
-        <Field name={name} label={label} hint={hint} type="date" defaultValue={value} required={question.required} />
-      );
+      return <DayField name={name} label={label} hint={hint} defaultValue={value} required={question.required} />;
     case 'month':
       return <SelectField name={name} label={label} hint={hint} options={months} defaultValue={value || '1'} />;
     case 'list':

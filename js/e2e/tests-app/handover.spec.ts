@@ -8,6 +8,7 @@
  */
 import type { Page } from '@playwright/test';
 import { invite, PEOPLE, type Person, personFor, readSeed, signedIn } from './api';
+import { choose } from './controls';
 import { expect, test, watch } from './fixtures';
 import { signIn } from './session';
 import { type Language, textsOf } from './texts';
@@ -110,14 +111,14 @@ test('a laptop loan is checked out and returned on its page, and an overdue one 
   await signIn(page, PEOPLE.alice, t);
   await page.goto(`/o/${org}/admin/advanced/workspaces/${workspace.id}/booking-types/${type.id}`);
   await expect(heading(page)).toHaveText('Loan');
-  await page.getByLabel(t('app.bookingTypes.handover'), { exact: true }).selectOption('staff');
+  await choose(page.getByLabel(t('app.bookingTypes.handover'), { exact: true }), { value: 'staff' });
   await page.getByRole('button', { name: t('app.save'), exact: true }).click();
   await expect(page.getByText(t('app.admin.saved'))).toBeVisible();
   const stored = await alice.library<{ handover: string }>('GET', `/booking-types/${type.id}`, undefined, org);
   expect(stored.handover).toBe('staff');
   await page.goto(`/o/${org}/admin/advanced/workspaces/${workspace.id}`);
   const views = page.getByRole('region', { name: t('app.adminWorkspaces.views') });
-  await views.getByLabel(t('app.adminWorkspaces.utilization'), { exact: true }).selectOption('left');
+  await choose(views.getByLabel(t('app.adminWorkspaces.utilization'), { exact: true }), { value: 'left' });
   await views.getByRole('button', { name: t('app.adminWorkspaces.saveViews'), exact: true }).click();
   await expect(views.getByText(t('app.admin.saved'))).toBeVisible();
 

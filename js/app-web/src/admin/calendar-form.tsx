@@ -137,7 +137,7 @@ function CalendarFields(props: {
         hint={t('app.calendars.parentHint')}
         options={parentOptions}
         value={parent}
-        onChange={(event) => pickParent(event.currentTarget.value)}
+        onChange={pickParent}
       />
       <TimeZoneField
         key={parent ? 'inherit' : 'own'}

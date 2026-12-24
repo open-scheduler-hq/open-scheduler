@@ -21,6 +21,7 @@ import { dateIn } from '../pages/workspace-today';
 import { readAll } from '../reads/pages';
 import { useClients, useSignedIn } from '../session/session';
 import { ConfirmButton } from '../ui/confirm-button';
+import { DayField } from '../ui/day-field';
 import { Field, SelectField, TextAreaField } from '../ui/field';
 import { Form } from '../ui/form';
 import { Loaded } from '../ui/loaded';
@@ -184,8 +185,8 @@ export function SubstitutesPage() {
               ...(workspaces.data ?? []).map((workspace) => ({ value: workspace.id, label: workspace.name })),
             ]}
           />
-          <Field name="start" type="date" label={t('app.substitutes.start')} required />
-          <Field name="end" type="date" label={t('app.substitutes.end')} required />
+          <DayField name="start" label={t('app.substitutes.start')} required />
+          <DayField name="end" label={t('app.substitutes.end')} required />
           <TextAreaField
             name="note"
             label={t('app.substitutes.note')}

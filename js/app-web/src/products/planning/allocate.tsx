@@ -17,8 +17,9 @@ import { dayStart, nextDay } from '../../admin/zoned';
 import { unwrap } from '../../api/problems';
 import { useI18n, WordsProvider } from '../../i18n/provider';
 import { useClients } from '../../session/session';
+import { DayField } from '../../ui/day-field';
 import { Dialog } from '../../ui/dialog';
-import { Field, FieldGroup, SelectField, TextAreaField } from '../../ui/field';
+import { FieldGroup, SelectField, TextAreaField } from '../../ui/field';
 import { Form } from '../../ui/form';
 import { type BookingIn, type Check, useCheck } from '../leave/use-check';
 import type { PlanningData, PlanningProject, PlanRow } from './data';
@@ -190,24 +191,17 @@ function AllocateForm(props: AllocateProps) {
             name="booking_type_id"
             label={t('app.planning.shared.project')}
             value={projectId}
-            onChange={(event) => chooseProject(event.target.value)}
+            onChange={chooseProject}
             options={listed.map((item) => ({ value: item.project.id, label: item.project.name, group: item.group }))}
           />
           <div className="planning-allocate-days">
-            <Field
-              name="start"
-              type="date"
-              label={t('app.planning.allocate.first')}
-              value={days.first}
-              onChange={(event) => changeFirst(event.target.value)}
-            />
-            <Field
+            <DayField name="start" label={t('app.planning.allocate.first')} value={days.first} onChange={changeFirst} />
+            <DayField
               name="end"
-              type="date"
               label={t('app.planning.allocate.last')}
               value={days.last}
               min={days.first || undefined}
-              onChange={(event) => setDays({ ...days, last: event.target.value })}
+              onChange={(value) => setDays({ ...days, last: value })}
             />
           </div>
           <p className="field-hint planning-allocate-zone">{t('app.planning.shared.zone', { zone: data.zone })}</p>

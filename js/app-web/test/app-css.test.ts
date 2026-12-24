@@ -113,12 +113,4 @@ describe('rules of two files that meet on one element', () => {
     );
     expect([looks.borderLeftWidth, looks.paddingLeft]).toEqual(['3px', '8px']);
   });
-
-  it('keep a dialog’s title without a gap under it, also for a dialog opened from a card', () => {
-    const title = looksOf(
-      '<div class="card"><dialog open><div class="dialog-header"><h2>Off</h2></div></dialog></div>',
-      'h2',
-    );
-    expect(title.marginBottom).toBe('0px');
-  });
 });

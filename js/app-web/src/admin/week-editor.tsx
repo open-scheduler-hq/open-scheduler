@@ -8,7 +8,8 @@
 import { useState } from 'react';
 import type { WeekPatternIn } from '../api/types';
 import { useI18n } from '../i18n/provider';
-import { Field, FieldGroup } from '../ui/field';
+import { DayField, TimeField } from '../ui/day-field';
+import { FieldGroup } from '../ui/field';
 import { formProblem } from './refusal';
 
 export const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
@@ -134,14 +135,12 @@ export function WeekEditor(props: { name: string; defaultValue: readonly WeekPat
             <legend>{index === 0 ? t('app.calendars.always') : t('app.calendars.fromDate')}</legend>
             <input type="hidden" name={`${at}.pattern`} value="1" />
             {index > 0 && (
-              <Field
+              <DayField
                 name={`${at}.from`}
                 label={t('app.calendars.from')}
-                type="date"
                 required
                 value={pattern.from}
-                onChange={(event) => {
-                  const value = event.currentTarget.value;
+                onChange={(value) => {
                   change(pattern.id, (item) => ({ ...item, from: value }));
                 }}
               />
@@ -152,27 +151,23 @@ export function WeekEditor(props: { name: string; defaultValue: readonly WeekPat
                   {pattern.days[day].length === 0 && <p className="field-hint">{t('app.calendars.dayOff')}</p>}
                   {pattern.days[day].map((interval, position) => (
                     <div key={interval.id} className="week-hours">
-                      <Field
+                      <TimeField
                         name={`${at}.days.${day}.${position}.start`}
                         label={t('app.calendars.start')}
-                        type="time"
                         required
                         value={interval.start}
-                        onChange={(event) => {
-                          const value = event.currentTarget.value;
+                        onChange={(value) => {
                           changeDay(pattern.id, day, (hours) =>
                             hours.map((item) => (item.id === interval.id ? { ...item, start: value } : item)),
                           );
                         }}
                       />
-                      <Field
+                      <TimeField
                         name={`${at}.days.${day}.${position}.end`}
                         label={t('app.calendars.end')}
-                        type="time"
                         required
                         value={interval.end}
-                        onChange={(event) => {
-                          const value = event.currentTarget.value;
+                        onChange={(value) => {
                           changeDay(pattern.id, day, (hours) =>
                             hours.map((item) => (item.id === interval.id ? { ...item, end: value } : item)),
                           );

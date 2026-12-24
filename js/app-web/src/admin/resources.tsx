@@ -113,7 +113,7 @@ function ResourceForm(props: {
         label={t('app.resources.type')}
         options={typeOptions}
         value={typeId}
-        onChange={(event) => setTypeId(event.currentTarget.value)}
+        onChange={setTypeId}
       />
       <Field name="name" label={t('app.resources.name')} required autoComplete="off" defaultValue={resource?.name} />
       <Field
@@ -234,7 +234,7 @@ export function ResourcesPage() {
           name="resource_type_filter"
           label={t('app.resources.type')}
           value={typeFilter}
-          onChange={(event) => setTypeFilter(event.currentTarget.value)}
+          onChange={setTypeFilter}
           options={[
             { value: '', label: t('app.resources.everyType') },
             ...types.map((type) => ({ value: type.id, label: type.name })),

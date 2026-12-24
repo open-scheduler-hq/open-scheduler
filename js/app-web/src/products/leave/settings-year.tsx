@@ -162,7 +162,7 @@ function YearForm(props: { quota: QuotaOut; onSave(form: FormData): Promise<void
               label: t(`app.leave.settings.expires.${value}`, { value: stored ?? '' }),
             }))}
             value={expires}
-            onChange={(event) => setExpires(event.target.value as Expiry)}
+            onChange={(value) => setExpires(value as Expiry)}
           />
           {expires === 'months' && (
             <Field

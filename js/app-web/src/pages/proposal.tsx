@@ -3,6 +3,7 @@
  * page shows it, and only the person saves. A booking proposal opens the booking form with its draft (the workspace's
  * page does that); a cancel proposal opens `CancelProposal`. None of it needs the AI to book: MCP needs no key.
  */
+import Button from '@mui/material/Button';
 import type { Problem } from '@open-scheduler/core';
 import { useState } from 'react';
 import { problemOf, unwrap } from '../api/problems';
@@ -10,7 +11,9 @@ import type { AiProposalOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
+import { Actions } from '../ui/actions';
 import { Dialog } from '../ui/dialog';
+import { Notice } from '../ui/notice';
 import { When } from '../ui/when';
 
 /** The proposal `id` names, or nothing without one; a 404 comes back as the read's problem. */
@@ -83,28 +86,22 @@ export function CancelProposal(props: {
             </strong>{' '}
             <When start={booking.start} end={booking.end} />
           </p>
-          {refusal && (
-            <p className="notice problem" role="alert">
-              {translator.formatProblem(refusal)}
-            </p>
-          )}
-          <div className="form-actions">
-            <button type="button" className="button danger" disabled={busy} onClick={() => void cancel()}>
+          {refusal && <Notice kind="error">{translator.formatProblem(refusal)}</Notice>}
+          <Actions>
+            <Button variant="contained" color="error" disabled={busy} onClick={() => void cancel()}>
               {t('app.booking.cancel')}
-            </button>
-            <button type="button" className="button" disabled={busy} onClick={() => void end(null)}>
+            </Button>
+            <Button disabled={busy} onClick={() => void end(null)}>
               {t('app.proposal.keep')}
-            </button>
-          </div>
+            </Button>
+          </Actions>
         </>
       ) : (
         <>
           <p>{t('app.proposal.bookingGone')}</p>
-          <div className="form-actions">
-            <button type="button" className="button" onClick={() => void end(null)}>
-              {t('app.proposal.discard')}
-            </button>
-          </div>
+          <Actions>
+            <Button onClick={() => void end(null)}>{t('app.proposal.discard')}</Button>
+          </Actions>
         </>
       )}
     </Dialog>

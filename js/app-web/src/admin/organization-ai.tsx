@@ -173,7 +173,7 @@ function OrganizationFields(props: { settings: AiSettingsOut }) {
         label={t('app.ai.mode')}
         hint={settings.instance.shares ? undefined : t('app.ai.mode.notShared')}
         value={mode}
-        onChange={(event) => setMode(event.currentTarget.value as Mode)}
+        onChange={(value) => setMode(value as Mode)}
         options={modes.map((value) => ({ value, label: t(`app.ai.mode.${value}`) }))}
       />
       {mode === 'own' && (
@@ -182,7 +182,7 @@ function OrganizationFields(props: { settings: AiSettingsOut }) {
             name="provider"
             label={t('app.ai.provider')}
             value={provider}
-            onChange={(event) => setProvider(event.currentTarget.value as AiProviderKind)}
+            onChange={(value) => setProvider(value as AiProviderKind)}
             options={kinds.map((kind) => ({ value: kind, label: providerLabel(t, kind) }))}
           />
           {provider === 'openai_compatible' && (

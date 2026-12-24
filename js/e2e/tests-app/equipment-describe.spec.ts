@@ -6,7 +6,9 @@
  * and nothing is booked until the borrower presses Book. A description of the drone, which needs a qualification the
  * borrower doesn't have, opens nothing and says so; one naming no item writes its time and asks which item.
  */
+
 import { type Api, addDays, asPerson, invite, llmAnswers, PEOPLE, type Person, person } from './api';
+import { expectDay, expectNoWords } from './controls';
 import { expect, test } from './fixtures';
 import { pageOf, RUNS, said, tagOf, todayIn } from './products';
 import { signIn } from './session';
@@ -153,15 +155,15 @@ for (const run of RUNS) {
       const dialog = borrower.getByRole('dialog', { name: t('app.equipment.book.title', { name: words.camera }) });
       await expect(dialog).toBeVisible({ timeout: 30_000 });
       const field = (key: string) => borrower.getByLabel(t(key), { exact: true }).first();
-      await expect(field('app.equipment.find.startDay')).toHaveValue(tomorrow);
-      await expect(field('app.equipment.find.startTime')).toHaveValue('14:00');
-      await expect(field('app.equipment.find.endDay')).toHaveValue(tomorrow);
-      await expect(field('app.equipment.find.endTime')).toHaveValue('16:00');
+      await expectDay(field('app.equipment.find.startDay'), tomorrow);
+      await expectDay(field('app.equipment.find.startTime'), '14:00');
+      await expectDay(field('app.equipment.find.endDay'), tomorrow);
+      await expectDay(field('app.equipment.find.endTime'), '16:00');
       await expect(dialog.getByLabel(t('app.equipment.book.note'), { exact: true })).toHaveValue(words.note);
       await expect(dialog.getByRole('status')).not.toContainText(t('app.equipment.book.checking').split('{')[0] ?? '');
       // Nothing is booked yet.
       expect(await bookingsOf(made.camera)).toEqual([]);
-      await expect(borrower.getByRole('main')).not.toContainText(/workspace|resource|arbeitsbereich|ressource/i);
+      await expectNoWords(borrower, /workspace|resource|arbeitsbereich|ressource/i);
 
       await dialog.getByRole('button', { name: t('app.equipment.book.submit'), exact: true }).click();
       await expect(said(borrower, t('app.equipment.find.booked', { name: words.camera }))).toBeVisible();
@@ -198,9 +200,9 @@ for (const run of RUNS) {
       await expect(borrower.locator('.equipment-describe-said')).toHaveText(t('app.equipment.find.describeNoItem'), {
         timeout: 30_000,
       });
-      await expect(field('app.equipment.find.startDay')).toHaveValue(later);
-      await expect(field('app.equipment.find.startTime')).toHaveValue('10:00');
-      await expect(field('app.equipment.find.endTime')).toHaveValue('11:00');
+      await expectDay(field('app.equipment.find.startDay'), later);
+      await expectDay(field('app.equipment.find.startTime'), '10:00');
+      await expectDay(field('app.equipment.find.endTime'), '11:00');
       await expect(borrower.getByRole('dialog')).toHaveCount(0);
       await expect(borrower.getByRole('alert')).toHaveCount(0);
       expect(await bookingsOf(made.camera)).toHaveLength(1);

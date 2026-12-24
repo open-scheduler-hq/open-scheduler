@@ -3,6 +3,7 @@
  * once the workspace's name is typed exactly; afterwards the list says it's deleted (in the location's state: a
  * sentence, no secret).
  */
+import Button from '@mui/material/Button';
 import type { Problem } from '@open-scheduler/core';
 import { useId, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
@@ -11,7 +12,10 @@ import type { WorkspaceOut } from '../api/types';
 import { useI18n } from '../i18n/provider';
 import { productName, useShell } from '../products/shell-data';
 import { useClients } from '../session/session';
+import { Actions } from '../ui/actions';
 import { Dialog } from '../ui/dialog';
+import { Field } from '../ui/field';
+import { Notice } from '../ui/notice';
 import { useAdminAccess } from './layout';
 
 /** What the list reads from the location's state after a deletion. */
@@ -87,34 +91,26 @@ export function DeleteWorkspace(props: { workspace: WorkspaceOut; disabled?: boo
       {open && (
         <Dialog title={t('app.adminWorkspaces.deleteTitle', { name: workspace.name })} onClose={() => setOpen(false)}>
           <p>{t('app.adminWorkspaces.deleteGoes')}</p>
-          <div className="field">
-            <label htmlFor={`${id}-name`}>{t('app.adminWorkspaces.typeName', { name: workspace.name })}</label>
-            <input
-              id={`${id}-name`}
-              autoComplete="off"
-              spellCheck={false}
-              value={typed}
-              onChange={(event) => setTyped(event.currentTarget.value)}
-            />
-          </div>
-          {refusal && (
-            <p className="notice problem" role="alert">
-              {translator.formatProblem(refusal)}
-            </p>
-          )}
-          <div className="form-actions">
-            <button
-              type="button"
-              className="button danger"
+          <Field
+            name="name"
+            label={t('app.adminWorkspaces.typeName', { name: workspace.name })}
+            autoComplete="off"
+            spellCheck={false}
+            value={typed}
+            onChange={(event) => setTyped(event.currentTarget.value)}
+          />
+          {refusal && <Notice kind="error">{translator.formatProblem(refusal)}</Notice>}
+          <Actions>
+            <Button
+              variant="contained"
+              color="error"
               disabled={typed !== workspace.name || busy}
               onClick={() => void remove()}
             >
               {t('app.delete')}
-            </button>
-            <button type="button" className="button" onClick={() => setOpen(false)}>
-              {t('app.cancel')}
-            </button>
-          </div>
+            </Button>
+            <Button onClick={() => setOpen(false)}>{t('app.cancel')}</Button>
+          </Actions>
         </Dialog>
       )}
     </section>

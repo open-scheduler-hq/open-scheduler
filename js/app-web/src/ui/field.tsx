@@ -1,106 +1,175 @@
 /** A labelled field whose refusal is tied to it (`aria-invalid`, `aria-describedby`), inside a `Form`. */
+import Checkbox from '@mui/material/Checkbox';
+import FormControl from '@mui/material/FormControl';
+import FormControlLabel from '@mui/material/FormControlLabel';
+import FormLabel from '@mui/material/FormLabel';
+import ListSubheader from '@mui/material/ListSubheader';
+import MenuItem from '@mui/material/MenuItem';
+import OutlinedInput from '@mui/material/OutlinedInput';
+import Select from '@mui/material/Select';
+import type { SxProps, Theme } from '@mui/material/styles';
 import {
+  type ComponentProps,
   type InputHTMLAttributes,
   type ReactNode,
   type Ref,
-  type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
-  useId,
+  useState,
 } from 'react';
-import { useFormState } from './form';
+import { FieldShell, FieldTexts, useFieldParts } from './field-shell';
+import { FLOATING } from './floating';
+import { useTouch } from './pointer';
+
+/** What a line of text can be. A day and a time have fields of their own (day-field.tsx). */
+export type FieldType = 'text' | 'email' | 'password' | 'url' | 'tel' | 'search' | 'number' | 'color';
+
+type InputProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'name' | 'id' | 'type' | 'className' | 'size'>;
 
 export function Field(
   props: {
     name: string;
     label: string;
     hint?: string;
+    type?: FieldType;
+    className?: string;
     ref?: Ref<HTMLInputElement>;
-  } & Omit<InputHTMLAttributes<HTMLInputElement>, 'name' | 'id'>,
+  } & InputProps,
 ) {
-  const { name, label, hint, ...input } = props;
-  const { errors } = useFormState();
-  const id = useId();
-  const error = errors[name];
-  const described = [hint ? `${id}-hint` : null, error ? `${id}-error` : null].filter(Boolean).join(' ');
+  const { name, label, hint, type = 'text', className, ref, ...input } = props;
+  const parts = useFieldParts(name, hint);
   return (
-    <div className="field">
-      <label htmlFor={id}>{label}</label>
-      {hint && (
-        <p id={`${id}-hint`} className="field-hint">
-          {hint}
-        </p>
-      )}
-      <input
-        {...input}
-        id={id}
+    <FieldShell
+      name={name}
+      label={label}
+      parts={parts}
+      disabled={input.disabled}
+      required={input.required}
+      className={className}
+    >
+      <OutlinedInput
+        id={parts.id}
         name={name}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={described || undefined}
+        type={type}
+        inputRef={ref}
+        // The attributes and the events are the control's own, not those of MUI's box around it.
+        slotProps={{
+          input: { ...input, 'aria-invalid': parts.error ? true : undefined, 'aria-describedby': parts.described },
+        }}
       />
-      {error && (
-        <p id={`${id}-error`} className="field-error">
-          {error}
-        </p>
-      )}
-    </div>
+    </FieldShell>
   );
 }
 
-/** A labelled list of choices, as `Field` is for text. */
-export function SelectField(
-  props: {
-    name: string;
-    label: string;
-    hint?: string;
-    /** The choices; those with a `group` are shown under it, after the ones without, groups in first-seen order. */
-    options: readonly { value: string; label: string; group?: string }[];
-  } & Omit<SelectHTMLAttributes<HTMLSelectElement>, 'name' | 'id'>,
-) {
-  const { name, label, hint, options, ...select } = props;
-  const { errors } = useFormState();
-  const id = useId();
-  const error = errors[name];
-  const described = [hint ? `${id}-hint` : null, error ? `${id}-error` : null].filter(Boolean).join(' ');
+/** One choice of a list. */
+export interface Choice {
+  value: string;
+  label: string;
+  /** The heading it stands under; those without one come first, the groups in first-seen order. */
+  group?: string;
+}
+
+/** The group's name in an open list. MUI makes every entry a choice; this one is none, and takes nothing of that. */
+function GroupName(props: { id: string; children: ReactNode }) {
   return (
-    <div className="field">
-      <label htmlFor={id}>{label}</label>
-      {hint && (
-        <p id={`${id}-hint`} className="field-hint">
-          {hint}
-        </p>
-      )}
-      <select
-        {...select}
-        id={id}
-        name={name}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={described || undefined}
-      >
-        {options
-          .filter((option) => option.group === undefined)
-          .map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
+    <ListSubheader id={props.id} role="presentation" disableSticky sx={{ lineHeight: '32px', px: 1.25 }}>
+      {props.children}
+    </ListSubheader>
+  );
+}
+
+/**
+ * A labelled list of choices, as `Field` is for text: MUI's menu with a mouse, the system's own list with a finger. As
+ * the browser's own does, it shows and sends its first choice when it has no value, or one it doesn't hold.
+ */
+export function SelectField(props: {
+  name: string;
+  label: string;
+  hint?: string;
+  options: readonly Choice[];
+  value?: string;
+  defaultValue?: string;
+  required?: boolean;
+  disabled?: boolean;
+  autoFocus?: boolean;
+  className?: string;
+  onChange?(value: string): void;
+}) {
+  const { name, label, hint, options, disabled = false, required = false } = props;
+  const parts = useFieldParts(name, hint);
+  const touch = useTouch();
+  const [picked, setPicked] = useState(props.defaultValue);
+  const groups = [...new Set(options.flatMap((option) => (option.group === undefined ? [] : [option.group])))];
+  const plain = options.filter((option) => option.group === undefined);
+  const inOrder = [...plain, ...groups.flatMap((group) => options.filter((option) => option.group === group))];
+  const wanted = props.value ?? picked;
+  const shown = options.some((option) => option.value === wanted) ? (wanted ?? '') : (inOrder[0]?.value ?? '');
+  const change = (value: string) => {
+    setPicked(value);
+    props.onChange?.(value);
+  };
+  const item = (option: Choice, describedBy?: string) => (
+    <MenuItem key={option.value} value={option.value} aria-describedby={describedBy} sx={{ whiteSpace: 'normal' }}>
+      {option.label || '\u00a0'}
+    </MenuItem>
+  );
+  const native = (option: Choice) => (
+    <option key={option.value} value={option.value}>
+      {option.label}
+    </option>
+  );
+  return (
+    <FieldShell
+      name={name}
+      label={label}
+      parts={parts}
+      disabled={disabled}
+      required={required}
+      className={props.className}
+      onLabel={touch ? undefined : () => document.getElementById(parts.id)?.focus()}
+    >
+      {touch ? (
+        <Select
+          native
+          name={name}
+          value={shown}
+          onChange={(event) => change(event.target.value)}
+          autoFocus={props.autoFocus ?? false}
+          inputProps={{
+            id: parts.id,
+            'aria-invalid': parts.error ? true : undefined,
+            'aria-describedby': parts.described,
+          }}
+        >
+          {plain.map(native)}
+          {groups.map((group) => (
+            <optgroup key={group} label={group}>
+              {options.filter((option) => option.group === group).map(native)}
+            </optgroup>
           ))}
-        {[...new Set(options.flatMap((option) => (option.group === undefined ? [] : [option.group])))].map((group) => (
-          <optgroup key={group} label={group}>
-            {options
+        </Select>
+      ) : (
+        <Select
+          name={name}
+          value={shown}
+          onChange={(event) => change(event.target.value)}
+          autoFocus={props.autoFocus ?? false}
+          displayEmpty
+          labelId={parts.labelId}
+          SelectDisplayProps={{ id: parts.id, 'aria-describedby': parts.described }}
+          MenuProps={{ ...FLOATING, slotProps: { paper: { sx: { maxHeight: 360 } } } }}
+        >
+          {plain.map((option) => item(option))}
+          {groups.flatMap((group, index) => [
+            <GroupName key={`group ${group}`} id={`${parts.id}-group-${index}`}>
+              {group}
+            </GroupName>,
+            ...options
               .filter((option) => option.group === group)
-              .map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-          </optgroup>
-        ))}
-      </select>
-      {error && (
-        <p id={`${id}-error`} className="field-error">
-          {error}
-        </p>
+              .map((option) => item(option, `${parts.id}-group-${index}`)),
+          ])}
+        </Select>
       )}
-    </div>
+    </FieldShell>
   );
 }
 
@@ -110,34 +179,41 @@ export function TextAreaField(
     name: string;
     label: string;
     hint?: string;
-  } & Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'name' | 'id'>,
+    className?: string;
+    ref?: Ref<HTMLTextAreaElement>;
+  } & Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'name' | 'id' | 'className' | 'rows' | 'cols'> & {
+      /** The lines it shows; the person can pull it taller. */
+      rows?: number;
+    },
 ) {
-  const { name, label, hint, ...area } = props;
-  const { errors } = useFormState();
-  const id = useId();
-  const error = errors[name];
-  const described = [hint ? `${id}-hint` : null, error ? `${id}-error` : null].filter(Boolean).join(' ');
+  const { name, label, hint, className, rows = 3, ref, ...area } = props;
+  const parts = useFieldParts(name, hint);
+  const input: ComponentProps<'textarea'> = {
+    ...area,
+    rows,
+    'aria-invalid': parts.error ? true : undefined,
+    'aria-describedby': parts.described,
+  };
   return (
-    <div className="field">
-      <label htmlFor={id}>{label}</label>
-      {hint && (
-        <p id={`${id}-hint`} className="field-hint">
-          {hint}
-        </p>
-      )}
-      <textarea
-        {...area}
-        id={id}
+    <FieldShell
+      name={name}
+      label={label}
+      parts={parts}
+      disabled={area.disabled}
+      required={area.required}
+      className={className}
+    >
+      <OutlinedInput
+        id={parts.id}
         name={name}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={described || undefined}
+        multiline
+        // The browser's own: MUI's draws a second, hidden one to measure the text by.
+        inputComponent="textarea"
+        inputRef={ref}
+        inputProps={input}
+        sx={{ '& textarea': { display: 'block', resize: 'vertical' } }}
       />
-      {error && (
-        <p id={`${id}-error`} className="field-error">
-          {error}
-        </p>
-      )}
-    </div>
+    </FieldShell>
   );
 }
 
@@ -153,33 +229,42 @@ export function FieldGroup(props: {
   /** An error of the page's own, shown as a refusal's is. */
   error?: string;
   className?: string;
+  /** The group's own box: a frame around it, its content side by side. */
+  sx?: SxProps<Theme>;
   children: ReactNode;
 }) {
-  const { errors } = useFormState();
-  const id = useId();
-  const error = props.error ?? errors[props.name];
-  const described = [props.hint ? `${id}-hint` : null, error ? `${id}-error` : null].filter(Boolean).join(' ');
+  const { sx = [] } = props;
+  const parts = useFieldParts(props.name, props.hint, props.error);
   return (
-    <fieldset
+    <FormControl
+      component="fieldset"
+      error={Boolean(parts.error)}
       className={props.className ? `field field-group ${props.className}` : 'field field-group'}
       data-field={props.name}
-      aria-invalid={error ? true : undefined}
-      aria-describedby={described || undefined}
-      tabIndex={error ? -1 : undefined}
+      aria-invalid={parts.error ? true : undefined}
+      aria-describedby={parts.described}
+      tabIndex={parts.error ? -1 : undefined}
+      sx={[
+        {
+          minWidth: 0,
+          // What pages put into it flows as in any part of the page; only fields and buttons keep a distance.
+          display: 'block',
+          '& > .field:not(:last-child), & > fieldset:not(:last-child)': { mb: 1.75 },
+          '& > button': { mt: 1 },
+          '& > :is(.field, fieldset) + button': { mt: 0 },
+        },
+        ...(Array.isArray(sx) ? sx : [sx]),
+        parts.error ? { pl: 1.25, borderLeft: '3px solid', borderColor: 'error.main' } : {},
+      ]}
     >
-      <legend>{props.legend}</legend>
-      {props.hint && (
-        <p id={`${id}-hint`} className="field-hint">
-          {props.hint}
-        </p>
-      )}
+      <FormLabel component="legend" required={false} sx={{ mb: 0.75, '&.Mui-focused': { color: 'text.primary' } }}>
+        {props.legend}
+      </FormLabel>
+      {/* What it is about stands before the controls, however many they are. */}
+      <FieldTexts parts={{ ...parts, error: undefined }} group />
       {props.children}
-      {error && (
-        <p id={`${id}-error`} className="field-error">
-          {error}
-        </p>
-      )}
-    </fieldset>
+      <FieldTexts parts={{ ...parts, hint: undefined }} />
+    </FormControl>
   );
 }
 
@@ -192,34 +277,29 @@ export function CheckboxField(props: {
   disabled?: boolean;
   onChange?(checked: boolean): void;
 }) {
-  const { errors } = useFormState();
-  const id = useId();
-  const error = errors[props.name];
-  const described = [props.hint ? `${id}-hint` : null, error ? `${id}-error` : null].filter(Boolean).join(' ');
+  const parts = useFieldParts(props.name, props.hint);
   return (
-    <div className="field checkbox-field">
-      <label>
-        <input
-          type="checkbox"
-          name={props.name}
-          defaultChecked={props.defaultChecked}
-          disabled={props.disabled}
-          onChange={props.onChange ? (event) => props.onChange?.(event.currentTarget.checked) : undefined}
-          aria-invalid={error ? true : undefined}
-          aria-describedby={described || undefined}
-        />{' '}
-        {props.label}
-      </label>
-      {props.hint && (
-        <p id={`${id}-hint`} className="field-hint">
-          {props.hint}
-        </p>
-      )}
-      {error && (
-        <p id={`${id}-error`} className="field-error">
-          {error}
-        </p>
-      )}
-    </div>
+    <FormControl
+      error={Boolean(parts.error)}
+      disabled={props.disabled ?? false}
+      className="field checkbox-field"
+      data-field={props.name}
+    >
+      <FormControlLabel
+        label={props.label}
+        sx={{ alignItems: 'flex-start', mr: 0, '& .MuiFormControlLabel-label': { pt: '7px' } }}
+        control={
+          <Checkbox
+            name={props.name}
+            defaultChecked={props.defaultChecked ?? false}
+            onChange={(_, checked) => props.onChange?.(checked)}
+            slotProps={{
+              input: { 'aria-invalid': parts.error ? true : undefined, 'aria-describedby': parts.described },
+            }}
+          />
+        }
+      />
+      <FieldTexts parts={parts} indent />
+    </FormControl>
   );
 }

@@ -11,6 +11,7 @@ import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients, useSignedIn } from '../session/session';
 import { ConfirmButton } from '../ui/confirm-button';
+import { DayField } from '../ui/day-field';
 import { Field, SelectField } from '../ui/field';
 import { Form } from '../ui/form';
 import { Loaded } from '../ui/loaded';
@@ -100,7 +101,7 @@ export function TokensPage() {
               <input type="checkbox" name="read_only" /> {t('app.tokens.readOnly')}
             </label>
           </div>
-          <Field name="ends" label={t('app.tokens.lastDay')} type="date" hint={t('app.tokens.lastDayHint')} />
+          <DayField name="ends" label={t('app.tokens.lastDay')} hint={t('app.tokens.lastDayHint')} />
         </Form>
       ) : (
         <button

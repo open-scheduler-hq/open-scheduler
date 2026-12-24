@@ -7,6 +7,7 @@
 import type { Page } from '@playwright/test';
 import { misplacedChoices, openFromMenu, openRowActions, openSection, unstyledButtons, wrappedHeaders } from './admin';
 import { PEOPLE, readSeed, signedIn } from './api';
+import { choose } from './controls';
 import { expect, test } from './fixtures';
 import { signIn } from './session';
 import { textsOf } from './texts';
@@ -235,10 +236,12 @@ for (const viewport of [
       await page.getByRole('link', { name: t('app.resourceTypes.new'), exact: true }).click();
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('app.resourceTypes.new'));
       await page.getByRole('button', { name: t('app.fieldDefs.add'), exact: true }).click();
-      await page
-        .getByRole('group', { name: t('app.fieldDefs.row', { n: 1 }) })
-        .getByLabel(t('app.fieldDefs.type'), { exact: true })
-        .selectOption('select');
+      await choose(
+        page
+          .getByRole('group', { name: t('app.fieldDefs.row', { n: 1 }) })
+          .getByLabel(t('app.fieldDefs.type'), { exact: true }),
+        { value: 'select' },
+      );
       await stillFits(page, 'the new resource type form', width);
       await page.goto(`/o/${organization}/admin/advanced/resource-types/${type.id}`);
       await fits(page, type.name, width);
@@ -261,10 +264,12 @@ for (const viewport of [
       await page.getByRole('link', { name: t('app.calendars.new'), exact: true }).click();
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('app.calendars.new'));
       await page.getByRole('button', { name: t('app.calendars.addHolidays'), exact: true }).click();
-      await page
-        .getByRole('group', { name: t('app.calendars.holidayRow', { n: 1 }) })
-        .getByLabel(t('app.calendars.country'), { exact: true })
-        .selectOption('DE');
+      await choose(
+        page
+          .getByRole('group', { name: t('app.calendars.holidayRow', { n: 1 }) })
+          .getByLabel(t('app.calendars.country'), { exact: true }),
+        { value: 'DE' },
+      );
       await page.getByRole('button', { name: t('app.calendars.addException'), exact: true }).click();
       await page
         .getByRole('group', { name: t('app.calendars.exceptionRow', { n: 1 }) })

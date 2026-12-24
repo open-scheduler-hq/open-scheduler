@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MODE_KEY, useMode } from '../src/theme/mode';
+import { pointerIs } from './pointer';
 import { apiFor, renderTree, sessionOut } from './render';
 
 const root = document.documentElement;
@@ -36,7 +37,7 @@ beforeEach(() => {
     };
     return {
       get matches() {
-        return query === '(prefers-color-scheme: dark)' && dark;
+        return pointerIs(query) ?? (query === '(prefers-color-scheme: dark)' && dark);
       },
       media: query,
       addListener: add,

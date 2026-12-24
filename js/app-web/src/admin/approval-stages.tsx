@@ -169,7 +169,7 @@ export function ApprovalStagesEditor(props: {
                 { value: 'field', label: t('app.stages.byField') },
               ]}
               value={row.by}
-              onChange={(event) => update(row.id, event.currentTarget.value === 'field' ? 'field' : 'permission')}
+              onChange={(value) => update(row.id, value === 'field' ? 'field' : 'permission')}
               disabled={props.disabled}
             />
             <div hidden={row.by !== 'permission'}>

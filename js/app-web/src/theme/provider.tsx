@@ -5,9 +5,9 @@ import CssBaseline from '@mui/material/CssBaseline';
 import { ThemeProvider } from '@mui/material/styles';
 import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
-import 'dayjs/locale/de';
 import { type ReactNode, useMemo } from 'react';
 import { useI18n } from '../i18n/provider';
+import { fieldLocale, pickerLocale } from '../ui/day-format';
 import { MODE_KEY } from './mode';
 import { appTheme } from './theme';
 
@@ -20,7 +20,7 @@ import { appTheme } from './theme';
 const cache = createCache({ key: 'mui', prepend: true, speedy: import.meta.env.PROD });
 
 export function AppTheme(props: { children: ReactNode }) {
-  const { language } = useI18n();
+  const { language, tag } = useI18n();
   const theme = useMemo(() => appTheme(language), [language]);
   return (
     <CacheProvider value={cache}>
@@ -28,7 +28,10 @@ export function AppTheme(props: { children: ReactNode }) {
           `disableTransitionOnChange`, stays off: it adds a `<style>` with text. */}
       <ThemeProvider theme={theme} defaultMode="system" modeStorageKey={MODE_KEY} noSsr>
         <CssBaseline />
-        <LocalizationProvider dateAdapter={AdapterDayjs} adapterLocale={language}>
+        <LocalizationProvider
+          dateAdapter={AdapterDayjs}
+          adapterLocale={pickerLocale(language, fieldLocale(tag, navigator.languages))}
+        >
           {props.children}
         </LocalizationProvider>
       </ThemeProvider>

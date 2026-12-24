@@ -8,6 +8,7 @@ import { NARROW_PX } from '../src/shell/narrow';
 import { OrganizationSwitcher } from '../src/shell/organization-switcher';
 import { appCss } from './css';
 import { json } from './fake-api';
+import { mediaOf } from './pointer';
 import { apiFor, renderApp, renderTree, sessionOut } from './render';
 
 /** The organizations' list, with the other one chosen before React runs the effects of its first drawing. */
@@ -76,15 +77,7 @@ function shellApi(overrides: Parameters<typeof apiFor>[2] = {}, session = sessio
 
 function narrowScreen(narrow: boolean) {
   vi.spyOn(window, 'matchMedia').mockImplementation(
-    (query: string) =>
-      ({
-        matches: narrow && query.includes(`max-width: ${NARROW_PX - 0.02}px`),
-        media: query,
-        addEventListener: () => undefined,
-        removeEventListener: () => undefined,
-        addListener: () => undefined,
-        removeListener: () => undefined,
-      }) as unknown as MediaQueryList,
+    mediaOf((query) => narrow && query.includes(`max-width: ${NARROW_PX - 0.02}px`)),
   );
 }
 

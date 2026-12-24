@@ -14,7 +14,8 @@ import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { usePlugins } from '../plugins/load';
 import { useClients } from '../session/session';
-import { Field, FieldGroup, SelectField } from '../ui/field';
+import { DayField } from '../ui/day-field';
+import { FieldGroup, SelectField } from '../ui/field';
 import { Form } from '../ui/form';
 import { Loaded } from '../ui/loaded';
 import { Page } from '../ui/page';
@@ -109,8 +110,8 @@ export function BookingsExport(props: ExportProps) {
             options={props.workspaces.map((item) => ({ value: item.id, label: item.name }))}
           />
         )}
-        <Field name="from" label={t('app.data.firstDay')} type="date" required defaultValue={first} />
-        <Field name="to" label={t('app.data.lastDay')} type="date" required defaultValue={last} />
+        <DayField name="from" label={t('app.data.firstDay')} required defaultValue={first} />
+        <DayField name="to" label={t('app.data.lastDay')} required defaultValue={last} />
         <FieldGroup name="status" legend={t('app.data.statuses')} hint={t('app.data.statusesHint')}>
           {STATUSES.map((status) => (
             <label key={status} className="choice">
@@ -225,7 +226,7 @@ export function BalancesExport(props: ExportProps) {
             label={t('app.data.workspace')}
             options={props.workspaces.map((item) => ({ value: item.id, label: item.name }))}
             value={workspaceId}
-            onChange={(event) => setChosen(event.currentTarget.value)}
+            onChange={setChosen}
           />
         )}
         <Loaded
@@ -244,11 +245,10 @@ export function BalancesExport(props: ExportProps) {
             />
           )}
         </Loaded>
-        <Field
+        <DayField
           key={zone ?? ''}
           name="date"
           label={t('app.data.on')}
-          type="date"
           defaultValue={zone ? todayIn(zone) : dayOf(new Date())}
         />
       </Form>

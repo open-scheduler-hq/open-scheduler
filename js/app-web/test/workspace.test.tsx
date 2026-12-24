@@ -184,8 +184,8 @@ describe('a workspace', () => {
     renderApp('/o/a/w/w-1', api());
     await screen.findByTestId('timeline');
     fireEvent.click(screen.getByRole('button', { name: 'New booking' }));
-    const dialog = (await screen.findByRole('dialog', { name: 'New booking' })) as HTMLDialogElement;
-    expect(dialog.open).toBe(true);
+    const dialog = await screen.findByRole('dialog', { name: 'New booking' });
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
     expect(props('form')).toMatchObject({ workspace: 'w-1', apiBase: '/api' });
     fireEvent.keyDown(dialog, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -199,8 +199,8 @@ describe('a workspace', () => {
 describe('?book=', () => {
   it('opens the new-booking dialog with the resource picked, and closing it drops ?book= from the address', async () => {
     const app = renderApp('/o/a/w/w-1?book=r-1', api());
-    const dialog = (await screen.findByRole('dialog', { name: 'New booking' })) as HTMLDialogElement;
-    expect(dialog.open).toBe(true);
+    const dialog = await screen.findByRole('dialog', { name: 'New booking' });
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
     await waitFor(() => expect(props('form')).toMatchObject({ workspace: 'w-1', resources: ['r-1'] }));
     fire('form', 'onClose', {});
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());

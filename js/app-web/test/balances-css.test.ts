@@ -30,8 +30,8 @@ describe('a hidden <os-balances>', () => {
 
   it('stays hidden beside the form', () => {
     const dialog =
-      '<dialog class="booking-dialog with-balances"><div class="booking-dialog-body"><os-booking-form></os-booking-form>' +
-      '<os-balances class="booking-balances" hidden></os-balances></div></dialog>';
+      '<div role="dialog" class="booking-dialog with-balances"><div class="booking-dialog-body"><os-booking-form></os-booking-form>' +
+      '<os-balances class="booking-balances" hidden></os-balances></div></div>';
     expect(shown(dialog, 'os-balances')).toBe('none');
   });
 });

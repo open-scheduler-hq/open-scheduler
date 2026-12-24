@@ -132,7 +132,7 @@ export function QrSheet(props: { workspace: string; node: string | null; childre
           label={t('app.qr.paper')}
           options={PAPERS.map((size) => ({ value: size, label: t(`app.qr.paper.${size}`) }))}
           value={paper}
-          onChange={(event) => setPaper(event.target.value as Paper)}
+          onChange={(value) => setPaper(value as Paper)}
         />
         <button type="button" className="button primary" onClick={() => window.print()}>
           {t('app.qr.print')}
@@ -184,7 +184,7 @@ export function QrSheetPage() {
             ...groups.map((group) => ({ value: group.id, label: group.name })),
           ]}
           value={node}
-          onChange={(event) => setNode(event.target.value)}
+          onChange={setNode}
         />
       </QrSheet>
     </WorkspaceSection>

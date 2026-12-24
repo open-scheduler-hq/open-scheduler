@@ -286,7 +286,7 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; t
             const group = siteName(item.site);
             return { value: item.id, label: item.name, ...(group === undefined ? {} : { group }) };
           })}
-          onChange={(event) => go({ room: event.target.value })}
+          onChange={(value) => go({ room: value })}
         />
         <fieldset className="equipment-rooms-nav">
           <legend className="visually-hidden">{t('app.equipment.rooms.period')}</legend>

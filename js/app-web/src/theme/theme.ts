@@ -32,6 +32,11 @@ export const CONTROL_TOUCH = 44;
 
 const TOUCH = '@media (pointer: coarse)';
 const INTER = '"Inter Variable", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+/** A disabled field: its value may still be read by who may not change it (a colleague's first day). */
+const READ_ONLY = {
+  color: 'var(--mui-palette-text-secondary)',
+  backgroundColor: 'var(--mui-palette-background-side)',
+};
 const FLOAT =
   '0 0 0 1px var(--mui-palette-divider), 0 8px 28px -6px rgb(15 18 28 / 0.18), 0 2px 6px rgb(15 18 28 / 0.06)';
 
@@ -43,6 +48,8 @@ const look: ThemeOptions = {
   focusVisible: true,
   colorSchemes: {
     light: {
+      // How a day is written, in an empty field: 4.5:1.
+      opacity: { inputPlaceholder: 0.62 },
       palette: {
         primary: { main: '#2F5BEA', dark: '#2348C6', light: '#5B7EF2', contrastText: '#FFFFFF' },
         secondary: { main: '#5B6270', contrastText: '#FFFFFF' },
@@ -64,6 +71,7 @@ const look: ThemeOptions = {
       },
     },
     dark: {
+      opacity: { inputPlaceholder: 0.55 },
       palette: {
         primary: { main: '#8FA8FF', dark: '#A9BCFF', light: '#B9C8FF', contrastText: '#0D1226' },
         secondary: { main: '#A2A8B4', contrastText: '#111216' },
@@ -115,7 +123,11 @@ const look: ThemeOptions = {
         h1: { textWrap: 'balance' },
       },
     },
-    MuiButtonBase: { defaultProps: { disableRipple: true } },
+    MuiButtonBase: {
+      defaultProps: { disableRipple: true },
+      // The browser gives a button a font of its own; MUI's own ones with a text say theirs after this.
+      styleOverrides: { root: { fontFamily: 'inherit' } },
+    },
     MuiButton: {
       defaultProps: { disableElevation: true, variant: 'outlined', color: 'inherit' },
       styleOverrides: {
@@ -180,6 +192,9 @@ const look: ThemeOptions = {
           whiteSpace: 'normal',
           color: 'var(--mui-palette-text-primary)',
           '&.Mui-focused': { color: 'var(--mui-palette-text-primary)' },
+          // A refused field takes the focus: its name stays red then too.
+          '&.Mui-error': { color: 'var(--mui-palette-error-main)' },
+          '&.Mui-disabled': { color: READ_ONLY.color },
         },
       },
     },
@@ -204,8 +219,14 @@ const look: ThemeOptions = {
           },
           '&.Mui-focused': { boxShadow: '0 0 0 3px var(--mui-palette-action-focus)' },
           '&.Mui-focused .MuiOutlinedInput-notchedOutline': { borderWidth: 1 },
+          '&.Mui-disabled': READ_ONLY,
         },
-        input: { padding: '7px 12px', height: 22, boxSizing: 'content-box' },
+        input: {
+          padding: '7px 12px',
+          height: 22,
+          boxSizing: 'content-box',
+          '&.Mui-disabled': { WebkitTextFillColor: READ_ONLY.color },
+        },
         multiline: { padding: 0, '& textarea': { padding: '8px 12px', height: 'auto' } },
       },
     },
@@ -224,6 +245,7 @@ const look: ThemeOptions = {
           },
           '&.Mui-focused': { boxShadow: '0 0 0 3px var(--mui-palette-action-focus)' },
           '&.Mui-focused:not(.Mui-error) .MuiPickersOutlinedInput-notchedOutline': { borderWidth: 1 },
+          '&.Mui-disabled': READ_ONLY,
           '& .MuiPickersSectionList-root': { paddingBlock: 6 },
           '& .MuiPickersInputBase-sectionsContainer': { minWidth: 0 },
           '& .MuiInputAdornment-root': { marginLeft: 0 },
@@ -257,6 +279,7 @@ const look: ThemeOptions = {
       },
     },
     MuiPopover: { styleOverrides: { paper: { borderRadius: 10, boxShadow: FLOAT } } },
+    MuiPickerPopper: { styleOverrides: { paper: { marginTop: 6, borderRadius: 10, boxShadow: FLOAT } } },
     MuiAutocomplete: {
       styleOverrides: {
         paper: { marginTop: 6, borderRadius: 10, boxShadow: FLOAT },

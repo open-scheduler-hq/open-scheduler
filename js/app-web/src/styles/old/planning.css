@@ -60,13 +60,6 @@
   color: var(--os-app-danger);
 }
 
-/* The allocation dialog on a phone: as tall as what it holds, not the screen with space under its buttons. */
-@media (max-width: 599.98px) {
-  .dialog.planning-allocate {
-    height: auto;
-  }
-}
-
 /* Planning: open roles and Swap in */
 .planning-roles {
   margin: 0 0 1rem;

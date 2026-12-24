@@ -16,6 +16,7 @@ import { appCss } from './css';
 import { EQUIPMENT_WORKSPACE } from './equipment';
 import { ADMIN_NODES, adminWorld, pageText } from './equipment-admin';
 import { type Handler, json, refused } from './fake-api';
+import { mediaOf } from './pointer';
 import { renderApp } from './render';
 
 vi.mock('@open-scheduler/react', () => {
@@ -375,15 +376,7 @@ describe('the categories', () => {
 describe('on a phone', () => {
   it('folds each site’s actions into a menu and lets a closed day’s fields wrap', async () => {
     vi.spyOn(window, 'matchMedia').mockImplementation(
-      (query: string) =>
-        ({
-          matches: query.includes(`max-width: ${NARROW_PX - 0.02}px`),
-          media: query,
-          addEventListener: () => undefined,
-          removeEventListener: () => undefined,
-          addListener: () => undefined,
-          removeListener: () => undefined,
-        }) as unknown as MediaQueryList,
+      mediaOf((query) => query.includes(`max-width: ${NARROW_PX - 0.02}px`)),
     );
     await openSettings();
     const sites = await section('Sites');

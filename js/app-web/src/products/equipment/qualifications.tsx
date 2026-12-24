@@ -21,8 +21,9 @@ import { useI18n } from '../../i18n/provider';
 import { useWorkspaceToday } from '../../pages/workspace-today';
 import { useClients } from '../../session/session';
 import { ConfirmButton } from '../../ui/confirm-button';
+import { DayField } from '../../ui/day-field';
 import { Dialog } from '../../ui/dialog';
-import { Field, FieldGroup, SelectField } from '../../ui/field';
+import { FieldGroup, SelectField } from '../../ui/field';
 import { Form } from '../../ui/form';
 import { Loaded, ShowMore } from '../../ui/loaded';
 import { Page } from '../../ui/page';
@@ -462,7 +463,7 @@ function FilterBar(props: {
           label={t('app.equipment.qualifications.what')}
           options={targetOptions(t, props.data, props.items, target, t('app.equipment.qualifications.everything'))}
           value={target}
-          onChange={(event) => props.onChange({ target: event.target.value || null })}
+          onChange={(value) => props.onChange({ target: value || null })}
         />
         <ItemSearch data={props.data} items={props.items} onPick={(item) => props.onChange({ target: item.id })} />
       </div>
@@ -633,12 +634,11 @@ function GiveDialog(props: {
           label={t('app.equipment.qualifications.qualifiedFor')}
           options={targetOptions(t, props.data, props.items, target, t('app.equipment.qualifications.choose'))}
           value={target}
-          onChange={(event) => setTarget(event.target.value)}
+          onChange={setTarget}
         />
         <ItemSearch data={props.data} items={props.items} onPick={(item) => setTarget(item.id)} />
-        <Field
+        <DayField
           name="valid_until"
-          type="date"
           label={t('app.equipment.qualifications.lastDay')}
           hint={t('app.equipment.qualifications.lastDayHint')}
         />
@@ -678,9 +678,8 @@ function ChangeDialog(props: {
     <Dialog title={t('app.equipment.qualifications.change')} onClose={props.onClose}>
       <p>{t('app.equipment.qualifications.of', { person: props.person, what: props.what })}</p>
       <Form submit={t('app.save')} actions={cancel} onSubmit={submit}>
-        <Field
+        <DayField
           name="valid_until"
-          type="date"
           label={t('app.equipment.qualifications.lastDay')}
           hint={t('app.equipment.qualifications.lastDayHint')}
           defaultValue={row.valid_until ?? ''}

@@ -204,7 +204,7 @@ function Schedule(props: BuiltinPageProps & { data: PlanningData; reload(): void
           name="client"
           label={t('app.planning.shared.client')}
           value={client}
-          onChange={(event) => chooseClient(event.target.value)}
+          onChange={chooseClient}
           options={[
             { value: ALL, label: t('app.planning.schedule.allClients') },
             ...clients.map((item) => ({ value: item.id, label: item.name })),
@@ -217,9 +217,7 @@ function Schedule(props: BuiltinPageProps & { data: PlanningData; reload(): void
             name="location"
             label={t('app.planning.schedule.location')}
             value={location}
-            onChange={(event) =>
-              setFilter(withField(filter, LOCATION, event.target.value === ALL ? undefined : [event.target.value]))
-            }
+            onChange={(value) => setFilter(withField(filter, LOCATION, value === ALL ? undefined : [value]))}
             options={[
               { value: ALL, label: t('app.planning.schedule.allLocations') },
               ...places.map((place) => ({ value: place.id, label: place.name })),

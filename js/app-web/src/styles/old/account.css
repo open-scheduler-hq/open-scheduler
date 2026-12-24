@@ -146,11 +146,6 @@
   margin: 1rem 0;
 }
 
-.made-secret input {
-  width: 100%;
-  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-}
-
 .field-check label {
   display: flex;
   align-items: center;

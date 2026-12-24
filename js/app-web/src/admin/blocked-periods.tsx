@@ -17,6 +17,7 @@ import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
 import { ConfirmButton } from '../ui/confirm-button';
+import { DayField, DayTimeField } from '../ui/day-field';
 import { CheckboxField, Field, FieldGroup, SelectField, TextAreaField } from '../ui/field';
 import { Form } from '../ui/form';
 import { Loaded } from '../ui/loaded';
@@ -233,20 +234,18 @@ export function PeriodFields(props: {
           value a date can't hold, so ticking "All day" would blank the days. */}
       {allDay ? (
         <>
-          <Field
+          <DayField
             key="first_day"
             name="first_day"
             label={t('app.blocked.firstDay')}
-            type="date"
             required
             defaultValue={days?.first ?? ''}
             disabled={disabled}
           />
-          <Field
+          <DayField
             key="last_day"
             name="last_day"
             label={t('app.blocked.lastDay')}
-            type="date"
             required
             defaultValue={days?.last ?? ''}
             disabled={disabled}
@@ -254,20 +253,18 @@ export function PeriodFields(props: {
         </>
       ) : (
         <>
-          <Field
+          <DayTimeField
             key="start"
             name="start"
             label={t('app.blocked.start')}
-            type="datetime-local"
             required
             defaultValue={period ? toLocalInput(period.start, zone) : ''}
             disabled={disabled}
           />
-          <Field
+          <DayTimeField
             key="end"
             name="end"
             label={t('app.blocked.end')}
-            type="datetime-local"
             required
             defaultValue={period ? toLocalInput(period.end, zone) : ''}
             disabled={disabled}

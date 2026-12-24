@@ -300,7 +300,7 @@ export function FieldDefsEditor(props: {
               // uncontrolled select would fall back to its first choice.
               value={row.type}
               disabled={off || typeFixed}
-              onChange={(event) => update(row.id, { type: event.currentTarget.value, edited: true })}
+              onChange={(value) => update(row.id, { type: value, edited: true })}
             />
             <CheckboxField
               name={`${at}.required`}

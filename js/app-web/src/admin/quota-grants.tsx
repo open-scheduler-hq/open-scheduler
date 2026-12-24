@@ -15,6 +15,7 @@ import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
 import { ConfirmButton } from '../ui/confirm-button';
+import { DayField } from '../ui/day-field';
 import { CheckboxField, Field, SelectField } from '../ui/field';
 import { Form, useFormState } from '../ui/form';
 import { Loaded } from '../ui/loaded';
@@ -392,18 +393,16 @@ function useKinds(quota: QuotaOut) {
             defaultValue={grant?.amount ?? ''}
             disabled={disabled}
           />
-          <Field
+          <DayField
             name="valid_from"
             label={t('app.grants.validFrom')}
-            type="date"
             required
             defaultValue={grant?.valid_from ?? ''}
             disabled={disabled}
           />
-          <Field
+          <DayField
             name="valid_until"
             label={t('app.grants.until')}
-            type="date"
             defaultValue={grant?.valid_until ?? ''}
             disabled={disabled}
           />
@@ -496,11 +495,10 @@ function useKinds(quota: QuotaOut) {
             defaultValue={item?.amount ?? ''}
             disabled={disabled}
           />
-          <Field
+          <DayField
             name="valid_from"
             label={t('app.allowances.from')}
             hint={t('app.allowances.fromHint')}
-            type="date"
             required
             defaultValue={item?.valid_from ?? ''}
             disabled={disabled}
@@ -641,16 +639,15 @@ export function Recompute(props: { quota: QuotaOut; subjects: Subjects; disabled
               { value: 'one', label: t(`app.recompute.one.${per}`) },
             ]}
             value={whose}
-            onChange={(event) => setWhose(event.currentTarget.value)}
+            onChange={setWhose}
             disabled={props.disabled}
           />
         )}
         {whose === 'one' && <SubjectField name="subject" subjects={props.subjects} disabled={props.disabled} />}
-        <Field
+        <DayField
           name="from"
           label={t('app.allowances.from')}
           hint={t('app.recompute.fromHint')}
-          type="date"
           disabled={props.disabled}
         />
       </Form>
@@ -687,11 +684,10 @@ export function CarryOverNow(props: { quota: QuotaOut; disabled: boolean; onChan
     <>
       <Form label={t('app.carryOver.title')} onSubmit={run} submit={t('app.carryOver.run')} disabled={props.disabled}>
         <p className="field-hint">{t('app.carryOver.hint')}</p>
-        <Field
+        <DayField
           name="period"
           label={t('app.carryOver.period')}
           hint={t('app.carryOver.periodHint')}
-          type="date"
           disabled={props.disabled}
         />
         <CheckboxField

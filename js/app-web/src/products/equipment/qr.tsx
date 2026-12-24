@@ -52,7 +52,7 @@ export function QrView(props: CatalogueViewProps) {
             ...groups.map((group) => ({ value: group.id, label: group.name })),
           ]}
           value={node ?? ''}
-          onChange={(event) => setParams({ qr: event.target.value || ALL }, { replace: true })}
+          onChange={(value) => setParams({ qr: value || ALL }, { replace: true })}
         />
       </QrSheet>
     </section>

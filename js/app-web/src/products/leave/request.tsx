@@ -19,8 +19,10 @@ import { useApi } from '../../api/use-api';
 import { useI18n, WordsProvider } from '../../i18n/provider';
 import { canWritePeople, useDirectory } from '../../people/directory';
 import { useClients } from '../../session/session';
+import { DayField } from '../../ui/day-field';
 import { Dialog } from '../../ui/dialog';
-import { Field, SelectField, TextAreaField } from '../../ui/field';
+import { SelectField, TextAreaField } from '../../ui/field';
+import { firstControl } from '../../ui/focus';
 import { Form } from '../../ui/form';
 import { Loaded } from '../../ui/loaded';
 import { type LeaveData, type LeavePerson, readPeople } from './data';
@@ -103,7 +105,7 @@ function RequestForm(props: RequestProps) {
 
   // What takes the waiting line's place takes the focus too, as a form that is there from the start does.
   useEffect(() => {
-    if (waited.current && !waits) content.current?.querySelector<HTMLElement>('select, a, button')?.focus();
+    if (waited.current && !waits && content.current) firstControl(content.current)?.focus();
     waited.current = waits;
   }, [waits]);
 
@@ -187,7 +189,7 @@ function RequestForm(props: RequestProps) {
                   name="resources"
                   label={t('app.leave.request.for')}
                   value={person ? personId : ''}
-                  onChange={(event) => setPersonId(event.target.value)}
+                  onChange={setPersonId}
                   options={[
                     ...(person ? [] : [{ value: '', label: t('app.leave.request.choose') }]),
                     ...(people.length > 0 || !data.own ? people : [data.own]).map((item) => ({
@@ -205,31 +207,29 @@ function RequestForm(props: RequestProps) {
               name="booking_type_id"
               label={t('app.leave.request.type')}
               value={typeId}
-              onChange={(event) => setTypeId(event.target.value)}
+              onChange={setTypeId}
               options={types.map((item) => ({ value: item.id, label: item.name }))}
             />
             <div className="leave-request-days">
-              <Field
+              <DayField
                 name="start"
-                type="date"
                 label={t('app.leave.request.first')}
                 value={days.first}
-                onChange={(event) => change({ first: event.target.value })}
+                onChange={(value) => change({ first: value })}
               />
-              <Field
+              <DayField
                 name="end"
-                type="date"
                 label={t('app.leave.request.last')}
                 value={days.last}
                 min={days.first || undefined}
-                onChange={(event) => change({ last: event.target.value })}
+                onChange={(value) => change({ last: value })}
               />
               {halves && span !== null && days.first === days.last && (
                 <SelectField
                   name="part"
                   label={t('app.leave.request.part')}
                   value={days.firstPart}
-                  onChange={(event) => change({ firstPart: event.target.value as Part })}
+                  onChange={(value) => change({ firstPart: value as Part })}
                   options={parts('part', ['day', 'am', 'pm'])}
                 />
               )}
@@ -239,14 +239,14 @@ function RequestForm(props: RequestProps) {
                     name="first_part"
                     label={t('app.leave.request.firstPart')}
                     value={days.firstPart}
-                    onChange={(event) => change({ firstPart: event.target.value as Part })}
+                    onChange={(value) => change({ firstPart: value as Part })}
                     options={parts('firstPart', ['day', 'pm'])}
                   />
                   <SelectField
                     name="last_part"
                     label={t('app.leave.request.lastPart')}
                     value={days.lastPart}
-                    onChange={(event) => change({ lastPart: event.target.value as Part })}
+                    onChange={(value) => change({ lastPart: value as Part })}
                     options={parts('lastPart', ['day', 'am'])}
                   />
                 </>

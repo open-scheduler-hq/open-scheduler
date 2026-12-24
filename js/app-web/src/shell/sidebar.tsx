@@ -13,8 +13,8 @@ import { keyOrText } from '../plugins/load';
 import { productBase, productPagePath } from '../products/addresses';
 import { browserStorage, readRememberedProduct } from '../products/remembered';
 import { type Shell, type ShownProduct, useShell } from '../products/shell-data';
+import { useOnNavigation } from '../routing/on-navigation';
 import { useSignedIn } from '../session/session';
-import { useOnNavigation } from './disclosure';
 
 /** The product the address is in, else the one used last, else the first shown; null without one. */
 export function useCurrentProduct(shell: Shell | null): ShownProduct | null {

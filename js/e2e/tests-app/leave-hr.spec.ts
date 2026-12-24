@@ -8,6 +8,7 @@
  */
 import type { Page } from '@playwright/test';
 import { type Api, addDays, asPerson, every, invite, mondayIn, PEOPLE, type Person, person, signedIn } from './api';
+import { choose, expectChosen, expectNoWords, setDay } from './controls';
 import { expect, test } from './fixtures';
 import {
   germanOrganization,
@@ -116,7 +117,7 @@ for (const run of RUNS) {
       const vacationFor = (name: string) => t('app.approvals.what', { type: words.vacation, person: name });
       const approvalOf = (at: Page, name: string) =>
         at.getByRole('listitem').filter({ has: at.getByRole('heading', { name: vacationFor(name), exact: true }) });
-      const speaksLeave = (at: Page) => expect(at.getByRole('main')).not.toContainText(ENGINE);
+      const speaksLeave = (at: Page) => expectNoWords(at, ENGINE);
       const hanna = await pageOf(browser, { ...run.use, baseURL }, found.hr, t);
 
       // Hanna records leave for Nils, for the Tuesday; he and his manager have no account: she decides both steps.
@@ -128,9 +129,9 @@ for (const run of RUNS) {
       await expect(hanna.getByRole('button', { name: t('ui.utilization.button'), exact: true })).toHaveCount(0);
       await hanna.getByRole('button', { name: t('app.leave.home.record'), exact: true }).click();
       const dialog = hanna.getByRole('dialog');
-      await dialog.getByLabel(t('app.leave.request.for')).selectOption({ label: 'Nils' });
-      await dialog.getByLabel(t('app.leave.request.type')).selectOption({ label: words.vacation });
-      await dialog.getByLabel(t('app.leave.request.first')).fill(addDays(monday, 1));
+      await choose(dialog.getByLabel(t('app.leave.request.for')), 'Nils');
+      await choose(dialog.getByLabel(t('app.leave.request.type')), words.vacation);
+      await setDay(dialog.getByLabel(t('app.leave.request.first')), addDays(monday, 1));
       await dialog.getByRole('button', { name: t('app.leave.request.submit'), exact: true }).click();
       await expect(said(hanna, t('app.leave.home.requestedFor', { name: 'Nils' }))).toBeVisible();
       await hanna.goto(`${base}/leave/approvals`);
@@ -182,7 +183,7 @@ for (const run of RUNS) {
 
       // Her Reports: Emma's three days are planned, her balance is three days lower.
       await hanna.goto(`${base}/leave/reports`);
-      await hanna.getByLabel(t('app.leave.reports.year')).selectOption({ label: monday.slice(0, 4) });
+      await choose(hanna.getByLabel(t('app.leave.reports.year')), monday.slice(0, 4));
       const row = hanna.getByRole('row').filter({ has: hanna.getByRole('link', { name: 'Emma', exact: true }) });
       await expect(row.locator(`[data-label="${t('app.leave.reports.planned')}"]`)).toHaveText(words.planned);
       await expect(row.locator(`[data-label="${t('app.leave.reports.remaining')}"]`)).toHaveText(words.remaining);
@@ -238,7 +239,7 @@ for (const run of RUNS) {
       await page.goto(`/o/${organization}/leave`);
       await record.click();
       const who = dialog.getByLabel(t('app.leave.request.for'));
-      await expect(who.locator('option:checked')).toHaveText(t('app.leave.request.choose'));
+      await expectChosen(who, t('app.leave.request.choose'));
       // The form is as wide as its dialog lets it be: no empty strip beside the fields.
       const [form, body] = await dialog.evaluate((element) => {
         const inside = element.querySelector('.dialog-body') as HTMLElement;
@@ -247,8 +248,8 @@ for (const run of RUNS) {
         return [element.querySelector('form')?.getBoundingClientRect().width ?? 0, room];
       });
       expect(Math.abs((form ?? 0) - (body ?? 0))).toBeLessThan(1);
-      await who.selectOption({ label: 'Nora Vogt' });
-      await dialog.getByLabel(t('app.leave.request.first')).fill(mondayIn(5));
+      await choose(who, 'Nora Vogt');
+      await setDay(dialog.getByLabel(t('app.leave.request.first')), mondayIn(5));
       await dialog.getByRole('button', { name: t('app.leave.request.submit'), exact: true }).click();
       await expect(said(page, t('app.leave.home.requestedFor', { name: 'Nora Vogt' }))).toBeVisible();
     });
