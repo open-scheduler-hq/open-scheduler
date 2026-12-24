@@ -122,6 +122,7 @@ import { openDialog } from './dialog';
 import { emit, type OsTimelineEventMap } from './events';
 import { type FilterChoices, FilterPanel } from './filter-panel';
 import { drawnDraft, type FormRequest } from './form/open';
+import { gestureOn } from './gesture';
 import { Narrow } from './narrow';
 import {
   ATTRIBUTES,
@@ -169,6 +170,25 @@ const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 /** How often a move to a period scrolls before it leaves the view where it is (`#scrollTo`). */
 const SCROLL_TRIES = 8;
+
+/**
+ * Pixels a tick's width may differ by and still be the same: Bryntum works it out again now and then, as 100 after
+ * 99.99999999999999. Over a year's days it's less than a pixel, which is what the smallest new width changes.
+ */
+const SAME_TICK = 0.001;
+
+/** Where the time axis starts on the page, and how wide it and its ticks are. */
+interface AxisPlace {
+  left: number;
+  width: number;
+  tick: number;
+}
+
+function axisPlace(scheduler: Scheduler): AxisPlace {
+  const { element } = scheduler.timeAxisSubGrid;
+  const left = element.getBoundingClientRect().left + window.scrollX;
+  return { left, width: element.clientWidth, tick: scheduler.tickSize };
+}
 
 /** The period a view opened on or moved to last, the day it was taken around, and the day it put first. */
 interface Opened {
@@ -284,6 +304,8 @@ export class OsTimeline extends HTMLElement {
   #opened: Opened | undefined;
   /** Watches the time axis's width, which the days on screen depend on. */
   #axis: ResizeObserver | undefined;
+  /** The time axis when the user took hold of a bar (`#daysMoved`). */
+  #heldAt: AxisPlace | undefined;
   /** How wide the rows' scrollbar was when it last showed. */
   #scrollbar: number | undefined;
   #rangeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -939,6 +961,11 @@ export class OsTimeline extends HTMLElement {
       eventResizeStart: this.#holdResize,
       eventResizeEnd: this.#releaseResize,
     });
+    scheduler.on({
+      eventDragStart: this.#holdAxis,
+      eventResizeStart: this.#holdAxis,
+      dragCreateStart: this.#holdAxis,
+    });
     // What a row shows depends on the bars it holds: a change to them applies the filter again (M5 spec §8.1).
     scheduler.eventStore.on('change', this.#refilterSoon);
     scheduler.assignmentStore.on('change', this.#refilterSoon);
@@ -1240,21 +1267,67 @@ export class OsTimeline extends HTMLElement {
 
   /**
    * The axis's width changed: with the element's or the name column's, or as the element was hidden or shown. A move it
-   * was hidden in the middle of, or made while hidden, is placed once it's shown.
+   * was hidden in the middle of, or made while hidden, is placed once it's shown. A bar the user holds goes back where
+   * its days moved from under the pointer; otherwise the view stays where it is for as long as they hold it (M5 spec
+   * §10).
    */
   #axisChanged(): void {
-    if (!this.#scheduler) return;
-    if (this.#axisWidth(this.#scheduler) > 0) {
+    const scheduler = this.#scheduler;
+    if (!scheduler) return;
+    if (this.#axisWidth(scheduler) > 0) {
+      this.#checkHeld(scheduler);
       this.#refit();
       return;
     }
     if (this.#moving && this.#opened) this.#opened = { ...this.#opened, placed: false };
   }
 
-  /** Opens the period again for the axis's width now, unless the user scrolled on. */
+  /**
+   * Puts a bar the user holds back where it was if other days are under the pointer now (`#daysMoved`). Bryntum reads a
+   * held bar's dates off the axis as it is now, so it would land weeks from where the user put it.
+   */
+  #checkHeld(scheduler: Scheduler): void {
+    const gesture = gestureOn(scheduler);
+    if (!gesture || !this.#daysMoved(scheduler)) return;
+    gesture.abort();
+    scheduler.refresh(); // Bryntum slides a dragged bar back to the pixels it came from, not to its days
+  }
+
+  /**
+   * Whether other days are under the pointer than when the user took hold of a bar, for another reason than their own
+   * scrolling: the axis moved on the page (a name column that got another width), its days got another width (a year
+   * fits them to the axis), or it got wider at its end, which scrolls it back.
+   */
+  #daysMoved(scheduler: Scheduler): boolean {
+    const held = this.#heldAt;
+    if (!held) return false;
+    const { left, width, tick } = axisPlace(scheduler);
+    if (Math.abs(left - held.left) >= 1 || Math.abs(tick - held.tick) > SAME_TICK) return true;
+    const { scrollLeft, scrollWidth } = scheduler.timeAxisSubGrid.element;
+    if (width > held.width && scrollLeft + width >= scrollWidth - 1) return true;
+    this.#heldAt = { ...held, width };
+    return false;
+  }
+
+  /** A drag, a resize or a drawing starts. */
+  #holdAxis = (): void => {
+    if (!this.#scheduler) return;
+    this.#heldAt = axisPlace(this.#scheduler);
+    // Before Bryntum's own listeners: not every move of the axis changes its width, which `#axisChanged` waits for. A
+    // drop needs no check: it takes the days the last move showed.
+    window.addEventListener('pointermove', this.#pointerMoved, true);
+  };
+
+  #pointerMoved = (): void => {
+    if (this.#scheduler && gestureOn(this.#scheduler)) this.#checkHeld(this.#scheduler);
+    else window.removeEventListener('pointermove', this.#pointerMoved, true);
+  };
+
+  /** Opens the period again for the axis's width now, unless the user scrolled on, or holds a bar over its days. */
   #refit(): void {
     const opened = this.#unmoved();
     if (!opened || !this.#scheduler || this.#axisWidth(this.#scheduler) === 0) return;
+    if (gestureOn(this.#scheduler)) return;
     const start = this.#opensAt(opened.range, opened.around);
     if (opened.placed && start.getTime() === opened.start.getTime()) return;
     this.#opened = { ...opened, start, placed: true };

@@ -23,6 +23,10 @@ packages, the npm packages, the container images and the Helm chart share one ve
   a month opened late in it, went to the month's first week.
 - A timeline first drawn, or moved to another period, while the page hides it (in a tab, for example) is drawn right
   once it's shown. It could show a single day across its whole width, or an empty header.
+- **A bar held while the timeline's width changes** (a window made narrower, a phone turned, a panel that opens) no
+  longer lands on days nobody pointed at. A year fits its days to the width, so a bar dragged, resized or drawn there
+  could end up months away, and be saved. Where other days come under the pointer, the bar now goes back to where it
+  was, as with Escape, also when the page moves the timeline; elsewhere the drag goes on, and the view stays where it is.
 
 ## [0.1.1] - 2026-12-24
 

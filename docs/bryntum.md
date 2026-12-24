@@ -368,6 +368,17 @@ fight the user's is held until the user is done. These are the events that tell 
   started drag). We hold on the first and let go on whichever end comes first.
 - **Resizes:** `eventResizeStart` (with `eventRecord`) and `eventResizeEnd` (with `changed`). Its `cleanup` is
   "always called on drop or abort", so every resize that started ends in `eventResizeEnd`, after an async finalize.
+- **A new width in the middle of one** (8.0.3 sources): on every move Bryntum reads the date under the pointer off the
+  axis as it is at that moment, and a drag's length is that date less the one under the pointer when it began. When the
+  axis got another scale meanwhile (our year fits its days to the width), or another place on the page, the bar
+  jumps, by months in a year. Nothing in Bryntum guards against it. We end the gesture (`src/gesture.ts`):
+  `features.eventDrag.drag` is a `DragHelper`, and `features.eventResize.dragging` and `features.eventDragCreate.dragging`
+  are a `DragContext` while one is on; both have a documented `abort()`, which does what Escape does. How far a drag is
+  (`drag.context.started`, `.finalizing`, `.aborted`) isn't in the typings; Bryntum's own abort on a lost focus reads
+  the same. An aborted drag slides back to the **pixels** it came from, so `refresh()` right after puts it on its days.
+  We look when the axis gets a new width (a `ResizeObserver` runs after Bryntum took the width over, measured for a
+  narrower window and a narrower element), and on every `pointermove` before Bryntum does, since a timeline the page
+  moves keeps its width. A drop without another move is right as it is: Bryntum takes the days its last move showed.
 - **The editor:** its popup fires `hide` however it closes: save, delete, cancel, `editor.close()`, Escape or a click
   outside (EventEdit itself listens to it, `onEditorHide`). `afterEventEdit` fires only for the save, delete and cancel
   buttons, so we listen to `hide`.
@@ -730,3 +741,4 @@ tree row would change the tree that drops and filters work on). It uses only wha
 | 2026-12-05 | 8.0.2 | M5 part E: the schedule tooltip's `hoverTip.getHtml` wrapped per pointer move; `lastResourceId` reset when the strip's bucket or the range under the pointer changes | Playwright against the e2e host, `zone=America/New_York` (`utilization.spec.ts`) | **As in "Making the tip's text again".** The tip's text follows the bucket inside one resolution step |
 | 2026-12-05 | 8.0.2 | M5 part F spike: touch gestures on `<os-timeline>` (tap, tap on empty, hold, hold and move, swipe) in a 390 px page with touch; `svalbard.css`, `svalbard-dark.css` and a `color-scheme` rule adopted at runtime under `emulateMedia`; `Intl` week data and the `en-XA` format | Throwaway Playwright script against the demo host, headless Chromium, CDP touch events; listeners on the scheduler through `globalThis.bryntum.query` | **As above.** Found: the long-press `contextmenu` isn't composed; `svalbard.css` needs a `color-scheme` from us to follow the system |
 | 2026-12-23 | 8.0.3 | The update from 8.0.2: what changed in the packages, and everything we build on | The two versions' sources and CSS compared; the end-to-end suites on Playwright 1.66 (Chromium and WebKit) and the unit tests | **All pass, nothing to change on our side.** `EventDrag`'s changes are about copies and recurring events, which we don't use. Floating widgets now set their `z-index` with `!important`; ours never override it. A widget's tooltip becomes its `aria-label`, and `ariaDescription` an attribute instead of an element: we use neither |
+| 2026-12-24 | 8.0.3 | The width changing while a bar is dragged, resized or drawn, in the week, month and year views | Read in the 8.0.3 sources (DragBase, EventResize, DragCreateBase, DragHelper, DragContext); Playwright against the demo host, headless Chromium (`drag-width.spec.ts`) | **A bar held in a year lands months away without our guard**, as in "A new width in the middle of one"; `abort()` ends all three, and the next gesture works as any other |
