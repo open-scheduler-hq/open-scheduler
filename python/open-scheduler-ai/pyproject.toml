@@ -1,6 +1,6 @@
 [project]
 name = "open-scheduler-ai"
-version = "0.1.1.dev0"
+version = "0.1.1"
 description = "Open Scheduler's optional AI with your own key: providers and settings, AI workspace setup, natural-language booking, an MCP server"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -22,7 +22,7 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
-    "open-scheduler[secrets]==0.1.1.dev0",  # the versions move together (CLAUDE.md §4.10)
+    "open-scheduler[secrets]==0.1.1",  # the versions move together (CLAUDE.md §4.10)
     # The providers' SDKs are built on httpx2; our pinned transport is one of its transports (M9 spec §2.3). BSD-3.
     "httpx2>=2.17,<3",
 ]

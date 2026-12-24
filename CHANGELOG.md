@@ -5,11 +5,21 @@ All notable changes to Open Scheduler are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); before 1.0, a minor version may change APIs. The Python
 packages, the npm packages, the container images and the Helm chart share one version.
 
-## [Unreleased]
+## [0.1.1] - 2026-12-24
+
+Two fixes, and current versions of what the images ship. The database and the settings stay as they are when you update
+from 0.1.0. If you use the public holidays of a country named below, look at its calendar afterwards.
 
 ### Changed
 
 - Bryntum 8.0.3 is what we test with and what the app ships. The packages take 8.0.2 or a later 8.0 patch, as before.
+- The images ship newer versions of their Python dependencies, among them FastAPI, Uvicorn, SQLAlchemy and
+  cryptography. The lowest versions the Python packages accept are the same as before.
+- **Public holidays** come from a newer `holidays` package (0.111), which corrects some countries, also for dates
+  already planned: Belarus, China, India (Holi and Mahavir Jayanti move by a day in 2027), Mauritius, Morocco, Oman,
+  Thailand and Vietnam. In **Morocco**, New Year's Day and the second days of some feasts are now in the category
+  "government": add it to the calendar's holidays to keep them. Calendars show the change at once; leave already
+  booked keeps the days it was counted with until its quota is recomputed.
 
 ### Fixed
 
@@ -371,6 +381,6 @@ MCP, the web app, and deployment. What it changed:
 
 The release candidate of 0.1.0, with everything above but "Changed since 0.1.0-rc.1".
 
-[Unreleased]: https://github.com/open-scheduler-hq/open-scheduler/compare/v0.1.0...HEAD
+[0.1.1]: https://github.com/open-scheduler-hq/open-scheduler/releases/tag/v0.1.1
 [0.1.0]: https://github.com/open-scheduler-hq/open-scheduler/releases/tag/v0.1.0
 [0.1.0-rc.1]: https://github.com/open-scheduler-hq/open-scheduler/releases/tag/v0.1.0-rc.1

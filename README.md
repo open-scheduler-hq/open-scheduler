@@ -49,7 +49,7 @@ the project plan, with their capacity that week already reduced.
 You need Docker with Compose 2.24 or later:
 
 ```sh
-git clone --branch v0.1.0 https://github.com/open-scheduler-hq/open-scheduler.git
+git clone --branch v0.1.1 https://github.com/open-scheduler-hq/open-scheduler.git
 cd open-scheduler/deploy/compose
 docker compose up -d --build
 docker compose logs app | grep "setup code"    # the address and your one-time setup code
@@ -173,7 +173,7 @@ To see it running first, run `just setup` in a checkout, then `just demo`, and o
 | [AI](docs/ai.md) | Providers, workspace setup, booking from a sentence, MCP, and privacy |
 | [API reference](openapi.json) | The library's REST API as OpenAPI |
 | [Design](CLAUDE.md) and [roadmap](docs/roadmap.md) | How it's built, and what each milestone added |
-| [Changelog](CHANGELOG.md) | What 0.1.0 contains |
+| [Changelog](CHANGELOG.md) | What each release contains |
 
 ## Our promises
 

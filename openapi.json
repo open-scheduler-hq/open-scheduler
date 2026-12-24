@@ -12046,7 +12046,7 @@
   "info": {
     "title": "Open Scheduler",
     "summary": "Resources, workspaces and bookings with capacity rules.",
-    "version": "0.1.1.dev0"
+    "version": "0.1.1"
   },
   "openapi": "3.1.0",
   "paths": {

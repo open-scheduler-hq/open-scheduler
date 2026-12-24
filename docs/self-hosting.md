@@ -43,7 +43,7 @@ driver: psycopg is LGPL-3.0, and the project never bundles it.
 docker run -d --name open-scheduler -p 127.0.0.1:8080:8080 -v open-scheduler-data:/data \
   -e OPEN_SCHEDULER_PUBLIC_URL=http://localhost:8080 \
   --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
-  ghcr.io/open-scheduler-hq/open-scheduler:0.1.0
+  ghcr.io/open-scheduler-hq/open-scheduler:0.1.1
 docker logs open-scheduler        # "… open http://localhost:8080/setup and enter the setup code …"
 ```
 
