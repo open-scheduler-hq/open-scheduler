@@ -6,9 +6,9 @@
  * lower. She edits People, which HR may, and can't make a workspace, which only an admin may.
  */
 import type { Page } from '@playwright/test';
-import { type Api, addDays, asPerson, every, invite, mondayIn, PEOPLE, type Person, person, signedIn } from './api';
+import { type Api, addDays, asPerson, every, invite, PEOPLE, type Person, person, signedIn } from './api';
 import { expect, test } from './fixtures';
-import { giveRole, pageOf, productWorkspace, RUNS, said, startOfDay, type T, tagOf } from './products';
+import { giveRole, pageOf, productWorkspace, RUNS, said, startOfDay, type T, tagOf, workingMonday } from './products';
 import { signIn } from './session';
 import { type Language, textsOf } from './texts';
 
@@ -78,22 +78,6 @@ async function company(alice: Api, tag: string, language: Language): Promise<Com
     people: { emma: emma.id, max: max.id, nils: nils.id, paula: paula.id },
     calendar: emma.calendar_id,
   };
-}
-
-/** A Monday whose week has five working days in `calendar`, within one year. */
-async function workingMonday(alice: Api, found: Company): Promise<string> {
-  for (let week = 3; week < 30; week += 1) {
-    const monday = mondayIn(week);
-    if (monday.slice(0, 4) !== addDays(monday, 4).slice(0, 4)) continue;
-    const { working } = await alice.library<{ working: { start: string }[] }>(
-      'GET',
-      `/calendars/${found.calendar}/working-time?from=${monday}T00:00:00Z&to=${addDays(monday, 5)}T00:00:00Z`,
-      undefined,
-      found.organization,
-    );
-    if (new Set(working.map((interval) => interval.start.slice(0, 10))).size === 5) return monday;
-  }
-  throw new Error('no week without a public holiday');
 }
 
 for (const run of RUNS) {

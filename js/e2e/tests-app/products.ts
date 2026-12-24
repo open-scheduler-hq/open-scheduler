@@ -3,7 +3,7 @@
  * another person's browser, a new organization in Germany, the products' roles, and the texts `textsOf` doesn't fill.
  */
 import type { Browser, BrowserContextOptions, Locator, Page } from '@playwright/test';
-import { type Api, every, type Person } from './api';
+import { type Api, addDays, every, mondayIn, type Person } from './api';
 import { watch } from './fixtures';
 import { signIn } from './session';
 import type { Language, textsOf } from './texts';
@@ -135,4 +135,20 @@ export function startOfDay(day: string, zone: string): string {
 /** A CSV file for an `<input type="file">`. */
 export function csvFile(lines: readonly string[]) {
   return { name: 'people.csv', mimeType: 'text/csv', buffer: Buffer.from(`${lines.join('\n')}\n`) };
+}
+
+/** A Monday whose week has five working days in `found`'s calendar (no public holiday in it), within one year. */
+export async function workingMonday(api: Api, found: { organization: string; calendar: string }): Promise<string> {
+  for (let week = 3; week < 30; week += 1) {
+    const monday = mondayIn(week);
+    if (monday.slice(0, 4) !== addDays(monday, 4).slice(0, 4)) continue;
+    const { working } = await api.library<{ working: { start: string }[] }>(
+      'GET',
+      `/calendars/${found.calendar}/working-time?from=${monday}T00:00:00Z&to=${addDays(monday, 5)}T00:00:00Z`,
+      undefined,
+      found.organization,
+    );
+    if (new Set(working.map((interval) => interval.start.slice(0, 10))).size === 5) return monday;
+  }
+  throw new Error('no week without a public holiday');
 }

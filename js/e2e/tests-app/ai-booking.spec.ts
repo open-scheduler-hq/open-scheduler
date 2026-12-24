@@ -13,11 +13,12 @@ import { textsOf } from './texts';
 
 const t = textsOf('en');
 const STUB = (process.env.OS_APP_E2E_CONTROL ?? '').replace(/\/control$/, '/llm/v1');
-// Alice's row is shared by her workspaces, so each run takes its own days in February of the year after next (a rerun
-// doesn't conflict): the other specs book in the coming weeks, which may be next year's.
+// Alice's row is shared by her workspaces, so each run takes its own days in February of the year after next, and a
+// retry the year after that (it doesn't conflict with what the first try saved): the other specs book in the coming
+// weeks, which may be next year's.
 const YEAR = new Date().getUTCFullYear() + 2;
 const DAY = 1 + (Math.floor(Date.now() / 1000) % 24);
-const day = (n: number) => `${YEAR}-02-${String(n).padStart(2, '0')}`;
+const day = (n: number, year = YEAR) => `${year}-02-${String(n).padStart(2, '0')}`;
 
 function answer(changes: Record<string, unknown>) {
   return {
@@ -62,12 +63,15 @@ function saved(page: Page, path: string) {
 
 test.describe.configure({ mode: 'serial' });
 
-test('Alice types her days off, reads the line, and saves the booking the form opened with', async ({ page }) => {
+test('Alice types her days off, reads the line, and saves the booking the form opened with', async ({ page }, info) => {
   test.slow();
+  const year = YEAR + info.retry;
   const { seeded, organization } = await setUp(page, `AI ${Date.now()}`);
-  await llmAnswers(page.request, [answer({ booking_type: seeded.vacation, start: day(DAY), end: day(DAY + 2) })]);
+  await llmAnswers(page.request, [
+    answer({ booking_type: seeded.vacation, start: day(DAY, year), end: day(DAY + 2, year) }),
+  ]);
   await page.goto(`/o/${organization}/w/${seeded.workspace.id}`);
-  await say(page, `I'm off Feb ${DAY} – Feb ${DAY + 2} ${YEAR}`);
+  await say(page, `I'm off Feb ${DAY} – Feb ${DAY + 2} ${year}`);
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByText(new RegExp(`^Vacation for .+, February ${DAY} – February ${DAY + 2}$`))).toBeVisible({
     timeout: 30_000,
@@ -78,7 +82,7 @@ test('Alice types her days off, reads the line, and saves the booking the form o
   const response = await written;
   expect(response.status(), await response.text()).toBe(201);
   const booking = (await response.json()) as { start: string; end: string; resources: { resource_id: string }[] };
-  expect([booking.start, booking.end]).toEqual([`${day(DAY)}T00:00:00Z`, `${day(DAY + 3)}T00:00:00Z`]);
+  expect([booking.start, booking.end]).toEqual([`${day(DAY, year)}T00:00:00Z`, `${day(DAY + 3, year)}T00:00:00Z`]);
   expect(booking.resources.map((r) => r.resource_id)).toEqual([seeded.resources.alice]);
 });
 

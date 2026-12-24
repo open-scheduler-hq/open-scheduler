@@ -7,9 +7,9 @@
  * one cut after a few letters.
  */
 import type { Locator, Page } from '@playwright/test';
-import { addDays, approvable, asPerson, every, invite, mondayIn, PEOPLE, person, signedIn, unread } from './api';
+import { addDays, approvable, asPerson, every, invite, PEOPLE, person, signedIn, unread } from './api';
 import { expect, test } from './fixtures';
-import { giveRole, pageOf, productWorkspace, startOfDay } from './products';
+import { giveRole, pageOf, productWorkspace, startOfDay, workingMonday } from './products';
 import { signIn } from './session';
 import { textsOf } from './texts';
 import { treeRows } from './timeline';
@@ -79,7 +79,7 @@ test('a phone in German: the header on one line with both counts, light and dark
     alice.library<R>(method, path, body, organization);
   const locations = await library<{ items: { id: string }[] }>('GET', '/plugins/products/locations');
   const add = (name: string, fields: Record<string, unknown> = {}) =>
-    library<{ id: string }>('POST', '/plugins/products/people', {
+    library<{ id: string; calendar_id: string }>('POST', '/plugins/products/people', {
       name,
       fields: { location: locations.items[0]?.id, joined: '2020-01-01', ...fields },
     });
@@ -99,7 +99,7 @@ test('a phone in German: the header on one line with both counts, light and dark
     await every<{ id: string; name: string }>(lenaApi, `/booking-types?workspace_id=${leave}&limit=100`, organization)
   ).find((type) => type.name === 'Urlaub');
   if (!vacation) throw new Error('Leave has no vacation');
-  const day = mondayIn(6);
+  const day = await workingMonday(alice, { organization, calendar: lena.calendar_id });
   await lenaApi.library(
     'POST',
     '/bookings',
