@@ -27,6 +27,8 @@ packages, the npm packages, the container images and the Helm chart share one ve
   longer lands on days nobody pointed at. A year fits its days to the width, so a bar dragged, resized or drawn there
   could end up months away, and be saved. Where other days come under the pointer, the bar now goes back to where it
   was, as with Escape, also when the page moves the timeline; elsewhere the drag goes on, and the view stays where it is.
+- **Screen readers hear the days on screen** as the timeline's axis is named: "Time axis showing Dec 13, 2026 to
+  Dec 24, 2026". The dates could be months off and didn't follow Back and Forward, and a year's were "00:00 to 00:00".
 
 ## [0.1.1] - 2026-12-24
 

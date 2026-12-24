@@ -118,6 +118,7 @@ import { barHtml, isInert, privateName } from './bar';
 import { applyBryntumLocale } from './bryntum-locale';
 import { askComment } from './comment';
 import { Controls, timelineParts } from './controls';
+import { lastDay } from './days';
 import { openDialog } from './dialog';
 import { emit, type OsTimelineEventMap } from './events';
 import { type FilterChoices, FilterPanel } from './filter-panel';
@@ -188,6 +189,13 @@ function axisPlace(scheduler: Scheduler): AxisPlace {
   const { element } = scheduler.timeAxisSubGrid;
   const left = element.getBoundingClientRect().left + window.scrollX;
   return { left, width: element.clientWidth, tick: scheduler.tickSize };
+}
+
+/** What we use of Bryntum's time axis column that its typings leave out. */
+interface AxisColumn {
+  element?: HTMLElement;
+  L(key: 'L{TimeAxisColumn.ariaLabel}'): (start: string, end: string) => string;
+  updateHeaderAriaLabel: () => void;
 }
 
 /** The period a view opened on or moved to last, the day it was taken around, and the day it put first. */
@@ -951,6 +959,7 @@ export class OsTimeline extends HTMLElement {
       presetChange: this.#snapToFinest,
     });
     scheduler.on('afterEventDrop', this.#snapToFinest);
+    (scheduler.timeAxisColumn as unknown as AxisColumn).updateHeaderAriaLabel = this.#nameAxis;
     // Live changes to a bar wait while the user drags or resizes it (M3 spec §6.6). A drag that started ends in a drop
     // (valid or not, after its finalize), an abort or a reset; every resize ends in `eventResizeEnd` (docs/bryntum.md).
     scheduler.on({
@@ -1467,7 +1476,26 @@ export class OsTimeline extends HTMLElement {
       expandable: this.#expandable,
       utilization: this.#utilization !== 'off',
     });
+    this.#nameAxis();
   }
+
+  /**
+   * Names the time axis after the days on screen, for screen readers. In place of Bryntum's own
+   * (`#createScheduler`), which names it once, before the view is where it opens, and by the hour: "00:00 to 00:00"
+   * in a year.
+   */
+  #nameAxis = (): void => {
+    const scheduler = this.#scheduler;
+    const shown = scheduler?.visibleDateRange as { startDate: Date; endDate: Date } | undefined;
+    const column = scheduler?.timeAxisColumn as unknown as AxisColumn | undefined;
+    if (!shown || !column?.element) return;
+    const { format } = osDateFormat(this.#plugins.translator.locale, { dateStyle: 'medium' });
+    const name = column.L('L{TimeAxisColumn.ariaLabel}');
+    column.element.setAttribute(
+      'aria-label',
+      name(format(shown.startDate), format(lastDay(shown.startDate, shown.endDate))),
+    );
+  };
 
   /** Tells the page the view, its range or the grouping changed, once the changes settle (M5 spec §2.1). */
   #viewSoon(): void {

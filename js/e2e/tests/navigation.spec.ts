@@ -593,3 +593,23 @@ test('a slow answer isn’t asked for twice: the view settles inside the load on
     await page.unroute(/\/timeline\?/);
   }
 });
+
+test('the time axis is named after the days on screen, for screen readers', async ({ page }) => {
+  await page.clock.setFixedTime('2026-12-16T09:00:00Z');
+  await open(page, 'locale=en&view=week&date=2026-12-14');
+  const axis = page.locator('os-timeline .b-grid-header[data-column-id="timeaxiscolumn"]');
+  await expect(axis).toHaveAccessibleName('Time axis showing Dec 13, 2026 to Dec 24, 2026');
+  // Bryntum names it again as the arrow keys reach the bars.
+  await page.locator('os-timeline .b-grid-sub-grid-locked .b-grid-cell').first().click();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('os-timeline .b-grid-sub-grid-normal .b-grid-cell').first()).toBeFocused();
+  await expect(axis).toHaveAccessibleName('Time axis showing Dec 13, 2026 to Dec 24, 2026');
+
+  await control(page, 'forward').click();
+  await expect(axis).toHaveAccessibleName('Time axis showing Dec 20, 2026 to Dec 31, 2026');
+
+  await control(page, 'view').selectOption('year');
+  await expect(axis).toHaveAccessibleName('Time axis showing Jan 1, 2026 to Dec 31, 2026');
+  await page.locator('#locale').selectOption('de');
+  await expect(axis).toHaveAccessibleName('Zeitachse zeigt 01.01.2026 bis 31.12.2026');
+});

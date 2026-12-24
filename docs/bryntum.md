@@ -407,6 +407,11 @@ to drive:
 - **A multi-select `Combo`** (chip view) opens from its trigger (`.b-icon-picker`), not from a click in its input.
   Selectors for tests: `.b-date-field .b-icon-calendar` opens the date picker; its days are `[role=gridcell]`; a
   combo's options are `.b-list-item`.
+- **The time axis's name for screen readers** (8.0.3): `TimeAxisColumn.updateHeaderAriaLabel()` writes "Time axis showing
+  … to …" on the first paint, before an infinitely scrolling view is where it opens, and again only on another locale or
+  as a cell of the axis gets the focus, in the preset's `displayDateFormat` (`HH:mm` in our year). We put our own in its
+  place on the column and call it whenever the days on screen change, with Bryntum's words for each language. The
+  column's listener for another locale keeps Bryntum's method, so ours is called again after a change of language.
 - **Name a field through its `ariaLabel` config.** A `DateField` renders its `<input>` again when its value changes,
   which drops attributes set on the element (`input.setAttribute('aria-label', …)` lasts until the first change).
   `TimeField` puts `ariaLabel` on `<bry-time>` and adds its own text: "Start 9:00 AM.", and "Start 9:00 AM - hour."
