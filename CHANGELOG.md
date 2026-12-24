@@ -35,7 +35,8 @@ packages, the npm packages, the container images and the Helm chart share one ve
   error with a traceback, but as a line at debug level. This is for the scheduling API, with its picture uploads, and
   the MCP server.
 - Stopping a worker (`open-scheduler worker`) no longer logs "Exception during reset or similar" with a traceback now
-  and then. The stop itself always went well. A connection that really fails is logged as before.
+  and then. The stop itself always went well. A connection that really fails is logged as before. The oldest SQLAlchemy
+  we take, 2.0.4, can still print an error from its own clean-up then; the images ship a current one.
 
 ## [0.1.1] - 2026-12-24
 
