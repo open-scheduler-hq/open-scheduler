@@ -3,12 +3,24 @@
  * and in German on a phone, in an organization of its own in Germany. Hanna is no organization admin. She records
  * leave for Nils, who has no account and whose manager has none either, and decides both its steps; Emma's request,
  * approved by her manager Max, waits for HR's step, which Hanna approves; her Reports show Emma's balance three days
- * lower. She edits People, which HR may, and can't make a workspace, which only an admin may.
+ * lower. She edits People, which HR may, and can't make a workspace, which only an admin may. In a new organization with
+ * nobody in People, the form says so and leads to adding someone.
  */
 import type { Page } from '@playwright/test';
-import { type Api, addDays, asPerson, every, invite, PEOPLE, type Person, person, signedIn } from './api';
+import { type Api, addDays, asPerson, every, invite, mondayIn, PEOPLE, type Person, person, signedIn } from './api';
 import { expect, test } from './fixtures';
-import { giveRole, pageOf, productWorkspace, RUNS, said, startOfDay, type T, tagOf, workingMonday } from './products';
+import {
+  germanOrganization,
+  giveRole,
+  pageOf,
+  productWorkspace,
+  RUNS,
+  said,
+  startOfDay,
+  type T,
+  tagOf,
+  workingMonday,
+} from './products';
 import { signIn } from './session';
 import { type Language, textsOf } from './texts';
 
@@ -196,6 +208,49 @@ for (const run of RUNS) {
       await emma.request.dispose();
       await max.request.dispose();
       await hanna.context().close();
+    });
+
+    test('Leave: with nobody in People, the form leads to adding someone, whose leave is then recorded', async ({
+      page,
+    }, info) => {
+      test.skip(run.language === 'en' && info.project.name !== 'chromium', 'the desktop runs in Chromium');
+      const t: T = textsOf(run.language);
+      await signIn(page, PEOPLE.alice, t);
+      const alice = await asPerson(page);
+      const name = `Leave empty ${tagOf(run.language, info)}`;
+      const organization = await germanOrganization(alice, name, run.language, ZONE);
+      await alice.app('POST', `/products/${LEAVE}`, { answers: {} }, organization);
+
+      await page.goto(`/o/${organization}/leave`);
+      const record = page.getByRole('button', { name: t('app.leave.home.record'), exact: true });
+      const dialog = page.getByRole('dialog');
+      await record.click();
+      await expect(dialog).toContainText(t('app.leave.request.nobody'));
+      await expect(dialog.getByLabel(t('app.leave.request.for'))).toHaveCount(0);
+      const add = dialog.getByRole('link', { name: t('app.people.add'), exact: true });
+      await expect(add).toBeFocused();
+      await add.click();
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('app.people.new.title'));
+      await page.getByRole('textbox', { name: t('app.people.name'), exact: true }).fill('Nora Vogt');
+      await page.getByRole('button', { name: t('app.people.new.add'), exact: true }).click();
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('Nora Vogt');
+
+      await page.goto(`/o/${organization}/leave`);
+      await record.click();
+      const who = dialog.getByLabel(t('app.leave.request.for'));
+      await expect(who.locator('option:checked')).toHaveText(t('app.leave.request.choose'));
+      // The form is as wide as its dialog lets it be: no empty strip beside the fields.
+      const [form, body] = await dialog.evaluate((element) => {
+        const inside = element.querySelector('.dialog-body') as HTMLElement;
+        const { paddingLeft, paddingRight } = getComputedStyle(inside);
+        const room = inside.clientWidth - Number.parseFloat(paddingLeft) - Number.parseFloat(paddingRight);
+        return [element.querySelector('form')?.getBoundingClientRect().width ?? 0, room];
+      });
+      expect(Math.abs((form ?? 0) - (body ?? 0))).toBeLessThan(1);
+      await who.selectOption({ label: 'Nora Vogt' });
+      await dialog.getByLabel(t('app.leave.request.first')).fill(mondayIn(5));
+      await dialog.getByRole('button', { name: t('app.leave.request.submit'), exact: true }).click();
+      await expect(said(page, t('app.leave.home.requestedFor', { name: 'Nora Vogt' }))).toBeVisible();
     });
   });
 }

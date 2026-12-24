@@ -46,6 +46,7 @@ function Harness(props: { initial?: RequestInitial | undefined }) {
   return (
     <LeaveWords>
       <RequestDialog
+        organization="a"
         workspace={LEAVE_WORKSPACE}
         data={state.data}
         {...(props.initial ? { initial: props.initial } : {})}
@@ -263,6 +264,16 @@ describe('sending', () => {
 });
 
 describe('whom it is for', () => {
+  it.each([
+    ['en', EMPLOYEE, 'Request leave'],
+    ['en', HR, 'Record leave'],
+    ['de', EMPLOYEE, 'Urlaub beantragen'],
+    ['de', HR, 'Abwesenheit eintragen'],
+  ] as const)('is called what the button that opens it says (%s, %#)', async (language, held, title) => {
+    const { dialog } = await open({ language, held: [...held] });
+    expect(within(dialog).getByRole('heading', { level: 2 }).textContent).toBe(title);
+  });
+
   it('is only the person themself without the right to book for others', async () => {
     const { form } = await open({ held: EMPLOYEE });
     expect(form.queryByLabelText('For')).toBeNull();
@@ -327,6 +338,85 @@ describe('whom it is for', () => {
     fireEvent.click(form.getByRole('button', { name: 'Request leave' }));
     expect(await form.findByText('Choose a person.')).toBeTruthy();
     expect(posts()).toHaveLength(0);
+  });
+
+  it('reads the people before it asks HR who isn’t in People, then starts at whom it’s for', async () => {
+    let answerPeople: (response: Response) => void = () => undefined;
+    const { form } = await open({
+      held: HR,
+      own: [],
+      more: {
+        'GET /api/v1/resources': (request) =>
+          request.query.has('user_id')
+            ? json({ items: [], next_cursor: null })
+            : new Promise<Response>((resolve) => {
+                answerPeople = resolve;
+              }),
+      },
+    });
+    // No form yet: what's typed into it would be gone if there turned out to be nobody.
+    expect(form.getByText('Loading…')).toBeTruthy();
+    expect(form.queryByLabelText('First day')).toBeNull();
+    expect(form.getByRole('button', { name: 'Cancel' })).toBeTruthy();
+    await act(async () => answerPeople(json({ items: RESOURCES, next_cursor: null })));
+    const whom = (await form.findByLabelText('For')) as HTMLSelectElement;
+    expect(whom.selectedOptions[0]?.textContent).toBe('Choose a person');
+    expect(document.activeElement).toBe(whom);
+  });
+
+  it('says that nobody is in People instead of asking for one of nobody', async () => {
+    const left = { ...RESOURCES[0], name: 'Olga', active_until: '2026-01-31' };
+    const { form, dialog } = await open({ held: HR, own: [], people: [left as never] });
+    expect(await form.findByText(/No one who works here is in People yet/)).toBeTruthy();
+    expect(form.queryByLabelText('For')).toBeNull();
+    expect(form.queryByLabelText('First day')).toBeNull();
+    // Only who runs People gets the way there; the form is gone, so what had the focus is too.
+    expect(form.queryByRole('link')).toBeNull();
+    const cancel = form.getByRole('button', { name: 'Cancel' });
+    expect(document.activeElement).toBe(cancel);
+    // A screen reader hears why the form is gone with the button that takes the focus.
+    const why = document.getElementById(cancel.getAttribute('aria-describedby') ?? '');
+    expect(why?.textContent).toMatch(/No one who works here is in People yet/);
+    expectLeaveWords(dialog);
+    fireEvent.click(cancel);
+    expect(closed).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the read of the people that failed, with a way to try again', async () => {
+    let fails = true;
+    const { form } = await open({
+      held: HR,
+      own: [],
+      more: {
+        'GET /api/v1/resources': (request) => {
+          if (request.query.has('user_id')) return json({ items: [], next_cursor: null });
+          return fails ? refused(503, 'server.unavailable') : json({ items: RESOURCES, next_cursor: null });
+        },
+      },
+    });
+    const again = await form.findByRole('button', { name: 'Try again' });
+    expect(form.getByRole('alert').textContent).not.toBe('');
+    expect(form.getByRole('button', { name: 'Cancel' })).toBeTruthy();
+    expect(form.queryByText(/No one who works here/)).toBeNull();
+    fails = false;
+    fireEvent.click(again);
+    expect(await form.findByRole('option', { name: 'Cleo' })).toBeTruthy();
+    expect(form.queryByRole('alert')).toBeNull();
+  });
+
+  it('still records HR’s own leave when the others can’t be read, and says so at the list', async () => {
+    const { form } = await open({
+      held: HR,
+      more: {
+        'GET /api/v1/resources': (request) =>
+          request.query.has('user_id')
+            ? json({ items: RESOURCES.slice(0, 1), next_cursor: null })
+            : refused(503, 'server.unavailable'),
+      },
+    });
+    expect(await form.findByRole('button', { name: 'Try again' })).toBeTruthy();
+    expect((form.getByLabelText('For') as HTMLSelectElement).selectedOptions[0]?.textContent).toBe('Alice');
+    expect(form.getByLabelText('First day')).toBeTruthy();
   });
 });
 

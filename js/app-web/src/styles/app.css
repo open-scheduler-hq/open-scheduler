@@ -615,6 +615,11 @@ a {
   padding: 0.75rem 1rem 1rem;
 }
 
+/* A form fills its dialog, which is narrow enough itself: no empty strip beside the fields. */
+.dialog-body .form {
+  max-width: none;
+}
+
 @media (max-width: 599.98px) {
   .dialog {
     width: 100vw;

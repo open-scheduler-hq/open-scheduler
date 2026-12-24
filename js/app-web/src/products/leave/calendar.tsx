@@ -152,6 +152,7 @@ function Calendar(props: BuiltinPageProps & { data: LeaveData }) {
       )}
       {asking && (
         <RequestDialog
+          organization={props.organization}
           workspace={workspace}
           data={data}
           initial={asking}

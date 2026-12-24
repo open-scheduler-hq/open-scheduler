@@ -154,6 +154,7 @@ export function HomePage(props: BuiltinPageProps) {
             )}
             {asking && (
               <RequestDialog
+                organization={props.organization}
                 workspace={props.workspace}
                 data={data}
                 initial={asking}

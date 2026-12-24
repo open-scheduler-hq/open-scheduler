@@ -214,6 +214,8 @@ export interface LeaveWorld {
   quotas?: Schemas['QuotaOut'][];
   /** The signed-in user's people; Alice by default. */
   own?: typeof RESOURCES;
+  /** Everyone in People; Alice, Ben and Cleo by default. */
+  people?: typeof RESOURCES;
   timeline?: Partial<TimelineOut>;
   bookings?: BookingOut[];
   /** What People lets them do. */
@@ -250,7 +252,7 @@ export function leaveWorld(options: LeaveWorld = {}) {
     'GET /api/v1/quotas': () => onePage(options.quotas ?? [VACATION_DAYS]),
     'GET /api/v1/quotas/{quota_id}/balances': () => onePage([balanceOut('p-alice', { allowance: 30, remaining: 30 })]),
     'GET /api/v1/resources': (request) =>
-      onePage(request.query.has('user_id') ? (options.own ?? RESOURCES.slice(0, 1)) : RESOURCES),
+      onePage(request.query.has('user_id') ? (options.own ?? RESOURCES.slice(0, 1)) : (options.people ?? RESOURCES)),
     'GET /api/v1/resource-types': () => onePage([resourceTypeOut({ id: 'type-person', name: 'Person' })]),
     'GET /api/v1/bookings': () => json({ items: bookings, next_cursor: null, allowed: {}, users: [] }),
     'GET /api/v1/series': () => onePage([]),

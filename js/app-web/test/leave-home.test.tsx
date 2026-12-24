@@ -198,6 +198,14 @@ describe('someone who isn’t in People', () => {
     expect(await screen.findByRole('button', { name: 'Record leave' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Open People' }).getAttribute('href')).toBe('/o/a/people');
   });
+
+  it('gets the way to the first person from the form, as HR of a company with nobody in People', async () => {
+    renderApp('/o/a/leave', world({ own: [], people: [], held: HR, can: ['products.people_write'] }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Record leave' }));
+    const add = await within(screen.getByRole('dialog')).findByRole('link', { name: 'Add a person' });
+    expect(add.getAttribute('href')).toBe('/o/a/people/new');
+    expect(document.activeElement).toBe(add);
+  });
 });
 
 it('says that HR decides private leave, at the manager’s step too', async () => {

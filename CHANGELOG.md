@@ -30,6 +30,11 @@ packages, the npm packages, the container images and the Helm chart share one ve
 - **Screen readers hear the days on screen** as the timeline's axis is named: "Time axis showing Dec 13, 2026 to
   Dec 24, 2026", in a day with the hours. The dates could be months off and didn't follow Back and Forward, and a
   year's were "00:00 to 00:00".
+- Leave: **Record leave with nobody in People yet** says so, and leads to adding a person. The form showed an empty
+  "For" list with nothing to choose. The dialog now also says when the people are still loading, and why when they
+  can't be read, with "Try again".
+- Leave: the dialog that "Record leave" opens is called that too, no longer "Request leave".
+- A form in a dialog fills the dialog's width; there was an empty strip on its right.
 - Changing the language no longer raises an error in the browser's console.
 - A client that goes away in the middle of a request (a closed tab, a lost connection) is no longer logged as a server
   error with a traceback, but as a line at debug level. This is for the scheduling API, with its picture uploads, and

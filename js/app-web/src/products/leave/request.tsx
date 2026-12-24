@@ -5,18 +5,24 @@
  *
  * Leave for a person without an account is for nobody's account (`booked_for: null`): left out, it would become the
  * leave of whoever records it. What the form says of times, a refusal's too, is in the company's zone (§6.3).
+ *
+ * With nobody in People there is nobody to choose: the dialog says so, with the way to add someone, not the form. Who
+ * isn't in People themself gets the form once the people are read: before that, there may be nobody.
  */
 import { type Booking, type FieldDef, openTypes, type Translator } from '@open-scheduler/core';
-import { useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { Link } from 'react-router';
 import { CustomFields, type CustomFieldsHandle } from '../../admin/custom-fields';
 import { formProblem } from '../../admin/refusal';
 import { unwrap } from '../../api/problems';
 import { useApi } from '../../api/use-api';
 import { useI18n, WordsProvider } from '../../i18n/provider';
+import { canWritePeople, useDirectory } from '../../people/directory';
 import { useClients } from '../../session/session';
 import { Dialog } from '../../ui/dialog';
 import { Field, SelectField, TextAreaField } from '../../ui/field';
 import { Form } from '../../ui/form';
+import { Loaded } from '../../ui/loaded';
 import { type LeaveData, type LeavePerson, readPeople } from './data';
 import { type Days, type Part, spanOf } from './dates';
 import { type BookingIn, type Check, useCheck } from './use-check';
@@ -54,6 +60,7 @@ function tidy(days: Days): Days {
 }
 
 interface RequestProps {
+  organization: string;
   workspace: string;
   data: LeaveData;
   initial?: RequestInitial;
@@ -80,6 +87,9 @@ function RequestForm(props: RequestProps) {
     [library, workspace, data.can.bookOthers],
   );
   const people = (everyone.data ?? []).filter((person) => person.activeUntil === null);
+  const fromOthers = data.can.bookOthers && !data.own;
+  const waits = fromOthers && everyone.data === undefined;
+  const nobody = fromOthers && !waits && people.length === 0;
   const [typeId, setTypeId] = useState(
     types.some((type) => type.id === initial.typeId) ? (initial.typeId ?? '') : (types[0]?.id ?? ''),
   );
@@ -88,6 +98,14 @@ function RequestForm(props: RequestProps) {
   const [note, setNote] = useState(initial.note ?? '');
   const [values, setValues] = useState<Record<string, unknown>>(initial.fields ?? {});
   const fields = useRef<CustomFieldsHandle>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const waited = useRef(waits);
+
+  // What takes the waiting line's place takes the focus too, as a form that is there from the start does.
+  useEffect(() => {
+    if (waited.current && !waits) content.current?.querySelector<HTMLElement>('select, a, button')?.focus();
+    waited.current = waits;
+  }, [waits]);
 
   const type = types.find((item) => item.id === typeId);
   const defs = (type?.field_defs ?? []) as FieldDef[];
@@ -129,114 +147,160 @@ function RequestForm(props: RequestProps) {
     props.onSaved(await unwrap(library.POST('/v1/bookings', { body })), person);
   }
 
+  // What the button that opens it says, on My leave and in the Team calendar.
+  const title = t(data.can.bookOthers ? 'app.leave.home.record' : 'app.leave.request.title');
   return (
-    <Dialog title={t('app.leave.request.title')} onClose={props.onClose} className="leave-request">
-      {types.length === 0 ? (
-        <>
-          <p>{t('app.leave.request.noTypes')}</p>
-          <button type="button" className="button" onClick={props.onClose}>
-            {t('app.cancel')}
-          </button>
-        </>
-      ) : (
-        <Form
-          onSubmit={submit}
-          submit={status === 'requested' ? t('app.leave.request.submit') : t('app.save')}
-          actions={
+    <Dialog title={title} onClose={props.onClose} className="leave-request">
+      <div ref={content}>
+        {types.length === 0 ? (
+          <>
+            <p>{t('app.leave.request.noTypes')}</p>
             <button type="button" className="button" onClick={props.onClose}>
               {t('app.cancel')}
             </button>
-          }
-        >
-          {initial.intro && <p className="leave-request-intro">{initial.intro}</p>}
-          {data.can.bookOthers && (
-            <SelectField
-              name="resources"
-              label={t('app.leave.request.for')}
-              value={person ? personId : ''}
-              onChange={(event) => setPersonId(event.target.value)}
-              options={[
-                ...(person ? [] : [{ value: '', label: '' }]),
-                ...(people.length > 0 || !data.own ? people : [data.own]).map((item) => ({
-                  value: item.id,
-                  label: item.name,
-                })),
-              ]}
-            />
-          )}
-          <SelectField
-            name="booking_type_id"
-            label={t('app.leave.request.type')}
-            value={typeId}
-            onChange={(event) => setTypeId(event.target.value)}
-            options={types.map((item) => ({ value: item.id, label: item.name }))}
-          />
-          <div className="leave-request-days">
-            <Field
-              name="start"
-              type="date"
-              label={t('app.leave.request.first')}
-              value={days.first}
-              onChange={(event) => change({ first: event.target.value })}
-            />
-            <Field
-              name="end"
-              type="date"
-              label={t('app.leave.request.last')}
-              value={days.last}
-              min={days.first || undefined}
-              onChange={(event) => change({ last: event.target.value })}
-            />
-            {halves && span !== null && days.first === days.last && (
-              <SelectField
-                name="part"
-                label={t('app.leave.request.part')}
-                value={days.firstPart}
-                onChange={(event) => change({ firstPart: event.target.value as Part })}
-                options={parts('part', ['day', 'am', 'pm'])}
-              />
-            )}
-            {halves && span !== null && days.first !== days.last && (
+          </>
+        ) : waits ? (
+          <>
+            <Loaded loading={everyone.loading} problem={everyone.problem} reload={everyone.reload}>
+              {null}
+            </Loaded>
+            <button type="button" className="button" onClick={props.onClose}>
+              {t('app.cancel')}
+            </button>
+          </>
+        ) : nobody ? (
+          <Nobody organization={props.organization} onClose={props.onClose} />
+        ) : (
+          <Form
+            onSubmit={submit}
+            submit={status === 'requested' ? t('app.leave.request.submit') : t('app.save')}
+            actions={
+              <button type="button" className="button" onClick={props.onClose}>
+                {t('app.cancel')}
+              </button>
+            }
+          >
+            {initial.intro && <p className="leave-request-intro">{initial.intro}</p>}
+            {data.can.bookOthers && (
               <>
                 <SelectField
-                  name="first_part"
-                  label={t('app.leave.request.firstPart')}
-                  value={days.firstPart}
-                  onChange={(event) => change({ firstPart: event.target.value as Part })}
-                  options={parts('firstPart', ['day', 'pm'])}
+                  name="resources"
+                  label={t('app.leave.request.for')}
+                  value={person ? personId : ''}
+                  onChange={(event) => setPersonId(event.target.value)}
+                  options={[
+                    ...(person ? [] : [{ value: '', label: t('app.leave.request.choose') }]),
+                    ...(people.length > 0 || !data.own ? people : [data.own]).map((item) => ({
+                      value: item.id,
+                      label: item.name,
+                    })),
+                  ]}
                 />
-                <SelectField
-                  name="last_part"
-                  label={t('app.leave.request.lastPart')}
-                  value={days.lastPart}
-                  onChange={(event) => change({ lastPart: event.target.value as Part })}
-                  options={parts('lastPart', ['day', 'am'])}
-                />
+                <Loaded loading={false} problem={everyone.problem} reload={everyone.reload}>
+                  {null}
+                </Loaded>
               </>
             )}
-          </div>
-          {defs.length > 0 && (
-            // The editors keep their own values: what they hold is read again after each change.
-            <div
-              onInput={() => setValues(fields.current?.read() ?? {})}
-              onChange={() => setValues(fields.current?.read() ?? {})}
-            >
-              <CustomFields key={typeId} defs={defs} values={initial.fields ?? {}} name="fields" handle={fields} />
+            <SelectField
+              name="booking_type_id"
+              label={t('app.leave.request.type')}
+              value={typeId}
+              onChange={(event) => setTypeId(event.target.value)}
+              options={types.map((item) => ({ value: item.id, label: item.name }))}
+            />
+            <div className="leave-request-days">
+              <Field
+                name="start"
+                type="date"
+                label={t('app.leave.request.first')}
+                value={days.first}
+                onChange={(event) => change({ first: event.target.value })}
+              />
+              <Field
+                name="end"
+                type="date"
+                label={t('app.leave.request.last')}
+                value={days.last}
+                min={days.first || undefined}
+                onChange={(event) => change({ last: event.target.value })}
+              />
+              {halves && span !== null && days.first === days.last && (
+                <SelectField
+                  name="part"
+                  label={t('app.leave.request.part')}
+                  value={days.firstPart}
+                  onChange={(event) => change({ firstPart: event.target.value as Part })}
+                  options={parts('part', ['day', 'am', 'pm'])}
+                />
+              )}
+              {halves && span !== null && days.first !== days.last && (
+                <>
+                  <SelectField
+                    name="first_part"
+                    label={t('app.leave.request.firstPart')}
+                    value={days.firstPart}
+                    onChange={(event) => change({ firstPart: event.target.value as Part })}
+                    options={parts('firstPart', ['day', 'pm'])}
+                  />
+                  <SelectField
+                    name="last_part"
+                    label={t('app.leave.request.lastPart')}
+                    value={days.lastPart}
+                    onChange={(event) => change({ lastPart: event.target.value as Part })}
+                    options={parts('lastPart', ['day', 'am'])}
+                  />
+                </>
+              )}
             </div>
-          )}
-          <TextAreaField
-            name="description"
-            label={t('app.leave.request.note')}
-            rows={2}
-            maxLength={MAX_NOTE}
-            value={note}
-            onChange={(event) => setNote(event.target.value)}
-            {...(type?.privacy === 'private' ? {} : { hint: t('app.leave.request.notePublic') })}
-          />
-          <CheckLines check={check} data={data} />
-        </Form>
-      )}
+            {defs.length > 0 && (
+              // The editors keep their own values: what they hold is read again after each change.
+              <div
+                onInput={() => setValues(fields.current?.read() ?? {})}
+                onChange={() => setValues(fields.current?.read() ?? {})}
+              >
+                <CustomFields key={typeId} defs={defs} values={initial.fields ?? {}} name="fields" handle={fields} />
+              </div>
+            )}
+            <TextAreaField
+              name="description"
+              label={t('app.leave.request.note')}
+              rows={2}
+              maxLength={MAX_NOTE}
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+              {...(type?.privacy === 'private' ? {} : { hint: t('app.leave.request.notePublic') })}
+            />
+            <CheckLines check={check} data={data} />
+          </Form>
+        )}
+      </div>
     </Dialog>
+  );
+}
+
+/** Instead of the form with nobody in People: why, read out with the control that takes the focus, and the way on. */
+function Nobody(props: { organization: string; onClose(): void }) {
+  const { t } = useI18n();
+  const mayAdd = canWritePeople(useDirectory());
+  const why = useId();
+  return (
+    <>
+      <p id={why}>{t('app.leave.request.nobody')}</p>
+      <div className="actions">
+        {mayAdd && (
+          <Link
+            className="button primary"
+            to={`/o/${encodeURIComponent(props.organization)}/people/new`}
+            aria-describedby={why}
+          >
+            {t('app.people.add')}
+          </Link>
+        )}
+        <button type="button" className="button" onClick={props.onClose} aria-describedby={mayAdd ? undefined : why}>
+          {t('app.cancel')}
+        </button>
+      </div>
+    </>
   );
 }
 
