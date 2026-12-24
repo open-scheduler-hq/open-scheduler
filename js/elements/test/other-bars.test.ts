@@ -451,6 +451,41 @@ describe('the workspace’s own entries', () => {
     });
   }
 
+  // `--os-bar-tint` (M11 spec §4) sets how much of the type's color a page's bars carry, and 16% more hovered.
+  it('are tinted by the page alike on a timeline and in a calendar, stronger under the pointer', () => {
+    const fills = (rule: Map<string, string>) => ['--bar-fill', '--bar-fill-hover'].map((name) => rule.get(name));
+    expect(fills(declarations('.b-style-tonal'))).toEqual([
+      'color-mix(in srgb, var(--b-primary) var(--os-bar-tint), var(--b-mix))',
+      'color-mix(in srgb, var(--b-primary) calc(var(--os-bar-tint) + 16%), var(--b-mix))',
+    ]);
+    const entry = ':where(.b-cal-event-wrap).b-colorize, :where(.b-cal-event-wrap) .b-colorize';
+    expect(fills(declarations(entry, CALENDAR))).toEqual(fills(declarations('.b-style-tonal')));
+  });
+
+  for (const scheme of ['light', 'dark'] as const) {
+    it(`read at 4.5:1 or more in ${scheme} mode with the page’s own tint, up to the 22% the guide names`, () => {
+      const request = stripeOf(
+        declarations('.b-sch-event-wrap.os-pending .b-sch-event, .b-sch-event.os-pending'),
+        scheme,
+      );
+      const share = ownShare(ownBar().get('--b-sch-event-color'));
+      const worst = worstOf(
+        COLORS.flatMap((primary) =>
+          [0, 8, 16, 22].flatMap((percent) => {
+            const ink = mix(hex(primary), share, opposite(scheme));
+            const fill = tint(hex(primary), percent / 100, scheme);
+            const hovered = tint(hex(primary), (percent + 16) / 100, scheme);
+            const grounds = { rest: fill, waiting: overlay(request, fill), hovered };
+            return Object.entries(grounds).map(([state, ground]) => {
+              return { primary, ground, under: `${percent}% ${state}`, ratio: contrast(ink, ground) };
+            });
+          }),
+        ),
+      );
+      expect(worst?.ratio, JSON.stringify(worst)).toBeGreaterThanOrEqual(4.5);
+    });
+  }
+
   // A late loan's red stripes lie on the entry itself in a calendar: an all-day bar's fill, at rest and selected, and
   // the day under an entry without a bar (the month's). The day and week views' block is opaque over the entry.
   for (const scheme of ['light', 'dark'] as const) {

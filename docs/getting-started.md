@@ -3424,7 +3424,39 @@ os-timeline {
 
 The general ones are `--os-background`, `--os-text`, `--os-text-muted`, `--os-surface`, `--os-surface-hover`,
 `--os-line`, `--os-toolbar-background`, `--os-toolbar-line`, `--os-error-text` and `--os-warning-text`. The shading's
-are in section 8, and the utilization strip's above.
+are in section 8, and the utilization strip's above. The primary buttons are painted in `--os-form-accent`.
+
+**Corners, controls and bars** are your page's too, with the properties below. Each is optional: one you don't set
+leaves its parts as they are.
+
+| Property | Without it | What it sets |
+|---|---|---|
+| `--os-radius` | 4 to 8 px, by part; Bryntum's own in its parts | The corners of buttons, fields, the form's lists, menus, tooltips, panels, dialogs, messages and `<os-balances>`' cards. A length with its unit: `0px`, not `0` |
+| `--os-control-height` | 32 px (28 px for the filter panel's search); Bryntum's own in its date, time and filter fields | The height of buttons, pickers and fields. A length with its unit. Safari on a Mac draws a list of choices in a height and with corners of its own |
+| `--os-control-border` | `--os-line`; Bryntum's own in its fields | The color of the lines around buttons, pickers, fields and the form's lists |
+| `--os-field` | `--os-surface`; Bryntum's own in its fields, none in the form's lists | The ground of fields, of the toolbar's pickers and of the form's lists |
+| `--os-accent-text` | `#fff` | The text on the primary buttons, which `--os-form-accent` paints |
+| `--os-row-height` | 60 px on the timeline, 45 px in the list | The height of a row, and of the bars with it. A length with its unit. Names on a narrow screen take two lines, which need 40 px; so does a bar with a project under its name, which needs 52 px, or 60 px with the utilization strip |
+| `--os-bar-radius` | 0.5em on the timeline, 5 px in the calendar | The corners of a booking's bar |
+| `--os-bar-tint` | 14 % (dark: 20 %) on the timeline; the calendar's own shades | How much of its type's color a bar carries, as a percentage with its sign (`16%`); under the pointer it carries 16 points more. Up to 22 %, names read at 4.5:1 or more, in both themes. Selected bars, and those of other workspaces, keep their own |
+| `--os-bar-edge` | none; 4 px on the calendar's day and week blocks | The width of an edge in the type's color at a bar's start. Not on a private or busy bar, one from another workspace, or a loan that's out, which has its own |
+
+```css
+os-timeline,
+os-list {
+  --os-radius: 8px;
+  --os-control-height: 36px;
+  --os-control-border: light-dark(#cdd1d9, #3b3f4a);
+  --os-row-height: 48px;
+  --os-bar-tint: 16%;
+  --os-bar-edge: 3px;
+}
+```
+
+Fields the elements leave to the browser (the filter panel's search, a comment, a plugin's fields in a dialog) take
+the corners, height, border and ground from these too, and stay the browser's without them. A form that a view opens
+takes everything its view was given: these, the general colors above, and light or dark. Set on an
+`<os-booking-form>` of your own, they hold for that form.
 
 ### Phones and touch
 

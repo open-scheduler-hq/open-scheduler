@@ -297,6 +297,9 @@ def test_the_guide_tells_hosts_about_language_themes_phones_and_react() -> None:
     themes = section[section.index("### Themes") : section.index("### Phones and touch")]
     for words in ("`light`", "`dark`", "`auto`", "prefers-color-scheme", "`--os-surface`", "`--os-text`"):
         assert words in themes  # §16.3
+    # M11 spec §4: a page's own corners, controls and bars. js/elements/test/look.test.ts checks the table is complete.
+    for words in ("`--os-radius`", "`--os-row-height`", "`--os-bar-tint`", "`--os-form-accent`", "22 %", "60 px"):
+        assert words in themes
     phones = section[section.index("### Phones and touch") : section.index("## 17. React")]
     for words in ("600 px", "own width", "⋯", "120 px", "agenda", "Status, Type, Start and Resources", "tap"):
         assert words in phones  # §16.1, §16.2

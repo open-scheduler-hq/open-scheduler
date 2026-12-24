@@ -5,9 +5,26 @@
    color in black or white, at 4.5:1 or more for any color in light and dark (Bryntum's read at about 1.5:1 for a very
    light or very dark one). Selected, a bar or block keeps that text on a stronger tint (half the type's color, 38% in
    dark mode) instead of Bryntum's white on the type's color (about 3:1 for yellow). Set through Bryntum's own
-   properties. test/other-bars.test.ts measures it. */
+   properties. test/other-bars.test.ts measures it.
+
+   What the page sets for a timeline's bars (`--os-bar-radius`, `--os-bar-tint`, `--os-bar-edge`; see styles.css) holds
+   for the entries too: their corners, the fill of an all-day bar and of a day view's block, and the width of the edge
+   the block has already. Without it each has Bryntum's; test/look.test.ts compares the shades named here with those. */
 .b-cal-event-wrap {
   --b-calendar-solid-bar-opacity: 1;
+  --b-calendar-event-border-radius: var(--os-bar-radius, inherit);
+  --b-day-view-event-border-radius: var(--os-bar-radius, inherit);
+  --b-day-view-event-border-inline-start-width: var(--os-bar-edge, inherit);
+}
+
+/* As weak as Bryntum's own `.b-colorize`, so its rules for a selected bar, or for a day's dots, still win. */
+:where(.b-cal-event-wrap).b-colorize,
+:where(.b-cal-event-wrap) .b-colorize {
+  --bar-fill: color-mix(in srgb, var(--b-primary) var(--os-bar-tint), var(--b-mix));
+  --bar-fill-hover: color-mix(in srgb, var(--b-primary) calc(var(--os-bar-tint) + 16%), var(--b-mix));
+  --b-calendar-solid-bar-background: var(--bar-fill, var(--b-primary-90));
+  --b-day-view-body-background: var(--bar-fill, var(--b-primary-95));
+  --b-day-view-event-hover-body-background: var(--bar-fill-hover, var(--b-primary-90));
 }
 
 .b-cal-event-wrap.b-colorize,

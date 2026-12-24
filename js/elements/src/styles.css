@@ -25,6 +25,33 @@
   --os-warning-text: light-dark(#8a5a00, #ffb74d);
 }
 
+/* The look's own properties (M11 spec §4) are not set here: `--os-radius`, `--os-control-height`,
+   `--os-control-border`, `--os-field`, `--os-accent-text`, `--os-row-height`, `--os-bar-radius`, `--os-bar-tint` and
+   `--os-bar-edge`. Each has its default where it's used, as the parts differ, so a page that sets none sees no change
+   (js/e2e/tests/look.spec.ts holds the values from before). Where Bryntum or the browser has the default, a rule
+   falls back to theirs: `inherit` takes the value from the element around it, `revert` the browser's own look, and a
+   helper such as `--bar-fill`, made from an unset property, is no value at all, so its `var()` takes the second. */
+
+/* Bryntum's menus, tooltips, pickers and fields: their corners are Svalbard's until the page sets its own. They stand
+   here since Bryntum works out other properties from them on the host (test/look.test.ts compares the defaults). */
+:host(:not(.b-nothing)) {
+  --b-widget-border-radius: var(--os-radius, 0.6em);
+  --b-widget-border-radius-large: var(--os-radius, 1.2em);
+}
+
+/* Bryntum's fields among ours: the form's dates and times, and the filters over the list's columns. */
+.os-root,
+.osf {
+  --flat: calc(var(--os-control-height) * 0) 0.9em;
+  --b-text-field-input-height: var(--os-control-height, inherit);
+  --b-text-field-outlined-input-padding: var(--flat, inherit);
+  --b-text-field-outlined-border-color: var(--os-control-border, inherit);
+  --b-text-field-outlined-hover-border-color: var(--os-control-border, inherit);
+  --b-text-field-outlined-background: var(--os-field, inherit);
+  --b-text-field-outlined-hover-background: var(--os-field, inherit);
+  --b-text-field-outlined-focus-background: var(--os-field, inherit);
+}
+
 :host([hidden]) {
   display: none;
 }
@@ -45,11 +72,22 @@
   min-height: 0;
 }
 
+/* Measures `--os-row-height` for Bryntum, which lays its rows out in pixels (row-height.ts): as high as the page says,
+   0 without it, and never seen. */
+.os-row-height {
+  position: absolute;
+  width: 1px;
+  height: var(--os-row-height, 0);
+  visibility: hidden;
+  pointer-events: none;
+}
+
 /* The timeline's bars and names get the room there is: "Training" fits two days of a month, and a thing two groups
-   deep fits the name column. */
+   deep fits the name column. A bar's corners are the page's, if it sets them. */
 .b-scheduler .b-sch-event {
   --b-sch-event-padding-inline: 0.35em;
   --b-sch-event-font-size: 0.85em;
+  --b-sch-event-border-radius: var(--os-bar-radius, inherit);
 }
 
 .b-scheduler .b-sch-event-content {
@@ -112,6 +150,28 @@
     color-mix(in srgb, var(--b-primary) 50%, var(--b-mix)),
     color-mix(in srgb, var(--b-primary) 38%, var(--b-mix))
   );
+}
+
+/* A bar's fill, as strong as the page says (`--os-bar-tint`), and 16% stronger under the pointer, as Bryntum's in
+   light mode. On Bryntum's own class, so its rules for a hovered and a selected bar still win. */
+.b-style-tonal {
+  --bar-fill: color-mix(in srgb, var(--b-primary) var(--os-bar-tint), var(--b-mix));
+  --bar-fill-hover: color-mix(in srgb, var(--b-primary) calc(var(--os-bar-tint) + 16%), var(--b-mix));
+  --b-sch-event-background: var(--bar-fill, var(--b-sch-event-tonal-background));
+  --b-sch-event-hover-background: var(--bar-fill-hover, var(--b-sch-event-tonal-hover-background));
+}
+
+/* The edge at a bar's start, in its type's color, which the name makes room for: a shadow, so a request keeps its
+   dashed line around, and a bar of a few pixels in a year stays as wide as its days. Not on a block whose
+   type is hidden, nor on another workspace's booking, which stays secondary, nor on a loan that's out, which has an
+   edge of its own. */
+.b-scheduler
+  :where(.b-sch-event-wrap:not(.os-busy, .os-private, .os-other, .os-checked-out))
+  .b-sch-event:where(:not(.os-busy, .os-private, .os-other, .os-checked-out)) {
+  --bar-edge: inset var(--os-bar-edge) 0 0 color-mix(in srgb, var(--b-primary) 80%, transparent);
+  --bar-room: calc(0.35em + var(--os-bar-edge)) 0.35em;
+  --b-sch-event-padding-inline: var(--bar-room, 0.35em);
+  box-shadow: var(--bar-edge, var(--b-sch-event-box-shadow));
 }
 
 /* Busy blocks: load from other workspaces, never details. Grey and hatched, so they don't read as bookings. */
@@ -246,7 +306,7 @@
   width: min(420px, calc(100vw - 32px));
   padding: 16px;
   border: 1px solid var(--os-line);
-  border-radius: 8px;
+  border-radius: var(--os-radius, 8px);
   font: inherit;
   color: var(--os-text);
   background: var(--os-surface);
@@ -264,9 +324,25 @@
   padding: 16px;
   overflow: auto;
   border: 1px solid var(--os-line);
-  border-radius: 8px;
+  border-radius: var(--os-radius, 8px);
   color: var(--os-text);
   background: var(--os-surface);
+}
+
+/* The form in a view's sheet has the view's colors, light or dark: its own `:host` would set them again, and the page
+   can't reach it in here. The look's other properties are inherited anyway. */
+.os-sheet os-booking-form {
+  color-scheme: inherit;
+  --os-background: inherit;
+  --os-text: inherit;
+  --os-text-muted: inherit;
+  --os-surface: inherit;
+  --os-surface-hover: inherit;
+  --os-line: inherit;
+  --os-toolbar-background: inherit;
+  --os-toolbar-line: inherit;
+  --os-error-text: inherit;
+  --os-warning-text: inherit;
 }
 
 /* Over a narrow view, the sheet covers the view's box, which `openSheet` measures (M5 spec §16.1). */
@@ -350,7 +426,7 @@
 }
 
 .os-dialog-body button {
-  min-height: 32px;
+  min-height: var(--os-control-height, 32px);
   padding: 4px 14px;
 }
 
@@ -364,7 +440,7 @@
 
 .os-comment-buttons button,
 .os-dialog-buttons button {
-  min-height: 32px;
+  min-height: var(--os-control-height, 32px);
   padding: 4px 14px;
 }
 
@@ -527,7 +603,7 @@
   align-items: flex-start;
   gap: 0.75rem;
   padding: 0.75rem 1rem;
-  border-radius: 6px;
+  border-radius: var(--os-radius, 6px);
   background: light-dark(#323232, #e8e8e8);
   color: light-dark(#fff, #1f1f1f);
   font:
@@ -581,8 +657,8 @@
 .os-comment-buttons button,
 .os-dialog-buttons button,
 .os-dialog-body button {
-  border: 1px solid var(--os-line);
-  border-radius: 6px;
+  border: 1px solid var(--os-control-border, var(--os-line));
+  border-radius: var(--os-radius, 6px);
   font: inherit;
   color: var(--os-text);
   background-color: var(--os-surface);
@@ -590,13 +666,31 @@
 }
 
 .os-toolbar-button {
-  min-height: 32px;
+  min-height: var(--os-control-height, 32px);
   padding: 2px 12px;
 }
 
 .os-controls select {
-  min-height: 32px;
+  min-height: var(--os-control-height, 32px);
   padding: 2px 6px;
+  background-color: var(--os-field, var(--os-surface));
+}
+
+/* The fields a dialog and the filter panel leave to the browser look like the form's once the page says how: rounded,
+   their text moves in from the corners; on the page's ground, it's in the element's color (all of `--os-text`, and no
+   value without `--os-field`). */
+.os-comment-label textarea,
+.os-dialog-body :is(input:not([type="checkbox"], [type="radio"]), select, textarea),
+.os-filter-panel input[type="search"] {
+  --field-border: 1px solid var(--os-control-border);
+  --field-padding: calc(var(--os-radius) * 0 + 4px) calc(var(--os-radius) * 0 + 8px);
+  --field-text: color-mix(in srgb, var(--os-text) 100%, var(--os-field));
+  min-height: var(--os-control-height, revert);
+  padding: var(--field-padding, revert);
+  border: var(--field-border, revert);
+  border-radius: var(--os-radius, revert);
+  color: var(--field-text, revert);
+  background-color: var(--os-field, revert);
 }
 
 .os-toolbar-button:hover:enabled,
@@ -626,7 +720,7 @@
 .os-dialog-buttons .os-dialog-primary,
 .os-dialog-buttons .os-dialog-primary:hover:enabled {
   border-color: var(--os-form-accent, #1f6feb);
-  color: #fff;
+  color: var(--os-accent-text, #fff);
   background-color: var(--os-form-accent, #1f6feb);
 }
 
@@ -708,7 +802,7 @@
   padding: 12px;
   overflow: auto;
   border: 1px solid var(--os-toolbar-line);
-  border-radius: 6px;
+  border-radius: var(--os-radius, 6px);
   background: var(--os-surface);
   box-shadow: 0 4px 12px rgb(0 0 0 / 15%);
 }
@@ -739,7 +833,7 @@
   overflow: auto;
   padding: 10px;
   border: 1px solid var(--os-toolbar-line);
-  border-radius: 6px;
+  border-radius: var(--os-radius, 6px);
   color: var(--os-text);
   background: var(--os-surface);
   box-shadow: 0 4px 12px rgb(0 0 0 / 15%);
@@ -760,11 +854,11 @@
   margin: 0;
   padding: 6px 8px;
   border: 1px solid var(--os-toolbar-line);
-  border-radius: 4px;
+  border-radius: var(--os-radius, 4px);
 }
 
 .os-filter-panel input[type="search"] {
-  min-height: 28px;
+  min-height: var(--os-control-height, 28px);
   font: inherit;
 }
 

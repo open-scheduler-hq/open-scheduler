@@ -693,6 +693,12 @@ tree row would change the tree that drops and filters work on). It uses only wha
   The dark files set their variables on `:root:not(.b-nothing), :host(:not(.b-nothing))`; ours sit on a plain
   `:host`, so they never compete. In the dark theme an element paints its own background (`--os-background`), since a
   page's text color and background would otherwise show through; a page's own rule on the element still wins.
+- **A page's own look.** The optional properties (`--os-radius`, `--os-bar-tint`, …; M11 spec §4) reach Bryntum's parts
+  through its own properties, without copying its defaults: `--b-text-field-input-height: var(--os-control-height,
+  inherit)`, on an element inside the one the theme sets it on, is the theme's value until the page gives one. A row's
+  height can't come this way: Scheduler's `rowHeight` (60) is a config that is written inline as
+  `--b-grid-row-height`, and bars are laid out from it in pixels. So `row-height.ts` measures a hidden element as high
+  as `--os-row-height` and sets `rowHeight`, on creation and whenever it changes. Grid's 45 px come from its CSS.
 - **Narrow elements.** Grid's `TreeColumn` sets `minWidth: 150`, so a `width` under it is ignored: the timeline's
   name column sets `minWidth` to its narrow width (120 px). A `ResizeObserver` on the shadow root's frame switches
   the column width, the toolbar and the list's columns; CSS container queries would do the CSS part, but

@@ -7,8 +7,19 @@ packages, the npm packages, the container images and the Helm chart share one ve
 
 ## [Unreleased]
 
+### Added
+
+- **The elements' look can follow your page's**: optional CSS properties on an element's tag set its corners, the
+  height, lines and ground of its controls, the text on its primary buttons, the height of its rows, and its bars'
+  corners, tint and edge (`--os-radius`, `--os-control-height`, `--os-control-border`, `--os-field`,
+  `--os-accent-text`, `--os-row-height`, `--os-bar-radius`, `--os-bar-tint` and `--os-bar-edge`). A page that sets none
+  sees no change. The table is in the guide, under [Themes](docs/getting-started.md#themes).
+
 ### Changed
 
+- A booking form that `<os-timeline>`, `<os-list>` or `<os-calendar>` opens takes the colors your page set on that
+  view (`--os-background`, `--os-surface`, `--os-text`, `--os-line` and the others), and its light or dark. It showed
+  the defaults.
 - `<os-timeline>`: `os-view-change`'s `date` is the first day on screen, which in a week or a month wider than the
   element may now be later than the period's first day, after Today and as it opens too. `start` and `end` are the whole
   period, as before: a page that asks whether a day is in it compares with those.

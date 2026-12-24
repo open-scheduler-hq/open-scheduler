@@ -80,6 +80,7 @@ import { FIELD_PREFIX, type StoreRow, storeRow } from './list-rows';
 import { Narrow } from './narrow';
 import type { HeaderSource } from './options';
 import { isoDate } from './range';
+import { LIST_ROW, RowHeight } from './row-height';
 import { dialogTexts, isHandover, statusText } from './status';
 import { parseTheme, showTheme } from './theme';
 import { Toolbar } from './toolbar';
@@ -145,6 +146,8 @@ export class OsList extends HTMLElement {
   readonly #frame: HTMLElement;
   /** Watches the element's width while it's on a page (M5 spec §16.1). */
   #narrow: Narrow | undefined;
+  /** The height the page sets for a row, watched while the element is on a page (M11 spec §4). */
+  #pageRow: RowHeight | undefined;
   /** The columns narrowing hid, which widening shows again. */
   #narrowHidden: string[] = [];
   readonly #controls: Controls;
@@ -355,6 +358,9 @@ export class OsList extends HTMLElement {
       (narrow) => this.#narrowChanged(narrow),
       this.#frame.classList.contains('os-narrow'),
     );
+    this.#pageRow ??= new RowHeight(this.#frame, (pixels) => {
+      if (this.#grid) this.#grid.rowHeight = pixels ?? LIST_ROW;
+    });
     this.ownerDocument.addEventListener('visibilitychange', this.#onVisibility);
     this.#plugins.connect();
     this.#upgrade('registry');
@@ -367,6 +373,8 @@ export class OsList extends HTMLElement {
     this.ownerDocument.removeEventListener('visibilitychange', this.#onVisibility);
     this.#narrow?.disconnect();
     this.#narrow = undefined;
+    this.#pageRow?.disconnect();
+    this.#pageRow = undefined;
     this.#plugins.disconnect();
     for (const dialog of this.#root.querySelectorAll('dialog')) dialog.close();
     this.#toolbar.render([], this.#t('ui.toolbar'), this.#t('ui.toolbar.more'));
@@ -563,11 +571,13 @@ export class OsList extends HTMLElement {
   #createGrid(): Grid {
     const texts = this.#columnTexts();
     const t = (id: string) => this.#t(texts[id] ?? id);
+    const rowHeight = this.#pageRow?.read();
     const shown = (field: string) => (record: Model) => String(record.get(field) ?? '');
     return new GridView({
       appendTo: this.#container,
       rootElement: this.#root,
       height: '100%',
+      ...(rowHeight === undefined ? {} : { rowHeight }),
       // Bryntum's CSS check would load Font Awesome and its CSS from CDNs; everything is bundled instead.
       detectCSSCompatibilityIssues: false,
       emptyText: this.#t(this.#isInbox() ? this.#inboxText('empty') : 'ui.list.empty'),

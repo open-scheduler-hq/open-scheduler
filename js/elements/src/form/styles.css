@@ -1,6 +1,6 @@
 /* <os-booking-form>'s own styles, inside its shadow root after Bryntum's CSS (M5 spec §4). Native controls look like
    the timeline's dialogs; dates and times are Bryntum's fields, whose formats follow the locale. Hosts size and place
-   the element; `--os-form-accent` recolors the primary button. */
+   the element; `--os-form-accent` and `--os-accent-text` recolor the primary button. */
 /* The shared sheet before this one sizes <os-timeline> (`height: 600px`); the form is as tall as its content. */
 :host {
   display: block;
@@ -62,13 +62,13 @@
 .osf :is(input:not([type="checkbox"], [type="radio"]), select, textarea):not(.b-widget *) {
   box-sizing: border-box;
   width: 100%;
-  min-height: 32px;
+  min-height: var(--os-control-height, 32px);
   padding: 4px 8px;
-  border: 1px solid var(--os-line);
-  border-radius: 4px;
+  border: 1px solid var(--os-control-border, var(--os-line));
+  border-radius: var(--os-radius, 4px);
   font: inherit;
   color: inherit;
-  background: var(--os-surface);
+  background: var(--os-field, var(--os-surface));
 }
 
 .osf textarea {
@@ -80,8 +80,9 @@
   max-height: 200px;
   overflow: auto;
   padding: 4px 0;
-  border: 1px solid var(--os-line);
-  border-radius: 4px;
+  border: 1px solid var(--os-control-border, var(--os-line));
+  border-radius: var(--os-radius, 4px);
+  background: var(--os-field, none);
 }
 
 .osf-heading,
@@ -261,10 +262,10 @@
 
 .osf-buttons button,
 .osf-occurrence button {
-  min-height: 32px;
+  min-height: var(--os-control-height, 32px);
   padding: 4px 14px;
-  border: 1px solid var(--os-line);
-  border-radius: 4px;
+  border: 1px solid var(--os-control-border, var(--os-line));
+  border-radius: var(--os-radius, 4px);
   font: inherit;
   color: inherit;
   background: var(--os-surface);
@@ -273,7 +274,7 @@
 
 .osf-buttons button.osf-primary {
   border-color: var(--os-form-accent, #1f6feb);
-  color: #fff;
+  color: var(--os-accent-text, #fff);
   background: var(--os-form-accent, #1f6feb);
 }
 
@@ -306,7 +307,7 @@
   justify-content: space-between;
   gap: 8px;
   padding: 8px;
-  border-radius: 4px;
+  border-radius: var(--os-radius, 4px);
   background: var(--os-surface-hover);
 }
 

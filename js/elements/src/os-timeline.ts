@@ -137,6 +137,7 @@ import {
 import { viewPreset } from './presets';
 import { afterYear, covers, isoDate, loadWindow, opensAt, periodTitle, type Range, step, visibleRange } from './range';
 import { type Resolution, rangeAt, rangesHtml, resolutionFor, tailsHtml } from './ranges';
+import { RowHeight, TIMELINE_ROW } from './row-height';
 import { allowedOf, dialogTexts, ITEM_RIGHTS, isHandover } from './status';
 import { storeEvent } from './store';
 import { parseTheme, showTheme } from './theme';
@@ -282,6 +283,8 @@ export class OsTimeline extends HTMLElement {
   readonly #frame: HTMLElement;
   /** Watches the element's width while it's on a page (M5 spec §16.1). */
   #narrow: Narrow | undefined;
+  /** The height the page sets for a row, watched while the element is on a page (M11 spec §4). */
+  #pageRow: RowHeight | undefined;
   /** The UI plugins: the registry, the server's plugins and the translator with their texts (M4 spec §10). */
   readonly #plugins: ViewPlugins = new ViewPlugins(this.#pluginsHost());
   /** The edit path the views share (M5 spec §2.2): loads, edits, holds and the stream. */
@@ -587,6 +590,9 @@ export class OsTimeline extends HTMLElement {
       (narrow) => this.#narrowChanged(narrow),
       this.#frame.classList.contains('os-narrow'),
     );
+    this.#pageRow ??= new RowHeight(this.#frame, (pixels) => {
+      if (this.#scheduler) this.#scheduler.rowHeight = pixels ?? TIMELINE_ROW;
+    });
     this.ownerDocument.addEventListener('visibilitychange', this.#onVisibility);
     this.#plugins.connect(); // the registry may have changed while the element was off the page
     this.#upgrade('registry');
@@ -601,6 +607,8 @@ export class OsTimeline extends HTMLElement {
     this.ownerDocument.removeEventListener('visibilitychange', this.#onVisibility);
     this.#narrow?.disconnect();
     this.#narrow = undefined;
+    this.#pageRow?.disconnect();
+    this.#pageRow = undefined;
     this.#plugins.disconnect();
     // A dialog off the page would never answer: it closes, answering null, and what waited for it goes on.
     for (const dialog of this.#root.querySelectorAll('dialog')) dialog.close();
@@ -858,10 +866,12 @@ export class OsTimeline extends HTMLElement {
   }
 
   #createScheduler(view: View, visible: Range): Scheduler {
+    const rowHeight = this.#pageRow?.read();
     const scheduler = new Scheduler({
       appendTo: this.#container,
       rootElement: this.#root,
       height: '100%',
+      ...(rowHeight === undefined ? {} : { rowHeight }),
       // Bryntum's CSS check would load Font Awesome and its CSS from CDNs; everything is bundled instead.
       detectCSSCompatibilityIssues: false,
       // A year shows its twelve months and moves by Back and Forward; the rest scroll on (M5 spec §10).
