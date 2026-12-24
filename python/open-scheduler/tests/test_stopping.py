@@ -131,7 +131,7 @@ POOL = (  # a connection given back to the pool, where `{during}` happens in the
 @both
 def test_a_stop_while_a_connection_goes_back_to_the_pool_logs_no_error(stop: str) -> None:
     """SQLAlchemy logs whatever ends a reset as an error with its traceback, a stop too; the stop itself goes on. Not
-    that nothing is written: the oldest version we take, 2.0.4, then fails in its own clean-up, which Python reports."""
+    that nothing is written: before 2.0.22 it then fails in its own clean-up, which Python reports."""
     code, out, err = ended(stop, *(line.format(during="signal.raise_signal(stop)") for line in POOL))
     assert (code, out) == STOPPED[:2]
     assert "Exception during reset" not in err and "Stopped" not in err
