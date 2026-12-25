@@ -21,7 +21,7 @@ import { unwrap } from '../../api/problems';
 import type { BlockedPeriodIn, BlockedPeriodOut, BlockedPeriodPatch } from '../../api/types';
 import { useApi } from '../../api/use-api';
 import { useI18n } from '../../i18n/provider';
-import { Rows } from '../../reads/rows';
+import { EntryText, Rows, Wide } from '../../reads/rows';
 import { useClients } from '../../session/session';
 import { ConfirmButton } from '../../ui/confirm-button';
 import { Empty } from '../../ui/empty';
@@ -30,7 +30,7 @@ import { Loaded } from '../../ui/loaded';
 import { Section, useStatus } from '../parts/section';
 import type { SectionProps } from './data';
 import { LeaveDays } from './days';
-import { EntryName, EntryText, Hint, Wide } from './parts';
+import { EntryName, Hint } from './parts';
 
 export function BlockedSection(props: Omit<SectionProps, 'reload'>) {
   const { t } = useI18n();

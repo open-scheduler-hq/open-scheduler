@@ -16,9 +16,13 @@
  * "Book". The time to book it starts at the next step from now; until the person picks another, it moves on when it
  * passes.
  */
+import SchoolOutlined from '@mui/icons-material/SchoolOutlined';
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Card from '@mui/material/Card';
+import Typography from '@mui/material/Typography';
 import { type ApiClient, type Booking, CHECK_OUT_AHEAD_MS, type Resource, type Schemas } from '@open-scheduler/core';
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { type ReactNode, useEffect, useId, useState } from 'react';
 import { formatDay } from '../../admin/numbers';
 import { nextDay } from '../../admin/zoned';
 import type { ProductsClient } from '../../api/clients';
@@ -30,13 +34,19 @@ import { useWorkspaceToday } from '../../pages/workspace-today';
 import { HandoverActions } from '../../reads/handover-actions';
 import { MAX_PAGES } from '../../reads/pages';
 import { useClients } from '../../session/session';
+import { Actions } from '../../ui/actions';
+import { FieldGroup } from '../../ui/field';
+import { Notice } from '../../ui/notice';
 import { formatWhen } from '../../ui/when';
 import type { Shell } from '../shell-data';
 import { instantOf, localOf } from '../times';
 import { BookDialog, InEquipmentZone } from './book';
+import { Booked } from './booked';
 import { type EquipmentCategory, type EquipmentData, readEquipment } from './data';
+import { DeskList, LoanLine } from './desk-rows';
 import { instantOrNull, openingTimes, useWhenPassed } from './find';
 import { DayAndTime, TakeOutOfService } from './out-of-service';
+import { IconLine } from './parts';
 import { type DeskItem, ReturnLoan, readDeskItems } from './return';
 
 type ItemOut = components['schemas']['ItemOut'];
@@ -114,18 +124,18 @@ export function ItemSection(props: {
   if (!read.data) {
     if (read.loading) {
       return (
-        <p className="read-loading" aria-busy="true">
+        <Typography aria-busy="true" sx={{ color: 'text.secondary' }}>
           {t('app.loading')}
-        </p>
+        </Typography>
       );
     }
     const quiet = read.problem === null || QUIET.has(read.problem.status);
     return (
       <>
         {!quiet && (
-          <p className="notice problem" role="alert">
-            {t('app.equipment.item.failed')}
-          </p>
+          <Box sx={{ my: 2 }}>
+            <Notice kind="error">{t('app.equipment.item.failed')}</Notice>
+          </Box>
         )}
         {props.agenda(null, true)}
       </>
@@ -154,7 +164,9 @@ export function ItemZone(props: { zone: string; children: ReactNode }) {
   return (
     <>
       {zone !== props.zone && (
-        <p className="field-hint equipment-zone">{t('app.equipment.item.zone', { zone: props.zone })}</p>
+        <Typography variant="body2" sx={{ color: 'text.secondary', mb: 1 }}>
+          {t('app.equipment.item.zone', { zone: props.zone })}
+        </Typography>
       )}
       <InEquipmentZone zone={props.zone}>{props.children}</InEquipmentZone>
     </>
@@ -175,12 +187,16 @@ function ItemBody(props: Parameters<typeof ItemSection>[0] & { read: ItemRead })
   const mayBook = props.canBook && (!item.qualification_required || item.qualified || data.can.desk);
   return (
     <>
-      <div className="equipment-on-item">
+      <Box sx={{ display: 'grid', gap: 1.5, my: 2 }}>
         <OutOfServiceLines entries={item.out_of_service} capacity={capacity} />
         {item.qualification_required && (
-          <p>{t(item.qualified ? 'app.equipment.item.qualified' : 'app.equipment.item.needsQualification')}</p>
+          <IconLine icon={SchoolOutlined}>
+            {t(item.qualified ? 'app.equipment.item.qualified' : 'app.equipment.item.needsQualification')}
+          </IconLine>
         )}
-        {retired && <p>{t('app.equipment.item.retired', { date: formatDay(nextDay(lastDay), tag) })}</p>}
+        {retired && (
+          <Notice kind="info">{t('app.equipment.item.retired', { date: formatDay(nextDay(lastDay), tag) })}</Notice>
+        )}
         {mayBook && category && !retired && (
           <BookIt
             organization={props.organization}
@@ -190,7 +206,7 @@ function ItemBody(props: Parameters<typeof ItemSection>[0] & { read: ItemRead })
             onBooked={props.onChanged}
           />
         )}
-      </div>
+      </Box>
       {props.agenda(data.maintenanceType, false)}
       {data.can.desk && (
         <AtTheDesk
@@ -212,7 +228,7 @@ function OutOfServiceLines(props: { entries: readonly OutOfService[]; capacity: 
   const at = (instant: string) =>
     new Intl.DateTimeFormat(tag, { timeZone: zone, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(instant));
   return (
-    <div className="notice equipment-out-of-service">
+    <Notice kind="warning" className="equipment-out-of-service">
       {props.entries.map((entry) => {
         const count = Number(entry.amount);
         const params = {
@@ -224,15 +240,17 @@ function OutOfServiceLines(props: { entries: readonly OutOfService[]; capacity: 
           capacity: props.capacity,
         };
         return (
-          <div key={entry.booking_id}>
-            <p className="equipment-out-line">
+          <Box key={entry.booking_id} sx={{ '& + &': { mt: 1 } }}>
+            <Typography sx={{ fontWeight: 600 }}>
               {t(count < props.capacity ? 'app.equipment.item.outSome' : 'app.equipment.item.outAll', params)}
-            </p>
-            {entry.note && <p className="equipment-out-note">{entry.note}</p>}
-          </div>
+            </Typography>
+            {entry.note && (
+              <Typography sx={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{entry.note}</Typography>
+            )}
+          </Box>
         );
       })}
-    </div>
+    </Notice>
   );
 }
 
@@ -260,10 +278,6 @@ function BookIt(props: {
   const [, setPassed] = useState(0);
   const [open, setOpen] = useState(false);
   const [done, setDone] = useState<Booking | null>(null);
-  const status = useRef<HTMLParagraphElement>(null);
-  useEffect(() => {
-    if (done) status.current?.focus();
-  }, [done]);
 
   const start = instantOrNull(times.startDay, times.startTime, zone);
   const end = instantOrNull(times.endDay, times.endTime, zone);
@@ -293,48 +307,42 @@ function BookIt(props: {
   };
 
   return (
-    <div className="equipment-book-it">
-      <fieldset className="field-group equipment-book-times">
-        <legend>{t('app.equipment.item.when')}</legend>
-        <DayAndTime
-          name="start"
-          dayLabel={t('app.equipment.find.startDay')}
-          timeLabel={t('app.equipment.find.startTime')}
-          day={times.startDay}
-          time={times.startTime}
-          step={category.minuteStep}
-          error={startError}
-          onChange={moveStart}
-        />
-        <DayAndTime
-          name="end"
-          dayLabel={t('app.equipment.find.endDay')}
-          timeLabel={t('app.equipment.find.endTime')}
-          day={times.endDay}
-          time={times.endTime}
-          step={category.minuteStep}
-          error={endError}
-          onChange={(next) => {
-            setTimes({ ...times, endDay: next.day, endTime: next.time });
-            setPicked(true);
-          }}
-        />
-      </fieldset>
-      <div className="actions">
-        <button type="button" className="button primary" disabled={!ready} onClick={() => setOpen(true)}>
+    <Card variant="outlined" sx={{ display: 'grid', gap: 2, maxWidth: '46rem', p: 2 }}>
+      <FieldGroup name="when" legend={t('app.equipment.item.when')}>
+        <Box sx={{ display: 'grid', gridTemplateColumns: { md: 'repeat(2, minmax(0, 1fr))' }, gap: 2 }}>
+          <DayAndTime
+            name="start"
+            dayLabel={t('app.equipment.find.startDay')}
+            timeLabel={t('app.equipment.find.startTime')}
+            day={times.startDay}
+            time={times.startTime}
+            step={category.minuteStep}
+            error={startError}
+            required
+            onChange={moveStart}
+          />
+          <DayAndTime
+            name="end"
+            dayLabel={t('app.equipment.find.endDay')}
+            timeLabel={t('app.equipment.find.endTime')}
+            day={times.endDay}
+            time={times.endTime}
+            step={category.minuteStep}
+            error={endError}
+            required
+            onChange={(next) => {
+              setTimes({ ...times, endDay: next.day, endTime: next.time });
+              setPicked(true);
+            }}
+          />
+        </Box>
+      </FieldGroup>
+      <Actions>
+        <Button variant="contained" color="primary" disabled={!ready} onClick={() => setOpen(true)}>
           {t('app.equipment.item.book')}
-        </button>
-      </div>
-      {done && (
-        <p className="list-note equipment-done" role="status" tabIndex={-1} ref={status}>
-          {t(done.status === 'requested' ? 'app.equipment.find.requested' : 'app.equipment.find.booked', {
-            name: props.item.name,
-          })}{' '}
-          <Link to={`/o/${encodeURIComponent(props.organization)}/bookings/${encodeURIComponent(done.id)}`}>
-            {t('app.equipment.find.open')}
-          </Link>
-        </p>
-      )}
+        </Button>
+      </Actions>
+      {done && <Booked organization={props.organization} booking={done} name={props.item.name} />}
       {open && start !== null && end !== null && (
         <BookDialog
           data={data}
@@ -351,7 +359,7 @@ function BookIt(props: {
           onClose={() => setOpen(false)}
         />
       )}
-    </div>
+    </Card>
   );
 }
 
@@ -494,21 +502,19 @@ function AtTheDesk(props: {
       ]
     : [];
   return (
-    <section aria-labelledby={heading} className="equipment-item-desk">
-      <h2 id={heading}>{t('app.equipment.item.desk')}</h2>
-      {read.problem && !found && (
-        <p className="notice problem" role="alert">
-          {t('app.equipment.item.deskFailed')}
-        </p>
-      )}
+    <Box component="section" aria-labelledby={heading} sx={{ mt: 4 }}>
+      <Typography variant="h2" id={heading} sx={{ mb: 2 }}>
+        {t('app.equipment.item.desk')}
+      </Typography>
+      {read.problem && !found && <Notice kind="error">{t('app.equipment.item.deskFailed')}</Notice>}
       {read.loading && !found && (
-        <p className="read-loading" aria-busy="true">
+        <Typography aria-busy="true" sx={{ color: 'text.secondary' }}>
           {t('app.loading')}
-        </p>
+        </Typography>
       )}
       {found && (
         <>
-          <DeskList title={t('app.equipment.item.onLoan')} none={t('app.equipment.item.noneOnLoan')}>
+          <DeskList level={3} title={t('app.equipment.item.onLoan')} none={t('app.equipment.item.noneOnLoan')}>
             {out.map(({ booking, late }) => (
               <LoanRow
                 key={booking.id}
@@ -532,7 +538,7 @@ function AtTheDesk(props: {
               </LoanRow>
             ))}
           </DeskList>
-          <DeskList title={t('app.equipment.item.handOver')} none={t('app.equipment.item.noHandOver')}>
+          <DeskList level={3} title={t('app.equipment.item.handOver')} none={t('app.equipment.item.noHandOver')}>
             {found.handOver.map((booking) => (
               <LoanRow
                 key={booking.id}
@@ -558,23 +564,7 @@ function AtTheDesk(props: {
       {data.maintenanceType !== null && (
         <TakeOutOfService organization={props.organization} data={data} item={item} onTaken={props.onChanged} />
       )}
-    </section>
-  );
-}
-
-function DeskList(props: { title: string; none: string; children: ReactNode[] }) {
-  const id = useId();
-  return (
-    <>
-      <h3 id={id}>{props.title}</h3>
-      {props.children.length === 0 ? (
-        <p>{props.none}</p>
-      ) : (
-        <ul aria-labelledby={id} className="booking-rows">
-          {props.children}
-        </ul>
-      )}
-    </>
+    </Box>
   );
 }
 
@@ -591,31 +581,28 @@ function LoanRow(props: {
   const { t, tag } = useI18n();
   const { booking, zone } = props;
   const amount = booking.resources.find((each) => each.resource_id === props.item.id)?.amount ?? null;
-  const label =
-    amount !== null && amount !== 1
-      ? t('app.equipment.desk.units', { count: amount, item: props.item.name })
-      : props.item.name;
-  const person = props.read.users.get(booking.booked_for ?? booking.created_by ?? '') ?? t('app.names.unknown');
   const at = (instant: string) =>
     new Intl.DateTimeFormat(tag, { timeZone: zone, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(instant));
-  const when = props.late
-    ? t('app.equipment.desk.overdueSince', { when: at(booking.end) })
-    : booking.checked_out_at
-      ? t('app.equipment.desk.dueAt', { when: at(booking.end) })
-      : formatWhen(booking.start, booking.end, tag, zone);
   return (
-    <li className="booking-row">
-      <div className="booking-row-main">
-        <Link
-          to={`/o/${encodeURIComponent(props.organization)}/bookings/${encodeURIComponent(booking.id)}`}
-          className="booking-row-title"
-        >
-          {label}
-        </Link>
-        <span>{t('app.equipment.desk.for', { name: person })}</span>
-        <span>{when}</span>
-      </div>
+    <LoanLine
+      organization={props.organization}
+      booking={booking}
+      title={
+        amount !== null && amount !== 1
+          ? t('app.equipment.desk.units', { count: amount, item: props.item.name })
+          : props.item.name
+      }
+      person={props.read.users.get(booking.booked_for ?? booking.created_by ?? '') ?? t('app.names.unknown')}
+      when={
+        props.late
+          ? t('app.equipment.desk.overdueSince', { when: at(booking.end) })
+          : booking.checked_out_at
+            ? t('app.equipment.desk.dueAt', { when: at(booking.end) })
+            : formatWhen(booking.start, booking.end, tag, zone)
+      }
+      late={props.late}
+    >
       {props.children}
-    </li>
+    </LoanLine>
   );
 }

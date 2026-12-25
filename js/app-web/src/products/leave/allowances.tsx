@@ -20,7 +20,7 @@ import { useApi } from '../../api/use-api';
 import { useI18n } from '../../i18n/provider';
 import { useWorkspaceToday } from '../../pages/workspace-today';
 import { readAll } from '../../reads/pages';
-import { Rows } from '../../reads/rows';
+import { EntryText, Rows } from '../../reads/rows';
 import { useClients, useSignedIn } from '../../session/session';
 import { ConfirmButton } from '../../ui/confirm-button';
 import { Field, SelectField } from '../../ui/field';
@@ -31,7 +31,7 @@ import { Section, useStatus } from '../parts/section';
 import { useShell } from '../shell-data';
 import { type LeaveData, useLeave } from './data';
 import { leaveYear } from './dates';
-import { EntryText, Hint } from './parts';
+import { Hint } from './parts';
 import { daysTyped, MOST_DAYS } from './settings-allowances';
 import { LeaveWords } from './words';
 

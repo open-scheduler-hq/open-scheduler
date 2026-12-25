@@ -28,9 +28,10 @@ import { DayField } from '../../ui/day-field';
 import { Dialog } from '../../ui/dialog';
 import { Field, FieldGroup, SelectField, TextAreaField } from '../../ui/field';
 import { Form } from '../../ui/form';
+import { Pair } from '../../ui/pair';
 import { type BookingIn, type Check, useCheck } from '../parts/use-check';
 import type { PlanningData, PlanningProject, PlanRow } from './data';
-import { type CheckLine, CheckLines, Pair } from './parts';
+import { type CheckLine, CheckLines } from './parts';
 import { planningWords } from './words';
 
 type Unit = 'hours' | 'percent';

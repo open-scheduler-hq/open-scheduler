@@ -12,8 +12,7 @@ import type { components } from '../src/api/products-schema';
 import { forbiddenIn } from '../src/products/equipment/admin-words';
 import { NARROW_PX } from '../src/shell/narrow';
 import { sent } from './admin';
-import { menuEntry, openRowMenu, pressInMenu } from './controls';
-import { appCss } from './css';
+import { mouse, setDay } from './controls';
 import { EQUIPMENT_WORKSPACE } from './equipment';
 import { ADMIN_NODES, adminWorld, pageText } from './equipment-admin';
 import { type Handler, json, refused } from './fake-api';
@@ -160,6 +159,30 @@ describe('the opening hours', () => {
     });
   });
 
+  it('with a mouse, takes a closed day typed key by key, and leaves the other days as they are', async () => {
+    mouse();
+    const { api } = await openSettings();
+    const hours = await section('Opening hours');
+    fireEvent.click(hours.getByRole('button', { name: 'Add a closed day' }));
+    const added = group(hours, 'Closed day 2');
+    await setDay(added.getByLabelText('First day'), '2027-01-04');
+    await setDay(added.getByLabelText('Last day'), '2027-01-05');
+    fireEvent.change(added.getByLabelText('Name'), { target: { value: 'Stocktaking' } });
+    fireEvent.click(hours.getByRole('button', { name: 'Save' }));
+    expect(await hours.findByText('Saved.')).toBeTruthy();
+    expect(writes(api).map((request) => request.body)).toEqual([
+      {
+        weeks: HOURS.weeks,
+        holidays: HOURS.holidays,
+        exceptions: [
+          SUMMER,
+          { start_date: '2027-01-04', end_date: '2027-01-05', name: 'Stocktaking', hours: [] },
+          NEW_YEARS_EVE,
+        ],
+      },
+    ]);
+  });
+
   it('takes back what was just saved, before it is read again', async () => {
     const { api } = await openSettings();
     api.route('GET /api/v1/plugins/products/equipment/hours', () => new Promise<Response>(() => undefined));
@@ -241,11 +264,16 @@ describe('the opening hours', () => {
 
 describe('the sites', () => {
   const siteNames = (sites: ReturnType<typeof within>) =>
-    sites.getAllByText(/./, { selector: '.equipment-site-name' }).map((item: HTMLElement) => item.textContent);
+    sites.getAllByText(/./, { selector: '[data-name]' }).map((item: HTMLElement) => item.textContent);
+  const rowOf = (sites: ReturnType<typeof within>, name: string) =>
+    within(sites.getByText(name, { selector: '[data-name]' }).closest('li') as HTMLElement);
+  /** The section, and `press` for one of the site's actions, once they are open. */
   const site = async (name: string) => {
     const sites = await section('Sites');
-    await openRowMenu(sites.getByText(name, { selector: '.equipment-site-name' }).closest('li') as HTMLElement);
-    return { sites };
+    const button = rowOf(sites, name).getByRole('button', { name: `Actions for ${name}` });
+    if (button.getAttribute('aria-expanded') !== 'true') fireEvent.click(button);
+    const action = (label: string) => rowOf(sites, name).getByRole('button', { name: label });
+    return { sites, action, press: (label: string) => fireEvent.click(action(label)) };
   };
 
   it('lists the tree’s top groups in its order, not its items', async () => {
@@ -263,7 +291,7 @@ describe('the sites', () => {
     expect(writes(api).map((request) => [request.method, request.path, request.body])).toEqual([
       ['POST', `/api/v1/workspaces/${EQUIPMENT_WORKSPACE}/nodes`, { label: 'South', parent_id: null }],
     ]);
-    await waitFor(() => expect(sites.getByText('South', { selector: '.equipment-site-name' })).toBeTruthy());
+    await waitFor(() => expect(sites.getByText('South', { selector: '[data-name]' })).toBeTruthy());
   });
 
   it('wants a name', async () => {
@@ -276,8 +304,8 @@ describe('the sites', () => {
 
   it('renames one', async () => {
     const { api } = await openSettings();
-    const { sites } = await site('North');
-    await pressInMenu('Rename');
+    const { sites, press } = await site('North');
+    press('Rename');
     const form = within(sites.getByRole('form', { name: 'Rename North' }));
     fireEvent.change(form.getByLabelText('Name'), { target: { value: 'North campus' } });
     fireEvent.click(form.getByRole('button', { name: 'Save' }));
@@ -291,13 +319,43 @@ describe('the sites', () => {
     const { api } = await openSettings();
     const north = await site('North');
     // Room Ada, an item, comes after North at the top level: North is the last site.
-    expect(menuEntry('Move down')?.getAttribute('aria-disabled')).toBe('true');
-    await pressInMenu('Move up');
+    expect((north.action('Move down') as HTMLButtonElement).disabled).toBe(true);
+    north.press('Move up');
     expect(await north.sites.findByText('Moved North.')).toBeTruthy();
     expect(sent(api.requests, 'PATCH', '/api/v1/nodes/n-north').map((request) => request.body)).toEqual([
       { parent_id: null, position: 0 },
     ]);
     await waitFor(() => expect(siteNames(north.sites)).toEqual(['North', 'Main']));
+  });
+
+  it('moves one two places with its actions opened once, and the focus goes with it', async () => {
+    const { api } = await openSettings();
+    const sites = await section('Sites');
+    fireEvent.change(sites.getByLabelText('New site'), { target: { value: 'South' } });
+    fireEvent.click(sites.getByRole('button', { name: 'Add the site' }));
+    await waitFor(() => expect(siteNames(sites)).toEqual(['Main', 'North', 'South']));
+    const south = await site('South');
+    south.action('Move up').focus();
+    south.press('Move up');
+    await waitFor(() => expect(siteNames(sites)).toEqual(['Main', 'South', 'North']));
+    await waitFor(() => expect(document.activeElement).toBe(south.action('Move up')));
+    south.press('Move up');
+    await waitFor(() => expect(siteNames(sites)).toEqual(['South', 'Main', 'North']));
+    // It's the first now: the way back takes the focus, as "Move up" is off.
+    await waitFor(() => expect(document.activeElement).toBe(south.action('Move down')));
+    expect(sent(api.requests, 'PATCH', '/api/v1/nodes/n-new')).toHaveLength(2);
+  });
+
+  it('opens a rename in place of the site, and Cancel goes back to its actions', async () => {
+    const { api } = await openSettings();
+    const { sites, press } = await site('North');
+    press('Rename');
+    const form = within(sites.getByRole('form', { name: 'Rename North' }));
+    expect(document.activeElement).toBe(form.getByLabelText('Name'));
+    fireEvent.click(form.getByRole('button', { name: 'Cancel' }));
+    expect(sites.queryByRole('form', { name: 'Rename North' })).toBeNull();
+    expect(document.activeElement).toBe(sites.getByRole('button', { name: 'Actions for North' }));
+    expect(writes(api)).toEqual([]);
   });
 
   it('moves a site down past an item between it and the next site', async () => {
@@ -316,8 +374,7 @@ describe('the sites', () => {
     const { api } = await openSettings(
       world({ more: { 'GET /api/v1/workspaces/{workspace_id}/nodes': () => json(nodes) } }),
     );
-    await site('A');
-    await pressInMenu('Move down');
+    (await site('A')).press('Move down');
     await waitFor(() => expect(sent(api.requests, 'PATCH', '/api/v1/nodes/n-a')).toHaveLength(1));
     // Among Room Ada and B (without A itself), after B.
     expect(sent(api.requests, 'PATCH', '/api/v1/nodes/n-a')[0]?.body).toEqual({ parent_id: null, position: 2 });
@@ -326,12 +383,12 @@ describe('the sites', () => {
   it('removes an empty one, and says how many entries keep another', async () => {
     const { api } = await openSettings();
     const main = await site('Main');
-    await pressInMenu('Remove');
-    await pressInMenu('Remove the site');
+    main.press('Remove');
+    main.press('Remove the site');
     expect(await main.sites.findByText('2 entries are still in this group: move or remove them first.')).toBeTruthy();
     const north = await site('North');
-    await pressInMenu('Remove');
-    await pressInMenu('Remove the site');
+    north.press('Remove');
+    north.press('Remove the site');
     expect(await north.sites.findByText('One entry is still in this group: move or remove them first.')).toBeTruthy();
     expect(sent(api.requests, 'DELETE', '/api/v1/plugins/products/equipment/groups/n-north')).toHaveLength(1);
   });
@@ -357,10 +414,10 @@ describe('the sites', () => {
     });
     await openSettings(api);
     const south = await site('South');
-    await pressInMenu('Remove');
-    await pressInMenu('Remove the site');
+    south.press('Remove');
+    south.press('Remove the site');
     expect(await south.sites.findByText('Removed South.')).toBeTruthy();
-    await waitFor(() => expect(south.sites.queryByText('South', { selector: '.equipment-site-name' })).toBeNull());
+    await waitFor(() => expect(south.sites.queryByText('South', { selector: '[data-name]' })).toBeNull());
   });
 });
 
@@ -374,16 +431,18 @@ describe('the categories', () => {
 });
 
 describe('on a phone', () => {
-  it('folds each site’s actions into a menu and lets a closed day’s fields wrap', async () => {
+  it('folds each site’s actions and lets a site’s line and a closed day’s fields wrap', async () => {
     vi.spyOn(window, 'matchMedia').mockImplementation(
       mediaOf((query) => query.includes(`max-width: ${NARROW_PX - 0.02}px`)),
     );
     await openSettings();
     const sites = await section('Sites');
     expect(sites.getByRole('button', { name: 'Actions for Main' }).getAttribute('aria-expanded')).toBe('false');
-    const css = appCss();
-    expect(css).toMatch(/\.equipment-closed-day \{[^}]*flex-wrap: wrap;/);
-    expect(css).toMatch(/\.equipment-sites li \{[^}]*flex-wrap: wrap;/);
+    const line = getComputedStyle(sites.getByText('Main', { selector: '[data-name]' }).closest('li') as HTMLElement);
+    expect([line.display, line.flexFlow]).toEqual(['flex', 'row wrap']);
+    const days = group(await section('Opening hours'), 'Closed day 1').getByLabelText('First day');
+    const fields = getComputedStyle(days.closest('[data-closed-day]') as HTMLElement);
+    expect([fields.display, fields.flexWrap]).toEqual(['flex', 'wrap']);
   });
 });
 

@@ -26,10 +26,11 @@ import { Form } from '../../ui/form';
 import { Loaded } from '../../ui/loaded';
 import { Notice } from '../../ui/notice';
 import { Page, Readable } from '../../ui/page';
+import { Pair } from '../../ui/pair';
 import type { BuiltinPageProps } from '../builtin';
 import { Section, useStatus } from '../parts/section';
 import { type PlanningClient, type PlanningData, usePlanning } from './data';
-import { Coloured, Pair } from './parts';
+import { Coloured } from './parts';
 
 type ClientPatch = components['schemas']['ClientPatch'];
 

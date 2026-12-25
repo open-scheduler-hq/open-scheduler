@@ -27,6 +27,8 @@ export interface EquipmentCategory {
   handover: Handover;
   /** Whether each of its items needs a qualification to be booked. */
   qualificationRequired: boolean;
+  /** Whether a booking of it waits for an approval. */
+  approval: boolean;
   /** Its booking type takes no new bookings: archived (or a prototype, which takes none at all). */
   archived: boolean;
   /** The calendar of its opening hours (its resource type's), or null: open at any time. */
@@ -91,6 +93,7 @@ export async function readEquipment(
         minuteStep: booked.minute_step ?? 1,
         handover: booked.handover ?? 'none',
         qualificationRequired: category.qualification_required,
+        approval: booked.approval === 'required',
         archived: booked.archived || booked.prototype === true,
         calendarId: type.calendar_id ?? null,
       },

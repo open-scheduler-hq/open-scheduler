@@ -4,8 +4,9 @@
  * why; former staff on request.
  */
 
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import { choose, mouse } from './controls';
 import { json, refused } from './fake-api';
 import { MUNICH, PEOPLE, peopleWorld, personOut } from './people';
 import { renderApp } from './render';
@@ -87,6 +88,82 @@ describe('the People list', () => {
         limit: '100',
       });
     });
+  });
+
+  it('filters by what is picked from the lists with a mouse', async () => {
+    mouse();
+    const api = peopleWorld({ people: [ANA] });
+    renderApp('/o/a/people', api);
+    await rowOf('Ana');
+    await within(await rowOf('Ana')).findByText('Design'); // the lists' options are there
+    await choose(screen.getByRole('combobox', { name: 'Team' }), 'Design');
+    await choose(screen.getByRole('combobox', { name: 'Location' }), 'Munich');
+    const asked = () =>
+      Object.fromEntries(api.requests.filter((request) => request.path === PEOPLE).at(-1)?.query ?? []);
+    await waitFor(() => expect(asked()).toEqual({ limit: '100', team: 'design', location: MUNICH }));
+    await choose(screen.getByRole('combobox', { name: 'Team' }), 'All');
+    await waitFor(() => expect(asked()).toEqual({ limit: '100', location: MUNICH }));
+  });
+
+  it('offers adding someone where nobody is yet, but not where the search finds nobody', async () => {
+    renderApp('/o/a/people', peopleWorld({ can: MANAGER }));
+    expect(await screen.findByText('No one here yet.')).toBeTruthy();
+    expect(await screen.findAllByRole('link', { name: 'Add a person' })).toHaveLength(2);
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search people' }), { target: { value: 'zoe' } });
+    expect(await screen.findByText('No one matches the search and the filters.')).toBeTruthy();
+    expect(screen.getAllByRole('link', { name: 'Add a person' })).toHaveLength(1);
+  });
+
+  it('keeps what is typed before the first people come, and lists only what it finds', async () => {
+    // Each read of the people waits until the test answers it, in any order.
+    const reads: { q: string | null; answer(people: (typeof ANA)[]): void }[] = [];
+    const api = peopleWorld({
+      can: MANAGER,
+      more: {
+        'GET /api/v1/plugins/products/people': (request) =>
+          new Promise<Response>((resolve) => {
+            reads.push({
+              q: request.query.get('q'),
+              answer: (people) => resolve(json({ items: people, next_cursor: null })),
+            });
+          }),
+      },
+    });
+    renderApp('/o/a/people', api);
+    const search = (await screen.findByRole('searchbox', { name: 'Search people' })) as HTMLInputElement;
+    fireEvent.change(search, { target: { value: 'Bo' } });
+    await waitFor(() => expect(reads.map((read) => read.q)).toEqual([null, 'Bo']));
+    expect(screen.queryByRole('table', { name: 'People' })).toBeNull();
+    // The answer to the text comes first, that to the empty search after it.
+    reads[1]?.answer([BO]);
+    await rowOf('Bo');
+    await act(async () => reads[0]?.answer([ANA, BO]));
+    expect(
+      within(await table())
+        .getAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual(['Bo']);
+    // The same field, with its text, whatever was drawn meanwhile.
+    expect(search.isConnected).toBe(true);
+    expect(search.value).toBe('Bo');
+  });
+
+  it('leaves the focus in the search for someone who is in it as soon as it is there', async () => {
+    // What a quick person, or a browser test, does between the page's first drawing and React's effects after it.
+    const field = new Promise<HTMLElement>((found) => {
+      const watch = new MutationObserver(() => {
+        const search = document.querySelector<HTMLElement>('main input[type="search"]');
+        if (!search) return;
+        watch.disconnect();
+        search.focus();
+        found(search);
+      });
+      watch.observe(document.body, { childList: true, subtree: true });
+    });
+    renderApp('/o/a/people', peopleWorld({ people: [ANA] }));
+    const search = await field;
+    await rowOf('Ana');
+    expect(document.activeElement).toBe(search);
   });
 
   it('shows former staff on request', async () => {

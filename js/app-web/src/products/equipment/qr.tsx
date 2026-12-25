@@ -6,7 +6,7 @@
  */
 import Typography from '@mui/material/Typography';
 import { useId } from 'react';
-import { Link, useLocation, useSearchParams } from 'react-router';
+import { useLocation, useSearchParams } from 'react-router';
 import { groupsOf, QrSheet } from '../../admin/qr-sheet';
 import { unwrap } from '../../api/problems';
 import { useApi } from '../../api/use-api';
@@ -15,6 +15,7 @@ import { useClients } from '../../session/session';
 import { SelectField } from '../../ui/field';
 import type { CatalogueViewProps } from './catalogue';
 import { PLACE_SEPARATOR } from './tree';
+import { ViewHead } from './view';
 
 const ALL = 'all';
 
@@ -39,10 +40,7 @@ export function QrView(props: CatalogueViewProps) {
   const groups = groupsOf(nodes.data ?? [], PLACE_SEPARATOR);
   return (
     <section className="equipment-qr" aria-labelledby={titleId}>
-      <p className="back-link">
-        <Link to={pathname}>{t('app.equipment.qr.back')}</Link>
-      </p>
-      <h2 id={titleId}>{t('app.equipment.admin.qr')}</h2>
+      <ViewHead title={t('app.equipment.admin.qr')} id={titleId} back={t('app.equipment.qr.back')} to={pathname} />
       <QrSheet workspace={props.workspace} node={node}>
         <Typography>{t('app.equipment.qr.intro')}</Typography>
         <SelectField

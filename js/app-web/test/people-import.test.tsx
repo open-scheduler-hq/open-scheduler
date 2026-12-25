@@ -7,6 +7,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { readCsv } from '../src/people/csv';
+import { mouse, choose as pick } from './controls';
 import { type FakeRequest, type Handler, json, refused } from './fake-api';
 import { peopleWorld, personType } from './people';
 import { renderApp } from './render';
@@ -70,6 +71,54 @@ describe('importing people', () => {
     expect(screen.getByRole('link', { name: 'Back to People' }).getAttribute('href')).toBe('/o/a/people');
   });
 
+  it('says where the import is, and gives the focus to each step’s heading', async () => {
+    renderApp(
+      '/o/a/people/import',
+      world((body) => json({ applied: body.dry_run !== true, rows: [row(1, 'create'), row(2, 'create')] })),
+    );
+    const at = () => {
+      const steps = within(screen.getByRole('list', { name: 'Import people' })).getAllByRole('listitem');
+      expect(steps).toHaveLength(4);
+      return steps.findIndex((step) => step.getAttribute('aria-current') === 'step');
+    };
+    const focused = (name: string) =>
+      waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { level: 2, name })));
+    expect(await screen.findByRole('heading', { level: 2, name: 'The file' })).toBeTruthy();
+    // The page's own heading keeps it when the page opens.
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
+    expect(at()).toBe(0);
+    await choose(FILE);
+    await focused('The columns');
+    expect(at()).toBe(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    await focused('The check');
+    expect(at()).toBe(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Back to the columns' }));
+    await focused('The columns');
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Import' }));
+    await focused('Done');
+    expect(at()).toBe(3);
+  });
+
+  it('takes the columns picked with a mouse', async () => {
+    mouse();
+    const api = world(() => json({ applied: false, rows: [row(1, 'create'), row(2, 'create')] }));
+    renderApp('/o/a/people/import', api);
+    await choose(FILE);
+    await pick(await screen.findByRole('combobox', { name: 'Notes' }), 'Job role');
+    await pick(screen.getByRole('combobox', { name: 'Team' }), 'Leave out');
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    await waitFor(() => expect(sent(api)).toHaveLength(1));
+    expect(readCsv(sent(api)[0]?.csv ?? '')).toEqual({
+      header: ['name', 'field.email', 'field.job_role'],
+      rows: [
+        ['Ana', 'ana@x.example', 'likes tea'],
+        ['Bo', 'bo@x.example', ''],
+      ],
+    });
+  });
+
   it('leaves out a column it can’t match, or one left out', async () => {
     const api = world(() => json({ applied: false, rows: [row(1, 'create'), row(2, 'create')] }));
     renderApp('/o/a/people/import', api);
@@ -119,9 +168,65 @@ describe('importing people', () => {
     await toTheCheck();
     const table = await screen.findByRole('table', { name: 'The file’s rows' });
     const bo = within(table).getByText('Bo').closest('tr') as HTMLElement;
-    expect(within(bo).getByText(/^Team: /)).toBeTruthy();
+    expect(within(bo).getByText(/^Team: /).textContent).toBe('Team: “Ops” isn’t one of the choices.');
     expect(within(table).getByText('Unchanged')).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Import' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('says why a value was refused in words, naming the field as the page does', async () => {
+    renderApp(
+      '/o/a/people/import',
+      world(() =>
+        json({
+          applied: false,
+          rows: [
+            row(1, 'error', [
+              { code: 'field.invalid_type', column: 'field.manager', params: { expected: 'resource' } },
+              { code: 'field.not_unique', column: 'field.email', params: { key: 'email' } },
+              { code: 'some.new_code', column: 'field.team', params: {} },
+              { code: 'some.other_code', column: null, params: {} },
+            ]),
+          ],
+        }),
+      ),
+    );
+    await toTheCheck('Name,E-Mail,Team,Manager\nBo,bo@x.example,Sales,nobody@x.example\n');
+    const table = await screen.findByRole('table', { name: 'The file’s rows' });
+    expect(
+      within(table)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual([
+      'Manager: Nobody has the Email “nobody@x.example”.',
+      'Email: “Email” must be unique: another resource of this type already has this value.',
+      // One this page has no words for: its code is what there is to look for, or to ask about.
+      'Team: This value isn’t accepted. (some.new_code)',
+      'Something went wrong. (some.other_code)',
+    ]);
+  });
+
+  it('draws a long file’s rows bit by bit, but every refused one at once', async () => {
+    const people = Array.from({ length: 620 }, (_, index) => `P${index + 1},p${index + 1}@x.example`);
+    const taken = { code: 'field.not_unique', column: 'field.email', params: { key: 'email' } };
+    renderApp(
+      '/o/a/people/import',
+      world(() =>
+        json({
+          applied: false,
+          rows: people.map((_, index) => (index === 609 ? row(610, 'error', [taken]) : row(index + 1, 'create'))),
+        }),
+      ),
+    );
+    await toTheCheck(`Name,E-Mail\n${people.join('\n')}\n`);
+    const table = await screen.findByRole('table', { name: 'The file’s rows' });
+    const rows = () => [...table.querySelectorAll('tbody tr')];
+    expect(rows()).toHaveLength(500);
+    const last = rows().at(-1) as HTMLElement;
+    expect(within(last).getByText('P610')).toBeTruthy();
+    expect(within(last).getByText(/^Email: /)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    expect(rows()).toHaveLength(620);
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
   });
 
   it('shows a refusal of the whole file above the table', async () => {

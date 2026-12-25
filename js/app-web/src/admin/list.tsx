@@ -101,7 +101,7 @@ interface ActionProps {
 }
 
 /** An action of a row's menu that asks first, in the menu: the answers take its place, as `ConfirmButton`'s do. */
-function ConfirmEntry(props: ComponentProps<typeof ConfirmButton> & { close(): void }) {
+export function ConfirmEntry(props: ComponentProps<typeof ConfirmButton> & { close(): void }) {
   // What a menu gives its entries (the focus when it opens on them) goes on to the one shown.
   const { label, confirm, question, disabled = false, onConfirm, close, ...entry } = props;
   const { t } = useI18n();

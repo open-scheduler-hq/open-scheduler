@@ -3,17 +3,29 @@
  * public holidays, time zone and how many people work there. Those who may change locations add, edit, reorder and
  * delete them; a location people work at, or the last one, can't be deleted, and the row says why.
  */
+import AddOutlined from '@mui/icons-material/AddOutlined';
+import ArrowDownwardOutlined from '@mui/icons-material/ArrowDownwardOutlined';
+import ArrowUpwardOutlined from '@mui/icons-material/ArrowUpwardOutlined';
+import Button from '@mui/material/Button';
+import Card from '@mui/material/Card';
+import IconButton from '@mui/material/IconButton';
+import Typography from '@mui/material/Typography';
 import type { Problem } from '@open-scheduler/core';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router';
+import { StatusLine } from '../admin/status-line';
 import { problemOf, unwrap } from '../api/problems';
 import type { LocationOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { usePlugins } from '../plugins/load';
+import { useStatus } from '../products/parts/section';
+import { EntryText, Rows, Wide } from '../reads/rows';
 import { useClients } from '../session/session';
+import { Actions } from '../ui/actions';
 import { ConfirmButton } from '../ui/confirm-button';
 import { Loaded } from '../ui/loaded';
+import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
 import { canWriteLocations, useDirectory } from './directory';
 import { LocationForm, locationChanges } from './location-form';
@@ -28,18 +40,37 @@ export function LocationsPage() {
   const read = useApi((signal) => unwrap(products.GET('/v1/plugins/products/locations', { signal })), [products]);
   const [editing, setEditing] = useState<string | 'new' | null>(null);
   const [problems, setProblems] = useState<Record<string, Problem | null>>({});
-  const [note, setNote] = useState<string | null>(null);
+  const status = useStatus();
   const locations = [...(read.data?.items ?? [])].sort((a, b) => a.position - b.position);
   const zone = locations[0]?.time_zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const countries = new Intl.DisplayNames([tag], { type: 'region' });
 
+  // The arrow just pressed: a row that is moved in the page loses the focus, and it is pressed again to move on.
+  const list = useRef<HTMLUListElement>(null);
+  const pressed = useRef<{ id: string; down: boolean } | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once per answer, which is what moves the rows.
+  useEffect(() => {
+    const row = pressed.current && list.current?.querySelector(`[data-location="${pressed.current.id}"]`);
+    if (!row || !(document.activeElement === document.body || row.contains(document.activeElement))) return;
+    // At the end of the list the arrow is off; the other one is beside it.
+    const [first, other] = pressed.current?.down ? ['down', 'up'] : ['up', 'down'];
+    const on = (to?: string) => row.querySelector<HTMLButtonElement>(`[data-move="${to}"]:not(:disabled)`);
+    (on(first) ?? on(other))?.focus();
+    pressed.current = null;
+  }, [read.data]);
+
+  const edit = (id: string | 'new' | null) => {
+    status.say(null);
+    setEditing(id);
+  };
   const act = async (id: string, run: () => Promise<unknown>) => {
     setProblems((before) => ({ ...before, [id]: null }));
-    setNote(null);
+    status.say(null);
     try {
       await run();
       read.reload();
     } catch (error) {
+      pressed.current = null;
       const found = problemOf(error);
       if (!found.handled) setProblems((before) => ({ ...before, [id]: found.problem }));
     }
@@ -53,115 +84,134 @@ export function LocationsPage() {
         }),
       ),
     );
+  const arrow = (location: LocationOut, index: number, down: boolean) => ({
+    'aria-label': t(down ? 'app.locations.moveDown' : 'app.locations.moveUp', { name: location.name }),
+    'data-move': down ? 'down' : 'up',
+    disabled: index === (down ? locations.length - 1 : 0),
+    onClick: () => {
+      pressed.current = { id: location.id, down };
+      void move(location, down ? index + 1 : index - 1);
+    },
+  });
   const place = (location: LocationOut) =>
     [location.country ? countries.of(location.country) : null, location.region, location.time_zone]
       .filter(Boolean)
       .join(' · ');
 
   return (
-    <Page title={t('app.locations.title')} className="locations-page">
+    <Page
+      title={t('app.locations.title')}
+      subtitle={t('app.locations.intro')}
+      wide
+      actions={
+        writing &&
+        read.data &&
+        !read.problem &&
+        editing !== 'new' && (
+          <Button variant="contained" color="primary" startIcon={<AddOutlined />} onClick={() => edit('new')}>
+            {t('app.locations.add')}
+          </Button>
+        )
+      }
+    >
       <Loaded loading={read.loading && !read.data} problem={read.problem} reload={read.reload}>
-        <p>{t('app.locations.intro')}</p>
-        {note && (
-          <p className="notice" role="status">
-            {note}
-          </p>
-        )}
-        {writing &&
-          (editing === 'new' ? (
+        <StatusLine ref={status.line}>{status.note}</StatusLine>
+        {writing && editing === 'new' && (
+          <Card sx={{ p: 2.5, mb: 2 }}>
+            <Typography variant="h2" sx={{ mb: 2 }}>
+              {t('app.locations.add')}
+            </Typography>
             <LocationForm
               label={t('app.locations.add')}
               submit={t('app.locations.addButton')}
               zone={zone}
-              onCancel={() => setEditing(null)}
+              onCancel={() => edit(null)}
               onSubmit={async (location) => {
                 await unwrap(products.POST('/v1/plugins/products/locations', { body: location }));
                 setEditing(null);
-                setNote(t('app.locations.added', { name: location.name }));
+                status.say(t('app.locations.added', { name: location.name }), true);
                 read.reload();
               }}
             />
-          ) : (
-            <p>
-              <button type="button" className="button primary" onClick={() => setEditing('new')}>
-                {t('app.locations.add')}
-              </button>
-            </p>
-          ))}
-        <ul className="locations">
-          {locations.map((location, index) => {
-            const refusal = problems[location.id];
-            return (
-              <li key={location.id} className="location">
-                <h2>{location.name}</h2>
-                <p className="location-facts">{place(location)}</p>
-                <p className="location-facts">{t('app.locations.people', { count: location.people })}</p>
-                {writing && editing === location.id && (
-                  <LocationForm
-                    label={t('app.locations.editName', { name: location.name })}
-                    submit={t('app.people.save')}
-                    location={location}
-                    zone={zone}
-                    onCancel={() => setEditing(null)}
-                    onSubmit={async (after) => {
-                      const patch = locationChanges(location, after);
-                      if (Object.keys(patch).length > 0) {
-                        await unwrap(
-                          products.PATCH('/v1/plugins/products/locations/{location_id}', {
-                            params: { path: { location_id: location.id } },
-                            body: patch,
-                          }),
-                        );
-                      }
-                      setEditing(null);
-                      setNote(t('app.people.saved'));
-                      read.reload();
-                    }}
-                  />
-                )}
-                {writing && editing !== location.id && (
-                  <div className="row-actions">
-                    <button type="button" className="button" onClick={() => setEditing(location.id)}>
-                      {t('app.locations.edit')}
-                    </button>
-                    <button
-                      type="button"
-                      className="button"
-                      aria-label={t('app.locations.moveUp', { name: location.name })}
-                      disabled={index === 0}
-                      onClick={() => void move(location, index - 1)}
-                    >
-                      ↑
-                    </button>
-                    <button
-                      type="button"
-                      className="button"
-                      aria-label={t('app.locations.moveDown', { name: location.name })}
-                      disabled={index === locations.length - 1}
-                      onClick={() => void move(location, index + 1)}
-                    >
-                      ↓
-                    </button>
-                    <ConfirmButton
-                      label={t('app.locations.delete')}
-                      confirm={t('app.locations.deleteName', { name: location.name })}
-                      onConfirm={() =>
-                        void act(location.id, () =>
-                          unwrap(
-                            products.DELETE('/v1/plugins/products/locations/{location_id}', {
-                              params: { path: { location_id: location.id } },
-                            }),
-                          ),
-                        )
-                      }
-                    />
-                  </div>
-                )}
-                {refusal && <p role="alert">{translator.formatProblem(refusal)}</p>}
-              </li>
-            );
-          })}
-        </ul>
+          </Card>
+        )}
+        {locations.length > 0 && (
+          <Rows ref={list}>
+            {locations.map((location, index) => {
+              const refusal = problems[location.id];
+              return (
+                <li key={location.id} data-location={location.id}>
+                  <EntryText>
+                    <Typography variant="subtitle1" component="h2" sx={{ overflowWrap: 'anywhere' }}>
+                      {location.name}
+                    </Typography>
+                    <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                      {place(location)}
+                    </Typography>
+                    <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                      {t('app.locations.people', { count: location.people })}
+                    </Typography>
+                  </EntryText>
+                  {writing && editing === location.id && (
+                    <Wide>
+                      <LocationForm
+                        label={t('app.locations.editName', { name: location.name })}
+                        submit={t('app.people.save')}
+                        location={location}
+                        zone={zone}
+                        onCancel={() => edit(null)}
+                        onSubmit={async (after) => {
+                          const patch = locationChanges(location, after);
+                          if (Object.keys(patch).length > 0) {
+                            await unwrap(
+                              products.PATCH('/v1/plugins/products/locations/{location_id}', {
+                                params: { path: { location_id: location.id } },
+                                body: patch,
+                              }),
+                            );
+                          }
+                          setEditing(null);
+                          status.say(t('app.people.saved'), true);
+                          read.reload();
+                        }}
+                      />
+                    </Wide>
+                  )}
+                  {/* Buttons that stay, not a menu: moving a location takes several presses. */}
+                  {writing && editing !== location.id && (
+                    <Actions>
+                      <Button onClick={() => edit(location.id)}>{t('app.locations.edit')}</Button>
+                      <IconButton {...arrow(location, index, false)}>
+                        <ArrowUpwardOutlined fontSize="small" />
+                      </IconButton>
+                      <IconButton {...arrow(location, index, true)}>
+                        <ArrowDownwardOutlined fontSize="small" />
+                      </IconButton>
+                      <ConfirmButton
+                        label={t('app.locations.delete')}
+                        confirm={t('app.locations.deleteName', { name: location.name })}
+                        onConfirm={() =>
+                          void act(location.id, () =>
+                            unwrap(
+                              products.DELETE('/v1/plugins/products/locations/{location_id}', {
+                                params: { path: { location_id: location.id } },
+                              }),
+                            ),
+                          )
+                        }
+                      />
+                    </Actions>
+                  )}
+                  {refusal && (
+                    <Wide>
+                      <Notice kind="error">{translator.formatProblem(refusal)}</Notice>
+                    </Wide>
+                  )}
+                </li>
+              );
+            })}
+          </Rows>
+        )}
       </Loaded>
     </Page>
   );

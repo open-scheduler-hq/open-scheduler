@@ -199,13 +199,14 @@ def add_equipment_routes(found: APIRouter) -> None:
         site: uuid.UUID | None = None,
         free: bool = False,
         amount: Annotated[Decimal | None, Query(gt=0, max_digits=12, decimal_places=4)] = None,
+        q: Annotated[str | None, Query(max_length=200)] = None,
         cursor: Annotated[str | None, Query(max_length=20)] = None,
         limit: Annotated[int, Query(ge=1, le=MAX_FIND_PAGE)] = MAX_FIND_PAGE,
     ) -> FoundPage:
         """Find & book (M10 spec §6.3): the items, by category and name, with what is left of each in `[start, end)`
         and what a booking of it then would draw; `site`: a node of the tree, everything under it; `free`: only those
-        that can be booked; `amount`: how many of each (default: the category's). Asked as the caller; a start that is
-        over is 422 `value.invalid` (`past`)."""
+        that can be booked; `amount`: how many of each (default: the category's); `q`: a part of the item's name or
+        of its place, ignoring case. Asked as the caller; a start that is over is 422 `value.invalid` (`past`)."""
         return find_items(
             session,
             start=start,
@@ -214,6 +215,7 @@ def add_equipment_routes(found: APIRouter) -> None:
             site=site,
             free=free,
             amount=amount,
+            q=q,
             cursor=cursor,
             limit=limit,
         )

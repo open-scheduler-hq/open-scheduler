@@ -6,7 +6,7 @@
  */
 import { useSearchParams } from 'react-router';
 import { Loaded } from '../../ui/loaded';
-import { Page } from '../../ui/page';
+import { Page, Readable } from '../../ui/page';
 import type { BuiltinPageProps } from '../builtin';
 import { InEquipmentZone } from './book';
 import { CatalogueHome } from './catalogue-home';
@@ -30,20 +30,22 @@ export interface CatalogueViewProps {
 export function CataloguePage(props: BuiltinPageProps) {
   const equipment = useEquipment(props.workspace);
   return (
-    <Page title={props.title}>
-      <Loaded loading={equipment.loading && !equipment.data} problem={equipment.problem} reload={equipment.reload}>
-        {equipment.data && (
-          <InEquipmentZone zone={equipment.data.zone}>
-            <CatalogueView
-              organization={props.organization}
-              workspace={props.workspace}
-              data={equipment.data}
-              reload={equipment.reload}
-              reloading={equipment.loading}
-            />
-          </InEquipmentZone>
-        )}
-      </Loaded>
+    <Page wide title={props.title}>
+      <Readable>
+        <Loaded loading={equipment.loading && !equipment.data} problem={equipment.problem} reload={equipment.reload}>
+          {equipment.data && (
+            <InEquipmentZone zone={equipment.data.zone}>
+              <CatalogueView
+                organization={props.organization}
+                workspace={props.workspace}
+                data={equipment.data}
+                reload={equipment.reload}
+                reloading={equipment.loading}
+              />
+            </InEquipmentZone>
+          )}
+        </Loaded>
+      </Readable>
     </Page>
   );
 }

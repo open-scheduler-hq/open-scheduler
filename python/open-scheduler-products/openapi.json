@@ -2047,7 +2047,7 @@
           "plugin:products"
         ],
         "summary": "Get Find",
-        "description": "Find & book (M10 spec §6.3): the items, by category and name, with what is left of each in `[start, end)`\nand what a booking of it then would draw; `site`: a node of the tree, everything under it; `free`: only those\nthat can be booked; `amount`: how many of each (default: the category's). Asked as the caller; a start that is\nover is 422 `value.invalid` (`past`).",
+        "description": "Find & book (M10 spec §6.3): the items, by category and name, with what is left of each in `[start, end)`\nand what a booking of it then would draw; `site`: a node of the tree, everything under it; `free`: only those\nthat can be booked; `amount`: how many of each (default: the category's); `q`: a part of the item's name or\nof its place, ignoring case. Asked as the caller; a start that is over is 422 `value.invalid` (`past`).",
         "operationId": "products_get_find",
         "parameters": [
           {
@@ -2132,6 +2132,23 @@
                 }
               ],
               "title": "Amount"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
             }
           },
           {

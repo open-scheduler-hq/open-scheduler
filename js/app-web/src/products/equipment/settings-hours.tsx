@@ -3,11 +3,14 @@
  * and closed days, saved together in one write. A closing time before the opening is said at its field before anything
  * is sent. Days with other hours, set in Advanced, are listed and sent back as they are.
  */
-
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Typography from '@mui/material/Typography';
 import { dateFormat } from '@open-scheduler/core';
 import { useId, useState } from 'react';
 import { HolidaysEditor, holidaysOf, normalHolidays } from '../../admin/holidays-editor';
 import { formProblem } from '../../admin/refusal';
+import { FRAMED } from '../../admin/rows';
 import { DAYS, normalWeeks, WeekEditor, weeksOf } from '../../admin/week-editor';
 import { ApiProblem, unwrap } from '../../api/problems';
 import type { components } from '../../api/products-schema';
@@ -21,6 +24,7 @@ import { Form } from '../../ui/form';
 import { Loaded } from '../../ui/loaded';
 import { Section, useStatus } from '../parts/section';
 import { useStored } from '../use-stored';
+import { Hint } from './parts';
 
 type Schemas = components['schemas'];
 type CalendarException = Schemas['CalendarExceptionIn'];
@@ -148,9 +152,27 @@ function ClosedDays(props: { defaultValue: readonly CalendarException[] }) {
       {rows.map((row, index) => {
         const at = `exceptions.${index}`;
         return (
-          <FieldGroup key={row.id} name={at} legend={t('app.equipment.settings.closedDay', { n: index + 1 })}>
-            <input type="hidden" name={`${at}.origin`} value={row.origin ?? ''} />
-            <div className="equipment-closed-day">
+          <FieldGroup
+            key={row.id}
+            name={at}
+            legend={t('app.equipment.settings.closedDay', { n: index + 1 })}
+            sx={FRAMED}
+          >
+            <Box
+              data-closed-day=""
+              sx={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                // A field's refusal stands under it; the others stay where they are.
+                alignItems: 'flex-start',
+                gap: '12px 12px',
+                '& > .field': { flex: '1 1 10rem' },
+                // In line with the fields' boxes, which stand under their labels.
+                '& > button': { alignSelf: 'flex-end' },
+              }}
+            >
+              {/* In here, not right after the legend: the frame starts a new line with what follows that. */}
+              <input type="hidden" name={`${at}.origin`} value={row.origin ?? ''} />
               <DayField
                 name={`${at}.start_date`}
                 label={t('app.equipment.settings.firstDay')}
@@ -169,27 +191,21 @@ function ClosedDays(props: { defaultValue: readonly CalendarException[] }) {
                 value={row.name}
                 onChange={(event) => change(row.id, { name: event.currentTarget.value })}
               />
-              <button
-                type="button"
-                className="button"
-                onClick={() => setRows((current) => current.filter((item) => item.id !== row.id))}
-              >
+              <Button onClick={() => setRows((current) => current.filter((item) => item.id !== row.id))}>
                 {t('app.equipment.settings.removeClosedDay')}
-              </button>
-            </div>
+              </Button>
+            </Box>
           </FieldGroup>
         );
       })}
-      <button
-        type="button"
-        className="button"
+      <Button
         onClick={() => {
           next += 1;
           setRows((current) => [...current, { id: next, first: '', last: '', name: '', origin: null }]);
         }}
       >
         {t('app.equipment.settings.addClosedDay')}
-      </button>
+      </Button>
     </FieldGroup>
   );
 }
@@ -202,10 +218,14 @@ function OtherDays(props: { days: readonly CalendarException[] }) {
   const format = dateFormat(tag, { dateStyle: 'medium', timeZone: 'UTC' });
   const day = (text: string) => new Date(`${text}T00:00:00Z`);
   return (
-    <div className="equipment-other-days">
-      <p id={id}>{t('app.equipment.settings.otherDays')}</p>
-      <p className="field-hint">{t('app.equipment.settings.otherDaysHint')}</p>
-      <ul aria-labelledby={id}>
+    <Box sx={{ mb: 2.5 }}>
+      <Typography id={id} variant="subtitle2" component="p">
+        {t('app.equipment.settings.otherDays')}
+      </Typography>
+      <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+        {t('app.equipment.settings.otherDaysHint')}
+      </Typography>
+      <Box component="ul" aria-labelledby={id} sx={{ my: 1, pl: 2.5 }}>
         {props.days.map((exception) => {
           const values = {
             days: format.formatRange(day(exception.start_date), day(exception.end_date)),
@@ -218,8 +238,8 @@ function OtherDays(props: { days: readonly CalendarException[] }) {
             </li>
           );
         })}
-      </ul>
-    </div>
+      </Box>
+    </Box>
   );
 }
 
@@ -266,7 +286,7 @@ export function OpeningHoursSection(props: { zone: string }) {
             submit={t('app.save')}
             onSubmit={save}
           >
-            <p className="field-hint">{t('app.equipment.settings.hoursHint', { zone: props.zone })}</p>
+            <Hint>{t('app.equipment.settings.hoursHint', { zone: props.zone })}</Hint>
             <FieldGroup name="weeks" legend={t('app.equipment.settings.weeks')}>
               <WeekEditor name="weeks" defaultValue={stored.weeks as WeekPatternIn[]} />
             </FieldGroup>

@@ -3,6 +3,7 @@
  * week; its extra days off. A new one starts with the office week (Monday to Friday, 09:00–17:00); an edit sends only
  * what changed.
  */
+import Button from '@mui/material/Button';
 import { ExceptionsEditor, exceptionsOf, normalExceptions } from '../admin/exceptions-editor';
 import { TimeZoneField } from '../admin/time-zone';
 import { normalWeeks, OFFICE_WEEK, WeekEditor, weeksOf } from '../admin/week-editor';
@@ -57,11 +58,7 @@ export function LocationForm(props: {
       label={props.label}
       submit={props.submit}
       onSubmit={(data) => props.onSubmit(locationIn(data))}
-      actions={
-        <button type="button" className="button" onClick={props.onCancel}>
-          {t('app.locations.cancel')}
-        </button>
-      }
+      actions={<Button onClick={props.onCancel}>{t('app.locations.cancel')}</Button>}
     >
       <Field name="name" label={t('app.locations.name')} defaultValue={location?.name ?? ''} required maxLength={200} />
       <CountryRegionFields

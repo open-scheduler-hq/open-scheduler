@@ -5,11 +5,13 @@
  */
 
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { Person } from '../src/api/types';
+import { choose, mouse, setDay, setTime } from './controls';
 import { type Handler, json, refused } from './fake-api';
 import { MUNICH, PEOPLE, peopleWorld, personOut, personType } from './people';
-import { renderApp } from './render';
+import { renderApp, sessionOut } from './render';
 
 const ANA = personOut('p-ana', 'Ana', {
   fields: { email: 'ana@x.example', team: 'design', location: 'loc-berlin', joined: '2024-01-01' },
@@ -59,6 +61,32 @@ describe('a person’s page', () => {
     await waitFor(() => expect(sentTo(api, 'PATCH')).toHaveLength(1));
     expect(sentTo(api, 'PATCH')[0]?.body).toEqual({ fields: { team: 'sales', location: MUNICH } });
     expect(await screen.findByText('Saved.')).toBeTruthy();
+  });
+
+  it('takes what is picked and typed with a mouse', async () => {
+    mouse();
+    const api = world(ANA, MANAGER, { 'PATCH /api/v1/plugins/products/people/{person_id}': () => json(ANA) });
+    renderApp('/o/a/people/p-ana', api);
+    await choose(await screen.findByRole('combobox', { name: 'Team' }), 'Sales');
+    await choose(screen.getByRole('combobox', { name: 'Location' }), 'Munich');
+    await setDay(screen.getByLabelText('Left', { selector: '[role="group"]' }), '2027-03-31');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(sentTo(api, 'PATCH')).toHaveLength(1));
+    expect(sentTo(api, 'PATCH')[0]?.body).toEqual({
+      fields: { team: 'sales', location: MUNICH, left: '2027-03-31' },
+    });
+    // The form is drawn anew with what was saved: the focus is where that is said.
+    const said = await screen.findByText('Saved.');
+    await waitFor(() => expect(document.activeElement).toBe(said));
+  });
+
+  it('shows “Manager” once, and still names both the group and the search in it', async () => {
+    renderApp('/o/a/people/p-ana', world(ANA, MANAGER));
+    const group = await screen.findByRole('group', { name: 'Manager' });
+    expect(within(group).getByRole('combobox', { name: 'Manager' })).toBeTruthy();
+    const words = within(group).getAllByText('Manager');
+    const seen = words.filter((word) => getComputedStyle(word).clipPath !== 'inset(50%)');
+    expect([words.length, seen.map((word) => word.tagName)]).toEqual([2, ['LABEL']]);
   });
 
   it('keeps the organization’s own fields when it is saved before the plugins, and so those fields, are there', async () => {
@@ -165,6 +193,54 @@ describe('a person’s page', () => {
     await waitFor(() => expect(sentTo(api, 'PUT')).toHaveLength(1));
     const sent = sentTo(api, 'PUT')[0]?.body as { weeks: unknown[] } | undefined;
     expect(sent?.weeks.length).toBeGreaterThan(0);
+  });
+
+  it('takes a week typed with a mouse, and keeps a time that is only half typed out of it', async () => {
+    mouse();
+    const api = peopleWorld({
+      people: [ANA],
+      can: MANAGER,
+      more: {
+        'GET /api/app/v1/session': () => json(sessionOut({ user: { ...sessionOut().user, locale: 'de-DE' } })),
+        'PUT /api/v1/plugins/products/people/{person_id}/weeks': () => json(ANA),
+      },
+    });
+    renderApp('/o/a/people/p-ana', api);
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Woche des Standorts' }));
+    const monday = within(screen.getByRole('group', { name: 'Montag' }));
+    const start = monday.getByLabelText('Beginn');
+    const user = userEvent.setup();
+    await user.click(within(start).getAllByRole('spinbutton')[0] as HTMLElement);
+    await user.keyboard('{Backspace}');
+    fireEvent.click(screen.getByRole('button', { name: 'Woche speichern' }));
+    await waitFor(() => expect(start.getAttribute('aria-invalid')).toBe('true'));
+    expect(sentTo(api, 'PUT')).toHaveLength(0);
+    await setTime(start, '07:30');
+    fireEvent.click(screen.getByRole('button', { name: 'Woche speichern' }));
+    await waitFor(() => expect(sentTo(api, 'PUT')).toHaveLength(1));
+    const sent = sentTo(api, 'PUT')[0]?.body as { weeks: { days: Record<string, unknown> }[] } | undefined;
+    expect(sent?.weeks).toHaveLength(1);
+    expect(sent?.weeks[0]?.days.mon).toEqual([{ start: '07:30', end: '17:00' }]);
+  });
+
+  it('shows a refused week at its day', async () => {
+    const api = world(ANA, MANAGER, {
+      'PUT /api/v1/plugins/products/people/{person_id}/weeks': () =>
+        refused(422, 'validation_failed', {
+          errors: [
+            {
+              code: 'value.invalid',
+              path: ['body', 'weeks', '0', 'days', 'mon', '0', 'end'],
+              params: { reason: 'not_after_start' },
+            },
+          ],
+        }),
+    });
+    renderApp('/o/a/people/p-ana', api);
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Their location’s week' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save the week' }));
+    const monday = screen.getByRole('group', { name: 'Monday' });
+    expect(await within(monday).findByText('The end must be after the start.')).toBeTruthy();
   });
 
   it('goes back to the location’s week', async () => {
@@ -381,6 +457,23 @@ describe('removing a person', () => {
 });
 
 describe('adding a person by hand', () => {
+  it('sends what is picked and typed with a mouse, then opens their page', async () => {
+    mouse();
+    const api = world(ANA, MANAGER, { 'POST /api/v1/plugins/products/people': () => json(ANA, 201) });
+    const { location } = renderApp('/o/a/people/new', api);
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Name' }), { target: { value: 'Ana' } });
+    await choose(screen.getByRole('combobox', { name: 'Job role' }), 'Engineer');
+    await choose(screen.getByRole('combobox', { name: 'Location' }), 'Munich');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Python' }));
+    await setDay(screen.getByLabelText('Joined', { selector: '[role="group"]' }), '2027-01-04');
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(location()).toBe('/o/a/people/p-ana'));
+    expect(sentTo(api, 'POST', '/people')[0]?.body).toEqual({
+      name: 'Ana',
+      fields: { job_role: 'engineer', location: MUNICH, skills: ['python'], joined: '2027-01-04' },
+    });
+  });
+
   it('opens the new person’s page', async () => {
     const api = world(ANA, MANAGER, {
       'POST /api/v1/plugins/products/people': () => json(ANA, 201),

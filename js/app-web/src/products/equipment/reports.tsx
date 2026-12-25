@@ -14,6 +14,11 @@
  * then (the API books a retired item), so such a month is read by day too. An item whose days miss the period, with
  * nothing booked in it, isn't listed.
  */
+import DownloadOutlined from '@mui/icons-material/DownloadOutlined';
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import MuiLink from '@mui/material/Link';
+import Typography from '@mui/material/Typography';
 import type { Schemas } from '@open-scheduler/core';
 import { csvQuery, saveDownload } from '@open-scheduler/elements/plugins';
 import { useMemo, useState } from 'react';
@@ -273,7 +278,7 @@ export function reportCsv(lines: readonly ReportLine[], language: string, t: (co
 export function ReportsPage(props: BuiltinPageProps) {
   const equipment = useEquipment(props.workspace);
   return (
-    <Page title={props.title}>
+    <Page wide title={props.title}>
       <Loaded loading={equipment.loading && !equipment.data} problem={equipment.problem} reload={equipment.reload}>
         {equipment.data && (
           <InEquipmentZone zone={equipment.data.zone}>
@@ -362,9 +367,12 @@ function Report(props: { organization: string; workspace: string; data: Equipmen
       label: t('app.equipment.reports.item'),
       cell: (line) =>
         line.item ? (
-          <Link to={`/o/${encodeURIComponent(props.organization)}/r/${encodeURIComponent(line.item.id)}`}>
+          <MuiLink
+            component={Link}
+            to={`/o/${encodeURIComponent(props.organization)}/r/${encodeURIComponent(line.item.id)}`}
+          >
             {line.item.name}
-          </Link>
+          </MuiLink>
         ) : (
           <strong>{t('app.equipment.reports.allItems')}</strong>
         ),
@@ -389,7 +397,18 @@ function Report(props: { organization: string; workspace: string; data: Equipmen
 
   return (
     <>
-      <div className="people-filters">
+      <Box
+        sx={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          // The fields' labels stand in one line, whatever hint is under one of them.
+          alignItems: 'flex-start',
+          gap: 2,
+          mb: 3,
+          '& > .field': { flex: '0 1 15rem', minWidth: 'min(12rem, 100%)' },
+          '& > button': { mt: { sm: '26px' } },
+        }}
+      >
         <ReportPeriodFields chosen={chosen} choices={CHOICES} words="app.equipment.reports" />
         <SelectField
           name="category"
@@ -401,10 +420,10 @@ function Report(props: { organization: string; workspace: string; data: Equipmen
           value={category}
           onChange={setCategory}
         />
-        <button type="button" className="button" disabled={loading || shown.length === 0} onClick={download}>
+        <Button startIcon={<DownloadOutlined />} disabled={loading || shown.length === 0} onClick={download}>
           {t('app.equipment.reports.export')}
-        </button>
-      </div>
+        </Button>
+      </Box>
       {from && to && (
         <Loaded
           loading={loading}
@@ -422,7 +441,11 @@ function Report(props: { organization: string; workspace: string; data: Equipmen
             caption={t('app.equipment.reports.caption')}
             empty={t('app.equipment.reports.empty')}
           />
-          {shown.length > 0 && <p className="field-hint">{t('app.equipment.reports.hint')}</p>}
+          {shown.length > 0 && (
+            <Typography variant="body2" sx={{ mt: 1.5, color: 'text.secondary' }}>
+              {t('app.equipment.reports.hint')}
+            </Typography>
+          )}
         </Loaded>
       )}
     </>

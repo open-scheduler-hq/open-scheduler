@@ -34,7 +34,7 @@ function fieldLines(item: Booking | Series, names: Names): string[] {
 }
 
 /** Each fact's name at the left, muted, and the fact beside it; a long name wraps, so both fit a phone. */
-const Facts = styled('dl')(({ theme }) => ({
+export const Facts = styled('dl')(({ theme }) => ({
   display: 'grid',
   gridTemplateColumns: 'fit-content(40%) minmax(0, 1fr)',
   gap: '6px 20px',

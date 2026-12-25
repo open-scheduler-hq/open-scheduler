@@ -9,7 +9,10 @@
  * rules. A bound left as it was is sent as it is stored (a year stays `P1Y`, not 12 months).
  */
 
-import { useId, useState } from 'react';
+import Box from '@mui/material/Box';
+import Typography from '@mui/material/Typography';
+import { useState } from 'react';
+import { ChoiceLine, ChoiceList } from '../../admin/choices';
 import { DURATION_UNITS, type DurationUnit, joinDuration, splitDuration } from '../../admin/duration';
 import { formProblem } from '../../admin/refusal';
 import type { ProductsClient } from '../../api/clients';
@@ -18,11 +21,12 @@ import type { components } from '../../api/products-schema';
 import type { BookingTypeOut } from '../../api/types';
 import { useI18n } from '../../i18n/provider';
 import { useClients } from '../../session/session';
-import { FieldGroup } from '../../ui/field';
+import { Field, FieldGroup, SelectField } from '../../ui/field';
 import { Form } from '../../ui/form';
 import { Section, useStatus } from '../parts/section';
 import { useStored } from '../use-stored';
 import type { EquipmentCategory } from './data';
+import { Hint } from './parts';
 import type { EquipmentItem } from './tree';
 
 type Rule = BookingTypeOut['rules'][number];
@@ -175,6 +179,19 @@ function zeroAtMax(error: unknown): unknown {
   return new ApiProblem({ ...problem, errors }, error.handled);
 }
 
+/** Of the number and the unit: their group's name stands over both, and only who can't see it has to be told more. */
+const UNSEEN_LABELS = {
+  '& .MuiInputLabel-root': {
+    position: 'absolute',
+    width: '1px',
+    height: '1px',
+    margin: '-1px',
+    overflow: 'hidden',
+    clipPath: 'inset(50%)',
+    whiteSpace: 'nowrap',
+  },
+} as const;
+
 /** A bound: a whole number and a unit, or the stored value "As saved". A maximum is at least 1. */
 function Bound(props: {
   at: string;
@@ -188,37 +205,35 @@ function Bound(props: {
   const split = props.value ? splitDuration(props.value) : null;
   const saved = props.value && !split ? props.value : null;
   const [unit, setUnit] = useState<string>(saved ? 'saved' : (split?.unit ?? props.unit));
-  const id = useId();
   return (
-    <FieldGroup name={props.at} legend={props.legend} className="rule-bound">
-      <div className="rule-bound-controls">
-        <input
-          id={`${id}-amount`}
-          name={`${props.at}.amount`}
-          type="number"
-          min={props.end === 'max' ? '1' : '0'}
-          step="1"
-          inputMode="numeric"
-          aria-label={t('app.rules.number')}
-          defaultValue={split?.amount ?? ''}
-          disabled={props.disabled || unit === 'saved'}
-          hidden={unit === 'saved'}
-        />
-        <select
-          name={`${props.at}.unit`}
-          aria-label={t('app.rules.unit')}
-          value={unit}
-          disabled={props.disabled}
-          onChange={(event) => setUnit(event.currentTarget.value)}
-        >
-          {saved && <option value="saved">{t('app.rules.asSaved', { value: saved })}</option>}
-          {DURATION_UNITS.map((item) => (
-            <option key={item} value={item}>
-              {t(`app.rules.unit.${item}`)}
-            </option>
-          ))}
-        </select>
-      </div>
+    <FieldGroup name={props.at} legend={props.legend} sx={{ flex: '0 1 13rem' }}>
+      <Box sx={{ display: 'flex', gap: 1, position: 'relative', ...UNSEEN_LABELS }}>
+        <Box hidden={unit === 'saved'} sx={{ flex: '0 0 5rem', '&[hidden]': { display: 'none' } }}>
+          <Field
+            name={`${props.at}.amount`}
+            label={t('app.rules.number')}
+            type="number"
+            min={props.end === 'max' ? '1' : '0'}
+            step="1"
+            inputMode="numeric"
+            defaultValue={split?.amount ?? ''}
+            disabled={props.disabled || unit === 'saved'}
+          />
+        </Box>
+        <Box sx={{ flex: '1 1 0', minWidth: 0 }}>
+          <SelectField
+            name={`${props.at}.unit`}
+            label={t('app.rules.unit')}
+            options={[
+              ...(saved ? [{ value: 'saved', label: t('app.rules.asSaved', { value: saved }) }] : []),
+              ...DURATION_UNITS.map((item) => ({ value: item, label: t(`app.rules.unit.${item}`) })),
+            ]}
+            value={unit}
+            disabled={props.disabled}
+            onChange={setUnit}
+          />
+        </Box>
+      </Box>
     </FieldGroup>
   );
 }
@@ -227,7 +242,7 @@ function Bound(props: {
 function KindBounds(props: { kind: Kind; bounds: Bounds | null; disabled?: boolean }) {
   const { t } = useI18n();
   return (
-    <>
+    <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: '12px 16px' }}>
       {ENDS.map((end) => (
         <Bound
           key={end}
@@ -239,7 +254,7 @@ function KindBounds(props: { kind: Kind; bounds: Bounds | null; disabled?: boole
           disabled={props.disabled ?? false}
         />
       ))}
-    </>
+    </Box>
   );
 }
 
@@ -280,7 +295,11 @@ function OtherRule(props: { rule: Bounded }) {
   const { t } = useI18n();
   const boundsOf = useBoundsWords();
   const warns = props.rule.on_violation === 'warn' ? 'yes' : 'no';
-  return <p className="field-hint">{t('app.equipment.settings.alsoSet', { bounds: boundsOf(props.rule), warns })}</p>;
+  return (
+    <Typography variant="body2" sx={{ mt: 1, color: 'text.secondary' }}>
+      {t('app.equipment.settings.alsoSet', { bounds: boundsOf(props.rule), warns })}
+    </Typography>
+  );
 }
 
 /** How far ahead and how long, each at least and at most, filled with `limits`; `others`: rules set in Advanced. */
@@ -367,7 +386,7 @@ export function CategoryLimitsSection(props: {
         submit={t('app.save')}
         onSubmit={save}
       >
-        <p className="field-hint">{t('app.equipment.settings.limitsHint')}</p>
+        <Hint>{t('app.equipment.settings.limitsHint')}</Hint>
         <LimitsFields limits={stored} others={otherCategoryRules(props.type.rules)} />
       </Form>
     </Section>
@@ -432,9 +451,7 @@ function ItemLimitsForm(props: {
 
   return (
     <Form label={t('app.equipment.settings.limits')} submit={t('app.save')} onSubmit={save}>
-      {KINDS.some((kind) => modes[kind] === 'own') && (
-        <p className="field-hint">{t('app.equipment.settings.ownLimitsHint')}</p>
-      )}
+      {KINDS.some((kind) => modes[kind] === 'own') && <Hint>{t('app.equipment.settings.ownLimitsHint')}</Hint>}
       {KINDS.map((kind) => (
         <FieldGroup
           key={kind}
@@ -443,25 +460,26 @@ function ItemLimitsForm(props: {
           hint={t(`app.equipment.settings.${kind}Hint`)}
         >
           {warnings[kind] && (
-            <p className="field-hint">
+            <Typography variant="body2" sx={{ color: 'text.secondary' }}>
               {t('app.equipment.settings.warnedInAdvanced', { bounds: boundsWords(warnings[kind]) })}
-            </p>
+            </Typography>
           )}
-          <div className="choices">
+          <ChoiceList sx={{ mb: 1 }}>
             {(['category', 'own'] as const).map((mode) => (
-              <label key={mode} className="choice">
-                <input
-                  type="radio"
-                  name={`${kind}.mode`}
-                  value={mode}
-                  checked={modes[kind] === mode}
-                  disabled={warnings[kind] !== null}
-                  onChange={() => setModes((before) => ({ ...before, [kind]: mode }))}
-                />{' '}
-                {t(mode === 'own' ? 'app.equipment.settings.ownLimitsChoice' : 'app.equipment.settings.sameAsCategory')}
-              </label>
+              <ChoiceLine
+                key={mode}
+                kind="radio"
+                name={`${kind}.mode`}
+                value={mode}
+                label={t(
+                  mode === 'own' ? 'app.equipment.settings.ownLimitsChoice' : 'app.equipment.settings.sameAsCategory',
+                )}
+                checked={modes[kind] === mode}
+                disabled={warnings[kind] !== null}
+                onChange={() => setModes((before) => ({ ...before, [kind]: mode }))}
+              />
             ))}
-          </div>
+          </ChoiceList>
           <KindBounds
             key={modes[kind]}
             kind={kind}

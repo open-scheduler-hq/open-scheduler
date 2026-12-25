@@ -1,20 +1,27 @@
 /**
  * The sites in Equipment's Settings (M10 spec §6.2, §6.3): the top groups of Equipment's tree in its order, added,
  * renamed, moved up and down among themselves, and removed when empty (the server refuses a site with entries in it
- * and says how many). What is inside a site is arranged in the Catalogue.
+ * and says how many). A site's actions stay open while it moves, for the next step. What is inside a site is arranged
+ * in the Catalogue.
  */
-import { useState } from 'react';
-import { RowActions } from '../../admin/list';
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import { useEffect, useRef, useState } from 'react';
+import { EntryActions } from '../../admin/entry-actions';
+import { useFocusLater } from '../../admin/list';
 import { formProblem } from '../../admin/refusal';
 import { unwrap } from '../../api/problems';
 import type { ApiState } from '../../api/use-api';
 import { useI18n } from '../../i18n/provider';
+import { Rows } from '../../reads/rows';
 import { useClients } from '../../session/session';
 import { ConfirmButton } from '../../ui/confirm-button';
+import { Empty } from '../../ui/empty';
 import { Field } from '../../ui/field';
 import { Form } from '../../ui/form';
 import { Loaded } from '../../ui/loaded';
 import { Section, useStatus } from '../parts/section';
+import { Hint } from './parts';
 import { addGroup, type EquipmentNode, type EquipmentTree, removeGroup, renameGroup } from './tree';
 
 /**
@@ -35,6 +42,11 @@ export function siteMove(
   return { parent_id: null, position: move === 'up' ? index : index + 1 };
 }
 
+/** The line of the site `id` in `list`. */
+function rowOf(list: HTMLUListElement | null, id: string): HTMLElement | null {
+  return list?.querySelector<HTMLElement>(`li[data-site="${CSS.escape(id)}"]`) ?? null;
+}
+
 const labelOf = (data: FormData) => String(data.get('label') ?? '').trim();
 
 export function SitesSection(props: { workspace: string; tree: ApiState<EquipmentTree> }) {
@@ -43,9 +55,22 @@ export function SitesSection(props: { workspace: string; tree: ApiState<Equipmen
   const status = useStatus();
   const [renaming, setRenaming] = useState<string | null>(null);
   const [added, setAdded] = useState(0);
+  const list = useRef<HTMLUListElement>(null);
+  const later = useFocusLater();
+  /** The site just moved and the way it went, until the tree with it is there. */
+  const [moved, setMoved] = useState<{ id: string; move: 'up' | 'down'; before: EquipmentTree | null } | null>(null);
   const { tree } = props;
   const nodes = tree.data?.nodes ?? [];
   const sites = nodes.filter((node) => node.parentId === null && node.resourceId === null);
+
+  // At either end the button pressed is off: the focus goes to the way back, rather than nowhere.
+  useEffect(() => {
+    if (!moved || tree.data === moved.before) return;
+    setMoved(null);
+    const row = rowOf(list.current, moved.id);
+    const buttons = [...(row?.querySelectorAll<HTMLButtonElement>('button[data-move]:not(:disabled)') ?? [])];
+    (buttons.find((button) => button.dataset.move === moved.move) ?? buttons[0])?.focus();
+  }, [moved, tree.data]);
 
   /** One change, then the tree read again; a refusal is said as a sentence. */
   const change = async (work: () => Promise<unknown>, done: string, focus: boolean) => {
@@ -55,10 +80,11 @@ export function SitesSection(props: { workspace: string; tree: ApiState<Equipmen
     } catch (error) {
       status.refuse(error);
       tree.reload();
-      return;
+      return false;
     }
     status.say(done, focus);
     tree.reload();
+    return true;
   };
 
   const named = (data: FormData) => {
@@ -85,92 +111,106 @@ export function SitesSection(props: { workspace: string; tree: ApiState<Equipmen
     tree.reload();
   };
 
-  const move = (site: EquipmentNode, place: { parent_id: null; position: number }) =>
-    change(
+  const move = async (site: EquipmentNode, how: 'up' | 'down', place: { parent_id: null; position: number }) => {
+    const before = tree.data ?? null;
+    const done = await change(
       () => unwrap(library.PATCH('/v1/nodes/{node_id}', { params: { path: { node_id: site.id } }, body: place })),
       t('app.equipment.settings.siteMoved', { name: site.label ?? '' }),
       false,
     );
+    if (done) setMoved({ id: site.id, move: how, before });
+  };
+
+  /** Closes a site's form without a change: the focus goes back to the actions it was opened from. */
+  const keepName = (site: EquipmentNode) => {
+    setRenaming(null);
+    later(() => rowOf(list.current, site.id)?.querySelector<HTMLElement>('button[data-actions]')?.focus());
+  };
+
+  const siteLine = (site: EquipmentNode) => {
+    const name = site.label ?? '';
+    const up = siteMove(nodes, site.id, 'up');
+    const down = siteMove(nodes, site.id, 'down');
+    return (
+      <>
+        <Box
+          component="span"
+          data-name=""
+          sx={{ flex: '1 1 8rem', minWidth: 0, fontWeight: 600, overflowWrap: 'anywhere' }}
+        >
+          {name}
+        </Box>
+        <EntryActions name={name}>
+          <Button onClick={() => setRenaming(site.id)}>{t('app.equipment.settings.rename')}</Button>
+          <Button data-move="up" disabled={up === null} onClick={() => up && void move(site, 'up', up)}>
+            {t('app.equipment.settings.moveUp')}
+          </Button>
+          <Button data-move="down" disabled={down === null} onClick={() => down && void move(site, 'down', down)}>
+            {t('app.equipment.settings.moveDown')}
+          </Button>
+          <ConfirmButton
+            label={t('app.equipment.settings.remove')}
+            confirm={t('app.equipment.settings.removeSite')}
+            question={t('app.equipment.settings.removeSiteQuestion')}
+            onConfirm={() =>
+              void change(() => removeGroup(products, site.id), t('app.equipment.settings.siteRemoved', { name }), true)
+            }
+          />
+        </EntryActions>
+      </>
+    );
+  };
 
   return (
     <Section title={t('app.equipment.settings.sites')} status={status}>
-      <p className="field-hint">{t('app.equipment.settings.sitesHint')}</p>
+      <Hint>{t('app.equipment.settings.sitesHint')}</Hint>
       <Loaded loading={tree.loading && !tree.data} problem={tree.data ? null : tree.problem} reload={tree.reload}>
         {sites.length === 0 ? (
-          <p className="admin-empty">{t('app.equipment.settings.noSites')}</p>
+          <Empty title={t('app.equipment.settings.noSites')} />
         ) : (
-          <ul className="equipment-sites">
-            {sites.map((site) => {
-              const name = site.label ?? '';
-              const up = siteMove(nodes, site.id, 'up');
-              const down = siteMove(nodes, site.id, 'down');
-              return (
-                <li key={site.id}>
-                  <span className="equipment-site-name">{name}</span>
-                  <RowActions name={name}>
-                    <button key="rename" type="button" className="button" onClick={() => setRenaming(site.id)}>
-                      {t('app.equipment.settings.rename')}
-                    </button>
-                    <button
-                      key="up"
-                      type="button"
-                      className="button"
-                      disabled={up === null}
-                      onClick={() => up && void move(site, up)}
-                    >
-                      {t('app.equipment.settings.moveUp')}
-                    </button>
-                    <button
-                      key="down"
-                      type="button"
-                      className="button"
-                      disabled={down === null}
-                      onClick={() => down && void move(site, down)}
-                    >
-                      {t('app.equipment.settings.moveDown')}
-                    </button>
-                    <ConfirmButton
-                      key="remove"
-                      label={t('app.equipment.settings.remove')}
-                      confirm={t('app.equipment.settings.removeSite')}
-                      question={t('app.equipment.settings.removeSiteQuestion')}
-                      onConfirm={() =>
-                        void change(
-                          () => removeGroup(products, site.id),
-                          t('app.equipment.settings.siteRemoved', { name }),
-                          true,
-                        )
-                      }
-                    />
-                  </RowActions>
-                  {renaming === site.id && (
+          <Rows ref={list}>
+            {sites.map((site) => (
+              <li key={site.id} data-site={site.id}>
+                {renaming === site.id ? (
+                  <Box sx={{ flex: '1 1 100%', pt: 0.5 }}>
                     <Form
-                      label={t('app.equipment.settings.renameSite', { name })}
+                      label={t('app.equipment.settings.renameSite', { name: site.label ?? '' })}
                       submit={t('app.save')}
                       onSubmit={(data) => rename(site, data)}
                       actions={
-                        <button type="button" className="button" onClick={() => setRenaming(null)}>
+                        <Button variant="text" onClick={() => keepName(site)}>
                           {t('app.cancel')}
-                        </button>
+                        </Button>
                       }
                     >
-                      <Field name="label" label={t('app.equipment.settings.siteName')} defaultValue={name} required />
+                      <Field
+                        name="label"
+                        label={t('app.equipment.settings.siteName')}
+                        defaultValue={site.label ?? ''}
+                        required
+                        // The form opens in place of the action that asked for it.
+                        autoFocus
+                      />
                     </Form>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
+                  </Box>
+                ) : (
+                  siteLine(site)
+                )}
+              </li>
+            ))}
+          </Rows>
         )}
       </Loaded>
-      <Form
-        key={added}
-        label={t('app.equipment.settings.addSite')}
-        submit={t('app.equipment.settings.addSite')}
-        onSubmit={add}
-      >
-        <Field name="label" label={t('app.equipment.settings.newSite')} required />
-      </Form>
+      <Box sx={{ mt: 2.5 }}>
+        <Form
+          key={added}
+          label={t('app.equipment.settings.addSite')}
+          submit={t('app.equipment.settings.addSite')}
+          onSubmit={add}
+        >
+          <Field name="label" label={t('app.equipment.settings.newSite')} required />
+        </Form>
+      </Box>
     </Section>
   );
 }

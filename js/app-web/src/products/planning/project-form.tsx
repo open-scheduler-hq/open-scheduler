@@ -20,9 +20,9 @@ import { DayField } from '../../ui/day-field';
 import { Field, SelectField } from '../../ui/field';
 import { Form } from '../../ui/form';
 import { Notice } from '../../ui/notice';
+import { Pair } from '../../ui/pair';
 import { productBase } from '../addresses';
 import type { PlanningData, PlanningProject, ProjectStatus } from './data';
-import { Pair } from './parts';
 import { PLANNING } from './words';
 
 type ProjectIn = components['schemas']['ProjectIn'];

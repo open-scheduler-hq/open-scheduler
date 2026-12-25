@@ -15,14 +15,14 @@ import type { BookingTypeOut, BookingTypePatch } from '../../api/types';
 import { useApi } from '../../api/use-api';
 import { useI18n } from '../../i18n/provider';
 import { readAll } from '../../reads/pages';
-import { Rows } from '../../reads/rows';
+import { EntryText, Rows, Wide } from '../../reads/rows';
 import { useClients } from '../../session/session';
 import { CheckboxField, Field } from '../../ui/field';
 import { Form } from '../../ui/form';
 import { Notice } from '../../ui/notice';
 import { Section, useStatus } from '../parts/section';
 import type { LeaveData, SectionProps } from './data';
-import { EntryName, EntryText, Hint, Wide } from './parts';
+import { EntryName, Hint } from './parts';
 
 type Stages = NonNullable<BookingTypePatch['approval_stages']>;
 type Translate = (code: string, params?: Record<string, unknown>) => string;

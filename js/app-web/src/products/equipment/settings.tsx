@@ -5,15 +5,19 @@
  * opening hours and the qualification mark go through the plugin; a category's step, approval and hand-over through
  * the core's booking type (only those, never its rules); its limit per person is a quota. Back is the browser's back.
  */
+import MuiLink from '@mui/material/Link';
 import { Link, useSearchParams } from 'react-router';
 import type { ApiState } from '../../api/use-api';
 import { useI18n } from '../../i18n/provider';
+import { Rows } from '../../reads/rows';
+import { Empty } from '../../ui/empty';
 import { Loaded } from '../../ui/loaded';
-import { Page } from '../../ui/page';
+import { Page, Readable } from '../../ui/page';
 import type { BuiltinPageProps } from '../builtin';
 import { Section, useStatus } from '../parts/section';
 import { InEquipmentZone } from './book';
 import { type EquipmentData, useEquipment } from './data';
+import { Hint, ItemTile } from './parts';
 import { CategorySettings } from './settings-category';
 import { OpeningHoursSection } from './settings-hours';
 import { ItemSettings } from './settings-item';
@@ -33,14 +37,20 @@ export function SettingsPage(props: BuiltinPageProps) {
   const equipment = useEquipment(props.workspace);
   const { data } = equipment;
   return (
-    <Page title={props.title}>
-      <Loaded loading={equipment.loading && !data} problem={data ? null : equipment.problem} reload={equipment.reload}>
-        {data && (
-          <InEquipmentZone zone={data.zone}>
-            <SettingsView workspace={props.workspace} data={data} reload={equipment.reload} />
-          </InEquipmentZone>
-        )}
-      </Loaded>
+    <Page wide title={props.title}>
+      <Readable>
+        <Loaded
+          loading={equipment.loading && !data}
+          problem={data ? null : equipment.problem}
+          reload={equipment.reload}
+        >
+          {data && (
+            <InEquipmentZone zone={data.zone}>
+              <SettingsView workspace={props.workspace} data={data} reload={equipment.reload} />
+            </InEquipmentZone>
+          )}
+        </Loaded>
+      </Readable>
     </Page>
   );
 }
@@ -67,21 +77,26 @@ function CategoriesSection(props: { data: EquipmentData }) {
   const categories = props.data.allCategories;
   return (
     <Section title={t('app.equipment.settings.categories')} status={status}>
-      <p className="field-hint">{t('app.equipment.settings.categoriesHint')}</p>
+      <Hint>{t('app.equipment.settings.categoriesHint')}</Hint>
       {categories.length === 0 ? (
-        <p className="admin-empty">{t('app.equipment.settings.noCategories')}</p>
+        <Empty title={t('app.equipment.settings.noCategories')} />
       ) : (
-        <ul className="equipment-settings-categories">
+        <Rows>
           {categories.map((category) => (
             <li key={category.id}>
-              <Link to={{ search: `?${new URLSearchParams({ category: category.id })}` }}>
+              <ItemTile name={category.name} categories={categories} category={category.id} size={36} />
+              <MuiLink
+                component={Link}
+                to={{ search: `?${new URLSearchParams({ category: category.id })}` }}
+                sx={{ flex: '1 1 0', minWidth: 0, fontWeight: 600, color: 'text.primary', overflowWrap: 'anywhere' }}
+              >
                 {category.archived
                   ? t('app.equipment.settings.archivedCategory', { name: category.name })
                   : category.name}
-              </Link>
+              </MuiLink>
             </li>
           ))}
-        </ul>
+        </Rows>
       )}
     </Section>
   );

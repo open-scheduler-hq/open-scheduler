@@ -148,17 +148,20 @@ def find_items(
     site: uuid.UUID | None,
     free: bool,
     amount: Decimal | None,
+    q: str | None,
     cursor: str | None,
     limit: int,
 ) -> FoundPage:
-    """The page of items from `cursor` on, of `category` and under `site` when given; `free`: only those without issues.
-    Reads on until `limit` items are found or `MAX_LOOKED` were looked at."""
+    """The page of items from `cursor` on, of `category` and under `site` when given; `free`: only those without issues;
+    `q`: only those with it in their name or their place, ignoring case and the spaces around it. Reads on until
+    `limit` items are found or `MAX_LOOKED` were looked at."""
     now = session.now()
     if start < now:
         raise _invalid("start", "past")
     if end <= start:
         raise _invalid("end", "not_after_start")
     offset = _offset(cursor)
+    needle = q.strip().casefold() if q else ""
     workspace_id = equipment_workspace_id(session)
     workspace = session.workspaces.get(workspace_id)
     tz = zone(workspace.time_zone)
@@ -199,7 +202,9 @@ def find_items(
             (
                 _Candidate(r, kinds[r.resource_type_id], paths[r.id], r.id in marked)
                 for r in resources
-                if r.user_id is None and (r.active_until is None or r.active_until >= last_day)
+                if r.user_id is None
+                and (r.active_until is None or r.active_until >= last_day)
+                and (not needle or any(needle in text.casefold() for text in (r.name, *paths[r.id])))
             ),
             key=lambda c: (order[c.category.resource_type_id], name_order(c.resource.name), str(c.resource.id)),
         )[offset:]

@@ -4,20 +4,28 @@
  * needs a qualification (switched in Settings), its CSV download and import, and deleting it after one question, which
  * the server refuses while it has items or bookings and the row says so.
  */
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import MuiLink from '@mui/material/Link';
+import MenuItem from '@mui/material/MenuItem';
+import Typography from '@mui/material/Typography';
 import type { Problem } from '@open-scheduler/core';
 import { useId, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { AdminList, useFocusLater } from '../../admin/list';
+import { AdminList, ConfirmEntry, RowRefusal, useFocusLater } from '../../admin/list';
+import { StatusLine } from '../../admin/status-line';
 import { problemOf, unwrap } from '../../api/problems';
 import { useI18n } from '../../i18n/provider';
 import { useClients } from '../../session/session';
-import { ConfirmButton } from '../../ui/confirm-button';
 import { Loaded } from '../../ui/loaded';
+import { MenuButton } from '../../ui/menu-button';
 import type { CatalogueViewProps } from './catalogue';
-import { CatalogueTree, catalogueHref, RowMenu } from './catalogue-tree';
+import { CatalogueTree } from './catalogue-tree';
 import type { EquipmentCategory } from './data';
-import { DownloadItemsButton } from './items-download';
+import { DownloadItemsEntry } from './items-download';
+import { ItemTile } from './parts';
 import { type EquipmentTree, useEquipmentTree } from './tree';
+import { catalogueHref } from './view';
 
 export function CatalogueHome(props: CatalogueViewProps) {
   const { t } = useI18n();
@@ -31,7 +39,9 @@ export function CatalogueHome(props: CatalogueViewProps) {
   return (
     <>
       <section aria-labelledby={itemsId}>
-        <h2 id={itemsId}>{t('app.equipment.admin.items')}</h2>
+        <Typography variant="h2" id={itemsId} sx={{ mb: 1.5 }}>
+          {t('app.equipment.admin.items')}
+        </Typography>
         <Loaded loading={tree.loading && !tree.data} problem={tree.problem} reload={tree.reload}>
           {tree.data && (
             <CatalogueTree
@@ -85,16 +95,14 @@ function Categories(props: CatalogueViewProps & { tree: EquipmentTree | undefine
   };
 
   return (
-    <section className="admin-section" aria-labelledby={id}>
-      <h2 id={id}>{t('app.equipment.catalogue.categories')}</h2>
-      <p className="list-note" role="status" tabIndex={-1} ref={statusLine}>
-        {note}
-      </p>
-      <div className="admin-toolbar">
-        <Link className="button" to={catalogueHref(props.organization, '?category=new')}>
-          {t('app.equipment.catalogue.addCategory')}
-        </Link>
-      </div>
+    <Box component="section" aria-labelledby={id} sx={{ mt: 5 }}>
+      <Typography variant="h2" id={id} sx={{ mb: 1.5 }}>
+        {t('app.equipment.catalogue.categories')}
+      </Typography>
+      <StatusLine ref={statusLine}>{note}</StatusLine>
+      <Button component={Link} to={catalogueHref(props.organization, '?category=new')}>
+        {t('app.equipment.catalogue.addCategory')}
+      </Button>
       <AdminList<EquipmentCategory>
         caption={t('app.equipment.catalogue.categories')}
         empty={t('app.equipment.catalogue.noCategories')}
@@ -105,17 +113,34 @@ function Categories(props: CatalogueViewProps & { tree: EquipmentTree | undefine
             key: 'name',
             label: t('app.equipment.catalogue.name'),
             cell: (category) => (
-              <>
-                <Link to={catalogueHref(props.organization, `?category=${encodeURIComponent(category.id)}`)}>
-                  {category.name}
-                </Link>
-                {category.qualificationRequired && (
-                  <span className="catalogue-category-note">{t('app.equipment.catalogue.needsQualification')}</span>
-                )}
-                {category.archived && (
-                  <span className="catalogue-category-note">{t('app.equipment.catalogue.archived')}</span>
-                )}
-              </>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                <ItemTile name="" categories={props.data.allCategories} category={category.id} size={32} />
+                <span>
+                  <MuiLink
+                    component={Link}
+                    to={catalogueHref(props.organization, `?category=${encodeURIComponent(category.id)}`)}
+                    sx={{ color: 'text.primary', fontWeight: 550 }}
+                  >
+                    {category.name}
+                  </MuiLink>
+                  {[
+                    category.qualificationRequired && t('app.equipment.catalogue.needsQualification'),
+                    category.archived && t('app.equipment.catalogue.archived'),
+                  ].map(
+                    (words) =>
+                      words && (
+                        <Typography
+                          key={words}
+                          component="span"
+                          variant="body2"
+                          sx={{ display: 'block', color: 'text.secondary' }}
+                        >
+                          {words}
+                        </Typography>
+                      ),
+                  )}
+                </span>
+              </Box>
             ),
           },
           {
@@ -132,31 +157,31 @@ function Categories(props: CatalogueViewProps & { tree: EquipmentTree | undefine
         ]}
         actions={(category) => (
           <>
-            <RowMenu name={category.name}>
-              {props.tree && <DownloadItemsButton key="download" category={category} tree={props.tree} />}
-              <Link
-                key="import"
-                className="button"
-                to={catalogueHref(props.organization, `?import=${encodeURIComponent(category.id)}`)}
-              >
-                {t('app.equipment.catalogue.importCsv')}
-              </Link>
-              <ConfirmButton
-                key="delete"
-                label={t('app.equipment.catalogue.deleteCategory')}
-                confirm={t('app.equipment.catalogue.deleteCategoryConfirm')}
-                question={t('app.equipment.catalogue.deleteCategoryQuestion')}
-                onConfirm={() => void remove(category)}
-              />
-            </RowMenu>
-            {refusal?.id === category.id && (
-              <p className="field-error" role="alert">
-                {translator.formatProblem(refusal.problem)}
-              </p>
-            )}
+            <MenuButton label={t('app.admin.actions')} ariaLabel={t('app.admin.actionsFor', { name: category.name })}>
+              {(close) => [
+                props.tree && <DownloadItemsEntry key="download" category={category} tree={props.tree} close={close} />,
+                <MenuItem
+                  key="import"
+                  component={Link}
+                  to={catalogueHref(props.organization, `?import=${encodeURIComponent(category.id)}`)}
+                  onClick={close}
+                >
+                  {t('app.equipment.catalogue.importCsv')}
+                </MenuItem>,
+                <ConfirmEntry
+                  key="delete"
+                  label={t('app.equipment.catalogue.deleteCategory')}
+                  confirm={t('app.equipment.catalogue.deleteCategoryConfirm')}
+                  question={t('app.equipment.catalogue.deleteCategoryQuestion')}
+                  onConfirm={() => void remove(category)}
+                  close={close}
+                />,
+              ]}
+            </MenuButton>
+            {refusal?.id === category.id && <RowRefusal>{translator.formatProblem(refusal.problem)}</RowRefusal>}
           </>
         )}
       />
-    </section>
+    </Box>
   );
 }

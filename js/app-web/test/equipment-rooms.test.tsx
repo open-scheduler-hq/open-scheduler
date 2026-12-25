@@ -9,7 +9,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { forbiddenIn } from '../src/products/equipment/admin-words';
 import type { equipmentRegistry } from '../src/products/equipment/words';
 import { pluginOut, resourceOut } from './admin';
-import { addSheet, removeSheets } from './css';
 import { BORROWER, EQUIPMENT_WORKSPACE, equipmentBooking, isDryRun, ROOMS } from './equipment';
 import { ADMIN_NODES, ADMIN_RESOURCES, adminWorld, pageText, resourcesAnswer } from './equipment-admin';
 import { csvMessages, type Handler, json, productsMessages, refused } from './fake-api';
@@ -207,13 +206,13 @@ describe('the rooms', () => {
     const none = ADMIN_RESOURCES.filter((resource) => resource.resource_type_id !== 'rt-room');
     const admin = renderApp('/o/a/equipment/calendar', world({ resources: none }));
     expect(await screen.findByText('There are no meeting rooms yet.')).toBeTruthy();
-    const link = screen.getByRole('link', { name: 'Add one in the Catalogue.' });
+    const link = screen.getByRole('link', { name: 'Add one in the Catalogue' });
     expect(link.getAttribute('href')).toBe('/o/a/equipment/catalogue');
     expect(screen.queryByTestId('calendar')).toBeNull();
     admin.unmount();
     renderApp('/o/a/equipment/calendar', world({ held: BORROWER, resources: none }));
     expect(await screen.findByText('There are no meeting rooms yet.')).toBeTruthy();
-    expect(screen.queryByRole('link', { name: 'Add one in the Catalogue.' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Add one in the Catalogue' })).toBeNull();
   });
 });
 
@@ -516,20 +515,14 @@ describe('the words', () => {
   });
 });
 
-describe('the style sheet', () => {
-  afterEach(() => {
-    removeSheets();
-    document.body.innerHTML = '';
-  });
-
-  it('draws the period’s moves without the box a field set has, as the view switch beside them', () => {
-    addSheet();
-    document.body.innerHTML =
-      '<fieldset class="equipment-rooms-nav"></fieldset><fieldset class="view-switch"></fieldset>';
-    const of = (selector: string) => getComputedStyle(document.querySelector(selector) as Element);
+describe('how the bar looks', () => {
+  it('groups the period’s moves without the box a field set has, as the view switch beside them', async () => {
+    renderApp('/o/a/equipment/calendar', world());
+    const moves = getComputedStyle(await screen.findByRole('group', { name: 'Period' }));
+    const views = getComputedStyle(screen.getByRole('group', { name: 'View' }));
     for (const property of ['marginTop', 'marginLeft', 'paddingTop', 'paddingLeft', 'borderTopWidth'] as const) {
-      expect(of('.equipment-rooms-nav')[property]).toBe(of('.view-switch')[property]);
+      expect(moves[property]).toBe(views[property]);
     }
-    expect(of('.equipment-rooms-nav').paddingLeft).toBe('0px');
+    expect(Number.parseFloat(moves.paddingLeft) || 0).toBe(0);
   });
 });

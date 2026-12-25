@@ -6,10 +6,11 @@
  */
 import type { Schemas } from '@open-scheduler/core';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { components } from '../src/api/products-schema';
 import { forbiddenIn } from '../src/products/equipment/admin-words';
 import { quotaOut, sent } from './admin';
+import { choose, chosen, mouse, setTime } from './controls';
 import {
   CATALOGUE,
   EQUIPMENT_STATE,
@@ -255,6 +256,7 @@ async function open(path: string, api = world()) {
 }
 
 beforeEach(() => window.localStorage.clear());
+afterEach(() => vi.restoreAllMocks());
 
 describe('a category’s limits', () => {
   it('reads P2D as 2 days, and writes 2 days as P2D', async () => {
@@ -270,6 +272,30 @@ describe('a category’s limits', () => {
     expect(
       sent(api.requests, 'PUT', `${PLUGIN}/categories/rt-instrument/rules`).map((request) => request.body),
     ).toEqual([{ notice: { min: 'P2D', max: 'P60D' }, duration: { min: 'PT1H', max: 'P2D' } }]);
+  });
+
+  it('with a mouse, takes a unit, a step and a hand-over from their lists', async () => {
+    mouse();
+    const { api } = await open('?category=rt-instrument');
+    const limits = await section('Booking limits');
+    const longest = groupOf(limits, 'How long', 'At most');
+    const unit = within(longest).getByRole('combobox', { name: 'Unit' });
+    expect(chosen(unit)).toBe('days');
+    fireEvent.change(within(longest).getByLabelText('Number'), { target: { value: '3' } });
+    await choose(unit, 'weeks');
+    save(limits);
+    expect(await limits.findByText('Saved.')).toBeTruthy();
+    expect(sent(api.requests, 'PUT', `${PLUGIN}/categories/rt-instrument/rules`).map((r) => r.body)).toEqual([
+      { notice: { min: 'P1D', max: 'P60D' }, duration: { min: 'PT1H', max: 'P3W' } },
+    ]);
+    const bookings = await section('Bookings');
+    await choose(bookings.getByRole('combobox', { name: 'Times in steps of' }), '15 minutes');
+    await choose(bookings.getByRole('combobox', { name: 'Hand-over' }), 'By the borrower');
+    save(bookings);
+    expect(await bookings.findByText('Saved.')).toBeTruthy();
+    expect(sent(api.requests, 'PATCH', '/api/v1/booking-types/bt-instrument').map((r) => r.body)).toEqual([
+      { minute_step: 15, handover: 'self' },
+    ]);
   });
 
   it('keeps a rule set in Advanced: the page never sends rules through the core', async () => {
@@ -589,6 +615,19 @@ describe('a category’s limit per person', () => {
     await waitFor(() => expect(sent(api.requests, 'DELETE', '/api/v1/quotas/q-new')).toHaveLength(1));
   });
 
+  it('with a mouse, is made for a month, picked from its list', async () => {
+    mouse();
+    const { api } = await open('?category=rt-instrument');
+    const part = await limit();
+    fireEvent.change(part.getByLabelText('Hours one person may book'), { target: { value: '10' } });
+    await choose(part.getByRole('combobox', { name: 'Per' }), 'Month');
+    save(part);
+    expect(await part.findByText('Saved.')).toBeTruthy();
+    expect(sent(api.requests, 'POST', '/api/v1/quotas').map((r) => r.body)).toEqual([
+      expect.objectContaining({ allowance: 10, period: 'month' }),
+    ]);
+  });
+
   it('is changed, not made twice, when it is saved again before it is read', async () => {
     const { api } = await open('?category=rt-instrument');
     api.route('GET /api/v1/quotas', unanswered);
@@ -776,6 +815,37 @@ describe('own opening hours', () => {
     expect(await part.findByText('Saved.')).toBeTruthy();
     expect(sent(api.requests, 'PUT', `${PLUGIN}/items/r-microscope/hours`).map((r) => r.body)).toEqual([
       { weeks: [{ from: null, days: { mon: [{ start: '09:00', end: '12:00' }], tue: NINE_TO_FIVE } }] },
+    ]);
+  });
+});
+
+describe('an item’s settings, with a mouse', () => {
+  it('open from the category’s list, take an end typed key by key and a unit from its list', async () => {
+    mouse();
+    vi.spyOn(window.navigator, 'languages', 'get').mockReturnValue(['en-GB']); // 24 hours, to type a time
+    const { api, view } = await open('?category=rt-instrument');
+    const items = await section('Items with their own limits or hours');
+    await choose(items.getByRole('combobox', { name: 'Item' }), 'Microscope');
+    fireEvent.click(items.getByRole('button', { name: 'Open its settings' }));
+    await waitFor(() => expect(view.location()).toBe('/o/a/equipment/settings?item=r-microscope'));
+
+    const hours = await section('Opening hours');
+    fireEvent.click(await hours.findByRole('radio', { name: 'Its own opening hours' }));
+    await setTime(within(hours.getByRole('group', { name: 'Monday' })).getByLabelText('End'), '12:00');
+    save(hours);
+    expect(await hours.findByText('Saved.')).toBeTruthy();
+    expect(sent(api.requests, 'PUT', `${PLUGIN}/items/r-microscope/hours`).map((r) => r.body)).toEqual([
+      { weeks: [{ from: null, days: { mon: [{ start: '09:00', end: '12:00' }], tue: NINE_TO_FIVE } }] },
+    ]);
+
+    const limits = await section('Booking limits');
+    fireEvent.click(choice(limits, 'How long', 'Its own'));
+    const longest = within(groupOf(limits, 'How long', 'At most'));
+    await choose(longest.getByRole('combobox', { name: 'Unit' }), 'weeks');
+    save(limits);
+    expect(await limits.findByText('Saved.')).toBeTruthy();
+    expect(sent(api.requests, 'PUT', `${PLUGIN}/items/r-microscope/rules`).map((r) => r.body)).toEqual([
+      { notice: null, duration: { min: 'PT1H', max: 'P2W' } },
     ]);
   });
 });

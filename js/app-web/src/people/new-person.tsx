@@ -6,6 +6,7 @@ import { useI18n } from '../i18n/provider';
 import { usePlugins } from '../plugins/load';
 import { useClients } from '../session/session';
 import { Loaded } from '../ui/loaded';
+import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
 import { canWritePeople, useDirectory } from './directory';
 import { PersonForm } from './person-form';
@@ -23,13 +24,13 @@ export function NewPersonPage() {
   const base = `/o/${encodeURIComponent(org)}`;
   if (directory && !canWritePeople(directory)) {
     return (
-      <Page title={t('app.people.new.title')}>
-        <p>{t('app.people.new.managersOnly')}</p>
+      <Page title={t('app.people.new.title')} wide>
+        <Notice kind="info">{t('app.people.new.managersOnly')}</Notice>
       </Page>
     );
   }
   return (
-    <Page title={t('app.people.new.title')}>
+    <Page title={t('app.people.new.title')} wide>
       <Loaded
         loading={type.loading || locations.loading}
         problem={type.problem ?? locations.problem}

@@ -6,7 +6,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { booking, page } from './bookings';
-import { appCss } from './css';
 import { BOOKING_TYPES, ENGINE_WORDS, EQUIPMENT_WORKSPACE, equipmentWorld } from './equipment';
 import { type FakeRequest, json, refused } from './fake-api';
 import { renderApp } from './render';
@@ -171,6 +170,10 @@ describe('My bookings', () => {
     expect(late).toContain('Overdue since Jan 8, 2027, 5:00 PM');
     expect(due).toContain('Laptop');
     expect(due).toContain('Due back Jan 12, 2027, 5:00 PM');
+    // The overdue one stands out: filled in the colour of an error, the other is a quiet line.
+    const chip = (words: RegExp) => within(out).getByText(words).closest('.MuiChip-root')?.className ?? '';
+    expect(chip(/^Overdue since/)).toMatch(/MuiChip-filled.*MuiChip-colorError|MuiChip-colorError.*MuiChip-filled/);
+    expect(chip(/^Due back/)).not.toContain('colorError');
     expect(within(out).queryByRole('button', { name: 'Cancel booking' })).toBeNull();
     const headings = screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent);
     expect(headings.indexOf('On loan')).toBeLessThan(headings.indexOf('Coming up'));
@@ -248,6 +251,9 @@ describe('My bookings', () => {
   it('says when there is nothing, and never in the engine’s words', async () => {
     renderApp('/o/a/equipment/bookings', world());
     expect(await screen.findByText('You have no bookings coming up.')).toBeTruthy();
+    // The next step: to Find & book.
+    const main = within(screen.getByRole('main'));
+    expect(main.getByRole('link', { name: 'Find & book' }).getAttribute('href')).toBe('/o/a/equipment');
     expect(screen.queryByRole('heading', { name: 'On loan' })).toBeNull();
     expect(ENGINE_WORDS.test(document.body.textContent ?? '')).toBe(false);
   });
@@ -326,22 +332,5 @@ describe('the approvals', () => {
     );
     await waitFor(() => expect(decisions()).toHaveLength(3));
     expect(seen).toHaveLength(0);
-  });
-});
-
-describe('the style sheet', () => {
-  it('makes an overdue loan’s line stand out, as an item’s page does', () => {
-    const css = appCss();
-    const style = document.createElement('style');
-    style.textContent = css;
-    document.head.append(style);
-    document.body.innerHTML = '<span class="loan-due overdue">Overdue</span><span class="loan-due">Due</span>';
-    const [overdue, due] = [...document.querySelectorAll('.loan-due')].map((element) => getComputedStyle(element));
-    expect(overdue?.fontWeight).toBe('600');
-    expect(due?.fontWeight).not.toBe('600');
-    // jsdom resolves no var(): the danger color, light and dark, is the rule's.
-    expect(css).toMatch(/\.loan-due\.overdue \{[^}]*color: var\(--os-app-danger\);/);
-    style.remove();
-    document.body.innerHTML = '';
   });
 });

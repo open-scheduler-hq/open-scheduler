@@ -5,19 +5,38 @@
  * principals, which needs `principals.search`: someone without it reads "an account" and gets no picker. An account
  * id is never shown.
  */
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Card from '@mui/material/Card';
+import Typography from '@mui/material/Typography';
 import type { Problem } from '@open-scheduler/core';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { PersonPicker } from '../admin/person-picker';
 import { problemOf, unwrap } from '../api/problems';
 import type { PeopleInvitationOut, Person } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
+import { Actions } from '../ui/actions';
+import { Notice } from '../ui/notice';
 import { type Invited, invitePeople } from './invite';
+import { Part } from './parts';
 
 /** Whether the answer says the caller can't name or find accounts. */
 function cantSearch(problem: Problem | null): boolean {
   return problem?.status === 403 || problem?.status === 501;
+}
+
+/** What stands, and at its right what can be done about it. */
+function Stands(props: { children: ReactNode; action?: ReactNode }) {
+  return (
+    <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px 16px' }}>
+      <Box component="span" sx={{ flex: '1 1 14rem', minWidth: 0, overflowWrap: 'anywhere' }}>
+        {props.children}
+      </Box>
+      {props.action}
+    </Box>
+  );
 }
 
 export function AccountSection(props: {
@@ -32,7 +51,7 @@ export function AccountSection(props: {
   const { library, app, products } = useClients();
   const { person } = props;
   const [problem, setProblem] = useState<Problem | null>(null);
-  const [note, setNote] = useState<string | null>(null);
+  const [note, setNote] = useState<{ text: string; done: boolean } | null>(null);
   const [picking, setPicking] = useState(false);
   const [blind, setBlind] = useState(false); // the principals answered 403 or 501
   const ids = [person.user_id, person.link_conflict_user_id].filter((id): id is string => !!id);
@@ -92,13 +111,13 @@ export function AccountSection(props: {
     act(async () => {
       const answer: Invited = await invitePeople(app, [person.id]);
       if (answer.problem) setProblem(answer.problem);
-      else if (answer.invited.length > 0) setNote(t('app.people.invitedOne'));
+      else if (answer.invited.length > 0) setNote({ text: t('app.people.invitedOne'), done: true });
       for (const skipped of answer.skipped) {
-        setNote(
+        const text =
           skipped.reason === 'limit'
             ? t('app.people.limit', { count: 1 })
-            : t(`app.people.skip.${skipped.reason}`, { name: person.name }),
-        );
+            : t(`app.people.skip.${skipped.reason}`, { name: person.name });
+        setNote({ text, done: false });
       }
       props.onInvitations();
     });
@@ -112,78 +131,78 @@ export function AccountSection(props: {
         );
       } catch (error) {
         if (problemOf(error).problem?.code !== 'invitation.not_found') throw error;
-        setNote(t('app.people.alreadyAnswered'));
+        setNote({ text: t('app.people.alreadyAnswered'), done: false });
       }
       props.onInvitations();
     });
 
+  const linking = !person.user_id && props.manage && !blind;
+  const inviting = !person.user_id && props.invite && !person.former;
   const linkedName = person.user_id ? nameOf(person.user_id) : null;
   const conflictName = person.link_conflict_user_id ? nameOf(person.link_conflict_user_id) : null;
   const day = new Intl.DateTimeFormat(tag, { dateStyle: 'medium' });
   return (
-    <section className="person-account" aria-labelledby="person-account">
-      <h2 id="person-account">{t('app.people.accountTitle')}</h2>
-      {person.user_id ? (
-        <p>
-          {linkedName ? t('app.people.linkedTo', { name: linkedName }) : t('app.people.linkedToAn')}{' '}
-          {props.manage && (
-            <button type="button" className="button" onClick={() => void unlink()}>
-              {t('app.people.unlink')}
-            </button>
-          )}
-        </p>
-      ) : (
-        <p>{t('app.people.noAccount')}</p>
-      )}
-      {person.email_differs === true && <p className="notice warning">{t('app.people.emailDiffers')}</p>}
-      {person.link_conflict_user_id && (
-        <p className="notice warning">
-          {t('app.people.linkConflict', { name: conflictName ?? t('app.people.anAccount') })}
-        </p>
-      )}
-      {!person.user_id && props.manage && !blind && !picking && (
-        <p>
-          <button type="button" className="button" onClick={() => setPicking(true)}>
-            {t('app.people.linkAccount')}
-          </button>
-        </p>
-      )}
-      {!person.user_id && props.manage && !blind && picking && (
-        <PersonPicker
-          label={t('app.people.accountPick')}
-          onPick={(picked) => void link(picked.id)}
-          search={async (q, signal) => {
-            try {
-              const found = await unwrap(
-                library.GET('/v1/principals', { params: { query: { query: q, kind: ['user'] } }, signal }),
-              );
-              return { people: found.map((item) => ({ id: item.id, display_name: item.name })), more: false };
-            } catch (error) {
-              if (cantSearch(problemOf(error).problem)) setBlind(true);
-              throw error;
+    <Part aria-labelledby="person-account">
+      <Typography variant="h2" id="person-account" sx={{ mb: 1.5 }}>
+        {t('app.people.accountTitle')}
+      </Typography>
+      <Card sx={{ display: 'grid', gap: 2, p: 2.5 }}>
+        <Stands
+          action={
+            person.user_id && props.manage && <Button onClick={() => void unlink()}>{t('app.people.unlink')}</Button>
+          }
+        >
+          {!person.user_id
+            ? t('app.people.noAccount')
+            : linkedName
+              ? t('app.people.linkedTo', { name: linkedName })
+              : t('app.people.linkedToAn')}
+        </Stands>
+        {person.email_differs === true && <Notice kind="warning">{t('app.people.emailDiffers')}</Notice>}
+        {person.link_conflict_user_id && (
+          <Notice kind="warning">
+            {t('app.people.linkConflict', { name: conflictName ?? t('app.people.anAccount') })}
+          </Notice>
+        )}
+        {inviting && props.pending && (
+          <Stands
+            action={
+              <Button onClick={() => props.pending && void withdraw(props.pending)}>{t('app.people.withdraw')}</Button>
             }
-          }}
-        />
-      )}
-      {!person.user_id &&
-        props.invite &&
-        !person.former &&
-        (props.pending ? (
-          <p>
-            {t('app.people.pendingSince', { when: day.format(new Date(props.pending.created_at)) })}{' '}
-            <button type="button" className="button" onClick={() => props.pending && void withdraw(props.pending)}>
-              {t('app.people.withdraw')}
-            </button>
-          </p>
-        ) : (
-          <p>
-            <button type="button" className="button" onClick={() => void invite()}>
-              {t('app.people.inviteOne')}
-            </button>
-          </p>
-        ))}
-      {note && <p role="status">{note}</p>}
-      {problem && <p role="alert">{translator.formatProblem(problem)}</p>}
-    </section>
+          >
+            {t('app.people.pendingSince', { when: day.format(new Date(props.pending.created_at)) })}
+          </Stands>
+        )}
+        {linking && picking && (
+          <PersonPicker
+            label={t('app.people.accountPick')}
+            onPick={(picked) => void link(picked.id)}
+            search={async (q, signal) => {
+              try {
+                const found = await unwrap(
+                  library.GET('/v1/principals', { params: { query: { query: q, kind: ['user'] } }, signal }),
+                );
+                return { people: found.map((item) => ({ id: item.id, display_name: item.name })), more: false };
+              } catch (error) {
+                if (cantSearch(problemOf(error).problem)) setBlind(true);
+                throw error;
+              }
+            }}
+          />
+        )}
+        {((linking && !picking) || (inviting && !props.pending)) && (
+          <Actions>
+            {linking && !picking && <Button onClick={() => setPicking(true)}>{t('app.people.linkAccount')}</Button>}
+            {inviting && !props.pending && <Button onClick={() => void invite()}>{t('app.people.inviteOne')}</Button>}
+          </Actions>
+        )}
+        {note && (
+          <Notice kind={note.done ? 'success' : 'info'} role="status">
+            {note.text}
+          </Notice>
+        )}
+        {problem && <Notice kind="error">{translator.formatProblem(problem)}</Notice>}
+      </Card>
+    </Part>
   );
 }

@@ -1,39 +1,19 @@
 /**
- * What more than one of Planning's pages and dialogs is made of: two fields side by side, the lists that narrow a
- * page, a name behind its colour, and what a dry run says of a form before it is sent.
+ * What more than one of Planning's pages and dialogs is made of: a name behind its colour, and what a dry run says of
+ * a form before it is sent.
  */
 import ErrorOutlineOutlined from '@mui/icons-material/ErrorOutlineOutlined';
 import WarningAmberOutlined from '@mui/icons-material/WarningAmberOutlined';
 import Box from '@mui/material/Box';
-import Chip from '@mui/material/Chip';
 import CircularProgress from '@mui/material/CircularProgress';
 import { styled } from '@mui/material/styles';
 import type { ReactNode } from 'react';
 import { useI18n } from '../../i18n/provider';
+import { Tag } from '../../ui/tag';
 import type { ProjectStatus } from './data';
-
-/** Fields side by side while they fit, under each other in a narrow window. */
-export const Pair = styled('div')({
-  display: 'grid',
-  gridTemplateColumns: 'repeat(auto-fit, minmax(min(9rem, 100%), 1fr))',
-  alignItems: 'start',
-  gap: '18px 12px',
-});
 
 /** Allocations under each other in one cell or line, without bullets. */
 export const Plain = styled('ul')({ display: 'grid', gap: 4, margin: 0, padding: 0, listStyle: 'none' });
-
-/** The lists over a page's content that narrow what it shows. */
-export const Filters = styled('div')(({ theme }) => ({
-  display: 'flex',
-  flexWrap: 'wrap',
-  // A list with a hint under it stands beside one without.
-  alignItems: 'flex-start',
-  gap: 12,
-  marginBottom: 16,
-  '& > .field': { flex: '0 1 14rem', minWidth: 'min(9rem, 100%)' },
-  [theme.breakpoints.down('sm')]: { '& > .field': { flexGrow: 1 } },
-}));
 
 /** A project's or a client's name behind its colour; the name says it all, so the colour is only seen. */
 export function Coloured(props: { color: string | null; children: ReactNode }) {
@@ -59,26 +39,6 @@ export function Coloured(props: { color: string | null; children: ReactNode }) {
         {props.children}
       </Box>
     </Box>
-  );
-}
-
-/** A word on a tint of its colour, as the bookings' own states are (`StatusChip`); without a tone, on grey. */
-export function Tag(props: { tone?: 'success' | 'warning' | 'primary'; children: string }) {
-  const { tone } = props;
-  return (
-    <Chip
-      size="small"
-      label={props.children}
-      sx={(theme) => {
-        const { palette } = theme.vars ?? theme;
-        return tone
-          ? {
-              backgroundColor: `color-mix(in srgb, ${palette[tone].main} 14%, transparent)`,
-              color: `color-mix(in srgb, ${palette[tone].main} 65%, ${palette.text.primary})`,
-            }
-          : {};
-      }}
-    />
   );
 }
 

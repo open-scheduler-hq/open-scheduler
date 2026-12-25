@@ -25,9 +25,10 @@ import { Empty } from '../../ui/empty';
 import { Loaded } from '../../ui/loaded';
 import { Notice } from '../../ui/notice';
 import { Page, Readable } from '../../ui/page';
+import { Tag } from '../../ui/tag';
 import type { BuiltinPageProps } from '../builtin';
 import { type PlanningData, usePlanning } from './data';
-import { Coloured, Plain, Tag } from './parts';
+import { Coloured, Plain } from './parts';
 import { addDays, weekStartOf } from './weeks';
 
 /** Hours as the pages write them: to the hundredth. */

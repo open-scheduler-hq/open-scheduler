@@ -13,7 +13,7 @@
  */
 import { readFileSync } from 'node:fs';
 import type { Browser, BrowserContextOptions, Locator, Page } from '@playwright/test';
-import { openRowActions } from './admin';
+import { openRowActions, rowMenuEntry } from './admin';
 import { type Api, addDays, every, invite, PEOPLE, type Person, person, signedIn } from './api';
 import { choose, dayField, expectChosen, expectDay, expectNoWords, setDay, setTime } from './controls';
 import { expect, problems, test, watch } from './fixtures';
@@ -182,31 +182,33 @@ const said = (scope: Page | Locator, text: string) => scope.getByRole('status').
 
 /** An entry of the Catalogue's tree (its own line, without what is under it) whose name is `name`. */
 function treeEntry(page: Page, name: string): Locator {
-  return page.locator('.catalogue-entry').filter({
-    has: page.locator('.catalogue-entry-name').getByText(name, { exact: true }),
+  return page.locator('[data-entry]').filter({
+    has: page.locator('[data-name]').getByText(name, { exact: true }),
   });
 }
 
 /**
  * The Catalogue's tree on a phone (M10 spec §6.3): no entry wider than the screen, and each entry's actions (a group's
- * "Add an item inside" beside its menu) on one line. The message names the entries that don't.
+ * "Add an item inside" beside its menu) on one line, their words inside them. The message names the entries that don't.
  */
 async function catalogueFits(page: Page): Promise<void> {
   const width = page.viewportSize()?.width ?? 0;
   const found = await page.evaluate((screen) => {
-    const out = [...document.querySelectorAll('.catalogue-entry')].flatMap((entry) => {
-      const name = entry.querySelector('.catalogue-entry-name')?.textContent ?? '';
-      const middles = [
-        ...entry.querySelectorAll(
-          ':scope > .catalogue-actions > button, :scope > .catalogue-actions .disclosure-button',
-        ),
-      ].map((control) => {
+    const out = [...document.querySelectorAll('[data-entry]')].flatMap((entry) => {
+      const name = entry.querySelector('[data-name]')?.textContent ?? '';
+      const controls = [
+        ...entry.querySelectorAll(':scope > div > a:not([data-name]), :scope > div > button[data-actions]'),
+      ];
+      const middles = controls.map((control) => {
         const box = control.getBoundingClientRect();
         return box.top + box.height / 2;
       });
       return [
         ...(entry.getBoundingClientRect().right > screen + 0.5 ? [`${name}: wider than the screen`] : []),
         ...(Math.max(...middles) - Math.min(...middles) > 1 ? [`${name}: its actions on more than one line`] : []),
+        ...controls
+          .filter((control) => control.scrollWidth > control.clientWidth || control.scrollHeight > control.clientHeight)
+          .map((control) => `${name}: “${control.textContent}” is wider or higher than its button`),
       ];
     });
     return { scrolled: document.documentElement.scrollWidth, out };
@@ -326,10 +328,10 @@ for (const run of RUNS) {
 
       // The tree shows it at the site with its picture.
       await page.getByRole('link', { name: t('app.equipment.catalogue.back'), exact: true }).click();
-      const cameraEntry = page.locator('.catalogue-entry').filter({
+      const cameraEntry = page.locator('[data-entry]').filter({
         has: page.getByRole('link', { name: words.item, exact: true }),
       });
-      await expect(cameraEntry.locator('img.catalogue-picture')).toHaveAttribute('src', /^blob:/);
+      await expect(cameraEntry.locator('img')).toHaveAttribute('src', /^blob:/);
       await expect(cameraEntry).toContainText(words.category);
 
       // The category's file downloads, with the item in it.
@@ -337,10 +339,10 @@ for (const run of RUNS) {
       const categoryRow = categories
         .getByRole('row')
         .filter({ has: page.getByRole('link', { name: words.category, exact: true }) });
-      await openRowActions(categoryRow);
       const downloading = page.waitForEvent('download');
-      await categoryRow.getByRole('button', { name: t('app.equipment.csv.download'), exact: true }).click();
+      await (await rowMenuEntry(categoryRow, t('app.equipment.csv.download'))).click();
       const download = await downloading;
+      await expect(page.getByRole('menu')).toHaveCount(0);
       expect(download.suggestedFilename()).toBe(`${words.category}.csv`);
       const file = readFileSync(await download.path(), 'utf8').replace(/^﻿/, '');
       const lines = file.split('\r\n').filter((line) => line !== '');
@@ -359,8 +361,7 @@ for (const run of RUNS) {
         ['', name, place, String(index + 1), '', ...Array(width - 5).fill('')].join(delimiter),
       );
       const upload = `${[...lines, ...added].join('\r\n')}\r\n`;
-      await openRowActions(categoryRow);
-      await categoryRow.getByRole('link', { name: t('app.equipment.catalogue.importCsv'), exact: true }).click();
+      await (await rowMenuEntry(categoryRow, t('app.equipment.catalogue.importCsv'))).click();
       await expect(viewHeading(page)).toHaveText(t('app.equipment.admin.import'));
       await page
         .getByLabel(t('app.equipment.import.file'), { exact: true })
@@ -392,32 +393,30 @@ for (const run of RUNS) {
       const group = treeEntry(page, words.group);
       await expect(group).toBeVisible();
       // The group's own line and the lines under it: its list entry.
-      await expect(group.locator('xpath=..').locator('.catalogue-entry-name')).toHaveText([
-        words.group,
-        ...words.imported,
-      ]);
-      const pair = page.locator('.catalogue-entry').filter({
+      await expect(group.locator('xpath=..').locator('[data-name]')).toHaveText([words.group, ...words.imported]);
+      const pair = page.locator('[data-entry]').filter({
         has: page.getByRole('link', { name: words.imported[1], exact: true }),
       });
       await expect(pair).toContainText(filled(t('app.equipment.catalogue.units'), { count: 2 }));
       // On a phone each entry and its actions fit the screen, its actions on one line, the group's open menu too.
       if (!desktop) await catalogueFits(page);
       await openRowActions(group);
+      const groupMenu = group.getByRole('button', { name: t('app.admin.actionsFor', { name: words.group }) });
       if (!desktop) {
-        const panel = (await group.locator('.disclosure-panel').boundingBox()) ?? { x: -1, width: 0 };
+        const shown = page.locator(`[id="${await groupMenu.getAttribute('aria-controls')}"]`);
+        const panel = (await shown.boundingBox()) ?? { x: -1, width: 0 };
         expect(panel.x, JSON.stringify(panel)).toBeGreaterThanOrEqual(0);
         expect(panel.x + panel.width, JSON.stringify(panel)).toBeLessThanOrEqual(page.viewportSize()?.width ?? 0);
       }
       // Rename closes the menu, its field takes the focus (Safari gives a clicked button none, so the menu never had
       // it to lose); Cancel gives the focus back to the menu.
-      const groupMenu = group.getByRole('button', { name: t('app.admin.actionsFor', { name: words.group }) });
       await group.getByRole('button', { name: t('app.equipment.catalogue.rename'), exact: true }).click();
       await expect(groupMenu).toHaveAttribute('aria-expanded', 'false');
       const newName = page.getByLabel(t('app.equipment.catalogue.newName', { name: words.group }), { exact: true });
       await expect(newName).toBeVisible();
       await expect(newName).toBeFocused();
       await page
-        .locator('form.catalogue-group-form')
+        .getByRole('form', { name: t('app.equipment.catalogue.rename'), exact: true })
         .getByRole('button', { name: t('app.cancel'), exact: true })
         .click();
       await expect(groupMenu).toBeFocused();

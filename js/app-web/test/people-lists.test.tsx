@@ -30,7 +30,10 @@ describe('the teams’ lists', () => {
     });
     renderApp('/o/a/people/lists', api);
     fireEvent.change(await screen.findByRole('textbox', { name: 'Team 1' }), { target: { value: 'Design & UX' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Sales from Team' }));
+    const remove = screen.getByRole('button', { name: 'Remove Sales from Team' });
+    fireEvent.mouseOver(remove); // a cross: what it does is said to who points at it
+    expect((await screen.findByRole('tooltip')).textContent).toBe('Remove Sales from Team');
+    fireEvent.click(remove);
     fireEvent.change(screen.getByRole('textbox', { name: 'New in Job role' }), { target: { value: 'Tester' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add to Job role' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save the lists' }));

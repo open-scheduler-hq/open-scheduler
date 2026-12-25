@@ -7,23 +7,27 @@
  * offer no Remove and say why (the server refuses such a change too). Its rules and hours are in Settings. An id that
  * isn't one of Equipment's categories (another type's) is said to be none.
  */
-
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Typography from '@mui/material/Typography';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { FieldDefsEditor, fieldDefsOf, sameFieldDefs, useFieldTypes } from '../../admin/field-defs';
 import { useFocusLater } from '../../admin/list';
 import { formProblem } from '../../admin/refusal';
+import { StatusLine } from '../../admin/status-line';
 import { problemOf, unwrap } from '../../api/problems';
 import type { ResourceTypeOut } from '../../api/types';
 import { useApi } from '../../api/use-api';
 import { useI18n } from '../../i18n/provider';
 import { useClients } from '../../session/session';
+import { Empty } from '../../ui/empty';
 import { Field, SelectField } from '../../ui/field';
 import { Form } from '../../ui/form';
 import { Loaded } from '../../ui/loaded';
 import type { CatalogueViewProps } from './catalogue';
-import { catalogueHref, equipmentHref, useSaid } from './catalogue-tree';
 import type { Preset } from './data';
+import { catalogueHref, equipmentHref, useSaid, ViewHead } from './view';
 
 const PRESETS: readonly Preset[] = ['instrument', 'loan', 'room'];
 
@@ -49,10 +53,11 @@ export function CategoryForm(props: CatalogueViewProps) {
   const isNew = id === 'new';
   return (
     <>
-      <h2>{t(isNew ? 'app.equipment.admin.newCategory' : 'app.equipment.admin.category')}</h2>
-      <p>
-        <Link to={catalogueHref(props.organization)}>{t('app.equipment.catalogue.back')}</Link>
-      </p>
+      <ViewHead
+        title={t(isNew ? 'app.equipment.admin.newCategory' : 'app.equipment.admin.category')}
+        back={t('app.equipment.catalogue.back')}
+        to={catalogueHref(props.organization)}
+      />
       {isNew ? <NewCategory view={props} /> : <SavedCategory key={id} view={props} id={id} />}
     </>
   );
@@ -170,16 +175,16 @@ function SavedCategory(props: { view: CatalogueViewProps; id: string }) {
 
   // Another type (Person) isn't a category; one just added is in Equipment's data once that is read again.
   if (read.problem?.status === 404 || (read.data && !category && !view.reloading)) {
-    return <p>{t('app.equipment.catalogue.categoryGone')}</p>;
+    return <Empty title={t('app.equipment.catalogue.categoryGone')} />;
   }
 
   return (
     <>
-      <p className="list-note" role="status" tabIndex={-1} ref={statusLine}>
-        {note === undefined ? said : note}
-      </p>
+      <StatusLine ref={statusLine}>{note === undefined ? said : note}</StatusLine>
       {category && (
-        <p>{t('app.equipment.catalogue.kindIs', { kind: t(`app.equipment.catalogue.kind.${category.preset}`) })}</p>
+        <Typography sx={{ mb: 2, color: 'text.secondary' }}>
+          {t('app.equipment.catalogue.kindIs', { kind: t(`app.equipment.catalogue.kind.${category.preset}`) })}
+        </Typography>
       )}
       <Loaded
         loading={(read.loading && !stored) || (!category && view.reloading === true)}
@@ -187,7 +192,7 @@ function SavedCategory(props: { view: CatalogueViewProps; id: string }) {
         reload={read.reload}
       >
         {stored && (
-          <>
+          <Box sx={{ display: 'grid', justifyItems: 'start', gap: 4, '& > form': { width: '100%' } }}>
             <Form
               key={`name:${shownName}`}
               label={t('app.equipment.catalogue.nameForm')}
@@ -205,7 +210,6 @@ function SavedCategory(props: { view: CatalogueViewProps; id: string }) {
             </Form>
             <Form
               key={JSON.stringify(stored.field_defs)}
-              className="form admin-section"
               label={t('app.equipment.catalogue.fieldsForm')}
               onSubmit={saveFields}
               submit={t('app.save')}
@@ -219,12 +223,13 @@ function SavedCategory(props: { view: CatalogueViewProps; id: string }) {
                 kept={{ types: KEPT_FIELDS, hint: t('app.equipment.catalogue.fieldKept') }}
               />
             </Form>
-            <p>
-              <Link to={equipmentHref(view.organization, 'settings', `?category=${encodeURIComponent(id)}`)}>
-                {t('app.equipment.catalogue.categoryRules')}
-              </Link>
-            </p>
-          </>
+            <Button
+              component={Link}
+              to={equipmentHref(view.organization, 'settings', `?category=${encodeURIComponent(id)}`)}
+            >
+              {t('app.equipment.catalogue.categoryRules')}
+            </Button>
+          </Box>
         )}
       </Loaded>
     </>

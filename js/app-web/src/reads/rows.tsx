@@ -33,6 +33,12 @@ export const Rows = styled('ul')(({ theme }) => {
   };
 });
 
+/** What a line of a list (`Rows`) is about; its actions stand beside it, at the right. */
+export const EntryText = styled('div')({ flex: '1 1 16rem', minWidth: 0, display: 'grid', gap: 2 });
+
+/** What takes a line's whole width: the form that edits it, or why it was refused. */
+export const Wide = styled('div')({ flexBasis: '100%', minWidth: 0, marginTop: 8 });
+
 /** A line's title over what it is about; beside it stand the chip and the actions. */
 export function RowText(props: { title: string; to: string; children?: ReactNode }) {
   return (

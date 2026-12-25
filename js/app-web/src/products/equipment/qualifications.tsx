@@ -6,13 +6,20 @@
  * one item, with an optional last day (a date, shown as the date it is); its last day is changed, or it is removed
  * after one question. Bookings ahead that it then no longer covers stay: the page says how many.
  */
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Chip from '@mui/material/Chip';
+import MuiLink from '@mui/material/Link';
+import Typography from '@mui/material/Typography';
 import { principalSource } from '@open-scheduler/core';
-import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { AdminList, RowActions } from '../../admin/list';
+import { ChoiceLine } from '../../admin/choices';
+import { AdminList, Lead, RowActions } from '../../admin/list';
 import { formatDay } from '../../admin/numbers';
 import { PersonPicker } from '../../admin/person-picker';
 import { formProblem } from '../../admin/refusal';
+import { StatusLine } from '../../admin/status-line';
 import { ApiProblem, unwrap } from '../../api/problems';
 import type { components } from '../../api/products-schema';
 import type { PersonOut } from '../../api/types';
@@ -26,11 +33,13 @@ import { Dialog } from '../../ui/dialog';
 import { FieldGroup, SelectField } from '../../ui/field';
 import { Form } from '../../ui/form';
 import { Loaded, ShowMore } from '../../ui/loaded';
-import { Page } from '../../ui/page';
+import { Notice } from '../../ui/notice';
+import { Page, Readable } from '../../ui/page';
 import type { BuiltinPageProps } from '../builtin';
 import { type SectionStatus, useStatus } from '../parts/section';
 import { InEquipmentZone } from './book';
 import { type EquipmentData, useEquipment } from './data';
+import { ItemSearch } from './item-search';
 import { type EquipmentItem, useEquipmentTree } from './tree';
 
 type Qualification = components['schemas']['QualificationOut'];
@@ -41,22 +50,22 @@ const ONE = '/v1/plugins/products/equipment/qualifications/{qualification_id}';
 const PAGE = 100;
 /** "Ending soon": from today to this many days ahead. */
 const SOON_DAYS = 30;
-/** How many items a search shows. */
-const FOUND = 8;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const EXISTS = 'products.qualification_exists';
 
 export function QualificationsPage(props: BuiltinPageProps) {
   const equipment = useEquipment(props.workspace);
   return (
-    <Page title={props.title}>
-      <Loaded loading={equipment.loading && !equipment.data} problem={equipment.problem} reload={equipment.reload}>
-        {equipment.data && (
-          <InEquipmentZone zone={equipment.data.zone}>
-            <WithItems workspace={props.workspace} data={equipment.data} />
-          </InEquipmentZone>
-        )}
-      </Loaded>
+    <Page wide title={props.title}>
+      <Readable>
+        <Loaded loading={equipment.loading && !equipment.data} problem={equipment.problem} reload={equipment.reload}>
+          {equipment.data && (
+            <InEquipmentZone zone={equipment.data.zone}>
+              <WithItems workspace={props.workspace} data={equipment.data} />
+            </InEquipmentZone>
+          )}
+        </Loaded>
+      </Readable>
     </Page>
   );
 }
@@ -227,15 +236,9 @@ function Qualifications(props: { data: EquipmentData; items: ReadonlyMap<string,
       // Until the person's name is read, nothing could say whose qualification it is: the actions wait for it.
       actions={(row) => (
         <RowActions>
-          <button
-            key="change"
-            type="button"
-            className="button"
-            disabled={!names.named.has(row.user_id)}
-            onClick={() => setEditing(row)}
-          >
+          <Button key="change" disabled={!names.named.has(row.user_id)} onClick={() => setEditing(row)}>
             {t('app.equipment.qualifications.change')}
-          </button>
+          </Button>
           <ConfirmButton
             key="remove"
             label={t('app.equipment.qualifications.remove')}
@@ -254,18 +257,18 @@ function Qualifications(props: { data: EquipmentData; items: ReadonlyMap<string,
 
   return (
     <>
-      <p>
-        <button
-          type="button"
-          className="button primary"
+      <Lead>
+        <Button
+          variant="contained"
+          color="primary"
           onClick={() => {
             status.say(null);
             setGiving(true);
           }}
         >
           {t('app.equipment.qualifications.give')}
-        </button>
-      </p>
+        </Button>
+      </Lead>
       <StatusLines status={status} />
       <FilterBar
         data={data}
@@ -323,13 +326,11 @@ function StatusLines(props: { status: SectionStatus }) {
   const { status } = props;
   return (
     <>
-      <p className="list-note" role="status" tabIndex={-1} ref={status.line}>
-        {status.note}
-      </p>
+      <StatusLine ref={status.line}>{status.note}</StatusLine>
       {status.refusal && (
-        <p className="field-error" role="alert" tabIndex={-1} ref={status.alert}>
+        <Notice kind="error" tabIndex={-1} ref={status.alert}>
           {translator.formatProblem(status.refusal)}
-        </p>
+        </Notice>
       )}
     </>
   );
@@ -346,8 +347,10 @@ function QualificationList(props: {
   const id = useId();
   const { state } = props;
   return (
-    <section aria-labelledby={id}>
-      <h2 id={id}>{props.title}</h2>
+    <Box component="section" aria-labelledby={id} sx={{ mb: 4 }}>
+      <Typography variant="h2" id={id}>
+        {props.title}
+      </Typography>
       <Loaded loading={state.loading && !state.items} problem={state.problem} reload={state.reload}>
         {state.items && (
           <AdminList
@@ -365,7 +368,7 @@ function QualificationList(props: {
         )}
         <ShowMore more={state.more} loading={state.loading} onMore={state.showMore} />
       </Loaded>
-    </section>
+    </Box>
   );
 }
 
@@ -388,7 +391,11 @@ function What(props: {
   return (
     <>
       <div>{name ?? t('app.equipment.qualifications.gone')}</div>
-      {name !== null && under && <div className="field-hint">{under}</div>}
+      {name !== null && under && (
+        <Typography variant="body2" component="div" sx={{ color: 'text.secondary' }}>
+          {under}
+        </Typography>
+      )}
     </>
   );
 }
@@ -402,7 +409,7 @@ function Until(props: { row: Qualification; today: string | null }) {
     <>
       {t('app.equipment.qualifications.until', { day: formatDay(until, tag) })}
       {props.today !== null && until < props.today && (
-        <span className="equipment-qualification-ended">{t('app.equipment.qualifications.ended')}</span>
+        <Chip size="small" variant="outlined" label={t('app.equipment.qualifications.ended')} sx={{ ml: 1 }} />
       )}
     </>
   );
@@ -444,103 +451,59 @@ function FilterBar(props: {
   const { filters } = props;
   const target = filters.target ?? '';
   return (
-    <fieldset className="equipment-qualifications-filters">
-      <legend className="visually-hidden">{t('app.equipment.qualifications.filters')}</legend>
+    <Box
+      role="group"
+      aria-label={t('app.equipment.qualifications.filters')}
+      sx={{
+        display: 'grid',
+        gridTemplateColumns: 'repeat(auto-fit, minmax(min(14rem, 100%), 1fr))',
+        alignItems: 'start',
+        gap: '8px 16px',
+        maxWidth: '64rem',
+        my: 3,
+      }}
+    >
       <div>
         <PersonPicker label={t('app.equipment.qualifications.person')} onPick={props.onPerson} />
         {filters.user && (
-          <p className="equipment-qualifications-chosen">
-            <strong>{props.personName}</strong>{' '}
-            <button type="button" className="link-button" onClick={() => props.onChange({ user: null })}>
-              {t('app.equipment.qualifications.everyone')}
-            </button>
-          </p>
+          <Chosen
+            name={props.personName}
+            other={t('app.equipment.qualifications.everyone')}
+            onOther={() => props.onChange({ user: null })}
+          />
         )}
       </div>
-      <div>
-        <SelectField
-          name="target"
-          label={t('app.equipment.qualifications.what')}
-          options={targetOptions(t, props.data, props.items, target, t('app.equipment.qualifications.everything'))}
-          value={target}
-          onChange={(value) => props.onChange({ target: value || null })}
-        />
-        <ItemSearch data={props.data} items={props.items} onPick={(item) => props.onChange({ target: item.id })} />
-      </div>
-      <label className="equipment-find-switch">
-        <input
-          type="checkbox"
+      <SelectField
+        name="target"
+        label={t('app.equipment.qualifications.what')}
+        options={targetOptions(t, props.data, props.items, target, t('app.equipment.qualifications.everything'))}
+        value={target}
+        onChange={(value) => props.onChange({ target: value || null })}
+      />
+      <ItemSearch data={props.data} items={props.items} onPick={(item) => props.onChange({ target: item.id })} />
+      <Box sx={{ gridColumn: '1 / -1' }}>
+        <ChoiceLine
+          kind="checkbox"
+          label={t('app.equipment.qualifications.showEnded')}
           checked={filters.ended}
-          onChange={(event) => props.onChange({ ended: event.target.checked })}
+          onChange={(ended) => props.onChange({ ended })}
         />
-        {t('app.equipment.qualifications.showEnded')}
-      </label>
-    </fieldset>
+      </Box>
+    </Box>
   );
 }
 
-/** A search of the items by name, in the tree's order, a few at a time: each answer a button that picks it. */
-function ItemSearch(props: {
-  data: EquipmentData;
-  items: ReadonlyMap<string, EquipmentItem>;
-  onPick(item: EquipmentItem): void;
-}) {
-  const { t, tag } = useI18n();
-  const id = useId();
-  const [text, setText] = useState('');
-  const query = text.trim().toLocaleLowerCase(tag);
-  const found = query
-    ? [...props.items.values()].filter((item) => item.name.toLocaleLowerCase(tag).includes(query))
-    : [];
-  const shown = found.slice(0, FOUND);
-  const pick = (item: EquipmentItem) => {
-    props.onPick(item);
-    setText('');
-  };
-  const key = (event: KeyboardEvent<HTMLInputElement>) => {
-    // The search is no value of the form it's in: Enter picks the only answer, and never sends the form.
-    if (event.key !== 'Enter') return;
-    event.preventDefault();
-    const [only] = shown;
-    if (only && shown.length === 1) pick(only);
-  };
-  const hint = !query
-    ? ''
-    : found.length === 0
-      ? t('app.equipment.qualifications.noItem')
-      : found.length > FOUND
-        ? t('app.equipment.qualifications.moreItems')
-        : '';
+/** Whom a search found, and the way back to nobody in particular. */
+function Chosen(props: { name: string; other: string; onOther(): void }) {
   return (
-    <div className="field">
-      <label htmlFor={id}>{t('app.equipment.qualifications.findItem')}</label>
-      <input
-        id={id}
-        type="search"
-        autoComplete="off"
-        value={text}
-        onChange={(event) => setText(event.target.value)}
-        onKeyDown={key}
-      />
-      {shown.length > 0 && (
-        <ul className="equipment-items-found">
-          {shown.map((item) => {
-            const category = props.data.allCategories.find((found) => found.id === item.categoryId)?.name;
-            const where = [category, item.path.join(' / ')].filter(Boolean).join(' · ');
-            return (
-              <li key={item.id}>
-                <button type="button" className="button equipment-found-button" onClick={() => pick(item)}>
-                  {item.name} <span className="field-hint">{where}</span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      <p role="status" className="field-hint">
-        {hint}
-      </p>
-    </div>
+    <Box data-chosen="" sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 1, minHeight: 36 }}>
+      <Typography component="strong" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>
+        {props.name}
+      </Typography>
+      <Button variant="text" size="small" color="primary" onClick={props.onOther}>
+        {props.other}
+      </Button>
+    </Box>
   );
 }
 
@@ -599,9 +562,9 @@ function GiveDialog(props: {
   };
 
   const cancel = (
-    <button type="button" className="button" onClick={props.onClose}>
+    <Button variant="text" onClick={props.onClose}>
       {t('app.cancel')}
-    </button>
+    </Button>
   );
   return (
     <Dialog title={t('app.equipment.qualifications.give')} onClose={props.onClose}>
@@ -612,20 +575,19 @@ function GiveDialog(props: {
         onProblem={(problem) => setExists(problem.code === EXISTS ? sent.current : null)}
       >
         {exists && (
-          <p>
-            <Link to={{ search: `?${filterQuery(exists)}` }} onClick={props.onClose}>
+          <div>
+            <MuiLink component={Link} to={{ search: `?${filterQuery(exists)}` }} onClick={props.onClose}>
               {t('app.equipment.qualifications.showIt')}
-            </Link>
-          </p>
+            </MuiLink>
+          </div>
         )}
         <FieldGroup name="user_id" legend={t('app.equipment.qualifications.person')}>
           {person && (
-            <p className="equipment-qualifications-chosen">
-              <strong>{person.display_name}</strong>{' '}
-              <button type="button" className="link-button" onClick={() => setPerson(null)}>
-                {t('app.equipment.qualifications.otherPerson')}
-              </button>
-            </p>
+            <Chosen
+              name={person.display_name}
+              other={t('app.equipment.qualifications.otherPerson')}
+              onOther={() => setPerson(null)}
+            />
           )}
           {!person && <PersonPicker label={t('app.equipment.qualifications.findPerson')} onPick={setPerson} />}
         </FieldGroup>
@@ -670,13 +632,15 @@ function ChangeDialog(props: {
   };
 
   const cancel = (
-    <button type="button" className="button" onClick={props.onClose}>
+    <Button variant="text" onClick={props.onClose}>
       {t('app.cancel')}
-    </button>
+    </Button>
   );
   return (
     <Dialog title={t('app.equipment.qualifications.change')} onClose={props.onClose}>
-      <p>{t('app.equipment.qualifications.of', { person: props.person, what: props.what })}</p>
+      <Typography sx={{ mb: 2 }}>
+        {t('app.equipment.qualifications.of', { person: props.person, what: props.what })}
+      </Typography>
       <Form submit={t('app.save')} actions={cancel} onSubmit={submit}>
         <DayField
           name="valid_until"

@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { forbiddenIn } from '../src/products/equipment/admin-words';
 import { NARROW_PX } from '../src/shell/narrow';
 import { page as onePage, resourceTypeOut, sent } from './admin';
+import { choose, menuEntry, mouse, openRowMenu, pressInMenu } from './controls';
 import {
   BOOKING_TYPES,
   CATALOGUE as CATALOGUE_ACTION,
@@ -23,7 +24,7 @@ import {
   QUALIFICATIONS,
   RESOURCE_TYPES,
 } from './equipment';
-import { ADMIN_NODES, adminWorld, pageText } from './equipment-admin';
+import { ADMIN_NODES, adminWorld, pageText, resourcesAnswer } from './equipment-admin';
 import { type FakeRequest, json, refused } from './fake-api';
 import { mediaOf } from './pointer';
 import { pageHeadings, renderApp } from './render';
@@ -88,31 +89,29 @@ const section = (name: string) => screen.getByRole('region', { name });
 
 /** The tree's entry (its own line, not what is under it) named `name`. */
 function entry(name: string): HTMLElement {
-  const found = [...document.querySelectorAll<HTMLElement>('.catalogue-entry')].find(
-    (element) => element.querySelector('.catalogue-entry-name')?.textContent === name,
+  const found = [...document.querySelectorAll<HTMLElement>('[data-entry]')].find(
+    (element) => element.querySelector('[data-name]')?.textContent === name,
   );
   if (!found) throw new Error(`no entry ${name}`);
   return found;
 }
 
-/** The actions of the row `scope` named `name`, its menu opened. */
-function opened(scope: HTMLElement, name: string) {
-  const menu = within(scope).getByRole('button', { name: `Actions for ${name}` });
+/** The tree's entry `name`'s actions, shown. */
+function actions(name: string) {
+  const scope = within(entry(name));
+  const menu = scope.getByRole('button', { name: `Actions for ${name}` });
   if (menu.getAttribute('aria-expanded') !== 'true') fireEvent.click(menu);
-  return within(scope);
+  return scope;
 }
 
-/** The tree's entry `name`'s actions, its menu opened. */
-const actions = (name: string) => opened(entry(name), name);
-
 const names = (root: HTMLElement) =>
-  [...root.querySelectorAll('.catalogue-entry .catalogue-entry-name')].map((element) => element.textContent);
+  [...root.querySelectorAll('[data-entry] [data-name]')].map((element) => element.textContent);
 
 async function openCatalogue(api = world()) {
   const view = renderApp(CATALOGUE, api);
   await pageHeadings();
   await loaded();
-  await waitFor(() => expect(document.querySelector('.catalogue-entry')).not.toBeNull());
+  await waitFor(() => expect(document.querySelector('[data-entry]')).not.toBeNull());
   return view;
 }
 
@@ -310,6 +309,17 @@ describe('the tree', () => {
     expect(
       await screen.findByText('There are no sites, groups or items yet. Add a site, then the items in it.'),
     ).toBeTruthy();
+    // The next step, once on the page: the site's form opens from it.
+    fireEvent.click(screen.getByRole('button', { name: 'Add a site' }));
+    expect(document.activeElement).toBe(screen.getByLabelText('Name of the new site'));
+  });
+
+  it('offers the first item beside the first site when there is nothing at all', async () => {
+    renderApp(CATALOGUE, world({ nodes: [], more: { 'GET /api/v1/resources': resourcesAnswer([]) } }));
+    await screen.findByText('There are no sites, groups or items yet. Add a site, then the items in it.');
+    // An item can stand outside the sites, so it needn't wait for one.
+    expect(screen.getByRole('link', { name: 'Add an item' }).getAttribute('href')).toContain('item=new');
+    expect(screen.getAllByRole('button', { name: 'Add a site' })).toHaveLength(1);
   });
 
   it.each([
@@ -355,9 +365,10 @@ describe('the tree', () => {
     const categories = section('Categories');
     const loans = within(categories).getAllByRole('row')[2] as HTMLElement;
     expect(within(loans).getByRole('link', { name: 'Loan items' })).toBeTruthy();
-    expect(within(loans).queryByRole('link', { name: 'Import CSV' })).toBeNull();
-    expect(within(loans).queryByRole('button', { name: 'Download CSV' })).toBeNull();
-    expect(opened(loans, 'Loan items').getByRole('link', { name: 'Import CSV' })).toBeTruthy();
+    expect(screen.queryByText('Import CSV')).toBeNull();
+    expect(screen.queryByText('Download CSV')).toBeNull();
+    await openRowMenu(loans);
+    expect(menuEntry('Import CSV')).toBeTruthy();
   });
 
   it.each([
@@ -366,9 +377,7 @@ describe('the tree', () => {
   ] as const)('names each group’s “Add an item inside” for the group to a screen reader (%s)', async (...row) => {
     const [language, text, named] = row;
     await openCatalogue(world({ language }));
-    const groups = [...document.querySelectorAll('.catalogue-group .catalogue-entry-name')].map(
-      (name) => name.textContent,
-    );
+    const groups = [...document.querySelectorAll('[data-entry="group"] [data-name]')].map((name) => name.textContent);
     expect(groups.length).toBeGreaterThan(2);
     for (const name of groups) {
       const link = within(entry(name ?? '')).getByRole('link', { name: named(name ?? '') });
@@ -451,21 +460,21 @@ describe('the categories', () => {
     expect(within(instruments).getAllByRole('cell')[2]?.textContent).toBe('2 items');
     expect(within(loans).getAllByRole('cell')[2]?.textContent).toBe('2 items');
     expect(within(rooms).getAllByRole('cell')[2]?.textContent).toBe('1 item');
-    expect(opened(loans, 'Loan items').getByRole('link', { name: 'Import CSV' }).getAttribute('href')).toBe(
-      `${CATALOGUE}?import=rt-loan`,
-    );
-    expect(within(loans).getByRole('button', { name: 'Download CSV' })).toBeTruthy();
     expect(within(categories).getByRole('link', { name: 'Add a category' }).getAttribute('href')).toBe(
       `${CATALOGUE}?category=new`,
     );
+    await openRowMenu(loans);
+    expect(menuEntry('Import CSV')?.getAttribute('href')).toBe(`${CATALOGUE}?import=rt-loan`);
+    expect(menuEntry('Download CSV')).toBeTruthy();
   });
 
   it('keeps a category that has items, and says so', async () => {
     const api = world();
     await openCatalogue(api);
     const row = within(section('Categories')).getAllByRole('row')[2] as HTMLElement;
-    fireEvent.click(opened(row, 'Loan items').getByRole('button', { name: 'Delete' }));
-    fireEvent.click(within(row).getByRole('button', { name: 'Yes, delete it' }));
+    await openRowMenu(row);
+    await pressInMenu('Delete');
+    await pressInMenu('Yes, delete it');
     expect((await within(row).findByRole('alert')).textContent).toBe(
       'This category still has items or bookings: move or delete them first.',
     );
@@ -477,13 +486,12 @@ describe('the categories', () => {
     await openCatalogue(api);
     const reads = sent(api.requests, 'GET', '/api/v1/plugins/products/equipment').length;
     const row = within(section('Categories')).getAllByRole('row')[3] as HTMLElement;
-    fireEvent.click(opened(row, 'Meeting rooms').getByRole('button', { name: 'Delete' }));
+    await openRowMenu(row);
+    await pressInMenu('Delete');
     expect(
-      within(row).getByText(
-        'Deletes the category with its rules, opening hours, qualifications and its limit per person.',
-      ),
+      screen.getByText('Deletes the category with its rules, opening hours, qualifications and its limit per person.'),
     ).toBeTruthy();
-    fireEvent.click(within(row).getByRole('button', { name: 'Yes, delete it' }));
+    await pressInMenu('Yes, delete it');
     expect(await screen.findByText('Deleted the category Meeting rooms.')).toBeTruthy();
     await waitFor(() =>
       expect(sent(api.requests, 'GET', '/api/v1/plugins/products/equipment').length).toBeGreaterThan(reads),
@@ -605,6 +613,22 @@ describe('a new category', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add the category' }));
     await waitFor(() => expect(name.getAttribute('aria-invalid')).toBe('true'));
     expect(screen.getByText('The name “Instruments” is in use already. Choose another name.')).toBeTruthy();
+  });
+});
+
+describe('with a mouse', () => {
+  it('adds a category of the kind picked from its list', async () => {
+    mouse();
+    const api = categoryWorld();
+    await openCategory('?category=new', api);
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Studios' } });
+    await choose(screen.getByLabelText('Kind'), 'Meeting rooms');
+    fireEvent.click(screen.getByRole('button', { name: 'Add the category' }));
+    await waitFor(() =>
+      expect(
+        sent(api.requests, 'POST', '/api/v1/plugins/products/equipment/categories').map((request) => request.body),
+      ).toEqual([{ name: 'Studios', preset: 'room', language: 'en' }]),
+    );
   });
 });
 

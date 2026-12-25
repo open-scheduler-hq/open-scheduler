@@ -6,9 +6,13 @@
  *
  * Also `DayAndTime`, a day and a time picked in Equipment's zone, which the item's own "Book" uses too.
  */
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import FormHelperText from '@mui/material/FormHelperText';
+import Typography from '@mui/material/Typography';
 import type { Booking } from '@open-scheduler/core';
 import { useEffect, useId, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { ChoiceLine, ChoiceList } from '../../admin/choices';
 import type { ProductsClient } from '../../api/clients';
 import { ApiProblem, unwrap } from '../../api/problems';
 import type { components } from '../../api/products-schema';
@@ -18,11 +22,13 @@ import { MAX_PAGES } from '../../reads/pages';
 import { useClients } from '../../session/session';
 import { DayField, TimeField } from '../../ui/day-field';
 import { Dialog } from '../../ui/dialog';
-import { FieldGroup } from '../../ui/field';
+import { FieldGroup, TextAreaField } from '../../ui/field';
 import { Form, useFormState } from '../../ui/form';
-import { formatWhen } from '../../ui/when';
+import { Notice } from '../../ui/notice';
 import type { EquipmentData } from './data';
+import { InTheWay as Overlapping } from './desk-rows';
 import { instantOrNull, openingTimes } from './find';
+import { CountField } from './parts';
 
 type Outage = components['schemas']['OutageOut'];
 type OutageIn = components['schemas']['OutageIn'];
@@ -39,7 +45,7 @@ const HOUR = 60;
 
 /**
  * A day and a time, in Equipment's zone, side by side; `name` is what a refusal names (the form's focus lands on the
- * day), `error` a text of the page's own, said under the time.
+ * day), `error` a text of the page's own. What is wrong with the two is said once, under both.
  */
 export function DayAndTime(props: {
   name: string;
@@ -50,32 +56,40 @@ export function DayAndTime(props: {
   /** In minutes. */
   step: number;
   error?: string | undefined;
+  /** Neither can be left empty, so neither has a clear button. */
+  required?: boolean;
   onChange(next: { day: string; time: string }): void;
 }) {
   const { errors } = useFormState();
   const id = useId();
   const error = props.error ?? errors[props.name];
+  const shared = { error, errorId: id, showError: false, required: props.required ?? false };
   return (
-    <div className="equipment-day-time" data-field={props.name}>
+    <Box
+      data-field={props.name}
+      sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 7fr) minmax(0, 6fr)', gap: 1.5, alignItems: 'start' }}
+    >
       <DayField
+        {...shared}
         name={`${props.name}_day`}
         label={props.dayLabel}
         value={props.day}
-        error={error}
-        errorId={id}
-        showError={false}
         onChange={(day) => props.onChange({ day, time: props.time })}
       />
       <TimeField
+        {...shared}
         name={`${props.name}_time`}
         label={props.timeLabel}
         step={props.step}
         value={props.time}
-        error={error}
-        errorId={id}
         onChange={(time) => props.onChange({ day: props.day, time })}
       />
-    </div>
+      {error && (
+        <FormHelperText id={id} error className="field-error" sx={{ gridColumn: '1 / -1', mt: -1 }}>
+          {error}
+        </FormHelperText>
+      )}
+    </Box>
   );
 }
 
@@ -84,22 +98,18 @@ export function TakeOutOfService(props: { organization: string; data: EquipmentD
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [taken, setTaken] = useState<Booking | null>(null);
-  const status = useRef<HTMLParagraphElement>(null);
+  const status = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (taken) status.current?.focus();
   }, [taken]);
   return (
-    <div className="equipment-take-out">
-      <div className="actions">
-        <button type="button" className="button" onClick={() => setOpen(true)}>
-          {t('app.equipment.item.takeOut')}
-        </button>
-      </div>
+    <Box sx={{ display: 'grid', justifyItems: 'start', gap: 1.5 }}>
+      <Button onClick={() => setOpen(true)}>{t('app.equipment.item.takeOut')}</Button>
       {taken && (
         <>
-          <p className="list-note" role="status" tabIndex={-1} ref={status}>
+          <Notice kind="success" role="status" tabIndex={-1} ref={status}>
             {t('app.equipment.item.takenOut', { name: props.item.name })}
-          </p>
+          </Notice>
           <InTheWay key={taken.id} organization={props.organization} zone={props.data.zone} outage={taken.id} />
         </>
       )}
@@ -115,7 +125,7 @@ export function TakeOutOfService(props: { organization: string; data: EquipmentD
           onClose={() => setOpen(false)}
         />
       )}
-    </div>
+    </Box>
   );
 }
 
@@ -139,7 +149,6 @@ function OutOfServiceDialog(props: {
   const [end, setEnd] = useState({ day: defaults.endDay, time: defaults.endTime });
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
-  const noteId = useId();
 
   async function submit() {
     const body: OutageIn = {};
@@ -179,16 +188,12 @@ function OutOfServiceDialog(props: {
   }
 
   const cancel = (
-    <button type="button" className="button" onClick={props.onClose}>
+    <Button variant="text" onClick={props.onClose}>
       {t('app.cancel')}
-    </button>
+    </Button>
   );
   return (
-    <Dialog
-      title={t('app.equipment.item.takeOutTitle', { name: item.name })}
-      onClose={props.onClose}
-      className="equipment-out"
-    >
+    <Dialog title={t('app.equipment.item.takeOutTitle', { name: item.name })} onClose={props.onClose}>
       <Form onSubmit={submit} submit={t('app.equipment.item.takeOut')} actions={cancel}>
         <Choice<From>
           name="from"
@@ -232,8 +237,25 @@ function OutOfServiceDialog(props: {
             onChange={setEnd}
           />
         )}
-        {several && <AmountField capacity={item.capacity} value={amount} onChange={setAmount} />}
-        <NoteField id={noteId} value={note} onChange={setNote} />
+        {several && (
+          <CountField
+            name="amount"
+            label={t('app.equipment.item.amount')}
+            hint={t('app.equipment.item.amountHint', { capacity: item.capacity })}
+            max={item.capacity}
+            value={amount}
+            onChange={setAmount}
+          />
+        )}
+        <TextAreaField
+          name="note"
+          label={t('app.equipment.item.note')}
+          hint={t('app.equipment.item.noteHint')}
+          rows={2}
+          maxLength={MAX_NOTE}
+          value={note}
+          onChange={(event) => setNote(event.target.value)}
+        />
       </Form>
     </Dialog>
   );
@@ -260,84 +282,21 @@ function Choice<T extends string>(props: {
 }) {
   return (
     <FieldGroup name={props.name} legend={props.legend}>
-      <div className="choices">
+      {/* Side by side, so that the whole form fits a laptop's screen; under each other on a phone. */}
+      <ChoiceList sx={{ display: 'flex', flexWrap: 'wrap', columnGap: 3 }}>
         {props.choices.map(([value, label]) => (
-          <label key={value} className="choice">
-            <input
-              type="radio"
-              name={props.name}
-              value={value}
-              checked={props.value === value}
-              onChange={() => props.onChange(value)}
-            />{' '}
-            <span>{label}</span>
-          </label>
+          <ChoiceLine
+            key={value}
+            kind="radio"
+            name={props.name}
+            value={value}
+            label={label}
+            checked={props.value === value}
+            onChange={() => props.onChange(value)}
+          />
         ))}
-      </div>
+      </ChoiceList>
     </FieldGroup>
-  );
-}
-
-function AmountField(props: { capacity: number; value: string; onChange(value: string): void }) {
-  const { t } = useI18n();
-  const { errors } = useFormState();
-  const id = useId();
-  const error = errors.amount;
-  return (
-    <div className="field">
-      <label htmlFor={id}>{t('app.equipment.item.amount')}</label>
-      <p id={`${id}-hint`} className="field-hint">
-        {t('app.equipment.item.amountHint', { capacity: props.capacity })}
-      </p>
-      <input
-        id={id}
-        name="amount"
-        type="number"
-        inputMode="numeric"
-        min={1}
-        max={props.capacity}
-        step={1}
-        value={props.value}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={[`${id}-hint`, error ? `${id}-error` : null].filter(Boolean).join(' ')}
-        onChange={(event) => props.onChange(event.target.value)}
-      />
-      {error && (
-        <p id={`${id}-error`} className="field-error">
-          {error}
-        </p>
-      )}
-    </div>
-  );
-}
-
-/** The note, with under it who reads it. */
-function NoteField(props: { id: string; value: string; onChange(value: string): void }) {
-  const { t } = useI18n();
-  const { errors } = useFormState();
-  const error = errors.note;
-  return (
-    <div className="field">
-      <label htmlFor={props.id}>{t('app.equipment.item.note')}</label>
-      <textarea
-        id={props.id}
-        name="note"
-        rows={2}
-        maxLength={MAX_NOTE}
-        value={props.value}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={[`${props.id}-hint`, error ? `${props.id}-error` : null].filter(Boolean).join(' ')}
-        onChange={(event) => props.onChange(event.target.value)}
-      />
-      <p id={`${props.id}-hint`} className="field-hint">
-        {t('app.equipment.item.noteHint')}
-      </p>
-      {error && (
-        <p id={`${props.id}-error`} className="field-error">
-          {error}
-        </p>
-      )}
-    </div>
   );
 }
 
@@ -358,35 +317,21 @@ async function findOutage(products: ProductsClient, id: string, signal: AbortSig
 
 /** The bookings that can't take place as booked now that it is out of service, each a link to the booking. */
 function InTheWay(props: { organization: string; zone: string; outage: string }) {
-  const { t, tag } = useI18n();
+  const { t } = useI18n();
   const { products } = useClients();
-  const id = useId();
   const read = useApi((signal) => findOutage(products, props.outage, signal), [products, props.outage]);
-  if (read.problem) {
-    return (
-      <p className="notice problem" role="alert">
-        {t('app.equipment.item.inTheWayFailed')}
-      </p>
-    );
-  }
+  if (read.problem) return <Notice kind="error">{t('app.equipment.item.inTheWayFailed')}</Notice>;
   if (read.loading) return null;
   const outage = read.data;
-  if (!outage || outage.overlapping_count === 0) return <p>{t('app.equipment.item.noneInTheWay')}</p>;
-  const more = outage.overlapping_count - outage.overlapping.length;
+  if (!outage || outage.overlapping_count === 0) {
+    return <Typography>{t('app.equipment.item.noneInTheWay')}</Typography>;
+  }
   return (
-    <div className="equipment-in-the-way">
-      <p id={id}>{t('app.equipment.desk.inTheWay')}</p>
-      <ul aria-labelledby={id}>
-        {outage.overlapping.map((other) => (
-          <li key={other.id}>
-            <Link to={`/o/${encodeURIComponent(props.organization)}/bookings/${encodeURIComponent(other.id)}`}>
-              {formatWhen(other.start, other.end, tag, props.zone)}
-            </Link>
-            {other.status === 'requested' && ` (${t('app.equipment.desk.waiting')})`}
-          </li>
-        ))}
-      </ul>
-      {more > 0 && <p>{t('app.equipment.desk.more', { count: more })}</p>}
-    </div>
+    <Overlapping
+      organization={props.organization}
+      zone={props.zone}
+      overlapping={outage.overlapping}
+      more={outage.overlapping_count - outage.overlapping.length}
+    />
   );
 }

@@ -11,6 +11,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { forbiddenIn } from '../src/products/equipment/admin-words';
 import { pluginOut, resourceTypeOut, sent } from './admin';
+import { dayOf, mouse, setDay, setTime } from './controls';
 import {
   BORROWER,
   DESK,
@@ -117,6 +118,9 @@ const PLUGINS = () =>
     }),
   ]);
 
+/** English with 24 hours, for typing a time key by key. */
+const hours24 = () => vi.spyOn(window.navigator, 'languages', 'get').mockReturnValue(['en-GB']);
+
 interface ItemWorld extends EquipmentWorld {
   /** The item the page shows; the tripods by default. */
   item?: Schemas['ResourceOut'];
@@ -216,6 +220,9 @@ describe("Equipment's section on an item's page", () => {
     await heading('Tripod');
     expect(await screen.findByText('2 of 5 out of service until reopened')).toBeTruthy();
     expect(screen.getByText('Two legs are loose.')).toBeTruthy();
+    // The notice stands at the start, not centered.
+    const notice = getComputedStyle(document.querySelector('.equipment-out-of-service') as HTMLElement);
+    expect([notice.marginLeft, notice.marginRight]).not.toContain('auto');
     // In Equipment's zone (Berlin), not the browser's.
     expect(screen.getByText(/^Out of service from Mar 20, 2027, 9:00\sAM until Mar 20, 2027, 5:00\sPM$/)).toBeTruthy();
     await screen.findAllByRole('heading', { level: 2, name: 'Equipment & rooms' });
@@ -276,6 +283,24 @@ describe("Equipment's section on an item's page", () => {
       resources: [{ resource_id: 'r-tripods', amount: 1 }],
     });
     expect(screen.getByRole('link', { name: 'Open the booking' }).getAttribute('href')).toBe('/o/a/bookings/b-made');
+  });
+
+  it('with a mouse, books it at a day and a time typed key by key', async () => {
+    mouse();
+    hours24();
+    process.env.TZ = 'Europe/Berlin';
+    const api = world({ more: { 'POST /api/v1/bookings': () => json(equipmentBooking({ id: 'b-made' }), 201) } });
+    renderApp('/o/a/r/r-tripods', api);
+    await screen.findByRole('button', { name: 'Book' });
+    await setDay(screen.getByLabelText('Start day'), '2027-03-17');
+    expect(dayOf(screen.getByLabelText('End day'))).toBe('2027-03-17'); // keeps the length
+    await setTime(screen.getByLabelText('End time'), '12:30');
+    fireEvent.click(screen.getByRole('button', { name: 'Book' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    fireEvent.click(dialog.getByRole('button', { name: 'Book' }));
+    expect(await screen.findByText('Booked: Tripod.')).toBeTruthy();
+    const sent = api.requests.find((request) => request.method === 'POST' && !isDryRun(request));
+    expect(sent?.body).toMatchObject({ start: '2027-03-17T09:30:00.000Z', end: '2027-03-17T11:30:00.000Z' });
   });
 
   it('says a time that is over or an end before the start, and opens no dialog', async () => {
@@ -780,6 +805,56 @@ describe('for desk staff', () => {
     fireEvent.click(dialog.getByRole('button', { name: 'Take out of service' }));
     expect(await screen.findByText('Taken out of service: Microscope.')).toBeTruthy();
     expect(await screen.findByText('No booking is in the way.')).toBeTruthy();
+  });
+
+  it('with a mouse, takes days and times typed key by key, and says one emptied by its clear button', async () => {
+    mouse();
+    hours24();
+    process.env.TZ = 'America/Los_Angeles';
+    const microscope = ITEMS.find((item) => item.id === 'r-microscope') as Schemas['ResourceOut'];
+    const api = world({
+      held: DESK,
+      item: microscope,
+      more: {
+        'POST /api/v1/plugins/products/equipment/items/{resource_id}/out-of-service': () =>
+          json(outageOut('r-microscope', { id: 'o-planned' }).booking, 201),
+        'GET /api/v1/plugins/products/equipment/outages': () =>
+          json({ items: [outageOut('r-microscope', { id: 'o-planned' })], next_cursor: null }),
+      },
+    });
+    renderApp('/o/a/r/r-microscope', api);
+    fireEvent.click(await screen.findByRole('button', { name: 'Take out of service' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    fireEvent.click(dialog.getByRole('radio', { name: 'A planned start' }));
+    fireEvent.click(dialog.getByRole('radio', { name: 'An end' }));
+    /** Presses the clear button of the field `label`. */
+    const clear = (label: string) => {
+      const field = dialog.getByLabelText(label).closest('[data-field]') as HTMLElement;
+      fireEvent.click(within(field).getByRole('button', { name: 'Clear' }));
+      expect(dayOf(dialog.getByLabelText(label))).toBe('');
+    };
+    const send = () => fireEvent.click(dialog.getByRole('button', { name: 'Take out of service' }));
+    const posted = () => api.requests.filter((request) => request.method === 'POST');
+
+    await setDay(dialog.getByLabelText('Start day'), '2027-03-20');
+    await setTime(dialog.getByLabelText('Start time'), '10:00');
+    await setDay(dialog.getByLabelText('End day'), '2027-03-21');
+    await setTime(dialog.getByLabelText('End time'), '18:00');
+    // Emptied, each stays empty: the form says so and sends nothing.
+    clear('Start time');
+    send();
+    expect(await dialog.findByText('Pick a day and a time.')).toBeTruthy();
+    await setTime(dialog.getByLabelText('Start time'), '10:15');
+    clear('End day');
+    send();
+    expect(await dialog.findByText('Pick a day and a time.')).toBeTruthy();
+    expect(posted()).toEqual([]);
+    await setDay(dialog.getByLabelText('End day'), '2027-03-22');
+    send();
+    expect(await screen.findByText('Taken out of service: Microscope.')).toBeTruthy();
+    expect(posted().map((request) => request.body)).toEqual([
+      { start: '2027-03-20T09:15:00.000Z', end: '2027-03-22T17:00:00.000Z' },
+    ]);
   });
 
   it('says it in German, formally', async () => {

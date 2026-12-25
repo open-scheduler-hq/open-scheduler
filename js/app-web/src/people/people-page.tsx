@@ -5,8 +5,17 @@
  * people select some and invite them, with who was skipped and why, and withdraw the invitations of people removed
  * since.
  */
+import AddOutlined from '@mui/icons-material/AddOutlined';
+import UploadFileOutlined from '@mui/icons-material/UploadFileOutlined';
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Checkbox from '@mui/material/Checkbox';
+import FormControlLabel from '@mui/material/FormControlLabel';
+import MuiLink from '@mui/material/Link';
+import { styled } from '@mui/material/styles';
+import Typography from '@mui/material/Typography';
 import type { Problem } from '@open-scheduler/core';
-import { type ReactNode, useMemo, useState } from 'react';
+import { memo, useCallback, useMemo, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router';
 import { SearchBox } from '../admin/search';
 import { todayIn } from '../admin/zoned';
@@ -17,12 +26,22 @@ import { usePaged } from '../api/use-paged';
 import { useI18n } from '../i18n/provider';
 import { usePlugins } from '../plugins/load';
 import { useShell } from '../products/shell-data';
+import { Rows } from '../reads/rows';
 import { useClients, useSession } from '../session/session';
+import { NARROW_PX } from '../shell/narrow';
+import { Empty } from '../ui/empty';
+import { CheckboxField, type Choice, SelectField } from '../ui/field';
+import { Filters } from '../ui/filters';
 import { Loaded, ShowMore } from '../ui/loaded';
+import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
+import { PersonAvatar } from '../ui/person-avatar';
+import { ListCell, ListRow, ListTable } from '../ui/table';
+import { Tag } from '../ui/tag';
 import { LastCheck } from './check';
 import { canInvite, canWritePeople, useDirectory } from './directory';
 import { type Invited, invitePeople } from './invite';
+import { Lines, Part } from './parts';
 import { fieldLabel, optionsOf, optionText, usePersonType } from './person-type';
 
 export const PEOPLE_PAGE = 100;
@@ -37,18 +56,99 @@ export function NotSetUp(props: { organization: string }) {
   const { t } = useI18n();
   const shell = useShell();
   return (
-    <div className="notice">
+    <Notice kind="info">
       <p>{t('app.people.notReady')}</p>
       {shell?.tenantAdmin && (
         <p>
-          <Link to={`/o/${encodeURIComponent(props.organization)}/admin/organization`}>
+          <MuiLink component={Link} to={`/o/${encodeURIComponent(props.organization)}/admin/organization`}>
             {t('app.people.notReadyLink')}
-          </Link>
+          </MuiLink>
         </p>
       )}
-    </div>
+    </Notice>
   );
 }
+
+/** The columns' names: over the table, and over each cell where a row is a card. */
+interface Labels {
+  select: string;
+  name: string;
+  team: string;
+  jobRole: string;
+  location: string;
+  email: string;
+  account: string;
+}
+
+const CARDS = `@container (max-width: ${NARROW_PX - 0.02}px)`;
+
+/** On a phone a person's card has its short facts side by side, so more people are in sight at once. */
+const PeopleTable = styled(ListTable)({
+  '& th:has(> .visually-hidden), & .people-select': { width: 52, paddingInlineEnd: 0 },
+  [CARDS]: {
+    '& tbody tr': { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', columnGap: 12 },
+    '& tbody tr:has(> .people-select)': { gridTemplateColumns: 'auto repeat(2, minmax(0, 1fr))' },
+    '& tbody td.people-name, & tbody td.people-email': { gridColumn: 'span 2' },
+    // Beside all lines of the card; what they are is plain to see, and said by the names of the box and the link.
+    '& tbody td.people-select': { gridRow: '1 / span 5', width: 'auto', paddingInlineEnd: 4 },
+    '& tbody td.people-select[data-label]::before, & tbody td.people-name[data-label]::before': { display: 'none' },
+    '& tbody td.people-name': { alignSelf: 'center' },
+  },
+});
+
+/**
+ * One person's row, drawn anew only when it changes: a list of hundreds answers at once when one of them is selected.
+ * `selected`: null where nobody is invited; `email`: null where the column isn't there.
+ */
+const PersonRow = memo(function PersonRow(props: {
+  id: string;
+  name: string;
+  to: string;
+  mark: string | null;
+  team: string;
+  jobRole: string;
+  location: string;
+  email: string | null;
+  account: string | null;
+  selected: boolean | null;
+  labels: Labels;
+  onSelect(id: string, on: boolean): void;
+}) {
+  const { t } = useI18n();
+  const { id, name, labels, selected } = props;
+  return (
+    <ListRow rowKey={id}>
+      {selected !== null && (
+        <ListCell label={labels.select} className="people-select">
+          <Checkbox
+            checked={selected}
+            onChange={(_, on) => props.onSelect(id, on)}
+            slotProps={{ input: { 'aria-label': t('app.people.selectOne', { name }) } }}
+            sx={{ my: -1, ml: -1 }}
+          />
+        </ListCell>
+      )}
+      <ListCell label={labels.name} className="people-name">
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 10px' }}>
+          <PersonAvatar name={name} size={28} />
+          <MuiLink component={Link} to={props.to} sx={{ minWidth: 0, fontWeight: 550, overflowWrap: 'anywhere' }}>
+            {name}
+          </MuiLink>
+          {props.mark && <Tag>{props.mark}</Tag>}
+        </Box>
+      </ListCell>
+      <ListCell label={labels.team}>{props.team}</ListCell>
+      <ListCell label={labels.jobRole}>{props.jobRole}</ListCell>
+      <ListCell label={labels.location}>{props.location}</ListCell>
+      {props.email !== null && (
+        <ListCell label={labels.email} className="people-email">
+          {props.email}
+        </ListCell>
+      )}
+      <ListCell label={labels.account}>{props.account && <Tag>{props.account}</Tag>}</ListCell>
+    </ListRow>
+  );
+});
 
 export function PeoplePage() {
   const { t, translator } = useI18n();
@@ -106,6 +206,28 @@ export function PeoplePage() {
     setSelectedFor(shownBy);
     setSelected(new Set());
   }
+  const toggle = useCallback(
+    (id: string, on: boolean) =>
+      setSelected((before) => {
+        const next = new Set(before);
+        if (on) next.add(id);
+        else next.delete(id);
+        return next;
+      }),
+    [],
+  );
+  const labels = useMemo<Labels>(
+    () => ({
+      select: t('app.people.select'),
+      name: t('app.people.name'),
+      team: fieldLabel(type.data, 'team', t),
+      jobRole: fieldLabel(type.data, 'job_role', t),
+      location: fieldLabel(type.data, 'location', t),
+      email: fieldLabel(type.data, 'email', t),
+      account: t('app.people.account'),
+    }),
+    [type.data, t],
+  );
   const [result, setResult] = useState<Invited | null>(null);
   const [sending, setSending] = useState(false);
   const arrived = (useLocation().state as { note?: unknown } | null)?.note;
@@ -113,7 +235,7 @@ export function PeoplePage() {
   const notReady = directory?.ready === false || paged.problem?.code === 'products.people_not_ready';
   if (notReady) {
     return (
-      <Page title={t('app.people.title')}>
+      <Page title={t('app.people.title')} wide>
         <NotSetUp organization={org} />
       </Page>
     );
@@ -127,61 +249,59 @@ export function PeoplePage() {
     setSelected(new Set());
     pending.reload();
   };
-  const toggle = (id: string, on: boolean) =>
-    setSelected((before) => {
-      const next = new Set(before);
-      if (on) next.add(id);
-      else next.delete(id);
-      return next;
-    });
   const allShown = people.length > 0 && people.every((person) => selected.has(person.id));
   // Only people managers get the column: a member is sent their own Email, and one cell of a column is no list.
   const showsEmail = managing && people.some((person) => typeof person.fields.email === 'string');
-  const filter = (
-    key: string,
-    value: string,
-    set: (value: string) => void,
-    options: { value: string; label: string }[],
-  ) => (
-    <div className="field">
-      <label htmlFor={`people-filter-${key}`}>{fieldLabel(type.data, key, t)}</label>
-      <select id={`people-filter-${key}`} value={value} onChange={(event) => set(event.currentTarget.value)}>
-        <option value="">{t('app.people.filterAll')}</option>
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
-    </div>
+  const filter = (name: string, value: string, set: (value: string) => void, options: Choice[]) => (
+    <SelectField
+      name={name}
+      label={fieldLabel(type.data, name, t)}
+      value={value}
+      onChange={set}
+      options={[{ value: '', label: t('app.people.filterAll') }, ...options]}
+    />
   );
-  const account = (person: Person): ReactNode => {
-    if (person.user_id) return <span className="tag">{t('app.people.linked')}</span>;
-    if (invitedIds.has(person.id)) return <span className="tag">{t('app.people.invited')}</span>;
-    return null;
+  const account = (person: Person): string | null => {
+    if (person.user_id) return t('app.people.linked');
+    return invitedIds.has(person.id) ? t('app.people.invited') : null;
   };
+  const mark = (person: Person): string | null => {
+    if (person.former) return t('app.people.former');
+    return hasLeft(person, zoneOf) ? t('app.people.left') : null;
+  };
+  const add = (
+    <Button component={Link} to={`${base}/people/new`} variant="contained" color="primary" startIcon={<AddOutlined />}>
+      {t('app.people.add')}
+    </Button>
+  );
+  const narrowed = Boolean(query || team || jobRole || location);
 
   return (
-    <Page title={t('app.people.title')} className="people-page">
-      {managing && (
-        <p className="page-actions">
-          <Link className="button primary" to={`${base}/people/new`}>
-            {t('app.people.add')}
-          </Link>
-          <Link className="button" to={`${base}/people/import`}>
-            {t('app.people.importCsv')}
-          </Link>
-          <Link className="button" to={`${base}/people/lists`}>
-            {t('app.people.lists.title')}
-          </Link>
-        </p>
-      )}
+    <Page
+      title={t('app.people.title')}
+      wide
+      actions={
+        managing && (
+          <>
+            {add}
+            <Button component={Link} to={`${base}/people/import`} startIcon={<UploadFileOutlined />}>
+              {t('app.people.importCsv')}
+            </Button>
+            <Button component={Link} to={`${base}/people/lists`}>
+              {t('app.people.lists.title')}
+            </Button>
+          </>
+        )
+      }
+    >
       {typeof arrived === 'string' && (
-        <p className="notice" role="status">
-          {arrived}
-        </p>
+        <Box sx={{ mb: 2 }}>
+          <Notice kind="success" role="status">
+            {arrived}
+          </Notice>
+        </Box>
       )}
-      <div className="people-filters">
+      <PeopleFilters>
         <SearchBox label={t('app.people.search')} onSearch={setQuery} />
         {filter('team', team, setTeam, optionsOf(type.data, 'team'))}
         {filter('job_role', jobRole, setJobRole, optionsOf(type.data, 'job_role'))}
@@ -191,98 +311,69 @@ export function PeoplePage() {
           setLocation,
           (locations.data?.items ?? []).map((item) => ({ value: item.id, label: item.name })),
         )}
-        <label className="checkbox">
-          <input type="checkbox" checked={former} onChange={(event) => setFormer(event.currentTarget.checked)} />
-          {t('app.people.showFormer')}
-        </label>
-      </div>
+        {/* On the line of the lists' controls, not of their names. */}
+        <Box sx={{ alignSelf: 'flex-end' }}>
+          <CheckboxField name="former" label={t('app.people.showFormer')} onChange={setFormer} />
+        </Box>
+      </PeopleFilters>
       {result && <InviteSummary result={result} names={names} sending={sending} onAgain={(ids) => void invite(ids)} />}
       {inviting && people.length > 0 && (
-        <div className="people-selection">
-          <label className="checkbox">
-            <input
-              type="checkbox"
-              checked={allShown}
-              onChange={(event) => {
-                const on = event.currentTarget.checked;
-                setSelected(on ? new Set(people.map((person) => person.id)) : new Set());
-              }}
-            />
-            {t('app.people.selectAll')}
-          </label>
-          <button
-            type="button"
-            className="button"
+        <Selection>
+          <FormControlLabel
+            control={
+              <Checkbox
+                checked={allShown}
+                indeterminate={selected.size > 0 && !allShown}
+                onChange={(_, on) => setSelected(on ? new Set(people.map((person) => person.id)) : new Set())}
+              />
+            }
+            label={t('app.people.selectAll')}
+          />
+          <Button
             disabled={selected.size === 0 || sending}
             onClick={() => void invite(people.filter((person) => selected.has(person.id)).map((person) => person.id))}
           >
             {t('app.people.invite', { count: selected.size })}
-          </button>
-        </div>
+          </Button>
+        </Selection>
       )}
       <Loaded loading={paged.loading && paged.items === undefined} problem={paged.problem} reload={paged.reload}>
         {people.length === 0 ? (
-          <p className="admin-empty">{t('app.people.empty')}</p>
+          <Empty
+            title={narrowed ? t('app.people.noneFound') : t('app.people.empty')}
+            action={managing && !narrowed && add}
+          />
         ) : (
-          <div className="admin-list">
-            <table>
-              <caption className="visually-hidden">{t('app.people.title')}</caption>
-              <thead>
-                <tr>
-                  {inviting && (
-                    <th scope="col">
-                      <span className="visually-hidden">{t('app.people.select')}</span>
-                    </th>
-                  )}
-                  <th scope="col">{t('app.people.name')}</th>
-                  <th scope="col">{fieldLabel(type.data, 'team', t)}</th>
-                  <th scope="col">{fieldLabel(type.data, 'job_role', t)}</th>
-                  <th scope="col">{fieldLabel(type.data, 'location', t)}</th>
-                  {showsEmail && <th scope="col">{fieldLabel(type.data, 'email', t)}</th>}
-                  <th scope="col">{t('app.people.account')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {people.map((person) => (
-                  <tr key={person.id} data-row={person.id}>
-                    {inviting && (
-                      <td>
-                        <input
-                          type="checkbox"
-                          aria-label={t('app.people.selectOne', { name: person.name })}
-                          checked={selected.has(person.id)}
-                          onChange={(event) => toggle(person.id, event.currentTarget.checked)}
-                        />
-                      </td>
-                    )}
-                    <td data-label={t('app.people.name')}>
-                      <Link to={`${base}/people/${encodeURIComponent(person.id)}`}>{person.name}</Link>{' '}
-                      {person.former ? (
-                        <span className="tag">{t('app.people.former')}</span>
-                      ) : (
-                        hasLeft(person, zoneOf) && <span className="tag">{t('app.people.left')}</span>
-                      )}
-                    </td>
-                    <td data-label={fieldLabel(type.data, 'team', t)}>
-                      {optionText(type.data, 'team', person.fields.team)}
-                    </td>
-                    <td data-label={fieldLabel(type.data, 'job_role', t)}>
-                      {optionText(type.data, 'job_role', person.fields.job_role)}
-                    </td>
-                    <td data-label={fieldLabel(type.data, 'location', t)}>
-                      {places.get(person.location_id ?? '')?.name ?? ''}
-                    </td>
-                    {showsEmail && (
-                      <td data-label={fieldLabel(type.data, 'email', t)}>
-                        {typeof person.fields.email === 'string' ? person.fields.email : ''}
-                      </td>
-                    )}
-                    <td data-label={t('app.people.account')}>{account(person)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <PeopleTable
+            label={t('app.people.title')}
+            columns={[
+              ...(inviting ? [{ label: labels.select, hidden: true }] : []),
+              labels.name,
+              labels.team,
+              labels.jobRole,
+              labels.location,
+              ...(showsEmail ? [labels.email] : []),
+              labels.account,
+            ]}
+          >
+            {people.map((person) => (
+              <PersonRow
+                key={person.id}
+                id={person.id}
+                name={person.name}
+                to={`${base}/people/${encodeURIComponent(person.id)}`}
+                mark={mark(person)}
+                team={optionText(type.data, 'team', person.fields.team)}
+                jobRole={optionText(type.data, 'job_role', person.fields.job_role)}
+                location={places.get(person.location_id ?? '')?.name ?? ''}
+                email={showsEmail ? (typeof person.fields.email === 'string' ? person.fields.email : '') : null}
+                account={account(person)}
+                selected={inviting ? selected.has(person.id) : null}
+                labels={labels}
+                onSelect={toggle}
+              />
+            ))}
+          </PeopleTable>
         )}
         <ShowMore more={paged.more} loading={paged.loading} onMore={paged.showMore} />
       </Loaded>
@@ -297,6 +388,25 @@ export function PeoplePage() {
     </Page>
   );
 }
+
+/** On a phone the lists stand two beside each other, so the people begin on the first screen. */
+const PeopleFilters = styled(Filters)(({ theme }) => ({
+  [theme.breakpoints.down('sm')]: { '& > .field': { flexBasis: '9rem' }, '& > .admin-search': { flexBasis: '100%' } },
+}));
+
+/** What can be done with several people at once, over their list. */
+const Selection = styled('div')({
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'center',
+  justifyContent: 'space-between',
+  gap: 8,
+  marginBottom: 12,
+  // The box on the line of those under it.
+  padding: '6px 14px 6px 18px',
+  borderRadius: 10,
+  backgroundColor: 'var(--mui-palette-background-side)',
+});
 
 const REASONS = ['no_email', 'email_invalid', 'linked', 'invited', 'not_found'] as const;
 
@@ -313,30 +423,32 @@ function InviteSummary(props: {
   const limited = result.skipped.filter((item) => item.reason === 'limit').map((item) => item.person_id);
   const others = result.skipped.filter((item) => (REASONS as readonly string[]).includes(item.reason));
   return (
-    <div className="notice people-invited" role="status">
-      <p>{t('app.people.invitedCount', { count: result.invited.length })}</p>
-      {result.invited.length > 0 && status.smtp === false && <p>{t('app.people.noEmail')}</p>}
-      {others.length > 0 && (
-        <ul>
-          {others.map((item) => (
-            <li key={item.person_id}>{t(`app.people.skip.${item.reason}`, { name: name(item.person_id) })}</li>
-          ))}
-        </ul>
-      )}
-      {limited.length > 0 && (
-        <p>
-          {t('app.people.limit', { count: limited.length })}{' '}
-          <button type="button" className="button" disabled={props.sending} onClick={() => props.onAgain(limited)}>
-            {t('app.people.inviteAgain')}
-          </button>
-        </p>
-      )}
-      {result.problem && (
-        <p role="alert">
-          {translator.formatProblem(result.problem)} {t('app.people.unsent', { count: result.unsent.length })}
-        </p>
-      )}
-    </div>
+    <Box sx={{ mb: 2 }}>
+      <Notice kind={result.problem || result.skipped.length > 0 ? 'warning' : 'success'} role="status">
+        <p>{t('app.people.invitedCount', { count: result.invited.length })}</p>
+        {result.invited.length > 0 && status.smtp === false && <p>{t('app.people.noEmail')}</p>}
+        {others.length > 0 && (
+          <Lines>
+            {others.map((item) => (
+              <li key={item.person_id}>{t(`app.people.skip.${item.reason}`, { name: name(item.person_id) })}</li>
+            ))}
+          </Lines>
+        )}
+        {limited.length > 0 && (
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 12px', mt: 0.5 }}>
+            <span>{t('app.people.limit', { count: limited.length })}</span>
+            <Button size="small" disabled={props.sending} onClick={() => props.onAgain(limited)}>
+              {t('app.people.inviteAgain')}
+            </Button>
+          </Box>
+        )}
+        {result.problem && (
+          <p role="alert">
+            {translator.formatProblem(result.problem)} {t('app.people.unsent', { count: result.unsent.length })}
+          </p>
+        )}
+      </Notice>
+    </Box>
   );
 }
 
@@ -353,16 +465,22 @@ function GoneInvitations(props: {
   if (gone.length === 0) return null;
   const day = new Intl.DateTimeFormat(tag, { dateStyle: 'medium' });
   return (
-    <section className="people-gone" aria-labelledby="people-gone">
-      <h2 id="people-gone">{t('app.people.goneTitle')}</h2>
-      {problem && <p role="alert">{props.formatProblem(problem)}</p>}
-      <ul>
+    <Part aria-labelledby="people-gone">
+      <Typography variant="h2" id="people-gone" sx={{ mb: 1.5 }}>
+        {t('app.people.goneTitle')}
+      </Typography>
+      {problem && (
+        <Box sx={{ mb: 1.5 }}>
+          <Notice kind="error">{props.formatProblem(problem)}</Notice>
+        </Box>
+      )}
+      <Rows>
         {gone.map((item) => (
           <li key={item.id}>
-            {t('app.people.goneLine', { when: day.format(new Date(item.created_at)) })}{' '}
-            <button
-              type="button"
-              className="button"
+            <Box component="span" sx={{ flex: '1 1 16rem', minWidth: 0 }}>
+              {t('app.people.goneLine', { when: day.format(new Date(item.created_at)) })}
+            </Box>
+            <Button
               onClick={async () => {
                 try {
                   await unwrap(
@@ -378,10 +496,10 @@ function GoneInvitations(props: {
               }}
             >
               {t('app.people.withdraw')}
-            </button>
+            </Button>
           </li>
         ))}
-      </ul>
-    </section>
+      </Rows>
+    </Part>
   );
 }

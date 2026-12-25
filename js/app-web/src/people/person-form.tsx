@@ -4,6 +4,9 @@
  * read-only. Only what changed is sent; a value emptied is sent as none. Controls are named by the body's paths
  * (`name`, `fields.email`), so the server's errors land at them.
  */
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Typography from '@mui/material/Typography';
 import { useMemo, useRef, useState } from 'react';
 import { Checkboxes } from '../admin/checkboxes';
 import { CustomFields, type CustomFieldsHandle } from '../admin/custom-fields';
@@ -16,6 +19,8 @@ import { useClients } from '../session/session';
 import { DayField } from '../ui/day-field';
 import { Field, FieldGroup, SelectField } from '../ui/field';
 import { Form } from '../ui/form';
+import { Pair } from '../ui/pair';
+import { PersonAvatar } from '../ui/person-avatar';
 import { BUILT_IN, fieldLabel, optionsOf } from './person-type';
 
 export interface PersonBody {
@@ -93,7 +98,7 @@ export function PersonForm(props: {
   const skills = Array.isArray(before.skills) ? before.skills.map(String) : [];
   const firstLocation = props.locations[0]?.id ?? '';
   return (
-    <Form submit={props.submit} onSubmit={send} className="form person-form">
+    <Form submit={props.submit} onSubmit={send}>
       <Field name="name" label={t('app.people.name')} defaultValue={person?.name ?? ''} disabled={!all} required />
       <Field
         name="fields.email"
@@ -103,8 +108,10 @@ export function PersonForm(props: {
         disabled={!all}
         autoComplete="off"
       />
-      {selectOf('team')}
-      {selectOf('job_role')}
+      <Pair>
+        {selectOf('team')}
+        {selectOf('job_role')}
+      </Pair>
       <Checkboxes
         name="fields.skills"
         legend={label('skills')}
@@ -126,8 +133,10 @@ export function PersonForm(props: {
         disabled={!all}
         options={props.locations.map((item) => ({ value: item.id, label: item.name }))}
       />
-      <DayField name="fields.joined" label={label('joined')} defaultValue={value('joined')} disabled={!all} />
-      <DayField name="fields.left" label={label('left')} defaultValue={value('left')} disabled={!all} />
+      <Pair>
+        <DayField name="fields.joined" label={label('joined')} defaultValue={value('joined')} disabled={!all} />
+        <DayField name="fields.left" label={label('left')} defaultValue={value('left')} disabled={!all} />
+      </Pair>
       {custom.length > 0 && (
         <CustomFields defs={custom} values={before} name="fields" handle={handle} readOnly={!all} />
       )}
@@ -135,7 +144,22 @@ export function PersonForm(props: {
   );
 }
 
-/** The Manager: another person, picked by searching People; its name read when it's set. */
+/** Still read out, not seen. */
+const UNSEEN = {
+  position: 'absolute',
+  width: '1px',
+  height: '1px',
+  m: 0,
+  p: 0,
+  overflow: 'hidden',
+  clipPath: 'inset(50%)',
+  whiteSpace: 'nowrap',
+} as const;
+
+/**
+ * The Manager: another person, picked by searching People; its name read when it's set. The group and the search in it
+ * are both named "Manager" while there is none: seen once, over the search.
+ */
 function ManagerField(props: {
   label: string;
   value: string | null;
@@ -157,17 +181,21 @@ function ManagerField(props: {
     [products, props.value],
   );
   const exclude = useMemo(() => new Set(props.self ? [props.self] : []), [props.self]);
+  const name = named.data ?? t('app.people.someone');
+  const twice = !props.value && !props.disabled;
   return (
-    <FieldGroup name="fields.manager" legend={props.label}>
+    <FieldGroup name="fields.manager" legend={props.label} sx={twice ? { '& > legend': UNSEEN } : {}}>
       {props.value && (
-        <p>
-          {named.data ?? t('app.people.someone')}{' '}
-          {!props.disabled && (
-            <button type="button" className="button" onClick={() => props.onChange(null)}>
-              {t('app.people.clearManager')}
-            </button>
-          )}
-        </p>
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, mb: props.disabled ? 0 : 1.75 }}>
+          <PersonAvatar name={name} size={28} />
+          <Box component="span" sx={{ flex: '1 1 8rem', minWidth: 0, overflowWrap: 'anywhere' }}>
+            {name}
+          </Box>
+          {!props.disabled && <Button onClick={() => props.onChange(null)}>{t('app.people.clearManager')}</Button>}
+        </Box>
+      )}
+      {!props.value && props.disabled && (
+        <Typography sx={{ color: 'text.secondary' }}>{t('app.people.none')}</Typography>
       )}
       {!props.disabled && (
         <PersonPicker

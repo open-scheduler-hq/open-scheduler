@@ -7,7 +7,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { forbiddenIn } from '../src/products/equipment/admin-words';
-import { appCss } from './css';
+import { choose, chosen, mouse, setDay } from './controls';
 import { adminWorld, pageText } from './equipment-admin';
 import { type FakeRequest, type Handler, json, refused } from './fake-api';
 import { renderApp } from './render';
@@ -258,14 +258,14 @@ describe('the filters', () => {
     await waitFor(() => expect(lastList(view.api, false).query.get('user_id')).toBe('u-anna'));
     expect(lastList(view.api, true).query.get('user_id')).toBe('u-anna');
     expect(view.location()).toBe('/o/a/equipment/qualifications?user=u-anna');
-    expect(screen.getByText('Anna', { selector: '.equipment-qualifications-chosen *' })).toBeTruthy();
+    expect(screen.getByText('Anna', { selector: '[data-chosen] *' })).toBeTruthy();
 
     fireEvent.change(screen.getByRole('combobox', { name: 'Category or item' }), { target: { value: 'rt-loan' } });
     await waitFor(() => expect(lastList(view.api, false).query.get('target_id')).toBe('rt-loan'));
 
     const filters = within(screen.getByRole('group', { name: 'Filters' }));
-    fireEvent.change(filters.getByRole('searchbox', { name: 'Find an item' }), { target: { value: 'micro' } });
-    fireEvent.click(filters.getByRole('button', { name: /^Microscope/ }));
+    fireEvent.change(filters.getByRole('combobox', { name: 'Find an item' }), { target: { value: 'micro' } });
+    fireEvent.click(screen.getByRole('option', { name: /^Microscope/ }));
     await waitFor(() => expect(lastList(view.api, false).query.get('target_id')).toBe('r-microscope'));
     expect((screen.getByRole('combobox', { name: 'Category or item' }) as HTMLSelectElement).value).toBe(
       'r-microscope',
@@ -280,7 +280,7 @@ describe('the filters', () => {
 
   it('opens with the filters a link names, the person by name', async () => {
     const { api } = await open(world(), '/o/a/equipment/qualifications?user=u-carol&target=rt-instrument&ended=1');
-    expect(await screen.findByText('Carol', { selector: '.equipment-qualifications-chosen *' })).toBeTruthy();
+    expect(await screen.findByText('Carol', { selector: '[data-chosen] *' })).toBeTruthy();
     const query = lastList(api, false).query;
     expect([query.get('user_id'), query.get('target_id'), query.has('current')]).toEqual([
       'u-carol',
@@ -310,8 +310,8 @@ describe('giving a qualification', () => {
     const dialog = await giveDialog();
     await pickPerson(dialog, 'Anna');
     expect(dialog.getByText('Anna')).toBeTruthy();
-    fireEvent.change(dialog.getByRole('searchbox', { name: 'Find an item' }), { target: { value: 'micro' } });
-    fireEvent.click(dialog.getByRole('button', { name: /^Microscope/ }));
+    fireEvent.change(dialog.getByRole('combobox', { name: 'Find an item' }), { target: { value: 'micro' } });
+    fireEvent.click(screen.getByRole('option', { name: /^Microscope/ }));
     expect((dialog.getByRole('combobox', { name: 'Qualified for' }) as HTMLSelectElement).value).toBe('r-microscope');
     fireEvent.change(dialog.getByLabelText('Last day'), { target: { value: '2027-06-30' } });
     fireEvent.click(dialog.getByRole('button', { name: 'Give' }));
@@ -324,6 +324,34 @@ describe('giving a qualification', () => {
     });
     expect(screen.queryByRole('dialog')).toBeNull();
     await waitFor(() => expect(lists(api).length).toBeGreaterThanOrEqual(before + 2));
+  });
+
+  it('with a mouse, takes the only item found with Enter, and a last day typed key by key', async () => {
+    mouse();
+    const posted = vi.fn((_: FakeRequest) =>
+      json({ ...ANNA_MICROSCOPE, id: 'q-new', target_id: 'r-old', valid_until: '2027-06-30' }, 201),
+    );
+    await open(world({ more: { 'POST /api/v1/plugins/products/equipment/qualifications': posted } }));
+    const dialog = await giveDialog();
+    await pickPerson(dialog, 'Anna');
+    await choose(dialog.getByRole('combobox', { name: 'Qualified for' }), 'Loan items');
+    const find = dialog.getByRole('combobox', { name: 'Find an item' });
+    // Of several, Enter takes none: the person says which.
+    fireEvent.change(find, { target: { value: 'micro' } });
+    expect(await screen.findAllByRole('option')).toHaveLength(2);
+    fireEvent.keyDown(find, { key: 'Enter' });
+    expect(chosen(dialog.getByRole('combobox', { name: 'Qualified for' }))).toBe('Loan items');
+    fireEvent.change(find, { target: { value: 'old micro' } });
+    await waitFor(() => expect(screen.getAllByRole('option')).toHaveLength(1));
+    fireEvent.keyDown(find, { key: 'Enter' });
+    expect(chosen(dialog.getByRole('combobox', { name: 'Qualified for' }))).toBe('Old microscope');
+    expect(posted).not.toHaveBeenCalled(); // Enter picked, and sent nothing
+    await setDay(dialog.getByLabelText('Last day'), '2027-06-30');
+    fireEvent.click(dialog.getByRole('button', { name: 'Give' }));
+    expect(await screen.findByText('Given: Anna, Old microscope.')).toBeTruthy();
+    expect(posted.mock.calls.map(([request]) => request.body)).toEqual([
+      { user_id: 'u-anna', target_kind: 'item', target_id: 'r-old', valid_until: '2027-06-30' },
+    ]);
   });
 
   it('gives one for a whole category without an end', async () => {
@@ -412,6 +440,7 @@ const TEXTS = {
     ended: 'Show ended ones too',
     give: 'Give a qualification',
     submit: 'Give',
+    find: 'Find an item',
   },
   de: {
     all: 'Alle Einweisungen',
@@ -420,6 +449,7 @@ const TEXTS = {
     ended: 'Auch beendete anzeigen',
     give: 'Einweisung erteilen',
     submit: 'Erteilen',
+    find: 'Gegenstand suchen',
     change: 'Letzten Tag ändern',
     save: 'Speichern',
     remove: 'Entfernen',
@@ -458,6 +488,34 @@ describe('changing and removing one', () => {
       expect(forbiddenIn(pageText(document.body), language)).toEqual([]);
     },
   );
+
+  it('with a mouse, takes a last day typed key by key, and none once it is cleared', async () => {
+    mouse();
+    const patched = vi.fn((request: FakeRequest) =>
+      json({ ...ANNA_MICROSCOPE, ...(request.body as object), future_bookings: 0 }),
+    );
+    await open(
+      world({ more: { 'PATCH /api/v1/plugins/products/equipment/qualifications/{qualification_id}': patched } }),
+    );
+    const change = async () => {
+      await region('Ending in the next 30 days').findByText('Anna');
+      const anna = bodyRows(region('Ending in the next 30 days'))[0] as HTMLElement;
+      fireEvent.click(within(anna).getByRole('button', { name: 'Change the last day' }));
+      return within(await screen.findByRole('dialog', { name: 'Change the last day' }));
+    };
+    let dialog = await change();
+    await setDay(dialog.getByLabelText('Last day'), '2027-04-10');
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    dialog = await change();
+    fireEvent.click(dialog.getByRole('button', { name: 'Clear' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(patched).toHaveBeenCalledTimes(2));
+    expect(patched.mock.calls.map(([request]) => request.body)).toEqual([
+      { valid_until: '2027-04-10' },
+      { valid_until: null },
+    ]);
+  });
 
   it('counts several bookings in the plural, and gives an end back by leaving the day empty', async () => {
     const patched = vi.fn((_: FakeRequest) => json({ ...ANNA_MICROSCOPE, valid_until: null, future_bookings: 2 }));
@@ -598,7 +656,7 @@ describe('the page', () => {
     expect(forbiddenIn(pageText(document.body), language)).toEqual([]);
     fireEvent.click(screen.getByRole('button', { name: text.give }));
     const dialog = await screen.findByRole('dialog');
-    fireEvent.change(within(dialog).getByRole('searchbox'), { target: { value: 'o' } });
+    fireEvent.change(within(dialog).getByRole('combobox', { name: text.find }), { target: { value: 'o' } });
     fireEvent.click(within(dialog).getByRole('button', { name: text.submit }));
     await within(dialog).findAllByText(/./, { selector: '.field-error' });
     expect(forbiddenIn(pageText(document.body), language)).toEqual([]);
@@ -610,11 +668,8 @@ describe('the page', () => {
     const cells = within(list).getAllByRole('cell');
     expect(cells.length).toBeGreaterThan(0);
     for (const cell of cells) expect(cell.getAttribute('data-label')).toBeTruthy();
-    expect(screen.getByRole('group', { name: 'Filters' }).classList.contains('equipment-qualifications-filters')).toBe(
-      true,
-    );
-    const css = appCss();
-    const rule = /\.equipment-qualifications-filters \{([^}]*)\}/.exec(css)?.[1] ?? '';
-    expect(rule).toMatch(/grid-template-columns: repeat\(auto-fit, minmax\(min\(\d+rem, 100%\), 1fr\)\)/);
+    const filters = getComputedStyle(screen.getByRole('group', { name: 'Filters' }));
+    expect(filters.display).toBe('grid');
+    expect(filters.gridTemplateColumns).toMatch(/^repeat\(auto-fit, minmax\(min\(\d+rem, 100%\), 1fr\)\)$/);
   });
 });

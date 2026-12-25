@@ -9,6 +9,10 @@
  * sets the last day it is offered (§3.15); deleting it asks once, and one with bookings is kept, which the form says
  * beside the day to retire it. Its rules and opening hours are in Settings.
  */
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Card from '@mui/material/Card';
+import Typography from '@mui/material/Typography';
 import type { FieldDef, Problem } from '@open-scheduler/core';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
@@ -16,6 +20,7 @@ import { CustomFields, type CustomFieldsHandle } from '../../admin/custom-fields
 import { useFocusLater } from '../../admin/list';
 import { formatDay } from '../../admin/numbers';
 import { formProblem } from '../../admin/refusal';
+import { StatusLine } from '../../admin/status-line';
 import { todayIn } from '../../admin/zoned';
 import { ApiProblem, problemOf, unwrap } from '../../api/problems';
 import { useApi } from '../../api/use-api';
@@ -24,13 +29,15 @@ import { readAll } from '../../reads/pages';
 import { useClients } from '../../session/session';
 import { ConfirmButton } from '../../ui/confirm-button';
 import { DayField } from '../../ui/day-field';
+import { Empty } from '../../ui/empty';
 import { CheckboxField, Field, SelectField, TextAreaField } from '../../ui/field';
 import { firstControl } from '../../ui/focus';
 import { Form } from '../../ui/form';
 import { Loaded } from '../../ui/loaded';
+import { Notice } from '../../ui/notice';
 import type { CatalogueViewProps } from './catalogue';
-import { catalogueHref, equipmentHref, useSaid } from './catalogue-tree';
 import { type EquipmentItem, type EquipmentNode, type EquipmentTree, useEquipmentTree } from './tree';
+import { catalogueHref, equipmentHref, useSaid, ViewHead } from './view';
 
 /** The place select's values beside the groups' ids: the top level, and no place at all. */
 const TOP = 'top';
@@ -126,13 +133,12 @@ export function ItemForm(props: CatalogueViewProps) {
 
   return (
     <>
-      <h2>{t(isNew ? 'app.equipment.admin.newItem' : 'app.equipment.admin.item')}</h2>
-      <p>
-        <Link to={catalogueHref(props.organization)}>{t('app.equipment.catalogue.back')}</Link>
-      </p>
-      <p className="list-note" role="status" tabIndex={-1} ref={statusLine}>
-        {note === undefined ? said : note}
-      </p>
+      <ViewHead
+        title={t(isNew ? 'app.equipment.admin.newItem' : 'app.equipment.admin.item')}
+        back={t('app.equipment.catalogue.back')}
+        to={catalogueHref(props.organization)}
+      />
+      <StatusLine ref={statusLine}>{note === undefined ? said : note}</StatusLine>
       <Loaded
         // A new item is in the tree once it is read again.
         loading={
@@ -159,7 +165,7 @@ export function ItemForm(props: CatalogueViewProps) {
               onNote={setNote}
             />
           ) : (
-            <p>{t('app.equipment.catalogue.itemGone')}</p>
+            <Empty title={t('app.equipment.catalogue.itemGone')} />
           ))}
       </Loaded>
     </>
@@ -186,6 +192,7 @@ function ItemEditor(props: {
   const choices = data.allCategories.filter((each) => !each.archived || each.id === item?.categoryId);
   const [categoryId, setCategoryId] = useState(item?.categoryId ?? choices[0]?.id ?? '');
   const values = useRef<CustomFieldsHandle>(null);
+  const detailsId = useId();
   const category = data.allCategories.find((each) => each.id === categoryId);
   const fixed = category?.qualificationRequired ?? false;
   const defs = props.fields.get(categoryId) ?? NO_FIELDS;
@@ -216,10 +223,14 @@ function ItemEditor(props: {
 
   if (!item && choices.length === 0) {
     return (
-      <p>
-        {t('app.equipment.catalogue.needsCategory')}{' '}
-        <Link to={catalogueHref(organization, '?category=new')}>{t('app.equipment.catalogue.addCategory')}</Link>
-      </p>
+      <Empty
+        title={t('app.equipment.catalogue.needsCategory')}
+        action={
+          <Button component={Link} to={catalogueHref(organization, '?category=new')}>
+            {t('app.equipment.catalogue.addCategory')}
+          </Button>
+        }
+      />
     );
   }
 
@@ -322,13 +333,21 @@ function ItemEditor(props: {
   };
 
   return (
-    <>
-      {where && <p className="catalogue-path">{pathOf(tree, where, unnamed)}</p>}
+    <Box
+      sx={{
+        display: 'grid',
+        // What there is to do with the item stands beside its form where both fit, else under it.
+        gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: '28rem minmax(0, 26rem)' },
+        gap: { xs: 4, lg: 6 },
+        alignItems: 'start',
+      }}
+    >
       <Form
         label={t('app.equipment.catalogue.itemForm')}
         onSubmit={submit}
         submit={t(item ? 'app.save' : 'app.equipment.catalogue.createItem')}
       >
+        {where && <Typography sx={{ color: 'text.secondary' }}>{pathOf(tree, where, unnamed)}</Typography>}
         <SelectField
           name="category_id"
           label={t('app.equipment.catalogue.category')}
@@ -377,22 +396,24 @@ function ItemEditor(props: {
           options={placeOptions}
           defaultValue={current}
         />
-        <div className="catalogue-details">
-          {defs.length > 0 && <h3>{t('app.equipment.catalogue.details')}</h3>}
+        <Box {...(defs.length > 0 ? { role: 'group', 'aria-labelledby': detailsId } : {})}>
+          {defs.length > 0 && (
+            <Typography variant="h3" id={detailsId} sx={{ mt: 1, mb: 1.5 }}>
+              {t('app.equipment.catalogue.details')}
+            </Typography>
+          )}
           <CustomFields defs={defs} values={item?.fields ?? {}} name="fields" handle={values} />
-        </div>
+        </Box>
       </Form>
       {item && (
-        <>
-          <p>
-            <Link to={equipmentHref(organization, 'settings', `?item=${encodeURIComponent(item.id)}`)}>
-              {t('app.equipment.catalogue.itemRules')}
-            </Link>
-          </p>
+        <Box sx={{ display: 'grid', justifyItems: 'start', gap: 2 }}>
+          <Button component={Link} to={equipmentHref(organization, 'settings', `?item=${encodeURIComponent(item.id)}`)}>
+            {t('app.equipment.catalogue.itemRules')}
+          </Button>
           <RetireOrDelete view={view} item={item} onSaved={props.onSaved} />
-        </>
+        </Box>
       )}
-    </>
+    </Box>
   );
 }
 
@@ -461,28 +482,34 @@ function RetireOrDelete(props: { view: CatalogueViewProps; item: EquipmentItem; 
   };
 
   return (
-    <section className="admin-section" aria-labelledby={id}>
-      <h3 id={id}>{t('app.equipment.catalogue.retireOrDelete')}</h3>
+    <Card
+      component="section"
+      aria-labelledby={id}
+      sx={{ display: 'grid', justifyItems: 'start', gap: 2, width: '100%', p: 2.5, '& > form': { width: '100%' } }}
+    >
+      <Typography variant="h3" id={id}>
+        {t('app.equipment.catalogue.retireOrDelete')}
+      </Typography>
       {inUse && (
-        <p className="field-error" role="alert">
+        <Notice kind="error" role="alert">
           {t('app.equipment.catalogue.inUse')}
-        </p>
+        </Notice>
       )}
       {refusal && (
-        <p className="field-error" role="alert">
+        <Notice kind="error" role="alert">
           {translator.formatProblem(refusal)}
-        </p>
+        </Notice>
       )}
-      {item.activeUntil && <p>{t('app.equipment.catalogue.retired', { date: formatDay(item.activeUntil, tag) })}</p>}
+      {item.activeUntil && (
+        <Typography>{t('app.equipment.catalogue.retired', { date: formatDay(item.activeUntil, tag) })}</Typography>
+      )}
       <Form
         label={t('app.equipment.catalogue.retireForm')}
         onSubmit={retire}
         submit={t('app.equipment.catalogue.retire')}
         actions={
           item.activeUntil && (
-            <button type="button" className="button" onClick={() => void offerAgain()}>
-              {t('app.equipment.catalogue.offerAgain')}
-            </button>
+            <Button onClick={() => void offerAgain()}>{t('app.equipment.catalogue.offerAgain')}</Button>
           )
         }
       >
@@ -494,13 +521,11 @@ function RetireOrDelete(props: { view: CatalogueViewProps; item: EquipmentItem; 
           />
         </div>
       </Form>
-      <p>
-        <ConfirmButton
-          label={t('app.equipment.catalogue.deleteItem')}
-          confirm={t('app.equipment.catalogue.deleteItemConfirm')}
-          onConfirm={() => void remove()}
-        />
-      </p>
-    </section>
+      <ConfirmButton
+        label={t('app.equipment.catalogue.deleteItem')}
+        confirm={t('app.equipment.catalogue.deleteItemConfirm')}
+        onConfirm={() => void remove()}
+      />
+    </Card>
   );
 }

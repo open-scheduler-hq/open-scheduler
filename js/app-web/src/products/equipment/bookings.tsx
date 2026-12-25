@@ -5,8 +5,14 @@
  * read brings those whose end is past); then what comes, with its status and Cancel; then the person's
  * qualifications with their last day, when they have any. Times are Equipment's, in its zone.
  */
+import WorkspacePremiumOutlined from '@mui/icons-material/WorkspacePremiumOutlined';
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Chip from '@mui/material/Chip';
+import Typography from '@mui/material/Typography';
 import type { ApiClient, BookingAction } from '@open-scheduler/core';
 import { type ReactNode, useId } from 'react';
+import { Link } from 'react-router';
 import type { ProductsClient } from '../../api/clients';
 import { unwrap } from '../../api/problems';
 import type { components } from '../../api/products-schema';
@@ -17,11 +23,14 @@ import { type Names, readNames } from '../../reads/names';
 import { readAll } from '../../reads/pages';
 import { Rows } from '../../reads/rows';
 import { useClients, useSignedIn } from '../../session/session';
+import { Empty } from '../../ui/empty';
 import { Loaded } from '../../ui/loaded';
-import { Page } from '../../ui/page';
+import { Page, Readable } from '../../ui/page';
 import { formatWhen } from '../../ui/when';
+import { productBase } from '../addresses';
 import type { BuiltinPageProps } from '../builtin';
 import { type EquipmentData, useEquipment } from './data';
+import { ItemTile, tint } from './parts';
 
 type Qualification = components['schemas']['QualificationOut'];
 
@@ -98,30 +107,39 @@ export function MyBookingsPage(props: BuiltinPageProps) {
     reload: () => (equipment.problem ? equipment.reload() : mine.reload()),
   };
   return (
-    <Page title={props.title}>
-      <Loaded loading={state.loading && !state.data} problem={state.problem} reload={state.reload}>
-        {data && state.data && (
-          <>
-            {state.data.out.length > 0 && (
-              <Section title={t('app.equipment.bookings.out')}>
-                <BookingRows rows={state.data.out} data={data} organization={props.organization} />
-              </Section>
-            )}
-            <Section title={t('app.equipment.bookings.coming')}>
-              {state.data.coming.length === 0 ? (
-                <p>{t('app.equipment.bookings.none')}</p>
-              ) : (
-                <BookingRows rows={state.data.coming} data={data} organization={props.organization} />
+    <Page wide title={props.title}>
+      <Readable>
+        <Loaded loading={state.loading && !state.data} problem={state.problem} reload={state.reload}>
+          {data && state.data && (
+            <>
+              {state.data.out.length > 0 && (
+                <Section title={t('app.equipment.bookings.out')}>
+                  <BookingRows rows={state.data.out} data={data} organization={props.organization} />
+                </Section>
               )}
-            </Section>
-            {state.data.qualifications.length > 0 && (
-              <Section title={t('app.equipment.bookings.qualifications')}>
-                <Qualifications items={state.data.qualifications} data={data} names={state.data.names} />
+              <Section title={t('app.equipment.bookings.coming')}>
+                {state.data.coming.length === 0 ? (
+                  <Empty
+                    title={t('app.equipment.bookings.none')}
+                    action={
+                      <Button component={Link} to={productBase(props.organization, 'products.equipment')}>
+                        {t('app.equipment.bookings.toFind')}
+                      </Button>
+                    }
+                  />
+                ) : (
+                  <BookingRows rows={state.data.coming} data={data} organization={props.organization} />
+                )}
               </Section>
-            )}
-          </>
-        )}
-      </Loaded>
+              {state.data.qualifications.length > 0 && (
+                <Section title={t('app.equipment.bookings.qualifications')}>
+                  <Qualifications items={state.data.qualifications} data={data} names={state.data.names} />
+                </Section>
+              )}
+            </>
+          )}
+        </Loaded>
+      </Readable>
     </Page>
   );
 }
@@ -129,10 +147,12 @@ export function MyBookingsPage(props: BuiltinPageProps) {
 function Section(props: { title: string; children: ReactNode }) {
   const id = useId();
   return (
-    <section aria-labelledby={id}>
-      <h2 id={id}>{props.title}</h2>
+    <Box component="section" aria-labelledby={id} sx={{ mb: 4 }}>
+      <Typography variant="h2" id={id} sx={{ mb: 1.5 }}>
+        {props.title}
+      </Typography>
       {props.children}
-    </section>
+    </Box>
   );
 }
 
@@ -154,18 +174,31 @@ function BookingRows(props: { rows: MyRow[]; data: EquipmentData; organization: 
         const out = isOut(row);
         const late = booking.overdue === true || Date.parse(booking.end) <= Date.now();
         const due = out ? (
-          <span className={late ? 'loan-due overdue' : 'loan-due'}>
-            {t(late ? 'app.equipment.bookings.overdueSince' : 'app.equipment.bookings.dueBack', {
+          <Chip
+            size="small"
+            color={late ? 'error' : 'default'}
+            variant={late ? 'filled' : 'outlined'}
+            label={t(late ? 'app.equipment.bookings.overdueSince' : 'app.equipment.bookings.dueBack', {
               when: moment.format(new Date(booking.end)),
             })}
-          </span>
+            // On the narrowest phones it takes a second line rather than losing its end.
+            sx={{ height: 'auto', minHeight: 24, '& .MuiChip-label': { whiteSpace: 'normal', py: '2px' } }}
+          />
         ) : null;
+        const title = titleOf(row, props.data, t('app.names.unknown'));
         return (
           <MyBookingRow
             key={booking.id}
             row={row}
             organization={props.organization}
-            title={titleOf(row, props.data, t('app.names.unknown'))}
+            title={title}
+            picture={
+              <ItemTile
+                name={title}
+                categories={props.data.allCategories}
+                category={props.data.categories.find((item) => item.bookingType === booking.booking_type_id)?.id}
+              />
+            }
             when={<time dateTime={booking.start}>{formatWhen(booking.start, booking.end, tag, zone)}</time>}
             note={due}
             workspace={false}
@@ -181,25 +214,42 @@ function Qualifications(props: { items: Qualification[]; data: EquipmentData; na
   const { t, tag } = useI18n();
   const day = new Intl.DateTimeFormat(tag, { timeZone: 'UTC', dateStyle: 'medium' });
   return (
-    <ul className="booking-list">
+    <Rows>
       {props.items.map((item) => {
         const name =
           item.target_kind === 'item'
             ? props.names.resource(item.target_id)
             : (props.data.categories.find((category) => category.id === item.target_id)?.name ?? null);
         return (
-          <li key={item.id} className="booking-row">
-            <div className="booking-row-main">
-              <span className="booking-row-title">{name ?? t('app.names.unknown')}</span>
-              <span>
+          <li key={item.id}>
+            <Box
+              aria-hidden="true"
+              sx={{
+                flex: 'none',
+                display: 'grid',
+                placeItems: 'center',
+                width: 44,
+                height: 44,
+                borderRadius: 1,
+                color: 'primary.main',
+                bgcolor: tint('primary', 14),
+              }}
+            >
+              <WorkspacePremiumOutlined />
+            </Box>
+            <Box sx={{ flex: '1 1 0', minWidth: 0, overflowWrap: 'anywhere' }}>
+              <Typography variant="subtitle1" component="p">
+                {name ?? t('app.names.unknown')}
+              </Typography>
+              <Typography variant="body2" sx={{ color: 'text.secondary' }}>
                 {item.valid_until
                   ? t('app.equipment.bookings.until', { day: day.format(new Date(`${item.valid_until}T00:00:00Z`)) })
                   : t('app.equipment.bookings.noEnd')}
-              </span>
-            </div>
+              </Typography>
+            </Box>
           </li>
         );
       })}
-    </ul>
+    </Rows>
   );
 }

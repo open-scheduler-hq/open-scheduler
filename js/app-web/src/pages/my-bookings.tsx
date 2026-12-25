@@ -120,13 +120,14 @@ export function MyBookingsPage() {
 /**
  * A row of the person's bookings: its type, linked to its page, its time, its status and its workspace, and "Cancel
  * booking" where the server allows it, saying a refusal under it. A product's page names its own `title` and `when`,
- * adds a `note`, leaves out the workspace, or offers no Cancel (`cancel: false`).
+ * puts a `picture` before them, adds a `note`, leaves out the workspace, or offers no Cancel (`cancel: false`).
  */
 export function MyBookingRow(props: {
   row: MyRow;
   organization: string;
   title?: string;
   when?: ReactNode;
+  picture?: ReactNode;
   note?: ReactNode;
   workspace?: boolean;
   cancel?: boolean;
@@ -156,8 +157,8 @@ export function MyBookingRow(props: {
     allowed.includes('cancel') &&
     booking.status !== 'cancelled' &&
     booking.status !== 'declined';
-  return (
-    <li className="booking-row">
+  const line = (
+    <>
       <RowText title={type} to={`/o/${org}/bookings/${encodeURIComponent(booking.id)}`}>
         {props.when ?? <When start={booking.start} end={booking.end} />}
         {props.workspace !== false && (
@@ -180,6 +181,30 @@ export function MyBookingRow(props: {
         <Box sx={{ flexBasis: '100%' }}>
           <Notice kind="error">{translator.formatProblem(refusal)}</Notice>
         </Box>
+      )}
+    </>
+  );
+  return (
+    <li className="booking-row">
+      {props.picture ? (
+        <>
+          <Box sx={{ alignSelf: { xs: 'flex-start', sm: 'center' } }}>{props.picture}</Box>
+          {/* Beside the picture: on a phone the chip and the button wrap under the title, not under the picture. */}
+          <Box
+            sx={{
+              flex: '1 1 0',
+              minWidth: 0,
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              gap: '8px 16px',
+            }}
+          >
+            {line}
+          </Box>
+        </>
+      ) : (
+        line
       )}
     </li>
   );

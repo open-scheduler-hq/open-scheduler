@@ -36,6 +36,7 @@ import { guardCell, writeCsv } from '../../people/csv';
 import { type Period, periodOf, ReportPeriodFields, useChosenPeriod } from '../../reads/period';
 import { useClients } from '../../session/session';
 import { SelectField } from '../../ui/field';
+import { Filters } from '../../ui/filters';
 import { Loaded } from '../../ui/loaded';
 import { Notice } from '../../ui/notice';
 import { Page } from '../../ui/page';
@@ -50,7 +51,6 @@ import {
   usePlanPeople,
 } from './data';
 import { Heatmap } from './heatmap';
-import { Filters } from './parts';
 import { PLANNING } from './words';
 
 type HoursOut = components['schemas']['open_scheduler_products__planning__hours__HoursOut'];

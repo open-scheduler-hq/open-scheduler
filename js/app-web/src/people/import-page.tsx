@@ -4,10 +4,13 @@
  * People's fields (guessed from their headers, Name and Email required); a dry run, whose rows show their outcome or
  * their errors, with the values Team, Job role and Skills lack added to the lists on request; and the import. The
  * file sent is rebuilt from the one chosen: only the columns matched, headed by what they're imported as, so a column
- * left out never leaves the browser.
+ * left out never leaves the browser. Going from step to step, the focus goes to the new step's heading.
  */
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Typography from '@mui/material/Typography';
 import type { Problem } from '@open-scheduler/core';
-import { useMemo, useState } from 'react';
+import { type ReactNode, type RefObject, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { problemOf, unwrap } from '../api/problems';
 import type { PeopleImportOut, ResourceTypeOut } from '../api/types';
@@ -15,10 +18,17 @@ import { appMessages } from '../i18n';
 import { useI18n } from '../i18n/provider';
 import { usePlugins } from '../plugins/load';
 import { useClients } from '../session/session';
-import { Loaded } from '../ui/loaded';
+import { Actions } from '../ui/actions';
+import { SelectField } from '../ui/field';
+import { FileField } from '../ui/file-field';
+import { Loaded, ShowMore } from '../ui/loaded';
+import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
+import { Steps } from '../ui/steps';
+import { ListCell, ListRow, ListTable } from '../ui/table';
 import { type CsvTable, guessColumns, type ImportTarget, readCsv, writeCsv } from './csv';
 import { canWritePeople, useDirectory } from './directory';
+import { Lines } from './parts';
 import { type FieldDef, fieldLabel, PERSON_TYPE, usePersonType } from './person-type';
 
 /** The most rows the server imports at once (M10 spec §3.13). */
@@ -27,6 +37,12 @@ const LISTS = new Set(['team', 'job_role', 'skills']);
 const FORMULA_STARTS = /^[=+\-@\t\r]/;
 const STEPS = ['file', 'columns', 'check', 'done'] as const;
 type Step = (typeof STEPS)[number];
+/** Why a cell isn't its field's value, where the reason has a sentence of People's that names the cell. */
+const UNREAD = new Set(['option', 'number', 'boolean', 'resource']);
+/** The check's rows drawn at a time: a file of 5,000 would hold up the page. */
+const ROWS_SHOWN = 500;
+
+type Issue = PeopleImportOut['rows'][number]['errors'][number];
 
 interface Checked {
   /** What the columns are imported as, in the file's order. */
@@ -117,6 +133,7 @@ export function ImportPage() {
   const [imported, setImported] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [legacy, setLegacy] = useState(false);
+  const drawn = useRef<Step | null>(null);
   const base = `/o/${encodeURIComponent(org)}`;
 
   const targets = useMemo<(ImportTarget & { label: string })[]>(() => {
@@ -148,15 +165,14 @@ export function ImportPage() {
 
   if (directory && !canWritePeople(directory)) {
     return (
-      <Page title={t('app.people.import.title')}>
-        <p>{t('app.people.import.managersOnly')}</p>
+      <Page title={t('app.people.import.title')} wide>
+        <Notice kind="info">{t('app.people.import.managersOnly')}</Notice>
       </Page>
     );
   }
 
-  const choose = async (file: File | undefined) => {
+  const choose = async (file: File) => {
     setFileProblem(null);
-    if (!file) return;
     const { text, legacy } = decoded(await file.arrayBuffer());
     setLegacy(legacy);
     const parsed = readCsv(text);
@@ -283,157 +299,242 @@ export function ImportPage() {
     }
   };
 
-  const issueText = (issue: { code: string; column: string | null; params: Record<string, unknown> }) => {
-    const said = t(issue.code, issue.params as Record<string, string>);
-    const text = said === t('unknown') ? issue.code : said;
-    return issue.column ? `${labelOf(issue.column)}: ${text}` : text;
+  const issueText = (issue: Issue, cell: string | undefined) => {
+    // The library's own sentence for these says only that something isn't valid. A manager's Email nobody has comes
+    // as a value that isn't a resource.
+    const reason = String(issue.code === 'field.invalid_type' ? issue.params.expected : issue.params.reason);
+    if (issue.column && cell !== undefined && UNREAD.has(reason)) {
+      return `${labelOf(issue.column)}: ${t(`app.people.import.issue.${reason}`, { value: unguarded(cell) })}`;
+    }
+    // One this page has no words for shows its code: something to look for, or to ask about.
+    const coded = (text: string) => `${text} (${issue.code})`;
+    if (!issue.column) {
+      const said = t(issue.code, issue.params);
+      return said === t('unknown') ? coded(said) : said;
+    }
+    const label = labelOf(issue.column);
+    // The sentences about a field name it by `field` or `key`: here by its label, as the table's heading does. A
+    // duplicated Email's `key` is the Email itself.
+    const names = issue.code.startsWith('field.') ? { field: label, key: label } : {};
+    const said = t(issue.code, { ...issue.params, ...names });
+    return `${label}: ${said === t('unknown') ? coded(t('app.people.import.issue.other')) : said}`;
   };
   const answer = checked?.answer ?? null;
   const clean = !!answer && answer.rows.length > 0 && answer.rows.every((item) => item.outcome !== 'error');
 
   return (
-    <Page title={t('app.people.import.title')} className="people-import">
+    <Page title={t('app.people.import.title')} wide>
       <Loaded loading={type.loading} problem={type.problem} reload={type.reload}>
+        <ImportSteps step={step} />
         {step === 'file' && (
-          <section aria-labelledby="import-file">
-            <h2 id="import-file">{t('app.people.import.fileStep')}</h2>
-            <p>{t('app.people.import.fileHint', { max: MAX_ROWS })}</p>
-            <div className="field">
-              <label htmlFor="people-import-file">{t('app.people.import.file')}</label>
-              <input
-                id="people-import-file"
-                type="file"
-                accept=".csv,text/csv"
-                onChange={(event) => void choose(event.currentTarget.files?.[0])}
-              />
-            </div>
-            {fileProblem && <p role="alert">{fileProblem}</p>}
-          </section>
+          <StepPart key="file" step="file" drawn={drawn}>
+            <Hint>{t('app.people.import.fileHint', { max: MAX_ROWS })}</Hint>
+            <FileField
+              name="file"
+              label={t('app.people.import.file')}
+              button={t('app.people.import.choose')}
+              accept=".csv,text/csv"
+              onChoose={(file) => void choose(file)}
+            />
+            {fileProblem && <Notice kind="error">{fileProblem}</Notice>}
+          </StepPart>
         )}
         {step === 'columns' && table && (
-          <section aria-labelledby="import-columns">
-            <h2 id="import-columns">{t('app.people.import.columnsStep')}</h2>
-            <p>{t('app.people.import.columnsHint')}</p>
+          <StepPart key="columns" step="columns" drawn={drawn}>
+            <Hint>{t('app.people.import.columnsHint')}</Hint>
+            <Hint>{t('app.people.import.managersHint')}</Hint>
             {legacy && (
-              <p className="notice warning" role="status">
+              <Notice kind="warning" role="status">
                 {t('app.people.import.legacy')}
-              </p>
+              </Notice>
             )}
-            <p className="field-hint">{t('app.people.import.managersHint')}</p>
-            {table.header.map((column, index) => (
-              <div className="field" key={column}>
-                <label htmlFor={`people-import-column-${index}`}>{column}</label>
-                <select
-                  id={`people-import-column-${index}`}
+            <Box
+              sx={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fill, minmax(min(16rem, 100%), 1fr))',
+                gap: 2,
+                width: '100%',
+                maxWidth: '60rem',
+              }}
+            >
+              {table.header.map((column, index) => (
+                <SelectField
+                  key={column}
+                  name={`column-${index}`}
+                  label={column}
                   value={columns[column] ?? ''}
-                  onChange={(event) => {
-                    const value = event.currentTarget.value;
-                    setColumns((before) => ({ ...before, [column]: value }));
-                  }}
-                >
-                  <option value="">{t('app.people.import.leaveOut')}</option>
-                  {targets.map((target) => (
-                    <option key={target.key} value={target.key}>
-                      {target.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            ))}
-            {columnsProblem && <p role="alert">{columnsProblem}</p>}
-            <div className="form-actions">
-              <button type="button" className="button primary" disabled={busy} onClick={() => void check()}>
+                  onChange={(value) => setColumns((before) => ({ ...before, [column]: value }))}
+                  options={[
+                    { value: '', label: t('app.people.import.leaveOut') },
+                    ...targets.map((target) => ({ value: target.key, label: target.label })),
+                  ]}
+                />
+              ))}
+            </Box>
+            {columnsProblem && <Notice kind="error">{columnsProblem}</Notice>}
+            <Actions>
+              <Button variant="contained" color="primary" disabled={busy} onClick={() => void check()}>
                 {t('app.people.import.check')}
-              </button>
-              <button type="button" className="button" onClick={() => go('file')}>
-                {t('app.people.import.otherFile')}
-              </button>
-            </div>
-          </section>
+              </Button>
+              <Button onClick={() => go('file')}>{t('app.people.import.otherFile')}</Button>
+            </Actions>
+          </StepPart>
         )}
         {step === 'check' && checked && (
-          <section aria-labelledby="import-check">
-            <h2 id="import-check">{t('app.people.import.checkStep')}</h2>
-            {refusal && <p role="alert">{translator.formatProblem(refusal)}</p>}
+          <StepPart key="check" step="check" drawn={drawn}>
+            {refusal && <Notice kind="error">{translator.formatProblem(refusal)}</Notice>}
             {missing.size > 0 && (
-              <p className="notice">
-                {t('app.people.import.missing', {
-                  lists: [...missing]
-                    .map(([key, values]) => `${labelOf(`field.${key}`)}: ${values.join(', ')}`)
-                    .join('; '),
-                })}{' '}
-                <button type="button" className="button" disabled={busy} onClick={() => void addOptions()}>
-                  {t('app.people.import.addOptions')}
-                </button>
-              </p>
-            )}
-            <div className="admin-list">
-              <table>
-                <caption>{t('app.people.import.rows')}</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">{t('app.people.import.row')}</th>
-                    {checked.header.map((key) => (
-                      <th scope="col" key={key}>
-                        {labelOf(key)}
-                      </th>
-                    ))}
-                    <th scope="col">{t('app.people.import.outcome')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {checked.rows.map((cells, index) => {
-                    const result = answer?.rows.find((item) => item.row === index + 1);
-                    return (
-                      // biome-ignore lint/suspicious/noArrayIndexKey: a row's number is its key.
-                      <tr key={index}>
-                        <td>{index + 1}</td>
-                        {cells.map((cell, column) => (
-                          // biome-ignore lint/suspicious/noArrayIndexKey: a cell's column is its key.
-                          <td key={column} data-label={labelOf(checked.header[column] ?? '')}>
-                            {cell}
-                          </td>
-                        ))}
-                        <td>
-                          {result &&
-                            (result.outcome === 'error' ? (
-                              <ul className="field-error">
-                                {result.errors.map((issue) => (
-                                  <li key={`${issue.code}:${issue.column ?? ''}`}>{issueText(issue)}</li>
-                                ))}
-                              </ul>
-                            ) : (
-                              t(`app.people.import.outcome.${result.outcome}`)
-                            ))}
-                        </td>
-                      </tr>
-                    );
+              <Notice kind="warning">
+                <p>
+                  {t('app.people.import.missing', {
+                    lists: [...missing]
+                      .map(([key, values]) => `${labelOf(`field.${key}`)}: ${values.join(', ')}`)
+                      .join('; '),
                   })}
-                </tbody>
-              </table>
-            </div>
-            <div className="form-actions">
-              <button type="button" className="button primary" disabled={busy || !clean} onClick={() => void apply()}>
+                </p>
+                <Button disabled={busy} onClick={() => void addOptions()} sx={{ mt: 1 }}>
+                  {t('app.people.import.addOptions')}
+                </Button>
+              </Notice>
+            )}
+            {/* Over the rows, however many they are. */}
+            <Actions>
+              <Button variant="contained" color="primary" disabled={busy || !clean} onClick={() => void apply()}>
                 {t('app.people.import.apply')}
-              </button>
-              <button type="button" className="button" disabled={busy} onClick={() => void again(checked)}>
+              </Button>
+              <Button disabled={busy} onClick={() => void again(checked)}>
                 {t('app.people.import.checkAgain')}
-              </button>
-              <button type="button" className="button" onClick={() => go('columns')}>
-                {t('app.people.import.backToColumns')}
-              </button>
-            </div>
-          </section>
+              </Button>
+              <Button onClick={() => go('columns')}>{t('app.people.import.backToColumns')}</Button>
+            </Actions>
+            <CheckedRows checked={checked} labelOf={labelOf} issueText={issueText} />
+          </StepPart>
         )}
         {step === 'done' && imported !== null && (
-          <section>
-            <p role="status">{t('app.people.import.done', { count: imported })}</p>
-            <p>
-              <Link to={`${base}/people`}>{t('app.people.backToList')}</Link>
-            </p>
-          </section>
+          <StepPart key="done" step="done" drawn={drawn}>
+            <Notice kind="success" role="status">
+              {t('app.people.import.done', { count: imported })}
+            </Notice>
+            <Button component={Link} to={`${base}/people`} variant="contained" color="primary">
+              {t('app.people.backToList')}
+            </Button>
+          </StepPart>
         )}
       </Loaded>
     </Page>
+  );
+}
+
+/** What there is to know about a step. */
+function Hint(props: { children: ReactNode }) {
+  return <Typography sx={{ maxWidth: '44rem', color: 'text.secondary' }}>{props.children}</Typography>;
+}
+
+/** Where the import is: four words, on a phone each under its number, so they fit beside each other. */
+function ImportSteps(props: { step: Step }) {
+  const { t } = useI18n();
+  return (
+    <Box
+      sx={{
+        '@media (max-width: 479.98px)': {
+          '& .MuiStepper-root': { alignItems: 'flex-start' },
+          '& .MuiStep-root': { flex: '1 1 0', px: 0 },
+          '& .MuiStepLabel-root': { flexDirection: 'column', gap: 0.5, textAlign: 'center' },
+          '& .MuiStepLabel-iconContainer': { pr: 0 },
+        },
+      }}
+    >
+      <Steps
+        label={t('app.people.import.title')}
+        steps={STEPS.map((step) => t(`app.people.import.${step}Step`))}
+        current={STEPS.indexOf(props.step)}
+      />
+    </Box>
+  );
+}
+
+/** One step: its title, which takes the focus when it follows another (`drawn`), and its parts under each other. */
+function StepPart(props: { step: Step; drawn: RefObject<Step | null>; children: ReactNode }) {
+  const { t } = useI18n();
+  const id = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const { step, drawn } = props;
+  useEffect(() => {
+    // The first one leaves the focus to the page's own heading.
+    if (drawn.current !== null && drawn.current !== step) heading.current?.focus();
+    drawn.current = step;
+  }, [step, drawn]);
+  return (
+    <Box
+      component="section"
+      aria-labelledby={id}
+      sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', justifyItems: 'start', gap: 2 }}
+    >
+      <Typography variant="h2" id={id} ref={heading} tabIndex={-1} sx={{ '&:focus': { outline: 'none' } }}>
+        {t(`app.people.import.${step}Step`)}
+      </Typography>
+      {props.children}
+    </Box>
+  );
+}
+
+/**
+ * The file's rows, each with what the check says of it right after its number, so a long row never has its reason out
+ * of sight. Of a long file only so many are drawn at a time, every refused one before any other.
+ */
+function CheckedRows(props: {
+  checked: Checked;
+  labelOf(key: string): string;
+  /** A refusal in words, `cell`: what stood in its column. */
+  issueText(issue: Issue, cell: string | undefined): string;
+}) {
+  const { t } = useI18n();
+  const { checked, labelOf, issueText } = props;
+  const [most, setMost] = useState(ROWS_SHOWN);
+  const results = useMemo(
+    () => new Map((checked.answer?.rows ?? []).map((result) => [result.row, result])),
+    [checked.answer],
+  );
+  const numbers = checked.rows.map((_, index) => index + 1);
+  const refused = (number: number) => results.get(number)?.outcome === 'error';
+  const shown = [...numbers.filter(refused), ...numbers.filter((number) => !refused(number))]
+    .slice(0, most)
+    .sort((a, b) => a - b);
+  const row = t('app.people.import.row');
+  const outcome = t('app.people.import.outcome');
+  return (
+    <Box sx={{ width: '100%', minWidth: 0 }}>
+      <ListTable label={t('app.people.import.rows')} columns={[row, outcome, ...checked.header.map(labelOf)]}>
+        {shown.map((number) => {
+          const result = results.get(number);
+          const cells = checked.rows[number - 1] ?? [];
+          return (
+            <ListRow key={number}>
+              <ListCell label={row}>{number}</ListCell>
+              <ListCell label={outcome}>
+                {result &&
+                  (result.outcome === 'error' ? (
+                    <Lines sx={{ m: 0, minWidth: '14rem', color: 'error.main' }}>
+                      {result.errors.map((issue) => (
+                        <li key={`${issue.code}:${issue.column ?? ''}`}>
+                          {issueText(issue, cells[checked.header.indexOf(issue.column ?? '')])}
+                        </li>
+                      ))}
+                    </Lines>
+                  ) : (
+                    t(`app.people.import.outcome.${result.outcome}`)
+                  ))}
+              </ListCell>
+              {checked.header.map((key, column) => (
+                <ListCell key={key} label={labelOf(key)}>
+                  {cells[column]}
+                </ListCell>
+              ))}
+            </ListRow>
+          );
+        })}
+      </ListTable>
+      <ShowMore more={numbers.length > most} loading={false} onMore={() => setMost(most + ROWS_SHOWN)} />
+    </Box>
   );
 }

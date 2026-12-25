@@ -11,6 +11,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import MenuList from '@mui/material/MenuList';
 import type { Schemas } from '@open-scheduler/core';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
@@ -20,14 +21,17 @@ import { readCsv } from '../src/people/csv';
 import { forbiddenIn } from '../src/products/equipment/admin-words';
 import type { EquipmentCategory } from '../src/products/equipment/data';
 import { itemsCsv } from '../src/products/equipment/items-csv';
-import { DownloadItemsButton } from '../src/products/equipment/items-download';
+import { DownloadItemsEntry } from '../src/products/equipment/items-download';
 import { buildTree, type EquipmentTree } from '../src/products/equipment/tree';
 import { resourceOut, resourceTypeOut } from './admin';
+import { choose as chooseIn, chosen, mouse } from './controls';
 import { adminWorld, EQUIPMENT_DATA, pageText, resourcesAnswer } from './equipment-admin';
 import { type FakeRequest, json, refused } from './fake-api';
 import { renderApp, renderTree } from './render';
 
 const downloads: { blob: Blob; name: string }[] = [];
+/** The category's menu, closed. */
+const closed = vi.fn();
 vi.mock('@open-scheduler/elements/plugins', async (original) => ({
   ...(await original<object>()),
   saveDownload: (blob: Blob, name: string) => downloads.push({ blob, name }),
@@ -41,6 +45,7 @@ vi.mock('@open-scheduler/react/calendar', () => ({ Calendar: () => <div data-tes
 beforeEach(() => {
   window.localStorage.clear();
   downloads.length = 0;
+  closed.mockClear();
 });
 
 const IMPORT = 'POST /api/v1/plugins/products/equipment/items/import';
@@ -49,6 +54,13 @@ const PAGE = '/o/a/equipment/catalogue';
 const IMPORT_PAGE = `${PAGE}?import=rt-loan`;
 const LANGUAGES = ['en', 'de'] as const;
 type Language = (typeof LANGUAGES)[number];
+
+/** The category's menu, with the download in it. */
+const CategoryMenu = (props: { tree: EquipmentTree }) => (
+  <MenuList>
+    <DownloadItemsEntry category={LOANS} tree={props.tree} close={closed} />
+  </MenuList>
+);
 
 /** The fixtures the server's round-trip test imports (`tests/fixtures/` of the products package). */
 const FIXTURES = join(import.meta.dirname, '..', '..', '..', 'python', 'open-scheduler-products', 'tests', 'fixtures');
@@ -353,6 +365,22 @@ describe('importing a category’s items', () => {
     expect(csv).not.toContain('private words');
   });
 
+  it('with a mouse, takes what a column is from its list', async () => {
+    mouse();
+    const api = world();
+    renderApp(IMPORT_PAGE, api);
+    await choose('Name,Notes,Description\nLaptop 2,SN 2,private words\n');
+    const notes = await screen.findByRole('combobox', { name: 'Notes' });
+    expect(chosen(notes)).toBe('Leave out');
+    await chooseIn(notes, 'Serial number');
+    await chooseIn(screen.getByRole('combobox', { name: 'Description' }), 'Leave out');
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    await waitFor(() => expect(sent(api)).toHaveLength(1));
+    const file = readCsv(sent(api)[0]?.csv ?? '');
+    expect(file?.header).toEqual(['external_id', 'name', 'field.serial_number']);
+    expect(file?.rows[0]?.slice(1)).toEqual(['Laptop 2', 'SN 2']);
+  });
+
   it('refuses a file it can’t take before sending anything', async () => {
     const api = world();
     renderApp(IMPORT_PAGE, api);
@@ -582,9 +610,10 @@ describe('the round trip, held to the files the server’s test imports', () => 
     '“Download CSV” saves that file, with a byte-order mark, named after the category (%s)',
     async (language) => {
       const api = world(language);
-      renderTree(PAGE, api, <DownloadItemsButton category={LOANS} tree={TREE} />);
-      fireEvent.click(await screen.findByRole('button', { name: WORDS[language].download }));
+      renderTree(PAGE, api, <CategoryMenu tree={TREE} />);
+      fireEvent.click(await screen.findByRole('menuitem', { name: WORDS[language].download }));
       await waitFor(() => expect(downloads).toHaveLength(1));
+      await waitFor(() => expect(closed).toHaveBeenCalledTimes(1));
       expect(downloads[0]?.name).toBe('Loan items.csv');
       const text = new TextDecoder('utf-8', { ignoreBOM: true }).decode(await downloads[0]?.blob.arrayBuffer());
       expect(text).toBe(`﻿${fixture(`equipment-items-${language}.csv`)}`);
@@ -602,7 +631,7 @@ describe('the round trip, held to the files the server’s test imports', () => 
     await choose(new TextEncoder().encode(`﻿${fixture(`equipment-items-${language}.csv`)}`), WORDS[language].file);
     await screen.findByRole('combobox', { name: 'ID' });
     expect(
-      within(document.querySelector('.equipment-import') as HTMLElement)
+      within(screen.getByRole('main'))
         .getAllByRole('combobox')
         .map((select) => (select as HTMLSelectElement).value),
     ).toEqual([
@@ -624,14 +653,14 @@ describe('the round trip, held to the files the server’s test imports', () => 
   });
 });
 
-/** The Catalogue's tree as `DownloadItemsButton` gets it: shown or not (a phone's menu), read again on "Read again". */
+/** The Catalogue's tree as `DownloadItemsEntry` gets it: shown or not (a phone's menu), read again on "Read again". */
 function Catalogue(props: { trees: EquipmentTree[] }) {
   const [read, setRead] = useState(0);
   const [shown, setShown] = useState(true);
   const tree = props.trees[Math.min(read, props.trees.length - 1)] as EquipmentTree;
   return (
     <>
-      {shown && <DownloadItemsButton category={LOANS} tree={tree} />}
+      {shown && <CategoryMenu tree={tree} />}
       <button type="button" onClick={() => setShown((was) => !was)}>
         Menu
       </button>
@@ -650,8 +679,8 @@ describe('“Download CSV” gives every item an ID first', () => {
     const api = world('en', cannedImport(), { resources: [LAPTOP, ADAPTER, GIVEN, CABLE] });
     api.route(IDS, () => json({ given: 1 }));
     const tree = buildTree(NODES, [LAPTOP, ADAPTER, BARE, CABLE], EQUIPMENT_DATA);
-    renderTree(PAGE, api, <DownloadItemsButton category={LOANS} tree={tree} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Download CSV' }));
+    renderTree(PAGE, api, <CategoryMenu tree={tree} />);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Download CSV' }));
     await waitFor(() => expect(downloads).toHaveLength(1));
     const text = new TextDecoder('utf-8', { ignoreBOM: true }).decode(await downloads[0]?.blob.arrayBuffer());
     expect(text).toBe(`﻿${fixture('equipment-items-en.csv').replace('eq-00000000a4', 'eq-00000fffff')}`);
@@ -672,10 +701,10 @@ describe('“Download CSV” gives every item an ID first', () => {
   });
 
   async function downloadOnce(count: number) {
-    fireEvent.click(await screen.findByRole('button', { name: 'Download CSV' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Download CSV' }));
     await waitFor(() => expect(downloads).toHaveLength(count));
     await waitFor(() =>
-      expect((screen.getByRole('button', { name: 'Download CSV' }) as HTMLButtonElement).disabled).toBe(false),
+      expect(screen.getByRole('menuitem', { name: 'Download CSV' }).getAttribute('aria-disabled')).toBeNull(),
     );
   }
 
@@ -708,12 +737,13 @@ describe('“Download CSV” gives every item an ID first', () => {
     const api = world(language);
     api.route(IDS, () => refused(403, 'forbidden'));
     const tree = buildTree(NODES, [LAPTOP, ADAPTER, BARE, CABLE], EQUIPMENT_DATA);
-    renderTree(PAGE, api, <DownloadItemsButton category={LOANS} tree={tree} />);
-    fireEvent.click(await screen.findByRole('button', { name: WORDS[language].download }));
+    renderTree(PAGE, api, <CategoryMenu tree={tree} />);
+    fireEvent.click(await screen.findByRole('menuitem', { name: WORDS[language].download }));
     expect((await screen.findByRole('alert')).textContent).toBe(
       language === 'en' ? 'You don’t have permission to do that.' : 'Dafür fehlt Ihnen die Berechtigung.',
     );
     expect(downloads).toEqual([]);
+    expect(closed).not.toHaveBeenCalled(); // the menu stays, for the sentence in it
     expect(forbiddenIn(pageText(document.body), language)).toEqual([]);
   });
 });

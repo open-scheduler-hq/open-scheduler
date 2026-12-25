@@ -398,8 +398,8 @@ export interface paths {
      * Get Find
      * @description Find & book (M10 spec §6.3): the items, by category and name, with what is left of each in `[start, end)`
      *     and what a booking of it then would draw; `site`: a node of the tree, everything under it; `free`: only those
-     *     that can be booked; `amount`: how many of each (default: the category's). Asked as the caller; a start that is
-     *     over is 422 `value.invalid` (`past`).
+     *     that can be booked; `amount`: how many of each (default: the category's); `q`: a part of the item's name or
+     *     of its place, ignoring case. Asked as the caller; a start that is over is 422 `value.invalid` (`past`).
      */
     get: operations['products_get_find'];
     put?: never;
@@ -4628,6 +4628,7 @@ export interface operations {
         site?: string | null;
         free?: boolean;
         amount?: number | string | null;
+        q?: string | null;
         cursor?: string | null;
         limit?: number;
       };

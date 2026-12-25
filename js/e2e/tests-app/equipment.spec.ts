@@ -10,6 +10,7 @@
 import type { Browser, Locator, Page } from '@playwright/test';
 import { type Api, addDays, asPerson, every, invite, PEOPLE, type Person, person } from './api';
 import { dayOf, expectNoWords, setDay } from './controls';
+import { inFilters } from './equipment-find';
 import { expect, test, watch } from './fixtures';
 import { signIn } from './session';
 import { type Language, textsOf } from './texts';
@@ -225,14 +226,16 @@ test('Equipment: found and booked, handed over, returned broken and out of servi
 
   // The borrower sees that it isn't free tomorrow, and why. (Today the hour after its released loan's step is.)
   await ben.goto(`${base}/equipment`);
-  const startDay = ben.getByLabel(t('app.equipment.find.startDay'), { exact: true });
-  await setDay(startDay, addDays(await dayOf(startDay), 1));
-  const onlyFree = ben.getByRole('switch', { name: t('app.equipment.find.onlyFree') });
-  await onlyFree.click();
-  await expect(onlyFree).not.toBeChecked();
+  await inFilters(ben, t, async () => {
+    const startDay = ben.getByLabel(t('app.equipment.find.startDay'), { exact: true });
+    await setDay(startDay, addDays(await dayOf(startDay), 1));
+    const onlyFree = ben.getByRole('switch', { name: t('app.equipment.find.onlyFree') });
+    await onlyFree.click();
+    await expect(onlyFree).not.toBeChecked();
+  });
   // Out of service then, the plugin's sentence, not "already booked".
   const outThen = { en: `${CAMERA} is out of service then.`, de: `${CAMERA} ist dann außer Betrieb.` }[language];
-  await expect(camera.locator('.equipment-item-issue')).toContainText(outThen);
+  await expect(camera).toContainText(outThen);
   await expect(camera).not.toContainText(free);
   await expect(camera.getByRole('button', { name: book, exact: true })).toHaveCount(0);
 
@@ -249,7 +252,7 @@ test('Equipment: found and booked, handed over, returned broken and out of servi
 
   // The drone needs a qualification the borrower doesn't have: Find & book and its page say so, without "Book".
   const drone = found(ben, t, DRONE);
-  await expect(drone.locator('.equipment-item-issue')).toHaveText(t('app.equipment.item.needsQualification'));
+  await expect(drone.getByText(t('app.equipment.item.needsQualification'), { exact: true })).toBeVisible();
   await expect(drone.getByRole('button', { name: book, exact: true })).toHaveCount(0);
   await drone.getByRole('link', { name: DRONE, exact: true }).click();
   await expect(ben.getByText(t('app.equipment.item.needsQualification'))).toBeVisible();

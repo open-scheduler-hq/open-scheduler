@@ -16,6 +16,8 @@ packages, the npm packages, the container images and the Helm chart share one ve
   sees no change. The table is in the guide, under [Themes](docs/getting-started.md#themes).
 - **`<os-timeline>` can show some of a workspace's resources**: its `resources` attribute, and `<Timeline>`'s prop, name
   the rows to show. The reader's own filter works among them and doesn't count it.
+- **Equipment & rooms: Find & book has a search** by a part of an item's name or place, also in the API: `q` of
+  `GET /equipment/find`.
 
 ### Changed
 
@@ -40,7 +42,12 @@ packages, the npm packages, the container images and the Helm chart share one ve
   follow changes as they happen.
 - **Resource planning is rebuilt with the new parts**: the Schedule with New allocation, open roles and Swap in, the
   projects, My schedule, Reports with the heatmap, and Settings.
-- The pages of Leave and Resource planning use the whole window, and "Getting started" is one line over them.
+- **Equipment & rooms is rebuilt with the new parts**: Find & book with a picture for each item, the booking dialog,
+  Rooms, My bookings, Today at the desk, the catalogue with its import and QR codes, Qualifications, Reports and
+  Settings. While you pick another time or amount, the booking dialog no longer goes on saying it's free.
+- **People and Locations are rebuilt with the new parts**, the import of a file too. A reason for refusing a row that
+  the app has no words for is shown with its code.
+- The products' pages use the whole window, and "Getting started" is one line over them.
 - What the app prints is dark on white, also while the page is dark.
 - A booking form that `<os-timeline>`, `<os-list>` or `<os-calendar>` opens takes the colors your page set on that
   view (`--os-background`, `--os-surface`, `--os-text`, `--os-line` and the others), and its light or dark. It showed

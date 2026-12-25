@@ -3,6 +3,7 @@
  * whom; the server's dry run says what it would refuse, warn of, and whether it needs approval.
  */
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { usePlugins } from '../src/plugins/load';
@@ -10,7 +11,7 @@ import { BookDialog } from '../src/products/equipment/book';
 import { useEquipment } from '../src/products/equipment/data';
 import { EquipmentWords } from '../src/products/equipment/words';
 import { pluginOut } from './admin';
-import { addSheet, removeSheets } from './css';
+import { dayOf, mouse } from './controls';
 import {
   BORROWER,
   DESK,
@@ -85,6 +86,8 @@ const notQualified = (code = 'products.not_qualified') =>
     errors: [{ code, path: ['body', 'resources', 0], params: { resource_id: 'r-microscope' } }],
   });
 
+type Opened = Awaited<ReturnType<typeof open>>['form'];
+
 async function open(
   options: {
     held?: string[];
@@ -124,8 +127,11 @@ async function open(
   return { ...view, api, dialog, form: within(dialog), posts, sent };
 }
 
+/** The field that says for whom it is; empty: for oneself. */
+const forWhom = () => screen.getByRole('combobox', { name: 'For' }) as HTMLInputElement;
+
 async function pickPerson(name: string) {
-  const search = screen.getByRole('combobox', { name: 'Find a person' });
+  const search = forWhom();
   // Typed into with the focus, as anyone does: the list stays closed for a search that lost it.
   search.focus();
   fireEvent.change(search, { target: { value: name.slice(0, 2) } });
@@ -159,7 +165,7 @@ describe('the dialog', () => {
       resources: [{ resource_id: 'r-microscope' }],
     });
     expect(form.queryByLabelText('How many')).toBeNull();
-    expect(screen.queryByRole('combobox', { name: 'Find a person' })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'For' })).toBeNull();
     expect(dialog.textContent).not.toMatch(ENGINE_WORDS);
   });
 
@@ -209,7 +215,8 @@ describe('the dialog', () => {
         201,
       );
     fireEvent.change(form.getByLabelText('How many'), { target: { value: '2' } });
-    expect(await form.findByText(/2/, { selector: '.equipment-check-warning' })).toBeTruthy();
+    const warning = await within(form.getByRole('status')).findByText(/\b2\b/);
+    expect(warning.closest('.MuiAlert-root')?.className).toContain('colorWarning');
   });
 
   it('says that an earlier loan isn’t back yet', async () => {
@@ -260,9 +267,9 @@ describe('the dialog', () => {
 describe('for whom', () => {
   it('lets desk staff book for someone, and books for that person', async () => {
     const { form, posts, sent } = await open({ held: DESK });
-    expect(form.getByText('For you')).toBeTruthy();
+    expect([forWhom().value, forWhom().placeholder]).toEqual(['', 'For you']);
     await pickPerson('Bob');
-    expect(form.getByText('For Bob')).toBeTruthy();
+    expect(forWhom().value).toBe('Bob');
     await waitFor(() => expect(posts().at(-1)?.body).toMatchObject({ booked_for: 'u-bob' }));
     fireEvent.click(form.getByRole('button', { name: 'Book' }));
     await waitFor(() => expect(booked).toHaveBeenCalledTimes(1));
@@ -300,9 +307,11 @@ describe('for whom', () => {
     });
     await pickPerson('Bob');
     expect(await form.findByText(/needs a qualification that the person doesn’t have/)).toBeTruthy();
-    fireEvent.click(form.getByRole('button', { name: 'Book for yourself' }));
+    const back = form.getByRole('button', { name: 'Book for yourself' });
+    expect(back.tabIndex).toBe(0); // reached by keyboard too
+    fireEvent.click(back);
     await waitFor(() => expect(form.queryByText(/needs a qualification/)).toBeNull());
-    expect(form.getByText('For you')).toBeTruthy();
+    expect([forWhom().value, forWhom().placeholder]).toEqual(['', 'For you']);
   });
 
   it('never shows the last person’s refusal under the new one', async () => {
@@ -316,14 +325,39 @@ describe('for whom', () => {
     await pickPerson('Bob');
     expect(await form.findByText(/needs a qualification that the person doesn’t have/)).toBeTruthy();
     fireEvent.click(form.getByRole('button', { name: 'Book for yourself' }));
-    expect(form.getByText('For you')).toBeTruthy();
+    expect([forWhom().value, forWhom().placeholder]).toEqual(['', 'For you']);
     expect(form.queryByText(/needs a qualification/)).toBeNull();
+  });
+
+  it('is for oneself again when a name was only typed, and Enter in it sends nothing', async () => {
+    const { posts, sent } = await open({ held: DESK });
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await user.click(forWhom());
+    await user.keyboard('zz{Enter}');
+    expect(sent()).toHaveLength(0);
+    await user.tab();
+    expect(forWhom().value).toBe('');
+  });
+
+  it('says when nobody has that name, and when more people match', async () => {
+    const people = { items: [] as typeof PEOPLE_FOUND, next_cursor: null as string | null };
+    const { api } = await open({ held: DESK, more: { 'GET /api/app/v1/organization/people': () => json(people) } });
+    forWhom().focus();
+    fireEvent.change(forWhom(), { target: { value: 'zz' } });
+    expect(await screen.findByText('No one found.')).toBeTruthy();
+    Object.assign(people, { items: PEOPLE_FOUND, next_cursor: '2' });
+    fireEvent.change(forWhom(), { target: { value: 'o' } });
+    expect(await screen.findByText('More people match. Type more of the name.')).toBeTruthy();
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['Bob', 'Carol']);
+    const asked = api.requests.filter((request) => request.path === '/api/app/v1/organization/people');
+    expect(asked.map((request) => request.query.get('q'))).toEqual(['zz', 'o']);
   });
 
   it('says a qualification that ends before the booking does', async () => {
     const { form } = await open({ answer: () => notQualified('products.qualification_expired') });
     expect(await form.findByText(/doesn’t last until the end of the booking/)).toBeTruthy();
-    expect(screen.queryByRole('combobox', { name: 'Find a person' })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'For' })).toBeNull();
   });
 });
 
@@ -503,8 +537,52 @@ describe('with the times to pick', () => {
   });
 });
 
+describe('with a mouse', () => {
+  it('takes a day and times typed key by key, one more of it and a person, and books that', async () => {
+    mouse();
+    const { form, posts, sent } = await open({ held: DESK, item: LAPTOP, amount: 2, editTimes: true });
+    const group = (label: string) => form.getByLabelText(label, { selector: '[role="group"]' });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const type = async (field: HTMLElement, keys: string) => {
+      await user.click(within(field).getAllByRole('spinbutton')[0] as HTMLElement);
+      for (const key of keys) {
+        await user.keyboard(key);
+        await act(async () => undefined);
+      }
+    };
+    await type(group('Day'), '03252027');
+    await type(group('From'), '0130p');
+    expect(dayOf(group('To'))).toBe('14:30'); // follows, keeping the length
+    await type(group('To'), '0300p');
+    fireEvent.click(form.getByRole('button', { name: 'One more' }));
+    fireEvent.click(form.getByRole('button', { name: 'One more' }));
+    fireEvent.click(form.getByRole('button', { name: 'One fewer' }));
+    expect((form.getByLabelText('How many') as HTMLInputElement).value).toBe('3');
+    await pickPerson('Carol');
+    const wanted = {
+      start: '2027-03-25T12:30:00.000Z',
+      end: '2027-03-25T14:00:00.000Z',
+      resources: [{ resource_id: 'r-laptop', amount: 3 }],
+      booked_for: 'u-carol',
+    };
+    await waitFor(() => expect(posts().at(-1)?.body).toMatchObject(wanted));
+    fireEvent.click(form.getByRole('button', { name: 'Book' }));
+    await waitFor(() => expect(booked).toHaveBeenCalledTimes(1));
+    expect(sent()[0]?.body).toMatchObject(wanted);
+  });
+
+  it('asks for no more than there is, and for one at least', async () => {
+    const { form } = await open({ item: LAPTOP, amount: 1, left: 2 });
+    const button = (name: string) => form.getByRole('button', { name }) as HTMLButtonElement;
+    expect([button('One fewer').disabled, button('One more').disabled]).toEqual([true, false]);
+    fireEvent.click(button('One more'));
+    expect((form.getByLabelText('How many') as HTMLInputElement).value).toBe('2');
+    expect([button('One fewer').disabled, button('One more').disabled]).toEqual([false, true]);
+  });
+});
+
 describe('what the check says', () => {
-  it('says it is checking until the first answer, then nothing while it checks again with nothing to say', async () => {
+  it('says it is checking until the first answer, then the same while it checks again', async () => {
     let answer: () => void = () => undefined;
     const { form, posts } = await open({
       answer: () =>
@@ -517,35 +595,54 @@ describe('what the check says', () => {
     await waitFor(() => expect(posts()).toHaveLength(1));
     await act(async () => answer());
     await waitFor(() => expect(status.getAttribute('aria-busy')).toBeNull());
-    expect(status.childElementCount).toBe(0);
-    // The note changes: it checks again, which says nothing that would move the buttons.
+    expect(status.textContent).toBe('It’s free then.');
+    // The note changes: it checks again, and nothing comes, goes or changes that would move the buttons.
     fireEvent.change(form.getByLabelText('Note'), { target: { value: 'For the workshop' } });
     expect(status.getAttribute('aria-busy')).toBe('true');
-    expect(status.childElementCount).toBe(0);
+    expect(status.textContent).toBe('It’s free then.');
     await waitFor(() => expect(posts()).toHaveLength(2));
     await act(async () => answer());
     await waitFor(() => expect(status.getAttribute('aria-busy')).toBeNull());
-    expect(status.childElementCount).toBe(0);
-  });
-});
-
-describe('the style sheet', () => {
-  afterEach(() => {
-    removeSheets();
-    document.body.innerHTML = '';
+    expect(status.textContent).toBe('It’s free then.');
   });
 
-  it('takes the check out of the form’s grid while it says nothing: no track, so no gap around it', () => {
-    addSheet();
-    document.body.innerHTML =
-      '<form class="form"><div class="equipment-check" role="status"></div></form>' +
-      '<div class="equipment-check said" role="status"><p class="equipment-check-line">Checking…</p></div>';
-    const empty = getComputedStyle(document.querySelector('.equipment-check') as Element);
-    expect(['0px', '0', 'auto', '']).toContain(empty.minHeight);
-    // An absolutely placed child of a grid gets no track: a negative margin can't take back a track's gap.
-    expect(empty.position).toBe('absolute');
-    expect(empty.getPropertyValue('margin-block-start')).toBe('');
-    const said = getComputedStyle(document.querySelector('.equipment-check.said') as Element);
-    expect(said.position).not.toBe('absolute');
+  it.each([
+    [
+      'another amount',
+      { item: LAPTOP, amount: 1 },
+      (form: Opened) => fireEvent.click(form.getByRole('button', { name: 'One more' })),
+    ],
+    [
+      'another time',
+      { editTimes: true },
+      (form: Opened) => fireEvent.change(form.getByLabelText('To'), { target: { value: '15:30' } }),
+    ],
+  ])('doesn’t say that %s is free before it has checked it', async (_, how, change) => {
+    let answers = 0;
+    const { form } = await open({
+      ...how,
+      answer: () => (++answers > 1 ? new Promise<Response>(() => undefined) : json(equipmentBooking(), 201)),
+    });
+    const status = form.getByRole('status');
+    await waitFor(() => expect(status.textContent).toBe('It’s free then.'));
+    change(form);
+    // One line for one line: the buttons under it don't move.
+    expect(status.textContent).toBe('Checking…');
+    await waitFor(() => expect(answers).toBe(2));
+    expect(status.textContent).toBe('Checking…');
+    // A note typed meanwhile doesn't bring it back either.
+    fireEvent.change(form.getByLabelText('Note'), { target: { value: 'For the workshop' } });
+    expect(status.textContent).toBe('Checking…');
+  });
+
+  it('takes no room, nor the form’s gap before it, while there is nothing to check', async () => {
+    const { form } = await open({ editTimes: true });
+    const status = form.getByRole('status');
+    await waitFor(() => expect(status.textContent).toBe('It’s free then.'));
+    expect(getComputedStyle(status).position).not.toBe('absolute');
+    fireEvent.change(form.getByLabelText('To'), { target: { value: '09:30' } });
+    await waitFor(() => expect(status.childElementCount).toBe(0));
+    // Out of the form's grid: an absolutely placed child gets no track, so no gap around it.
+    expect(getComputedStyle(status).position).toBe('absolute');
   });
 });

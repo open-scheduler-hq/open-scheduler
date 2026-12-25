@@ -15,9 +15,10 @@ import { useI18n } from '../../i18n/provider';
 import { useWorkspaceToday } from '../../pages/workspace-today';
 import { useClients } from '../../session/session';
 import { Loaded } from '../../ui/loaded';
+import { PersonAvatar } from '../../ui/person-avatar';
 import { type Away, awayIn, readTimeline } from './away';
 import type { LeaveData } from './data';
-import { PersonAvatar, Quiet, TypeDot } from './parts';
+import { Quiet, TypeDot } from './parts';
 
 export interface OffToday {
   read: ApiState<Away[] | undefined>;

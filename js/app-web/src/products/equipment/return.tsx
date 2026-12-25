@@ -7,18 +7,26 @@
  * and an item's page (`only`: that item's units, not the loan's other items') return with it. A return is the whole
  * loan's: on an item's page, a loan of more items than that one says so and names them all.
  */
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
 import type { ApiClient, Booking, Problem } from '@open-scheduler/core';
-import { useId, useState } from 'react';
+import { type RefObject, useEffect, useRef, useState } from 'react';
+import { ChoiceLine } from '../../admin/choices';
 import type { ProductsClient } from '../../api/clients';
 import { problemOf, unwrap } from '../../api/problems';
 import { useI18n } from '../../i18n/provider';
 import { stale } from '../../reads/decide';
 import { handOver } from '../../reads/handover-actions';
 import { readAll } from '../../reads/pages';
+import { Actions } from '../../ui/actions';
+import { Field, TextAreaField } from '../../ui/field';
+import { Notice } from '../../ui/notice';
 
 export interface DeskItem {
   name: string;
   capacity: number;
+  /** Its category's id (its resource type), for its icon; an item's page has no need of it. */
+  category?: string;
 }
 
 /** What a loan takes out of service: each of its items with the units it had; null (all) when it isn't known. */
@@ -54,7 +62,11 @@ export async function readDeskItems(
       ),
     ),
   );
-  return new Map(found.flat().map((item) => [item.id, { name: item.name, capacity: Number(item.capacity) }]));
+  return new Map(
+    found
+      .flat()
+      .map((item) => [item.id, { name: item.name, capacity: Number(item.capacity), category: item.resource_type_id }]),
+  );
 }
 
 export function unitsOf(booking: Booking, items: ReadonlyMap<string, DeskItem>): Units[] {
@@ -84,11 +96,11 @@ export function ReturnLoan(props: {
   // Released early only before its end (M8 spec §5.1): never for a loan the read calls overdue.
   const early = !booking.overdue && Date.parse(booking.end) > Date.now();
   const [open, setOpen] = useState(false);
+  const { form, button } = useSwapped(open);
   const [release, setRelease] = useState(true);
   const [note, setNote] = useState('');
   const [outOfService, setOutOfService] = useState(false);
   const [outageNote, setOutageNote] = useState('');
-  const noteId = useId();
   const [amount, setAmount] = useState(String(single?.amount ?? 1));
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<Problem | null>(null);
@@ -166,105 +178,108 @@ export function ReturnLoan(props: {
 
   if (!open) {
     return (
-      <div className="actions">
-        <button type="button" className="button primary" aria-expanded={false} onClick={() => setOpen(true)}>
-          {t('app.handover.return')}
-        </button>
-      </div>
+      <Button ref={button} variant="contained" color="primary" aria-expanded={false} onClick={() => setOpen(true)}>
+        {t('app.handover.return')}
+      </Button>
     );
   }
   if (left) {
     const item = [...new Set(left.units.map((each) => name(each.resource)))].join(', ');
     return (
-      <div className="decision-actions">
-        <p className="notice problem" role="alert">
+      <Box sx={{ display: 'grid', flexBasis: '100%', gap: 1.5, maxWidth: '40rem' }}>
+        <Notice kind="error">
           {t('app.equipment.return.stillInService', { item, reason: translator.formatProblem(left.problem) })}
-        </p>
-        <div className="actions">
-          <button type="button" className="button primary" disabled={busy} onClick={() => void retry()}>
+        </Notice>
+        <Actions>
+          <Button variant="contained" color="primary" disabled={busy} onClick={() => void retry()}>
             {t('app.equipment.return.outOfService')}
-          </button>
-          <button type="button" className="button" disabled={busy} onClick={props.onDone}>
+          </Button>
+          <Button variant="text" disabled={busy} onClick={props.onDone}>
             {t('app.equipment.return.leave')}
-          </button>
-        </div>
-      </div>
+          </Button>
+        </Actions>
+      </Box>
     );
   }
   return (
-    <form
-      className="decision-actions"
+    <Box
+      component="form"
+      ref={form}
+      tabIndex={-1}
+      aria-label={t('app.handover.return')}
       onSubmit={(event) => {
         event.preventDefault();
         void submit();
       }}
+      sx={{ display: 'grid', flexBasis: '100%', gap: 1.5, maxWidth: '32rem', '&:focus': { outline: 'none' } }}
     >
-      {whole !== null && <p>{t('app.equipment.return.wholeLoan', { items: whole })}</p>}
+      {whole !== null && <div>{t('app.equipment.return.wholeLoan', { items: whole })}</div>}
       {early && (
-        <div className="field checkbox-field">
-          <label>
-            <input type="checkbox" checked={release} onChange={(event) => setRelease(event.currentTarget.checked)} />{' '}
-            {t('app.equipment.return.release')}
-          </label>
-        </div>
+        <ChoiceLine kind="checkbox" label={t('app.equipment.return.release')} checked={release} onChange={setRelease} />
       )}
-      <label className="field">
-        <span>{t('app.equipment.return.problem')}</span>
-        <textarea value={note} maxLength={2000} onChange={(event) => setNote(event.currentTarget.value)} />
-      </label>
-      <div className="field checkbox-field">
-        <label>
-          <input
-            type="checkbox"
-            checked={outOfService}
-            onChange={(event) => setOutOfService(event.currentTarget.checked)}
-          />{' '}
-          {t('app.equipment.return.outOfService')}
-        </label>
-      </div>
+      <TextAreaField
+        name="problem"
+        label={t('app.equipment.return.problem')}
+        rows={2}
+        maxLength={2000}
+        value={note}
+        onChange={(event) => setNote(event.currentTarget.value)}
+      />
+      <ChoiceLine
+        kind="checkbox"
+        label={t('app.equipment.return.outOfService')}
+        checked={outOfService}
+        onChange={setOutOfService}
+      />
       {outOfService && (
-        <div className="field">
-          <label htmlFor={`${noteId}-outage`}>{t('app.equipment.return.outageNote')}</label>
-          <textarea
-            id={`${noteId}-outage`}
-            value={outageNote}
-            rows={2}
-            maxLength={2000}
-            aria-describedby={`${noteId}-hint`}
-            onChange={(event) => setOutageNote(event.currentTarget.value)}
-          />
-          <p id={`${noteId}-hint`} className="field-hint">
-            {t('app.equipment.item.noteHint')}
-          </p>
-        </div>
+        <TextAreaField
+          name="outageNote"
+          label={t('app.equipment.return.outageNote')}
+          hint={t('app.equipment.item.noteHint')}
+          rows={2}
+          maxLength={2000}
+          value={outageNote}
+          onChange={(event) => setOutageNote(event.currentTarget.value)}
+        />
       )}
       {outOfService && single && single.amount !== null && single.amount > 1 && (
-        <label className="field">
-          <span>{t('app.equipment.return.amount', { count: single.amount })}</span>
-          <input
-            type="number"
-            inputMode="numeric"
-            min={1}
-            max={single.amount}
-            step={1}
-            value={amount}
-            onChange={(event) => setAmount(event.currentTarget.value)}
-          />
-        </label>
+        <Field
+          name="amount"
+          type="number"
+          label={t('app.equipment.return.amount', { count: single.amount })}
+          inputMode="numeric"
+          min={1}
+          max={single.amount}
+          step={1}
+          value={amount}
+          onChange={(event) => setAmount(event.currentTarget.value)}
+        />
       )}
-      <div className="actions">
-        <button type="submit" className="button primary" disabled={busy}>
+      <Actions>
+        <Button type="submit" variant="contained" color="primary" disabled={busy}>
           {t('app.equipment.return.confirm')}
-        </button>
-        <button type="button" className="button" disabled={busy} onClick={() => setOpen(false)}>
+        </Button>
+        <Button variant="text" disabled={busy} onClick={() => setOpen(false)}>
           {t('app.cancel')}
-        </button>
-      </div>
-      {refusal && (
-        <p className="notice problem" role="alert">
-          {translator.formatProblem(refusal)}
-        </p>
-      )}
-    </form>
+        </Button>
+      </Actions>
+      {refusal && <Notice kind="error">{translator.formatProblem(refusal)}</Notice>}
+    </Box>
   );
+}
+
+/** The button and the form take each other's place: the focus goes to the one that came, so the keyboard goes on. */
+function useSwapped(open: boolean): {
+  form: RefObject<HTMLFormElement | null>;
+  button: RefObject<HTMLButtonElement | null>;
+} {
+  const form = useRef<HTMLFormElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const before = useRef(open);
+  useEffect(() => {
+    if (before.current === open) return;
+    before.current = open;
+    (open ? form.current : button.current)?.focus();
+  }, [open]);
+  return { form, button };
 }

@@ -13,6 +13,15 @@
  *   times to pick: from the next step for an hour, or at 09:00 on the day shown when that is later than today. A
  *   booking made, or a time someone else took meanwhile, reads the calendar again.
  */
+import ChevronLeftOutlined from '@mui/icons-material/ChevronLeftOutlined';
+import ChevronRightOutlined from '@mui/icons-material/ChevronRightOutlined';
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Card from '@mui/material/Card';
+import IconButton from '@mui/material/IconButton';
+import ToggleButton from '@mui/material/ToggleButton';
+import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
+import Typography from '@mui/material/Typography';
 import {
   type BarNameContribution,
   type Booking,
@@ -22,7 +31,7 @@ import {
   weekStartDay,
 } from '@open-scheduler/core';
 import { Calendar } from '@open-scheduler/react/calendar';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { nextDay } from '../../admin/zoned';
 import { useI18n } from '../../i18n/provider';
@@ -31,16 +40,19 @@ import { useWorkspaceToday } from '../../pages/workspace-today';
 import { usePlugins } from '../../plugins/load';
 import { useClients } from '../../session/session';
 import { useNarrow } from '../../shell/narrow';
+import { Empty } from '../../ui/empty';
 import { SelectField } from '../../ui/field';
 import { Loaded } from '../../ui/loaded';
+import { Notice } from '../../ui/notice';
 import { Page } from '../../ui/page';
-import { productBase } from '../addresses';
 import type { BuiltinPageProps } from '../builtin';
 import { instantOf, localOf } from '../times';
 import { BookDialog, type BookItem, InEquipmentZone } from './book';
+import { Booked } from './booked';
 import { type EquipmentData, linkedDay, useEquipment } from './data';
 import { openingTimes } from './find';
 import { type EquipmentTree, useEquipmentTree } from './tree';
+import { catalogueHref } from './view';
 import { equipmentRegistry } from './words';
 
 const VIEWS = ['day', 'week'] as const;
@@ -157,7 +169,7 @@ export function periodTitle(view: RoomsView, day: string, tag: string): string {
 export function RoomsPage(props: BuiltinPageProps) {
   const equipment = useEquipment(props.workspace);
   return (
-    <Page title={props.title} className="workspace-page equipment-rooms">
+    <Page title={props.title} className="workspace-page">
       <Loaded loading={equipment.loading && !equipment.data} problem={equipment.problem} reload={equipment.reload}>
         {equipment.data && (
           <InEquipmentZone zone={equipment.data.zone}>
@@ -179,17 +191,16 @@ function RoomsRead(props: BuiltinPageProps & { data: EquipmentData }) {
     <Loaded loading={tree.loading && !tree.data} problem={tree.problem} reload={tree.reload}>
       {tree.data &&
         (rooms.length === 0 ? (
-          <p>
-            {t('app.equipment.rooms.none')}
-            {data.can.admin && (
-              <>
-                {' '}
-                <Link to={`${productBase(props.organization, 'products.equipment')}/catalogue`}>
+          <Empty
+            title={t('app.equipment.rooms.none')}
+            action={
+              data.can.admin && (
+                <Button component={Link} to={catalogueHref(props.organization)}>
                   {t('app.equipment.rooms.addInCatalogue')}
-                </Link>
-              </>
-            )}
-          </p>
+                </Button>
+              )
+            }
+          />
         ) : (
           <Rooms {...props} rooms={rooms} today={today} />
         ))}
@@ -222,10 +233,6 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; t
   const [done, setDone] = useState<{ booking: Booking; name: string } | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
   const calendar = useRef<HTMLElement & { reload?(): Promise<void> }>(null);
-  const status = useRef<HTMLParagraphElement>(null);
-  useEffect(() => {
-    if (done) status.current?.focus();
-  }, [done]);
 
   const go = (next: { room?: string; view?: RoomsView; date?: string }) => {
     const moved = new URLSearchParams(search);
@@ -276,100 +283,106 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; t
     site === null ? undefined : (data.sites.find((item) => item.id === site)?.label ?? '');
 
   return (
-    <>
-      <div className="workspace-toolbar equipment-rooms-bar">
-        <SelectField
-          name="room"
-          label={t('app.equipment.rooms.room')}
-          value={room.id}
-          options={rooms.map((item) => {
-            const group = siteName(item.site);
-            return { value: item.id, label: item.name, ...(group === undefined ? {} : { group }) };
-          })}
-          onChange={(value) => go({ room: value })}
-        />
-        <fieldset className="equipment-rooms-nav">
-          <legend className="visually-hidden">{t('app.equipment.rooms.period')}</legend>
-          <button type="button" className="button" onClick={() => go({ date: today })}>
-            {t('app.equipment.rooms.today')}
-          </button>
-          <button
-            type="button"
-            className="button"
-            aria-label={t('app.equipment.rooms.back')}
-            title={t('app.equipment.rooms.back')}
-            onClick={() => go({ date: addDays(date, -shift) })}
-          >
-            <span aria-hidden="true">‹</span>
-          </button>
-          <button
-            type="button"
-            className="button"
-            aria-label={t('app.equipment.rooms.forward')}
-            title={t('app.equipment.rooms.forward')}
-            onClick={() => go({ date: addDays(date, shift) })}
-          >
-            <span aria-hidden="true">›</span>
-          </button>
-        </fieldset>
-        <fieldset className="view-switch">
-          <legend className="visually-hidden">{t('app.equipment.rooms.view')}</legend>
-          {VIEWS.map((item) => (
-            <button
-              key={item}
-              type="button"
-              className="button"
-              aria-pressed={view === item}
-              onClick={() => go({ view: item })}
-            >
-              {t(`app.equipment.rooms.${item}`)}
-            </button>
-          ))}
-        </fieldset>
-        <button type="button" className="button primary" onClick={bookNow}>
+    <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 2 }}>
+      <Box
+        sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', gap: 1.5 }}
+      >
+        <Box sx={{ flex: '0 1 18rem', minWidth: 'min(12rem, 100%)' }}>
+          <SelectField
+            name="room"
+            label={t('app.equipment.rooms.room')}
+            value={room.id}
+            options={rooms.map((item) => {
+              const group = siteName(item.site);
+              return { value: item.id, label: item.name, ...(group === undefined ? {} : { group }) };
+            })}
+            onChange={(value) => go({ room: value })}
+          />
+        </Box>
+        <Button variant="contained" color="primary" onClick={bookNow}>
           {t('app.equipment.rooms.book')}
-        </button>
-      </div>
-      <h2 className="equipment-rooms-period" aria-live="polite">
-        {periodTitle(view, date, tag)}
-      </h2>
-      <p className="field-hint">{t('app.equipment.rooms.hint')}</p>
-      {done && (
-        <p className="list-note equipment-done" role="status" tabIndex={-1} ref={status}>
-          {t(done.booking.status === 'requested' ? 'app.equipment.find.requested' : 'app.equipment.find.booked', {
-            name: done.name,
-          })}{' '}
-          <Link to={`/o/${encodeURIComponent(props.organization)}/bookings/${encodeURIComponent(done.booking.id)}`}>
-            {t('app.equipment.find.open')}
-          </Link>
-        </p>
-      )}
-      <Calendar
-        ref={calendar}
-        workspace={props.workspace}
-        apiBase={API_BASE}
-        locale={tag}
-        theme="auto"
-        timeZone={data.zone}
-        controls="off"
-        registry={roomsRegistry(registry)}
-        getHeaders={getHeaders}
-        resources={room.id}
-        view={view}
-        date={date}
-        className="workspace-view equipment-rooms-calendar"
-        onNewBooking={drawn}
-        onViewChange={viewChanged}
-        onBookingSaved={changed}
-        onBookingDeleted={changed}
-        onBookingRejected={refused}
-        onError={refused}
-      />
-      {refusal && (
-        <p className="notice problem" role="alert">
-          {refusal}
-        </p>
-      )}
+        </Button>
+      </Box>
+      {done && <Booked organization={props.organization} booking={done.booking} name={done.name} />}
+      <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+        {t('app.equipment.rooms.hint')}
+      </Typography>
+      <Card variant="outlined" sx={{ overflow: 'hidden' }}>
+        <Box
+          sx={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: 1,
+            p: 1.25,
+            borderBottom: '1px solid',
+            borderColor: 'divider',
+          }}
+        >
+          <Box role="group" aria-label={t('app.equipment.rooms.period')} sx={{ display: 'flex', gap: 0.5 }}>
+            <Button onClick={() => go({ date: today })}>{t('app.equipment.rooms.today')}</Button>
+            <IconButton
+              aria-label={t('app.equipment.rooms.back')}
+              title={t('app.equipment.rooms.back')}
+              onClick={() => go({ date: addDays(date, -shift) })}
+            >
+              <ChevronLeftOutlined fontSize="small" />
+            </IconButton>
+            <IconButton
+              aria-label={t('app.equipment.rooms.forward')}
+              title={t('app.equipment.rooms.forward')}
+              onClick={() => go({ date: addDays(date, shift) })}
+            >
+              <ChevronRightOutlined fontSize="small" />
+            </IconButton>
+          </Box>
+          <Typography variant="h3" component="h2" aria-live="polite" sx={{ flex: '1 1 12rem', minWidth: 0 }}>
+            {periodTitle(view, date, tag)}
+          </Typography>
+          <ToggleButtonGroup
+            exclusive
+            aria-label={t('app.equipment.rooms.view')}
+            value={view}
+            // Pressing the view that shows leaves it there.
+            onChange={(_, chosen: RoomsView | null) => go({ view: chosen ?? view })}
+          >
+            {VIEWS.map((item) => (
+              <ToggleButton key={item} value={item}>
+                {t(`app.equipment.rooms.${item}`)}
+              </ToggleButton>
+            ))}
+          </ToggleButtonGroup>
+        </Box>
+        <Box
+          sx={{
+            height: { xs: 'calc(100dvh - 21rem)', sm: 'calc(100dvh - 20rem)' },
+            minHeight: '24rem',
+            '& > os-calendar': { display: 'block', height: '100%' },
+          }}
+        >
+          <Calendar
+            ref={calendar}
+            workspace={props.workspace}
+            apiBase={API_BASE}
+            locale={tag}
+            theme="auto"
+            timeZone={data.zone}
+            controls="off"
+            registry={roomsRegistry(registry)}
+            getHeaders={getHeaders}
+            resources={room.id}
+            view={view}
+            date={date}
+            onNewBooking={drawn}
+            onViewChange={viewChanged}
+            onBookingSaved={changed}
+            onBookingDeleted={changed}
+            onBookingRejected={refused}
+            onError={refused}
+          />
+        </Box>
+      </Card>
+      {refusal && <Notice kind="error">{refusal}</Notice>}
       {booking && (
         <BookDialog
           data={data}
@@ -388,6 +401,6 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; t
           onClose={() => setBooking(null)}
         />
       )}
-    </>
+    </Box>
   );
 }

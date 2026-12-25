@@ -1,9 +1,9 @@
 /**
  * People and Locations in the app (M10 spec §4.1, §4.2), as the organization's admin, in the organization the setup
- * made (its country and time zone set People up): a team added to the lists; two people imported from a CSV file, one
- * the other's manager; one person's working week and location changed; a location added; the list filtered by it; the
- * other invited, the email received, and the invitation withdrawn from their page. Names carry the project and the
- * retry, since the projects share the organization.
+ * made (its country and time zone set People up): a team added to the lists; a CSV file refused, with the reason in its
+ * row; two people imported from another, one the other's manager; one person's working week and location changed; a
+ * location added; the list filtered by it; the other invited, the email received, and the invitation withdrawn from
+ * their page. Names carry the project and the retry, since the projects share the organization.
  */
 import type { Page } from '@playwright/test';
 import { mails, PEOPLE, readSeed } from './api';
@@ -54,10 +54,31 @@ test('People: the lists, an import, a week and a location, a new location, an in
   await page.getByRole('button', { name: t('app.people.lists.save') }).click();
   await expect(status(t('app.people.saved'))).toBeVisible();
 
-  // Two people from a file: Bo's manager is Ana, by her Email.
+  // A file with a team nobody added: the check says so in that person's row, in sight on a phone too.
   await page.goto(`/o/${org}/people`);
   await page.getByRole('link', { name: t('app.people.importCsv') }).click();
-  await page.getByLabel(t('app.people.import.file')).setInputFiles({
+  const file = page.getByLabel(t('app.people.import.file'));
+  const nowhere = `Nowhere ${tag}`;
+  await file.setInputFiles({
+    name: 'people.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(`Name;E-Mail;Team;Manager\nCy ${tag};cy.${tag}@x.example;${nowhere};\n`),
+  });
+  const rows = page.getByRole('table', { name: t('app.people.import.rows') });
+  await page.getByRole('button', { name: t('app.people.import.check') }).click();
+  const reason = rows
+    .getByRole('row')
+    .filter({ hasText: `cy.${tag}@x.example` })
+    .getByText(t('app.people.import.issue.option', { value: nowhere }));
+  await reason.scrollIntoViewIfNeeded();
+  await expect(reason).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  await expect(page.getByRole('button', { name: t('app.people.import.apply'), exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: t('app.people.import.backToColumns') }).click();
+  await page.getByRole('button', { name: t('app.people.import.otherFile') }).click();
+
+  // Two people from a file: Bo's manager is Ana, by her Email.
+  await file.setInputFiles({
     name: 'people.csv',
     mimeType: 'text/csv',
     buffer: Buffer.from(
@@ -67,7 +88,6 @@ test('People: the lists, an import, a week and a location, a new location, an in
   await expectChosen(page.getByRole('combobox', { name: 'E-Mail' }), { value: 'field.email' });
   await expectChosen(page.getByRole('combobox', { name: 'Manager' }), { value: 'field.manager' });
   await page.getByRole('button', { name: t('app.people.import.check') }).click();
-  const rows = page.getByRole('table', { name: t('app.people.import.rows') });
   await expect(rows.getByText(t('app.people.import.outcome.create'), { exact: true })).toHaveCount(2);
   await page.getByRole('button', { name: t('app.people.import.apply') }).click();
   await expect(status(plural.imported)).toBeVisible();

@@ -34,6 +34,7 @@ import { readWorkspaceUrl } from '../../pages/workspace-url';
 import { usePlugins } from '../../plugins/load';
 import { useClients } from '../../session/session';
 import { SelectField } from '../../ui/field';
+import { Filters } from '../../ui/filters';
 import { Loaded } from '../../ui/loaded';
 import { Notice } from '../../ui/notice';
 import { Page } from '../../ui/page';
@@ -41,7 +42,6 @@ import type { BuiltinPageProps } from '../builtin';
 import { AllocateDialog } from './allocate';
 import { type PlanningData, usePlanning, usePlanPeople } from './data';
 import { OpenRoles } from './open-roles';
-import { Filters } from './parts';
 import { planningRegistry } from './words';
 
 type Drawn = CustomEvent<{ resources: string[]; start: Date; end: Date }>;

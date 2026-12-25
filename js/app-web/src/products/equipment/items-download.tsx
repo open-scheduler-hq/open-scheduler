@@ -4,9 +4,11 @@
  * ID when the file is imported back, so every item must have one first: when one of the category's items has none,
  * the server gives each such item one in one write, and the category's items are read again before the file is
  * written. The IDs given are kept with the Catalogue's tree they were asked for, so pressing it again (or after its
- * menu closed) asks for nothing more; a tree the Catalogue reads again, after a change, is asked about anew. A refusal
- * is a sentence beside the button, and no file is saved.
+ * menu closed) asks for nothing more; a tree the Catalogue reads again, after a change, is asked about anew. The menu
+ * closes with the file saved; a refusal is a sentence under the entry, and no file is saved.
  */
+import MenuItem, { type MenuItemProps } from '@mui/material/MenuItem';
+import Typography from '@mui/material/Typography';
 import type { Problem } from '@open-scheduler/core';
 import { saveDownload } from '@open-scheduler/elements/plugins';
 import { useState } from 'react';
@@ -43,16 +45,19 @@ export function withIds(tree: EquipmentTree, resources: readonly ResourceOut[]):
   return { nodes: tree.nodes, items };
 }
 
-export function DownloadItemsButton(props: { category: EquipmentCategory; tree: EquipmentTree }) {
+export function DownloadItemsEntry(
+  props: { category: EquipmentCategory; tree: EquipmentTree; close(): void } & MenuItemProps,
+) {
+  // What a menu gives its entries (the focus when it opens on them) goes on to this one.
+  const { category, tree: shownTree, close, ...entry } = props;
   const { t, translator, language } = useI18n();
   const { library, products } = useClients();
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<Problem | null>(null);
-  const { category } = props;
 
   /** The tree, once every item of the category has an ID. */
   const identified = async (): Promise<EquipmentTree> => {
-    const read = props.tree;
+    const read = shownTree;
     const known = identifiedTrees.get(read) ?? read;
     const bare = [...known.items.values()].some((item) => item.categoryId === category.id && !item.externalId);
     if (!bare) return known;
@@ -82,6 +87,7 @@ export function DownloadItemsButton(props: { category: EquipmentCategory; tree: 
       );
       const csv = itemsCsv({ id: category.id, fields: type.field_defs }, tree, t, language);
       saveDownload(new Blob(['﻿', csv], { type: 'text/csv;charset=utf-8' }), fileNameOf(category.name));
+      close();
     } catch (error) {
       const found = problemOf(error);
       if (!found.handled) setRefusal(found.problem);
@@ -92,10 +98,16 @@ export function DownloadItemsButton(props: { category: EquipmentCategory; tree: 
 
   return (
     <>
-      <button type="button" className="button" disabled={busy} onClick={() => void download()}>
+      <MenuItem {...entry} disabled={busy} onClick={() => void download()}>
         {t('app.equipment.csv.download')}
-      </button>
-      {refusal && <span role="alert">{translator.formatProblem(refusal)}</span>}
+      </MenuItem>
+      {refusal && (
+        <Typography component="li" role="none" variant="body2" sx={{ px: 1.25, py: 0.75, maxWidth: '20rem' }}>
+          <Typography component="span" role="alert" variant="body2" sx={{ color: 'error.main' }}>
+            {translator.formatProblem(refusal)}
+          </Typography>
+        </Typography>
+      )}
     </>
   );
 }

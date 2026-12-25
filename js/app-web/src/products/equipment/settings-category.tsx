@@ -4,17 +4,22 @@
  * qualification and whether they are checked at all, a limit per person (a quota of its booking type alone, in hours
  * a week or a month), its opening hours, and its items with limits or hours of their own.
  */
-
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import MuiLink from '@mui/material/Link';
+import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { unwrap } from '../../api/problems';
 import type { BookingTypeOut, BookingTypePatch } from '../../api/types';
 import { type ApiState, useApi } from '../../api/use-api';
 import { useI18n } from '../../i18n/provider';
+import { Rows } from '../../reads/rows';
 import { useClients } from '../../session/session';
 import { CheckboxField, SelectField } from '../../ui/field';
 import { Form } from '../../ui/form';
 import { Loaded } from '../../ui/loaded';
+import { Notice } from '../../ui/notice';
 import { Section, useStatus } from '../parts/section';
 import { useStored } from '../use-stored';
 import type { EquipmentCategory, Handover } from './data';
@@ -29,6 +34,7 @@ import {
   qualificationChecked,
 } from './settings-rules';
 import type { EquipmentTree } from './tree';
+import { BackTo, ViewLead } from './view';
 
 /** The steps offered; a stored other one is offered too. */
 const STEPS = [5, 10, 15, 30, 60];
@@ -44,24 +50,14 @@ export function useBookingType(id: string): ApiState<BookingTypeOut> {
   );
 }
 
-/** The link back to Settings' first view. */
-export function AllSettings() {
-  const { t } = useI18n();
-  return (
-    <p>
-      <Link to={{ search: '' }}>{t('app.equipment.settings.allSettings')}</Link>
-    </p>
-  );
-}
-
 export function CategorySettings(props: SettingsViewProps & { id: string }) {
   const { t } = useI18n();
   const category = props.data.allCategories.find((item) => item.id === props.id);
   if (!category) {
     return (
       <>
-        <p className="notice">{t('app.equipment.settings.noCategory')}</p>
-        <AllSettings />
+        <BackTo to="?">{t('app.equipment.settings.allSettings')}</BackTo>
+        <Notice kind="info">{t('app.equipment.settings.noCategory')}</Notice>
       </>
     );
   }
@@ -80,8 +76,11 @@ function CategoryView(props: SettingsViewProps & { category: EquipmentCategory }
   };
   return (
     <>
-      <p className="equipment-settings-of">{t('app.equipment.settings.ofCategory', { name: category.name })}</p>
-      <AllSettings />
+      <ViewLead
+        title={t('app.equipment.settings.ofCategory', { name: category.name })}
+        back={t('app.equipment.settings.allSettings')}
+        to="?"
+      />
       <Loaded loading={read.loading && !type} problem={type ? null : read.problem} reload={read.reload}>
         {type && (
           <>
@@ -174,7 +173,9 @@ function BookingsFields(props: { type: BookingTypeOut; handover: Handover }) {
         defaultChecked={approval}
         onChange={setApproval}
       />
-      {type.approval === 'required' && !approval && <p className="notice">{t('app.equipment.settings.approvalOff')}</p>}
+      {type.approval === 'required' && !approval && (
+        <Notice kind="info">{t('app.equipment.settings.approvalOff')}</Notice>
+      )}
       <SelectField
         name="handover"
         label={t('app.equipment.settings.handover')}
@@ -238,12 +239,18 @@ function QualificationsSection(props: {
   return (
     <Section title={t('app.equipment.settings.qualifications')} status={status}>
       {!checked && (
-        <div className="notice">
-          <p>{t('app.equipment.settings.notChecked')}</p>
-          <button type="button" className="button" disabled={busy} onClick={() => void checkAgain()}>
-            {t('app.equipment.settings.checkAgain')}
-          </button>
-        </div>
+        <Box sx={{ mb: 2 }}>
+          <Notice
+            kind="warning"
+            action={
+              <Button size="small" color="inherit" disabled={busy} onClick={() => void checkAgain()}>
+                {t('app.equipment.settings.checkAgain')}
+              </Button>
+            }
+          >
+            {t('app.equipment.settings.notChecked')}
+          </Notice>
+        </Box>
       )}
       <Form
         key={String(category.qualificationRequired)}
@@ -279,21 +286,29 @@ function OwnItemsSection(props: { category: EquipmentCategory; type: BookingType
     <Section title={t('app.equipment.settings.ownItems')} status={status}>
       <Loaded loading={tree.loading && !tree.data} problem={tree.data ? null : tree.problem} reload={tree.reload}>
         {own.length === 0 ? (
-          <p className="admin-empty">{t('app.equipment.settings.noOwnItems')}</p>
+          <Typography sx={{ color: 'text.secondary', mb: 2.5 }}>{t('app.equipment.settings.noOwnItems')}</Typography>
         ) : (
-          <ul className="equipment-own-items">
+          <Rows sx={{ mb: 2.5 }}>
             {own.map((item) => (
               <li key={item.id}>
-                <Link to={{ search: `?${new URLSearchParams({ item: item.id })}` }}>{item.name}</Link>{' '}
-                <span className="field-hint">
-                  {list.format([
-                    ...(limited.has(item.id) ? [t('app.equipment.settings.ownLimits')] : []),
-                    ...(item.calendarId !== null ? [t('app.equipment.settings.ownOpeningHours')] : []),
-                  ])}
-                </span>
+                <Box sx={{ flex: '1 1 0', minWidth: 0, overflowWrap: 'anywhere' }}>
+                  <MuiLink
+                    component={Link}
+                    to={{ search: `?${new URLSearchParams({ item: item.id })}` }}
+                    sx={{ fontWeight: 600, color: 'text.primary' }}
+                  >
+                    {item.name}
+                  </MuiLink>{' '}
+                  <Typography component="span" variant="body2" sx={{ display: 'block', color: 'text.secondary' }}>
+                    {list.format([
+                      ...(limited.has(item.id) ? [t('app.equipment.settings.ownLimits')] : []),
+                      ...(item.calendarId !== null ? [t('app.equipment.settings.ownOpeningHours')] : []),
+                    ])}
+                  </Typography>
+                </Box>
               </li>
             ))}
-          </ul>
+          </Rows>
         )}
         {items.length > 0 && (
           <Form

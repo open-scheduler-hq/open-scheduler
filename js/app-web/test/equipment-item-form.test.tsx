@@ -9,6 +9,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { forbiddenIn } from '../src/products/equipment/admin-words';
 import { page as onePage, resourceOut, resourceTypeOut, sent } from './admin';
+import { choose, chosen, dayOf, mouse, setDay } from './controls';
 import { addSheet, removeSheets } from './css';
 import {
   BOOKING_TYPES,
@@ -197,7 +198,7 @@ describe('a new item', () => {
     expect(input('Needs a qualification').checked).toBe(true);
     expect(input('Needs a qualification').disabled).toBe(false);
     fireEvent.click(screen.getByRole('link', { name: 'Back to the catalogue' }));
-    const row = (await screen.findByRole('link', { name: 'Camera' })).closest('.catalogue-entry');
+    const row = (await screen.findByRole('link', { name: 'Camera' })).closest('[data-entry]');
     expect(row?.textContent).toContain('Needs a qualification');
   });
 
@@ -469,6 +470,46 @@ describe('retiring and deleting an item', () => {
   });
 });
 
+describe('with a mouse', () => {
+  it('makes an item with its category and its place picked from their lists', async () => {
+    mouse();
+    const api = world();
+    await open('?item=new', api);
+    await choose(screen.getByLabelText('Category'), 'Meeting rooms');
+    await choose(screen.getByLabelText('Place'), 'Main / Lab');
+    expect([chosen(screen.getByLabelText('Category')), chosen(screen.getByLabelText('Place'))]).toEqual([
+      'Meeting rooms',
+      'Main / Lab',
+    ]);
+    fireEvent.change(input('Name'), { target: { value: 'Room Grace' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add the item' }));
+    await waitFor(() =>
+      expect(sent(api.requests, 'POST', '/api/v1/plugins/products/equipment/items').map((r) => r.body)).toEqual([
+        expect.objectContaining({ category_id: 'rt-room', name: 'Room Grace', parent_id: 'n-lab' }),
+      ]),
+    );
+  });
+
+  it('retires it after a day typed key by key, and asks for one that was cleared', async () => {
+    mouse();
+    const api = world();
+    await open('?item=r-laptop', api);
+    const day = () => screen.getByLabelText('Last day it’s offered', { selector: '[role="group"]' });
+    const retire = () => fireEvent.click(screen.getByRole('button', { name: 'No longer offer it after this day' }));
+    fireEvent.click(within(day().parentElement as HTMLElement).getByTitle('Clear'));
+    expect(dayOf(day())).toBe('');
+    retire();
+    expect(await screen.findByText('Pick a day.')).toBeTruthy();
+    expect(sent(api.requests, 'PATCH', '/api/v1/resources/r-laptop')).toEqual([]);
+    await setDay(day(), '2027-04-30');
+    retire();
+    expect(await screen.findByText('Saved.')).toBeTruthy();
+    expect(sent(api.requests, 'PATCH', '/api/v1/resources/r-laptop').map((request) => request.body)).toEqual([
+      { active_until: '2027-04-30' },
+    ]);
+  });
+});
+
 describe('the engine’s words', () => {
   it.each(
     LANGUAGES.flatMap((language) => ['?item=new&place=n-lab', '?item=r-laptop'].map((search) => [search, language])),
@@ -488,7 +529,7 @@ describe('the item’s details', () => {
     await open('?item=r-laptop', world({}, { image: 'f-1' }));
     await screen.findByLabelText('Serial number');
     addSheet();
-    const details = document.querySelector('.catalogue-details') as HTMLElement;
+    const details = screen.getByRole('group', { name: 'Details' });
     const picture = within(details).getByText('Picture', { selector: 'legend' });
     const name = document.querySelector(`label[for="${input('Name').id}"]`) as HTMLElement;
     expect(getComputedStyle(picture).fontWeight).toBe(getComputedStyle(name).fontWeight);

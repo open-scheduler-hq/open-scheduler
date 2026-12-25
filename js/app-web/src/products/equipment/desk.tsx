@@ -10,9 +10,9 @@
  * beside a hand-over it touches, and the button stays: the server decides. A refusal's times are in Equipment's zone
  * too.
  */
+import Typography from '@mui/material/Typography';
 import { type ApiClient, type Booking, CHECK_OUT_AHEAD_MS, type Problem, type Schemas } from '@open-scheduler/core';
-import { Fragment, type ReactNode, useId, useState } from 'react';
-import { Link } from 'react-router';
+import { type ReactNode, useState } from 'react';
 import type { ProductsClient } from '../../api/clients';
 import { problemOf, unwrap } from '../../api/problems';
 import type { components } from '../../api/products-schema';
@@ -22,15 +22,19 @@ import { useWorkspaceToday } from '../../pages/workspace-today';
 import { resourceLink } from '../../reads/describe';
 import { HandoverActions } from '../../reads/handover-actions';
 import { MAX_PAGES, readAll } from '../../reads/pages';
+import { RowText } from '../../reads/rows';
 import { useClients } from '../../session/session';
 import { ConfirmButton } from '../../ui/confirm-button';
 import { Loaded } from '../../ui/loaded';
-import { Page } from '../../ui/page';
+import { Notice } from '../../ui/notice';
+import { Page, Readable } from '../../ui/page';
 import { formatWhen } from '../../ui/when';
 import type { BuiltinPageProps } from '../builtin';
 import { instantOf } from '../times';
 import { InEquipmentZone } from './book';
 import { type EquipmentData, useEquipment } from './data';
+import { DeskList, FoldedList, InTheWay, LineWords, LoanLine } from './desk-rows';
+import { ItemTile } from './parts';
 import { type DeskItem, ReturnLoan, readDeskItems } from './return';
 
 type Outage = components['schemas']['OutageOut'];
@@ -147,14 +151,16 @@ export function DeskPage(props: BuiltinPageProps) {
   const equipment = useEquipment(props.workspace);
   const today = useWorkspaceToday(equipment.data?.zone ?? null);
   return (
-    <Page title={props.title}>
-      <Loaded loading={equipment.loading && !equipment.data} problem={equipment.problem} reload={equipment.reload}>
-        {equipment.data && today && (
-          <InEquipmentZone zone={equipment.data.zone}>
-            <Desk organization={props.organization} workspace={props.workspace} data={equipment.data} today={today} />
-          </InEquipmentZone>
-        )}
-      </Loaded>
+    <Page wide title={props.title}>
+      <Readable>
+        <Loaded loading={equipment.loading && !equipment.data} problem={equipment.problem} reload={equipment.reload}>
+          {equipment.data && today && (
+            <InEquipmentZone zone={equipment.data.zone}>
+              <Desk organization={props.organization} workspace={props.workspace} data={equipment.data} today={today} />
+            </InEquipmentZone>
+          )}
+        </Loaded>
+      </Readable>
     </Page>
   );
 }
@@ -232,13 +238,18 @@ function Desk(props: { organization: string; workspace: string; data: EquipmentD
     <Loaded loading={read.loading && !found} problem={read.problem} reload={read.reload}>
       {found && (
         <>
-          <DeskList title={t('app.equipment.desk.overdue')} none={t('app.equipment.desk.noOverdue')}>
+          <DeskList level={2} title={t('app.equipment.desk.overdue')} none={t('app.equipment.desk.noOverdue')}>
             {returnable('overdue', found.overdue, { late: true })}
           </DeskList>
-          <DeskList title={t('app.equipment.desk.handOver')} none={t('app.equipment.desk.noHandOver')}>
+          <DeskList level={2} title={t('app.equipment.desk.handOver')} none={t('app.equipment.desk.noHandOver')}>
             {found.handOver.items.map((booking) => (
-              <LoanRow key={booking.id} {...context} booking={booking} users={found.handOver.users}>
-                <OutThen booking={booking} outages={found.outages} items={items} />
+              <LoanRow
+                key={booking.id}
+                {...context}
+                booking={booking}
+                users={found.handOver.users}
+                note={<OutThen booking={booking} outages={found.outages} items={items} />}
+              >
                 <HandoverActions
                   library={library}
                   booking={booking}
@@ -249,7 +260,7 @@ function Desk(props: { organization: string; workspace: string; data: EquipmentD
               </LoanRow>
             ))}
           </DeskList>
-          <DeskList title={t('app.equipment.desk.dueBack')} none={t('app.equipment.desk.noDueBack')}>
+          <DeskList level={2} title={t('app.equipment.desk.dueBack')} none={t('app.equipment.desk.noDueBack')}>
             {returnable('dueBack', found.dueBack, { due: true })}
           </DeskList>
           <FoldedList
@@ -258,7 +269,7 @@ function Desk(props: { organization: string; workspace: string; data: EquipmentD
           >
             {returnable('onLoan', found.onLoan, { due: true })}
           </FoldedList>
-          <DeskList title={t('app.equipment.desk.outOfService')} none={t('app.equipment.desk.noneOut')}>
+          <DeskList level={2} title={t('app.equipment.desk.outOfService')} none={t('app.equipment.desk.noneOut')}>
             {outageRows(outages.filter(begun))}
           </DeskList>
           <FoldedList
@@ -270,31 +281,6 @@ function Desk(props: { organization: string; workspace: string; data: EquipmentD
         </>
       )}
     </Loaded>
-  );
-}
-
-function DeskList(props: { title: string; none: string; children: ReactNode[] }) {
-  const id = useId();
-  return (
-    <section aria-labelledby={id}>
-      <h2 id={id}>{props.title}</h2>
-      {props.children.length === 0 ? <p>{props.none}</p> : <ul className="booking-rows">{props.children}</ul>}
-    </section>
-  );
-}
-
-/** A list folded at first: its heading, with the count, opens it. */
-function FoldedList(props: { title: string; none: string; children: ReactNode[] }) {
-  const id = useId();
-  return (
-    <section aria-labelledby={id} className="equipment-desk-folded">
-      <details>
-        <summary>
-          <h2 id={id}>{props.title}</h2>
-        </summary>
-        {props.children.length === 0 ? <p>{props.none}</p> : <ul className="booking-rows">{props.children}</ul>}
-      </details>
-    </section>
   );
 }
 
@@ -325,43 +311,48 @@ function useItemsLabel(booking: Booking, items: ReadonlyMap<string, DeskItem>): 
     .join(', ');
 }
 
+/** The first of a booking's items, as its picture beside the line. */
+function BookingTile(props: { booking: Booking; items: ReadonlyMap<string, DeskItem>; data: EquipmentData }) {
+  const item = props.items.get(props.booking.resources[0]?.resource_id ?? '');
+  return <ItemTile name={item?.name ?? ''} categories={props.data.allCategories} category={item?.category} />;
+}
+
 function LoanRow(
   props: RowContext & {
     booking: Booking;
     users: ReadonlyMap<string, string>;
     late?: boolean;
     due?: boolean;
+    note?: ReactNode;
     children: ReactNode;
   },
 ) {
   const { t, tag } = useI18n();
-  const { booking, data } = props;
-  const label = useItemsLabel(booking, props.items);
-  const person = props.users.get(booking.booked_for ?? booking.created_by ?? '') ?? t('app.names.unknown');
+  const { booking, data, items } = props;
   const at = (instant: string) =>
     new Intl.DateTimeFormat(tag, { timeZone: data.zone, dateStyle: 'medium', timeStyle: 'short' }).format(
       new Date(instant),
     );
+  const label = useItemsLabel(booking, items);
   return (
-    <li className="booking-row">
-      <div className="booking-row-main">
-        <Link
-          to={`/o/${encodeURIComponent(props.organization)}/bookings/${encodeURIComponent(booking.id)}`}
-          className="booking-row-title"
-        >
-          {label}
-        </Link>
-        <span>{t('app.equipment.desk.for', { name: person })}</span>
-        <span>
-          {props.late
-            ? t('app.equipment.desk.overdueSince', { when: at(booking.end) })
-            : props.due
-              ? t('app.equipment.desk.dueAt', { when: at(booking.end) })
-              : formatWhen(booking.start, booking.end, tag, data.zone)}
-        </span>
-      </div>
+    <LoanLine
+      organization={props.organization}
+      booking={booking}
+      title={label}
+      person={props.users.get(booking.booked_for ?? booking.created_by ?? '') ?? t('app.names.unknown')}
+      when={
+        props.late
+          ? t('app.equipment.desk.overdueSince', { when: at(booking.end) })
+          : props.due
+            ? t('app.equipment.desk.dueAt', { when: at(booking.end) })
+            : formatWhen(booking.start, booking.end, tag, data.zone)
+      }
+      late={props.late ?? false}
+      tile={<BookingTile booking={booking} items={items} data={data} />}
+      note={props.note}
+    >
       {props.children}
-    </li>
+    </LoanLine>
   );
 }
 
@@ -396,11 +387,11 @@ function OutThen(props: { booking: Booking; outages: readonly Outage[]; items: R
   });
   if (lines.length === 0) return null;
   return (
-    <p className="notice">
+    <Notice kind="warning">
       {lines.map((line) => (
         <span key={line}>{line} </span>
       ))}
-    </p>
+    </Notice>
   );
 }
 
@@ -439,46 +430,45 @@ function OutageRow(props: RowContext & { outage: Outage; onReopened(): void }) {
       setBusy(false);
     }
   };
-  const shownCount = outage.overlapping.length;
+  const listed = outage.overlapping.length;
   return (
-    <li className="booking-row">
-      <div className="equipment-outage">
-        <div className="booking-row-main">
-          {booking.resources.map((allocation) => {
-            const item = props.items.get(allocation.resource_id);
-            const partly = item && allocation.amount !== null && allocation.amount < item.capacity;
-            return (
-              <Fragment key={allocation.resource_id}>
-                <Link to={resourceLink(organization, allocation.resource_id)} className="booking-row-title">
-                  {item?.name ?? t('app.names.unknown')}
-                </Link>
-                {partly && (
-                  <span>{t('app.equipment.desk.outOf', { count: allocation.amount, capacity: item.capacity })}</span>
-                )}
-              </Fragment>
-            );
-          })}
-          <span>
-            {outage.until_reopened
-              ? t('app.equipment.desk.untilBack', { started, start: at(booking.start) })
-              : t('app.equipment.desk.untilEnd', { started, start: at(booking.start), end: at(booking.end) })}
-          </span>
-        </div>
-        {booking.description && <p className="equipment-outage-line">{booking.description}</p>}
+    <li>
+      <LineWords tile={<BookingTile booking={booking} items={props.items} data={data} />}>
+        {booking.resources.map((allocation, index) => {
+          const item = props.items.get(allocation.resource_id);
+          const partly = item && allocation.amount !== null && allocation.amount < item.capacity;
+          return (
+            <RowText
+              key={allocation.resource_id}
+              title={item?.name ?? t('app.names.unknown')}
+              to={resourceLink(organization, allocation.resource_id)}
+            >
+              {partly && (
+                <span>{t('app.equipment.desk.outOf', { count: allocation.amount, capacity: item.capacity })}</span>
+              )}
+              {index === booking.resources.length - 1 && (
+                <span>
+                  {outage.until_reopened
+                    ? t('app.equipment.desk.untilBack', { started, start: at(booking.start) })
+                    : t('app.equipment.desk.untilEnd', { started, start: at(booking.start), end: at(booking.end) })}
+                </span>
+              )}
+            </RowText>
+          );
+        })}
+        {booking.description && (
+          <Typography sx={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{booking.description}</Typography>
+        )}
         {outage.overlapping_count > 0 && (
           <InTheWay
             organization={organization}
             zone={data.zone}
-            outage={outage}
-            more={outage.overlapping_count - shownCount}
+            overlapping={outage.overlapping}
+            more={outage.overlapping_count - listed}
           />
         )}
-        {refusal && (
-          <p className="notice problem equipment-outage-line" role="alert">
-            {translator.formatProblem(refusal)}
-          </p>
-        )}
-      </div>
+        {refusal && <Notice kind="error">{translator.formatProblem(refusal)}</Notice>}
+      </LineWords>
       <ConfirmButton
         label={t(begun ? 'app.equipment.desk.reopen' : 'app.equipment.desk.callOff')}
         confirm={t(begun ? 'app.equipment.desk.reopenConfirm' : 'app.equipment.desk.callOffConfirm')}
@@ -486,28 +476,5 @@ function OutageRow(props: RowContext & { outage: Outage; onReopened(): void }) {
         onConfirm={() => void reopen()}
       />
     </li>
-  );
-}
-
-function InTheWay(props: { organization: string; zone: string; outage: Outage; more: number }) {
-  const { t, tag } = useI18n();
-  const id = useId();
-  return (
-    <div className="equipment-outage-way">
-      <p id={id} className="equipment-outage-line">
-        {t('app.equipment.desk.inTheWay')}
-      </p>
-      <ul aria-labelledby={id}>
-        {props.outage.overlapping.map((other) => (
-          <li key={other.id}>
-            <Link to={`/o/${encodeURIComponent(props.organization)}/bookings/${encodeURIComponent(other.id)}`}>
-              {formatWhen(other.start, other.end, tag, props.zone)}
-            </Link>
-            {other.status === 'requested' && ` (${t('app.equipment.desk.waiting')})`}
-          </li>
-        ))}
-      </ul>
-      {props.more > 0 && <p className="equipment-outage-line">{t('app.equipment.desk.more', { count: props.more })}</p>}
-    </div>
   );
 }

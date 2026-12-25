@@ -9,6 +9,7 @@
 
 import { type Api, addDays, asPerson, invite, llmAnswers, PEOPLE, type Person, person } from './api';
 import { expectDay, expectNoWords } from './controls';
+import { hasSheet, inFilters } from './equipment-find';
 import { expect, test } from './fixtures';
 import { pageOf, RUNS, said, tagOf, todayIn } from './products';
 import { signIn } from './session';
@@ -155,10 +156,15 @@ for (const run of RUNS) {
       const dialog = borrower.getByRole('dialog', { name: t('app.equipment.book.title', { name: words.camera }) });
       await expect(dialog).toBeVisible({ timeout: 30_000 });
       const field = (key: string) => borrower.getByLabel(t(key), { exact: true }).first();
-      await expectDay(field('app.equipment.find.startDay'), tomorrow);
-      await expectDay(field('app.equipment.find.startTime'), '14:00');
-      await expectDay(field('app.equipment.find.endDay'), tomorrow);
-      await expectDay(field('app.equipment.find.endTime'), '16:00');
+      const takenOver = async () => {
+        await expectDay(field('app.equipment.find.startDay'), tomorrow);
+        await expectDay(field('app.equipment.find.startTime'), '14:00');
+        await expectDay(field('app.equipment.find.endDay'), tomorrow);
+        await expectDay(field('app.equipment.find.endTime'), '16:00');
+      };
+      // On a phone they are in a sheet, which opens once the dialog is gone.
+      const phone = await hasSheet(borrower, t);
+      if (!phone) await takenOver();
       await expect(dialog.getByLabel(t('app.equipment.book.note'), { exact: true })).toHaveValue(words.note);
       await expect(dialog.getByRole('status')).not.toContainText(t('app.equipment.book.checking').split('{')[0] ?? '');
       // Nothing is booked yet.
@@ -168,6 +174,7 @@ for (const run of RUNS) {
       await dialog.getByRole('button', { name: t('app.equipment.book.submit'), exact: true }).click();
       await expect(said(borrower, t('app.equipment.find.booked', { name: words.camera }))).toBeVisible();
       await expect(dialog).toHaveCount(0);
+      if (phone) await inFilters(borrower, t, takenOver);
       const booked = await bookingsOf(made.camera);
       expect(booked).toHaveLength(1);
       expect(new Date(booked[0]?.start ?? '').toLocaleString('en-GB', { timeZone: ZONE })).toContain('14:00:00');
@@ -197,12 +204,13 @@ for (const run of RUNS) {
         answer({ booking_type: made.loanType, start: `${later}T10:00`, end: `${later}T11:00` }),
       ]);
       await say(words.noItemSentence);
-      await expect(borrower.locator('.equipment-describe-said')).toHaveText(t('app.equipment.find.describeNoItem'), {
-        timeout: 30_000,
+      const which = t('app.equipment.find.describeNoItem');
+      await expect(said(borrower, which)).toHaveText(which, { timeout: 30_000 });
+      await inFilters(borrower, t, async () => {
+        await expectDay(field('app.equipment.find.startDay'), later);
+        await expectDay(field('app.equipment.find.startTime'), '10:00');
+        await expectDay(field('app.equipment.find.endTime'), '11:00');
       });
-      await expectDay(field('app.equipment.find.startDay'), later);
-      await expectDay(field('app.equipment.find.startTime'), '10:00');
-      await expectDay(field('app.equipment.find.endTime'), '11:00');
       await expect(borrower.getByRole('dialog')).toHaveCount(0);
       await expect(borrower.getByRole('alert')).toHaveCount(0);
       expect(await bookingsOf(made.camera)).toHaveLength(1);

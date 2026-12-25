@@ -22,8 +22,9 @@ import { Dialog } from '../../ui/dialog';
 import { SelectField } from '../../ui/field';
 import { Form } from '../../ui/form';
 import { Notice } from '../../ui/notice';
+import { Pair } from '../../ui/pair';
 import { type PlanningData, type PlanningRole, type PlanRow, usePlanPeople } from './data';
-import { type CheckLine, CheckLines, Pair } from './parts';
+import { type CheckLine, CheckLines } from './parts';
 import { planningWords } from './words';
 
 export type SwapIn = components['schemas']['SwapIn'];

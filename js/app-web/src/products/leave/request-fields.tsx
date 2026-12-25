@@ -7,10 +7,11 @@ import { useI18n } from '../../i18n/provider';
 import { SelectField } from '../../ui/field';
 import { FieldShell, useFieldParts } from '../../ui/field-shell';
 import { firstControl } from '../../ui/focus';
+import { PersonAvatar } from '../../ui/person-avatar';
 import { SearchField } from '../../ui/search-field';
 import type { LeaveData, LeavePerson } from './data';
 import type { Part } from './dates';
-import { PersonAvatar, TypeDot } from './parts';
+import { TypeDot } from './parts';
 
 /** From this many people on, one is found by typing. */
 const MANY = 20;

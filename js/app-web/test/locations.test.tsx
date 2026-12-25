@@ -5,9 +5,10 @@
 
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import { choose, mouse, setDay, setTime } from './controls';
 import { type Handler, json, refused } from './fake-api';
-import { BERLIN, LOCATIONS, locationOut, peopleWorld } from './people';
-import { pageHeadings, renderApp } from './render';
+import { BERLIN, LOCATIONS, locationOut, MUNICH, peopleWorld } from './people';
+import { pageHeadings, renderApp, sessionOut } from './render';
 
 const LOCATIONS_PATH = '/api/v1/plugins/products/locations';
 const WRITER = ['products.location_write'];
@@ -81,6 +82,35 @@ describe('locations', () => {
     expect(body?.weeks[0]?.days.mon).toEqual([{ start: '09:00', end: '17:00' }]);
   });
 
+  it('takes a location picked and typed with a mouse', async () => {
+    mouse();
+    const api = world(WRITER, {
+      'GET /api/app/v1/session': () => json(sessionOut({ user: { ...sessionOut().user, locale: 'de-DE' } })),
+      [`POST ${LOCATIONS_PATH}`]: () => json(locationOut('loc-hamburg', 'Hamburg'), 201),
+    });
+    renderApp('/o/a/locations', api);
+    fireEvent.click(await screen.findByRole('button', { name: 'Standort hinzufügen' }));
+    const form = within(screen.getByRole('form', { name: 'Standort hinzufügen' }));
+    fireEvent.change(form.getByRole('textbox', { name: 'Name' }), { target: { value: 'Hamburg' } });
+    await choose(await form.findByRole('combobox', { name: 'Land (Feiertage)' }), 'Österreich');
+    const friday = within(form.getByRole('group', { name: 'Freitag' }));
+    await setTime(friday.getByLabelText('Ende'), '14:30');
+    fireEvent.click(form.getByRole('button', { name: 'Ausnahme hinzufügen' }));
+    await setDay(form.getByLabelText('Erster Tag', { selector: '[role="group"]' }), '2027-05-07');
+    fireEvent.click(form.getByRole('button', { name: 'Hinzufügen' }));
+    await waitFor(() => expect(sent(api, 'POST')).toHaveLength(1));
+    const body = sent(api, 'POST')[0]?.body as { weeks: { days: Record<string, unknown> }[] };
+    expect(body).toMatchObject({
+      name: 'Hamburg',
+      country: 'AT',
+      region: null,
+      days_off: [{ start_date: '2027-05-07', end_date: '2027-05-07' }],
+    });
+    expect(body.weeks[0]?.days.fri).toEqual([{ start: '09:00', end: '14:30' }]);
+    const said = await screen.findByText('Hamburg wurde hinzugefügt.');
+    await waitFor(() => expect(document.activeElement).toBe(said));
+  });
+
   it('sends only what an edit changed', async () => {
     const api = world(WRITER, {
       'PATCH /api/v1/plugins/products/locations/{location_id}': () => json(LOCATIONS[0]),
@@ -111,6 +141,26 @@ describe('locations', () => {
     fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(sent(api, 'PATCH')).toHaveLength(1));
     expect(sent(api, 'PATCH')[0]?.body).toEqual({ name: 'Berlin HQ' });
+  });
+
+  it('offers no new location while the list couldn’t be read again', async () => {
+    let fails = false;
+    renderApp(
+      '/o/a/locations',
+      world(WRITER, {
+        'GET /api/v1/plugins/products/locations': () => (fails ? refused(500, 'internal') : json({ items: LOCATIONS })),
+        'PATCH /api/v1/plugins/products/locations/{location_id}': () => json(LOCATIONS[0]),
+      }),
+    );
+    expect(await screen.findByRole('button', { name: 'Add a location' })).toBeTruthy();
+    fails = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Move Berlin down' }));
+    const again = await screen.findByRole('button', { name: 'Try again' });
+    expect(screen.queryByRole('button', { name: 'Add a location' })).toBeNull();
+    fails = false;
+    fireEvent.click(again);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a location' }));
+    expect(screen.getByRole('form', { name: 'Add a location' })).toBeTruthy();
   });
 
   it('keeps the region when the country is changed and changed back', async () => {
@@ -157,6 +207,40 @@ describe('locations', () => {
     ).toBe(true);
     fireEvent.click(within(rowOf('Berlin')).getByRole('button', { name: 'Move Berlin down' }));
     await waitFor(() => expect(sent(api, 'PATCH')[0]?.body).toEqual({ position: 1 }));
+  });
+
+  it('keeps the focus on a moved location’s arrows, to press on', async () => {
+    const order = [BERLIN, MUNICH, 'loc-vienna'];
+    const api = world(WRITER, {
+      [`GET ${LOCATIONS_PATH}`]: () =>
+        json({
+          items: order.map((id, position) =>
+            locationOut(id, id === BERLIN ? 'Berlin' : id === MUNICH ? 'Munich' : 'Vienna', { position }),
+          ),
+        }),
+      'PATCH /api/v1/plugins/products/locations/{location_id}': (request) => {
+        const id = request.params.location_id ?? '';
+        order.splice(order.indexOf(id), 1);
+        order.splice((request.body as { position: number }).position, 0, id);
+        return json(LOCATIONS[0]);
+      },
+    });
+    renderApp('/o/a/locations', api);
+    const names = async () => (await pageHeadings()).map((heading) => heading.textContent);
+    const press = (name: string) => {
+      const button = screen.getByRole('button', { name });
+      button.focus();
+      fireEvent.click(button);
+    };
+    const focused = () => document.activeElement?.getAttribute('aria-label');
+    await screen.findByRole('button', { name: 'Move Berlin down' });
+    press('Move Berlin down');
+    await waitFor(async () => expect(await names()).toEqual(['Munich', 'Berlin', 'Vienna']));
+    expect(focused()).toBe('Move Berlin down');
+    press('Move Berlin down');
+    await waitFor(async () => expect(await names()).toEqual(['Munich', 'Vienna', 'Berlin']));
+    // Nothing is below it any more: the arrow beside it.
+    expect(focused()).toBe('Move Berlin up');
   });
 
   it('says at the row why a location can’t be deleted', async () => {

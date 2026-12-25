@@ -3,8 +3,8 @@
  * or its category's), or weeks of its own, a calendar under the general one, so the general public holidays and closed
  * days still apply. A closing time before the opening is said at its field before anything is sent.
  */
-
 import { useState } from 'react';
+import { ChoiceLine, ChoiceList } from '../../admin/choices';
 import { formProblem } from '../../admin/refusal';
 import { normalWeeks, WeekEditor } from '../../admin/week-editor';
 import type { ProductsClient } from '../../api/clients';
@@ -152,14 +152,19 @@ function OwnHoursFields(props: { stored: OwnHours; follows: 'general' | 'categor
       legend={t('app.equipment.settings.whichHours')}
       hint={t('app.equipment.settings.ownHoursHint')}
     >
-      <div className="choices">
+      <ChoiceList>
         {(['follow', 'own'] as const).map((item) => (
-          <label key={item} className="choice">
-            <input type="radio" name="hours_mode" value={item} checked={mode === item} onChange={() => setMode(item)} />{' '}
-            {labels[item]}
-          </label>
+          <ChoiceLine
+            key={item}
+            kind="radio"
+            name="hours_mode"
+            value={item}
+            label={labels[item]}
+            checked={mode === item}
+            onChange={() => setMode(item)}
+          />
         ))}
-      </div>
+      </ChoiceList>
       <div hidden={mode !== 'own'}>
         <WeekEditor name="weeks" defaultValue={props.stored.weeks as WeekPatternIn[]} />
       </div>

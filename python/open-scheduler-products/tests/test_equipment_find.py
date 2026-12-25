@@ -214,6 +214,36 @@ def test_a_site_means_everything_under_it(shop: Shop) -> None:
     assert _find(shop, site=empty) == {"items": [], "next_cursor": None}
 
 
+def test_a_search_finds_a_part_of_the_name_or_of_the_place(shop: Shop) -> None:
+    site = shop.call("POST", f"/workspaces/{shop.workspace}/nodes", {"label": "North wing"}, status=201)["id"]
+    made = shop.call("POST", "/resources", {"resource_type_id": shop.types["loan"], "name": "Tripod"}, status=201)
+    shop.call("POST", f"/workspaces/{shop.workspace}/nodes", {"resource_id": made["id"], "parent_id": site}, status=201)
+    shop.item("Microscope")
+    shop.item("Straße 1", "room")
+
+    def names(q: str, **more: Any) -> list[str]:
+        return [item["name"] for item in _find(shop, q=q, **more)["items"]]
+
+    assert names("SCOPE") == ["Microscope"]  # ignoring case, anywhere in the name
+    assert names("north") == ["Tripod"]  # the place it stands at
+    assert names("STRASSE") == ["Straße 1"]
+    assert names("%20micro%20") == ["Microscope"]  # spaces around it don't count
+    assert names("%20") == ["Microscope", "Tripod", "Straße 1"]
+    assert names("nothing") == []
+    assert names("micro", category=shop.types["room"]) == []  # beside the other filters
+    assert codes(_find(shop, q="x" * 201, status=422)) != []
+
+
+def test_a_search_pages_through_what_it_finds(shop: Shop) -> None:
+    for number in range(5):
+        shop.item(f"Laptop {number}", "loan")
+        shop.item(f"Camera {number}", "loan")
+    first = _find(shop, q="laptop", limit=3)
+    rest = _find(shop, q="laptop", limit=3, cursor=first["next_cursor"])
+    assert [item["name"] for item in first["items"] + rest["items"]] == [f"Laptop {n}" for n in range(5)]
+    assert rest["next_cursor"] is None
+
+
 def test_an_item_retired_before_then_is_left_out(shop: Shop) -> None:
     shop.item("Old", active_until="2027-03-20")
     shop.item("Leaving", active_until="2027-03-22")

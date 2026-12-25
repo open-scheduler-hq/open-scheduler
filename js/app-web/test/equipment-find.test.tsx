@@ -7,8 +7,9 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { instantOf, localOf } from '../src/products/times';
 import { page as onePage } from './admin';
-import { dayOf, mouse } from './controls';
+import { choose, dayOf, mouse } from './controls';
 import {
+  ADMIN,
   BORROWER,
   DESK,
   ENGINE_WORDS,
@@ -19,9 +20,11 @@ import {
   foundItem,
   foundPage,
   isDryRun,
+  NODES,
   RESOURCE_TYPES,
 } from './equipment';
 import { type FakeRequest, type Handler, json, refused } from './fake-api';
+import { mediaOf } from './pointer';
 import { renderApp } from './render';
 
 vi.mock('@open-scheduler/react', () => {
@@ -72,6 +75,9 @@ async function open(search = NEXT_WEEK, api = world()) {
 const items = async (name = 'Items') => within(await screen.findByRole('region', { name })).getAllByRole('listitem');
 const field = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
 const change = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+/** A category's button, or "All categories". */
+const category = (name: string) =>
+  within(screen.getByRole('group', { name: 'Category' })).getByRole('button', { name });
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: NOW });
@@ -100,13 +106,17 @@ describe('the time', () => {
   it('steps by the category’s minutes, without one by the coarsest, and keeps the choice in the address', async () => {
     const view = await open('');
     expect(field('Start time').step).toBe('1800');
-    change('Category', 'rt-room');
+    fireEvent.click(category('Meeting rooms'));
     expect(field('Start time').step).toBe('900');
     expect(field('End time').step).toBe('900');
     await waitFor(() => expect(view.finds().at(-1)?.query.get('category')).toBe('rt-room'));
     expect(view.location()).toContain('category=rt-room');
     expect(view.location()).toContain('date=2027-03-15');
     expect(view.location()).toContain('from=10%3A30');
+    expect(category('Meeting rooms').getAttribute('aria-pressed')).toBe('true');
+    expect(category('All categories').getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(category('All categories'));
+    await waitFor(() => expect(view.finds().at(-1)?.query.has('category')).toBe(false));
   });
 
   it('moves the end along with the start', async () => {
@@ -168,6 +178,134 @@ describe('the time', () => {
   });
 });
 
+describe('the search by name', () => {
+  it('asks the server once typing stops, and keeps what was typed in the address', async () => {
+    const view = await open();
+    await waitFor(() => expect(view.finds()).toHaveLength(1));
+    expect(view.finds()[0]?.query.has('q')).toBe(false);
+    change('Search', 'mic');
+    change('Search', 'micro ');
+    await waitFor(() => expect(view.finds().at(-1)?.query.get('q')).toBe('micro'));
+    expect(view.finds()).toHaveLength(2);
+    expect(view.location()).toContain('q=micro');
+    expect(field('Search').value).toBe('micro '); // what is being typed stays as it is
+    change('Search', '');
+    await waitFor(() => expect(view.finds().at(-1)?.query.has('q')).toBe(false));
+    expect(view.location()).not.toContain('q=');
+  });
+
+  it('keeps a letter typed after a pause, before the address has followed', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], now: NOW, shouldAdvanceTime: true });
+    const view = await open();
+    await waitFor(() => expect(view.finds()).toHaveLength(1));
+    change('Search', 'mic');
+    // The pause ends, and the next letter comes before the page is drawn with the new address.
+    await act(async () => {
+      vi.advanceTimersByTime(300);
+      change('Search', 'micr');
+    });
+    expect(field('Search').value).toBe('micr');
+    await waitFor(() => expect(view.finds().at(-1)?.query.get('q')).toBe('micr'));
+    expect(field('Search').value).toBe('micr');
+    expect(view.location()).toContain('q=micr');
+  });
+
+  it('reads the name from the address, and asks for it beside the other choices', async () => {
+    const { finds } = await open(`${NEXT_WEEK}&q=tripod&category=rt-loan`);
+    await waitFor(() => expect(finds()).toHaveLength(1));
+    expect(field('Search').value).toBe('tripod');
+    expect([finds()[0]?.query.get('q'), finds()[0]?.query.get('category')]).toEqual(['tripod', 'rt-loan']);
+    fireEvent.click(category('Meeting rooms'));
+    await waitFor(() => expect(finds().at(-1)?.query.get('category')).toBe('rt-room'));
+    expect(finds().at(-1)?.query.get('q')).toBe('tripod');
+  });
+
+  it('takes the filters back where nothing matches, and leaves the time', async () => {
+    const view = await open(
+      `${NEXT_WEEK}&q=zzz&category=rt-loan&site=n-main&amount=3`,
+      world((request) => foundPage(request.query.has('q') ? [] : [MICROSCOPE])),
+    );
+    expect(await screen.findByText('No item matches.')).toBeTruthy();
+    // Nothing at all: no word of what is free then.
+    expect(screen.queryByText(/Nothing is free then/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(await items()).toHaveLength(1);
+    expect(field('Search').value).toBe('');
+    expect(field('How many').value).toBe('');
+    const query = view.finds().at(-1)?.query;
+    expect(['q', 'category', 'site', 'amount'].filter((name) => query?.has(name))).toEqual([]);
+    expect(query?.get('start')).toBe('2027-03-22T09:00:00.000Z');
+    expect(view.location()).toContain('date=2027-03-22');
+  });
+});
+
+describe('with a mouse', () => {
+  it('takes a site from its list, how many, and a time typed key by key, and asks for that', async () => {
+    mouse();
+    const { finds } = await open();
+    await waitFor(() => expect(finds()).toHaveLength(1));
+    const main = NODES.find((node) => node.id === 'n-main')?.label ?? '';
+    await choose(screen.getByLabelText('Site'), main);
+    fireEvent.change(screen.getByLabelText('How many'), { target: { value: '3' } });
+    // An hour, minutes and AM or PM, in the field's own order.
+    const start = screen.getByLabelText('Start time', { selector: '[role="group"]' });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await user.click(within(start).getAllByRole('spinbutton')[0] as HTMLElement);
+    for (const key of '0230p') {
+      await user.keyboard(key);
+      await act(async () => undefined);
+    }
+    await waitFor(() => expect(finds().at(-1)?.query.get('start')).toBe('2027-03-22T13:30:00.000Z'));
+    const query = finds().at(-1)?.query;
+    expect(query?.get('end')).toBe('2027-03-22T14:30:00.000Z');
+    expect([query?.get('site'), query?.get('amount')]).toEqual(['n-main', '3']);
+  });
+});
+
+describe('on a phone', () => {
+  const OVER = 'This time is over. Pick a later one.';
+  let restore: () => void = () => undefined;
+  beforeEach(() => {
+    const media = vi.spyOn(window, 'matchMedia');
+    media.mockImplementation(mediaOf((query) => query.includes('max-width')));
+    restore = () => media.mockRestore();
+  });
+  afterEach(() => restore());
+
+  const openSheet = async (button: string | RegExp) => {
+    fireEvent.click(await screen.findByRole('button', { name: button }));
+    return within(await screen.findByRole('dialog', { name: 'What and when' }));
+  };
+
+  it('has the time in short words, and the days, site and amount in a sheet', async () => {
+    const api = world();
+    renderApp(`/o/a/equipment${NEXT_WEEK}`, api);
+    const finds = () => api.requests.filter((request) => request.path === '/api/v1/plugins/products/equipment/find');
+    expect(await items()).toHaveLength(2);
+    expect(screen.queryByLabelText('Start day')).toBeNull();
+    const sheet = await openSheet(/Mar 22, 10:00.*11:00/);
+    fireEvent.change(sheet.getByLabelText('Start time'), { target: { value: '14:00' } });
+    fireEvent.change(sheet.getByLabelText('Site'), { target: { value: 'n-main' } });
+    fireEvent.change(sheet.getByLabelText('How many'), { target: { value: '2' } });
+    fireEvent.click(sheet.getByRole('switch', { name: 'Only what is free' }));
+    await waitFor(() => expect(finds().at(-1)?.query.get('free')).toBe('false'));
+    const query = finds().at(-1)?.query;
+    expect([query?.get('start'), query?.get('end')]).toEqual(['2027-03-22T13:00:00.000Z', '2027-03-22T14:00:00.000Z']);
+    expect([query?.get('site'), query?.get('amount')]).toEqual(['n-main', '2']);
+    fireEvent.click(sheet.getByRole('button', { name: 'Show items' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByRole('button', { name: /2:00/ })).toBeTruthy();
+    // How many of the sheet's filters are on.
+    expect(screen.getByRole('button', { name: 'Filters' }).parentElement?.textContent).toContain('2');
+  });
+
+  it('says a time that is over on its button', async () => {
+    renderApp('/o/a/equipment?date=2027-03-15&from=09:00&until=2027-03-15&to=10:00', world());
+    expect(await screen.findByRole('button', { name: OVER })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Items' })).toBeNull();
+  });
+});
+
 describe('the time while the page stays open', () => {
   const MINUTE = 60_000;
   const later = (minutes: number) => act(() => vi.advanceTimersByTimeAsync(minutes * MINUTE));
@@ -193,7 +331,7 @@ describe('the time while the page stays open', () => {
     expect(screen.queryByText(OVER)).toBeNull();
     await waitFor(() => expect(finds().at(-1)?.query.get('start')).toBe('2027-03-15T10:00:00.000Z'));
     // A category chosen keeps the time the default, which moves on again.
-    change('Category', 'rt-loan');
+    fireEvent.click(category('Loan items'));
     await waitFor(() => expect(finds().at(-1)?.query.get('category')).toBe('rt-loan'));
     expect(screen.queryByText(OVER)).toBeNull();
     await later(30); // 11:01
@@ -366,6 +504,10 @@ describe('the list', () => {
     expect(ada?.textContent).toContain("It isn't back yet from an earlier loan.");
     expect(within(microscope as HTMLElement).getByRole('button', { name: 'Book' })).toBeTruthy();
     expect(within(ada as HTMLElement).queryByRole('button', { name: 'Book' })).toBeNull();
+    // In a word what the sentences say; an instrument's booking waits for an approval.
+    expect(within(ada as HTMLElement).getByText('Taken')).toBeTruthy();
+    expect(within(microscope as HTMLElement).getByText('Needs approval')).toBeTruthy();
+    expect(within(laptop as HTMLElement).queryByText('Needs approval')).toBeNull();
     expect(
       within(microscope as HTMLElement)
         .getByRole('link', { name: 'Microscope' })
@@ -427,9 +569,43 @@ describe('the list', () => {
     );
     const [borrower] = await items();
     expect(within(borrower as HTMLElement).queryByRole('button', { name: 'Book' })).toBeNull();
+    expect(within(borrower as HTMLElement).getByText('Qualification needed')).toBeTruthy();
   });
 
-  it('shows desk staff, with only what is free on, the items they book for others, reading on as the server would', async () => {
+  it('says of an item closed then, or booked too soon, that it can’t be booked then, not that it’s taken', async () => {
+    const soon = foundItem({
+      resource_id: 'r-microscope',
+      issues: [{ code: 'booking.too_soon', params: { min: 'P1D' } }],
+    });
+    await open(
+      `${NEXT_WEEK}&all=1`,
+      world(() => foundPage([soon])),
+    );
+    const [microscope] = await items();
+    expect(within(microscope as HTMLElement).getByText('Not bookable then')).toBeTruthy();
+  });
+
+  it('is empty while the catalogue is, with the way to it for who looks after it', async () => {
+    const admin = await open(
+      '',
+      world(() => foundPage([]), { held: ADMIN }),
+    );
+    expect(await screen.findByText('No item matches.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
+    const main = within(screen.getByRole('main'));
+    expect(main.getByRole('link', { name: 'Open the catalogue' }).getAttribute('href')).toBe(
+      '/o/a/equipment/catalogue',
+    );
+    admin.unmount();
+    await open(
+      '',
+      world(() => foundPage([])),
+    );
+    expect(await screen.findByText('No item matches.')).toBeTruthy();
+    expect(within(screen.getByRole('main')).queryByRole('link', { name: 'Open the catalogue' })).toBeNull();
+  });
+
+  it('shows desk staff what they book for others, with only what is free on, and reads on', async () => {
     const refusedToMe = foundItem({
       resource_id: 'r-microscope',
       qualification_required: true,

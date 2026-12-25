@@ -21,9 +21,14 @@
  * "Describe it" on Find & book (§10) opens it only once `checkFirst`, the same dry run, allows it, with the
  * description as its note and a line of what of the description was left out (`intro`).
  */
+import CalendarMonthOutlined from '@mui/icons-material/CalendarMonthOutlined';
+import Alert from '@mui/material/Alert';
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Card from '@mui/material/Card';
+import Typography from '@mui/material/Typography';
 import { type ApiClient, type Booking, dateFormat, type Problem } from '@open-scheduler/core';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { PersonPicker } from '../../admin/person-picker';
 import { formProblem } from '../../admin/refusal';
 import { nextDay } from '../../admin/zoned';
 import type { ProductsClient } from '../../api/clients';
@@ -35,11 +40,14 @@ import { useI18n, WordsProvider } from '../../i18n/provider';
 import { useClients } from '../../session/session';
 import { DayField, TimeField } from '../../ui/day-field';
 import { Dialog } from '../../ui/dialog';
-import { Field, FieldGroup, TextAreaField } from '../../ui/field';
+import { TextAreaField } from '../../ui/field';
 import { Form } from '../../ui/form';
+import { Notice } from '../../ui/notice';
 import { type BookingIn, type Check, useCheck } from '../parts/use-check';
 import { instantOf, localOf } from '../times';
 import type { EquipmentCategory, EquipmentData } from './data';
+import { CountField, ItemPicture, PlaceLine, toneOf } from './parts';
+import { PersonSearch } from './person-search';
 import { equipmentWords } from './words';
 
 type OutOfService = components['schemas']['OutOfServiceOut'];
@@ -50,6 +58,14 @@ export interface BookItem {
   /** Its category's id (its resource type). */
   category: string;
   capacity: number;
+}
+
+/** What the dialog shows of an item beside its name, when the page has it. */
+export interface ItemLook {
+  /** Its picture, a file's id. */
+  image: string | null;
+  /** Where it stands: its site, then the groups under it. */
+  path: readonly string[];
 }
 
 const MAX_NOTE = 2000;
@@ -290,6 +306,7 @@ function useOutOfService(id: string, taken: boolean): { out: OutOfService[] | nu
 export function BookDialog(props: {
   data: EquipmentData;
   item: BookItem;
+  look?: ItemLook;
   start: string;
   end: string;
   amount: number;
@@ -408,108 +425,98 @@ function BookForm(props: Parameters<typeof BookDialog>[0]) {
   };
 
   const cancel = (
-    <button type="button" className="button" onClick={props.onClose}>
+    <Button variant="text" onClick={props.onClose}>
       {t('app.cancel')}
-    </button>
+    </Button>
   );
   return (
-    <Dialog
-      title={t('app.equipment.book.title', { name: item.name })}
-      onClose={props.onClose}
-      className="equipment-book"
-    >
+    <Dialog title={t('app.equipment.book.title', { name: item.name })} onClose={props.onClose}>
       {!category ? (
-        <>
-          <p>{t('app.equipment.book.noCategory')}</p>
+        <Box sx={{ display: 'grid', gap: 2, justifyItems: 'start' }}>
+          <Typography>{t('app.equipment.book.noCategory')}</Typography>
           {cancel}
-        </>
+        </Box>
       ) : (
         <Form
           onSubmit={submit}
           submit={requested ? t('app.equipment.book.request') : t('app.equipment.book.submit')}
           actions={cancel}
         >
-          {props.intro && <p className="equipment-book-intro">{props.intro}</p>}
-          <dl className="described equipment-book-what">
-            <div>
-              <dt>{t('app.equipment.book.category')}</dt>
-              <dd>{category.name}</dd>
-            </div>
-            {!picked && (
-              <div>
-                <dt>{t('app.equipment.book.when')}</dt>
-                <dd>{spanText(tag, data.zone, props.start, props.end)}</dd>
-              </div>
-            )}
-          </dl>
+          {props.intro && <Notice kind="info">{props.intro}</Notice>}
+          <What
+            data={data}
+            item={item}
+            category={category}
+            look={props.look}
+            when={picked ? null : spanText(tag, data.zone, props.start, props.end)}
+          />
           {picked && (
-            <fieldset className="field-group equipment-book-times">
-              <legend>{t('app.equipment.book.when')}</legend>
-              <div className="equipment-book-day-times">
-                <DayField
-                  name="day"
-                  label={t('app.equipment.book.day')}
-                  value={times.day}
-                  onChange={(day) => setTimes({ ...times, day })}
-                />
-                <TimeField
-                  name="start"
-                  label={t('app.equipment.book.from')}
-                  step={category.minuteStep}
-                  value={times.from}
-                  error={picked.errors.start && t(picked.errors.start)}
-                  onChange={moveFrom}
-                />
-                <TimeField
-                  name="end"
-                  label={t('app.equipment.book.to')}
-                  step={category.minuteStep}
-                  value={times.to}
-                  error={picked.errors.end && t(picked.errors.end)}
-                  onChange={(to) => setTimes({ ...times, to })}
-                />
-              </div>
-            </fieldset>
+            <Box
+              role="group"
+              aria-label={t('app.equipment.book.when')}
+              sx={{
+                display: 'grid',
+                alignItems: 'start',
+                gap: 1.5,
+                gridTemplateColumns: {
+                  xs: 'repeat(2, minmax(0, 1fr))',
+                  sm: 'minmax(0, 1.4fr) repeat(2, minmax(0, 1fr))',
+                },
+                // On a phone the day has a line of its own.
+                '& > :first-of-type': { gridColumn: { xs: '1 / -1', sm: 'auto' } },
+              }}
+            >
+              <DayField
+                name="day"
+                label={t('app.equipment.book.day')}
+                required
+                value={times.day}
+                onChange={(day) => setTimes({ ...times, day })}
+              />
+              <TimeField
+                name="start"
+                label={t('app.equipment.book.from')}
+                required
+                step={category.minuteStep}
+                value={times.from}
+                error={picked.errors.start && t(picked.errors.start)}
+                onChange={moveFrom}
+              />
+              <TimeField
+                name="end"
+                label={t('app.equipment.book.to')}
+                required
+                step={category.minuteStep}
+                value={times.to}
+                error={picked.errors.end && t(picked.errors.end)}
+                onChange={(to) => setTimes({ ...times, to })}
+              />
+            </Box>
           )}
           {several && (
-            <Field
+            <CountField
               name="amount"
-              type="number"
-              inputMode="numeric"
-              min={1}
-              max={most}
-              step={1}
               label={t('app.equipment.book.amount')}
               hint={
                 known
                   ? t('app.equipment.find.someFree', { left: most, capacity: item.capacity })
                   : t('app.equipment.book.amountHint', { capacity: item.capacity })
               }
+              max={most}
               value={amountText}
-              onChange={(event) => setAmountText(event.target.value)}
+              onChange={setAmountText}
             />
           )}
           {data.can.desk && (
-            <FieldGroup
+            <PersonSearch
               name="booked_for"
-              legend={t('app.equipment.book.for')}
+              label={t('app.equipment.book.for')}
               hint={t(forNeeded ? 'app.equipment.book.forNeeded' : 'app.equipment.book.forHint')}
-            >
-              <p className="equipment-book-for">
-                {person
-                  ? t('app.equipment.book.forPerson', { name: person.display_name })
-                  : t('app.equipment.book.forYou')}
-                {person && (
-                  <>
-                    {' '}
-                    <button type="button" className="link-button" onClick={() => setPerson(null)}>
-                      {t('app.equipment.book.forYourself')}
-                    </button>
-                  </>
-                )}
-              </p>
-              <PersonPicker label={t('app.equipment.book.findPerson')} onPick={setPerson} />
-            </FieldGroup>
+              placeholder={t('app.equipment.book.forYou')}
+              clear={t('app.equipment.book.forYourself')}
+              value={person}
+              onPick={setPerson}
+            />
           )}
           <TextAreaField
             name="description"
@@ -519,39 +526,104 @@ function BookForm(props: Parameters<typeof BookDialog>[0]) {
             value={note}
             onChange={(event) => setNote(event.target.value)}
           />
-          <CheckLines check={shown} requested={requested} notBack={notBack} name={item.name} />
+          <CheckLines
+            check={shown}
+            about={body ? JSON.stringify({ ...body, description: null }) : null}
+            requested={requested}
+            notBack={notBack}
+            name={item.name}
+          />
         </Form>
       )}
     </Dialog>
   );
 }
 
+/** The item at a glance: its picture, category and place, and, unless it's picked in the form, when. */
+function What(props: {
+  data: EquipmentData;
+  item: BookItem;
+  category: EquipmentCategory;
+  look: ItemLook | undefined;
+  when: string | null;
+}) {
+  const { t } = useI18n();
+  const { data, item, category, look } = props;
+  return (
+    <Card sx={{ display: 'flex', bgcolor: 'background.hover' }}>
+      <Box sx={{ flex: 'none', position: 'relative', width: { xs: 88, sm: 128 }, '& > *': { position: 'absolute' } }}>
+        <ItemPicture
+          file={look?.image ?? null}
+          name={item.name}
+          category={category}
+          tone={toneOf(data.allCategories, category.id)}
+          iconSize={36}
+        />
+      </Box>
+      <Box sx={{ display: 'grid', alignContent: 'center', gap: 0.5, minWidth: 0, minHeight: 76, px: 1.5, py: 1.25 }}>
+        <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+          {category.name}
+        </Typography>
+        <PlaceLine path={look?.path ?? []} />
+        {props.when && (
+          <Typography variant="body2" sx={{ display: 'flex', gap: 0.5, fontWeight: 600 }}>
+            <CalendarMonthOutlined
+              titleAccess={t('app.equipment.book.when')}
+              sx={{ flex: 'none', fontSize: 16, mt: '2px' }}
+            />
+            <span>{props.when}</span>
+          </Typography>
+        )}
+      </Box>
+    </Card>
+  );
+}
+
 /**
- * What the check says: that it needs approval, the warnings, an earlier loan not back, or why it would be refused.
- * "Checking…" only until the first answer: checked again (the note typed), what it said stays, marked busy, and when
- * that was nothing, nothing shows, so the buttons under it don't move with each pause in typing.
+ * What the check says, in one box with the colour of the gravest: that it needs approval, the warnings, an earlier loan
+ * not back, or why it would be refused; that it's free when there is none of it. "Checking…" until the first answer:
+ * checked again, what it said stays, marked busy, so the buttons under it don't move with each pause in typing. That
+ * it's free stays only while the note alone changes: of another time or amount nothing is known yet.
  */
-function CheckLines(props: { check: Check; requested: boolean; notBack: boolean; name: string }) {
+function CheckLines(props: {
+  check: Check;
+  /** What is asked for, without the note; null while the form can't be checked. */
+  about: string | null;
+  requested: boolean;
+  notBack: boolean;
+  name: string;
+}) {
   const { t, translator } = useI18n();
   const { answer, problem, checking } = props.check;
-  const lines: { text: string; tone: 'info' | 'warning' | 'error' }[] = [];
-  if (answer && props.requested) lines.push({ text: t('app.equipment.book.approval'), tone: 'info' });
-  for (const warning of answer?.warnings ?? []) lines.push({ text: t(warning.code, warning.params), tone: 'warning' });
-  if (props.notBack) lines.push({ text: t(NOT_BACK, { resource_name: props.name }), tone: 'warning' });
+  const lines: { text: string; kind: 'info' | 'warning' | 'error' }[] = [];
+  if (answer && props.requested) lines.push({ text: t('app.equipment.book.approval'), kind: 'info' });
+  for (const warning of answer?.warnings ?? []) lines.push({ text: t(warning.code, warning.params), kind: 'warning' });
+  if (props.notBack) lines.push({ text: t(NOT_BACK, { resource_name: props.name }), kind: 'warning' });
   if (problem) {
-    for (const text of translator.formatProblem(problem).split('\n')) lines.push({ text, tone: 'error' });
+    for (const text of translator.formatProblem(problem).split('\n')) lines.push({ text, kind: 'error' });
   }
-  const first = answer === null && problem === null;
+  // What the last answer was about.
+  const answered = useRef(props.about);
+  useEffect(() => {
+    if (!checking) answered.current = props.about;
+  }, [checking, props.about]);
+  const free = answer !== null && lines.length === 0 && (!checking || answered.current === props.about);
+  if (checking && problem === null && lines.length === 0 && !free) {
+    lines.push({ text: t('app.equipment.book.checking'), kind: 'info' });
+  }
+  const kind = (['error', 'warning'] as const).find((one) => lines.some((line) => line.kind === one)) ?? 'info';
   return (
-    <div className="equipment-check" role="status" aria-busy={checking || undefined}>
-      {checking && first && lines.length === 0 && (
-        <p className="equipment-check-line field-hint">{t('app.equipment.book.checking')}</p>
+    // There from the start, for who listens; empty it's out of the form's grid: no track, so no gap around it.
+    <Box role="status" aria-busy={checking || undefined} sx={{ '&:empty': { position: 'absolute' } }}>
+      {(free || lines.length > 0) && (
+        // MUI's Alert is an alert whatever it says: the status around it is what is read out.
+        <Alert role="none" severity={free ? 'success' : kind} sx={{ opacity: checking && !free ? 0.75 : 1 }}>
+          {free && t('app.equipment.book.free')}
+          {lines.map((line) => (
+            <div key={line.text}>{line.text}</div>
+          ))}
+        </Alert>
       )}
-      {lines.map((line) => (
-        <p key={line.text} className={`equipment-check-line equipment-check-${line.tone}`}>
-          {line.text}
-        </p>
-      ))}
-    </div>
+    </Box>
   );
 }

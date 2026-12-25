@@ -8,7 +8,6 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { forbiddenIn } from '../src/products/equipment/admin-words';
 import { page as onePage, resourceOut, sent } from './admin';
-import { addSheet, appCss, removeSheets } from './css';
 import {
   bookingsAnswer,
   DESK,
@@ -646,13 +645,13 @@ describe('out of service', () => {
     const list = await section('Out of service');
     for (const name of ['Room Ada', 'Laptop']) {
       const row = (await list.findByRole('link', { name })).closest('li') as HTMLElement;
-      const children = [...row.children];
-      expect(children.map((child) => child.tagName)).toEqual(['DIV', 'BUTTON']);
-      expect(children[0]?.classList.contains('equipment-outage')).toBe(true);
+      expect([...row.children].map((child) => child.tagName)).toEqual(['DIV', 'BUTTON']);
     }
-    const ada = within(list.getByRole('link', { name: 'Room Ada' }).closest('li') as HTMLElement);
-    expect(ada.getByText('Nozzle clogged').closest('.equipment-outage')).toBeTruthy();
-    expect(ada.getByText('Bookings in the way').closest('.equipment-outage')).toBeTruthy();
+    const ada = list.getByRole('link', { name: 'Room Ada' }).closest('li') as HTMLElement;
+    const words = within(ada.firstElementChild as HTMLElement);
+    expect(words.getByRole('link', { name: 'Room Ada' })).toBeTruthy();
+    expect(words.getByText('Nozzle clogged')).toBeTruthy();
+    expect(words.getByText('Bookings in the way')).toBeTruthy();
   });
 
   it('reads every page of them', async () => {
@@ -710,53 +709,25 @@ describe('out of service', () => {
   });
 });
 
-describe('the style sheet', () => {
-  function styled(html: string) {
-    addSheet();
-    document.body.innerHTML = html;
-    return (selector: string) => getComputedStyle(document.querySelector(selector) as Element);
-  }
-  afterEach(() => {
-    removeSheets();
-    document.body.innerHTML = '';
-  });
+describe('how the lists look', () => {
+  const css = (element: Element) => getComputedStyle(element);
 
-  it('lays the desk’s and an item’s lists out as the other lists of bookings', () => {
-    const of = styled('<ul class="booking-rows"></ul><ul class="booking-list"></ul>');
-    for (const property of ['display', 'listStyleType', 'paddingLeft', 'rowGap'] as const) {
-      expect(of('.booking-rows')[property]).toBe(of('.booking-list')[property]);
+  it('lays loans and what is out of service out alike: one frame, no bullets, a line for each', async () => {
+    renderApp('/o/a/equipment/desk', world({ outages: [outageOut('r-ada')] }));
+    const lists = [
+      (await section('To hand over')).getByRole('list'),
+      (await section('Out of service')).getAllByRole('list')[0] as HTMLElement,
+    ];
+    for (const list of lists) {
+      expect([css(list).listStyle, css(list).paddingLeft]).toEqual(['none', '0px']);
+      const row = within(list).getAllByRole('listitem')[0] as HTMLElement;
+      expect([css(row).display, css(row).flexFlow]).toEqual(['flex', 'row wrap']);
+      expect(css(row.firstElementChild as Element).flexGrow).toBe('1');
     }
-    expect(of('.booking-rows').display).toBe('grid');
   });
 
-  it('puts the folded list’s heading beside the marker that opens it', () => {
-    const of = styled(
-      '<section class="equipment-desk-folded"><details><summary><h2>Due back later (1)</h2></summary></details>' +
-        '</section>',
-    );
-    expect(of('.equipment-desk-folded h2').display).toBe('inline');
-  });
-
-  it('gives an out of service row’s words one column that takes the room beside its button', () => {
-    const of = styled(
-      '<ul class="booking-rows"><li class="booking-row"><div class="equipment-outage">' +
-        '<p class="notice problem equipment-outage-line">Refused</p></div>' +
-        '<button type="button">Back in service</button></li></ul>',
-    );
-    expect(of('.equipment-outage').display).toBe('grid');
-    expect(of('.equipment-outage').flexGrow).toBe('1');
-    expect([of('.equipment-outage p').marginTop, of('.equipment-outage p').marginLeft]).toEqual(['0px', '0px']);
-    // On a phone the row is a column: there the 20rem would be the column's height.
-    const css = appCss();
-    const phone = [...css.matchAll(/@media \(max-width: 599\.98px\) \{([\s\S]*?)\n\}/g)].map((found) => found[1]);
-    expect(phone.some((block) => /\.equipment-outage \{[^}]*flex-basis: auto;/.test(block ?? ''))).toBe(true);
-  });
-
-  it('puts an item’s out of service notice at the start, not centered', () => {
-    const of = styled('<div class="equipment-on-item"><div class="notice equipment-out-of-service"></div></div>');
-    expect([of('.equipment-out-of-service').marginLeft, of('.equipment-out-of-service').marginRight]).toEqual([
-      '0px',
-      '0px',
-    ]);
+  it('puts the folded list’s heading beside the marker that opens it', async () => {
+    renderApp('/o/a/equipment/desk', world());
+    expect(css(await screen.findByRole('heading', { level: 2, name: /^Due back later/ })).display).toBe('inline');
   });
 });
