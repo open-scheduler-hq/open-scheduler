@@ -8,21 +8,28 @@
  * working week sets them, under Locations, not here. Each section saves on its own and reads the plan again, so it
  * shows what is stored. `can.plan` hides the forms; the server decides, and a refusal is said as a sentence.
  */
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { RowActions } from '../../admin/list';
 import { formProblem } from '../../admin/refusal';
 import { problemOf, unwrap } from '../../api/problems';
 import type { components } from '../../api/products-schema';
 import { useI18n } from '../../i18n/provider';
+import { Rows } from '../../reads/rows';
 import { useClients } from '../../session/session';
 import { ConfirmButton } from '../../ui/confirm-button';
+import { Empty } from '../../ui/empty';
 import { Field } from '../../ui/field';
 import { Form } from '../../ui/form';
 import { Loaded } from '../../ui/loaded';
-import { Page } from '../../ui/page';
+import { Notice } from '../../ui/notice';
+import { Page, Readable } from '../../ui/page';
 import type { BuiltinPageProps } from '../builtin';
 import { Section, useStatus } from '../parts/section';
 import { type PlanningClient, type PlanningData, usePlanning } from './data';
+import { Coloured, Pair } from './parts';
 
 type ClientPatch = components['schemas']['ClientPatch'];
 
@@ -45,14 +52,18 @@ export function SettingsPage(props: BuiltinPageProps) {
   const plan = usePlanning(props.organization, props.workspace);
   const { data } = plan;
   return (
-    <Page title={props.title}>
+    <Page wide title={props.title}>
       <Loaded loading={plan.loading && !data} problem={data ? null : plan.problem} reload={plan.reload}>
         {data && (
-          <>
-            {!data.can.plan && <p>{t('app.planning.settings.plannersOnly')}</p>}
+          <Readable>
+            {!data.can.plan && (
+              <Box sx={{ mb: 3 }}>
+                <Notice kind="info">{t('app.planning.settings.plannersOnly')}</Notice>
+              </Box>
+            )}
             <ClientsSection data={data} reload={plan.reload} />
             <AllocationSection data={data} reload={plan.reload} />
-          </>
+          </Readable>
         )}
       </Loaded>
     </Page>
@@ -122,78 +133,83 @@ function ClientsSection(props: { data: PlanningData; reload(): void }) {
 
   return (
     <Section title={said('clients')} status={status}>
-      <p className="field-hint">{said('clientsHint')}</p>
-      {clients.length === 0 ? (
-        <p className="admin-empty">{said('noClients')}</p>
-      ) : (
-        <ul className="planning-clients">
-          {clients.map((client) => {
-            const projects = data.projectsOfClient(client.id).map((project) => project.name);
-            const names = list.format(projects);
-            return (
-              <li key={client.id}>
-                <span className="planning-client">
-                  <span
-                    className="planning-client-color"
-                    style={{ backgroundColor: client.color }}
-                    aria-hidden="true"
-                  />
-                  <span className="planning-client-name">{client.name}</span>
-                </span>
-                <span className="field-hint">
-                  {projects.length > 0 ? said('projectsOf', { projects: names }) : said('noProjects')}
-                </span>
-                {can && editing !== client.id && (
-                  <RowActions name={client.name}>
-                    <button
-                      key="edit"
-                      type="button"
-                      className="button"
-                      aria-label={said('editClient', { name: client.name })}
-                      onClick={() => setEditing(client.id)}
+      <Typography sx={{ mb: 2, color: 'text.secondary', maxWidth: '44rem' }}>{said('clientsHint')}</Typography>
+      <Box sx={{ mb: 2.5 }}>
+        {clients.length === 0 ? (
+          <Empty title={said('noClients')} />
+        ) : (
+          <Rows>
+            {clients.map((client) => {
+              const projects = data.projectsOfClient(client.id).map((project) => project.name);
+              const names = list.format(projects);
+              return (
+                <li key={client.id}>
+                  <Box sx={{ flex: '1 1 14rem', minWidth: 0 }}>
+                    <Coloured color={client.color}>
+                      <Typography component="span" variant="subtitle1" className="planning-client-name">
+                        {client.name}
+                      </Typography>
+                    </Coloured>
+                    <Typography
+                      variant="body2"
+                      component="span"
+                      sx={{ display: 'block', color: 'text.secondary', overflowWrap: 'anywhere' }}
                     >
-                      {said('edit')}
-                    </button>
-                    <ConfirmButton
-                      key="delete"
-                      label={said('delete')}
-                      confirm={said('deleteClient', { name: client.name })}
-                      question={said('deleteQuestion', { count: projects.length, projects: names })}
-                      onConfirm={() => void remove(client)}
-                    />
-                  </RowActions>
-                )}
-                {can && editing === client.id && (
-                  <Form
-                    label={said('editClient', { name: client.name })}
-                    submit={t('app.save')}
-                    codeFields={TAKEN}
-                    onSubmit={(form) => save(client, form)}
-                    actions={
-                      <button type="button" className="button" onClick={() => setEditing(null)}>
-                        {t('app.cancel')}
-                      </button>
-                    }
-                  >
-                    <Field name="name" label={said('name')} defaultValue={client.name} maxLength={100} required />
-                    <Field
-                      name="color"
-                      type="color"
-                      label={said('color')}
-                      hint={said('colorHint')}
-                      defaultValue={client.color.toLowerCase()}
-                    />
-                  </Form>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
+                      {projects.length > 0 ? said('projectsOf', { projects: names }) : said('noProjects')}
+                    </Typography>
+                  </Box>
+                  {can && editing !== client.id && (
+                    <RowActions name={client.name}>
+                      <Button
+                        key="edit"
+                        aria-label={said('editClient', { name: client.name })}
+                        onClick={() => setEditing(client.id)}
+                      >
+                        {said('edit')}
+                      </Button>
+                      <ConfirmButton
+                        key="delete"
+                        label={said('delete')}
+                        confirm={said('deleteClient', { name: client.name })}
+                        question={said('deleteQuestion', { count: projects.length, projects: names })}
+                        onConfirm={() => void remove(client)}
+                      />
+                    </RowActions>
+                  )}
+                  {can && editing === client.id && (
+                    <Box sx={{ flexBasis: '100%', pt: 0.5, pb: 1 }}>
+                      <Form
+                        label={said('editClient', { name: client.name })}
+                        submit={t('app.save')}
+                        codeFields={TAKEN}
+                        onSubmit={(form) => save(client, form)}
+                        actions={<Button onClick={() => setEditing(null)}>{t('app.cancel')}</Button>}
+                      >
+                        <Pair>
+                          <Field name="name" label={said('name')} defaultValue={client.name} maxLength={100} required />
+                          <Field
+                            name="color"
+                            type="color"
+                            label={said('color')}
+                            hint={said('colorHint')}
+                            defaultValue={client.color.toLowerCase()}
+                          />
+                        </Pair>
+                      </Form>
+                    </Box>
+                  )}
+                </li>
+              );
+            })}
+          </Rows>
+        )}
+      </Box>
       {can && (
         <Form key={added} label={said('addClient')} submit={said('addClient')} codeFields={TAKEN} onSubmit={add}>
-          <Field name="name" label={said('newClient')} maxLength={100} required />
-          <Field name="color" type="color" label={said('color')} defaultValue={nextColor(clients)} />
+          <Pair>
+            <Field name="name" label={said('newClient')} maxLength={100} required />
+            <Field name="color" type="color" label={said('color')} defaultValue={nextColor(clients)} />
+          </Pair>
         </Form>
       )}
     </Section>
@@ -223,7 +239,9 @@ function AllocationSection(props: { data: PlanningData; reload(): void }) {
 
   return (
     <Section title={said('allocation')} status={status}>
-      <p>{said('workingDay', { hours: data.hoursPerDay })}</p>
+      <Typography sx={{ mb: 2, color: 'text.secondary', maxWidth: '44rem' }}>
+        {said('workingDay', { hours: data.hoursPerDay })}
+      </Typography>
       {data.can.plan ? (
         <Form
           key={`${status.round} ${data.defaultAllocation}`}
@@ -245,11 +263,11 @@ function AllocationSection(props: { data: PlanningData; reload(): void }) {
           />
         </Form>
       ) : (
-        <p>
+        <Typography>
           {data.defaultAllocation === null
             ? said('allocationWholeDay')
             : said('allocationIs', { hours: data.defaultAllocation })}
-        </p>
+        </Typography>
       )}
     </Section>
   );

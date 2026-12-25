@@ -6,11 +6,13 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bookingTypeOut } from './admin';
+import { choose, chosen, mouse, setDay } from './controls';
 import { type FakeRequest, json, refused } from './fake-api';
 import {
   ACME,
   COSMOS,
   expectPlanningWords,
+  GLOBEX,
   MEMBER,
   PLAN_STATE,
   PLANNER,
@@ -169,6 +171,15 @@ describe('the list', () => {
     expect(screen.getByText('There are no projects yet.')).toBeTruthy();
   });
 
+  it('offers a planner the first project where the list would be, and a team member nothing', async () => {
+    const view = await open('', world({ plan: { projects: [] } }));
+    expect(screen.getByRole('link', { name: 'New project' }).getAttribute('href')).toBe(`${PROJECTS}?project=new`);
+    view.unmount();
+    await open('', world({ plan: { projects: [] }, held: MEMBER }));
+    expect(screen.getByText('There are no projects yet.')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'New project' })).toBeNull();
+  });
+
   it('offers New project to planners only', async () => {
     const view = await open();
     expect(screen.getByRole('link', { name: 'New project' }).getAttribute('href')).toBe(`${PROJECTS}?project=new`);
@@ -253,6 +264,36 @@ describe('New project', () => {
     ]);
     expect(await screen.findByRole('heading', { level: 2, name: 'Delta' })).toBeTruthy();
     expect(screen.getByText('Project “Delta” added.')).toBeTruthy();
+  });
+
+  it('with a mouse: client and status from their lists, the days typed part by part', async () => {
+    mouse();
+    const api = making();
+    const view = await open('?project=new', api);
+    fireEvent.change(input('Name'), { target: { value: 'Delta' } });
+    await choose(screen.getByLabelText('Client'), 'Globex');
+    await choose(screen.getByLabelText('Status'), 'Tentative');
+    expect([chosen(screen.getByLabelText('Client')), chosen(screen.getByLabelText('Status'))]).toEqual([
+      'Globex',
+      'Tentative',
+    ]);
+    // The client's color, until another is chosen.
+    expect(input('Color').value).toBe(GLOBEX.color);
+    await setDay(screen.getByLabelText('First day'), '2027-04-01');
+    await setDay(screen.getByLabelText('Last day'), '2027-05-31');
+    fireEvent.change(input('Budget in hours'), { target: { value: '150' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add the project' }));
+    await waitFor(() => expect(view.location()).toBe(`${PROJECTS}?project=bt-delta`));
+    expect(posted(api)).toEqual([
+      {
+        name: 'Delta',
+        client_id: GLOBEX.id,
+        status: 'tentative',
+        start: '2027-04-01',
+        end: '2027-05-31',
+        budget_hours: 150,
+      },
+    ]);
   });
 
   it('sends only what is filled in, and the color only once it is chosen', async () => {

@@ -18,6 +18,7 @@ import {
   utilizationCsv,
   utilizationLines,
 } from '../src/products/planning/reports';
+import { choose, chosen, mouse, setDay } from './controls';
 import { type Handler, json, refused } from './fake-api';
 import {
   APOLLO,
@@ -435,7 +436,7 @@ describe('the Reports page', () => {
     expect(reads(api, '/utilization')).toHaveLength(1);
   });
 
-  it('draws the heatmap: each cell’s percent written in it, its level a class, over 100% marked', async () => {
+  it('draws the heatmap: each cell’s percent written in it, its level beside it, over 100% marked', async () => {
     renderApp('/o/a/planning/reports', world());
     const heatmap = await table('Utilization by week');
     const header = within(heatmap)
@@ -446,13 +447,23 @@ describe('the Reports page', () => {
     const alice = within(heatmap).getByRole('rowheader', { name: 'Alice' }).closest('tr') as HTMLElement;
     const cells = [...alice.querySelectorAll('td')];
     expect(cells.map((cell) => cell.textContent)).toEqual(['0%', '95%', '110% Over 100%', 'Away', '–No working time']);
-    expect(cells.map((cell) => cell.className)).toEqual([
-      'planning-heat planning-heat-calm',
-      'planning-heat planning-heat-full',
-      'planning-heat planning-heat-over',
-      'planning-heat planning-heat-away',
-      'planning-heat planning-heat-off',
-    ]);
+    expect(cells.map((cell) => cell.dataset.level)).toEqual(['calm', 'full', 'over', 'away', 'off']);
+  });
+
+  it('with a mouse: other dates typed part by part, and the grouping from its list', async () => {
+    mouse();
+    const api = world();
+    renderApp('/o/a/planning/reports', api);
+    await table('Utilization by week');
+    await choose(screen.getByLabelText('Period'), 'Other dates');
+    await setDay(screen.getByLabelText('First day'), '2027-03-08');
+    await setDay(screen.getByLabelText('Last day'), '2027-03-21');
+    await waitFor(() =>
+      expect(reads(api, '/planning/hours').at(-1)).toEqual({ from: '2027-03-08', to: '2027-03-22', step: 'week' }),
+    );
+    await choose(screen.getByLabelText('Utilization per'), 'Team');
+    expect(await table('Utilization per team')).toBeTruthy();
+    expect(chosen(screen.getByLabelText('Utilization per'))).toBe('Team');
   });
 
   it('lists each person’s period, and each team’s or job role’s on choosing it', async () => {
@@ -511,6 +522,23 @@ describe('the Reports page', () => {
     const [utilization, projects] = await Promise.all(downloads.map((item) => item.blob.text()));
     expect(utilization?.split('\r\n')[1]).toBe('Alice,Engineering,Engineer,68.3,0,0,95,110,Away,');
     expect(projects?.split('\r\n')[1]).toBe('Apollo,Acme,Active,200,178,0,0,50,64,64,0');
+  });
+
+  it('offers no file beside a read that failed, not even of what was read before', async () => {
+    let fails = false;
+    renderApp(
+      '/o/a/planning/reports',
+      world({
+        utilization: () => (fails ? refused(404, 'products.not_a_project') : json(utilizationOut(MARCH))),
+      }),
+    );
+    expect(await screen.findByRole('button', { name: 'Utilization as CSV' })).toBeTruthy();
+    fails = true;
+    for (const period of ['thisYear', 'thisMonth']) {
+      fireEvent.change(screen.getByLabelText('Period'), { target: { value: period } });
+      expect(await screen.findByText('There’s no such project.')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Utilization as CSV' }), period).toBeNull();
+    }
   });
 
   it('says a refused read as a sentence, and shows the other', async () => {

@@ -56,17 +56,21 @@ async function openLeave(page: Page, tag: string, path = ''): Promise<void> {
 const tagOf = (info: { project: { name: string }; retry: number; repeatEachIndex: number }) =>
   `${info.project.name}${info.retry}-${info.repeatEachIndex}`;
 
+/** My leave's cards: what is left of each allowance, the next time off and a long weekend. */
+const balances = (page: Page) => page.getByRole('list', { name: t('app.leave.words.ui.balances.title'), exact: true });
+
 test('the theme’s styles apply on My leave, the Team calendar and in a dialog; the policy refuses nothing', async ({
   page,
 }, info) => {
   const said = refusals(page);
   await page.emulateMedia({ colorScheme: 'light' });
   await openLeave(page, tagOf(info));
-  const record = page.getByRole('button', { name: t('app.leave.home.record'), exact: true });
+  // The page's own; with nothing planned, the list under it has the same one.
+  const record = page.getByRole('button', { name: t('app.leave.home.record'), exact: true }).first();
   await expect(record).toHaveCSS('background-color', ACCENT.light);
   // MUI's own rules, inserted by script: a refused style leaves this empty.
   expect((await styleOf(page, 'html', '--mui-palette-primary-main')).toUpperCase()).toBe('#2F5BEA');
-  await expect(page.locator('os-balances')).toBeVisible();
+  await expect(balances(page)).toBeVisible();
 
   await openLeave(page, tagOf(info), '/calendar');
   await expect(page.locator('os-timeline .b-scheduler')).toBeVisible();
@@ -121,71 +125,91 @@ test('dark chosen on a light system is dark for the browser’s own controls and
   );
 });
 
-for (const [name, mode, system] of [
-  ['dark chosen', 'dark', 'light'],
-  ['a dark system', 'system', 'dark'],
+for (const [name, mode, system, path, drawn] of [
+  ['dark chosen: My leave', 'dark', 'light', '', 'main'],
+  ['a dark system: My leave', 'system', 'dark', '', 'main'],
+  ['a dark system: the Team calendar', 'system', 'dark', '/calendar', 'os-timeline'],
 ] as const) {
   test(`paper is white with ${name}`, async ({ page }, info) => {
     await page.emulateMedia({ colorScheme: system });
     await chosen(page, mode);
-    await openLeave(page, tagOf(info));
+    await openLeave(page, tagOf(info), path);
     await expect(page.locator('html')).toHaveCSS('background-color', GROUND.dark);
-    await expect(page.locator('os-balances')).toBeVisible();
+    await expect(path === '' ? balances(page) : page.locator('os-timeline .b-grid-row').first()).toBeVisible();
     await page.emulateMedia({ media: 'print', colorScheme: system });
     await expect(page.locator('html')).toHaveCSS('background-color', GROUND.light);
-    for (const part of ['html', 'os-balances']) {
+    for (const part of ['html', drawn]) {
       await expect(page.locator(part)).toHaveCSS('color-scheme', 'light');
     }
     // Every text of the page and of the elements in it: dark on a light ground, or a button's own pair.
-    const { texts, pale } = await page.evaluate(() => {
-      const canvas = document.createElement('canvas');
-      canvas.width = canvas.height = 1;
-      const context = canvas.getContext('2d', { willReadFrequently: true });
-      const light = (color: string): { value: number; seen: boolean } => {
-        if (!context) throw new Error('no canvas');
-        context.clearRect(0, 0, 1, 1);
-        context.fillStyle = color;
-        context.fillRect(0, 0, 1, 1);
-        const [r = 0, g = 0, b = 0, a = 0] = context.getImageData(0, 0, 1, 1).data;
-        return { value: (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255, seen: a > 127 };
-      };
-      const above = (node: Node): Element | null => {
-        const parent = node.parentNode;
-        return parent instanceof ShadowRoot ? parent.host : parent instanceof Element ? parent : null;
-      };
-      const found: string[] = [];
-      let texts = 0;
-      const read = (root: Node) => {
-        const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
-        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-          if (node instanceof Element) {
-            if (node.shadowRoot) read(node.shadowRoot);
-            continue;
-          }
-          const text = node.textContent?.trim();
-          const holder = above(node);
-          if (!text || !holder?.checkVisibility({ visibilityProperty: true })) continue;
-          if (holder.closest('style, script, button')) continue;
-          texts += 1;
-          let ground = 1; // the paper
-          for (let at: Element | null = holder; at; at = above(at)) {
-            const { value, seen } = light(getComputedStyle(at).backgroundColor);
-            if (seen) {
-              ground = value;
-              break;
+    const printed = () =>
+      page.evaluate(() => {
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 1;
+        const context = canvas.getContext('2d', { willReadFrequently: true });
+        const light = (color: string): { value: number; seen: boolean } => {
+          if (!context) throw new Error('no canvas');
+          context.clearRect(0, 0, 1, 1);
+          context.fillStyle = color;
+          context.fillRect(0, 0, 1, 1);
+          const [r = 0, g = 0, b = 0, a = 0] = context.getImageData(0, 0, 1, 1).data;
+          return { value: (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255, seen: a > 127 };
+        };
+        const above = (node: Node): Element | null => {
+          const parent = node.parentNode;
+          return parent instanceof ShadowRoot ? parent.host : parent instanceof Element ? parent : null;
+        };
+        const found: string[] = [];
+        let texts = 0;
+        const read = (root: Node) => {
+          const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            if (node instanceof Element) {
+              if (node.shadowRoot) read(node.shadowRoot);
+              continue;
             }
+            const text = node.textContent?.trim();
+            const holder = above(node);
+            if (!text || !holder?.checkVisibility({ visibilityProperty: true })) continue;
+            if (holder.closest('style, script, button')) continue;
+            texts += 1;
+            let ground = 1; // the paper
+            for (let at: Element | null = holder; at; at = above(at)) {
+              const { value, seen } = light(getComputedStyle(at).backgroundColor);
+              if (seen) {
+                ground = value;
+                break;
+              }
+            }
+            const ink = light(getComputedStyle(holder).color).value;
+            if (ground < 0.8 || ink > 0.55)
+              found.push(`${text.slice(0, 40)}: ${ink.toFixed(2)} on ${ground.toFixed(2)}`);
           }
-          const ink = light(getComputedStyle(holder).color).value;
-          if (ground < 0.8 || ink > 0.55) found.push(`${text.slice(0, 40)}: ${ink.toFixed(2)} on ${ground.toFixed(2)}`);
-        }
-      };
-      read(document.body);
-      return { texts, pale: found };
-    });
-    expect(pale).toEqual([]);
-    expect(texts).toBeGreaterThan(15);
+        };
+        read(document.body);
+        return { texts, pale: found };
+      });
+    // The timeline's header fades to its new colours in 0.15 s, which a printer doesn't show.
+    await expect.poll(async () => (await printed()).pale).toEqual([]);
+    expect((await printed()).texts).toBeGreaterThan(15);
   });
 }
+
+test('“Getting started” begins and ends where the page under it does, however wide the window is', async ({
+  page,
+}, info) => {
+  await openLeave(page, tagOf(info));
+  const started = page.getByRole('region', { name: t('app.checklist.title'), exact: true });
+  await expect(started).toBeVisible();
+  await expect(balances(page)).toBeVisible();
+  for (const width of [2500, 1400, 390, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    const [box, cards] = [await started.boundingBox(), await balances(page).boundingBox()];
+    if (!box || !cards) throw new Error('not drawn');
+    expect(Math.abs(box.x - cards.x), `left at ${width}`).toBeLessThan(1);
+    expect(Math.abs(box.x + box.width - cards.x - cards.width), `right at ${width}`).toBeLessThan(1);
+  }
+});
 
 test('the focus has the theme’s ring on a field, a link and a button', async ({ page, browserName }) => {
   await page.emulateMedia({ colorScheme: 'light' });

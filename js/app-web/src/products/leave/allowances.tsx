@@ -5,6 +5,11 @@
  * leave year, and HR may give the difference now: an adjustment marked with the year and the new allowance, so each
  * change is suggested once, and a later one only by what it adds.
  */
+import AddRounded from '@mui/icons-material/AddRounded';
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Card from '@mui/material/Card';
+import Typography from '@mui/material/Typography';
 import type { Schemas } from '@open-scheduler/core';
 import { type ReactNode, useState } from 'react';
 import { formatAmount, formatDay } from '../../admin/numbers';
@@ -15,15 +20,18 @@ import { useApi } from '../../api/use-api';
 import { useI18n } from '../../i18n/provider';
 import { useWorkspaceToday } from '../../pages/workspace-today';
 import { readAll } from '../../reads/pages';
+import { Rows } from '../../reads/rows';
 import { useClients, useSignedIn } from '../../session/session';
 import { ConfirmButton } from '../../ui/confirm-button';
 import { Field, SelectField } from '../../ui/field';
 import { Form } from '../../ui/form';
 import { Loaded } from '../../ui/loaded';
+import { Notice } from '../../ui/notice';
 import { Section, useStatus } from '../parts/section';
 import { useShell } from '../shell-data';
 import { type LeaveData, useLeave } from './data';
 import { leaveYear } from './dates';
+import { EntryText, Hint } from './parts';
 import { daysTyped, MOST_DAYS } from './settings-allowances';
 import { LeaveWords } from './words';
 
@@ -70,28 +78,30 @@ function Allowances(props: { person: Person; location: string | null; workspace:
   const leave = useLeave(props.workspace);
   const read = useAllowances(props.person.id);
   return (
-    <Section title={t('app.leave.allowances.title')} status={status}>
-      <Loaded
-        loading={(read.loading && !read.data) || (leave.loading && !leave.data)}
-        problem={read.problem ?? leave.problem}
-        reload={() => {
-          read.reload();
-          leave.reload();
-        }}
-      >
-        {leave.data &&
-          read.data?.map((allowance) => (
-            <OneAllowance
-              key={allowance.quota_id}
-              {...props}
-              allowance={allowance}
-              data={leave.data as LeaveData}
-              status={status}
-              reload={read.reload}
-            />
-          ))}
-      </Loaded>
-    </Section>
+    <Box sx={{ mt: 4 }}>
+      <Section title={t('app.leave.allowances.title')} status={status}>
+        <Loaded
+          loading={(read.loading && !read.data) || (leave.loading && !leave.data)}
+          problem={read.problem ?? leave.problem}
+          reload={() => {
+            read.reload();
+            leave.reload();
+          }}
+        >
+          {leave.data &&
+            read.data?.map((allowance) => (
+              <OneAllowance
+                key={allowance.quota_id}
+                {...props}
+                allowance={allowance}
+                data={leave.data as LeaveData}
+                status={status}
+                reload={read.reload}
+              />
+            ))}
+        </Loaded>
+      </Section>
+    </Box>
   );
 }
 
@@ -214,15 +224,11 @@ function OneAllowance(props: {
     grants.data && allowance.difference !== null && allowance.default !== null && base !== null
       ? Number((allowance.default - base).toFixed(4))
       : 0;
-  const cancel = (
-    <button type="button" className="button" onClick={() => start(null)}>
-      {t('app.cancel')}
-    </button>
-  );
-  const button = (what: 'set' | 'add' | 'give', label: string): ReactNode => (
-    <button type="button" className="button" onClick={() => start(what)}>
+  const cancel = <Button onClick={() => start(null)}>{t('app.cancel')}</Button>;
+  const button = (what: 'set' | 'add' | 'give', label: string, icon?: ReactNode): ReactNode => (
+    <Button startIcon={icon} onClick={() => start(what)}>
       {label}
-    </button>
+    </Button>
   );
   const current = () => {
     if (allowance.current === null) return t('app.leave.allowances.none');
@@ -232,18 +238,22 @@ function OneAllowance(props: {
   };
 
   return (
-    <div className="leave-allowance">
-      <h3>{allowance.quota_name}</h3>
-      <p>{current()}</p>
-      {allowance.next !== null && allowance.next_from && (
-        <p>
-          {t('app.leave.allowances.next', {
-            amount: amount(allowance.next),
-            day: formatDay(allowance.next_from, tag),
-          })}
-        </p>
-      )}
-      <p className="field-hint">{t('app.leave.allowances.fullTime')}</p>
+    <Card component="article" sx={{ display: 'grid', gap: 2, p: 2.5, '& + &': { mt: 2 } }}>
+      <div>
+        <Typography variant="subtitle2" component="h3" sx={{ color: 'text.secondary' }}>
+          {allowance.quota_name}
+        </Typography>
+        <Typography sx={{ fontSize: 18, fontWeight: 600 }}>{current()}</Typography>
+        {allowance.next !== null && allowance.next_from && (
+          <Typography variant="body2">
+            {t('app.leave.allowances.next', {
+              amount: amount(allowance.next),
+              day: formatDay(allowance.next_from, tag),
+            })}
+          </Typography>
+        )}
+        <Hint>{t('app.leave.allowances.fullTime')}</Hint>
+      </div>
       {hr && (
         <>
           {open === 'set' ? (
@@ -261,7 +271,7 @@ function OneAllowance(props: {
               <SelectField name="year" label={t('app.leave.allowances.from')} options={yearOptions} />
             </Form>
           ) : (
-            <div className="row-actions">
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
               {button('set', t('app.leave.allowances.set'))}
               {(allowance.next_source ?? allowance.source) === 'personal' && (
                 <ConfirmButton
@@ -279,21 +289,23 @@ function OneAllowance(props: {
                   }
                 />
               )}
-            </div>
+            </Box>
           )}
           {difference !== 0 && open !== 'give' && (
-            <div className="notice">
-              <p>
+            <Notice kind="info">
+              <Box sx={{ mb: 1 }}>
                 {t('app.leave.allowances.difference', {
                   location,
                   default: amount(allowance.default ?? 0),
                   current: amount(base ?? 0),
                 })}
-              </p>
+              </Box>
               {button('give', t('app.leave.allowances.giveNow'))}
-            </div>
+            </Notice>
           )}
-          <h4>{t('app.leave.allowances.adjustments')}</h4>
+          <Typography variant="subtitle1" component="h4" sx={{ mb: -1 }}>
+            {t('app.leave.allowances.adjustments')}
+          </Typography>
           <Loaded loading={grants.loading && !grants.data} problem={grants.problem} reload={grants.reload}>
             <Adjustments
               grants={grants.data ?? []}
@@ -312,7 +324,7 @@ function OneAllowance(props: {
               actions={cancel}
               onSubmit={add}
             >
-              {open === 'give' && <p>{t('app.leave.allowances.giveHint')}</p>}
+              {open === 'give' && <Typography>{t('app.leave.allowances.giveHint')}</Typography>}
               <Field
                 name="amount"
                 label={t('app.leave.allowances.days')}
@@ -334,36 +346,38 @@ function OneAllowance(props: {
               )}
             </Form>
           ) : (
-            <p>{button('add', t('app.leave.allowances.add'))}</p>
+            <div>{button('add', t('app.leave.allowances.add'), <AddRounded />)}</div>
           )}
         </>
       )}
-    </div>
+    </Card>
   );
 }
 
 function Adjustments(props: { grants: readonly Grant[]; onDelete(grant: Grant): void }) {
   const { t, tag } = useI18n();
-  if (props.grants.length === 0) return <p>{t('app.leave.allowances.noAdjustments')}</p>;
+  if (props.grants.length === 0) return <Hint>{t('app.leave.allowances.noAdjustments')}</Hint>;
   const signed = new Intl.NumberFormat(tag, { maximumFractionDigits: 4, signDisplay: 'exceptZero' });
   return (
-    <ul className="leave-types">
+    <Rows>
       {[...props.grants]
         .sort((a, b) => b.valid_from.localeCompare(a.valid_from))
         .map((grant) => (
           <li key={grant.id}>
-            <p>
-              <strong>{signed.format(grant.amount)}</strong>{' '}
-              <span>{grant.carried_from ? t('app.leave.allowances.carried') : grant.note}</span>
-            </p>
-            <p className="field-hint">
-              {grant.valid_until
-                ? t('app.leave.allowances.valid', {
-                    from: formatDay(grant.valid_from, tag),
-                    until: formatDay(grant.valid_until, tag),
-                  })
-                : t('app.leave.allowances.validFrom', { from: formatDay(grant.valid_from, tag) })}
-            </p>
+            <EntryText>
+              <Typography>
+                <strong>{signed.format(grant.amount)}</strong>{' '}
+                <span>{grant.carried_from ? t('app.leave.allowances.carried') : grant.note}</span>
+              </Typography>
+              <Hint>
+                {grant.valid_until
+                  ? t('app.leave.allowances.valid', {
+                      from: formatDay(grant.valid_from, tag),
+                      until: formatDay(grant.valid_until, tag),
+                    })
+                  : t('app.leave.allowances.validFrom', { from: formatDay(grant.valid_from, tag) })}
+              </Hint>
+            </EntryText>
             {!grant.carried_from && (
               <ConfirmButton
                 label={t('app.delete')}
@@ -373,6 +387,6 @@ function Adjustments(props: { grants: readonly Grant[]; onDelete(grant: Grant): 
             )}
           </li>
         ))}
-    </ul>
+    </Rows>
   );
 }

@@ -291,25 +291,7 @@
   }
 }
 
-/* The setup's checklist and steps (M10 spec §8.1). */
-.checklist {
-  max-width: 72rem;
-  margin: 1rem auto 0;
-  padding: 0.75rem 1rem;
-  border: 1px solid var(--os-app-border);
-  border-radius: var(--os-app-radius);
-}
-
-.checklist h2 {
-  margin: 0 0 0.5rem;
-  font-size: 1rem;
-}
-
-.checklist li[data-done="true"] {
-  color: var(--os-app-muted);
-  text-decoration: line-through;
-}
-
+/* The setup's steps (M10 spec §8.1). */
 .steps {
   display: flex;
   flex-wrap: wrap;

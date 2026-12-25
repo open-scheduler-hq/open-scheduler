@@ -153,6 +153,32 @@ export const LEAVE_SPACE = {
   ...STAMPS,
 };
 
+/**
+ * The workspace's stream of changes, as a fake: `handler` answers its route, and `change()` tells every page that
+ * follows it that something about a booking changed elsewhere.
+ */
+export function liveStream() {
+  const open = new Set<ReadableStreamDefaultController<Uint8Array>>();
+  let seq = 0;
+  return {
+    handler: () => {
+      const body = new ReadableStream<Uint8Array>({
+        start: (controller) => {
+          open.add(controller);
+        },
+      });
+      return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    },
+    /** How many follow it. */
+    followers: () => open.size,
+    change() {
+      seq += 1;
+      const text = `event: message\nid: ${seq}\ndata: {"ops":[]}\n\n`;
+      for (const controller of open) controller.enqueue(new TextEncoder().encode(text));
+    },
+  };
+}
+
 let made = 0;
 
 export function leave(person: string, start: string, end: string, overrides: Partial<BookingOut> = {}): BookingOut {
@@ -221,6 +247,8 @@ export interface LeaveWorld {
   /** What People lets them do. */
   can?: string[];
   aiBooks?: boolean;
+  /** Days worth taking beside a public holiday; none by default. */
+  bridges?: Schemas['BridgeOut'][];
   more?: Record<string, Handler>;
 }
 
@@ -251,6 +279,8 @@ export function leaveWorld(options: LeaveWorld = {}) {
     'GET /api/v1/booking-types': () => onePage(options.types ?? TYPES),
     'GET /api/v1/quotas': () => onePage(options.quotas ?? [VACATION_DAYS]),
     'GET /api/v1/quotas/{quota_id}/balances': () => onePage([balanceOut('p-alice', { allowance: 30, remaining: 30 })]),
+    'GET /api/v1/workspaces/{workspace_id}/bridge-days': () => json({ items: options.bridges ?? [] }),
+    'GET /api/v1/workspaces/{workspace_id}/stream': liveStream().handler,
     'GET /api/v1/resources': (request) =>
       onePage(request.query.has('user_id') ? (options.own ?? RESOURCES.slice(0, 1)) : (options.people ?? RESOURCES)),
     'GET /api/v1/resource-types': () => onePage([resourceTypeOut({ id: 'type-person', name: 'Person' })]),

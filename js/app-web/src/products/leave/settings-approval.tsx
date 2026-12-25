@@ -3,6 +3,7 @@
  * team may be away before a request warns. Both are parts of every leave type, so a save changes one type after
  * another; what was stored when one is refused shows afterwards, and saving again finishes it.
  */
+import Typography from '@mui/material/Typography';
 import { formProblem } from '../../admin/refusal';
 import { unwrap } from '../../api/problems';
 import type { BookingTypeOut, BookingTypePatch } from '../../api/types';
@@ -10,6 +11,7 @@ import { useI18n } from '../../i18n/provider';
 import { useClients } from '../../session/session';
 import { CheckboxField, Field } from '../../ui/field';
 import { Form } from '../../ui/form';
+import { Notice } from '../../ui/notice';
 import { useAsk } from '../parts/ask';
 import { Section, useStatus } from '../parts/section';
 import type { SectionProps } from './data';
@@ -118,8 +120,8 @@ export function ApprovalSection(props: SectionProps) {
 
   return (
     <Section title={t('app.leave.settings.approval')} status={status}>
-      {state === 'none' && <p>{t('app.leave.settings.stagesNone')}</p>}
-      {state === 'custom' && <p>{t('app.leave.settings.stagesCustom')}</p>}
+      {state === 'none' && <Typography>{t('app.leave.settings.stagesNone')}</Typography>}
+      {state === 'custom' && <Typography>{t('app.leave.settings.stagesCustom')}</Typography>}
       {state !== 'none' && state !== 'custom' && (
         <Form
           key={`${status.round} ${JSON.stringify(types.map((type) => type.approval_stages))}`}
@@ -127,7 +129,7 @@ export function ApprovalSection(props: SectionProps) {
           submit={t('app.save')}
           onSubmit={save}
         >
-          {state === 'mixed' && <p className="notice">{t('app.leave.settings.stagesMixed')}</p>}
+          {state === 'mixed' && <Notice kind="warning">{t('app.leave.settings.stagesMixed')}</Notice>}
           <CheckboxField
             name="hr"
             label={t('app.leave.settings.hrStep')}
@@ -220,7 +222,7 @@ export function MaxAwaySection(props: SectionProps) {
         submit={t('app.save')}
         onSubmit={save}
       >
-        {differs && <p className="notice">{t('app.leave.settings.maxAwayDiffers')}</p>}
+        {differs && <Notice kind="warning">{t('app.leave.settings.maxAwayDiffers')}</Notice>}
         <Field
           name="max"
           label={t('app.leave.settings.maxAwayPeople')}

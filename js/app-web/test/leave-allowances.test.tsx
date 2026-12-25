@@ -1,6 +1,7 @@
 /** A person's allowances on their page (M10 spec §5.2, §5.3): HR sets and adjusts them, the person reads their own. */
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { choose, mouse } from './controls';
 import { json, refused } from './fake-api';
 import { EMPLOYEE, expectLeaveWords, HR, type LeaveWorld, leaveWorld } from './leave';
 import { personOut, personType } from './people';
@@ -79,6 +80,7 @@ const section = async () =>
   within(
     (await screen.findByRole('heading', { level: 2, name: 'Leave allowances' })).closest('section') as HTMLElement,
   );
+const NEXT_YEAR = 'The next one (Jan 1, 2028 – Dec 31, 2028)';
 const read = (api: ReturnType<typeof leaveWorld>) => api.requests.some((item) => /allowances|grants/.test(item.path));
 
 beforeEach(() => {
@@ -136,6 +138,39 @@ describe('HR', () => {
     await part.findByText('Saved.');
     expect(sent(api)).toEqual([
       ['PUT', '/plugins/products/leave/people/p-alice/allowances/q-vacation', { amount: 26, valid_from }],
+    ]);
+  });
+
+  it('sends the leave year picked with a mouse, for their own and for an adjustment', async () => {
+    mouse();
+    const api = world({ more: { [`PUT ${ALLOWANCES}/{quota_id}`]: () => json({ items: [allowance()] }) } });
+    renderApp('/o/a/people/p-alice', api);
+    const part = await section();
+    fireEvent.click(await part.findByRole('button', { name: 'Set their own' }));
+    const own = within(await part.findByRole('form', { name: 'Set their own' }));
+    fireEvent.change(own.getByLabelText('Allowance'), { target: { value: '26' } });
+    await choose(own.getByLabelText('From'), NEXT_YEAR);
+    fireEvent.click(own.getByRole('button', { name: 'Save' }));
+    await part.findByText('Saved.');
+    fireEvent.click(part.getByRole('button', { name: 'Add an adjustment' }));
+    const more = within(await part.findByRole('form', { name: 'Add an adjustment' }));
+    fireEvent.change(more.getByLabelText('Days'), { target: { value: '2' } });
+    fireEvent.change(more.getByLabelText('Reason'), { target: { value: 'Moving house' } });
+    await choose(more.getByLabelText('Leave year'), NEXT_YEAR);
+    fireEvent.click(more.getByRole('button', { name: 'Add' }));
+    await part.findByText('Moving house');
+    expect(sent(api).map(([method, , body]) => [method, body])).toEqual([
+      ['PUT', { amount: 26, valid_from: '2028-01-01' }],
+      [
+        'POST',
+        {
+          subject: 'p-alice',
+          amount: 2,
+          note: 'Moving house',
+          valid_from: '2028-01-01',
+          valid_until: '2028-12-31',
+        },
+      ],
     ]);
   });
 

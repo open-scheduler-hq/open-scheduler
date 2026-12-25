@@ -5,6 +5,9 @@
  * only what changed is sent. A new project takes its client's color unless another is chosen; an empty budget is none,
  * and emptying a project's budget removes it.
  */
+import ArrowBackOutlined from '@mui/icons-material/ArrowBackOutlined';
+import MuiLink from '@mui/material/Link';
+import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { formatDay } from '../../admin/numbers';
@@ -16,8 +19,10 @@ import { useClients } from '../../session/session';
 import { DayField } from '../../ui/day-field';
 import { Field, SelectField } from '../../ui/field';
 import { Form } from '../../ui/form';
+import { Notice } from '../../ui/notice';
 import { productBase } from '../addresses';
 import type { PlanningData, PlanningProject, ProjectStatus } from './data';
+import { Pair } from './parts';
 import { PLANNING } from './words';
 
 type ProjectIn = components['schemas']['ProjectIn'];
@@ -65,9 +70,16 @@ export function datesText(t: I18n['t'], tag: string, start: string | null, end: 
 export function AllProjects(props: { organization: string }) {
   const { t } = useI18n();
   return (
-    <p>
-      <Link to={projectsHref(props.organization)}>{t('app.planning.project.back')}</Link>
-    </p>
+    <Typography sx={{ mb: 1.5 }}>
+      <MuiLink
+        component={Link}
+        to={projectsHref(props.organization)}
+        sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, minHeight: { xs: 44, sm: 'auto' } }}
+      >
+        <ArrowBackOutlined aria-hidden="true" sx={{ fontSize: 18 }} />
+        {t('app.planning.project.back')}
+      </MuiLink>
+    </Typography>
   );
 }
 
@@ -85,12 +97,14 @@ export function NewProject(props: ProjectsViewProps & { onMade(id: string): void
   };
   return (
     <>
-      <h2>{t('app.planning.projects.new')}</h2>
       <AllProjects organization={props.organization} />
+      <Typography variant="h2" sx={{ mb: 2 }}>
+        {t('app.planning.projects.new')}
+      </Typography>
       {props.data.can.plan ? (
         <ProjectForm data={props.data} onMade={made} />
       ) : (
-        <p>{t('app.planning.project.form.onlyPlanners')}</p>
+        <Notice kind="info">{t('app.planning.project.form.onlyPlanners')}</Notice>
       )}
     </>
   );
@@ -185,42 +199,44 @@ export function ProjectForm(props: {
         maxLength={200}
         defaultValue={project?.name}
       />
-      <SelectField
-        name="client_id"
-        label={t('app.planning.shared.client')}
-        options={[
-          { value: '', label: t('app.planning.shared.noClient') },
-          ...[...data.clients.values()].map((each) => ({ value: each.id, label: each.name })),
-        ]}
-        value={client}
-        onChange={setClient}
-      />
-      <SelectField
-        name="status"
-        label={t('app.planning.project.status')}
-        options={STATUSES.map((status) => ({ value: status, label: t(`app.planning.shared.status.${status}`) }))}
-        defaultValue={project?.status ?? 'active'}
-      />
-      <DayField name="start" label={t('app.planning.project.form.start')} defaultValue={project?.start ?? ''} />
-      <DayField name="end" label={t('app.planning.project.form.end')} defaultValue={project?.end ?? ''} />
-      <Field
-        name="budget_hours"
-        type="number"
-        inputMode="decimal"
-        min="0"
-        step="any"
-        label={t('app.planning.project.form.budget')}
-        hint={t('app.planning.project.form.budgetHint')}
-        defaultValue={budgetBefore ?? ''}
-      />
-      <Field
-        name="color"
-        type="color"
-        label={t('app.planning.project.form.color')}
-        hint={project ? undefined : t('app.planning.project.form.colorHint')}
-        value={shownColor}
-        onChange={(event) => setColor(event.currentTarget.value.toLowerCase())}
-      />
+      <Pair>
+        <SelectField
+          name="client_id"
+          label={t('app.planning.shared.client')}
+          options={[
+            { value: '', label: t('app.planning.shared.noClient') },
+            ...[...data.clients.values()].map((each) => ({ value: each.id, label: each.name })),
+          ]}
+          value={client}
+          onChange={setClient}
+        />
+        <SelectField
+          name="status"
+          label={t('app.planning.project.status')}
+          options={STATUSES.map((status) => ({ value: status, label: t(`app.planning.shared.status.${status}`) }))}
+          defaultValue={project?.status ?? 'active'}
+        />
+        <DayField name="start" label={t('app.planning.project.form.start')} defaultValue={project?.start ?? ''} />
+        <DayField name="end" label={t('app.planning.project.form.end')} defaultValue={project?.end ?? ''} />
+        <Field
+          name="budget_hours"
+          type="number"
+          inputMode="decimal"
+          min="0"
+          step="any"
+          label={t('app.planning.project.form.budget')}
+          hint={t('app.planning.project.form.budgetHint')}
+          defaultValue={budgetBefore ?? ''}
+        />
+        <Field
+          name="color"
+          type="color"
+          label={t('app.planning.project.form.color')}
+          hint={project ? undefined : t('app.planning.project.form.colorHint')}
+          value={shownColor}
+          onChange={(event) => setColor(event.currentTarget.value.toLowerCase())}
+        />
+      </Pair>
     </Form>
   );
 }

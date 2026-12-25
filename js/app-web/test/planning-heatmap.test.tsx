@@ -1,15 +1,30 @@
 /**
  * Planning's heatmap on a narrow screen (M10 spec §7.2): it scrolls sideways, and says so with a fading end edge
  * while there is more to see (a class, set again on each scroll and resize); the names column, and its heading,
- * stay where they are.
+ * stay where they are. Its cells have the strip's colours, on each of which the text is measured, in light and dark.
  */
-import { act, fireEvent, screen } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Heatmap, moreToScroll } from '../src/products/planning/heatmap';
-import { appCss } from './css';
+import { HEAT, Heatmap, moreToScroll } from '../src/products/planning/heatmap';
+import { appTheme } from '../src/theme/theme';
 import { apiFor, renderTree, sessionOut } from './render';
 
-const CSS = appCss();
+const ELEMENTS = readFileSync(join(import.meta.dirname, '../../elements/src/styles.css'), 'utf8');
+
+/** WCAG 2's contrast of two colours written as `#rrggbb`. */
+function contrast(text: string, ground: string): number {
+  const luminance = (color: string) => {
+    const [r = 0, g = 0, b = 0] = [1, 3, 5].map((at) => {
+      const value = Number.parseInt(color.slice(at, at + 2), 16) / 255;
+      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const [light = 0, dark = 0] = [luminance(text), luminance(ground)].sort((a, b) => b - a);
+  return (light + 0.05) / (dark + 0.05);
+}
 
 describe('moreToScroll', () => {
   it('is true while the end edge hides part of what is inside', () => {
@@ -121,35 +136,90 @@ describe('the heatmap', () => {
   });
 });
 
-describe('the heatmap’s rules', () => {
-  /** The values `property` gets in the top-level rules whose selector list holds `selector`. */
-  function values(selector: string, property: string): string[] {
-    const style = document.createElement('style');
-    style.textContent = CSS;
-    document.head.append(style);
-    const found = [...(style.sheet?.cssRules ?? [])]
-      .filter(
-        (each): each is CSSStyleRule =>
-          each instanceof CSSStyleRule && each.selectorText.split(',').some((part) => part.trim() === selector),
-      )
-      .map((each) => each.style.getPropertyValue(property))
-      .filter((value) => value !== '');
-    style.remove();
-    return found;
-  }
+describe('the heatmap’s look', () => {
+  const STATES = [
+    ['calm', { state: 'working', present: 40, available: 40, booked: 20, ratio: 0.5 }],
+    ['full', { state: 'working', present: 40, available: 40, booked: 38, ratio: 0.95 }],
+    ['over', { state: 'working', present: 40, available: 40, booked: 44, ratio: 1.1 }],
+    ['away', { state: 'away', present: 40, available: 0, booked: 0, ratio: null }],
+    ['off', { state: 'off', present: 0, available: 0, booked: 0, ratio: null }],
+  ] as const;
 
-  it('fades the end edge with a mask, so it shows in light and dark alike', () => {
-    const mask = [
-      ...values('.planning-heatmap-more', 'mask-image'),
-      ...values('.planning-heatmap-more', '-webkit-mask-image'),
-    ].join(' ');
-    expect(mask).toContain('linear-gradient(to right');
-    expect(mask).toContain('transparent');
+  async function draw(width: number) {
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(() => 800);
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => width);
+    renderTree(
+      '/',
+      apiFor(sessionOut()),
+      <Heatmap
+        caption="Utilization by week"
+        corner="Person"
+        columns={STATES.map(([level]) => ({ key: level, label: level }))}
+        rows={[{ key: 'p-alice', name: 'Alice', values: STATES.map(([, value]) => value) }]}
+      />,
+    );
+    return screen.findByRole('table', { name: 'Utilization by week' });
+  }
+  afterEach(() => vi.restoreAllMocks());
+
+  it('fades the end edge with a mask, so it shows in light and dark alike', async () => {
+    const mask = async (width: number) =>
+      getComputedStyle((await draw(width)).parentElement as HTMLElement).getPropertyValue('mask-image');
+    const faded = await mask(300);
+    expect(faded).toContain('linear-gradient(to right');
+    expect(faded).toContain('transparent');
+    cleanup();
+    expect(await mask(800)).not.toContain('linear-gradient');
   });
 
-  it('keeps the names column and its heading in place', () => {
-    for (const selector of ['.planning-heatmap-name', '.planning-heatmap-corner']) {
-      expect(values(selector, 'position'), selector).toContain('sticky');
+  it('keeps the names column and its heading in place', async () => {
+    await draw(300);
+    for (const name of [
+      screen.getByRole('rowheader', { name: 'Alice' }),
+      screen.getByRole('columnheader', { name: 'Person' }),
+    ]) {
+      expect(getComputedStyle(name).position, name.textContent ?? '').toBe('sticky');
     }
+    expect(getComputedStyle(screen.getByRole('columnheader', { name: 'calm' })).position).not.toBe('sticky');
+  });
+
+  /** The strip's own rule for a level, from the elements' styles. */
+  const strip = (level: string) =>
+    new RegExp(`\\.os-u-${level} \\{[^}]*--os-utilization-${level}, light-dark\\((#\\w{6}), (#\\w{6})\\)`).exec(
+      ELEMENTS,
+    );
+
+  it('has the strip’s colours, and draws each cell in its level’s', async () => {
+    await draw(300);
+    // The rules as they're put into the page: happy-dom reads no `light-dark()`.
+    const rules = [...document.head.querySelectorAll('style')].map((style) => style.textContent).join('\n');
+    for (const level of ['calm', 'full', 'over', 'away'] as const) {
+      expect(strip(level)?.slice(1), level).toEqual([...HEAT[level]]);
+      const [drawn] = new RegExp(`\\[data-level="${level}"\\]\\s*\\{[^}]*background[^}]*\\}`).exec(rules) ?? [];
+      expect(drawn, level).toContain(`var(--os-utilization-${level}, light-dark(${HEAT[level].join(', ')}))`);
+    }
+    // “Away” has the page's colour under it, not the stripes.
+    expect(rules).toMatch(
+      /\[data-level="away"\]\s*>\s*span\s*\{[^}]*background:\s*var\(--mui-palette-background-default/,
+    );
+    // The inks measured below: “off” has the muted one, “away” no other than the table's own.
+    expect(rules).toMatch(/\[data-level="off"\]\s*\{[^}]*color:\s*var\(--mui-palette-text-secondary/);
+    expect(rules).not.toMatch(/\[data-level="away"\][^{]*\{[^}]*[;{\s]color:/);
+  });
+
+  it.each(['light', 'dark'] as const)('is readable at 4.5:1 or more on each colour, %s', (scheme) => {
+    const palette = appTheme('en').colorSchemes[scheme]?.palette;
+    if (!palette) throw new Error(`no ${scheme} palette`);
+    const { text, background } = palette;
+    const at = scheme === 'light' ? 0 : 1;
+    // “Away” stands on the page's colour, over the stripes.
+    const measured = {
+      calm: contrast(text.primary, HEAT.calm[at]),
+      full: contrast(text.primary, HEAT.full[at]),
+      over: contrast('#ffffff', HEAT.over[at]),
+      away: contrast(text.primary, background.default),
+      off: contrast(text.secondary, background.default),
+    };
+    for (const [level, ratio] of Object.entries(measured)) expect(ratio, level).toBeGreaterThanOrEqual(4.5);
   });
 });

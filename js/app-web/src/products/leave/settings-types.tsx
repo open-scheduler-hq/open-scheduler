@@ -4,18 +4,25 @@
  * refused, the form shows what is stored now, with the refusal. Turning "Needs approval" off leaves the type's waiting
  * requests waiting: the form says how many, and so does "Saved.".
  */
+import AddRounded from '@mui/icons-material/AddRounded';
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
 import type { ApiClient, Booking, Problem } from '@open-scheduler/core';
 import { useEffect, useRef, useState } from 'react';
+import { RowActions } from '../../admin/list';
 import { problemOf, unwrap } from '../../api/problems';
 import type { BookingTypeOut, BookingTypePatch } from '../../api/types';
 import { useApi } from '../../api/use-api';
 import { useI18n } from '../../i18n/provider';
 import { readAll } from '../../reads/pages';
+import { Rows } from '../../reads/rows';
 import { useClients } from '../../session/session';
 import { CheckboxField, Field } from '../../ui/field';
 import { Form } from '../../ui/form';
+import { Notice } from '../../ui/notice';
 import { Section, useStatus } from '../parts/section';
 import type { LeaveData, SectionProps } from './data';
+import { EntryName, EntryText, Hint, Wide } from './parts';
 
 type Stages = NonNullable<BookingTypePatch['approval_stages']>;
 type Translate = (code: string, params?: Record<string, unknown>) => string;
@@ -105,17 +112,20 @@ function Switches(props: {
   const [secret, setSecret] = useState(type?.privacy === 'private');
   return (
     <>
-      <CheckboxField
-        name="approval"
-        label={t('app.leave.settings.fact.approval')}
-        defaultChecked={approval}
-        onChange={setApproval}
-      />
-      <p className="field-hint" role="status">
-        {!approval && type?.approval === 'required' && waiting
-          ? t('app.leave.settings.waiting', { count: waiting })
-          : null}
-      </p>
+      {/* With its field, so that the line takes no room while it says nothing. */}
+      <div>
+        <CheckboxField
+          name="approval"
+          label={t('app.leave.settings.fact.approval')}
+          defaultChecked={approval}
+          onChange={setApproval}
+        />
+        <Hint role="status">
+          {!approval && type?.approval === 'required' && waiting
+            ? t('app.leave.settings.waiting', { count: waiting })
+            : null}
+        </Hint>
+      </div>
       {props.counts !== null && (
         <CheckboxField name="counts" label={t('app.leave.settings.fact.counts')} defaultChecked={props.counts} />
       )}
@@ -124,16 +134,16 @@ function Switches(props: {
         label={t('app.leave.settings.fact.half')}
         defaultChecked={type ? type.granularity === 'half_day' : true}
       />
-      <CheckboxField
-        name="private"
-        label={t('app.leave.settings.fact.private')}
-        hint={t('app.leave.settings.privateHint', { label: type?.private_label || t('app.leave.privateLabel') })}
-        defaultChecked={secret}
-        onChange={setSecret}
-      />
-      <p className="field-hint" role="status">
-        {approval && secret && t('app.leave.settings.privateApproval')}
-      </p>
+      <div>
+        <CheckboxField
+          name="private"
+          label={t('app.leave.settings.fact.private')}
+          hint={t('app.leave.settings.privateHint', { label: type?.private_label || t('app.leave.privateLabel') })}
+          defaultChecked={secret}
+          onChange={setSecret}
+        />
+        <Hint role="status">{approval && secret && t('app.leave.settings.privateApproval')}</Hint>
+      </div>
     </>
   );
 }
@@ -148,7 +158,7 @@ export function TypesSection(props: SectionProps) {
   /** Counts the forms started over, to show what is stored in place of what was typed. */
   const [round, setRound] = useState(0);
   const quota = vacationQuota(data);
-  const alert = useRef<HTMLParagraphElement>(null);
+  const alert = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (refusal) alert.current?.focus();
   }, [refusal]);
@@ -176,11 +186,7 @@ export function TypesSection(props: SectionProps) {
     status.say(null);
     setEditing(id);
   };
-  const cancel = (
-    <button type="button" className="button" onClick={() => start(null)}>
-      {t('app.cancel')}
-    </button>
-  );
+  const cancel = <Button onClick={() => start(null)}>{t('app.cancel')}</Button>;
 
   const save = async (type: BookingTypeOut, form: FormData) => {
     setRefusal(null);
@@ -251,88 +257,87 @@ export function TypesSection(props: SectionProps) {
 
   return (
     <Section title={t('app.leave.settings.types')} status={status}>
-      <ul className="leave-types">
+      <Rows>
         {data.types.map((type) => (
           <li key={type.id}>
-            <h3>
-              <span className="leave-type-color" style={{ backgroundColor: type.color }} aria-hidden="true" />
-              {type.name}
-            </h3>
-            <p className="field-hint">{facts(type)}</p>
+            <EntryText>
+              <EntryName color={type.color}>{type.name}</EntryName>
+              <Hint>{facts(type)}</Hint>
+            </EntryText>
             {refusal?.id === type.id && (
-              <p className="field-error" role="alert" tabIndex={-1} ref={alert}>
-                {translator.formatProblem(refusal.problem)}
-              </p>
+              <Wide>
+                <Notice kind="error" tabIndex={-1} ref={alert}>
+                  {translator.formatProblem(refusal.problem)}
+                </Notice>
+              </Wide>
             )}
             {editing === type.id ? (
-              <Form
-                key={`${round} ${type.updated_at} ${JSON.stringify([type, quota?.booking_type_ids])}`}
-                label={t('app.leave.settings.editType', { name: type.name })}
-                submit={t('app.save')}
-                actions={cancel}
-                onSubmit={(form) => save(type, form)}
-              >
-                <Field
-                  name="name"
-                  label={t('app.leave.settings.name')}
-                  defaultValue={type.name}
-                  required
-                  maxLength={200}
-                />
-                <Field
-                  name="color"
-                  type="color"
-                  label={t('app.leave.settings.color')}
-                  defaultValue={type.color.toLowerCase()}
-                />
-                <Switches
-                  type={type}
-                  counts={quota ? quota.booking_type_ids.includes(type.id) : null}
-                  waiting={count}
-                />
-              </Form>
+              <Wide>
+                <Form
+                  key={`${round} ${type.updated_at} ${JSON.stringify([type, quota?.booking_type_ids])}`}
+                  label={t('app.leave.settings.editType', { name: type.name })}
+                  submit={t('app.save')}
+                  actions={cancel}
+                  onSubmit={(form) => save(type, form)}
+                >
+                  <Field
+                    name="name"
+                    label={t('app.leave.settings.name')}
+                    defaultValue={type.name}
+                    required
+                    maxLength={200}
+                  />
+                  <Field
+                    name="color"
+                    type="color"
+                    label={t('app.leave.settings.color')}
+                    defaultValue={type.color.toLowerCase()}
+                  />
+                  <Switches
+                    type={type}
+                    counts={quota ? quota.booking_type_ids.includes(type.id) : null}
+                    waiting={count}
+                  />
+                </Form>
+              </Wide>
             ) : (
-              <div className="row-actions">
-                <button
-                  type="button"
-                  className="button"
+              <RowActions>
+                <Button
                   aria-label={t('app.leave.settings.editType', { name: type.name })}
                   onClick={() => start(type.id)}
                 >
                   {t('app.leave.settings.edit')}
-                </button>
-                <button
-                  type="button"
-                  className="button"
+                </Button>
+                <Button
                   aria-label={t(`app.leave.settings.${type.archived ? 'restoreType' : 'archiveType'}`, {
                     name: type.name,
                   })}
                   onClick={() => void archive(type)}
                 >
                   {t(`app.leave.settings.${type.archived ? 'restore' : 'archive'}`)}
-                </button>
-              </div>
+                </Button>
+              </RowActions>
             )}
           </li>
         ))}
-      </ul>
-      {editing === 'new' ? (
-        <Form
-          label={t('app.leave.settings.add')}
-          submit={t('app.leave.settings.addButton')}
-          actions={cancel}
-          onSubmit={add}
-        >
-          <Field name="name" label={t('app.leave.settings.name')} required maxLength={200} />
-          <Switches type={null} counts={quota ? false : null} />
-        </Form>
-      ) : (
-        <p>
-          <button type="button" className="button" onClick={() => start('new')}>
+      </Rows>
+      <Box sx={{ mt: 2 }}>
+        {editing === 'new' ? (
+          <Form
+            label={t('app.leave.settings.add')}
+            submit={t('app.leave.settings.addButton')}
+            actions={cancel}
+            onSubmit={add}
+          >
+            <Field name="name" label={t('app.leave.settings.name')} required maxLength={200} />
+            <Switches type={null} counts={quota ? false : null} />
+          </Form>
+        ) : (
+          <Button startIcon={<AddRounded />} onClick={() => start('new')}>
             {t('app.leave.settings.add')}
-          </button>
-        </p>
-      )}
+          </Button>
+        )}
+      </Box>
     </Section>
   );
 }

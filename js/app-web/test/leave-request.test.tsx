@@ -7,7 +7,7 @@ import { useLeave } from '../src/products/leave/data';
 import { RequestDialog, type RequestInitial } from '../src/products/leave/request';
 import { LeaveWords } from '../src/products/leave/words';
 import { bookingTypeOut } from './admin';
-import { mouse } from './controls';
+import { choose, chosen, mouse, setDay } from './controls';
 import { type FakeRequest, json, refused } from './fake-api';
 import {
   EMPLOYEE,
@@ -87,6 +87,10 @@ async function open(
 
 const pick = (label: string | RegExp, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+/** Presses the part of the day `name` of the group called `label`. */
+const press = (label: string, name: string) =>
+  fireEvent.click(within(screen.getByRole('group', { name: label })).getByRole('button', { name }));
 
 beforeEach(() => {
   saved.mockClear();
@@ -275,6 +279,35 @@ describe('sending', () => {
     expect(saved).not.toHaveBeenCalled();
   });
 
+  it('sends what was picked and typed with a mouse', async () => {
+    mouse();
+    const { posts, form } = await open({ held: HR });
+    await choose(form.getByLabelText('For'), 'Alice');
+    await waitFor(() => expect(chosen(form.getByLabelText('For'))).toBe('Alice'));
+    await choose(form.getByLabelText('Leave type'), 'Unpaid leave');
+    expect(chosen(form.getByLabelText('Leave type'))).toBe('Unpaid leave');
+    const day = (label: string) => form.getByLabelText(label, { selector: '[role="group"]' });
+    await setDay(day('First day'), '2027-01-11');
+    await setDay(day('Last day'), '2027-01-13');
+    press('On the last day', 'To midday');
+    // Pressed again, it stays what it is: there is always one.
+    press('On the last day', 'To midday');
+    const last = within(form.getByRole('group', { name: 'On the last day' }));
+    expect(last.getByRole('button', { name: 'To midday' }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.change(form.getByLabelText('Note'), { target: { value: 'Moving house' } });
+    expect(await form.findByText('3 working days')).toBeTruthy();
+    fireEvent.click(form.getByRole('button', { name: 'Request leave' }));
+    await waitFor(() => expect(saved).toHaveBeenCalledTimes(1));
+    expect(isDryRun(posts().at(-1) as FakeRequest)).toBe(false);
+    expect(posts().at(-1)?.body).toEqual({
+      booking_type_id: 't-unpaid',
+      start: '2027-01-10T23:00:00.000Z',
+      end: '2027-01-13T11:00:00.000Z',
+      resources: [{ resource_id: 'p-alice' }],
+      description: 'Moving house',
+    });
+  });
+
   it('is “Save” for leave nobody has to approve', async () => {
     const { form } = await open({
       initial: { typeId: 't-sick', days: WEEK },
@@ -403,6 +436,41 @@ describe('whom it is for', () => {
     expect(closed).toHaveBeenCalledTimes(1);
   });
 
+  it('finds a person by typing where many work', async () => {
+    mouse();
+    const many = Array.from({ length: 30 }, (_, index) => ({
+      ...RESOURCES[1],
+      id: `p-many-${index}`,
+      name: `Person ${index + 1}`,
+      user_id: null,
+    }));
+    const { NODES } = await import('./leave');
+    const { form, posts } = await open({
+      held: HR,
+      initial: { days: WEEK },
+      people: [...RESOURCES, ...many] as never,
+      more: {
+        'GET /api/v1/workspaces/{workspace_id}/nodes': () =>
+          json([
+            ...NODES,
+            ...many.map((person) => ({ ...NODES[2], id: `n-${person.id}`, resource_id: person.id, label: null })),
+          ]),
+      },
+    });
+    // The people come after the form: the search that takes the list's place has the focus the list had.
+    const whom = () => form.getByRole('combobox', { name: 'For' }) as HTMLInputElement;
+    await waitFor(() => expect(whom().value).toBe('Alice'));
+    expect(document.activeElement).toBe(whom());
+    const user = userEvent.setup();
+    await user.clear(whom());
+    await user.type(whom(), 'Person 17');
+    // With their team under the name.
+    await user.click(await screen.findByRole('option', { name: /^Person 17/ }));
+    await waitFor(() =>
+      expect(posts().at(-1)?.body).toMatchObject({ resources: [{ resource_id: 'p-many-16' }], booked_for: null }),
+    );
+  });
+
   it('shows the read of the people that failed, with a way to try again', async () => {
     let fails = true;
     const { form } = await open({
@@ -416,6 +484,8 @@ describe('whom it is for', () => {
       },
     });
     const again = await form.findByRole('button', { name: 'Try again' });
+    // Both ways on stand on one line.
+    expect(again.parentElement).toBe(form.getByRole('button', { name: 'Cancel' }).parentElement);
     expect(form.getByRole('alert').textContent).not.toBe('');
     expect(form.getByRole('button', { name: 'Cancel' })).toBeTruthy();
     expect(form.queryByText(/No one who works here/)).toBeNull();
@@ -444,11 +514,11 @@ describe('whom it is for', () => {
 describe('halves and types', () => {
   it('offers a half on one day and half a first or last day on more', async () => {
     const { form, posts } = await open({ initial: { days: { ...WEEK, last: '2027-01-11' } } });
-    pick('How much of the day', 'pm');
+    press('How much of the day', 'The afternoon');
     await waitFor(() => expect(posts().at(-1)?.body).toMatchObject({ start: '2027-01-11T11:00:00.000Z' }));
     pick('Last day', '2027-01-13');
-    pick('On the first day', 'day');
-    pick('On the last day', 'am');
+    press('On the first day', 'From the morning');
+    press('On the last day', 'To midday');
     await waitFor(() =>
       expect(posts().at(-1)?.body).toMatchObject({
         start: '2027-01-10T23:00:00.000Z',

@@ -1,4 +1,5 @@
 /** A labelled field whose refusal is tied to it (`aria-invalid`, `aria-describedby`), inside a `Form`. */
+import Box from '@mui/material/Box';
 import Checkbox from '@mui/material/Checkbox';
 import FormControl from '@mui/material/FormControl';
 import FormControlLabel from '@mui/material/FormControlLabel';
@@ -67,6 +68,8 @@ export interface Choice {
   label: string;
   /** The heading it stands under; those without one come first, the groups in first-seen order. */
   group?: string;
+  /** A sign before the label (a type's colour, a person's initials), for the eye alone: hidden from screen readers. */
+  icon?: ReactNode;
 }
 
 /** The group's name in an open list. MUI makes every entry a choice; this one is none, and takes nothing of that. */
@@ -110,7 +113,14 @@ export function SelectField(props: {
   };
   const item = (option: Choice, describedBy?: string) => (
     <MenuItem key={option.value} value={option.value} aria-describedby={describedBy} sx={{ whiteSpace: 'normal' }}>
-      {option.label || '\u00a0'}
+      {option.icon ? (
+        <Box component="span" sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+          {option.icon}
+          <span>{option.label}</span>
+        </Box>
+      ) : (
+        option.label || '\u00a0'
+      )}
     </MenuItem>
   );
   const native = (option: Choice) => (
@@ -133,6 +143,8 @@ export function SelectField(props: {
           native
           name={name}
           value={shown}
+          // The system's own list has only text: the sign of the one chosen stands before it.
+          startAdornment={options.find((option) => option.value === shown)?.icon}
           onChange={(event) => change(event.target.value)}
           autoFocus={props.autoFocus ?? false}
           inputProps={{

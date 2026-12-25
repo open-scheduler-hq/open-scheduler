@@ -2,21 +2,33 @@
  * A project's page (`?project=<id>`, M10 spec §7.2), for everyone: its client, status, days and budget; the budget's
  * used and left from its balance, which counts the whole project; who's on it, with their allocations; and the hours
  * planned on it by week (decision 9's planned hours, counted as the budget counts them: leave isn't taken off), only
- * the weeks with hours listed. Those show a range of at most 400 days, the reads' widest: the project's own days when they fit, else the 400 days
- * from twelve weeks before this week, kept within its days; the page says which. Planners edit and archive it here.
+ * the weeks with hours listed. Those show a range of at most 400 days, the reads' widest: the project's own days when
+ * they fit, else the 400 days from twelve weeks before this week, kept within its days; the page says which. Planners
+ * edit and archive it here.
  */
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Card from '@mui/material/Card';
+import Divider from '@mui/material/Divider';
+import LinearProgress from '@mui/material/LinearProgress';
+import { styled } from '@mui/material/styles';
+import Typography from '@mui/material/Typography';
 import type { Booking, Problem } from '@open-scheduler/core';
 import { useId, useRef, useState } from 'react';
 import { AdminList, useFocusLater } from '../../admin/list';
 import { formatDay } from '../../admin/numbers';
+import { StatusLine } from '../../admin/status-line';
 import { allDayOf, dayIn, dayStart, todayIn } from '../../admin/zoned';
 import { problemOf, unwrap } from '../../api/problems';
 import { useApi } from '../../api/use-api';
 import { useI18n } from '../../i18n/provider';
 import { readAll } from '../../reads/pages';
 import { useClients } from '../../session/session';
+import { Empty } from '../../ui/empty';
 import { Loaded } from '../../ui/loaded';
+import { Notice } from '../../ui/notice';
 import { type PlanningData, type PlanningProject, type PlanRow, usePlanPeople } from './data';
+import { Coloured, Plain, ProjectState, Tag } from './parts';
 import { AllProjects, datesText, ProjectForm, type ProjectsViewProps, useSaid } from './project-form';
 import { addDays, daysBetween, earlier, later, weekStartOf } from './weeks';
 
@@ -43,6 +55,16 @@ export function projectRange(
   return { from: first, to: addDays(first, MAX_DAYS), cut: true };
 }
 
+/** What the project is: each fact's name over it, side by side while they fit. */
+const Facts = styled('dl')(({ theme }) => ({
+  display: 'grid',
+  gridTemplateColumns: 'repeat(auto-fit, minmax(min(9rem, 100%), 1fr))',
+  gap: '14px 20px',
+  margin: 0,
+  '& dt': { ...theme.typography.body2, fontWeight: 400, color: (theme.vars ?? theme).palette.text.secondary },
+  '& dd': { margin: 0, fontWeight: 550, overflowWrap: 'anywhere' },
+}));
+
 export function ProjectView(props: ProjectsViewProps & { id: string; waiting: boolean }) {
   const { t, tag } = useI18n();
   const said = useSaid();
@@ -57,7 +79,7 @@ export function ProjectView(props: ProjectsViewProps & { id: string; waiting: bo
       <>
         <AllProjects organization={props.organization} />
         <Loaded loading={props.waiting || props.reloading} problem={null} reload={props.reload}>
-          <p>{t('app.planning.project.gone')}</p>
+          <Empty title={t('app.planning.project.gone')} />
         </Loaded>
       </>
     );
@@ -76,31 +98,44 @@ export function ProjectView(props: ProjectsViewProps & { id: string; waiting: bo
   return (
     <>
       <AllProjects organization={props.organization} />
-      <h2 className="type-name">
-        <span className="swatch" style={{ backgroundColor: project.color }} aria-hidden="true" />
-        {project.name}
-      </h2>
-      <p className="list-note" role="status" tabIndex={-1} ref={statusLine}>
-        {note === undefined ? said : note}
-      </p>
-      {project.archived && <p className="notice">{t('app.planning.project.archivedNote')}</p>}
-      <dl className="described">
-        <dt>{t('app.planning.shared.client')}</dt>
-        <dd>{client?.name ?? t('app.planning.shared.noClient')}</dd>
-        <dt>{t('app.planning.project.status')}</dt>
-        <dd>{t(`app.planning.shared.status.${project.status}`)}</dd>
-        <dt>{t('app.planning.project.dates')}</dt>
-        <dd>{datesText(t, tag, project.start, project.end)}</dd>
-        <dt>{t('app.planning.shared.budget')}</dt>
-        <dd>
-          {project.budget === null
-            ? t('app.planning.shared.noBudget')
-            : project.budget.hours === null
-              ? t('app.planning.projects.budgetElsewhere')
-              : t('app.planning.shared.hours', { hours: project.budget.hours })}
-        </dd>
-      </dl>
-      {project.budget && <BudgetUse quota={project.budget.quotaId} hours={project.budget.hours} />}
+      <Typography variant="h5" component="h2" sx={{ mb: 1.5 }}>
+        <Coloured color={project.color}>{project.name}</Coloured>
+      </Typography>
+      <StatusLine ref={statusLine}>{note === undefined ? said : note}</StatusLine>
+      {project.archived && (
+        <Box sx={{ mb: 1.5 }}>
+          <Notice kind="info">{t('app.planning.project.archivedNote')}</Notice>
+        </Box>
+      )}
+      <Card sx={{ p: 2, mb: 4 }}>
+        <Facts className="described">
+          <div>
+            <dt>{t('app.planning.shared.client')}</dt>
+            <dd>{client?.name ?? t('app.planning.shared.noClient')}</dd>
+          </div>
+          <div>
+            <dt>{t('app.planning.project.status')}</dt>
+            <dd>
+              <ProjectState status={project.status} />
+            </dd>
+          </div>
+          <div>
+            <dt>{t('app.planning.project.dates')}</dt>
+            <dd>{datesText(t, tag, project.start, project.end)}</dd>
+          </div>
+          <div>
+            <dt>{t('app.planning.shared.budget')}</dt>
+            <dd>
+              {project.budget === null
+                ? t('app.planning.shared.noBudget')
+                : project.budget.hours === null
+                  ? t('app.planning.projects.budgetElsewhere')
+                  : t('app.planning.shared.hours', { hours: project.budget.hours })}
+            </dd>
+          </div>
+        </Facts>
+        {project.budget && <BudgetUse quota={project.budget.quotaId} hours={project.budget.hours} />}
+      </Card>
       <ProjectHours workspace={props.workspace} data={data} project={project} />
       {data.can.plan && <EditProject data={data} project={project} onChanged={changed} onNote={told} />}
     </>
@@ -126,19 +161,40 @@ function BudgetUse(props: { quota: string; hours: number | null }) {
   );
   const found = balance.data;
   if (found === null) return null;
-  const sentence = () => {
-    if (!found) return '';
+  const said = () => {
+    if (!found) return null;
     const used = found.used;
-    if (found.allowance === null && found.granted === 0) return t('app.planning.project.budgetUsed', { used });
+    if (found.allowance === null && found.granted === 0) {
+      return { text: t('app.planning.project.budgetUsed', { used }), share: null };
+    }
     const total = used + found.remaining;
-    return found.remaining < 0
-      ? t('app.planning.project.budgetOver', { used, total, over: -found.remaining })
-      : t('app.planning.project.budgetUse', { used, total, left: found.remaining });
+    const text =
+      found.remaining < 0
+        ? t('app.planning.project.budgetOver', { used, total, over: -found.remaining })
+        : t('app.planning.project.budgetUse', { used, total, left: found.remaining });
+    return { text, share: total > 0 ? used / total : used > 0 ? 2 : 0 };
   };
+  const use = said();
   return (
-    <Loaded loading={balance.loading && !found} problem={balance.problem} reload={balance.reload}>
-      {found && <p>{sentence()}</p>}
-    </Loaded>
+    <Box sx={{ mt: 2 }}>
+      <Loaded loading={balance.loading && !found} problem={balance.problem} reload={balance.reload}>
+        {use && (
+          <>
+            {/* The sentence says it: the bar is only seen. */}
+            {use.share !== null && (
+              <LinearProgress
+                aria-hidden="true"
+                variant="determinate"
+                value={Math.min(use.share, 1) * 100}
+                color={use.share > 1 ? 'error' : 'primary'}
+                sx={{ mb: 1 }}
+              />
+            )}
+            <Typography>{use.text}</Typography>
+          </>
+        )}
+      </Loaded>
+    </Box>
   );
 }
 
@@ -157,8 +213,6 @@ function ProjectHours(props: { workspace: string; data: PlanningData; project: P
   const { t, tag } = useI18n();
   const { library, products } = useClients();
   const { data, project } = props;
-  const weeksId = useId();
-  const peopleId = useId();
   const range = projectRange(project, todayIn(data.zone), data.weekStart);
   const people = usePlanPeople(data);
   const read = useApi(
@@ -207,7 +261,7 @@ function ProjectHours(props: { workspace: string; data: PlanningData; project: P
   const span = project.start && project.end ? 'both' : project.start ? 'start' : 'end';
   return (
     <>
-      <p>
+      <Typography sx={{ color: 'text.secondary' }}>
         {range.cut
           ? t('app.planning.project.rangeCut', {
               ...shown,
@@ -217,8 +271,8 @@ function ProjectHours(props: { workspace: string; data: PlanningData; project: P
             })
           : t('app.planning.project.range', shown)}
         {range.cut && project.budget ? ` ${t('app.planning.project.budgetAll')}` : ''}
-      </p>
-      <p className="field-hint">{t('app.planning.project.counted')}</p>
+      </Typography>
+      <Typography sx={{ mb: 2.5, color: 'text.secondary' }}>{t('app.planning.project.counted')}</Typography>
       <Loaded
         loading={(read.loading && !read.data) || (people.loading && !people.data)}
         problem={read.problem ?? people.problem}
@@ -229,9 +283,13 @@ function ProjectHours(props: { workspace: string; data: PlanningData; project: P
       >
         {read.data && people.data && (
           <>
-            <h2 id={peopleId}>{t('app.planning.project.people')}</h2>
+            <Typography variant="h2" sx={{ mb: 1.5 }}>
+              {t('app.planning.project.people')}
+            </Typography>
             <People found={read.data} rows={people.data} zone={data.zone} />
-            <h2 id={weeksId}>{t('app.planning.project.weeks')}</h2>
+            <Typography variant="h2" sx={{ mt: 4, mb: 1.5 }}>
+              {t('app.planning.project.weeks')}
+            </Typography>
             <Weeks found={read.data} caption={t('app.planning.project.weeks')} shown={shown} />
           </>
         )}
@@ -254,7 +312,7 @@ function Weeks(props: { found: Hours; caption: string; shown: { from: string; to
     tentative: found.tentative[index] ?? 0,
   }));
   const rows = weeks.filter((week) => week.hours > 0 || week.tentative > 0);
-  if (rows.length === 0) return <p>{t('app.planning.project.weeksNone', props.shown)}</p>;
+  if (rows.length === 0) return <Empty title={t('app.planning.project.weeksNone', props.shown)} />;
   const hoursText = (hours: number) => t('app.planning.shared.hours', { hours });
   return (
     <>
@@ -269,7 +327,11 @@ function Weeks(props: { found: Hours; caption: string; shown: { from: string; to
           { key: 'tentative', label: t('app.planning.project.tentative'), cell: (row) => hoursText(row.tentative) },
         ]}
       />
-      {rows.length < weeks.length && <p>{t('app.planning.project.weeksOthers', props.shown)}</p>}
+      {rows.length < weeks.length && (
+        <Typography sx={{ mt: 1.5, color: 'text.secondary' }}>
+          {t('app.planning.project.weeksOthers', props.shown)}
+        </Typography>
+      )}
     </>
   );
 }
@@ -348,7 +410,7 @@ function People(props: { found: Hours; rows: readonly PlanRow[]; zone: string })
               {person.role && (
                 <>
                   {' '}
-                  <span className="booking-status">{t('app.planning.shared.openRole')}</span>
+                  <Tag>{t('app.planning.shared.openRole')}</Tag>
                 </>
               )}
             </>
@@ -358,7 +420,7 @@ function People(props: { found: Hours; rows: readonly PlanRow[]; zone: string })
           key: 'allocations',
           label: t('app.planning.project.allocations'),
           cell: (person) => (
-            <ul className="planning-allocations">
+            <Plain>
               {[...person.allocations]
                 .sort((a, b) => a.first.localeCompare(b.first))
                 .map((allocation) => (
@@ -372,12 +434,12 @@ function People(props: { found: Hours; rows: readonly PlanRow[]; zone: string })
                     {allocation.tentative && (
                       <>
                         {' '}
-                        <span className="booking-status">{t('app.planning.shared.status.tentative')}</span>
+                        <Tag tone="warning">{t('app.planning.shared.status.tentative')}</Tag>
                       </>
                     )}
                   </li>
                 ))}
-            </ul>
+            </Plain>
           ),
         },
         {
@@ -427,8 +489,10 @@ function EditProject(props: {
   };
 
   return (
-    <section className="admin-section" aria-labelledby={id}>
-      <h2 id={id}>{t('app.planning.project.edit')}</h2>
+    <Box component="section" aria-labelledby={id} sx={{ mt: 4 }}>
+      <Typography variant="h2" id={id} sx={{ mb: 2 }}>
+        {t('app.planning.project.edit')}
+      </Typography>
       <ProjectForm
         key={JSON.stringify(project)}
         data={props.data}
@@ -436,17 +500,18 @@ function EditProject(props: {
         onSaved={props.onChanged}
         onNote={props.onNote}
       />
+      <Divider sx={{ my: 3, maxWidth: '28rem' }} />
       {refusal && (
-        <p className="field-error" role="alert">
-          {translator.formatProblem(refusal)}
-        </p>
+        <Box sx={{ mb: 1.5 }}>
+          <Notice kind="error">{translator.formatProblem(refusal)}</Notice>
+        </Box>
       )}
-      {!project.archived && <p className="field-hint">{t('app.planning.project.archiveHint')}</p>}
-      <p>
-        <button type="button" className="button" disabled={busy} onClick={() => void archive(!project.archived)}>
-          {t(project.archived ? 'app.planning.project.restore' : 'app.planning.project.archive')}
-        </button>
-      </p>
-    </section>
+      {!project.archived && (
+        <Typography sx={{ mb: 1.5, color: 'text.secondary' }}>{t('app.planning.project.archiveHint')}</Typography>
+      )}
+      <Button disabled={busy} onClick={() => void archive(!project.archived)}>
+        {t(project.archived ? 'app.planning.project.restore' : 'app.planning.project.archive')}
+      </Button>
+    </Box>
   );
 }

@@ -1,36 +1,51 @@
 /**
- * My leave (M10 spec §5.3), Leave's home page: the person's balances, their coming and waiting leave, and the form to
- * ask for more, filled in from a sentence when the organization's AI books. The list is of the person in People
- * (`resource_id`), so leave HR recorded for them is in it, and leave they recorded for others isn't.
+ * My leave (M10 spec §5.3), Leave's home page: the person's allowances, their coming and waiting leave, who is off
+ * today, and the form to ask for more, filled in from a sentence when the organization's AI books. The list is of the
+ * person in People (`resource_id`), so leave HR recorded for them is in it, and leave they recorded for others isn't.
+ * What changes elsewhere (an approval) shows without a reload.
  */
+import AddRounded from '@mui/icons-material/AddRounded';
+import EventNoteOutlined from '@mui/icons-material/EventNoteOutlined';
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Card from '@mui/material/Card';
+import MuiLink from '@mui/material/Link';
+import Stack from '@mui/material/Stack';
+import { styled } from '@mui/material/styles';
+import Typography from '@mui/material/Typography';
 import type { Problem } from '@open-scheduler/core';
 import { type Booking, type BookingAction, waitingFor, waitingText } from '@open-scheduler/core';
-import { Balances } from '@open-scheduler/react';
-import { useCallback, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { useFocusLater } from '../../admin/list';
+import { StatusLine } from '../../admin/status-line';
 import { dayStart } from '../../admin/zoned';
 import { problemOf, unwrap } from '../../api/problems';
 import type { AiProposeOut } from '../../api/types';
 import { useApi } from '../../api/use-api';
 import { useI18n } from '../../i18n/provider';
 import { BookIt, draftLine } from '../../pages/book-it';
-import { API_BASE } from '../../pages/workspace';
 import { dateIn } from '../../pages/workspace-today';
-import { usePlugins } from '../../plugins/load';
 import { decideBooking, stale } from '../../reads/decide';
 import { readAll } from '../../reads/pages';
+import { StatusChip } from '../../reads/rows';
 import { useClients } from '../../session/session';
+import { TOUCH } from '../../theme/theme';
 import { ConfirmButton } from '../../ui/confirm-button';
 import { Loaded } from '../../ui/loaded';
+import { Notice } from '../../ui/notice';
 import { Page } from '../../ui/page';
+import { type Bridge, readAllowances, readBridges, SHOWN } from './balances';
+import { BalanceCard, BridgeCard, CardComing, Cards, howFar, NextCard } from './cards';
 import { type LeaveData, type LeavePerson, useLeave } from './data';
-import { daysOf } from './dates';
+import { type Days, daysOf } from './dates';
 import { LeaveDays } from './days';
+import { useChanges } from './live';
 import { NotInPeople } from './not-in-people';
+import { OffTodayCard, useOffToday } from './off-today';
 import type { BuiltinPageProps } from './pages';
+import { paletteOf, Quiet, tint, typeText } from './parts';
 import { RequestDialog, type RequestInitial, savedText } from './request';
-import { leaveRegistry } from './words';
 
 /** The library's widest window. */
 const AHEAD_DAYS = 400;
@@ -42,20 +57,22 @@ interface Mine {
 
 export function HomePage(props: BuiltinPageProps) {
   const { t, tag, zone } = useI18n();
-  const { library, ai, connection } = useClients();
-  const { registry } = usePlugins(props.organization);
+  const { library, ai } = useClients();
   const leave = useLeave(props.workspace);
   const { data } = leave;
   const own = data?.own ?? null;
   const [asking, setAsking] = useState<RequestInitial | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  // Counts the times the allowances are read again: they are their own component's.
+  const [round, setRound] = useState(0);
   const status = useRef<HTMLParagraphElement>(null);
   const aiStatus = useApi((signal) => unwrap(ai.GET('/v1/plugins/ai/status', { signal })), [ai]);
-  const getHeaders = useCallback(() => connection.headers(), [connection]);
+  const off = useOffToday(props.workspace, data?.zone ?? null);
 
   const mine = useApi(
-    async (signal): Promise<Mine[]> => {
-      if (!data || !own) return [];
+    // Undefined until it's known whose: an empty list would say that nothing is planned.
+    async (signal): Promise<Mine[] | undefined> => {
+      if (!data || !own) return undefined;
       const from = dayStart(dateIn(data.zone), data.zone);
       const to = new Date(Date.parse(from) + AHEAD_DAYS * 86_400_000).toISOString();
       const allowed: Record<string, readonly BookingAction[]> = {};
@@ -86,6 +103,13 @@ export function HomePage(props: BuiltinPageProps) {
     [library, props.workspace, data?.zone, own?.id],
   );
 
+  const refresh = () => {
+    mine.reload();
+    setRound((value) => value + 1);
+    off.read.reload();
+  };
+  useChanges(props.workspace, data !== undefined, refresh);
+
   const drafted = ({ draft, labels }: AiProposeOut) => {
     if (!data || !draft) return;
     const line = draftLine({ draft, labels }, t, tag, data.zone, zone);
@@ -103,55 +127,71 @@ export function HomePage(props: BuiltinPageProps) {
   const saved = (booking: Booking, person: LeavePerson) => {
     setAsking(null);
     setNote(savedText(t, booking, person, own));
-    mine.reload();
+    refresh();
   };
+  const mayAsk = data !== undefined && (own !== null || data.can.bookOthers);
+  const askLabel = t(data?.can.bookOthers ? 'app.leave.home.record' : 'app.leave.home.request');
 
   return (
-    <Page title={props.title} className="leave-home">
-      <p className="list-note" role="status" tabIndex={-1} ref={status}>
-        {note}
-      </p>
+    <Page
+      wide
+      title={props.title}
+      actions={
+        mayAsk && (
+          <Button variant="contained" color="primary" startIcon={<AddRounded />} onClick={() => setAsking({})}>
+            {askLabel}
+          </Button>
+        )
+      }
+    >
+      <StatusLine ref={status}>{note}</StatusLine>
       <Loaded loading={leave.loading && !data} problem={leave.problem} reload={leave.reload}>
         {data && (
-          <>
+          <Stack sx={{ gap: 2 }}>
             {!own && <NotInPeople organization={props.organization} />}
-            {(own || data.can.bookOthers) && (
-              <div className="leave-home-ask">
-                <button type="button" className="button primary" onClick={() => setAsking({})}>
-                  {t(data.can.bookOthers ? 'app.leave.home.record' : 'app.leave.home.request')}
-                </button>
-                {aiStatus.data?.booking === true && <BookIt workspace={props.workspace} onDraft={drafted} />}
-              </div>
-            )}
+            {mayAsk && aiStatus.data?.booking === true && <BookIt workspace={props.workspace} onDraft={drafted} />}
             {own && (
-              <>
-                <Balances
-                  workspace={props.workspace}
-                  resource={own.id}
-                  apiBase={API_BASE}
-                  locale={tag}
-                  theme="auto"
-                  getHeaders={getHeaders}
-                  registry={leaveRegistry(registry)}
-                  live
-                  bridgeDays
-                  className="workspace-balances"
-                />
-                <h2 id="leave-upcoming">{t('app.leave.home.upcoming')}</h2>
-                <Loaded loading={mine.loading && !mine.data} problem={mine.problem} reload={mine.reload}>
-                  <Upcoming
-                    rows={mine.data ?? []}
-                    data={data}
-                    organization={props.organization}
-                    onChanged={(text) => {
-                      setNote(text);
-                      mine.reload();
-                    }}
-                    onLast={() => status.current?.focus()}
-                  />
-                </Loaded>
-              </>
+              <MyCards
+                workspace={props.workspace}
+                data={data}
+                person={own.id}
+                today={off.today}
+                mine={mine.data}
+                failed={mine.problem !== null}
+                round={round}
+                onTake={(days) => setAsking({ days })}
+              />
             )}
+            <Beside>
+              {own && (
+                <Card component="section" aria-labelledby="leave-upcoming">
+                  <Typography id="leave-upcoming" variant="h3" component="h2" sx={{ px: 2.5, pt: 2, pb: 1 }}>
+                    {t('app.leave.home.upcoming')}
+                  </Typography>
+                  <Box sx={{ '& > .read-loading, & > .read-problem': { mx: 2.5, mb: 2 } }}>
+                    <Loaded loading={!mine.data && !mine.problem} problem={mine.problem} reload={mine.reload}>
+                      <Upcoming
+                        rows={mine.data ?? []}
+                        data={data}
+                        organization={props.organization}
+                        today={off.today}
+                        ask={<Button onClick={() => setAsking({})}>{askLabel}</Button>}
+                        onChanged={(text) => {
+                          setNote(text);
+                          refresh();
+                        }}
+                        onLost={() => status.current?.focus()}
+                      />
+                    </Loaded>
+                  </Box>
+                </Card>
+              )}
+              <OffTodayCard
+                off={off}
+                data={data}
+                calendar={`/o/${encodeURIComponent(props.organization)}/leave/calendar`}
+              />
+            </Beside>
             {asking && (
               <RequestDialog
                 organization={props.organization}
@@ -162,23 +202,184 @@ export function HomePage(props: BuiltinPageProps) {
                 onSaved={saved}
               />
             )}
-          </>
+          </Stack>
         )}
       </Loaded>
     </Page>
   );
 }
 
+/** The person's leave, with who is off today beside it where there is room. */
+const Beside = styled('div')(({ theme }) => ({
+  display: 'grid',
+  gridTemplateColumns: 'minmax(0, 1fr)',
+  gap: 16,
+  alignItems: 'start',
+  [theme.breakpoints.up('lg')]: {
+    // As wide as one of four cards over it, so their edges stand under each other.
+    '&:has(> :nth-of-type(2))': { gridTemplateColumns: 'minmax(0, 1fr) max(300px, (100% - 48px) / 4)' },
+  },
+}));
+
+const none: readonly Bridge[] = [];
+
+/** The cards over the lists: the allowances, the next time off, and days worth taking. */
+function MyCards(props: {
+  workspace: string;
+  data: LeaveData;
+  person: string;
+  today: string | null;
+  /** The person's coming leave; undefined until it's read. */
+  mine: readonly Mine[] | undefined;
+  /** It couldn't be read, or not again after a change: the list says so, and no card tells of what may be gone. */
+  failed: boolean;
+  round: number;
+  onTake(days: Days): void;
+}) {
+  const { t, tag } = useI18n();
+  const { library } = useClients();
+  const { workspace, data, person, today, mine } = props;
+  const [all, setAll] = useState(false);
+  const allowances = useApi(
+    (signal) => readAllowances(library, data, person, all ? Number.POSITIVE_INFINITY : SHOWN, signal),
+    [library, data, person, all, props.round],
+  );
+  const bridges = useApi(
+    async (signal) => (today ? readBridges(library, workspace, person, today, tag, signal) : none),
+    [library, workspace, person, today, tag],
+  );
+  const booked = mine?.map(({ booking }) => daysOf(booking.start, booking.end, data.zone));
+  const [first, ...others] = booked
+    ? (bridges.data ?? none).filter(
+        ({ take }) => !take.some((day) => booked.some((days) => days.first <= day && day <= days.last)),
+      )
+    : none;
+  return (
+    <Box sx={{ mb: 1 }}>
+      <Cards aria-label={t('ui.balances.title')}>
+        {allowances.data
+          ? allowances.data.shown.flatMap((cards) =>
+              cards.map((card) => <BalanceCard key={`${card.quota.id} ${card.balance.period_start}`} {...card} />),
+            )
+          : allowances.loading && <CardComing />}
+        {mine && today && !props.failed ? (
+          <NextCard
+            booking={mine.find(({ booking }) => Date.parse(booking.end) > Date.now())?.booking}
+            data={data}
+            today={today}
+          />
+        ) : (
+          !props.failed && <CardComing />
+        )}
+        {first && <BridgeCard bridges={[first, ...others]} onTake={props.onTake} />}
+      </Cards>
+      {allowances.problem && (
+        <Box sx={{ mt: 2 }}>
+          <Notice
+            kind="error"
+            action={
+              <Button size="small" variant="text" color="inherit" onClick={allowances.reload}>
+                {t('app.retry')}
+              </Button>
+            }
+          >
+            {t('ui.balances.failed')}
+          </Notice>
+        </Box>
+      )}
+      {allowances.data && (all || allowances.data.more) && (
+        <Button size="small" variant="text" color="primary" sx={{ mt: 1 }} onClick={() => setAll(!all)}>
+          {t(all ? 'ui.balances.show_fewer' : 'ui.balances.show_all')}
+        </Button>
+      )}
+    </Box>
+  );
+}
+
+/** "Jan 25" as a small tile in the leave type's colour, the month over the day. */
+function DateTile(props: { start: string; zone: string; color: string | undefined }) {
+  const { tag } = useI18n();
+  const at = new Date(props.start);
+  const part = (options: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat(tag, { ...options, timeZone: props.zone }).format(at);
+  return (
+    <Box
+      aria-hidden="true"
+      sx={(theme) => {
+        const color = props.color ?? paletteOf(theme).text.secondary;
+        return {
+          width: 48,
+          py: 0.75,
+          borderRadius: 1,
+          textAlign: 'center',
+          bgcolor: tint(color, 13),
+          color: typeText(color)(theme),
+        };
+      }}
+    >
+      <Box sx={{ typography: 'caption', fontWeight: 600, lineHeight: 1.2 }}>{part({ month: 'short' })}</Box>
+      <Box sx={{ fontSize: 18, fontWeight: 650, lineHeight: 1.2, fontVariantNumeric: 'tabular-nums' }}>
+        {part({ day: 'numeric' })}
+      </Box>
+    </Box>
+  );
+}
+
+/** The rows share their columns, so the chips and the buttons stand under each other. */
+const List = styled('ul')(({ theme }) => ({
+  display: 'grid',
+  gridTemplateColumns: 'auto minmax(0, 1fr)',
+  margin: 0,
+  padding: 0,
+  listStyle: 'none',
+  // The status follows the text, however wide the window is; what is left over is before the button.
+  [theme.breakpoints.up('md')]: { gridTemplateColumns: 'auto minmax(0, 30rem) minmax(max-content, 1fr) auto' },
+}));
+
+const Row = styled('li')(({ theme }) => ({
+  position: 'relative',
+  display: 'grid',
+  gridColumn: '1 / -1',
+  gridTemplateColumns: 'subgrid',
+  alignItems: 'center',
+  gap: '8px 16px',
+  padding: '12px 20px',
+  borderTop: `1px solid ${paletteOf(theme).divider}`,
+  [theme.breakpoints.up('md')]: { columnGap: 24 },
+}));
+
+/**
+ * What stands beside the date: columns of the list, or on a phone the text with its button beside it. A button too long
+ * for that (a German one, or on a narrow phone) goes under the text instead of breaking the leave's name.
+ */
+const Entry = styled('div')(({ theme }) => ({
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'center',
+  gap: '8px 16px',
+  minWidth: 0,
+  '& > :nth-of-type(1)': { flex: '1 1 7.25rem', minWidth: 0 },
+  '& > :nth-of-type(2)': { order: 2, flexBasis: '100%' },
+  '& > :nth-of-type(3)': { order: 1, maxWidth: '100%' },
+  // Above the link, which has the whole row for a finger.
+  '& > :nth-of-type(3) > *': { position: 'relative', zIndex: 1 },
+  [theme.breakpoints.up('md')]: { display: 'contents', '& > :nth-of-type(n)': { order: 0 } },
+}));
+
 function Upcoming(props: {
   rows: readonly Mine[];
   data: LeaveData;
   organization: string;
+  /** The company's day it is; null until it's known. */
+  today: string | null;
+  /** The way to ask, shown when there's nothing in the list. */
+  ask: ReactNode;
   /** The list says something else now: what to tell, and it's read again. */
   onChanged(text: string): void;
-  /** The row that had the focus is gone, and no other can take it. */
-  onLast(): void;
+  /** What had the focus is gone, and nothing else in the list can take it. */
+  onLost(): void;
 }) {
-  const { t, translator } = useI18n();
+  const { t, tag, translator } = useI18n();
   const { library } = useClients();
   const { data } = props;
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
@@ -188,20 +389,28 @@ function Upcoming(props: {
   const later = useFocusLater();
   const rows = props.rows.filter((row) => !gone.has(row.booking.id));
 
+  // The empty list's button opened the form, which gave the focus back to it: it goes once the new leave is listed.
+  const empty = rows.length === 0;
+  const wasEmpty = useRef(empty);
+  useEffect(() => {
+    if (wasEmpty.current && !empty && document.activeElement === document.body) props.onLost();
+    wasEmpty.current = empty;
+  });
+
   const cancel = async (booking: Booking) => {
     setBusy(booking.id);
     setRefusal(null);
     try {
       await decideBooking(library, booking.id, 'cancel', booking.version);
       const row = list.current?.querySelector(`li[data-row="${CSS.escape(booking.id)}"]`);
-      const buttons = [...(list.current?.querySelectorAll<HTMLElement>('li > button') ?? [])];
+      const buttons = [...(list.current?.querySelectorAll<HTMLElement>('li button') ?? [])];
       const after = (button: HTMLElement) =>
         row ? (row.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 : false;
       const others = buttons.filter((button) => !row?.contains(button));
       const target = others.find(after) ?? others.at(-1);
       setGone((before) => new Set([...before, booking.id]));
       props.onChanged(t(booking.status === 'requested' ? 'app.leave.home.withdrawn' : 'app.leave.home.cancelled'));
-      later(() => (target ? target.focus() : props.onLast()));
+      later(() => (target ? target.focus() : props.onLost()));
     } catch (error) {
       const found = problemOf(error);
       if (found.handled) return;
@@ -212,46 +421,96 @@ function Upcoming(props: {
     }
   };
 
-  if (rows.length === 0) return <p>{t('app.leave.home.none')}</p>;
+  if (empty) {
+    return (
+      <Quiet
+        icon={<EventNoteOutlined fontSize="small" />}
+        title={t('app.leave.home.none')}
+        text={t('app.leave.home.noneHint')}
+        action={props.ask}
+      />
+    );
+  }
   return (
-    <ul className="booking-list" aria-labelledby="leave-upcoming" ref={list}>
+    <List aria-labelledby="leave-upcoming" ref={list}>
       {rows.map(({ booking, allowed }) => {
         const type = data.types.find((item) => item.id === booking.booking_type_id);
         // Managers can't see private leave, so whatever the step is called, HR approves it.
         const waiting = waitingFor(booking, type);
         const waits = waiting && type?.privacy === 'private' ? t('app.leave.home.waitsHr') : waitingText(waiting, t);
         const requested = booking.status === 'requested';
+        const started = Date.parse(booking.start) <= Date.now();
         // Leave that has started is HR's to change: cancelling it would give back days already taken.
-        const mayCancel = allowed.includes('cancel') && (requested || Date.parse(booking.start) > Date.now());
+        const mayCancel = allowed.includes('cancel') && (requested || !started);
         return (
-          <li key={booking.id} className="booking-row" data-row={booking.id}>
-            <div className="booking-row-main">
-              <Link
-                to={`/o/${encodeURIComponent(props.organization)}/bookings/${encodeURIComponent(booking.id)}`}
-                className="booking-row-title"
+          <Row key={booking.id} data-row={booking.id}>
+            <DateTile start={booking.start} zone={data.zone} color={type?.color} />
+            <Entry>
+              <Box sx={{ minWidth: 0 }}>
+                <MuiLink
+                  component={Link}
+                  to={`/o/${encodeURIComponent(props.organization)}/bookings/${encodeURIComponent(booking.id)}`}
+                  variant="subtitle1"
+                  underline="hover"
+                  sx={{
+                    color: 'text.primary',
+                    fontWeight: 600,
+                    overflowWrap: 'anywhere',
+                    [TOUCH]: { '&::after': { content: '""', position: 'absolute', inset: 0 } },
+                  }}
+                >
+                  {type?.name ?? t('app.names.unknown')}
+                </MuiLink>
+                <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                  <LeaveDays start={booking.start} end={booking.end} zone={data.zone} />
+                  {props.today && !started && (
+                    <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>
+                      {' · '}
+                      {howFar(daysOf(booking.start, booking.end, data.zone).first, props.today, tag)}
+                    </Box>
+                  )}
+                </Typography>
+              </Box>
+              <Box
+                sx={{
+                  display: 'flex',
+                  flexFlow: { xs: 'row wrap', md: 'column' },
+                  alignItems: { xs: 'center', md: 'flex-start' },
+                  gap: { xs: 1, md: 0.5 },
+                }}
               >
-                {type?.name ?? t('app.names.unknown')}
-              </Link>
-              <LeaveDays start={booking.start} end={booking.end} zone={data.zone} />
-              <span className={`booking-status status-${booking.status}`}>{t(`app.status.${booking.status}`)}</span>
-              {waits && <span className="leave-waits">{waits}</span>}
-            </div>
-            {mayCancel && (
-              <ConfirmButton
-                label={t(requested ? 'app.leave.home.withdraw' : 'app.booking.cancel')}
-                confirm={t(requested ? 'app.leave.home.withdrawConfirm' : 'app.booking.cancelConfirm')}
-                disabled={busy !== null}
-                onConfirm={() => void cancel(booking)}
-              />
-            )}
+                <StatusChip status={booking.status} />
+                {waits && (
+                  <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+                    {waits}
+                  </Typography>
+                )}
+              </Box>
+              {/* Beside a list of its own, a button without its edge: the edge is a phone's, where nothing hovers. */}
+              <Box
+                sx={{
+                  justifySelf: 'end',
+                  '& > button': { borderColor: { md: 'transparent' }, color: { md: 'text.secondary' } },
+                }}
+              >
+                {mayCancel && (
+                  <ConfirmButton
+                    label={t(requested ? 'app.leave.home.withdraw' : 'app.booking.cancel')}
+                    confirm={t(requested ? 'app.leave.home.withdrawConfirm' : 'app.booking.cancelConfirm')}
+                    disabled={busy !== null}
+                    onConfirm={() => void cancel(booking)}
+                  />
+                )}
+              </Box>
+            </Entry>
             {refusal?.id === booking.id && (
-              <p className="notice problem" role="alert">
-                {translator.formatProblem(refusal.problem)}
-              </p>
+              <Box sx={{ gridColumn: '1 / -1' }}>
+                <Notice kind="error">{translator.formatProblem(refusal.problem)}</Notice>
+              </Box>
             )}
-          </li>
+          </Row>
         );
       })}
-    </ul>
+    </List>
   );
 }

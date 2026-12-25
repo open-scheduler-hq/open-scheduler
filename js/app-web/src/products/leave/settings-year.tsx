@@ -3,7 +3,8 @@
  * carries over. What the form doesn't show of a stored setting (how it's pro-rated, an expiry in days) is sent back as
  * it is.
  */
-
+import Box from '@mui/material/Box';
+import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { formProblem } from '../../admin/refusal';
 import { unwrap } from '../../api/problems';
@@ -92,14 +93,18 @@ export function LeaveYearSection(props: { data: LeaveData; reload(): void }) {
   return (
     <Section title={t('app.leave.settings.year')} status={status}>
       {quotas.map((quota) => (
-        <div key={quota.id}>
-          {quotas.length > 1 && <h3>{quota.name}</h3>}
+        <Box key={quota.id} sx={{ '& + &': { mt: 3 } }}>
+          {quotas.length > 1 && (
+            <Typography variant="h3" sx={{ mb: 1.5 }}>
+              {quota.name}
+            </Typography>
+          )}
           <YearForm
             key={JSON.stringify([quota.year_start_month, quota.pro_rate, quota.carry_over])}
             quota={quota}
             onSave={(form) => save(quota, form)}
           />
-        </div>
+        </Box>
       ))}
       {question}
     </Section>

@@ -2,17 +2,21 @@
  * The allowances per location in Leave's Settings (M10 spec §3.4, §5.3). Each write locks People's directory, so the
  * changed ones are sent one after another; a refusal leaves the saved ones saved and names the location that isn't.
  */
+import Box from '@mui/material/Box';
 import { useRef } from 'react';
 import { formProblem } from '../../admin/refusal';
+import { FRAMED } from '../../admin/rows';
 import { ApiProblem, unwrap } from '../../api/problems';
 import { useApi } from '../../api/use-api';
 import { useI18n } from '../../i18n/provider';
 import { useClients } from '../../session/session';
+import { Empty } from '../../ui/empty';
 import { Field, FieldGroup } from '../../ui/field';
 import { Form } from '../../ui/form';
 import { Loaded } from '../../ui/loaded';
 import { Section, useStatus } from '../parts/section';
 import type { LeaveData } from './data';
+import { Hint } from './parts';
 
 /** The server's largest allowance. */
 export const MOST_DAYS = 1000;
@@ -82,11 +86,13 @@ export function AllowancesSection(props: { data: LeaveData }) {
 
   return (
     <Section title={t('app.leave.settings.allowances')} status={status}>
-      <p className="field-hint">{t('app.leave.settings.allowancesHint')}</p>
+      <Box sx={{ mb: 2 }}>
+        <Hint>{t('app.leave.settings.allowancesHint')}</Hint>
+      </Box>
       <Loaded loading={read.loading && !read.data} problem={read.problem} reload={read.reload}>
         {read.data &&
           (read.data.locations.length === 0 ? (
-            <p>{t('app.leave.settings.noLocations')}</p>
+            <Empty title={t('app.leave.settings.noLocations')} />
           ) : (
             <Form label={t('app.leave.settings.allowances')} submit={t('app.save')} onSubmit={save}>
               {quotas.map((quota) => (
@@ -94,7 +100,7 @@ export function AllowancesSection(props: { data: LeaveData }) {
                   key={quota.id}
                   name={quota.id}
                   legend={t('app.leave.settings.perYear', { name: quota.name })}
-                  className="leave-amounts"
+                  sx={FRAMED}
                 >
                   {read.data?.locations.map((location) => (
                     <Field

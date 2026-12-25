@@ -7,6 +7,9 @@
  * 100 % says so in words: "10 h of 8: over". The days come from the plan's utilization by day; an account that is
  * nobody in People is told so.
  */
+import Box from '@mui/material/Box';
+import MuiLink from '@mui/material/Link';
+import Typography from '@mui/material/Typography';
 import { type Booking, type UtilizationValue, utilizationLevel } from '@open-scheduler/core';
 import { useId } from 'react';
 import { Link } from 'react-router';
@@ -16,11 +19,15 @@ import { useApi } from '../../api/use-api';
 import { useI18n } from '../../i18n/provider';
 import { canWritePeople, useDirectory } from '../../people/directory';
 import { readAll } from '../../reads/pages';
+import { Rows, StatusChip } from '../../reads/rows';
 import { useClients } from '../../session/session';
+import { Empty } from '../../ui/empty';
 import { Loaded } from '../../ui/loaded';
-import { Page } from '../../ui/page';
+import { Notice } from '../../ui/notice';
+import { Page, Readable } from '../../ui/page';
 import type { BuiltinPageProps } from '../builtin';
 import { type PlanningData, usePlanning } from './data';
+import { Coloured, Plain, Tag } from './parts';
 import { addDays, weekStartOf } from './weeks';
 
 /** Hours as the pages write them: to the hundredth. */
@@ -45,13 +52,15 @@ function hoursOn(
 export function MySchedulePage(props: BuiltinPageProps) {
   const plan = usePlanning(props.organization, props.workspace);
   return (
-    <Page title={props.title}>
+    <Page wide title={props.title}>
       <Loaded loading={plan.loading && !plan.data} problem={plan.problem} reload={plan.reload}>
         {plan.data &&
           (plan.data.ownPerson === null ? (
             <NotInPeople organization={props.organization} />
           ) : (
-            <Weeks workspace={props.workspace} data={plan.data} own={plan.data.ownPerson} />
+            <Readable>
+              <Weeks workspace={props.workspace} data={plan.data} own={plan.data.ownPerson} />
+            </Readable>
           ))}
       </Loaded>
     </Page>
@@ -62,15 +71,17 @@ function NotInPeople(props: { organization: string }) {
   const { t } = useI18n();
   const mayLink = canWritePeople(useDirectory());
   return (
-    <p className="notice">
+    <Notice kind="info">
       {t('app.planning.mine.notInPeople')}
       {mayLink && (
         <>
           {' '}
-          <Link to={`/o/${encodeURIComponent(props.organization)}/people`}>{t('app.planning.mine.openPeople')}</Link>
+          <MuiLink component={Link} to={`/o/${encodeURIComponent(props.organization)}/people`}>
+            {t('app.planning.mine.openPeople')}
+          </MuiLink>
         </>
       )}
-    </p>
+    </Notice>
   );
 }
 
@@ -204,78 +215,83 @@ function Week(props: {
   });
   const any = days.some((day) => day.state !== 'off' && day.planned.length > 0);
   return (
-    <section aria-labelledby={id}>
-      <h2 id={id}>{props.title}</h2>
+    <Box component="section" aria-labelledby={id} sx={{ mb: 4 }}>
+      <Typography variant="h2" id={id} sx={{ mb: 1.5 }}>
+        {props.title}
+      </Typography>
       {any ? (
-        <ul className="booking-list planning-days">
+        <Rows>
           {days.map(({ day, state, value, planned }) => {
             const total = planned.reduce((sum, each) => sum + (each.hours ?? 0), 0);
             // Over as the strip decides, in its hours and said in words: the line's colour only repeats it.
             const over = value !== undefined && utilizationLevel(value) === 'over';
             return (
-              <li
-                key={day}
-                className="booking-row planning-day"
-                data-day={day}
-                aria-current={day === props.today ? 'date' : undefined}
-              >
-                <div className="booking-row-main">
-                  <h3 className="booking-row-title">{named.format(new Date(`${day}T00:00:00Z`))}</h3>
-                  {day === props.today && <span className="booking-status">{t('app.planning.mine.today')}</span>}
-                  {state === 'off' && <span>{t('app.planning.mine.dayOff')}</span>}
-                  {state === 'away' && <span>{t('app.planning.mine.away')}</span>}
-                </div>
-                {state !== 'off' && (
-                  <div className="planning-day-plan">
+              <li key={day} data-day={day} aria-current={day === props.today ? 'date' : undefined}>
+                <Box
+                  sx={{
+                    flex: { xs: '1 1 100%', sm: '0 0 17rem' },
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    columnGap: 1,
+                    // The days off stand back.
+                    color: state === 'off' ? 'text.secondary' : 'text.primary',
+                  }}
+                >
+                  <Typography variant="subtitle1" component="h3" sx={state === 'off' ? { fontWeight: 400 } : undefined}>
+                    {named.format(new Date(`${day}T00:00:00Z`))}
+                  </Typography>
+                  {day === props.today && <Tag tone="primary">{t('app.planning.mine.today')}</Tag>}
+                  {state === 'away' && <Tag>{t('app.planning.mine.away')}</Tag>}
+                </Box>
+                {state === 'off' ? (
+                  <Typography sx={{ color: 'text.secondary' }}>{t('app.planning.mine.dayOff')}</Typography>
+                ) : (
+                  <Box sx={{ flex: '1 1 16rem', minWidth: 0, display: 'grid', gap: 0.5 }}>
                     {planned.length === 0 ? (
-                      <p className="planning-day-line">{t('app.planning.mine.free')}</p>
+                      <Typography sx={{ color: 'text.secondary' }}>{t('app.planning.mine.free')}</Typography>
                     ) : (
-                      <ul className="planning-allocations">
+                      <Plain>
                         {planned.map((each) => (
-                          <li key={each.id}>
-                            <span className="type-name">
-                              {each.color && (
-                                <span className="swatch" style={{ backgroundColor: each.color }} aria-hidden="true" />
-                              )}
-                              {each.project}
-                              {each.hours !== null && (
-                                <span>{t('app.planning.shared.hours', { hours: hundredths(each.hours) })}</span>
-                              )}
-                              {each.tentative && (
-                                <span className="booking-status">{t('app.planning.shared.status.tentative')}</span>
-                              )}
-                              {each.requested && (
-                                <span className="booking-status status-requested">{t('app.status.requested')}</span>
-                              )}
-                            </span>
-                          </li>
+                          <Box
+                            component="li"
+                            key={each.id}
+                            sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 1 }}
+                          >
+                            <Coloured color={each.color}>{each.project}</Coloured>
+                            {each.hours !== null && (
+                              <Box component="span" sx={{ color: 'text.secondary' }}>
+                                {t('app.planning.shared.hours', { hours: hundredths(each.hours) })}
+                              </Box>
+                            )}
+                            {each.tentative && <Tag tone="warning">{t('app.planning.shared.status.tentative')}</Tag>}
+                            {each.requested && <StatusChip status="requested" />}
+                          </Box>
                         ))}
-                      </ul>
+                      </Plain>
                     )}
                     {over && value ? (
-                      <p className="planning-day-line planning-day-over">
+                      <Typography className="planning-day-over" sx={{ color: 'error.main', fontWeight: 600 }}>
                         {t('app.planning.mine.over', {
                           hours: hundredths(value.booked),
                           working: hundredths(value.available),
                         })}
-                      </p>
+                      </Typography>
                     ) : (
                       planned.length > 1 &&
                       state === 'working' && (
-                        <p className="planning-day-line">
-                          {t('app.planning.mine.total', { hours: hundredths(total) })}
-                        </p>
+                        <Typography>{t('app.planning.mine.total', { hours: hundredths(total) })}</Typography>
                       )
                     )}
-                  </div>
+                  </Box>
                 )}
               </li>
             );
           })}
-        </ul>
+        </Rows>
       ) : (
-        <p>{t('app.planning.mine.nothing')}</p>
+        <Empty title={t('app.planning.mine.nothing')} />
       )}
-    </section>
+    </Box>
   );
 }

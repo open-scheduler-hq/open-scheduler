@@ -135,12 +135,19 @@ test('Leave: asked for, approved by the manager and HR, reported; sick leave a c
   // Emma asks for Monday to Wednesday midday.
   const emma = await pageOf(browser, page, found.emma, t, locale);
   await emma.goto(`${base}/leave`);
-  await emma.getByRole('button', { name: t('app.leave.home.request'), exact: true }).click();
+  // The page's own; the empty list has the same one.
+  await emma
+    .getByRole('button', { name: t('app.leave.home.request'), exact: true })
+    .first()
+    .click();
   dialog = emma.getByRole('dialog');
   await choose(dialog.getByLabel(t('app.leave.request.type')), words.vacation);
   await setDay(dialog.getByLabel(t('app.leave.request.first'), { exact: true }), monday);
   await setDay(dialog.getByLabel(t('app.leave.request.last'), { exact: true }), wednesday);
-  await choose(dialog.getByLabel(t('app.leave.request.lastPart')), { value: 'am' });
+  await dialog
+    .getByRole('group', { name: t('app.leave.request.lastPart') })
+    .getByRole('button', { name: t('app.leave.request.lastPart.am'), exact: true })
+    .click();
   await expect(dialog.getByText(words.days, { exact: true })).toBeVisible();
   await expect(dialog.getByRole('status')).toContainText(words.left);
   await dialog.getByRole('button', { name: t('app.leave.request.submit'), exact: true }).click();

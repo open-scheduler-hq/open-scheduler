@@ -9,9 +9,7 @@
 @import "./old/account.css" layer(old);
 @import "./old/admin.css" layer(old);
 @import "./old/people.css" layer(old);
-@import "./old/leave.css" layer(old);
 @import "./old/equipment.css" layer(old);
-@import "./old/planning.css" layer(old);
 @import "./plugins.css";
 @import "../theme/page.css";
 @import "../theme/elements.css";

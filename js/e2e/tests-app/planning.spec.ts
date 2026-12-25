@@ -1,11 +1,12 @@
 /**
  * Resource planning (M10 spec §7; §1.4 items 2 and 5; §12), each in an organization of its own in Germany, once in
- * English on a desktop and once in German on a phone (the plan's zone is Berlin's, the browser's UTC).
+ * English on a desktop and once in German on a phone (the plan's zone is Berlin's, the browser's UTC). The first also
+ * in German on a desktop, where the days are typed into the pickers in the German order (M11 plan).
  *
  * From an empty organization: the admin adds Planning through its wizard (teams, hours a day, a first project) and
  * three people; a planner, who has Planning's Planner role and is no admin, adds a client in Settings and a project of
  * it with a 200-hour budget on Projects; on the Schedule adds an open role and allocates two people and the open role
- * by drawing on their rows (on a phone, drawing one day and typing the last in Planning's dialog); swaps a person into
+ * by drawing on their rows (in German, drawing one day and typing the last in Planning's dialog); swaps a person into
  * the open role, which takes her over 100 %, in red on her row's utilization strip; reads the project's planned hours
  * against its budget on its page, and the over-100 % cell in the Reports' heatmap. The API agrees: the allocation
  * moved, the budget's balance, the planned hours; the planner can't delete a project or add a plan.
@@ -204,22 +205,22 @@ async function plannerRoles(alice: Api, organization: string): Promise<string[]>
 
 /**
  * Draws on `who`'s row from `first` to `last` until Planning's dialog opens (the timeline may still be reading when
- * the first drawing ends); on a phone only `first` is drawn and `last` typed in the dialog.
+ * the first drawing ends); `typed`: only `first` is drawn, and `last` typed in the dialog.
  */
-async function drawAllocation(page: Page, t: T, who: string, first: string, last: string, phone: boolean) {
+async function drawAllocation(page: Page, t: T, who: string, first: string, last: string, typed: boolean) {
   const dialog = page.getByRole('dialog', { name: t('app.planning.allocate.title') });
   await expect(async () => {
     if (!(await dialog.isVisible())) {
       // The row in the middle of the window: on a phone the open roles and the teams above it push it below the fold,
       // and one that is on screen already may stand under the header or the bar.
       await (await row(page, who)).evaluate((element) => element.scrollIntoView({ block: 'center' }));
-      await drawDays(page, who, first, phone ? first : last);
+      await drawDays(page, who, first, typed ? first : last);
     }
     await expect(dialog).toBeVisible({ timeout: 2_000 });
   }).toPass({ timeout: 20_000 });
   await expectDay(dialog.getByLabel(t('app.planning.allocate.first'), { exact: true }), first);
   const lastDay = dialog.getByLabel(t('app.planning.allocate.last'), { exact: true });
-  if (phone) await setDay(lastDay, last);
+  if (typed) await setDay(lastDay, last);
   await expectDay(lastDay, last);
   return dialog;
 }
@@ -228,12 +229,20 @@ const RUNS = [
   {
     title: 'in English on a desktop',
     language: 'en',
+    phone: false,
     use: { locale: 'en-US', viewport: { width: 1400, height: 800 }, hasTouch: false, isMobile: false },
   },
   {
     title: 'in German on a phone',
     language: 'de',
+    phone: true,
     use: { locale: 'de-DE', viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true },
+  },
+  {
+    title: 'in German on a desktop',
+    language: 'de',
+    phone: false,
+    use: { locale: 'de-DE', viewport: { width: 1400, height: 800 }, hasTouch: false, isMobile: false },
   },
 ] as const;
 
@@ -244,14 +253,15 @@ for (const run of RUNS) {
     test('Planning: a planner, no admin, plans a budgeted project, swaps in an open role, goes over 100 %', async ({
       page,
     }, info) => {
-      // The desktop's run is Chromium's; WebKit runs the phone (mobile-safari).
-      test.skip(run.language === 'en' && info.project.name !== 'chromium', 'the desktop runs in Chromium');
+      // The desktop's runs are Chromium's; WebKit runs the phone (mobile-safari).
+      test.skip(!run.phone && info.project.name !== 'chromium', 'the desktop runs in Chromium');
       test.slow();
       const language: Language = run.language;
       const t = textsOf(language);
       const words = WORDS[language];
-      const phone = run.language === 'de';
-      const tag = `${language}-${info.project.name}${info.retry}-${info.repeatEachIndex}`;
+      const typed = language === 'de';
+      const device = run.phone ? 'phone' : 'desktop';
+      const tag = `${language}-${device}-${info.project.name}${info.retry}-${info.repeatEachIndex}`;
       const alice = await signedIn(PEOPLE.alice);
       const organization = await organizationOf(alice, `Planning ${tag}`, language);
       const library = <R>(method: string, path: string, body?: unknown) =>
@@ -364,13 +374,21 @@ for (const run of RUNS) {
       await speaksPlanning(page);
 
       // Ada at 6 hours a day all week: the budget counts 30 h of the 200.
-      let dialog = await drawAllocation(page, t, 'Ada', monday, friday, phone);
+      let dialog = await drawAllocation(page, t, 'Ada', monday, friday, typed);
       await choose(dialog.getByLabel(t('app.planning.shared.project'), { exact: true }), words.project);
       await dialog.getByLabel(t('app.planning.allocate.unit.hours'), { exact: true }).fill('6');
       await expect(dialog.locator('.planning-check')).toContainText(
         filled(t('app.planning.allocate.countedLeft'), { hours: 30, left: 170 }),
       );
       await speaksPlanning(page);
+      if (!run.phone) {
+        // With what the check says, all of the form stands in the window of 1400 × 800: nothing in it scrolls.
+        const body = dialog.locator('.dialog-body');
+        expect(await body.evaluate((element) => element.scrollHeight - element.clientHeight)).toBeLessThanOrEqual(0);
+        await expect(
+          dialog.getByRole('button', { name: t('app.planning.allocate.submit'), exact: true }),
+        ).toBeInViewport({ ratio: 1 });
+      }
       await dialog.getByRole('button', { name: t('app.planning.allocate.submit'), exact: true }).click();
       await expect(dialog).toHaveCount(0);
       await expect(said(page, t('app.planning.schedule.saved', { name: 'Ada', project: words.project }))).toBeVisible();
@@ -379,9 +397,9 @@ for (const run of RUNS) {
       await expect(await strip('Ada', tuesday)).toHaveClass(/os-u-calm/);
 
       // Ben at 50 % from Monday to Wednesday: 4 hours a day.
-      dialog = await drawAllocation(page, t, 'Ben', monday, wednesday, phone);
+      dialog = await drawAllocation(page, t, 'Ben', monday, wednesday, typed);
       await choose(dialog.getByLabel(t('app.planning.shared.project'), { exact: true }), words.project);
-      await dialog.getByLabel(t('app.planning.allocate.in.percent'), { exact: true }).check();
+      await dialog.getByRole('button', { name: t('app.planning.allocate.in.percent'), exact: true }).click();
       await dialog.getByLabel(t('app.planning.allocate.unit.percent'), { exact: true }).fill('50');
       await expect(dialog).toContainText(filled(t('app.planning.allocate.asHours'), { hours: 4 }));
       await expect(dialog.locator('.planning-check')).toContainText(
@@ -392,7 +410,7 @@ for (const run of RUNS) {
       await expect(said(page, t('app.planning.schedule.saved', { name: 'Ben', project: words.project }))).toBeVisible();
 
       // The open role at 4 hours a day all week.
-      dialog = await drawAllocation(page, t, words.role, monday, friday, phone);
+      dialog = await drawAllocation(page, t, words.role, monday, friday, typed);
       await expect(dialog).toContainText(filled(t('app.planning.allocate.forRole'), { name: words.role, capacity: 8 }));
       await choose(dialog.getByLabel(t('app.planning.shared.project'), { exact: true }), words.project);
       await dialog.getByLabel(t('app.planning.allocate.unit.hours'), { exact: true }).fill('4');
@@ -416,7 +434,7 @@ for (const run of RUNS) {
       await roleItem.getByRole('button', { name: t('app.planning.roles.swap'), exact: true }).click();
       const swap = page.getByRole('dialog', { name: t('app.planning.swap.title', { name: words.role }) });
       await choose(swap.getByLabel(t('app.planning.shared.person'), { exact: true }), 'Ada');
-      const lines = swap.locator('.planning-swap-check');
+      const lines = swap.locator('.planning-check');
       await expect(lines).toContainText(words.moves('Ada'));
       await expect(lines).toContainText(words.over);
       await speaksPlanning(page);
@@ -514,14 +532,14 @@ for (const run of RUNS) {
         .filter({ has: page.getByRole('rowheader', { name: 'Ada' }) });
       const adaCell = heat.locator('td');
       await expect(adaCell).toHaveCount(1);
-      await expect(adaCell).toHaveClass(/planning-heat-over/);
+      await expect(adaCell).toHaveAttribute('data-level', 'over');
       await expect(adaCell).toContainText('125');
       await expect(adaCell).toContainText(t('app.planning.reports.over'));
       const benCell = page
         .locator('.planning-heatmap tbody tr')
         .filter({ has: page.getByRole('rowheader', { name: 'Ben' }) })
         .locator('td');
-      await expect(benCell).not.toHaveClass(/planning-heat-over/);
+      await expect(benCell).not.toHaveAttribute('data-level', 'over');
       await expect(benCell).toContainText('30');
       const perProject = page.getByRole('table', { name: t('app.planning.reports.projectsCaption'), exact: true });
       await expect(
@@ -534,10 +552,13 @@ for (const run of RUNS) {
       await alice.request.dispose();
     });
 
+    // Its pickers are the first test's; the rest is the same in German on the phone.
+    if (run.language === 'de' && !run.phone) return;
+
     test('Planning added later to an organization with Leave: people by team, a vacation on the row', async ({
       page,
     }, info) => {
-      test.skip(run.language === 'en' && info.project.name !== 'chromium', 'the desktop runs in Chromium');
+      test.skip(!run.phone && info.project.name !== 'chromium', 'the desktop runs in Chromium');
       test.slow();
       const language: Language = run.language;
       const t = textsOf(language);

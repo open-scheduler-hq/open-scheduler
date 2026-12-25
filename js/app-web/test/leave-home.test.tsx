@@ -1,6 +1,8 @@
 /** My leave (M10 spec §5.3): the person's balances, their coming and waiting leave, and asking for more. */
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { createRegistry } from '@open-scheduler/core';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { balanceOut, page as onePage, quotaOut } from './admin';
 import { json, refused } from './fake-api';
 import {
   expectLeaveWords,
@@ -10,22 +12,20 @@ import {
   type LeaveWorld,
   leave,
   leaveWorld,
+  liveStream,
   SICK,
   VACATION,
+  VACATION_DAYS,
 } from './leave';
 import { renderApp } from './render';
 
-const balances = vi.fn();
 vi.mock('@open-scheduler/react', () => {
   const view = (name: string) => () => <div data-testid={name} />;
   return {
     Timeline: view('timeline'),
     BookingList: view('list'),
     BookingForm: view('form'),
-    Balances: (props: Record<string, unknown>) => {
-      balances(props);
-      return <div data-testid="balances" />;
-    },
+    Balances: view('balances'),
   };
 });
 vi.mock('@open-scheduler/react/calendar', () => ({ Calendar: () => <div data-testid="calendar" /> }));
@@ -59,9 +59,19 @@ function world(options: LeaveWorld = {}, bookings = [FEB, NOW_AWAY, JAN]) {
 const rows = async () =>
   within(await screen.findByRole('list', { name: 'Upcoming and waiting' })).getAllByRole('listitem');
 
+const cards = async () => within(await screen.findByRole('list', { name: 'Allowances' })).getAllByRole('listitem');
+
+/** The first card of the allowance or the suggestion called `name`. */
+async function card(name: string): Promise<HTMLElement> {
+  const heading = (await screen.findAllByRole('heading', { level: 3, name }))[0];
+  return heading?.closest('li') as HTMLElement;
+}
+
+/** What a card says, as one text. */
+const said = (element: HTMLElement) => (element.textContent ?? '').replace(/\s+/g, ' ');
+
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: NOW });
-  balances.mockClear();
   window.localStorage.clear();
 });
 afterEach(() => vi.useRealTimers());
@@ -79,7 +89,10 @@ describe('My leave', () => {
         .getByRole('link', { name: 'Vacation' })
         .getAttribute('href'),
     ).toBe('/o/a/bookings/b-jan');
-    expect(balances.mock.lastCall?.[0]).toMatchObject({ workspace: LEAVE_WORKSPACE, resource: 'p-alice' });
+    expect(within(await card('Vacation days')).getByText('30')).toBeTruthy();
+    const asked = api.requests.filter((request) => request.path.endsWith('/balances'));
+    expect(asked[0]?.path).toBe('/api/v1/quotas/q-vacation/balances');
+    expect(asked.every((request) => request.query.getAll('subject').join() === 'p-alice')).toBe(true);
     const query = api.requests.find((request) => request.path === '/api/v1/bookings')?.query;
     expect(query?.get('resource_id')).toBe('p-alice');
     expect(query?.get('workspace_id')).toBe(LEAVE_WORKSPACE);
@@ -130,7 +143,8 @@ describe('My leave', () => {
   it('says so with nothing planned, in German too', async () => {
     renderApp('/o/a/leave', world({ language: 'de' }, []));
     expect(await screen.findByText('In den nächsten 400 Tagen ist nichts geplant.')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Urlaub beantragen' })).toBeTruthy();
+    // The page's own button, and the one where the list would be.
+    expect(screen.getAllByRole('button', { name: 'Urlaub beantragen' })).toHaveLength(2);
     expectLeaveWords(screen.getByRole('main'));
   });
 
@@ -140,7 +154,384 @@ describe('My leave', () => {
   });
 });
 
+describe('the allowances', () => {
+  const YEAR = { period_start: '2027-01-01', period_end: '2027-12-31' };
+
+  it('say what is left, taken, planned and waiting, and everything that changed the allowance', async () => {
+    const balance = balanceOut('p-alice', {
+      ...YEAR,
+      allowance: 15,
+      allowance_full: 30,
+      granted: 5,
+      deducted: 1,
+      used: 9.5,
+      requested: 2,
+      used_past: 3.5,
+      used_future: 4,
+      remaining: 9.5,
+      expiring: [
+        { amount: 2, on: '2027-03-31' },
+        { amount: 1, on: '2027-06-30' },
+      ],
+    });
+    renderApp('/o/a/leave', world({ more: { 'GET /api/v1/quotas/{quota_id}/balances': () => onePage([balance]) } }));
+    const shown = await card('Vacation days');
+    expect(said(shown)).toMatch(/^Vacation days ?2027 ?9\.5 ?of 19 days left/);
+    for (const [label, value] of [
+      ['Taken', '3.5'],
+      ['Planned', '4'],
+      ['Waiting', '2'],
+    ] as const) {
+      expect(within(shown).getByText(label).closest('div')?.nextElementSibling?.textContent, label).toBe(value);
+    }
+    expect(within(shown).getByText('Allowance: 15 days of 30 days')).toBeTruthy();
+    expect(within(shown).getByText('Added: 5 days')).toBeTruthy();
+    expect(within(shown).getByText('Deducted: 1 day')).toBeTruthy();
+    expect(within(shown).getByText('2 days expire on Mar 31, 2027')).toBeTruthy();
+    expect(within(shown).getByText('1 day expire on Jun 30, 2027')).toBeTruthy();
+    expect(within(shown).getByRole('progressbar', { name: 'Vacation days' }).getAttribute('aria-valuetext')).toBe(
+      'Used: 9.5 days, Requested: 2 days, 9.5 days left',
+    );
+  });
+
+  it('show the next leave year beside this one once something is booked in it', async () => {
+    const next = { period_start: '2028-01-01', period_end: '2028-12-31' };
+    let booked = 0;
+    const api = world({
+      more: {
+        'GET /api/v1/quotas/{quota_id}/balances': (request) =>
+          onePage([
+            request.query.has('date')
+              ? balanceOut('p-alice', { ...next, allowance: 30, used: booked, remaining: 30 - booked })
+              : balanceOut('p-alice', { ...YEAR, allowance: 30, remaining: 30 }),
+          ]),
+      },
+    });
+    const first = renderApp('/o/a/leave', api);
+    await waitFor(() => expect(api.requests.some((item) => item.query.get('date') === '2028-01-01')).toBe(true));
+    expect(said(await card('Vacation days'))).toMatch(/2027 ?30 ?of 30 days left/);
+    expect(screen.getAllByRole('heading', { level: 3, name: 'Vacation days' })).toHaveLength(1);
+    first.unmount();
+    booked = 4;
+    renderApp('/o/a/leave', api);
+    await waitFor(() => expect(screen.getAllByRole('heading', { level: 3, name: 'Vacation days' })).toHaveLength(2));
+    expect(said((await cards())[1] as HTMLElement)).toMatch(/2028 ?26 ?of 30 days left/);
+  });
+
+  it('follow the changes made elsewhere: an approval changes the days left without a reload', async () => {
+    const stream = liveStream();
+    let left = 30;
+    const items = [JAN];
+    const api = world(
+      {
+        more: {
+          'GET /api/v1/workspaces/{workspace_id}/stream': stream.handler,
+          'GET /api/v1/quotas/{quota_id}/balances': () =>
+            onePage([balanceOut('p-alice', { ...YEAR, allowance: 30, used: 30 - left, remaining: left })]),
+        },
+      },
+      items,
+    );
+    renderApp('/o/a/leave', api);
+    expect(said(await card('Vacation days'))).toMatch(/30 ?of 30 days left/);
+    expect((await rows())[0]?.textContent).toMatch(/Requested/);
+    await waitFor(() => expect(stream.followers()).toBe(1));
+    left = 27;
+    items[0] = { ...JAN, status: 'confirmed', approval_stage: null };
+    // Three changes in a row are read once.
+    const reads = () => api.requests.filter((request) => request.path.endsWith('/balances')).length;
+    const before = reads();
+    act(() => {
+      for (let count = 0; count < 3; count += 1) stream.change();
+    });
+    await waitFor(async () => expect(said(await card('Vacation days'))).toMatch(/27 ?of 30 days left/));
+    await waitFor(async () => expect((await rows())[0]?.textContent).toMatch(/Confirmed/));
+    expect(reads() - before).toBeLessThanOrEqual(2); // this leave year's and the next one's
+  });
+
+  it('let the stream go while the tab is hidden, and read once when it shows again', async () => {
+    const stream = liveStream();
+    const api = world({ more: { 'GET /api/v1/workspaces/{workspace_id}/stream': stream.handler } });
+    const visible = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    try {
+      renderApp('/o/a/leave', api);
+      await card('Vacation days');
+      const opened = () => api.requests.filter((request) => request.path.endsWith('/stream')).length;
+      const reads = () => api.requests.filter((request) => request.path.endsWith('/balances')).length;
+      await waitFor(() => expect(opened()).toBe(1));
+      visible.mockReturnValue('hidden');
+      act(() => void document.dispatchEvent(new Event('visibilitychange')));
+      const before = reads();
+      visible.mockReturnValue('visible');
+      act(() => void document.dispatchEvent(new Event('visibilitychange')));
+      await waitFor(() => expect(opened()).toBe(2));
+      await waitFor(() => expect(reads()).toBeGreaterThan(before));
+    } finally {
+      visible.mockRestore();
+    }
+  });
+
+  it('count every allowance here, the shared ones last, at most four until all are asked for', async () => {
+    const quota = (id: string, overrides = {}) =>
+      quotaOut({ ...VACATION_DAYS, id: `q-${id}`, name: `Allowance ${id}`, ...overrides });
+    const quotas = [
+      quota('shared', { per: 'workspace' }),
+      quota('hidden'),
+      quota('prototype', { prototype: true }),
+      quota('account', { per: 'user' }),
+      ...['1', '2', '3'].map((id) => quota(id)),
+    ];
+    const api = world({
+      quotas,
+      more: {
+        'GET /api/v1/quotas/{quota_id}/balances': (request) =>
+          request.params.quota_id === 'q-hidden'
+            ? refused(403, 'forbidden')
+            : onePage([balanceOut(request.query.get('subject') ?? '', { ...YEAR, allowance: 10, remaining: 10 })]),
+      },
+    });
+    renderApp('/o/a/leave', api);
+    const names = async () =>
+      (await cards()).map((item) => within(item).getByRole('heading', { level: 3 }).textContent ?? '');
+    const allowances = async () => (await names()).filter((name) => name.startsWith('Allowance'));
+    await waitFor(async () =>
+      expect(await allowances()).toEqual(['Allowance account', 'Allowance 1', 'Allowance 2', 'Allowance 3']),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
+    await waitFor(async () => expect((await allowances()).at(-1)).toBe('Allowance shared'));
+    expect(await allowances()).toHaveLength(5);
+    const subject = (id: string) =>
+      api.requests.find((request) => request.path === `/api/v1/quotas/${id}/balances`)?.query.getAll('subject');
+    expect(subject('q-account')).toEqual(['u-alice']);
+    expect(subject('q-1')).toEqual(['p-alice']);
+    expect(subject('q-shared')).toEqual([]);
+    expect(subject('q-prototype')).toBeUndefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Show fewer' }));
+    await waitFor(async () => expect(await allowances()).toHaveLength(4));
+  });
+
+  it('say what a plugin puts in the place of the elements’ texts', async () => {
+    const registry = createRegistry();
+    registry.add('messages', {
+      id: 'demo.en',
+      plugin: 'demo',
+      locale: 'en',
+      entries: { 'ui.balances.granted': 'A present: {amount}' },
+    });
+    const balance = balanceOut('p-alice', { ...YEAR, allowance: 30, granted: 2, remaining: 32 });
+    renderApp('/o/a/leave', world({ more: { 'GET /api/v1/quotas/{quota_id}/balances': () => onePage([balance]) } }), {
+      plugins: { registry },
+    });
+    expect(await within(await card('Vacation days')).findByText('A present: 2 days')).toBeTruthy();
+  });
+
+  it('say that they couldn’t be read, with a way to try again; the leave under them is there', async () => {
+    let fails = true;
+    const api = world({
+      more: {
+        'GET /api/v1/quotas/{quota_id}/balances': () =>
+          fails
+            ? refused(500, 'internal')
+            : onePage([balanceOut('p-alice', { ...YEAR, allowance: 30, remaining: 30 })]),
+      },
+    });
+    renderApp('/o/a/leave', api);
+    expect(await screen.findByText('The allowances couldn’t be loaded.')).toBeTruthy();
+    expect(await rows()).toHaveLength(3);
+    fails = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(said(await card('Vacation days'))).toMatch(/30 ?of 30 days left/);
+    expect(screen.queryByText('The allowances couldn’t be loaded.')).toBeNull();
+  });
+});
+
+describe('the next time off', () => {
+  const next = async () => said(await card('Next time off'));
+
+  it('is the first leave that comes, in the company’s days', async () => {
+    renderApp('/o/a/leave', world({}, [FEB, JAN]));
+    expect(await next()).toMatch(/in 7 days ?Vacation · Jan 18.*20, 2027, to midday/);
+  });
+
+  it('isn’t “nothing planned” while the leave is still read, nor is the list empty', async () => {
+    let answer = (_: Response) => {};
+    const late = new Promise<Response>((resolve) => {
+      answer = resolve;
+    });
+    const api = world({ more: { 'GET /api/v1/bookings': () => late } });
+    renderApp('/o/a/leave', api);
+    await screen.findByRole('heading', { level: 2, name: 'Upcoming and waiting' });
+    await card('Vacation days');
+    await waitFor(() => expect(api.requests.some((request) => request.query.has('resource_id'))).toBe(true));
+    expect(screen.queryByText('Nothing planned yet')).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Request leave' })).toHaveLength(1);
+    answer(json({ items: [JAN], next_cursor: null, allowed: {}, users: [] }));
+    expect(await rows()).toHaveLength(1);
+    expect(await next()).toMatch(/in 7 days/);
+  });
+
+  it('isn’t followed by “everyone is in” before it’s known who is off', async () => {
+    const api = world({ more: { 'GET /api/v1/workspaces/{workspace_id}/timeline': () => new Promise(() => {}) } });
+    renderApp('/o/a/leave', api);
+    await screen.findByRole('heading', { level: 2, name: 'Off today' });
+    await waitFor(() => expect(api.requests.some((request) => request.path.endsWith('/timeline'))).toBe(true));
+    await rows();
+    expect(screen.queryByText('Everyone is in today.')).toBeNull();
+  });
+
+  it('is left out when the leave can’t be read again after a change: it may be what was just withdrawn', async () => {
+    let read = 0;
+    const answer = { items: [JAN, FEB], next_cursor: null, allowed: { 'b-jan': ['cancel'] }, users: [] };
+    const api = world({
+      more: {
+        'GET /api/v1/bookings': () => {
+          read += 1;
+          return read === 1 ? json(answer) : refused(500, 'internal');
+        },
+        'POST /api/v1/bookings/{booking_id}/cancel': () => json({ ...JAN, status: 'cancelled', version: 5 }),
+      },
+    });
+    renderApp('/o/a/leave', api);
+    expect(await next()).toMatch(/Vacation · Jan 18/);
+    const waiting = (await rows())[0] as HTMLElement;
+    fireEvent.click(within(waiting).getByRole('button', { name: 'Withdraw' }));
+    fireEvent.click(within(waiting).getByRole('button', { name: 'Yes, withdraw it' }));
+    expect(await screen.findByText('Request withdrawn.')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('heading', { level: 3, name: 'Next time off' })).toBeNull());
+    expect(screen.queryByText(/Jan 18/)).toBeNull();
+  });
+
+  it('doesn’t say they are away on leave nobody has approved', async () => {
+    renderApp('/o/a/leave', world({}, [{ ...NOW_AWAY, status: 'requested', approval_stage: 'hr' }]));
+    const text = await next();
+    expect(text).toMatch(/Requested ?Vacation · Jan 10.*12, 2027$/);
+    expect(text).not.toContain('away');
+  });
+
+  it('says when it is now, and when there is none', async () => {
+    const now = renderApp('/o/a/leave', world());
+    expect(await next()).toMatch(/You’re away now ?Vacation · Jan 10.*12, 2027/);
+    now.unmount();
+    renderApp('/o/a/leave', world({}, []));
+    expect(await next()).toMatch(/Nothing planned yet/);
+  });
+});
+
+describe('days worth taking', () => {
+  const MAY = {
+    take: ['2027-05-07'],
+    off: { from: '2027-05-06', to: '2027-05-09', days: 4 },
+    holidays: ['Ascension Day'],
+  };
+  const JUNE = {
+    take: ['2027-05-28'],
+    off: { from: '2027-05-27', to: '2027-05-30', days: 4 },
+    holidays: ['Corpus Christi'],
+  };
+  /** Alice has asked for the Tuesday of it already. */
+  const FEBRUARY = {
+    take: ['2027-02-02', '2027-02-03'],
+    off: { from: '2027-01-30', to: '2027-02-03', days: 5 },
+    holidays: ['Candlemas'],
+  };
+
+  it('name days in a row as one, and others each', async () => {
+    const take = ['2027-05-03', '2027-05-04', '2027-05-07'];
+    const off = { from: '2027-05-01', to: '2027-05-09', days: 9 };
+    renderApp('/o/a/leave', world({ bridges: [{ take, off, holidays: ['Ascension Day'] }] }));
+    expect(said(await card('Long weekend'))).toMatch(/for 3 days of leave: May 3.*4, 2027 and May 7, 2027/);
+  });
+
+  it('are suggested, each with the days to take; what is booked already isn’t', async () => {
+    const api = world({ bridges: [FEBRUARY, MAY, JUNE] });
+    renderApp('/o/a/leave', api);
+    const shown = await card('Long weekend');
+    expect(said(shown)).toMatch(/4 days off in a row ?for 1 day of leave: May 7, 2027/);
+    expect(said(shown)).toMatch(/May 6.*9, 2027: Ascension Day/);
+    const query = api.requests.find((request) => request.path.endsWith('/bridge-days'))?.query;
+    expect(Object.fromEntries(query ?? [])).toMatchObject({
+      resource: 'p-alice',
+      from: '2027-01-11',
+      to: '2028-01-10',
+      locale: 'en',
+    });
+    fireEvent.click(within(shown).getByRole('button', { name: '1 more' }));
+    const others = within(await screen.findByRole('menu')).getAllByRole('menuitem');
+    expect(others.map((item) => said(item))).toEqual([
+      expect.stringMatching(/4 days off in a row.*May 28, 2027.*May 27.*30, 2027: Corpus Christi/),
+    ]);
+    expect(document.body.textContent).not.toMatch(/Candlemas/);
+    // One of the others opens the form too, with its days.
+    fireEvent.click(others[0] as HTMLElement);
+    const dialog = within(await screen.findByRole('dialog'));
+    expect((dialog.getByLabelText('First day') as HTMLInputElement).value).toBe('2027-05-28');
+  });
+
+  it('open the form filled in with them', async () => {
+    renderApp('/o/a/leave', world({ bridges: [MAY] }));
+    const shown = await card('Long weekend');
+    expect(within(shown).queryByRole('button', { name: /more/ })).toBeNull();
+    fireEvent.click(within(shown).getByRole('button', { name: 'Book these days' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect((dialog.getByLabelText('First day') as HTMLInputElement).value).toBe('2027-05-07');
+    expect((dialog.getByLabelText('Last day') as HTMLInputElement).value).toBe('2027-05-07');
+  });
+
+  it('are left out when they can’t be read: the rest is there', async () => {
+    renderApp(
+      '/o/a/leave',
+      world({
+        more: { 'GET /api/v1/workspaces/{workspace_id}/bridge-days': () => refused(500, 'internal') },
+      }),
+    );
+    expect(said(await card('Vacation days'))).toMatch(/30 ?of 30 days left/);
+    expect(await rows()).toHaveLength(3);
+    expect(screen.queryByRole('heading', { name: 'Long weekend' })).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
+describe('who is off today', () => {
+  it('is listed beside the person’s own leave, with the way to the Team calendar', async () => {
+    const day = { start: '2027-01-10T23:00:00Z', end: '2027-01-11T23:00:00Z' };
+    const timeline = {
+      bookings: [leave('p-ben', day.start, '2027-01-13T23:00:00Z')],
+      private_bookings: [
+        { id: 'x', resources: [{ resource_id: 'p-cleo', amount: 1 }], ...day, label: 'Away' },
+      ] as never,
+    };
+    const app = renderApp('/o/a/leave', world({ timeline }));
+    const list = await screen.findByRole('list', { name: 'Off today' });
+    expect(
+      within(list)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Ben, Vacation, until Jan 13', 'Cleo, Away']);
+    fireEvent.click(within(screen.getByRole('main')).getByRole('link', { name: 'Team calendar' }));
+    await waitFor(() => expect(app.location()).toBe('/o/a/leave/calendar'));
+  });
+
+  it('is nobody when everyone is in', async () => {
+    renderApp('/o/a/leave', world());
+    expect(await screen.findByText('Everyone is in today.')).toBeTruthy();
+  });
+});
+
 describe('asking for leave', () => {
+  it('doesn’t wait for the people again when they were read a moment ago', async () => {
+    renderApp('/o/a/leave', world({ held: HR, own: [] }));
+    const record = await screen.findByRole('button', { name: 'Record leave' });
+    fireEvent.click(record);
+    const first = within(await screen.findByRole('dialog'));
+    await first.findByLabelText('First day');
+    fireEvent.click(first.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(record);
+    const second = within(await screen.findByRole('dialog'));
+    expect(second.queryByText('Loading…')).toBeNull();
+    expect(second.getByLabelText('First day')).toBeTruthy();
+  });
+
   async function send(api: ReturnType<typeof leaveWorld>, button: string, person?: string) {
     renderApp('/o/a/leave', api);
     fireEvent.click(await screen.findByRole('button', { name: button }));
@@ -189,7 +580,7 @@ describe('someone who isn’t in People', () => {
     renderApp('/o/a/leave', world({ own: [] }));
     expect(await screen.findByText(/You’re not in People yet/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: /leave/ })).toBeNull();
-    expect(screen.queryByTestId('balances')).toBeNull();
+    expect(screen.queryByRole('list', { name: 'Allowances' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Open People' })).toBeNull();
   });
 
@@ -205,6 +596,11 @@ describe('someone who isn’t in People', () => {
     const add = await within(screen.getByRole('dialog')).findByRole('link', { name: 'Add a person' });
     expect(add.getAttribute('href')).toBe('/o/a/people/new');
     expect(document.activeElement).toBe(add);
+    // Heard with the link that has the focus: why there is no form. Once: the way out isn't described by it too.
+    const why = document.getElementById(add.getAttribute('aria-describedby') ?? '');
+    expect(why?.textContent).toMatch(/No one who works here is in People yet/);
+    const cancel = within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' });
+    expect(cancel.getAttribute('aria-describedby')).toBeNull();
   });
 });
 

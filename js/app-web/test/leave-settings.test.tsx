@@ -1,6 +1,7 @@
 /** Leave's Settings (M10 spec §5.3): the leave types, the allowances per location and the leave year. */
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { choose, mouse } from './controls';
 import type { FakeRequest } from './fake-api';
 import { json, refused } from './fake-api';
 import {
@@ -391,6 +392,19 @@ describe('Leave year', () => {
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Yes, change it' }));
     await part.findByText('Saved.');
     expect(sent(api)).toEqual([['PATCH', '/quotas/q-vacation', { year_start_month: 4 }]]);
+  });
+
+  it('sends what was picked with a mouse', async () => {
+    mouse();
+    const { api, part } = await start();
+    await choose(part.getByLabelText('First month'), 'April');
+    await choose(part.getByLabelText('Expires'), 'Never');
+    save(part);
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Yes, change it' }));
+    await part.findByText('Saved.');
+    expect(sent(api)).toEqual([
+      ['PATCH', '/quotas/q-vacation', { year_start_month: 4, carry_over: { max: 5, expires_after: null } }],
+    ]);
   });
 
   it('keeps the other pro-rating when the days a week change', async () => {

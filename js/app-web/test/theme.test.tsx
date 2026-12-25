@@ -99,25 +99,48 @@ describe('what a field says without being filled', () => {
     expect(contrast(text.secondary, background.side)).toBeGreaterThanOrEqual(4.5);
   });
 
-  it('has the muted ink while disabled, in every kind of field', async () => {
+  it('has the muted ink while disabled, in every kind of field and button', async () => {
     pointer.coarse = false;
     renderPart(
       <>
         <Field name="name" label="Name" defaultValue="Ana" disabled />
         <SelectField name="team" label="Team" options={[{ value: 'a', label: 'Sales' }]} disabled />
         <DayField name="joined" label="Joined" defaultValue="2027-03-04" disabled />
+        <Button disabled>Export</Button>
+        <Button disabled variant="text">
+          Hide
+        </Button>
+        <Button disabled variant="contained" color="primary">
+          Save
+        </Button>
+        <Button loading variant="contained" color="primary">
+          Sending
+        </Button>
       </>,
     );
     const ink = (label: string) =>
       getComputedStyle(screen.getByLabelText(label).closest('[class*="InputBase-root"]') as Element).color;
     const muted = palette('light').text.secondary;
     expect([ink('Name'), ink('Team'), ink('Joined')]).toEqual([muted, muted, muted]);
+    const buttons = ['Export', 'Hide', 'Save'].map((name) => screen.getByRole('button', { name }));
+    expect(buttons.map((button) => getComputedStyle(button).color)).toEqual([muted, muted, muted]);
+    // A busy one is off too, but its spinner stands where its text is: MUI hides the text.
+    expect(getComputedStyle(screen.getByRole('button', { name: /Sending/ })).color).toBe('transparent');
     const names = [...document.querySelectorAll('.MuiInputLabel-root')].map((label) => getComputedStyle(label).color);
     expect(names).toEqual([muted, muted, muted]);
   });
 });
 
 describe('the theme’s controls', () => {
+  it('keep a chosen toggle’s colour under the pointer, where grey would look like not chosen', () => {
+    const { root } = (theme.components?.MuiToggleButton?.styleOverrides ?? {}) as {
+      root: Record<string, Record<string, unknown>>;
+    };
+    const chosen = root['&.Mui-selected'] ?? {};
+    expect(chosen.backgroundColor).toBeTruthy();
+    expect(chosen['&:hover']).toEqual({ backgroundColor: chosen.backgroundColor });
+  });
+
   it('are 44 px or more for a finger, in every size they have', () => {
     const TOUCH = '@media (pointer: coarse)';
     const short: string[] = [];

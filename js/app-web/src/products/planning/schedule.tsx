@@ -10,6 +10,10 @@
  * so and the dialog opens once they are; when they can't be read, it says why. A team member's drawing does nothing.
  * Below the timeline, for planners, the open roles. The scale and the day shown are in the address.
  */
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import { styled } from '@mui/material/styles';
+import Typography from '@mui/material/Typography';
 import {
   type Booking,
   canonicalLocale,
@@ -21,6 +25,7 @@ import {
 import { Timeline, type TimelineProps } from '@open-scheduler/react';
 import { useCallback, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
+import { StatusLine } from '../../admin/status-line';
 import { unwrap } from '../../api/problems';
 import { useApi } from '../../api/use-api';
 import { useI18n } from '../../i18n/provider';
@@ -30,11 +35,13 @@ import { usePlugins } from '../../plugins/load';
 import { useClients } from '../../session/session';
 import { SelectField } from '../../ui/field';
 import { Loaded } from '../../ui/loaded';
+import { Notice } from '../../ui/notice';
 import { Page } from '../../ui/page';
 import type { BuiltinPageProps } from '../builtin';
 import { AllocateDialog } from './allocate';
 import { type PlanningData, usePlanning, usePlanPeople } from './data';
 import { OpenRoles } from './open-roles';
+import { Filters } from './parts';
 import { planningRegistry } from './words';
 
 type Drawn = CustomEvent<{ resources: string[]; start: Date; end: Date }>;
@@ -72,10 +79,24 @@ export function withWeekStart(tag: string, weekStart: number): string {
   }
 }
 
+/**
+ * The timeline's frame: as high as the window leaves it under the page's head and its lists, so that its own rows
+ * scroll and not the page; the open roles stand under it.
+ */
+const Plan = styled('div')(({ theme }) => ({
+  height: 'calc(100dvh - 14rem)',
+  minHeight: '24rem',
+  marginBottom: 24,
+  overflow: 'hidden',
+  border: `1px solid ${(theme.vars ?? theme).palette.divider}`,
+  borderRadius: 10,
+  '& > *': { display: 'block', height: '100%' },
+}));
+
 export function SchedulePage(props: BuiltinPageProps) {
   const plan = usePlanning(props.organization, props.workspace);
   return (
-    <Page title={props.title} className="workspace-page planning-schedule">
+    <Page wide title={props.title}>
       <Loaded loading={plan.loading && !plan.data} problem={plan.problem} reload={plan.reload}>
         {plan.data && <Schedule {...props} data={plan.data} reload={plan.reload} />}
       </Loaded>
@@ -199,7 +220,7 @@ function Schedule(props: BuiltinPageProps & { data: PlanningData; reload(): void
 
   return (
     <>
-      <div className="workspace-toolbar planning-schedule-bar">
+      <Filters>
         <SelectField
           name="client"
           label={t('app.planning.shared.client')}
@@ -224,50 +245,55 @@ function Schedule(props: BuiltinPageProps & { data: PlanningData; reload(): void
             ]}
           />
         )}
-      </div>
+      </Filters>
       {narrowsPeople && data.roles.length > 0 && (
-        <p className="field-hint planning-schedule-hint">{t('app.planning.schedule.rolesHidden')}</p>
+        <Typography sx={{ mt: -0.5, mb: 1.5, color: 'text.secondary' }}>
+          {t('app.planning.schedule.rolesHidden')}
+        </Typography>
       )}
       {data.can.plan && people.problem && (
-        <div className="read-problem">
-          <p role="alert">
+        <Box sx={{ mb: 1.5 }}>
+          <Notice
+            kind="error"
+            action={
+              <Button size="small" variant="text" onClick={people.reload}>
+                {t('app.retry')}
+              </Button>
+            }
+          >
             {t('app.planning.schedule.peopleFailed')} {translator.formatProblem(people.problem)}
-          </p>
-          <button type="button" className="button" onClick={people.reload}>
-            {t('app.retry')}
-          </button>
-        </div>
+          </Notice>
+        </Box>
       )}
-      <p className="list-note" role="status">
-        {status}
-      </p>
-      <Timeline
-        ref={timeline}
-        workspace={workspace}
-        apiBase={API_BASE}
-        locale={withWeekStart(tag, data.weekStart)}
-        theme="auto"
-        timeZone={data.zone}
-        registry={planningRegistry(registry)}
-        getHeaders={getHeaders}
-        filter={filter}
-        utilization="percent"
-        className="workspace-view"
-        view={(url.scale ?? 'month') as TimelineProps['view']}
-        {...(url.date ? { date: url.date } : {})}
-        onFilterChange={(event: CustomEvent<{ filter: Filter }>) => setFilter(event.detail.filter)}
-        onViewChange={viewChanged}
-        onNewBooking={draw}
-        onBookingSaved={() => setRefusal(null)}
-        onBookingDeleted={() => setRefusal(null)}
-        onBookingRejected={refused}
-        onError={refused}
-      />
+      <StatusLine>{status}</StatusLine>
       {refusal && (
-        <p className="notice problem" role="alert">
-          {refusal}
-        </p>
+        <Box sx={{ mb: 1.5 }}>
+          <Notice kind="error">{refusal}</Notice>
+        </Box>
       )}
+      <Plan>
+        <Timeline
+          ref={timeline}
+          workspace={workspace}
+          apiBase={API_BASE}
+          locale={withWeekStart(tag, data.weekStart)}
+          theme="auto"
+          timeZone={data.zone}
+          registry={planningRegistry(registry)}
+          getHeaders={getHeaders}
+          filter={filter}
+          utilization="percent"
+          view={(url.scale ?? 'month') as TimelineProps['view']}
+          {...(url.date ? { date: url.date } : {})}
+          onFilterChange={(event: CustomEvent<{ filter: Filter }>) => setFilter(event.detail.filter)}
+          onViewChange={viewChanged}
+          onNewBooking={draw}
+          onBookingSaved={() => setRefusal(null)}
+          onBookingDeleted={() => setRefusal(null)}
+          onBookingRejected={refused}
+          onError={refused}
+        />
+      </Plan>
       {(data.can.plan || data.can.roles) && <OpenRoles data={data} reload={readAgain} />}
       {drawn && row && (
         <AllocateDialog

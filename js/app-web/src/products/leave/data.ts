@@ -25,6 +25,10 @@ export interface LeaveData {
   types: BookingTypeOut[];
   /** The allowances: per person, over leave types only. */
   quotas: QuotaOut[];
+  /** Everything counted here, whatever it is about and whoever added it: per person, per account, or for all. */
+  counted: QuotaOut[];
+  /** The signed-in account. */
+  me: string;
   /** The signed-in person's own entry in People, or null. */
   own: LeavePerson | null;
   can: { bookOthers: boolean; settings: boolean };
@@ -71,12 +75,13 @@ export async function readLeave(library: ApiClient, workspace: string, signal: A
   const leave = types.filter((type) => type.kind === 'leave' && !type.prototype);
   const ids = new Set(leave.map((type) => type.id));
   const held = new Set(me.permissions ?? []);
+  const counted = quotas.filter((quota) => !quota.prototype);
   return {
     zone: space.time_zone,
     types: leave,
-    quotas: quotas.filter(
-      (quota) => quota.per === 'resource' && !quota.prototype && quota.booking_type_ids.every((id) => ids.has(id)),
-    ),
+    quotas: counted.filter((quota) => quota.per === 'resource' && quota.booking_type_ids.every((id) => ids.has(id))),
+    counted,
+    me: me.user.id,
     own: mine.items.map((resource) => personIn(nodes, resource)).find((person) => person !== null) ?? null,
     can: { bookOthers: held.has('booking.book_any'), settings: held.has('workspace.admin') },
   };

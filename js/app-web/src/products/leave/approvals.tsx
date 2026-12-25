@@ -3,6 +3,7 @@
  * them, each with its days, its note and who else in the team is away then. The requests' spans are read in as few
  * timeline windows as fit; a window that can't be read hides that line, never a request.
  */
+import { styled } from '@mui/material/styles';
 import type { Booking, Series } from '@open-scheduler/core';
 import { useId } from 'react';
 import { type ApiState, useApi } from '../../api/use-api';
@@ -10,12 +11,13 @@ import { useI18n } from '../../i18n/provider';
 import { readWaiting, WaitingList } from '../../pages/approvals';
 import type { Names } from '../../reads/names';
 import { useClients } from '../../session/session';
-import { Page } from '../../ui/page';
+import { Page, Readable } from '../../ui/page';
 import { awayIn, readTimeline, type Span, type TimelineOut } from './away';
-import { AwayText } from './calendar';
 import { type LeaveData, useLeave } from './data';
 import { LeaveDays } from './days';
+import { AwayText } from './off-today';
 import type { BuiltinPageProps } from './pages';
+import { paletteOf } from './parts';
 
 /** The timeline's widest window. */
 const WINDOW_MS = 400 * 86_400_000;
@@ -77,11 +79,24 @@ export function LeaveApprovalsPage(props: BuiltinPageProps) {
     };
   };
   return (
-    <Page title={props.title}>
-      <WaitingList organization={organization} state={state} none={t('app.approvals.none')} describe={describe} />
+    <Page wide title={props.title}>
+      <Readable>
+        <WaitingList organization={organization} state={state} none={t('app.approvals.none')} describe={describe} />
+      </Readable>
     </Page>
   );
 }
+
+/** Each fact's name at the left, muted, and the fact beside it, as the organization's Approvals has them. */
+const Facts = styled('dl')(({ theme }) => ({
+  display: 'grid',
+  gridTemplateColumns: 'fit-content(40%) minmax(0, 1fr)',
+  gap: '6px 20px',
+  margin: 0,
+  '& > dt': { color: paletteOf(theme).text.secondary },
+  '& > dd': { gridColumn: 2, margin: 0, overflowWrap: 'anywhere' },
+  '& ul': { margin: 0, padding: 0, listStyle: 'none' },
+}));
 
 function Request(props: { item: Booking | Series; data: LeaveData; read: TimelineOut | null }) {
   const { t } = useI18n();
@@ -90,7 +105,7 @@ function Request(props: { item: Booking | Series; data: LeaveData; read: Timelin
   const person = item.resources[0]?.resource_id;
   const also = read && person ? awayIn(read, item, { teamOf: person }) : null;
   return (
-    <dl className="described">
+    <Facts>
       <dt>{t('app.booking.when')}</dt>
       <dd>
         <LeaveDays start={item.start} end={item.end} zone={props.data.zone} />
@@ -108,7 +123,7 @@ function Request(props: { item: Booking | Series; data: LeaveData; read: Timelin
             {also.length === 0 ? (
               t('app.leave.approvals.nobody')
             ) : (
-              <ul className="leave-also" aria-labelledby={id}>
+              <ul aria-labelledby={id}>
                 {also.map((away) => (
                   <li key={`${away.personId} ${away.label} ${away.requested}`}>
                     <AwayText away={away} today={null} />
@@ -120,6 +135,6 @@ function Request(props: { item: Booking | Series; data: LeaveData; read: Timelin
           </dd>
         </>
       )}
-    </dl>
+    </Facts>
   );
 }

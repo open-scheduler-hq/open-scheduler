@@ -10,19 +10,27 @@
  * Days are picked and shown in the plan's zone, never the browser's. An allocation of someone without an account, an
  * open role included, is nobody's (`booked_for: null`): left out, it would be the planner's own.
  */
-import type { Booking } from '@open-scheduler/core';
-import { useId, useState } from 'react';
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import ToggleButton from '@mui/material/ToggleButton';
+import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
+import Typography from '@mui/material/Typography';
+import type { Booking, Translator } from '@open-scheduler/core';
+import { useState } from 'react';
+import { ChoiceLine } from '../../admin/choices';
 import { formProblem } from '../../admin/refusal';
 import { dayStart, nextDay } from '../../admin/zoned';
 import { unwrap } from '../../api/problems';
 import { useI18n, WordsProvider } from '../../i18n/provider';
 import { useClients } from '../../session/session';
+import { Actions } from '../../ui/actions';
 import { DayField } from '../../ui/day-field';
 import { Dialog } from '../../ui/dialog';
-import { FieldGroup, SelectField, TextAreaField } from '../../ui/field';
+import { Field, FieldGroup, SelectField, TextAreaField } from '../../ui/field';
 import { Form } from '../../ui/form';
 import { type BookingIn, type Check, useCheck } from '../parts/use-check';
 import type { PlanningData, PlanningProject, PlanRow } from './data';
+import { type CheckLine, CheckLines, Pair } from './parts';
 import { planningWords } from './words';
 
 type Unit = 'hours' | 'percent';
@@ -32,6 +40,8 @@ const DAY = /^[1-9]\d{3}-\d{2}-\d{2}$/;
 const MAX_NOTE = 2000;
 /** The engine's sentence for a quota gone over: the budget's own line says it instead. */
 const EXCEEDED = 'quota.exceeded';
+/** Only heard, as `.visually-hidden` (page.css) is: a group's legend has no class of the page's. */
+const HEARD = { position: 'absolute', width: '1px', height: '1px', m: '-1px', p: 0, clipPath: 'inset(50%)' } as const;
 
 export interface AllocateProps {
   data: PlanningData;
@@ -93,7 +103,7 @@ export function AllocateDialog(props: AllocateProps) {
 }
 
 function AllocateForm(props: AllocateProps) {
-  const { t } = useI18n();
+  const { t, translator } = useI18n();
   const { library } = useClients();
   const { data, person } = props;
   const listed = openProjects(data, t('app.planning.shared.noClient'));
@@ -114,8 +124,6 @@ function AllocateForm(props: AllocateProps) {
   // Untouched, it follows the project: a tentative project's allocations start tentative.
   const [tentative, setTentative] = useState<boolean | null>(null);
   const [note, setNote] = useState('');
-  const amountId = useId();
-  const tentativeId = useId();
 
   const typed = given.trim() === '' ? Number.NaN : Number(given);
   const asHours = unit === 'hours' ? typed : rounded((capacity * typed) / 100);
@@ -161,11 +169,7 @@ function AllocateForm(props: AllocateProps) {
     props.onSaved(await unwrap(library.POST('/v1/bookings', { body })));
   }
 
-  const cancel = (
-    <button type="button" className="button" onClick={props.onClose}>
-      {t('app.cancel')}
-    </button>
-  );
+  const cancel = <Button onClick={props.onClose}>{t('app.cancel')}</Button>;
   const other =
     hours === null || capacity <= 0
       ? undefined
@@ -173,93 +177,101 @@ function AllocateForm(props: AllocateProps) {
         ? t('app.planning.allocate.asPercent', { ratio: hours / capacity, capacity })
         : t('app.planning.allocate.asHours', { hours });
   return (
-    <Dialog title={t('app.planning.allocate.title')} onClose={props.onClose} className="planning-allocate">
+    <Dialog title={t('app.planning.allocate.title')} onClose={props.onClose}>
       {listed.length === 0 ? (
         <>
-          <p>{t('app.planning.allocate.noProjects')}</p>
-          {cancel}
+          <Typography sx={{ mb: 2 }}>{t('app.planning.allocate.noProjects')}</Typography>
+          <Actions>{cancel}</Actions>
         </>
       ) : (
         <Form onSubmit={submit} submit={t('app.planning.allocate.submit')} actions={cancel}>
-          <p className="planning-allocate-who">
+          <Typography sx={{ color: 'text.secondary', overflowWrap: 'anywhere' }}>
             {t(person.kind === 'role' ? 'app.planning.allocate.forRole' : 'app.planning.allocate.forPerson', {
               name: person.name,
               capacity,
             })}
-          </p>
-          <SelectField
-            name="booking_type_id"
-            label={t('app.planning.shared.project')}
-            value={projectId}
-            onChange={chooseProject}
-            options={listed.map((item) => ({ value: item.project.id, label: item.project.name, group: item.group }))}
-          />
-          <div className="planning-allocate-days">
-            <DayField name="start" label={t('app.planning.allocate.first')} value={days.first} onChange={changeFirst} />
-            <DayField
-              name="end"
-              label={t('app.planning.allocate.last')}
-              value={days.last}
-              min={days.first || undefined}
-              onChange={(value) => setDays({ ...days, last: value })}
+          </Typography>
+          <Box sx={{ display: 'grid', gridTemplateColumns: { sm: '1fr 1fr' }, alignItems: 'start', gap: '18px 12px' }}>
+            <SelectField
+              name="booking_type_id"
+              label={t('app.planning.shared.project')}
+              value={projectId}
+              onChange={chooseProject}
+              options={listed.map((item) => ({ value: item.project.id, label: item.project.name, group: item.group }))}
             />
-          </div>
-          <p className="field-hint planning-allocate-zone">{t('app.planning.shared.zone', { zone: data.zone })}</p>
-          <FieldGroup name="resources" legend={t('app.planning.allocate.amount')}>
-            {capacity > 0 && (
-              <div className="choices planning-allocate-units">
-                {UNITS.map((item) => (
-                  <label key={item} className="choice">
-                    <input
-                      type="radio"
-                      name="unit"
-                      value={item}
-                      checked={unit === item}
-                      onChange={() => switchTo(item)}
-                    />{' '}
-                    {t(`app.planning.allocate.in.${item}`)}
-                  </label>
-                ))}
-              </div>
-            )}
-            <div className="field">
-              <label htmlFor={amountId}>{t(`app.planning.allocate.unit.${unit}`)}</label>
-              <input
-                id={amountId}
-                name="amount"
-                type="number"
-                inputMode="decimal"
-                min={0}
-                step="any"
-                value={given}
-                aria-describedby={other ? `${amountId}-hint` : undefined}
-                onChange={(event) => {
-                  setGiven(event.target.value);
-                  setAmountTyped(true);
-                }}
+            {/* The amount's own label says it to who sees it beside its unit. */}
+            <FieldGroup name="resources" legend={t('app.planning.allocate.amount')} sx={{ '& > legend': HEARD }}>
+              <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}>
+                {/* Its texts are longer than a number: they go on above and below the unit's buttons. */}
+                <Box
+                  sx={{
+                    flex: '1 1 0',
+                    minWidth: 0,
+                    '& label, & p': { maxWidth: 'none', overflow: 'visible', whiteSpace: 'nowrap' },
+                  }}
+                >
+                  <Field
+                    name="amount"
+                    label={t(`app.planning.allocate.unit.${unit}`)}
+                    {...(other ? { hint: other } : {})}
+                    type="number"
+                    inputMode="decimal"
+                    min={0}
+                    step="any"
+                    value={given}
+                    onChange={(event) => {
+                      setGiven(event.target.value);
+                      setAmountTyped(true);
+                    }}
+                  />
+                </Box>
+                {capacity > 0 && (
+                  <ToggleButtonGroup
+                    exclusive
+                    value={unit}
+                    // Pressing the unit it is in leaves it there.
+                    onChange={(_, next: Unit | null) => switchTo(next ?? unit)}
+                    // Beside the field itself, under the line its label takes.
+                    sx={{ flex: 'none', mt: 'calc(0.8125rem * 1.45 + 6px)' }}
+                  >
+                    {UNITS.map((item) => (
+                      <ToggleButton key={item} value={item}>
+                        {t(`app.planning.allocate.in.${item}`)}
+                      </ToggleButton>
+                    ))}
+                  </ToggleButtonGroup>
+                )}
+              </Box>
+            </FieldGroup>
+          </Box>
+          <div>
+            <Pair>
+              <DayField
+                name="start"
+                label={t('app.planning.allocate.first')}
+                value={days.first}
+                onChange={changeFirst}
               />
-              {other && (
-                <p id={`${amountId}-hint`} className="field-hint">
-                  {other}
-                </p>
-              )}
-            </div>
-          </FieldGroup>
-          <div className="field checkbox-field">
-            <label>
-              <input
-                type="checkbox"
-                name="tentative"
-                checked={isTentative}
-                aria-describedby={`${tentativeId}-hint`}
-                onChange={(event) => setTentative(event.currentTarget.checked)}
-              />{' '}
-              {t('app.planning.allocate.tentative')}
-            </label>
-            <p id={`${tentativeId}-hint`} className="field-hint">
-              {t('app.planning.allocate.tentativeHint')}
-            </p>
+              <DayField
+                name="end"
+                label={t('app.planning.allocate.last')}
+                value={days.last}
+                min={days.first || undefined}
+                onChange={(value) => setDays({ ...days, last: value })}
+              />
+            </Pair>
+            <Typography variant="body2" sx={{ mt: 0.5, color: 'text.secondary' }}>
+              {t('app.planning.shared.zone', { zone: data.zone })}
+            </Typography>
           </div>
+          <ChoiceLine
+            kind="checkbox"
+            name="tentative"
+            label={t('app.planning.allocate.tentative')}
+            hint={t('app.planning.allocate.tentativeHint')}
+            checked={isTentative}
+            onChange={setTentative}
+          />
           <TextAreaField
             name="description"
             label={t('app.planning.allocate.note')}
@@ -269,7 +281,11 @@ function AllocateForm(props: AllocateProps) {
             value={note}
             onChange={(event) => setNote(event.target.value)}
           />
-          <CheckLines check={check} project={project} />
+          <CheckLines
+            check={check}
+            waiting={t('app.planning.allocate.checking')}
+            lines={linesOf(check, project, translator)}
+          />
         </Form>
       )}
     </Dialog>
@@ -278,14 +294,13 @@ function AllocateForm(props: AllocateProps) {
 
 /**
  * What the check says: the hours the project's budget counts and what is left of it (or how far over it goes), the
- * warnings (over 100%, away), or why it would be refused. "Checking…" only until the first answer: checked again, what
- * it said stays, marked busy, so the buttons under it don't move with each pause in typing.
+ * warnings (over 100%, away), or why it would be refused.
  */
-function CheckLines(props: { check: Check; project: PlanningProject | undefined }) {
-  const { t, translator } = useI18n();
-  const { answer, problem, checking } = props.check;
-  const budget = props.project?.budget ?? null;
-  const lines: { text: string; tone: 'info' | 'warning' | 'error' }[] = [];
+function linesOf(check: Check, project: PlanningProject | undefined, translator: Translator): CheckLine[] {
+  const { t } = translator;
+  const { answer, problem } = check;
+  const budget = project?.budget ?? null;
+  const lines: CheckLine[] = [];
   const counted = budget ? answer?.usage?.find((item) => item.quota_id === budget.quotaId) : undefined;
   if (counted && budget) {
     const hours = counted.amount;
@@ -306,17 +321,5 @@ function CheckLines(props: { check: Check; project: PlanningProject | undefined 
   if (problem) {
     for (const text of translator.formatProblem(problem).split('\n')) lines.push({ text, tone: 'error' });
   }
-  const first = answer === null && problem === null;
-  return (
-    <div className="planning-check" role="status" aria-busy={checking || undefined}>
-      {checking && first && lines.length === 0 && (
-        <p className="planning-check-line field-hint">{t('app.planning.allocate.checking')}</p>
-      )}
-      {lines.map((line) => (
-        <p key={line.text} className={`planning-check-line planning-check-${line.tone}`}>
-          {line.text}
-        </p>
-      ))}
-    </div>
-  );
+  return lines;
 }

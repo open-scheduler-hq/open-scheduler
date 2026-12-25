@@ -5,9 +5,10 @@
  * administration, Advanced.
  */
 import { Loaded } from '../../ui/loaded';
-import { Page } from '../../ui/page';
+import { Page, Readable } from '../../ui/page';
 import { useLeave } from './data';
 import type { BuiltinPageProps } from './pages';
+
 import { AllowancesSection } from './settings-allowances';
 import { ApprovalSection, MaxAwaySection } from './settings-approval';
 import { BlockedSection } from './settings-blocked';
@@ -18,10 +19,10 @@ export function SettingsPage(props: BuiltinPageProps) {
   const leave = useLeave(props.workspace);
   const { data } = leave;
   return (
-    <Page title={props.title}>
+    <Page wide title={props.title}>
       <Loaded loading={leave.loading && !data} problem={data ? null : leave.problem} reload={leave.reload}>
         {data && (
-          <>
+          <Readable>
             <TypesSection workspace={props.workspace} data={data} reload={leave.reload} />
             <ApprovalSection workspace={props.workspace} data={data} reload={leave.reload} />
             <MaxAwaySection workspace={props.workspace} data={data} reload={leave.reload} />
@@ -32,7 +33,7 @@ export function SettingsPage(props: BuiltinPageProps) {
               </>
             )}
             <BlockedSection workspace={props.workspace} data={data} />
-          </>
+          </Readable>
         )}
       </Loaded>
     </Page>

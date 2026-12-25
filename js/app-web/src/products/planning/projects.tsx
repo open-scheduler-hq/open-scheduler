@@ -4,6 +4,10 @@
  * ones apart; planners add one with New project. A product page has no sub-path, so its views are named in its query:
  * `?project=<id>` a project's page, `?project=new` the form; without either, the list. Back is the browser's back.
  */
+import AddOutlined from '@mui/icons-material/AddOutlined';
+import Button from '@mui/material/Button';
+import MuiLink from '@mui/material/Link';
+import Typography from '@mui/material/Typography';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { AdminList } from '../../admin/list';
@@ -13,10 +17,12 @@ import { unwrap } from '../../api/problems';
 import { useApi } from '../../api/use-api';
 import { useI18n } from '../../i18n/provider';
 import { useClients } from '../../session/session';
+import { Empty } from '../../ui/empty';
 import { Loaded } from '../../ui/loaded';
 import { Page } from '../../ui/page';
 import type { BuiltinPageProps } from '../builtin';
 import { type PlanningProject, usePlanning } from './data';
+import { Coloured, ProjectState } from './parts';
 import { ProjectView } from './project';
 import { datesText, NewProject, type ProjectsViewProps, projectsHref } from './project-form';
 import { addDays, weekStartOf } from './weeks';
@@ -26,8 +32,11 @@ const WEEKS = 13;
 
 export function ProjectsPage(props: BuiltinPageProps) {
   const plan = usePlanning(props.organization, props.workspace);
+  const [search] = useSearchParams();
+  // Beside the title of the list alone; while the list is empty, the button stands in its place.
+  const adds = search.get('project') === null && plan.data?.can.plan === true && plan.data.projects.size > 0;
   return (
-    <Page title={props.title}>
+    <Page wide title={props.title} actions={adds ? <AddProject organization={props.organization} /> : undefined}>
       <Loaded loading={plan.loading && !plan.data} problem={plan.problem} reload={plan.reload}>
         {plan.data && (
           <ProjectsView
@@ -40,6 +49,22 @@ export function ProjectsPage(props: BuiltinPageProps) {
         )}
       </Loaded>
     </Page>
+  );
+}
+
+/** The planners' way to the form of a new project. */
+function AddProject(props: { organization: string }) {
+  const { t } = useI18n();
+  return (
+    <Button
+      component={Link}
+      to={projectsHref(props.organization, '?project=new')}
+      variant="contained"
+      color="primary"
+      startIcon={<AddOutlined />}
+    >
+      {t('app.planning.projects.new')}
+    </Button>
   );
 }
 
@@ -82,12 +107,15 @@ function ProjectList(props: ProjectsViewProps) {
       key: 'name',
       label: t('app.planning.shared.project'),
       cell: (project: PlanningProject) => (
-        <span className="type-name">
-          <span className="swatch" style={{ backgroundColor: project.color }} aria-hidden="true" />
-          <Link to={projectsHref(props.organization, `?project=${encodeURIComponent(project.id)}`)}>
+        <Coloured color={project.color}>
+          <MuiLink
+            component={Link}
+            to={projectsHref(props.organization, `?project=${encodeURIComponent(project.id)}`)}
+            sx={{ fontWeight: 550 }}
+          >
             {project.name}
-          </Link>
-        </span>
+          </MuiLink>
+        </Coloured>
       ),
     },
     {
@@ -100,7 +128,7 @@ function ProjectList(props: ProjectsViewProps) {
     {
       key: 'status',
       label: t('app.planning.project.status'),
-      cell: (project: PlanningProject) => t(`app.planning.shared.status.${project.status}`),
+      cell: (project: PlanningProject) => <ProjectState status={project.status} />,
     },
     {
       key: 'dates',
@@ -131,40 +159,39 @@ function ProjectList(props: ProjectsViewProps) {
     },
   ];
 
+  if (projects.length === 0) {
+    return (
+      <Empty
+        title={t('app.planning.projects.empty')}
+        action={data.can.plan && <AddProject organization={props.organization} />}
+      />
+    );
+  }
   return (
     <>
-      {data.can.plan && (
-        <p>
-          <Link className="button primary" to={projectsHref(props.organization, '?project=new')}>
-            {t('app.planning.projects.new')}
-          </Link>
-        </p>
-      )}
-      {projects.length > 0 && (
-        <p className="field-hint">
-          {t('app.planning.projects.plannedNote', {
-            from: formatDay(from, tag),
-            to: formatDay(addDays(to, -1), tag),
-          })}{' '}
-          {t('app.planning.project.counted')}
-        </p>
-      )}
+      <Typography sx={{ mb: 2, color: 'text.secondary', maxWidth: '44rem' }}>
+        {t('app.planning.projects.plannedNote', {
+          from: formatDay(from, tag),
+          to: formatDay(addDays(to, -1), tag),
+        })}{' '}
+        {t('app.planning.project.counted')}
+      </Typography>
       {/* The hours' read on its own: the projects show whether it is under way, failed or done. */}
-      {projects.length > 0 && (
-        <Loaded loading={hours.loading && !hours.data} problem={hours.problem} reload={hours.reload}>
-          {null}
-        </Loaded>
-      )}
+      <Loaded loading={hours.loading && !hours.data} problem={hours.problem} reload={hours.reload}>
+        {null}
+      </Loaded>
       <AdminList
         rows={open}
         rowKey={(project) => project.id}
         columns={columns}
         caption={t('app.planning.projects.caption')}
-        empty={t(archived.length > 0 ? 'app.planning.projects.allArchived' : 'app.planning.projects.empty')}
+        empty={t('app.planning.projects.allArchived')}
       />
       {archived.length > 0 && (
         <>
-          <h2>{t('app.planning.projects.archived')}</h2>
+          <Typography variant="h2" sx={{ mt: 4, mb: 1.5 }}>
+            {t('app.planning.projects.archived')}
+          </Typography>
           <AdminList
             rows={archived}
             rowKey={(project) => project.id}

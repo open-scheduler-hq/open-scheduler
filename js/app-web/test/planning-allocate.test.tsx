@@ -7,6 +7,7 @@
 import type { Schemas } from '@open-scheduler/core';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { choose, chosen, dayOf, mouse, setDay } from './controls';
 import { type FakeRequest, json, refused } from './fake-api';
 import {
   APOLLO,
@@ -151,15 +152,15 @@ describe('how much', () => {
     const hours = dialog.getByLabelText('Hours a day');
     expect(inputValue(hours)).toBe('4');
     expect(dialog.getByText('= 100% of 4 h a day')).toBeTruthy();
-    fireEvent.click(dialog.getByLabelText('In percent'));
+    fireEvent.click(dialog.getByRole('button', { name: 'In percent' }));
     const percent = dialog.getByLabelText('Percent of the day');
     expect(inputValue(percent)).toBe('100');
     expect(dialog.getByText('= 4 h a day')).toBeTruthy();
     fireEvent.change(percent, { target: { value: '50' } });
     expect(dialog.getByText('= 2 h a day')).toBeTruthy();
-    fireEvent.click(dialog.getByLabelText('In hours'));
+    fireEvent.click(dialog.getByRole('button', { name: 'In hours' }));
     expect(inputValue(dialog.getByLabelText('Hours a day'))).toBe('2');
-    fireEvent.click(dialog.getByLabelText('In percent'));
+    fireEvent.click(dialog.getByRole('button', { name: 'In percent' }));
     fireEvent.click(dialog.getByRole('button', { name: 'Allocate' }));
     await waitFor(() => expect(sent(api)).toHaveLength(1));
     expect(sent(api)[0]?.body).toMatchObject({ resources: [{ resource_id: 'p-ben', amount: 2 }] });
@@ -183,7 +184,7 @@ describe('how much', () => {
     expect(inputValue(dialog.getByLabelText('Hours a day'))).toBe('8');
     fireEvent.change(project, { target: { value: COSMOS.id } });
     expect(inputValue(dialog.getByLabelText('Hours a day'))).toBe('3');
-    fireEvent.click(dialog.getByLabelText('In percent'));
+    fireEvent.click(dialog.getByRole('button', { name: 'In percent' }));
     expect(inputValue(dialog.getByLabelText('Percent of the day'))).toBe('37.5');
     fireEvent.change(project, { target: { value: APOLLO.id } });
     expect(inputValue(dialog.getByLabelText('Percent of the day'))).toBe('75');
@@ -191,7 +192,7 @@ describe('how much', () => {
     fireEvent.change(dialog.getByLabelText('Percent of the day'), { target: { value: '50' } });
     fireEvent.change(project, { target: { value: BOREALIS.id } });
     expect(inputValue(dialog.getByLabelText('Percent of the day'))).toBe('50');
-    fireEvent.click(dialog.getByLabelText('In hours'));
+    fireEvent.click(dialog.getByRole('button', { name: 'In hours' }));
     fireEvent.change(project, { target: { value: COSMOS.id } });
     expect(inputValue(dialog.getByLabelText('Hours a day'))).toBe('4');
   });
@@ -252,6 +253,22 @@ describe('what the dry run says', () => {
     expectPlanningWords(element, 'en');
   });
 
+  it('“Checking…” only until the first answer, also when that has nothing to say', async () => {
+    const api = world({ dry: { usage: [], warnings: [] } });
+    const { dialog } = await allocate(api, 'p-alice', '2027-03-15', '2027-03-18');
+    await waitFor(() => expect(dryRuns(api)).toHaveLength(1));
+    await waitFor(() => expect(dialog.queryByText('Checking…')).toBeNull());
+    const said: string[] = [];
+    const box = dialog.getByRole('status');
+    const watch = new MutationObserver(() => said.push(box.textContent ?? ''));
+    watch.observe(box, { childList: true, subtree: true, characterData: true });
+    fireEvent.change(dialog.getByLabelText('Hours a day'), { target: { value: '3' } });
+    await waitFor(() => expect(dryRuns(api)).toHaveLength(2));
+    await waitFor(() => expect(box.getAttribute('aria-busy')).toBeNull());
+    watch.disconnect();
+    expect(said.join('')).toBe('');
+  });
+
   it('over the budget, once', async () => {
     const api = world({
       dry: {
@@ -302,6 +319,39 @@ describe('saving', () => {
       resources: [{ resource_id: 'p-alice', amount: 4 }],
       booked_for: 'u-alice',
       description: 'Kick-off',
+    });
+  });
+
+  it('with a mouse: a project from the list, days typed part by part, percent by its button', async () => {
+    mouse();
+    const api = world();
+    const { dialog } = await allocate(api, 'p-alice', '2027-03-15', '2027-03-18');
+    const project = dialog.getByLabelText('Project');
+    expect(chosen(project)).toBe('Apollo');
+    await choose(project, 'Cosmos');
+    expect(chosen(project)).toBe('Cosmos');
+    // The last day follows a later first one.
+    await setDay(dialog.getByLabelText('First day'), '2027-03-22');
+    expect(dayOf(dialog.getByLabelText('Last day'))).toBe('2027-03-22');
+    await setDay(dialog.getByLabelText('Last day'), '2027-03-24');
+    const [hours, percent] = ['In hours', 'In percent'].map((name) => dialog.getByRole('button', { name }));
+    expect([hours, percent].map((button) => button?.getAttribute('aria-pressed'))).toEqual(['true', 'false']);
+    fireEvent.click(percent as HTMLElement);
+    expect([hours, percent].map((button) => button?.getAttribute('aria-pressed'))).toEqual(['false', 'true']);
+    // Pressed again, it stays the unit.
+    fireEvent.click(percent as HTMLElement);
+    expect(percent?.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.change(dialog.getByLabelText('Percent of the day'), { target: { value: '25' } });
+    fireEvent.click(dialog.getByRole('checkbox', { name: /^Tentative/ }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Allocate' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(sent(api)[0]?.body).toEqual({
+      booking_type_id: COSMOS.id,
+      start: midnight('2027-03-22'),
+      end: midnight('2027-03-25'),
+      resources: [{ resource_id: 'p-alice', amount: 2 }],
+      booked_for: 'u-alice',
+      tentative: true,
     });
   });
 

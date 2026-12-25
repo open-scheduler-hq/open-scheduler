@@ -139,6 +139,9 @@ const look: ThemeOptions = {
           paddingBlock: 6,
           paddingInline: 14,
           whiteSpace: 'nowrap',
+          // Off, it still says what isn't there: MUI's own faint ink is hard to read.
+          // Not a busy one, which is off too: its text gives way to the spinner.
+          '&.Mui-disabled:not(.MuiButton-loading)': { color: READ_ONLY.color },
           [TOUCH]: { minHeight: CONTROL_TOUCH },
         },
         outlined: {
@@ -363,6 +366,8 @@ const look: ThemeOptions = {
           '&.Mui-selected': {
             backgroundColor: 'var(--mui-palette-action-selected)',
             color: 'var(--mui-palette-primary-main)',
+            // MUI's would turn it grey under the pointer, as if it weren't chosen.
+            '&:hover': { backgroundColor: 'var(--mui-palette-action-selected)' },
           },
           [TOUCH]: { minHeight: CONTROL_TOUCH },
         },

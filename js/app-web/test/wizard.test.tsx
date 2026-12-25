@@ -176,6 +176,7 @@ describe('the start page', () => {
     const list = await screen.findByRole('region', { name: 'Getting started' });
     expect(within(list).getByRole('link', { name: 'Invite people' }).getAttribute('href')).toBe('/o/a/admin/members');
     expect(within(list).getByRole('link', { name: 'Try it with sample data' })).toBeTruthy();
+    expect(within(list).queryByText('(done)')).toBeNull();
     fireEvent.click(within(list).getByRole('button', { name: 'Hide this list' }));
     expect(screen.queryByRole('region', { name: 'Getting started' })).toBeNull();
     expect(window.localStorage.getItem('os.checklist.u-alice.a')).toBe('dismissed');

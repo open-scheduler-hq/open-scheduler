@@ -7,6 +7,8 @@
  * and its last day goes out as the day after it (`to` isn't included). The checks' times are shown in the plan's
  * zone, never the browser's.
  */
+import Button from '@mui/material/Button';
+import Typography from '@mui/material/Typography';
 import type { Problem, Translator } from '@open-scheduler/core';
 import { useEffect, useState } from 'react';
 import { formProblem } from '../../admin/refusal';
@@ -19,7 +21,9 @@ import { DayField } from '../../ui/day-field';
 import { Dialog } from '../../ui/dialog';
 import { SelectField } from '../../ui/field';
 import { Form } from '../../ui/form';
+import { Notice } from '../../ui/notice';
 import { type PlanningData, type PlanningRole, type PlanRow, usePlanPeople } from './data';
+import { type CheckLine, CheckLines, Pair } from './parts';
 import { planningWords } from './words';
 
 export type SwapIn = components['schemas']['SwapIn'];
@@ -47,14 +51,9 @@ export function swapBody(person: string, from: string, last: string): SwapIn | n
 export const swappable = (row: PlanRow, today: string) =>
   row.kind === 'person' && (row.activeUntil === null || row.activeUntil >= today);
 
-interface Line {
-  text: string;
-  tone: 'info' | 'warning' | 'error';
-}
-
 /** What a swap's answer says, for `name` (the person): moved, cut, left by why, then the checks' warnings. */
-export function swapLines(answer: SwapOut, name: string, t: Translator['t']): Line[] {
-  const lines: Line[] = [];
+export function swapLines(answer: SwapOut, name: string, t: Translator['t']): CheckLine[] {
+  const lines: CheckLine[] = [];
   if (answer.moved.length + answer.split.length + answer.left.length === 0) {
     lines.push({ text: t('app.planning.swap.nothing'), tone: 'info' });
   }
@@ -173,23 +172,20 @@ function SwapForm(props: SwapProps) {
     props.onSwapped(answer, person.name);
   }
 
+  const lines = check.answer ? swapLines(check.answer, person?.name ?? '', t) : [];
+  if (check.problem) {
+    for (const text of translator.formatProblem(check.problem).split('\n')) lines.push({ text, tone: 'error' });
+  }
+
   return (
-    <Dialog title={t('app.planning.swap.title', { name: role.name })} onClose={props.onClose} className="planning-swap">
+    <Dialog title={t('app.planning.swap.title', { name: role.name })} onClose={props.onClose}>
       <Form
         onSubmit={submit}
         submit={t('app.planning.swap.submit')}
-        actions={
-          <button type="button" className="button" onClick={props.onClose}>
-            {t('app.cancel')}
-          </button>
-        }
+        actions={<Button onClick={props.onClose}>{t('app.cancel')}</Button>}
       >
-        <p>{t('app.planning.swap.intro', { name: role.name })}</p>
-        {people.problem && (
-          <p className="field-error" role="alert">
-            {translator.formatProblem(people.problem)}
-          </p>
-        )}
+        <Typography sx={{ color: 'text.secondary' }}>{t('app.planning.swap.intro', { name: role.name })}</Typography>
+        {people.problem && <Notice kind="error">{translator.formatProblem(people.problem)}</Notice>}
         <SelectField
           name="person_id"
           label={t('app.planning.shared.person')}
@@ -200,48 +196,30 @@ function SwapForm(props: SwapProps) {
             ...current.map((row) => ({ value: row.id, label: row.name, ...(row.team ? { group: row.team } : {}) })),
           ]}
         />
-        <div className="planning-swap-period">
-          <DayField
-            name="from"
-            label={t('app.planning.swap.from')}
-            hint={t('app.planning.swap.fromHint')}
-            value={from}
-            onChange={setFrom}
-          />
-          <DayField
-            name="to"
-            label={t('app.planning.swap.last')}
-            hint={t('app.planning.swap.lastHint')}
-            value={last}
-            min={from || undefined}
-            onChange={setLast}
-          />
+        <div>
+          <Pair>
+            <DayField
+              name="from"
+              label={t('app.planning.swap.from')}
+              hint={t('app.planning.swap.fromHint')}
+              value={from}
+              onChange={setFrom}
+            />
+            <DayField
+              name="to"
+              label={t('app.planning.swap.last')}
+              hint={t('app.planning.swap.lastHint')}
+              value={last}
+              min={from || undefined}
+              onChange={setLast}
+            />
+          </Pair>
+          <Typography variant="body2" sx={{ mt: 0.5, color: 'text.secondary' }}>
+            {t('app.planning.shared.zone', { zone: data.zone })}
+          </Typography>
         </div>
-        <p className="field-hint">{t('app.planning.shared.zone', { zone: data.zone })}</p>
-        <SwapLines check={check} name={person?.name ?? ''} />
+        <CheckLines check={check} waiting={t('app.planning.swap.checking')} lines={lines} />
       </Form>
     </Dialog>
-  );
-}
-
-/** What the dry run says, or why it would be refused; "Checking…" only until a person's first answer. */
-function SwapLines(props: { check: Check; name: string }) {
-  const { t, translator } = useI18n();
-  const { answer, problem, checking } = props.check;
-  const lines = answer ? swapLines(answer, props.name, t) : [];
-  if (problem) {
-    for (const text of translator.formatProblem(problem).split('\n')) lines.push({ text, tone: 'error' });
-  }
-  return (
-    <div className="planning-swap-check" role="status" aria-busy={checking || undefined}>
-      {checking && lines.length === 0 && <p className="field-hint">{t('app.planning.swap.checking')}</p>}
-      {lines.map((line, index) => (
-        // A text may come twice (two warnings alike): its place keeps it apart.
-        // biome-ignore lint/suspicious/noArrayIndexKey: the lines are drawn anew with each answer.
-        <p key={`${index}-${line.text}`} className={`planning-swap-line planning-swap-${line.tone}`}>
-          {line.text}
-        </p>
-      ))}
-    </div>
   );
 }

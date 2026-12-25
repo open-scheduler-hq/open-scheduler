@@ -4,6 +4,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type ReportRow, reportCsv, reportRow } from '../src/products/leave/reports';
 import { balanceOut } from './admin';
+import { choose, chosen, mouse } from './controls';
 import { json } from './fake-api';
 import { expectLeaveWords, HR, type LeaveWorld, leaveWorld, NODES, RESOURCES, VACATION_DAYS } from './leave';
 import { renderApp } from './render';
@@ -172,6 +173,20 @@ describe('Reports', () => {
     await waitFor(() => expect(dates(api).at(-1)).toBe('2027-02-28'));
     fireEvent.change(year, { target: { value: '1' } });
     await waitFor(() => expect(dates(api).at(-1)).toBe('2028-03-01'));
+  });
+
+  it('shows the year and the team picked with a mouse', async () => {
+    mouse();
+    const api = world();
+    renderApp('/o/a/leave/reports', api);
+    await screen.findByRole('link', { name: 'Dan' });
+    expect(chosen(screen.getByLabelText('Leave year'))).toBe('2027');
+    await choose(screen.getByLabelText('Leave year'), '2026');
+    await waitFor(() => expect(dates(api).at(-1)).toBe('2026-12-31'));
+    await screen.findByRole('link', { name: 'Dan' });
+    await choose(screen.getByLabelText('Team'), 'Engineering');
+    expect(screen.queryByRole('link', { name: 'Dan' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Ben' })).toBeTruthy();
   });
 
   it('keeps who left in the year they worked in', async () => {

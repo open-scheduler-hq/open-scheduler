@@ -34,6 +34,13 @@ packages, the npm packages, the container images and the Helm chart share one ve
 - **Workspaces, a workspace's page, My bookings and Approvals are rebuilt with the new parts**, and so are the lists,
   trees, searches, custom fields and the editors for hours, holidays and blocked periods that the settings share. They
   do what they did.
+- **Leave is rebuilt with the new parts.** My leave shows a card for each allowance, with what is taken, planned and
+  waiting, your next time off, and days that make a long weekend; under them, what is coming up and who is off today.
+  In the request form, half days are buttons, and a box says how many working days it is and what is left. The cards
+  follow changes as they happen.
+- **Resource planning is rebuilt with the new parts**: the Schedule with New allocation, open roles and Swap in, the
+  projects, My schedule, Reports with the heatmap, and Settings.
+- The pages of Leave and Resource planning use the whole window, and "Getting started" is one line over them.
 - What the app prints is dark on white, also while the page is dark.
 - A booking form that `<os-timeline>`, `<os-list>` or `<os-calendar>` opens takes the colors your page set on that
   view (`--os-background`, `--os-surface`, `--os-text`, `--os-line` and the others), and its light or dark. It showed
@@ -65,6 +72,7 @@ packages, the npm packages, the container images and the Helm chart share one ve
   "For" list with nothing to choose. The dialog now also says when the people are still loading, and why when they
   can't be read, with "Try again".
 - Leave: the dialog that "Record leave" opens is called that too, no longer "Request leave".
+- Buttons that are switched off can be read: their text was too faint.
 - A form in a dialog fills the dialog's width; there was an empty strip on its right.
 - Changing the language no longer raises an error in the browser's console.
 - A client that goes away in the middle of a request (a closed tab, a lost connection) is no longer logged as a server

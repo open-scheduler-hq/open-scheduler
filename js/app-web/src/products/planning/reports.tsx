@@ -9,6 +9,11 @@
  * Planned hours are the plugin's (`GET /planning/hours`), counted as a project's budget counts them: the working days
  * of each person's calendar at the allocation's hours a day, leave not taken off.
  */
+import FileDownloadOutlined from '@mui/icons-material/FileDownloadOutlined';
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import MuiLink from '@mui/material/Link';
+import Typography from '@mui/material/Typography';
 import {
   dateFormat,
   groupUtilization,
@@ -18,7 +23,7 @@ import {
   utilizationPercent,
 } from '@open-scheduler/core';
 import { csvQuery, saveDownload } from '@open-scheduler/elements/plugins';
-import { useId, useMemo, useState } from 'react';
+import { type ReactNode, useId, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { AdminList, type Column } from '../../admin/list';
 import { nextDay } from '../../admin/zoned';
@@ -30,7 +35,9 @@ import { useWorkspaceToday } from '../../pages/workspace-today';
 import { guardCell, writeCsv } from '../../people/csv';
 import { type Period, periodOf, ReportPeriodFields, useChosenPeriod } from '../../reads/period';
 import { useClients } from '../../session/session';
+import { SelectField } from '../../ui/field';
 import { Loaded } from '../../ui/loaded';
+import { Notice } from '../../ui/notice';
 import { Page } from '../../ui/page';
 import { productBase } from '../addresses';
 import type { BuiltinPageProps } from '../builtin';
@@ -43,6 +50,7 @@ import {
   usePlanPeople,
 } from './data';
 import { Heatmap } from './heatmap';
+import { Filters } from './parts';
 import { PLANNING } from './words';
 
 type HoursOut = components['schemas']['open_scheduler_products__planning__hours__HoursOut'];
@@ -364,17 +372,52 @@ export function ReportsPage(props: BuiltinPageProps) {
   const plan = usePlanning(props.organization, props.workspace);
   const { data } = plan;
   return (
-    <Page title={props.title}>
+    <Page wide title={props.title}>
       <Loaded loading={plan.loading && !data} problem={data ? null : plan.problem} reload={plan.reload}>
         {data &&
           (data.can.reports ? (
             <Report organization={props.organization} data={data} />
           ) : (
-            <p>{t('app.planning.reports.notYours')}</p>
+            <Notice kind="info">{t('app.planning.reports.notYours')}</Notice>
           ))}
       </Loaded>
     </Page>
   );
+}
+
+/** A part's heading, with its file's button at the right, or under it where there's no room beside. */
+function Head(props: { level: 2 | 3; title: string; id?: string; action?: ReactNode }) {
+  return (
+    <Box
+      sx={{
+        display: 'flex',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: '8px 16px',
+        mt: props.level === 3 ? 4 : 0,
+        mb: 1.5,
+      }}
+    >
+      <Typography variant={`h${props.level}`} id={props.id}>
+        {props.title}
+      </Typography>
+      {props.action}
+    </Box>
+  );
+}
+
+function FileButton(props: { label: string; empty: boolean; onClick(): void }) {
+  return (
+    <Button startIcon={<FileDownloadOutlined />} disabled={props.empty} onClick={props.onClick}>
+      {props.label}
+    </Button>
+  );
+}
+
+/** What a part's numbers count, under its heading. */
+function Counted(props: { children: ReactNode }) {
+  return <Typography sx={{ mb: 2, color: 'text.secondary', maxWidth: '44rem' }}>{props.children}</Typography>;
 }
 
 /** The file `text` under `name`; the mark tells Excel it is UTF-8. */
@@ -442,54 +485,59 @@ function Report(props: { organization: string; data: PlanningData }) {
   const projects = useMemo(() => (planned ? projectLines(planned, data) : []), [planned, data]);
   const clients = useMemo(() => clientLines(projects, data), [projects, data]);
 
+  /** What kept the utilization from being read: its file isn't offered then either. */
+  const unread = utilization.problem ?? people.problem;
+
   const named = (file: string) => `planning-${file}-${period?.first}-${period?.last}.csv`;
 
   return (
     <>
-      <div className="people-filters">
+      <Filters>
         <ReportPeriodFields chosen={chosen} choices={CHOICES} words="app.planning.reports" />
-        <div className="field">
-          <label htmlFor={`${id}-grouping`}>{t('app.planning.reports.per')}</label>
-          <select
-            id={`${id}-grouping`}
-            value={grouping}
-            onChange={(event) => setGrouping(event.target.value as Grouping)}
-          >
-            {GROUPINGS.map((item) => (
-              <option key={item} value={item}>
-                {t(`app.planning.reports.grouping.${item}`)}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
+        <SelectField
+          name="grouping"
+          label={t('app.planning.reports.per')}
+          options={GROUPINGS.map((value) => ({ value, label: t(`app.planning.reports.grouping.${value}`) }))}
+          value={grouping}
+          onChange={(value) => setGrouping(GROUPINGS.find((item) => item === value) ?? 'people')}
+        />
+      </Filters>
       {read && (
         <>
-          <section aria-labelledby={`${id}-utilization`} className="planning-report">
-            <h2 id={`${id}-utilization`}>{t('app.planning.reports.utilization')}</h2>
-            <p className="field-hint">{t('app.planning.reports.utilizationHint')}</p>
+          <Box component="section" aria-labelledby={`${id}-utilization`} sx={{ mt: 4 }}>
+            <Head
+              level={2}
+              id={`${id}-utilization`}
+              title={t('app.planning.reports.utilization')}
+              action={
+                used &&
+                people.data &&
+                !unread && (
+                  <FileButton
+                    label={t('app.planning.reports.utilizationCsv')}
+                    empty={lines.length === 0}
+                    onClick={() =>
+                      download(utilizationCsv(lines, daysOf(used), read.step, grouping, tag, t), named('utilization'))
+                    }
+                  />
+                )
+              }
+            />
+            <Counted>{t('app.planning.reports.utilizationHint')}</Counted>
             <Loaded
               loading={!used || !people.data}
-              problem={utilization.problem ?? people.problem}
+              problem={unread}
               reload={() => {
                 if (utilization.problem) utilization.reload();
                 if (people.problem) people.reload();
               }}
             >
-              {used && (
-                <UtilizationReport
-                  lines={lines}
-                  utilization={used}
-                  grouping={grouping}
-                  step={read.step}
-                  onDownload={(text) => download(text, named('utilization'))}
-                />
-              )}
+              {used && <UtilizationReport lines={lines} utilization={used} grouping={grouping} step={read.step} />}
             </Loaded>
-          </section>
-          <section aria-labelledby={`${id}-hours`} className="planning-report">
-            <h2 id={`${id}-hours`}>{t('app.planning.reports.hours')}</h2>
-            <p className="field-hint">{t('app.planning.reports.hoursHint')}</p>
+          </Box>
+          <Box component="section" aria-labelledby={`${id}-hours`} sx={{ mt: 5 }}>
+            <Head level={2} id={`${id}-hours`} title={t('app.planning.reports.hours')} />
+            <Counted>{t('app.planning.reports.hoursHint')}</Counted>
             <Loaded loading={!planned} problem={hours.problem} reload={hours.reload}>
               {planned && (
                 <HoursReport
@@ -501,23 +549,25 @@ function Report(props: { organization: string; data: PlanningData }) {
                 />
               )}
             </Loaded>
-          </section>
+          </Box>
         </>
       )}
     </>
   );
 }
 
+/** The first day of each bucket of a utilization. */
+const daysOf = (utilization: Utilization) => utilization.buckets.map((bucket) => bucket.start.slice(0, 10));
+
 function UtilizationReport(props: {
   lines: readonly UtilizationLine[];
   utilization: Utilization;
   grouping: Grouping;
   step: Step;
-  onDownload(text: string): void;
 }) {
   const { t, tag } = useI18n();
   const { lines, grouping, step } = props;
-  const days = props.utilization.buckets.map((bucket) => bucket.start.slice(0, 10));
+  const days = daysOf(props.utilization);
   const format = dateFormat(
     tag,
     step === 'week'
@@ -557,16 +607,6 @@ function UtilizationReport(props: {
   const caption = said('heatmap', { step });
   return (
     <>
-      <p>
-        <button
-          type="button"
-          className="button"
-          disabled={lines.length === 0}
-          onClick={() => props.onDownload(utilizationCsv(lines, days, step, grouping, tag, t))}
-        >
-          {said('utilizationCsv')}
-        </button>
-      </p>
       <AdminList
         rows={lines}
         columns={tableColumns}
@@ -576,14 +616,16 @@ function UtilizationReport(props: {
       />
       {lines.length > 0 && (
         <>
-          <h3>{caption}</h3>
+          <Head level={3} title={caption} />
           <Heatmap
             caption={caption}
             corner={corner}
             columns={columns}
             rows={lines.map((line) => ({ key: line.key, name: nameOf(line), values: line.values }))}
           />
-          <p className="field-hint">{said('heatmapHint')}</p>
+          <Typography variant="body2" sx={{ color: 'text.secondary', maxWidth: '44rem' }}>
+            {said('heatmapHint')}
+          </Typography>
         </>
       )}
     </>
@@ -609,7 +651,13 @@ function HoursReport(props: {
       key: 'project',
       label: said('project'),
       cell: (line) => (
-        <Link to={`${base}/projects?${new URLSearchParams({ project: line.project.id })}`}>{line.project.name}</Link>
+        <MuiLink
+          component={Link}
+          to={`${base}/projects?${new URLSearchParams({ project: line.project.id })}`}
+          sx={{ fontWeight: 550 }}
+        >
+          {line.project.name}
+        </MuiLink>
       ),
     },
     { key: 'client', label: said('client'), cell: (line) => line.client?.name ?? t('app.planning.shared.noClient') },
@@ -635,17 +683,17 @@ function HoursReport(props: {
   ];
   return (
     <>
-      <h3>{said('perProject')}</h3>
-      <p>
-        <button
-          type="button"
-          className="button"
-          disabled={projects.length === 0}
-          onClick={() => props.onDownload(projectsCsv(projects, days, hours.step, tag, t), 'projects')}
-        >
-          {said('projectsCsv')}
-        </button>
-      </p>
+      <Head
+        level={3}
+        title={said('perProject')}
+        action={
+          <FileButton
+            label={said('projectsCsv')}
+            empty={projects.length === 0}
+            onClick={() => props.onDownload(projectsCsv(projects, days, hours.step, tag, t), 'projects')}
+          />
+        }
+      />
       <AdminList
         rows={projects}
         columns={projectColumns}
@@ -653,17 +701,17 @@ function HoursReport(props: {
         caption={said('projectsCaption')}
         empty={said('noProjects')}
       />
-      <h3>{said('perClient')}</h3>
-      <p>
-        <button
-          type="button"
-          className="button"
-          disabled={clients.length === 0}
-          onClick={() => props.onDownload(clientsCsv(clients, days, hours.step, tag, t), 'clients')}
-        >
-          {said('clientsCsv')}
-        </button>
-      </p>
+      <Head
+        level={3}
+        title={said('perClient')}
+        action={
+          <FileButton
+            label={said('clientsCsv')}
+            empty={clients.length === 0}
+            onClick={() => props.onDownload(clientsCsv(clients, days, hours.step, tag, t), 'clients')}
+          />
+        }
+      />
       <AdminList
         rows={clients}
         columns={clientColumns}

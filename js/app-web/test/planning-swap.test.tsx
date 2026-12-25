@@ -12,6 +12,7 @@ import { usePlanning } from '../src/products/planning/data';
 import { OpenRoles } from '../src/products/planning/open-roles';
 import { PlanningWords } from '../src/products/planning/words';
 import { page as onePage, resourceOut, sent } from './admin';
+import { chosen, dayOf, mouse, setDay } from './controls';
 import { type FakeRequest, type Handler, json, refused } from './fake-api';
 import {
   expectPlanningWords,
@@ -190,7 +191,7 @@ describe('the swap dialog', () => {
     expect(dryRuns(world.requests).map((request) => request.body)).toEqual([
       { person_id: 'p-alice', from: '2027-03-11', dry_run: true },
     ]);
-    const lines = [...dialog.getAllByText(/./, { selector: '.planning-swap-line' })].map((line) => line.textContent);
+    const lines = [...dialog.getAllByText(/./, { selector: '.planning-check-line' })].map((line) => line.textContent);
     expect(lines.slice(0, 6)).toEqual([
       '1 allocation moves to Alice.',
       '1 allocation crosses the period’s edges: Alice takes the days inside, the open role keeps the rest.',
@@ -239,7 +240,7 @@ describe('the swap dialog', () => {
     const dialog = await openSwap();
     await choosePerson(dialog, 'Alice');
     await dialog.findByText('1 allocation moves to Alice.');
-    const lines = [...dialog.getAllByText(/./, { selector: '.planning-swap-line' })].map((line) => line.textContent);
+    const lines = [...dialog.getAllByText(/./, { selector: '.planning-check-line' })].map((line) => line.textContent);
     expect(lines[1]).toMatch(
       /^Over 100% from Mar 15, 2027,? 12:00\sAM to Mar 20, 2027,? 12:00\sAM: 12 h a day planned, 8 available\.$/,
     );
@@ -262,6 +263,28 @@ describe('the swap dialog', () => {
     fireEvent.change(dialog.getByLabelText('From'), { target: { value: '' } });
     fireEvent.change(dialog.getByLabelText('Last day'), { target: { value: '' } });
     await waitFor(() => expect(dryRuns(world.requests).at(-1)?.body).toEqual({ person_id: 'p-ben', dry_run: true }));
+  });
+
+  it('with a mouse: a person from the list, the period typed part by part, and what the swap sends', async () => {
+    mouse();
+    const world = swapWorld();
+    renderTree('/o/a/planning', world, <Roles />);
+    const dialog = await openSwap();
+    const person = await dialog.findByLabelText('Person');
+    expect(chosen(person)).toBe('Choose a person');
+    // The people come a moment later, into the open list.
+    fireEvent.mouseDown(person);
+    fireEvent.click(await screen.findByRole('option', { name: 'Ben' }));
+    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+    expect(chosen(person)).toBe('Ben');
+    await setDay(dialog.getByLabelText('From'), '2027-03-15');
+    await setDay(dialog.getByLabelText('Last day'), '2027-03-31');
+    expect(dayOf(dialog.getByLabelText('Last day'))).toBe('2027-03-31');
+    fireEvent.click(dialog.getByRole('button', { name: 'Swap' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(swaps(world.requests).map((request) => request.body)).toEqual([
+      { person_id: 'p-ben', from: '2027-03-15', to: '2027-04-01' },
+    ]);
   });
 
   it('says when the open role has nothing in the period', async () => {
@@ -296,7 +319,7 @@ describe('the swap dialog', () => {
       return { world, answer: (body: SwapOut) => answer(json(body)) };
     }
     const lines = (dialog: Dialog) =>
-      dialog.queryAllByText(/./, { selector: '.planning-swap-line' }).map((line) => line.textContent);
+      dialog.queryAllByText(/./, { selector: '.planning-check-line' }).map((line) => line.textContent);
 
     it('never shows the last person’s result under the new name', async () => {
       const { world, answer } = heldForBen(() => json({ ...ANSWER, warnings: [] }));
@@ -433,7 +456,7 @@ describe('Planning’s words', () => {
     renderTree('/o/a/planning', swapWorld({ language }), <Roles />);
     const dialog = await openSwap(names);
     await choosePerson(dialog, 'Alice');
-    await waitFor(() => expect(dialog.getAllByText(/./, { selector: '.planning-swap-line' }).length).toBe(8));
+    await waitFor(() => expect(dialog.getAllByText(/./, { selector: '.planning-check-line' }).length).toBe(8));
     expectPlanningWords(document.body, language);
   });
 });

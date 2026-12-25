@@ -5,12 +5,18 @@
  * one with allocations to come and says how many, and closes one with past allocations only, which keeps them.
  * Planners also swap a person in (`SwapDialog`). Only open ones are listed; nobody else sees this part of the page.
  */
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { formProblem } from '../../admin/refusal';
 import { unwrap } from '../../api/problems';
 import { useI18n } from '../../i18n/provider';
+import { Rows } from '../../reads/rows';
 import { useClients } from '../../session/session';
+import { Actions } from '../../ui/actions';
 import { ConfirmButton } from '../../ui/confirm-button';
+import { Empty } from '../../ui/empty';
 import { Field } from '../../ui/field';
 import { Form } from '../../ui/form';
 import { Section, useStatus } from '../parts/section';
@@ -80,54 +86,56 @@ export function OpenRoles(props: { data: PlanningData; reload(): void }) {
 
   return (
     <Section title={t('app.planning.shared.openRoles')} status={status}>
-      <p className="field-hint">{t('app.planning.roles.hint')}</p>
-      <p className="field-hint">{t('app.planning.roles.hours', { hours: data.hoursPerDay })}</p>
-      {open.length === 0 ? (
-        <p className="admin-empty">{t('app.planning.roles.none')}</p>
-      ) : (
-        <ul className="planning-roles">
-          {open.map((role) => (
-            <li key={role.id}>
-              <span className="planning-role-name">{role.name}</span>
-              {role.capacity !== data.hoursPerDay && (
-                <span className="planning-role-hours">
-                  {t('app.planning.shared.hoursPerDay', { hours: role.capacity })}
-                </span>
-              )}
-              <span className="row-actions">
-                {data.can.plan && (
-                  <button type="button" className="button" onClick={() => setSwapping(role.id)}>
-                    {t('app.planning.roles.swap')}
-                  </button>
+      <Typography sx={{ mb: 2, color: 'text.secondary', maxWidth: '44rem' }}>
+        <span>{t('app.planning.roles.hint')}</span>{' '}
+        <span>{t('app.planning.roles.hours', { hours: data.hoursPerDay })}</span>
+      </Typography>
+      <Box sx={{ mb: 2 }}>
+        {open.length === 0 ? (
+          <Empty title={t('app.planning.roles.none')} />
+        ) : (
+          <Rows>
+            {open.map((role) => (
+              <li key={role.id}>
+                <Box sx={{ flex: '1 1 14rem', minWidth: 0, overflowWrap: 'anywhere' }}>
+                  <Typography component="span" variant="subtitle1" className="planning-role-name">
+                    {role.name}
+                  </Typography>
+                  {role.capacity !== data.hoursPerDay && (
+                    <Typography component="span" variant="body2" sx={{ display: 'block', color: 'text.secondary' }}>
+                      {t('app.planning.shared.hoursPerDay', { hours: role.capacity })}
+                    </Typography>
+                  )}
+                </Box>
+                <Actions>
+                  {data.can.plan && (
+                    <Button onClick={() => setSwapping(role.id)}>{t('app.planning.roles.swap')}</Button>
+                  )}
+                  <Button onClick={() => setEditing(role.id)}>{t('app.planning.roles.edit')}</Button>
+                  <ConfirmButton
+                    label={t('app.planning.roles.remove')}
+                    confirm={t('app.planning.roles.removeConfirm')}
+                    question={t('app.planning.roles.removeQuestion')}
+                    onConfirm={() => void remove(role)}
+                  />
+                </Actions>
+                {editing === role.id && (
+                  <Box sx={{ flexBasis: '100%', pt: 0.5, pb: 1 }}>
+                    <Form
+                      label={t('app.planning.roles.editTitle', { name: role.name })}
+                      submit={t('app.save')}
+                      onSubmit={(form) => save(role, form)}
+                      actions={<Button onClick={() => setEditing(null)}>{t('app.cancel')}</Button>}
+                    >
+                      <RoleFields role={role} />
+                    </Form>
+                  </Box>
                 )}
-                <button type="button" className="button" onClick={() => setEditing(role.id)}>
-                  {t('app.planning.roles.edit')}
-                </button>
-                <ConfirmButton
-                  label={t('app.planning.roles.remove')}
-                  confirm={t('app.planning.roles.removeConfirm')}
-                  question={t('app.planning.roles.removeQuestion')}
-                  onConfirm={() => void remove(role)}
-                />
-              </span>
-              {editing === role.id && (
-                <Form
-                  label={t('app.planning.roles.editTitle', { name: role.name })}
-                  submit={t('app.save')}
-                  onSubmit={(form) => save(role, form)}
-                  actions={
-                    <button type="button" className="button" onClick={() => setEditing(null)}>
-                      {t('app.cancel')}
-                    </button>
-                  }
-                >
-                  <RoleFields role={role} />
-                </Form>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
+              </li>
+            ))}
+          </Rows>
+        )}
+      </Box>
       <Form key={added} label={t('app.planning.roles.add')} submit={t('app.planning.roles.add')} onSubmit={add}>
         <RoleFields />
       </Form>

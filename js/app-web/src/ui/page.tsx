@@ -1,9 +1,11 @@
 /**
  * A page: its title in the tab (or `documentTitle`, when the tab should say more than the heading), and its main
  * heading, which gets the focus after a navigation. `subtitle` stands under the heading, `actions` (the page's main
- * button) beside it, under it on a phone.
+ * button) beside it, under it on a phone. A product's page is `wide`: it has the whole window, which on a wide one
+ * means more cards beside each other and more days of a calendar. What is only a list or a form stays readable by
+ * itself.
  */
-import { styled } from '@mui/material/styles';
+import { styled, type Theme } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
 import { type ReactNode, useEffect, useRef } from 'react';
 import { useSession } from '../session/session';
@@ -22,6 +24,21 @@ const Head = styled('div')(({ theme }) => ({
   '@media print': { 'body:has(.qr-sheet) &': { display: 'none' } },
 }));
 
+/** Where a wide page begins and ends; what stands over it (the checklist) has the same edges. */
+export const wideEdges = (theme: Theme) => ({
+  maxWidth: 'none',
+  [theme.breakpoints.up('md')]: { paddingInline: 32 },
+  [theme.breakpoints.up('xl')]: { paddingInline: 40 },
+});
+
+const WideMain = styled('main')(({ theme }) => ({
+  ...wideEdges(theme),
+  [theme.breakpoints.up('sm')]: { paddingBlock: 20 },
+}));
+
+/** A list or a form on a wide page, no wider than its lines are read well. */
+export const Readable = styled('div')({ maxWidth: '70rem' });
+
 const PageActions = styled('div')({ display: 'flex', flexWrap: 'wrap', gap: 8 });
 
 export function Page(props: {
@@ -31,6 +48,7 @@ export function Page(props: {
   actions?: ReactNode;
   children?: ReactNode;
   className?: string;
+  wide?: boolean;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const { status } = useSession();
@@ -43,8 +61,9 @@ export function Page(props: {
     if (document.activeElement && inFloating(document.activeElement)) return;
     heading.current?.focus();
   }, []);
+  const Main = props.wide ? WideMain : 'main';
   return (
-    <main className={props.className ? `page ${props.className}` : 'page'}>
+    <Main className={props.className ? `page ${props.className}` : 'page'}>
       <Head>
         <div>
           {/* A name or an address may have no space to break at: it breaks anywhere rather than widen a phone's page. */}
@@ -65,6 +84,6 @@ export function Page(props: {
         {props.actions && <PageActions>{props.actions}</PageActions>}
       </Head>
       {props.children}
-    </main>
+    </Main>
   );
 }

@@ -206,7 +206,7 @@ export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView;
     <Page
       title={props.title ?? workspace?.name ?? (state.problem ? t('app.workspace.title') : t('app.loading'))}
       subtitle={workspace?.description}
-      className="workspace-page"
+      wide
       actions={
         workspace && (
           <Button variant="contained" color="primary" startIcon={<AddOutlined />} onClick={() => setCreating(true)}>

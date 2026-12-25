@@ -6,9 +6,14 @@
  * of its own when there is any: allowance + carried over + adjusted − taken − planned − requested is always what
  * remains plus that. Sick and unpaid leave count against no allowance, so they have no row.
  */
+import FileDownloadOutlined from '@mui/icons-material/FileDownloadOutlined';
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import MuiLink from '@mui/material/Link';
+import { styled } from '@mui/material/styles';
 import type { Schemas } from '@open-scheduler/core';
 import { csvQuery, saveDownload } from '@open-scheduler/elements/plugins';
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router';
 import { AdminList, type Column } from '../../admin/list';
 import { formatAmount } from '../../admin/numbers';
@@ -21,11 +26,15 @@ import { useWorkspaceToday } from '../../pages/workspace-today';
 import { guardCell, writeCsv } from '../../people/csv';
 import { readAll } from '../../reads/pages';
 import { useClients } from '../../session/session';
+import { CONTROL_TOUCH, TOUCH } from '../../theme/theme';
+import { Empty } from '../../ui/empty';
+import { SelectField } from '../../ui/field';
 import { Loaded } from '../../ui/loaded';
 import { Page } from '../../ui/page';
 import { type LeaveData, type LeavePerson, readPeople, useLeave } from './data';
 import { leaveYear } from './dates';
 import type { BuiltinPageProps } from './pages';
+import { Hint } from './parts';
 
 type BalanceOut = Schemas['BalanceOut'];
 
@@ -127,11 +136,11 @@ export function ReportsPage(props: BuiltinPageProps) {
   const { t } = useI18n();
   const leave = useLeave(props.workspace);
   return (
-    <Page title={props.title}>
+    <Page wide title={props.title}>
       <Loaded loading={leave.loading && !leave.data} problem={leave.problem} reload={leave.reload}>
         {leave.data &&
           (leave.data.quotas.length === 0 ? (
-            <p>{t('app.leave.reports.noAllowances')}</p>
+            <Empty title={t('app.leave.reports.noAllowances')} />
           ) : (
             <Report {...props} data={leave.data} />
           ))}
@@ -143,11 +152,24 @@ export function ReportsPage(props: BuiltinPageProps) {
 const OFFSETS = [-1, 0, 1] as const;
 const NO_TEAM = 'none';
 
+/** What the table shows, and the file of it at the far end; on a phone under each other. */
+const Filters = styled('div')(({ theme }) => ({
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'flex-end',
+  gap: '12px 16px',
+  '& > .field': { flex: '0 1 14rem', minWidth: 0 },
+  '& > button': { marginInlineStart: 'auto' },
+  [theme.breakpoints.down('sm')]: {
+    '& > .field': { flexBasis: '100%' },
+    '& > button': { marginInlineStart: 0 },
+  },
+}));
+
 function Report(props: BuiltinPageProps & { data: LeaveData }) {
   const { t, tag } = useI18n();
   const { library, products } = useClients();
   const { data, workspace } = props;
-  const id = useId();
   const [offset, setOffset] = useState<number>(0);
   const [team, setTeam] = useState('');
   const today = useWorkspaceToday(data.zone);
@@ -220,9 +242,13 @@ function Report(props: BuiltinPageProps & { data: LeaveData }) {
       key: 'person',
       label: t('app.leave.reports.person'),
       cell: (row) => (
-        <Link to={`/o/${encodeURIComponent(props.organization)}/people/${encodeURIComponent(row.personId)}`}>
+        <MuiLink
+          component={Link}
+          to={`/o/${encodeURIComponent(props.organization)}/people/${encodeURIComponent(row.personId)}`}
+          sx={{ fontWeight: 550, [TOUCH]: { display: 'inline-flex', alignItems: 'center', minHeight: CONTROL_TOUCH } }}
+        >
           {row.person}
-        </Link>
+        </MuiLink>
       ),
     },
     { key: 'team', label: t('app.leave.reports.team'), cell: (row) => row.team ?? '' },
@@ -253,56 +279,57 @@ function Report(props: BuiltinPageProps & { data: LeaveData }) {
 
   return (
     <>
-      <div className="people-filters">
-        <span className="field">
-          <label htmlFor={`${id}-year`}>{t('app.leave.reports.year')}</label>
-          <select id={`${id}-year`} value={offset} onChange={(event) => setOffset(Number(event.target.value))}>
-            {today &&
-              OFFSETS.map((item) => {
-                const { first, last } = leaveYear(today, month, item);
-                return (
-                  <option key={item} value={item}>
-                    {yearName(first, last)}
-                  </option>
-                );
-              })}
-          </select>
-        </span>
-        <span className="field">
-          <label htmlFor={`${id}-team`}>{t('app.leave.reports.filterTeam')}</label>
-          <select id={`${id}-team`} value={team} onChange={(event) => setTeam(event.target.value)}>
-            <option value="">{t('app.leave.reports.everyTeam')}</option>
-            {[...teams]
-              .sort(([, a], [, b]) => a.localeCompare(b))
-              .map(([node, name]) => (
-                <option key={node} value={node}>
-                  {name}
-                </option>
-              ))}
-            <option value={NO_TEAM}>{t('app.leave.reports.noTeam')}</option>
-          </select>
-        </span>
-        <button type="button" className="button" disabled={loading || rows.length === 0} onClick={download}>
-          {t('app.leave.reports.export')}
-        </button>
-      </div>
-      <Loaded
-        loading={loading}
-        problem={people.problem ?? balances.problem}
-        reload={() => {
-          if (people.problem) people.reload();
-          if (balances.problem) balances.reload();
-        }}
-      >
-        <AdminList
-          rows={rows}
-          columns={columns}
-          rowKey={(row) => `${row.personId} ${row.quota}`}
-          caption={t('app.leave.reports.caption')}
-          empty={t('app.leave.reports.empty')}
+      <Filters>
+        <SelectField
+          name="year"
+          label={t('app.leave.reports.year')}
+          value={String(offset)}
+          onChange={(value) => setOffset(Number(value))}
+          options={
+            today
+              ? OFFSETS.map((item) => {
+                  const { first, last } = leaveYear(today, month, item);
+                  return { value: String(item), label: yearName(first, last) };
+                })
+              : []
+          }
         />
-        {unusable && <p className="field-hint">{t('app.leave.reports.unusableHint')}</p>}
-      </Loaded>
+        <SelectField
+          name="team"
+          label={t('app.leave.reports.filterTeam')}
+          value={team}
+          onChange={setTeam}
+          options={[
+            { value: '', label: t('app.leave.reports.everyTeam') },
+            ...[...teams]
+              .sort(([, a], [, b]) => a.localeCompare(b))
+              .map(([node, name]) => ({ value: node, label: name })),
+            { value: NO_TEAM, label: t('app.leave.reports.noTeam') },
+          ]}
+        />
+        <Button startIcon={<FileDownloadOutlined />} disabled={loading || rows.length === 0} onClick={download}>
+          {t('app.leave.reports.export')}
+        </Button>
+      </Filters>
+      <Box sx={{ mt: 2 }}>
+        <Loaded
+          loading={loading}
+          problem={people.problem ?? balances.problem}
+          reload={() => {
+            if (people.problem) people.reload();
+            if (balances.problem) balances.reload();
+          }}
+        >
+          <AdminList
+            rows={rows}
+            columns={columns}
+            rowKey={(row) => `${row.personId} ${row.quota}`}
+            caption={t('app.leave.reports.caption')}
+            empty={t('app.leave.reports.empty')}
+          />
+          {unusable && <Hint>{t('app.leave.reports.unusableHint')}</Hint>}
+        </Loaded>
+      </Box>
     </>
   );
 }

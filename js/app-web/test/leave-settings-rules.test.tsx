@@ -4,6 +4,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { hrStage } from '../src/products/leave/settings-approval';
 import { STAMPS } from './admin';
+import { mouse, setDay } from './controls';
 import { json, refused } from './fake-api';
 import {
   expectLeaveWords,
@@ -320,6 +321,26 @@ describe('Blocked periods', () => {
       booking_type_ids: [],
       node_ids: ['n-eng'],
       on_violation: 'reject',
+    });
+  });
+
+  it('sends the days typed key by key with a mouse', async () => {
+    mouse();
+    const api = world({ periods: [], more: { 'POST /api/v1/blocked-periods': () => json(period, 201) } });
+    renderApp('/o/a/leave/settings', api);
+    const part = await section('Blocked periods');
+    fireEvent.click(await part.findByRole('button', { name: 'Add a blocked period' }));
+    const form = within(await part.findByRole('form'));
+    fireEvent.change(form.getByLabelText('Name'), { target: { value: 'Year-end closing' } });
+    await setDay(form.getByLabelText('First day', { selector: '[role="group"]' }), '2098-12-20');
+    await setDay(form.getByLabelText('Last day', { selector: '[role="group"]' }), '2098-12-23');
+    fireEvent.click(form.getByRole('button', { name: 'Add' }));
+    await part.findByText('Saved.');
+    expect(sent(api)[0]?.[2]).toMatchObject({
+      name: 'Year-end closing',
+      start: '2098-12-19T23:00:00.000Z',
+      end: '2098-12-23T23:00:00.000Z',
+      node_ids: [],
     });
   });
 
