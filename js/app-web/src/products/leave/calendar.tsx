@@ -23,7 +23,7 @@ import { Notice } from '../../ui/notice';
 import { Page } from '../../ui/page';
 import { type LeaveData, type LeavePerson, useLeave } from './data';
 import { daysOf } from './dates';
-import { useChanges } from './live';
+import { useSettled } from './live';
 import { NotInPeople } from './not-in-people';
 import { OffTodayStrip, useOffToday } from './off-today';
 import type { BuiltinPageProps } from './pages';
@@ -77,7 +77,8 @@ function Calendar(
   const [refusal, setRefusal] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter | null>(null);
   const off = useOffToday(workspace, data.zone);
-  useChanges(workspace, true, off.read.reload);
+  // Who is off follows the timeline's stream: one of its own would be a second one for the same workspace.
+  const changedElsewhere = useSettled(off.read.reload);
 
   const getHeaders = useCallback(() => connection.headers(), [connection]);
   const refused = useCallback(
@@ -154,6 +155,7 @@ function Calendar(
           onNewBooking={drawn}
           onBookingSaved={changed}
           onBookingDeleted={changed}
+          onLiveChange={changedElsewhere}
           onBookingRejected={refused}
           onError={refused}
         />

@@ -197,6 +197,15 @@ describe('a workspace', () => {
 });
 
 describe('?book=', () => {
+  it('keeps the resource in the open form as the view behind it moves', async () => {
+    const app = renderApp('/o/a/w/w-1?view=timeline&book=r-1', api());
+    await screen.findByTestId('form');
+    fire('timeline', 'onViewChange', { view: 'week', date: '2026-12-14' });
+    await waitFor(() => expect(app.location()).toContain('date=2026-12-14'));
+    expect(app.location()).toContain('book=r-1');
+    expect(props('form').resources).toEqual(['r-1']);
+  });
+
   it('opens the new-booking dialog with the resource picked, and closing it drops ?book= from the address', async () => {
     const app = renderApp('/o/a/w/w-1?book=r-1', api());
     const dialog = await screen.findByRole('dialog', { name: 'New booking' });

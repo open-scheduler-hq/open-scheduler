@@ -249,7 +249,7 @@ export function ResourcesPage() {
             {t('app.resources.new')}
           </Button>
         </Actions>
-        <CutNotice cut={catalog.data?.cut} problem={catalog.problem} />
+        <CutNotice cut={catalog.data?.cut} problem={paged.problem ?? catalog.problem} />
       </Lead>
       <Filters>
         <SearchBox label={t('app.resources.search')} onSearch={setQuery} />

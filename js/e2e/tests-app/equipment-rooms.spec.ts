@@ -5,7 +5,7 @@
  * so the test doesn't depend on the day or the hour it runs. The week also opens at today in a tab that was in the
  * background while it was drawn.
  */
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { inBackground } from '../background';
 import { type Api, addDays, every, PEOPLE, signedIn } from './api';
 import { choose, expectChosen } from './controls';
@@ -143,6 +143,9 @@ for (const run of RUNS) {
           await expect(dialog).toBeVisible({ timeout: 1_000 });
         }).toPass({ timeout: 15_000 });
       } else {
+        // A phone has room for a few hours: those from the opening on, not the night.
+        const eight = page.locator('os-timeline .b-sch-header-time-axis-cell').filter({ hasText: /^\s*0?8(:00)?\s*$/ });
+        await expect(eight.first()).toBeInViewport({ ratio: 0.9 });
         const room = page.getByLabel(t('app.equipment.rooms.room'), { exact: true });
         await choose(room, { value: rooms[1] });
         await expectChosen(room, { value: rooms[1] });
@@ -172,10 +175,70 @@ for (const run of RUNS) {
   });
 }
 
+test('"Book" on the workspace’s page starts with a type the person can book, under one heading', async ({
+  page,
+}, info) => {
+  test.skip(info.project.name !== 'chromium', 'the desktop runs in Chromium');
+  const alice = await signedIn(PEOPLE.alice);
+  const { organization, workspace, rooms } = await shop(alice, `Book ${tagOf('en', info)}`, 'en');
+  const t = textsOf('en');
+  await signIn(page, PEOPLE.alice, t);
+  await page.goto(`/o/${organization}/w/${workspace}?view=timeline&book=${rooms[1]}`);
+  const dialog = page.getByRole('dialog', { name: t('app.workspace.newBooking') });
+  const type = dialog.locator('select[name="type"]');
+  await expect(type).toBeVisible();
+  await expect(type.locator('option', { hasText: 'Maintenance' })).toHaveCount(1); // it can still be picked
+  await expect(type.locator('option:checked')).not.toHaveText('Maintenance');
+  await expect(dialog.getByRole('checkbox', { name: ROOMS[1] })).toBeChecked();
+  await expect(dialog.getByRole('heading', { name: t('app.workspace.newBooking') })).toHaveCount(1);
+  await page.waitForTimeout(500); // the marks come with a read of their own
+  await expect(dialog.getByText('not allowed for this person')).toHaveCount(0);
+});
+
+/** How high `part` is, in whole pixels, and its corner. */
+const boxOf = (part: Locator) =>
+  part.first().evaluate((element) => {
+    const { borderTopLeftRadius } = getComputedStyle(element);
+    return `${Math.round(element.getBoundingClientRect().height)} px, corner ${borderTopLeftRadius}`;
+  });
+
+test('the timeline’s controls and the booking form are as high and round as the app’s own', async ({ page }, info) => {
+  test.skip(!['chromium', 'mobile-safari'].includes(info.project.name), 'a mouse and a finger');
+  const alice = await signedIn(PEOPLE.alice);
+  const { organization, workspace, rooms } = await shop(alice, `Look ${tagOf('en', info)}`, 'en');
+  const t = textsOf('en');
+  await signIn(page, PEOPLE.alice, t);
+  await page.goto(`/o/${organization}/w/${workspace}?view=timeline&book=${rooms[0]}`);
+  const same = info.project.name === 'chromium' ? '36 px, corner 8px' : '44 px, corner 8px';
+  const dialog = page.getByRole('dialog', { name: t('app.workspace.newBooking') });
+  const form = dialog.locator('os-booking-form');
+  await expect(form.locator('select[name="type"]')).toBeVisible();
+  for (const part of ['select[name="type"]', '.osf-date .b-field-inner', '[name="save"]'])
+    expect(await boxOf(form.locator(part)), part).toBe(same);
+  await form.locator('[name="close"]').click();
+  await expect(dialog).toHaveCount(0);
+
+  await expect(treeRows(page).first()).toBeVisible();
+  const book = page.getByRole('main').getByRole('button', { name: t('app.workspace.newBooking'), exact: true });
+  expect(await boxOf(book)).toBe(same);
+  const toolbar = page.locator('os-timeline .os-toolbar');
+  const more = toolbar.locator('.os-toolbar-more');
+  if (await more.isVisible()) {
+    expect(await boxOf(more)).toBe(same);
+    await more.click();
+  }
+  for (const name of ['today', 'back', 'filter'])
+    expect(await boxOf(toolbar.locator(`button[name="${name}"]`)), name).toBe(same);
+  expect(await boxOf(toolbar.locator('select')), 'the views').toBe(same);
+  await toolbar.locator('button[name="filter"]').click();
+  expect(await boxOf(page.locator('os-timeline .os-filter-panel [type="search"]')), 'the search').toBe(same);
+});
+
 /** The window a tab in the background is drawn in; without a size, the one it's shown in. */
 const TABS: { title: string; size?: { width: number; height: number } }[] = [
   { title: 'in a tab in the background' },
   { title: 'in a tab in the background, in a smaller window', size: { width: 1100, height: 700 } },
+  { title: 'in a tab in the background, its window without a size yet', size: { width: 1, height: 1 } },
 ];
 
 for (const tab of TABS) {

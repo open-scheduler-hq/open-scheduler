@@ -20,11 +20,38 @@ os-balances {
   --os-error-text: var(--mui-palette-error-main);
   --os-warning-text: var(--mui-palette-warning-main);
   --os-form-accent: var(--mui-palette-primary-main);
+  --os-accent: var(--mui-palette-primary-main);
   --os-accent-text: var(--mui-palette-primary-contrastText);
+  --os-label-size: 0.8125rem;
+  --os-label-weight: 550;
   --os-radius: var(--mui-shape-borderRadius);
   --os-control-height: var(--os-app-touch);
   --os-control-border: var(--mui-palette-control-border);
   --os-field: var(--mui-palette-background-paper);
+  --os-ground: var(--mui-palette-background-paper);
+  --os-bar-radius: 6px;
+  --os-bar-tint: 18%;
+  --os-bar-edge: 3px;
+  --os-bar-reach: 24px;
+  --os-bar-name-position: sticky;
+  --os-other-opacity: 1;
+  --os-other-tint: 12%;
+  --os-day-step: 1;
+}
+
+/* On a dark page the same share of a type's colour is hardly seen: more of it, up to where every name still reads. Not
+   on paper, which is white. */
+@media screen {
+  [data-scheme="dark"] :is(os-timeline, os-calendar, os-list, os-booking-form, os-balances) {
+    --os-bar-tint: 30%;
+    --os-bar-tint-hover: 38%;
+    --os-other-tint: 20%;
+  }
+}
+
+/* The app's dialog around the form has the title already. (A view's own sheet hasn't: there the form shows it.) */
+os-booking-form {
+  --os-form-head: none;
 }
 
 /* With a finger, their fields' text too is of the size Safari on an iPhone doesn't zoom into. */

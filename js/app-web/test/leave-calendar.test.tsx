@@ -97,6 +97,23 @@ describe('Off today', () => {
   });
 });
 
+describe('changes made elsewhere', () => {
+  it('reach Off today from the timeline, once for a burst, without a stream of the page’s own', async () => {
+    const api = world();
+    renderApp('/o/a/leave/calendar', api);
+    await today();
+    const reads = () => api.requests.filter((request) => request.path.endsWith('/timeline')).length;
+    const before = reads();
+    act(() => {
+      for (let count = 0; count < 3; count += 1) {
+        (seen.props.onLiveChange as (event: unknown) => void)(new CustomEvent('os-live-change', { detail: {} }));
+      }
+    });
+    await waitFor(() => expect(reads()).toBe(before + 1));
+    expect(api.requests.filter((request) => request.path.endsWith('/stream'))).toEqual([]);
+  });
+});
+
 describe('the timeline', () => {
   it('shows the month, in the company’s zone and Leave’s words, at the address’s day', async () => {
     const view = renderApp('/o/a/leave/calendar?date=2027-03-08', world());

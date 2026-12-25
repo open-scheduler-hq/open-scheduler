@@ -15,6 +15,7 @@
 import AddOutlined from '@mui/icons-material/AddOutlined';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
+import Card from '@mui/material/Card';
 import { styled } from '@mui/material/styles';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
@@ -134,7 +135,13 @@ export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView;
   const viewChanged = (event: ViewChanged) => {
     const { view, date } = event.detail;
     if (url.view === 'list' || (view === url.scale && date === url.date)) return;
-    setSearch(writeWorkspaceUrl({ ...url, scale: view, date }), { replace: true });
+    const next = writeWorkspaceUrl({ ...url, scale: view, date });
+    // What the open form was opened for stays: the view behind it moves as it loads, and the form would start over.
+    for (const name of ['book', 'proposal']) {
+      const value = search.get(name);
+      if (value !== null) next.set(name, value);
+    }
+    setSearch(next, { replace: true });
   };
   /** Drops `book` and `proposal` from the address, those it has. */
   const dropParameters = () => {
@@ -197,7 +204,6 @@ export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView;
     theme: 'auto' as const,
     getHeaders,
     filter,
-    className: 'workspace-view',
     onFilterChange: (event: CustomEvent<{ filter: Filter }>) => setFilter(event.detail.filter),
     onError: refused,
     onBookingRejected: refused,
@@ -258,14 +264,23 @@ export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView;
             onError={refused}
           />
         )}
-        {url.view === 'timeline' && (
-          <Timeline {...common} {...scaleAndDate(url, TIMELINE_SCALES)} onViewChange={viewChanged} />
-        )}
-        {url.view === 'calendar' && (
-          <Calendar {...common} {...scaleAndDate(url, CALENDAR_SCALES)} onViewChange={viewChanged} />
-        )}
-        {url.view === 'list' && <BookingList {...common} />}
-        {url.view === 'today' && today && <TodayList common={common} today={today} />}
+        <Card
+          sx={{
+            overflow: 'hidden',
+            height: { xs: 'calc(100dvh - 12rem)', sm: 'calc(100dvh - 14rem)' },
+            minHeight: '24rem',
+            '& > *': { display: 'block', height: '100%' },
+          }}
+        >
+          {url.view === 'timeline' && (
+            <Timeline {...common} {...scaleAndDate(url, TIMELINE_SCALES)} onViewChange={viewChanged} />
+          )}
+          {url.view === 'calendar' && (
+            <Calendar {...common} {...scaleAndDate(url, CALENDAR_SCALES)} onViewChange={viewChanged} />
+          )}
+          {url.view === 'list' && <BookingList {...common} />}
+          {url.view === 'today' && today && <TodayList common={common} today={today} />}
+        </Card>
         {unreadProposal && (
           <Box sx={{ mt: 1.5 }}>
             <Notice
