@@ -114,8 +114,14 @@ export function WorkspaceRoute() {
   const { org = '', workspace = '' } = useParams();
   const { search } = useLocation();
   const how = useNavigationType();
+  const { session } = useSignedIn();
   const shell = useShell();
   const query = new URLSearchParams(search);
+  // Used last from here on, as one of its own pages would make it: the header goes on naming it on the next page.
+  const product = shell?.shown.find((item) => item.workspace === workspace)?.product.id;
+  useEffect(() => {
+    if (product !== undefined) rememberProduct(browserStorage(), session.user.id, org, product);
+  }, [session.user.id, org, product]);
   // The workspace whose page a link opened something on. Once the person has acted, the page drops the link's part from
   // the address (a replace) and says what was done, so it stays. Another workspace, or a link to this one, is a new
   // visit; a push that names a view is the page's own switch.

@@ -31,14 +31,18 @@ import { FLOATING } from '../ui/floating';
 import { NavIcon } from './icons';
 import { NOT_ON_THE_SHEET } from './paper';
 
-/** The product the address is in, else the one used last, else the first shown; null without one. */
+/**
+ * The product the address is in, at its own pages or its workspace's (a link that books there or opens a proposal),
+ * else the one used last, else the first shown; null without one.
+ */
 export function useCurrentProduct(shell: Shell | null): ShownProduct | null {
   const { pathname } = useLocation();
   const { session } = useSignedIn();
   if (!shell || shell.shown.length === 0) return null;
   const inAddress = shell.shown.find((item) => {
-    const base = productBase(shell.organization, item.product.id);
-    return pathname === base || pathname.startsWith(`${base}/`);
+    const own = productBase(shell.organization, item.product.id);
+    const workspace = `/o/${encodeURIComponent(shell.organization)}/w/${encodeURIComponent(item.workspace)}`;
+    return [own, workspace].some((base) => pathname === base || pathname.startsWith(`${base}/`));
   });
   if (inAddress) return inAddress;
   const ids = shell.shown.map((item) => item.product.id);

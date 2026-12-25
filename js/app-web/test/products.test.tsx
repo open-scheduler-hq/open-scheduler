@@ -621,6 +621,40 @@ describe("a product's workspace address", () => {
     });
   });
 
+  it.each([
+    ['a desktop', false],
+    ['a phone', true],
+  ])('names its own product in the header and the navigation on %s, not the one used last', async (_, narrow) => {
+    narrowScreen(narrow);
+    const both = () => world({ products: [DESKS, ROOMS] });
+    const before = renderApp('/o/a/p/shelf.desks', both());
+    await screen.findByRole('heading', { level: 1, name: 'Desk board' }); // remembered as the one used last
+    before.unmount();
+    renderApp('/o/a/w/w-shelf.rooms?book=r-1', both());
+    // `hidden`: the booking form the link opens is over them.
+    await screen.findByRole('button', { name: 'Product: Rooms. Switch product', hidden: true });
+    expect(await screen.findByRole('link', { name: 'Rooms home', hidden: true })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Desk board', hidden: true })).toBeNull();
+  });
+
+  it('is remembered as the product used last, once a link opened its workspace', async () => {
+    const app = renderApp('/o/a/w/w-shelf.rooms?book=r-1', world({ products: [DESKS, ROOMS] }));
+    await screen.findByRole('button', { name: 'Product: Rooms. Switch product', hidden: true });
+    app.go('/o/a/w/w-team');
+    await screen.findByRole('heading', { level: 1, name: 'Team' });
+    expect(await screen.findByRole('button', { name: 'Product: Rooms. Switch product' })).toBeTruthy();
+  });
+
+  it('leaves the product used last in the header on a workspace of the organization’s own', async () => {
+    const both = () => world({ products: [DESKS, ROOMS] });
+    const before = renderApp('/o/a/p/shelf.rooms', both());
+    await screen.findByRole('heading', { level: 1, name: 'Rooms home' });
+    before.unmount();
+    renderApp('/o/a/w/w-team', both());
+    await screen.findByRole('heading', { level: 1, name: 'Team' });
+    expect(await screen.findByRole('button', { name: 'Product: Rooms. Switch product' })).toBeTruthy();
+  });
+
   it('stays the workspace page for a switched-off product', async () => {
     const app = renderApp('/o/a/w/w-shelf.desks', world({ products: [{ ...DESKS, enabled: false }] }));
     await screen.findByRole('heading', { level: 1, name: 'shelf.desks' });

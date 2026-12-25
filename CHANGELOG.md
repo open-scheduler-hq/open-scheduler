@@ -72,6 +72,8 @@ packages, the npm packages, the container images and the Helm chart share one ve
   "For" list with nothing to choose. The dialog now also says when the people are still loading, and why when they
   can't be read, with "Try again".
 - Leave: the dialog that "Record leave" opens is called that too, no longer "Request leave".
+- A product's workspace opened by a link that books there or opens an assistant's proposal shows its own product in the
+  header and the navigation. They named the product used last: "Leave" over Equipment & rooms.
 - **The mouse wheel no longer changes a number field** that has the focus: it scrolls. A number could change without
   being seen, in the app and in `<os-booking-form>`.
 - Buttons that are switched off can be read: their text was too faint.
