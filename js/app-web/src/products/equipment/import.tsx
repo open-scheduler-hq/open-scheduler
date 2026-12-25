@@ -26,13 +26,13 @@ import { useClients } from '../../session/session';
 import { Actions } from '../../ui/actions';
 import { SelectField } from '../../ui/field';
 import { FileField } from '../../ui/file-field';
+import { Hint } from '../../ui/hint';
 import { Loaded, ShowMore } from '../../ui/loaded';
 import { Notice } from '../../ui/notice';
 import { ListCell, ListRow, ListTable } from '../../ui/table';
 import type { CatalogueViewProps } from './catalogue';
 import type { EquipmentCategory } from './data';
 import { fileToSend, guessTargets, itemTargets } from './items-csv';
-import { Hint } from './parts';
 import { ViewHead } from './view';
 
 type ImportOut = components['schemas']['ResourceImportOut'];
@@ -342,7 +342,7 @@ function ImportSteps(props: { workspace: string; category: EquipmentCategory; fi
     <>
       {step === 'file' && (
         <StepPart title={t('app.equipment.import.fileStep')}>
-          <Hint>{t('app.equipment.import.fileHint', { rows: MAX_ROWS, megabytes: MEGABYTES })}</Hint>
+          <Hint sx={{ mb: 1.5 }}>{t('app.equipment.import.fileHint', { rows: MAX_ROWS, megabytes: MEGABYTES })}</Hint>
           <FileField
             name="file"
             label={t('app.equipment.import.file')}
@@ -355,7 +355,7 @@ function ImportSteps(props: { workspace: string; category: EquipmentCategory; fi
       )}
       {step === 'columns' && table && (
         <StepPart title={t('app.equipment.import.columnsStep')}>
-          <Hint>{t('app.equipment.import.columnsHint')}</Hint>
+          <Hint sx={{ mb: 1.5 }}>{t('app.equipment.import.columnsHint')}</Hint>
           {legacy && (
             <Notice kind="warning" role="status">
               {t('app.equipment.import.legacy')}
@@ -385,8 +385,8 @@ function ImportSteps(props: { workspace: string; category: EquipmentCategory; fi
               />
             ))}
           </Box>
-          {!chosen.includes('external_id') && <Hint>{t('app.equipment.import.noId')}</Hint>}
-          {!chosen.includes('path') && <Hint>{t('app.equipment.import.noPlace')}</Hint>}
+          {!chosen.includes('external_id') && <Hint sx={{ mb: 1.5 }}>{t('app.equipment.import.noId')}</Hint>}
+          {!chosen.includes('path') && <Hint sx={{ mb: 1.5 }}>{t('app.equipment.import.noPlace')}</Hint>}
           {columnsProblem && <Notice kind="error">{columnsProblem}</Notice>}
           <Actions>
             <Button variant="contained" color="primary" disabled={busy} onClick={() => void check()}>

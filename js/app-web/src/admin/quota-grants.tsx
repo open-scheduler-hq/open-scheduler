@@ -8,7 +8,6 @@
  * `onChanged`, so the balances are read again.
  */
 import Button from '@mui/material/Button';
-import FormControl from '@mui/material/FormControl';
 import { styled } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
 import type { Problem, Schemas } from '@open-scheduler/core';
@@ -22,12 +21,12 @@ import { ConfirmButton } from '../ui/confirm-button';
 import { DayField } from '../ui/day-field';
 import { Empty } from '../ui/empty';
 import { CheckboxField, Field, SelectField } from '../ui/field';
-import { FieldTexts, useFieldParts } from '../ui/field-shell';
+import { FieldBox, FieldTexts, useFieldParts } from '../ui/field-shell';
 import { Form } from '../ui/form';
+import { Hint } from '../ui/hint';
 import { Loaded } from '../ui/loaded';
 import { ListCell, ListRow, ListTable } from '../ui/table';
 import { Tag } from '../ui/tag';
-import { Hint } from './hint';
 import { focusAfterRow, RowActions, RowRefusal, rowIn, useFocusLater } from './list';
 import { everyPage, PAGE } from './names';
 import { formatAmount, formatDay } from './numbers';
@@ -84,8 +83,7 @@ export function SubjectField(props: { name: string; subjects: Subjects; disabled
   // Whom one picks is an answer to the refusal, so it goes with the pick.
   const error = picked ? undefined : parts.error;
   return (
-    <FormControl
-      className="field"
+    <FieldBox
       data-field={props.name}
       error={Boolean(error)}
       aria-invalid={error ? true : undefined}
@@ -99,7 +97,7 @@ export function SubjectField(props: { name: string; subjects: Subjects; disabled
         </Typography>
       )}
       <FieldTexts parts={{ ...parts, error }} />
-    </FormControl>
+    </FieldBox>
   );
 }
 

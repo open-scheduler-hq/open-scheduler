@@ -2,6 +2,7 @@
  * An admin list: a table that turns into cards when the list itself is narrow (the admin layout's navigation takes room
  * beside it), a row's actions, and where the focus goes when a row leaves.
  */
+import Box from '@mui/material/Box';
 import MenuItem from '@mui/material/MenuItem';
 import Stack from '@mui/material/Stack';
 import { styled } from '@mui/material/styles';
@@ -29,6 +30,8 @@ import { ListCell, ListRow, ListTable } from '../ui/table';
 export interface Column<T> {
   key: string;
   label: string;
+  /** The least width of its cells, for words that belong beside each other: a role and where it's given, a date. */
+  room?: string;
   cell(row: T): ReactNode;
 }
 
@@ -48,11 +51,16 @@ export function AdminList<T>(props: {
   rowKey(row: T): string;
   actions?(row: T): ReactNode;
   empty: string;
+  /** The button for a list with nothing in it, under `empty` (ui/add-button.tsx); `false` while its form is open. */
+  start?: ReactNode;
   /** What the list is, for those who hear it (the section's heading shows it to the rest). */
   caption: string;
 }) {
   const { t } = useI18n();
-  if (props.rows.length === 0) return <Empty title={props.empty} />;
+  if (props.rows.length === 0) {
+    // While the first one is being made, nothing says there are none.
+    return props.start === false ? null : <Empty title={props.empty} action={props.start} />;
+  }
   const actions = t('app.admin.actions');
   const columns = [
     ...props.columns.map((column) => column.label),
@@ -66,7 +74,7 @@ export function AdminList<T>(props: {
           <ListRow key={key} rowKey={key}>
             {props.columns.map((column) => (
               <ListCell key={column.key} label={column.label}>
-                {column.cell(row)}
+                {column.room ? <Box sx={{ minWidth: column.room }}>{column.cell(row)}</Box> : column.cell(row)}
               </ListCell>
             ))}
             {props.actions && (
@@ -81,8 +89,14 @@ export function AdminList<T>(props: {
   );
 }
 
-/** What stands above a list or a form: its main button, a notice, what there is to know. */
-export const Lead = styled('div')({ display: 'grid', justifyItems: 'start', gap: 12, marginBottom: 16 });
+/** What stands above a list or a form: a notice, what there is to know. */
+export const Lead = styled('div')({
+  display: 'grid',
+  justifyItems: 'start',
+  gap: 12,
+  marginBottom: 24,
+  '&:empty': { display: 'none' },
+});
 
 /** Over a list that was cut: some of its rows don't show. Not while the list can't be read: then none do. */
 export function CutNotice(props: { cut: boolean | undefined; problem: Problem | null }) {

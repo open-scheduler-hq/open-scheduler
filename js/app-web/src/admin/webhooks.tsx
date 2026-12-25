@@ -16,6 +16,7 @@ import { usePaged } from '../api/use-paged';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
 import { Actions } from '../ui/actions';
+import { AddButton, useHolds } from '../ui/add-button';
 import { ConfirmButton } from '../ui/confirm-button';
 import { Empty } from '../ui/empty';
 import { CheckboxField, Field, TextAreaField } from '../ui/field';
@@ -25,7 +26,6 @@ import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
 import { ListCell, ListRow, ListTable } from '../ui/table';
 import { Tag } from '../ui/tag';
-import { AddTo } from './add-to';
 import { readCatalog } from './catalog';
 import { EventPicker, patternsOf, useEventNames } from './event-picker';
 import { AdminList, focusAfterRow, Lead, RowRefusal, rowIn, useFocusLater } from './list';
@@ -191,66 +191,59 @@ export function WebhooksPage() {
       ? t('app.webhooks.everyEvent')
       : [...new Set(webhook.events.map((pattern) => pattern.split('.')[0] ?? pattern))].map(names.kind).join(', ');
 
+  const holds = useHolds(paged.items);
+  const start = <AddButton to={`/o/${org}/admin/webhooks/new`}>{t('app.webhooks.new')}</AddButton>;
   return (
-    <Page title={t('app.admin.webhooks')}>
+    <Page title={t('app.admin.webhooks')} actions={holds && start}>
       <p>{t('app.webhooks.intro')}</p>
       <StatusLine ref={statusLine}>{note}</StatusLine>
       <Loaded loading={paged.loading && !paged.items} problem={paged.problem} reload={paged.reload}>
-        <AddTo
-          none={paged.items?.length === 0}
-          nothing={t('app.webhooks.none')}
-          start={
-            <Button variant="contained" color="primary" component={Link} to={`/o/${org}/admin/webhooks/new`}>
-              {t('app.webhooks.new')}
-            </Button>
-          }
-        >
-          <div ref={listArea}>
-            <AdminList<WebhookOut>
-              caption={t('app.admin.webhooks')}
-              empty={t('app.webhooks.none')}
-              rows={paged.items ?? []}
-              rowKey={(webhook) => webhook.id}
-              columns={[
-                {
-                  key: 'url',
-                  label: t('app.webhooks.url'),
-                  cell: (webhook) => <Link to={`/o/${org}/admin/webhooks/${webhook.id}`}>{webhook.url}</Link>,
-                },
-                { key: 'events', label: t('app.webhooks.events'), cell: events },
-                {
-                  key: 'workspaces',
-                  label: t('app.webhooks.workspaces'),
-                  cell: (webhook) =>
-                    webhook.workspace_ids.length === 0
-                      ? t('app.webhooks.workspaceMode.all')
-                      : t('app.webhooks.workspaceCount', { count: webhook.workspace_ids.length }),
-                },
-                {
-                  key: 'private',
-                  label: t('app.webhooks.privateColumn'),
-                  cell: (webhook) => t(webhook.include_private ? 'app.yes' : 'app.no'),
-                },
-                {
-                  key: 'active',
-                  label: t('app.webhooks.active'),
-                  cell: (webhook) => t(webhook.active ? 'app.yes' : 'app.no'),
-                },
-              ]}
-              actions={(webhook) => (
-                <>
-                  <ConfirmButton
-                    label={t('app.delete')}
-                    confirm={t('app.webhooks.deleteConfirm')}
-                    onConfirm={() => void remove(webhook)}
-                  />
-                  {refusal?.id === webhook.id && <RowRefusal>{translator.formatProblem(refusal.problem)}</RowRefusal>}
-                </>
-              )}
-            />
-          </div>
-          <ShowMore more={paged.more} loading={paged.loading} onMore={paged.showMore} />
-        </AddTo>
+        <div ref={listArea}>
+          <AdminList<WebhookOut>
+            caption={t('app.admin.webhooks')}
+            empty={t('app.webhooks.none')}
+            start={start}
+            rows={paged.items ?? []}
+            rowKey={(webhook) => webhook.id}
+            columns={[
+              {
+                key: 'url',
+                label: t('app.webhooks.url'),
+                cell: (webhook) => <Link to={`/o/${org}/admin/webhooks/${webhook.id}`}>{webhook.url}</Link>,
+              },
+              { key: 'events', label: t('app.webhooks.events'), cell: events },
+              {
+                key: 'workspaces',
+                label: t('app.webhooks.workspaces'),
+                cell: (webhook) =>
+                  webhook.workspace_ids.length === 0
+                    ? t('app.webhooks.workspaceMode.all')
+                    : t('app.webhooks.workspaceCount', { count: webhook.workspace_ids.length }),
+              },
+              {
+                key: 'private',
+                label: t('app.webhooks.privateColumn'),
+                cell: (webhook) => t(webhook.include_private ? 'app.yes' : 'app.no'),
+              },
+              {
+                key: 'active',
+                label: t('app.webhooks.active'),
+                cell: (webhook) => t(webhook.active ? 'app.yes' : 'app.no'),
+              },
+            ]}
+            actions={(webhook) => (
+              <>
+                <ConfirmButton
+                  label={t('app.delete')}
+                  confirm={t('app.webhooks.deleteConfirm')}
+                  onConfirm={() => void remove(webhook)}
+                />
+                {refusal?.id === webhook.id && <RowRefusal>{translator.formatProblem(refusal.problem)}</RowRefusal>}
+              </>
+            )}
+          />
+        </div>
+        <ShowMore more={paged.more} loading={paged.loading} onMore={paged.showMore} />
       </Loaded>
     </Page>
   );

@@ -14,7 +14,7 @@ import { useClients } from '../session/session';
 import { useConfirm } from '../settings/confirm';
 import { CheckboxField, Field, SelectField, TextAreaField } from '../ui/field';
 import { Form } from '../ui/form';
-import { Hint } from './hint';
+import { Hint } from '../ui/hint';
 import { formProblem } from './refusal';
 
 export const PROVIDER_FIELDS = { 'oidc.slug_taken': 'slug', 'oidc.discovery_failed': 'issuer' } as const;

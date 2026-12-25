@@ -11,13 +11,13 @@ import type { InvitationAdminOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients, useSession } from '../session/session';
+import { AddButton, useHolds } from '../ui/add-button';
 import { ConfirmButton } from '../ui/confirm-button';
 import { Field } from '../ui/field';
 import { Form } from '../ui/form';
 import { Loaded } from '../ui/loaded';
 import { Notice } from '../ui/notice';
 import { Tag } from '../ui/tag';
-import { AddTo } from './add-to';
 import { Checkboxes, checked } from './checkboxes';
 import { Email, Lines, Named } from './entry';
 import { groupProvider, groupSourceText, MANUAL } from './groups-text';
@@ -126,8 +126,19 @@ export function Invitations(props: { names: AdminNames }) {
       : t('app.invitations.roleEverywhere', { role });
   };
 
+  const holds = useHolds(state.data && items);
+  const start = !inviting && (
+    <AddButton
+      onClick={() => {
+        setInviting(true);
+        setNote(null);
+      }}
+    >
+      {t('app.invitations.new')}
+    </AddButton>
+  );
   return (
-    <Part title={t('app.invitations.title')}>
+    <Part title={t('app.invitations.title')} actions={holds && start}>
       <StatusLine ref={statusLine}>{note}</StatusLine>
       {refusal?.id === null && (
         <Lead>
@@ -177,91 +188,76 @@ export function Invitations(props: { names: AdminNames }) {
         </NewCard>
       )}
       <Loaded loading={state.loading && !state.data} problem={state.problem} reload={state.reload}>
-        <AddTo
-          none={state.data !== undefined && items.length === 0}
-          nothing={t('app.invitations.none')}
-          start={
-            !inviting && (
-              <Button
-                variant="contained"
-                color="primary"
-                onClick={() => {
-                  setInviting(true);
-                  setNote(null);
-                }}
-              >
-                {t('app.invitations.new')}
-              </Button>
-            )
-          }
-        >
-          <div ref={listArea}>
-            <AdminList
-              caption={t('app.invitations.title')}
-              empty={t('app.invitations.none')}
-              rows={items}
-              rowKey={(item) => item.id}
-              columns={[
-                {
-                  key: 'email',
-                  label: t('app.invitations.email'),
-                  cell: (item) => (
-                    <Named>
-                      <strong>
-                        <Email>{item.email}</Email>
-                      </strong>
-                      {item.ended && <Tag tone="warning">{t('app.invitations.ended')}</Tag>}
-                    </Named>
+        <div ref={listArea}>
+          <AdminList
+            caption={t('app.invitations.title')}
+            empty={t('app.invitations.none')}
+            start={start}
+            rows={items}
+            rowKey={(item) => item.id}
+            columns={[
+              {
+                key: 'email',
+                label: t('app.invitations.email'),
+                cell: (item) => (
+                  <Named>
+                    <strong>
+                      <Email>{item.email}</Email>
+                    </strong>
+                    {item.ended && <Tag tone="warning">{t('app.invitations.ended')}</Tag>}
+                  </Named>
+                ),
+              },
+              {
+                key: 'groups',
+                label: t('app.invitations.groups'),
+                room: '5rem',
+                cell: (item) => item.groups.map((id) => names.group(id)?.name ?? t('app.names.formerGroup')).join(', '),
+              },
+              {
+                key: 'roles',
+                label: t('app.invitations.roles'),
+                room: '12rem',
+                cell: (item) =>
+                  item.roles.length > 0 && (
+                    <Lines>
+                      {item.roles.map((grant) => (
+                        <li key={`${grant.role_id}:${grant.workspace_id ?? ''}`}>{grantText(grant)}</li>
+                      ))}
+                    </Lines>
                   ),
+              },
+              {
+                key: 'by',
+                label: t('app.invitations.invitedBy'),
+                room: '5rem',
+                cell: (item) => {
+                  const by = item.invited_by ? names.member(item.invited_by) : undefined;
+                  return by ? memberName(by) : t('app.names.formerMember');
                 },
-                {
-                  key: 'groups',
-                  label: t('app.invitations.groups'),
-                  cell: (item) =>
-                    item.groups.map((id) => names.group(id)?.name ?? t('app.names.formerGroup')).join(', '),
-                },
-                {
-                  key: 'roles',
-                  label: t('app.invitations.roles'),
-                  cell: (item) =>
-                    item.roles.length > 0 && (
-                      <Lines>
-                        {item.roles.map((grant) => (
-                          <li key={`${grant.role_id}:${grant.workspace_id ?? ''}`}>{grantText(grant)}</li>
-                        ))}
-                      </Lines>
-                    ),
-                },
-                {
-                  key: 'by',
-                  label: t('app.invitations.invitedBy'),
-                  cell: (item) => {
-                    const by = item.invited_by ? names.member(item.invited_by) : undefined;
-                    return by ? memberName(by) : t('app.names.formerMember');
-                  },
-                },
-                {
-                  key: 'ends',
-                  label: t('app.invitations.ends'),
-                  cell: (item) => dates.format(new Date(item.ends_at)),
-                },
-              ]}
-              actions={(item) => (
-                <>
-                  <RowActions name={item.email}>
-                    <Button onClick={() => void renew(item)}>{t('app.invitations.newLink')}</Button>
-                    <ConfirmButton
-                      label={t('app.invitations.withdraw')}
-                      confirm={t('app.invitations.withdrawConfirm')}
-                      onConfirm={() => void withdraw(item)}
-                    />
-                  </RowActions>
-                  {refusal?.id === item.id && <RowRefusal>{refusalText(translator, refusal.problem)}</RowRefusal>}
-                </>
-              )}
-            />
-          </div>
-        </AddTo>
+              },
+              {
+                key: 'ends',
+                label: t('app.invitations.ends'),
+                room: '5rem',
+                cell: (item) => dates.format(new Date(item.ends_at)),
+              },
+            ]}
+            actions={(item) => (
+              <>
+                <RowActions name={item.email}>
+                  <Button onClick={() => void renew(item)}>{t('app.invitations.newLink')}</Button>
+                  <ConfirmButton
+                    label={t('app.invitations.withdraw')}
+                    confirm={t('app.invitations.withdrawConfirm')}
+                    onConfirm={() => void withdraw(item)}
+                  />
+                </RowActions>
+                {refusal?.id === item.id && <RowRefusal>{refusalText(translator, refusal.problem)}</RowRefusal>}
+              </>
+            )}
+          />
+        </div>
       </Loaded>
     </Part>
   );

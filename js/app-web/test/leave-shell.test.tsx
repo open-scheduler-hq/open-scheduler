@@ -11,7 +11,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appMessages } from '../src/i18n';
 import { useLeave } from '../src/products/leave/data';
 import { leaveRegistry, leaveWords } from '../src/products/leave/words';
-import { json } from './fake-api';
+import { pluginOut } from './admin';
+import { json, productsMessages } from './fake-api';
 import { ENGINE_WORDS, LEAVE, LEAVE_WORKSPACE, leaveWorld } from './leave';
 import { renderApp, renderTree } from './render';
 
@@ -48,6 +49,23 @@ afterEach(() => vi.restoreAllMocks());
 describe('the builtin pages', () => {
   it('draws the component of a page the product declares', async () => {
     renderApp('/o/a/leave', leaveWorld());
+    expect(await screen.findByRole('heading', { level: 1, name: 'My leave' })).toBeTruthy();
+  });
+
+  it('is loading until the texts that name it are read, and never shows a code', async () => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const texts = async () => {
+      await held;
+      return json([pluginOut('open-scheduler-products', { builtin: true, messages: productsMessages() })]);
+    };
+    renderApp('/o/a/leave', leaveWorld({ more: { 'GET /api/v1/plugins': texts } }));
+    await waitFor(() => expect(screen.getByRole('main').textContent).toContain('Loading'));
+    await new Promise((resolve) => setTimeout(resolve, 150)); // every other read has answered
+    expect(document.body.textContent).not.toContain('products.');
+    release();
     expect(await screen.findByRole('heading', { level: 1, name: 'My leave' })).toBeTruthy();
   });
 

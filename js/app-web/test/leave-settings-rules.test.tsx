@@ -359,7 +359,8 @@ describe('Blocked periods', () => {
     renderApp('/o/a/leave/settings', api);
     const part = await section('Blocked periods');
     const row = (await part.findByRole('heading', { level: 3, name: 'Year-end closing' })).closest('li') as HTMLElement;
-    expect(part.getByText('Past periods').closest('details')?.textContent).toMatch(/Old/);
+    fireEvent.click(part.getByRole('button', { name: 'Past periods', expanded: false }));
+    expect(part.getByRole('group', { name: 'Past periods' }).textContent).toMatch(/Old/);
     fireEvent.click(within(row).getByRole('button', { name: 'Edit Year-end closing' }));
     const form = within(await part.findByRole('form'));
     fireEvent.change(form.getByLabelText('Name'), { target: { value: 'Closing' } });

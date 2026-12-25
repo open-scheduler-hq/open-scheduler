@@ -50,7 +50,7 @@ test('Alice asks for vacation, Bob approves it, and Alice sees it confirmed', as
   // Alice signs in and opens the workspace from its card.
   await signIn(page, PEOPLE.alice, t);
   await expect(page).toHaveURL(new RegExp(`/o/${org}$`));
-  await page.locator('.cards').getByRole('link', { name: team.workspace.name, exact: true }).click();
+  await page.getByRole('main').getByRole('link', { name: team.workspace.name, exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/o/${org}/w/${team.workspace.id}`));
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(team.workspace.name);
 

@@ -167,6 +167,14 @@ describe('the calendars', () => {
     ]);
   });
 
+  it('keeps a day’s hours and what removes them in one line, however narrow the phone', async () => {
+    await newCalendar(creating());
+    const remove = screen.getAllByRole('button', { name: 'Remove hours' })[0] as HTMLElement;
+    const { display, flexWrap } = getComputedStyle(remove.parentElement as HTMLElement);
+    expect(display).toBe('flex');
+    expect(flexWrap || 'nowrap').toBe('nowrap');
+  });
+
   it('takes a pattern’s first day and hours, and an exception’s days and hours, typed with a mouse', async () => {
     mouse();
     const fake = api(

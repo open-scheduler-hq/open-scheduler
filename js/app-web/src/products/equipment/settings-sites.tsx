@@ -19,9 +19,9 @@ import { ConfirmButton } from '../../ui/confirm-button';
 import { Empty } from '../../ui/empty';
 import { Field } from '../../ui/field';
 import { Form } from '../../ui/form';
+import { Hint } from '../../ui/hint';
 import { Loaded } from '../../ui/loaded';
 import { Section, useStatus } from '../parts/section';
-import { Hint } from './parts';
 import { addGroup, type EquipmentNode, type EquipmentTree, removeGroup, renameGroup } from './tree';
 
 /**
@@ -163,7 +163,7 @@ export function SitesSection(props: { workspace: string; tree: ApiState<Equipmen
 
   return (
     <Section title={t('app.equipment.settings.sites')} status={status}>
-      <Hint>{t('app.equipment.settings.sitesHint')}</Hint>
+      <Hint sx={{ mb: 1.5 }}>{t('app.equipment.settings.sitesHint')}</Hint>
       <Loaded loading={tree.loading && !tree.data} problem={tree.data ? null : tree.problem} reload={tree.reload}>
         {sites.length === 0 ? (
           <Empty title={t('app.equipment.settings.noSites')} />

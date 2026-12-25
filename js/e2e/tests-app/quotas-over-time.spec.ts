@@ -132,7 +132,7 @@ test('a pro-rated allowance and last year’s carry-over reach the person’s ba
   await watch(their);
   await signIn(their, who, t);
   await their.goto(`/o/${org}/w/${team.workspace.id}`);
-  const card = their.locator('os-balances.workspace-balances');
+  const card = their.locator('os-balances.own-balances');
   await expect(card.getByRole('heading', { level: 2 })).toHaveText(t('ui.balances.title'));
   await expect(card.getByText(t('ui.balances.allowance_of_full', { amount: days(12), full: days(24) }))).toBeVisible();
   await expect(card.getByText(t('ui.balances.granted', { amount: days(12) }))).toBeVisible();

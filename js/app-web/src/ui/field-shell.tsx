@@ -2,7 +2,7 @@
  * What every field of a form has around its control: the label above, the refusal and the hint under it, each with an
  * id of its own, so the control is described by both.
  */
-import FormControl from '@mui/material/FormControl';
+import FormControl, { type FormControlProps } from '@mui/material/FormControl';
 import FormHelperText from '@mui/material/FormHelperText';
 import InputLabel from '@mui/material/InputLabel';
 import { type FocusEventHandler, type KeyboardEventHandler, type ReactNode, type Ref, useId } from 'react';
@@ -54,6 +54,11 @@ export function FieldTexts(props: { parts: FieldParts; indent?: boolean; group?:
   );
 }
 
+/** The box of one field, whatever control is in it: a row or a group of fields says how wide each `.field` in it is. */
+export function FieldBox({ className, ...props }: FormControlProps & { 'data-field'?: string }) {
+  return <FormControl {...props} className={className ? `field ${className}` : 'field'} />;
+}
+
 export function FieldShell(props: {
   name: string;
   label: string;
@@ -73,9 +78,9 @@ export function FieldShell(props: {
 }) {
   const { parts } = props;
   return (
-    <FormControl
+    <FieldBox
       ref={props.ref}
-      className={props.className ? `field ${props.className}` : 'field'}
+      className={props.className}
       data-field={props.name}
       error={Boolean(parts.error)}
       disabled={props.disabled ?? false}
@@ -95,6 +100,6 @@ export function FieldShell(props: {
       </InputLabel>
       {props.children}
       <FieldTexts parts={props.errorElsewhere ? { ...parts, error: undefined } : parts} />
-    </FormControl>
+    </FieldBox>
   );
 }

@@ -4,9 +4,9 @@
  * zone by default). The exports read through the person's session, so an admin of the workspace only gets what their
  * reads give. When the server's `csv` plugin is off, the section says so.
  */
-import Button from '@mui/material/Button';
 import { useParams } from 'react-router';
 import { useI18n } from '../i18n/provider';
+import { PluginsFailed } from '../plugins/failed';
 import { usePlugins } from '../plugins/load';
 import { Loaded } from '../ui/loaded';
 import { Notice } from '../ui/notice';
@@ -25,9 +25,7 @@ export function WorkspaceDataPage() {
     <WorkspaceSection label="app.workspaceAdmin.data">
       <p>{t('app.data.workspaceIntro')}</p>
       {plugins.failed && !plugins.server ? (
-        <Notice kind="error" action={<Button onClick={plugins.retry}>{t('app.retry')}</Button>}>
-          {t('app.plugins.failed')}
-        </Notice>
+        <PluginsFailed onRetry={plugins.retry} />
       ) : off ? (
         <Notice kind="info">{t('app.data.csvOff')}</Notice>
       ) : (

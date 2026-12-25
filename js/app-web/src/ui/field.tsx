@@ -1,6 +1,5 @@
 /** A labelled field whose refusal is tied to it (`aria-invalid`, `aria-describedby`), inside a `Form`. */
 import Box from '@mui/material/Box';
-import Checkbox from '@mui/material/Checkbox';
 import FormControl from '@mui/material/FormControl';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import FormLabel from '@mui/material/FormLabel';
@@ -17,15 +16,31 @@ import {
   type TextareaHTMLAttributes,
   useState,
 } from 'react';
-import { TOUCH } from '../theme/theme';
+import { CONTROL, CONTROL_TOUCH, TOUCH } from '../theme/theme';
 import { FieldShell, FieldTexts, useFieldParts } from './field-shell';
 import { FLOATING } from './floating';
+import { HeldBox } from './held-box';
 import { useTouch } from './pointer';
 
 /** What a line of text can be. A day and a time have fields of their own (day-field.tsx). */
 export type FieldType = 'text' | 'email' | 'password' | 'url' | 'tel' | 'search' | 'number' | 'color';
 
 type InputProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'name' | 'id' | 'type' | 'className' | 'size'>;
+
+/** The colour fills its field, but for a line of the field's ground around it: the browser's own is a thin bar. */
+const SWATCH = {
+  '& input': {
+    boxSizing: 'border-box',
+    height: CONTROL,
+    p: '4px',
+    cursor: 'pointer',
+    [TOUCH]: { height: CONTROL_TOUCH },
+  },
+  '& input:disabled': { cursor: 'default' },
+  '& input::-webkit-color-swatch-wrapper': { p: 0 },
+  '& input::-webkit-color-swatch': { border: 0, borderRadius: '4px' },
+  '& input::-moz-color-swatch': { border: 0, borderRadius: '4px' },
+} as const;
 
 export function Field(
   props: {
@@ -53,6 +68,7 @@ export function Field(
         name={name}
         type={type}
         inputRef={ref}
+        {...(type === 'color' ? { sx: SWATCH } : {})}
         // The attributes and the events are the control's own, not those of MUI's box around it.
         slotProps={{
           input: { ...input, 'aria-invalid': parts.error ? true : undefined, 'aria-describedby': parts.described },
@@ -265,6 +281,8 @@ export function FieldGroup(props: {
           '& > .field:not(:last-child), & > fieldset:not(:last-child)': { mb: 1.75 },
           '& > button': { mt: 1 },
           '& > :is(.field, fieldset) + button': { mt: 0 },
+          // Fields a page puts into a box of its own keep the same distance, unless that box says another.
+          ':where(&) > :where(div:not([hidden]):has(> .field + .field))': { display: 'grid', gap: '14px' },
         },
         ...(Array.isArray(sx) ? sx : [sx]),
         parts.error ? { pl: 1.25, borderLeft: '3px solid', borderColor: 'error.main' } : {},
@@ -285,7 +303,9 @@ export function FieldGroup(props: {
 export function CheckboxField(props: {
   name: string;
   label: string;
-  hint?: string;
+  hint?: string | undefined;
+  /** Held by the page; without it, by the form, from `defaultChecked` on. */
+  checked?: boolean;
   defaultChecked?: boolean;
   disabled?: boolean;
   onChange?(checked: boolean): void;
@@ -302,10 +322,13 @@ export function CheckboxField(props: {
         label={props.label}
         sx={{ alignItems: 'flex-start', mr: 0, '& .MuiFormControlLabel-label': { pt: '7px', [TOUCH]: { pt: '12px' } } }}
         control={
-          <Checkbox
+          <HeldBox
             name={props.name}
-            defaultChecked={props.defaultChecked ?? false}
+            checked={props.checked}
+            defaultChecked={props.defaultChecked}
             onChange={(_, checked) => props.onChange?.(checked)}
+            // As high as its line of text: what a finger may press reaches past it, the hint under it stays near.
+            sx={{ mb: '-8px', [TOUCH]: { mb: '-10px' } }}
             slotProps={{
               input: { 'aria-invalid': parts.error ? true : undefined, 'aria-describedby': parts.described },
             }}

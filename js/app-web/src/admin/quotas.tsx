@@ -6,7 +6,6 @@
  * description. A booking type the quota names that's gone is noted, kept through a rename and dropped when the list
  * changes. The quota's page then shows its balances. Without `admin` in the workspace's actions everything is off.
  */
-import Button from '@mui/material/Button';
 import type { ApiClient, Problem } from '@open-scheduler/core';
 import { useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
@@ -15,7 +14,7 @@ import type { BookingTypeOut, QuotaIn, QuotaOut, QuotaPatch, ResourceTypeOut } f
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
-import { Actions } from '../ui/actions';
+import { AddButton, useHolds } from '../ui/add-button';
 import { ConfirmButton } from '../ui/confirm-button';
 import { Field, FieldGroup, SelectField, TextAreaField } from '../ui/field';
 import { Form } from '../ui/form';
@@ -281,19 +280,14 @@ export function QuotasPage() {
   };
 
   const names = read.data?.types;
+  const quotas = read.data?.quotas.items.filter((quota) => !removed.has(quota.id));
+  const holds = useHolds(quotas);
+  const start = admin ? <AddButton to={`${base}/quotas/new`}>{t('app.quotas.new')}</AddButton> : undefined;
   return (
-    <WorkspaceSection label="app.workspaceAdmin.quotas">
+    <WorkspaceSection label="app.workspaceAdmin.quotas" actions={holds && start}>
       <StatusLine ref={statusLine}>{note}</StatusLine>
       <Lead>
-        {admin ? (
-          <Actions>
-            <Button variant="contained" color="primary" component={Link} to={`${base}/quotas/new`}>
-              {t('app.quotas.new')}
-            </Button>
-          </Actions>
-        ) : (
-          <Notice kind="info">{t('app.adminWorkspaces.onlyAdmins')}</Notice>
-        )}
+        {!admin && <Notice kind="info">{t('app.adminWorkspaces.onlyAdmins')}</Notice>}
         <CutNotice cut={read.data?.quotas.cut} problem={read.problem} />
       </Lead>
       <Loaded loading={read.loading && !read.data} problem={read.problem} reload={read.reload}>
@@ -301,7 +295,8 @@ export function QuotasPage() {
           <AdminList<QuotaOut>
             caption={t('app.workspaceAdmin.quotas')}
             empty={t('app.quotas.none')}
-            rows={(read.data?.quotas.items ?? []).filter((quota) => !removed.has(quota.id))}
+            start={start}
+            rows={quotas ?? []}
             rowKey={(quota) => quota.id}
             columns={[
               {

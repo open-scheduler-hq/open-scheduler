@@ -19,12 +19,13 @@ import { Facts } from '../reads/describe';
 import { useClients, useSession } from '../session/session';
 import { useConfirm } from '../settings/confirm';
 import { Actions } from '../ui/actions';
+import { AddButton, useHolds } from '../ui/add-button';
 import { ConfirmButton } from '../ui/confirm-button';
+import { Empty } from '../ui/empty';
 import { Loaded } from '../ui/loaded';
 import { Page } from '../ui/page';
 import { CopyField } from '../ui/shown-once';
 import { Tag } from '../ui/tag';
-import { AddTo } from './add-to';
 import { Named } from './entry';
 import { RowRefusal, useFocusLater } from './list';
 import { everyPage, PAGE } from './names';
@@ -79,8 +80,19 @@ export function InstanceProvidersPage() {
     }
   };
 
+  const holds = useHolds(providers.data && organizations.data ? items : undefined);
+  const start = !editing && (
+    <AddButton
+      onClick={() => {
+        setNote(null);
+        setEditing('new');
+      }}
+    >
+      {t('app.providers.add')}
+    </AddButton>
+  );
   return (
-    <Page title={t('app.instance.signIn')}>
+    <Page title={t('app.instance.signIn')} actions={holds && start}>
       <StatusLine ref={statusLine}>{note}</StatusLine>
       <Loaded
         loading={(providers.loading && !providers.data) || (organizations.loading && !organizations.data)}
@@ -109,24 +121,9 @@ export function InstanceProvidersPage() {
             />
           </NewCard>
         )}
-        <AddTo
-          none={items.length === 0}
-          nothing={t('app.providers.none')}
-          start={
-            !editing && (
-              <Button
-                variant="contained"
-                color="primary"
-                onClick={() => {
-                  setNote(null);
-                  setEditing('new');
-                }}
-              >
-                {t('app.providers.add')}
-              </Button>
-            )
-          }
-        >
+        {items.length === 0 ? (
+          start && <Empty title={t('app.providers.none')} action={start} />
+        ) : (
           <Providers>
             {items.map((provider) => (
               <ProviderCard key={provider.id} component="article" aria-labelledby={`provider-${provider.id}`}>
@@ -181,7 +178,7 @@ export function InstanceProvidersPage() {
               </ProviderCard>
             ))}
           </Providers>
-        </AddTo>
+        )}
       </Loaded>
     </Page>
   );

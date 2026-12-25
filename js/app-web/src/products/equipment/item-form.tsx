@@ -191,6 +191,7 @@ function ItemEditor(props: {
   // The categories that take items; an archived one only for an item already in it.
   const choices = data.allCategories.filter((each) => !each.archived || each.id === item?.categoryId);
   const [categoryId, setCategoryId] = useState(item?.categoryId ?? choices[0]?.id ?? '');
+  const [required, setRequired] = useState(item?.required ?? false);
   const values = useRef<CustomFieldsHandle>(null);
   const detailsId = useId();
   const category = data.allCategories.find((each) => each.id === categoryId);
@@ -382,12 +383,12 @@ function ItemEditor(props: {
           defaultValue={item?.description ?? ''}
         />
         <CheckboxField
-          // Fixed while its category needs one for every item; its own mark again once it doesn't.
-          key={fixed ? 'fixed' : 'own'}
           name="qualification_required"
           label={t('app.equipment.catalogue.needsQualification')}
           hint={fixed ? t('app.equipment.catalogue.markFixed') : undefined}
-          defaultChecked={fixed || (item?.required ?? false)}
+          // Fixed while its category needs one for every item; its own mark again once it doesn't.
+          checked={fixed || required}
+          onChange={setRequired}
           disabled={fixed}
         />
         <SelectField

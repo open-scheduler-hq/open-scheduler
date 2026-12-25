@@ -19,10 +19,11 @@ import { EntryText, Rows, Wide } from '../../reads/rows';
 import { useClients } from '../../session/session';
 import { CheckboxField, Field } from '../../ui/field';
 import { Form } from '../../ui/form';
+import { Hint } from '../../ui/hint';
 import { Notice } from '../../ui/notice';
 import { Section, useStatus } from '../parts/section';
 import type { LeaveData, SectionProps } from './data';
-import { EntryName, Hint } from './parts';
+import { EntryName } from './parts';
 
 type Stages = NonNullable<BookingTypePatch['approval_stages']>;
 type Translate = (code: string, params?: Record<string, unknown>) => string;
@@ -262,7 +263,7 @@ export function TypesSection(props: SectionProps) {
           <li key={type.id}>
             <EntryText>
               <EntryName color={type.color}>{type.name}</EntryName>
-              <Hint>{facts(type)}</Hint>
+              {facts(type) && <Hint>{facts(type)}</Hint>}
             </EntryText>
             {refusal?.id === type.id && (
               <Wide>

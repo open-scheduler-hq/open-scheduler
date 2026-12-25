@@ -666,6 +666,9 @@ describe('a category’s limit per person', () => {
         made = () => resolve(json(quota, 201));
       });
     });
+    api.route('PATCH /api/v1/quotas/{quota_id}', (request) =>
+      json({ ...stored, ...(request.body as Partial<QuotaOut>), id: 'q-new' }),
+    );
     const part = await limit();
     const type = (hours: string) =>
       fireEvent.change(part.getByLabelText('Hours one person may book'), { target: { value: hours } });

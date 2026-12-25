@@ -632,15 +632,17 @@ describe('the page, as the plugins’ texts come', () => {
     return dialog;
   }
 
-  it('keeps the booking dialog open with what was typed when they arrive, and reads nothing again', async () => {
+  it('is loading until they are there, and has them all from its first drawing on', async () => {
     const { api, release } = late();
     renderApp('/o/a/equipment/calendar', api);
-    const dialog = await typedInDialog();
-    const before = reads(api);
+    await waitFor(() => expect(screen.getByRole('main').textContent).toContain('Loading'));
+    await new Promise((resolve) => setTimeout(resolve, 150)); // every other read has answered
+    expect(screen.queryByTestId('calendar')).toBeNull();
+    expect(reads(api)).toEqual([0, 0, 0]);
     release();
+    const dialog = await typedInDialog();
     expect(await dialog.findByText(NOT_BACK)).toBeTruthy();
     expect((dialog.getByLabelText('Note') as HTMLTextAreaElement).value).toBe('Team sync');
-    expect(reads(api)).toEqual(before);
   });
 
   it('keeps them when the plugins’ registry changes (the calendar’s own UI plugins come)', async () => {
@@ -727,11 +729,10 @@ describe('the words', () => {
 describe('how the bar looks', () => {
   it('groups the period’s moves without the box a field set has, as the view switch beside them', async () => {
     renderApp('/o/a/equipment/calendar', world());
-    const moves = getComputedStyle(await screen.findByRole('group', { name: 'Period' }));
-    const views = getComputedStyle(screen.getByRole('group', { name: 'View' }));
-    for (const property of ['marginTop', 'marginLeft', 'paddingTop', 'paddingLeft', 'borderTopWidth'] as const) {
-      expect(moves[property]).toBe(views[property]);
-    }
-    expect(Number.parseFloat(moves.paddingLeft) || 0).toBe(0);
+    const moves = await screen.findByRole('group', { name: 'Period' });
+    const views = screen.getByRole('group', { name: 'View' });
+    // A `fieldset` has a margin, a frame and a padding of the browser's own, which no style sheet here shows.
+    expect([moves.localName, views.localName]).toEqual(['div', 'div']);
+    expect(getComputedStyle(moves).display).toBe('flex');
   });
 });

@@ -247,8 +247,8 @@ describe('balances', () => {
 
   it("shows the person's own balances on the workspace's page when it has quotas", async () => {
     renderApp('/o/a/w/w-1', withQuotas([QUOTA]));
-    await screen.findByTestId('balances:workspace-balances');
-    expect(props('balances:workspace-balances')).toMatchObject({
+    await screen.findByTestId('balances:own-balances');
+    expect(props('balances:own-balances')).toMatchObject({
       workspace: 'w-1',
       resource: 'r-alice',
       apiBase: '/api',
@@ -259,12 +259,12 @@ describe('balances', () => {
   it('shows none without quotas', async () => {
     renderApp('/o/a/w/w-1', withQuotas([]));
     await screen.findByTestId('timeline');
-    await waitFor(() => expect(screen.queryByTestId('balances:workspace-balances')).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId('balances:own-balances')).toBeNull());
   });
 
   it('shows the balances of the one person the form books, beside it, and none for two', async () => {
     renderApp('/o/a/w/w-1', withQuotas([QUOTA]));
-    await screen.findByTestId('balances:workspace-balances');
+    await screen.findByTestId('balances:own-balances');
     fireEvent.click(screen.getByRole('button', { name: 'New booking' }));
     await screen.findByRole('dialog', { name: 'New booking' });
     expect(screen.queryByTestId('balances:booking-balances')).toBeNull();

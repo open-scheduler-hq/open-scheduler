@@ -51,7 +51,10 @@ function show(stored: { events?: string[]; workspaces?: string[] } = {}) {
   );
 }
 
+/** A kind's events, unfolded. */
 function kind(name: string) {
+  const fold = screen.getByRole('button', { name });
+  if (fold.getAttribute('aria-expanded') !== 'true') fireEvent.click(fold);
   return within(screen.getByRole('group', { name }));
 }
 
@@ -106,6 +109,44 @@ describe('the events a webhook sends', () => {
     expect(disabled(kind('Resources').getByLabelText('Created'))).toBe(true);
     await save();
     expect(events).toEqual(['resource.*']);
+  });
+
+  it('has a word for everything the library tells of a booking, in both languages', async () => {
+    // EVENT_ACTIONS in python/open-scheduler/src/open_scheduler/schemas.py
+    const actions = ['created', 'updated', 'deleted', 'approved', 'declined', 'cancelled'];
+    const later = ['stage_approved', 'checked_out', 'returned', 'overdue', 'reminded'];
+    renderTree(
+      '/',
+      apiFor(sessionOut()),
+      <Form submit="Save" onSubmit={async () => undefined}>
+        <EventPicker
+          types={[{ kind: 'booking', actions: [...actions, ...later] }]}
+          defaultValue={['booking.created']}
+        />
+      </Form>,
+    );
+    const booking = within(await screen.findByRole('group', { name: 'Bookings' }));
+    expect(booking.getAllByRole('checkbox')).toHaveLength(1 + actions.length + later.length);
+    for (const name of ['Checked out', 'Returned', 'Overdue', 'Reminded']) {
+      expect(booking.getByRole('checkbox', { name })).toBeTruthy();
+    }
+    for (const action of [...actions, ...later]) {
+      expect(appMessages.de, action).toHaveProperty([`app.events.action.${action}`]);
+    }
+  });
+
+  it('folds the kinds nothing is chosen of', async () => {
+    show({ events: ['booking.created'], workspaces: [] });
+    expect(await screen.findByRole('button', { name: 'Bookings', expanded: true })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Resources', expanded: false })).toBeTruthy();
+    expect(screen.queryByRole('group', { name: 'Resources' })).toBeNull();
+  });
+
+  it('names a kind once: on what folds it', async () => {
+    show({ events: ['booking.created'], workspaces: [] });
+    await screen.findByRole('group', { name: 'Bookings' });
+    expect(screen.getAllByText('Bookings')).toHaveLength(1);
+    expect(screen.getAllByRole('group', { name: 'Bookings' })).toHaveLength(1);
   });
 
   it('shows a kind or an action the app has no name for as it is, and keeps it', async () => {

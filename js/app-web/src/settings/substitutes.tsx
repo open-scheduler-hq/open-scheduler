@@ -7,7 +7,6 @@
  * person's zone) hide behind "Show ended". The note says who reads it: both people and the administrators who may
  * manage the row.
  */
-import AddOutlined from '@mui/icons-material/AddOutlined';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Card from '@mui/material/Card';
@@ -27,6 +26,7 @@ import { dateIn } from '../pages/workspace-today';
 import { readAll } from '../reads/pages';
 import { Rows } from '../reads/rows';
 import { useClients, useSignedIn } from '../session/session';
+import { AddButton, useHolds } from '../ui/add-button';
 import { ConfirmButton } from '../ui/confirm-button';
 import { DayField } from '../ui/day-field';
 import { Empty } from '../ui/empty';
@@ -61,10 +61,9 @@ export function SubstitutesPage() {
   const { org = '' } = useParams();
   const { library, app } = useClients();
   const { session } = useSignedIn();
-  const { admin } = useTenantAdmin(org);
+  const { admin, problem: unknown } = useTenantAdmin(org);
   const [whose, setWhose] = useState<PersonOut | null>(null);
-  // How the open form names the substitute, as it was opened: whether the person is an admin may be known only later,
-  // and what they typed stays.
+  // How the open form names the substitute: an admin finds them by name, anyone else knows their email.
   const [adding, setAdding] = useState<'email' | 'name' | null>(null);
   const [substitute, setSubstitute] = useState<PersonOut | null>(null);
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
@@ -134,25 +133,14 @@ export function SubstitutesPage() {
   const all = (rows.data?.items ?? []).filter((item) => !gone.has(item.id));
   const ended = all.filter((item) => item.end < today).length;
   const items = showEnded ? all : all.filter((item) => item.end >= today);
-  // Its place is under what isn't there yet, else at the top: nowhere until the list is read, so it never moves away
-  // from under a press.
+  const holds = useHolds(rows.data && items);
   const none = !rows.loading && rows.problem === null && items.length === 0;
-  const start = !adding && (
-    <Button
-      variant="contained"
-      color="primary"
-      startIcon={<AddOutlined />}
-      onClick={() => setAdding(admin ? 'name' : 'email')}
-    >
-      {t('app.substitutes.add')}
-    </Button>
+  // Not before it's known what the person may do, which the form asks by; an email does when that can't be read.
+  const start = !adding && (admin !== null || unknown !== null) && (
+    <AddButton onClick={() => setAdding(admin ? 'name' : 'email')}>{t('app.substitutes.add')}</AddButton>
   );
   return (
-    <Page
-      title={t('app.settings.substitutes')}
-      subtitle={t('app.substitutes.intro')}
-      actions={!rows.loading && !none && start}
-    >
+    <Page title={t('app.settings.substitutes')} subtitle={t('app.substitutes.intro')} actions={holds && start}>
       <Stack>
         {admin && (
           <Box sx={{ maxWidth: '28rem' }}>

@@ -1,13 +1,19 @@
 /**
- * Rules the app's style sheet keeps: the admin tables' headers break between
- * syllables, never mid-word anywhere (German "Organ/isatio/nen" at about 900 px), while a cell's long value (an email
- * address, a URL) may still break anywhere; the AI setup's summary keeps its lines.
+ * The app's style files and MUI's on one page: the tables' headers break between syllables, never mid-word anywhere
+ * (German "Organ/isatio/nen" at about 900 px), while a cell's long value (an email address, a URL) may still break
+ * anywhere; a link that is a button looks like one; a refused group's edge; a plugin's own controls.
  */
-import { cleanup, screen } from '@testing-library/react';
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import { cleanup, screen, waitFor } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { Link } from 'react-router';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AdminList } from '../src/admin/list';
+import { FRAMED } from '../src/admin/rows';
+import { Field, FieldGroup } from '../src/ui/field';
 import { addSheet, removeSheets } from './css';
-import { renderPart } from './part';
+import { refusal, renderForm, renderPart } from './part';
 
 afterEach(() => {
   cleanup(); // before the page is emptied: an open dialog takes itself out of it
@@ -15,31 +21,8 @@ afterEach(() => {
   document.body.innerHTML = '';
 });
 
-function styleOf(selector: string): CSSStyleDeclaration {
-  addSheet();
-  document.body.innerHTML =
-    '<div class="admin-list"><table><thead><tr><th>Organisationen</th></tr></thead>' +
-    '<tbody><tr><td>someone@x.example</td></tr></tbody></table></div>' +
-    '<p class="describe-it-text">A lab.\nThree microscopes.</p>';
-  const element = document.querySelector(selector);
-  if (!element) throw new Error(`no ${selector}`);
-  return getComputedStyle(element);
-}
-
-describe('an admin table', () => {
-  it('breaks its headers only between words or syllables', () => {
-    const header = styleOf('.admin-list th');
-    expect(header.overflowWrap).toBe('normal');
-    expect(header.hyphens).toBe('auto');
-  });
-
-  it('breaks a long value in a cell anywhere', () => {
-    expect(styleOf('.admin-list td').overflowWrap).toBe('anywhere');
-  });
-});
-
 describe('a list on the shared table', () => {
-  it('breaks its headers between words or syllables, and a long value anywhere, as the older tables do', () => {
+  it('breaks its headers between words or syllables, and a long value anywhere', () => {
     addSheet();
     renderPart(
       <AdminList
@@ -57,40 +40,74 @@ describe('a list on the shared table', () => {
   });
 });
 
-describe('the AI setup’s summary', () => {
-  it('keeps its lines', () => {
-    expect(styleOf('.describe-it-text').whiteSpace).toBe('pre-line');
-  });
-});
-
 describe('a link that looks like a button', () => {
-  it('has its text in the middle, as a button has by itself: for a finger it is taller than its text', () => {
+  it('has its text in the middle, as a button has by itself, and no line under it', () => {
     addSheet();
-    document.body.innerHTML = '<a class="button primary" href="/people/new">Add a person</a>';
-    const looks = getComputedStyle(document.querySelector('.primary') as Element);
+    renderPart(
+      <Button component={Link} to="/people/new">
+        Add a person
+      </Button>,
+    );
+    const looks = getComputedStyle(screen.getByRole('link', { name: 'Add a person' }));
     expect([looks.display, looks.alignItems, looks.justifyContent]).toEqual(['inline-flex', 'center', 'center']);
-  });
-
-  it('has no line under its text, as a link in a sentence has', () => {
-    addSheet();
-    document.body.innerHTML = '<a class="button" href="/people/new">Add a person</a>';
-    expect(getComputedStyle(document.querySelector('a') as Element).textDecoration).toBe('none');
+    expect(looks.textDecoration).toBe('none');
   });
 });
 
-describe('rules of two files that meet on one element', () => {
-  const looksOf = (html: string, selector: string): CSSStyleDeclaration => {
+describe('a framed group that was refused', () => {
+  it('has the error’s edge, not the frame of the others', async () => {
     // The theme's colours come from MUI at run time: happy-dom drops a border whose colour it can't resolve.
     addSheet().append(':root { --mui-palette-error-main: #c32f3e; --mui-palette-divider: #e5e7ec; }');
-    document.body.innerHTML = html;
-    return getComputedStyle(document.querySelector(selector) as Element);
-  };
-
-  it('mark a booking type’s rule that was refused with the danger’s edge, not the frame of the others', () => {
-    const looks = looksOf(
-      '<div class="rules"><fieldset class="field field-group rule" aria-invalid="true"></fieldset></div>',
-      'fieldset',
+    const { save } = renderForm(
+      <FieldGroup name="rule" legend="Rule 1" sx={FRAMED}>
+        <Field name="max" label="At most" />
+      </FieldGroup>,
+      { refuse: () => refusal('rule') },
     );
-    expect([looks.borderLeftWidth, looks.paddingLeft]).toEqual(['3px', '8px']);
+    const group = screen.getByRole('group', { name: 'Rule 1' });
+    const edge = () => [getComputedStyle(group).borderLeftWidth, getComputedStyle(group).paddingLeft];
+    expect(edge()).toEqual(['1px', 'calc(2 * 8px)']);
+    save();
+    await waitFor(() => expect(group.getAttribute('aria-invalid')).toBe('true'));
+    expect(edge()).toEqual(['3px', 'calc(1.25 * 8px)']);
+  });
+});
+
+describe('fields in a box of a group', () => {
+  const gapOf = (box: ReactNode) => {
+    addSheet();
+    renderPart(
+      <FieldGroup name="g" legend="When">
+        {box}
+      </FieldGroup>,
+    );
+    return getComputedStyle(screen.getByTestId('box')).rowGap || getComputedStyle(screen.getByTestId('box')).gap;
+  };
+  const fields = [<Field key="a" name="a" label="From" />, <Field key="b" name="b" label="Until" />];
+
+  it('keep the distance of the others, unless the box says another', () => {
+    expect(gapOf(<div data-testid="box">{fields}</div>)).toBe('14px');
+    cleanup();
+    expect(
+      gapOf(
+        <Box data-testid="box" sx={{ display: 'grid', gap: '4px' }}>
+          {fields}
+        </Box>,
+      ),
+    ).toBe('4px');
+  });
+});
+
+describe('a plugin’s own editor of a field', () => {
+  it('has the look of the app’s fields, and keeps what the plugin itself says', () => {
+    addSheet().append(':root { --mui-palette-control-border: #888888; }');
+    document.body.innerHTML =
+      '<style>.my-editor { width: 5rem }</style>' +
+      '<div class="field-editor"><input id="plain"><input id="own" class="my-editor">' +
+      '<input id="box" type="checkbox"></div>';
+    const looks = (id: string) => getComputedStyle(document.getElementById(id) as Element);
+    expect([looks('plain').width, looks('plain').paddingLeft]).toEqual(['100%', '12px']);
+    expect(looks('own').width).toBe('80px');
+    expect([looks('box').width, looks('box').minHeight]).toEqual(['auto', '0']);
   });
 });

@@ -15,7 +15,6 @@ import {
   readChoices,
   readPeriods,
 } from '../../admin/blocked-periods';
-import { Folded } from '../../admin/folded';
 import { RowActions } from '../../admin/list';
 import { unwrap } from '../../api/problems';
 import type { BlockedPeriodIn, BlockedPeriodOut, BlockedPeriodPatch } from '../../api/types';
@@ -25,12 +24,14 @@ import { EntryText, Rows, Wide } from '../../reads/rows';
 import { useClients } from '../../session/session';
 import { ConfirmButton } from '../../ui/confirm-button';
 import { Empty } from '../../ui/empty';
+import { Folded } from '../../ui/folded';
 import { Form } from '../../ui/form';
+import { Hint } from '../../ui/hint';
 import { Loaded } from '../../ui/loaded';
 import { Section, useStatus } from '../parts/section';
 import type { SectionProps } from './data';
 import { LeaveDays } from './days';
-import { EntryName, Hint } from './parts';
+import { EntryName } from './parts';
 
 export function BlockedSection(props: Omit<SectionProps, 'reload'>) {
   const { t } = useI18n();

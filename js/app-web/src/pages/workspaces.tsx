@@ -64,7 +64,7 @@ export function WorkspacesPage() {
         {items.length === 0 ? (
           <Empty title={t('app.workspaces.none')} />
         ) : (
-          <Cards className="cards">
+          <Cards>
             {items.map((workspace) => (
               <WorkspaceCard key={workspace.id}>
                 <Typography variant="subtitle1" component="h2" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>

@@ -4,9 +4,9 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NARROW_PX as ELEMENTS_NARROW_PX } from '../../elements/src/narrow';
 import { useSessionLoading } from '../src/session/session';
-import { Disclosure } from '../src/shell/disclosure';
 import { NARROW_PX } from '../src/shell/narrow';
 import { OrganizationSwitcher } from '../src/shell/organization-switcher';
+import { appTheme } from '../src/theme/theme';
 import { mouse } from './controls';
 import { appCss } from './css';
 import { json } from './fake-api';
@@ -83,11 +83,10 @@ afterEach(() => {
 });
 
 describe('the narrow breakpoint', () => {
-  it("is the elements' and the stylesheet's", () => {
+  it("is the elements', the theme's and the stylesheet's", () => {
     expect(NARROW_PX).toBe(ELEMENTS_NARROW_PX);
-    const css = appCss();
-    const widths = [...css.matchAll(/@media \((?:max|min)-width: ([\d.]+)px\)/g)].map((match) => Number(match[1]));
-    expect(widths.length).toBeGreaterThan(0);
+    expect(appTheme('en').breakpoints.values.sm).toBe(NARROW_PX); // what the parts' own styles go by
+    const widths = [...appCss().matchAll(/@media \((?:max|min)-width: ([\d.]+)px\)/g)].map((match) => Number(match[1]));
     for (const width of widths) expect([NARROW_PX - 0.02, NARROW_PX]).toContain(width);
   });
 });
@@ -309,30 +308,6 @@ describe('signing out', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Alice' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
     await waitFor(() => expect(app.location()).toMatch(/^\/sign-in/));
-  });
-});
-
-/** Opens its menu as soon as it's drawn, before the page's effects run (a click that quick). */
-function OpenedAtOnce() {
-  const root = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    root.current?.querySelector<HTMLButtonElement>('.disclosure-button')?.click();
-  }, []);
-  return (
-    <div ref={root}>
-      <Disclosure label="Alice">
-        <button type="button">Sign out</button>
-      </Disclosure>
-    </div>
-  );
-}
-
-describe('a menu', () => {
-  it('opened as soon as it is drawn stays open: only a later navigation closes it', async () => {
-    // The suite's flaky sign-out tests: a click between the header's drawing and its effects was undone.
-    renderTree('/', apiFor(sessionOut()), <OpenedAtOnce />);
-    expect((await screen.findByRole('button', { name: 'Alice' })).getAttribute('aria-expanded')).toBe('true');
-    expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy();
   });
 });
 

@@ -66,7 +66,8 @@ describe('proposals on My bookings', () => {
     ['no plugin', () => refused(404, 'not_found')],
   ])('shows nothing with %s', async (_name, answer) => {
     renderApp('/o/a/my', api(answer));
-    await waitFor(() => expect(document.querySelector('.booking-row')).toBeTruthy());
+    // The bookings are read.
+    await waitFor(() => expect(within(screen.getByRole('main')).getByRole('listitem')).toBeTruthy());
     expect(screen.queryByRole('heading', { name: /Proposals/ })).toBeNull();
   });
 });

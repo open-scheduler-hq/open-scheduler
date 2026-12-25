@@ -13,7 +13,7 @@ import { useApi } from '../api/use-api';
 import { appMessages } from '../i18n';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
-import { FieldGroup, SelectField } from '../ui/field';
+import { CheckboxField, FieldGroup, SelectField } from '../ui/field';
 import { ChoiceLine, ChoiceList } from './choices';
 import { formProblem } from './refusal';
 import { FRAMED } from './rows';
@@ -169,8 +169,7 @@ export function HolidaysEditor(props: { defaultValue: readonly HolidayRegionIn[]
                 </ChoiceList>
               </FieldGroup>
             )}
-            <ChoiceLine
-              kind="checkbox"
+            <CheckboxField
               name={`${at}.observed`}
               label={t('app.calendars.observed')}
               checked={row.observed}

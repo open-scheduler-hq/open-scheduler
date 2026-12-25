@@ -73,6 +73,12 @@ export const BookingDialogBody = styled('div')(({ theme }) => ({
   },
 }));
 
+/** The person's own balances above the view, their place gone with them where there is nothing to see. */
+export const OwnBalances = styled('div')({
+  '& > .own-balances': { display: 'block', marginBottom: 12 },
+  '& > .own-balances[hidden]': { display: 'none' },
+});
+
 /**
  * `/o/<org>/w/<workspace>`, or a product's generic page (M10 spec §2.4): `workspace` its product's workspace, whose
  * zone its times are in, `view` the one view it shows (no switch; a timeline, as the calendar on a phone), `title` its
@@ -251,18 +257,20 @@ export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView;
           />
         )}
         {balances.own && (
-          <Balances
-            workspace={id}
-            resource={balances.own}
-            apiBase={API_BASE}
-            locale={tag}
-            theme="auto"
-            getHeaders={getHeaders}
-            live
-            bridgeDays
-            className="workspace-balances"
-            onError={refused}
-          />
+          <OwnBalances>
+            <Balances
+              workspace={id}
+              resource={balances.own}
+              apiBase={API_BASE}
+              locale={tag}
+              theme="auto"
+              getHeaders={getHeaders}
+              live
+              bridgeDays
+              className="own-balances"
+              onError={refused}
+            />
+          </OwnBalances>
         )}
         <Card
           sx={{
@@ -285,7 +293,6 @@ export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView;
           <Box sx={{ mt: 1.5 }}>
             <Notice
               kind="error"
-              className="read-problem"
               action={
                 <Button size="small" variant="text" onClick={asked.reload}>
                   {t('app.retry')}

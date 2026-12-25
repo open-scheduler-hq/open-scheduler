@@ -9,7 +9,6 @@
  * reads nothing.
  */
 import Box from '@mui/material/Box';
-import Button from '@mui/material/Button';
 import type { Problem } from '@open-scheduler/core';
 import { useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
@@ -17,12 +16,12 @@ import { problemOf, unwrap } from '../api/problems';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
-import { Actions } from '../ui/actions';
+import { AddButton, useHolds } from '../ui/add-button';
 import { ConfirmButton } from '../ui/confirm-button';
+import { Hint } from '../ui/hint';
 import { Loaded } from '../ui/loaded';
 import { Notice } from '../ui/notice';
 import { AssignmentForm } from './assignment-form';
-import { Hint } from './hint';
 import { useAdminAccess } from './layout';
 import { AdminList, focusAfterRow, Lead, RowRefusal, rowIn, useFocusLater } from './list';
 import { everyPage, PAGE, principalName, type RoleAssignmentOut, readAdminNames, roleName } from './names';
@@ -115,8 +114,19 @@ function Assignments(props: { workspaceId: string }) {
     }
   };
 
+  const holds = useHolds(list.data && known ? items : undefined);
+  const start = !adding && (
+    <AddButton
+      onClick={() => {
+        setAdding(true);
+        setNote(null);
+      }}
+    >
+      {t('app.assignments.add')}
+    </AddButton>
+  );
   return (
-    <WorkspaceSection label="app.workspaceAdmin.assignments">
+    <WorkspaceSection label="app.workspaceAdmin.assignments" actions={holds && start}>
       <Lead>
         <OrganizationWide tenant={tenant} />
       </Lead>
@@ -131,23 +141,7 @@ function Assignments(props: { workspaceId: string }) {
       >
         {known && (
           <>
-            <Lead>
-              {!adding && (
-                <Actions>
-                  <Button
-                    variant="contained"
-                    color="primary"
-                    onClick={() => {
-                      setAdding(true);
-                      setNote(null);
-                    }}
-                  >
-                    {t('app.assignments.add')}
-                  </Button>
-                </Actions>
-              )}
-              {(list.data?.cut || known.cut) && <Notice kind="warning">{t('app.admin.namesCut')}</Notice>}
-            </Lead>
+            {(list.data?.cut || known.cut) && <Notice kind="warning">{t('app.admin.namesCut')}</Notice>}
             {adding && (
               <Box component="section" aria-label={t('app.assignments.add')} sx={{ mb: 3 }}>
                 <AssignmentForm
@@ -167,6 +161,7 @@ function Assignments(props: { workspaceId: string }) {
               <AdminList<RoleAssignmentOut>
                 caption={t('app.workspaceAdmin.assignments')}
                 empty={t('app.workspaceAssignments.none')}
+                start={start}
                 rows={items}
                 rowKey={(item) => item.id}
                 columns={[

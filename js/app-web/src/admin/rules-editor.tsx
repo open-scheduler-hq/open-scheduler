@@ -24,6 +24,7 @@ import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
 import { Field, FieldGroup, SelectField, TextAreaField } from '../ui/field';
+import { Hint } from '../ui/hint';
 import { Notice } from '../ui/notice';
 import { Pair } from '../ui/pair';
 import { readCatalog } from './catalog';
@@ -103,15 +104,6 @@ const AddLine = styled('div')({
   marginTop: 12,
   '& > .field': { flex: '1 1 12rem' },
 });
-
-/** What there is to know about the rows, beside their fields. */
-function Note(props: { children: ReactNode }) {
-  return (
-    <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-      {props.children}
-    </Typography>
-  );
-}
 
 /** A length's or a notice's bound: a whole number and a unit, or the stored value "As saved". */
 function Bound(props: {
@@ -216,7 +208,7 @@ function TypeChoices(props: {
             />
           ))}
       </ChoiceList>
-      {props.self === null && <Note>{t('app.rules.overlapNew')}</Note>}
+      {props.self === null && <Hint>{t('app.rules.overlapNew')}</Hint>}
       <GoneNote count={gone} />
     </FieldGroup>
   );
@@ -458,7 +450,7 @@ export function RulesEditor(props: {
 
   return (
     <FieldGroup name={props.name} legend={t('app.bookingTypes.rules')}>
-      {rows.length === 0 && <Note>{t('app.rules.none')}</Note>}
+      {rows.length === 0 && <Hint>{t('app.rules.none')}</Hint>}
       {rows.map((row, index) => {
         const at = `${props.name}.${index}`;
         return (

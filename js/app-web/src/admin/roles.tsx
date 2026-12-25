@@ -12,13 +12,13 @@ import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
 import { Actions } from '../ui/actions';
+import { AddButton, useHolds } from '../ui/add-button';
 import { Field, TextAreaField } from '../ui/field';
 import { Form } from '../ui/form';
 import { Loaded } from '../ui/loaded';
 import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
 import { Tag } from '../ui/tag';
-import { AddTo } from './add-to';
 import { checked } from './checkboxes';
 import { Named } from './entry';
 import { AdminList, Lead } from './list';
@@ -94,8 +94,15 @@ export function RolesPage() {
     navigate(`/o/${org}/admin/roles/${role.id}`);
   };
 
+  const holds = useHolds(names.data?.roles);
+  const start = (
+    <>
+      {!making && <AddButton onClick={() => setMaking(true)}>{t('app.roles.new')}</AddButton>}
+      <Button onClick={() => void addPresets()}>{t('app.roles.presets')}</Button>
+    </>
+  );
   return (
-    <Page title={t('app.admin.roles')}>
+    <Page title={t('app.admin.roles')} actions={holds && start}>
       <StatusLine>{note}</StatusLine>
       {refusal && (
         <Lead>
@@ -120,45 +127,31 @@ export function RolesPage() {
         </NewCard>
       )}
       <Loaded loading={names.loading && !names.data} problem={names.problem} reload={names.reload}>
-        <AddTo
-          none={names.data?.roles.length === 0}
-          nothing={t('app.roles.none')}
-          start={
-            <Actions>
-              {!making && (
-                <Button variant="contained" color="primary" onClick={() => setMaking(true)}>
-                  {t('app.roles.new')}
-                </Button>
-              )}
-              <Button onClick={() => void addPresets()}>{t('app.roles.presets')}</Button>
-            </Actions>
-          }
-        >
-          <AdminList<RoleOut>
-            caption={t('app.admin.roles')}
-            empty={t('app.roles.none')}
-            rows={names.data?.roles ?? []}
-            rowKey={(role) => role.id}
-            columns={[
-              {
-                key: 'name',
-                label: t('app.roles.name'),
-                cell: (role) => (
-                  <Named>
-                    <Link to={`/o/${org}/admin/roles/${role.id}`}>{roleName(t, role, names.data?.roles ?? [])}</Link>
-                    {role.preset && <Tag>{t('app.roles.preset', { preset: presetName(t, role.preset) })}</Tag>}
-                  </Named>
-                ),
-              },
-              { key: 'description', label: t('app.roles.description'), cell: (role) => role.description ?? '' },
-              {
-                key: 'permissions',
-                label: t('app.roles.permissions'),
-                cell: (role) => t('app.roles.count', { count: role.permissions.length }),
-              },
-            ]}
-          />
-        </AddTo>
+        <AdminList<RoleOut>
+          caption={t('app.admin.roles')}
+          empty={t('app.roles.none')}
+          start={<Actions>{start}</Actions>}
+          rows={names.data?.roles ?? []}
+          rowKey={(role) => role.id}
+          columns={[
+            {
+              key: 'name',
+              label: t('app.roles.name'),
+              cell: (role) => (
+                <Named>
+                  <Link to={`/o/${org}/admin/roles/${role.id}`}>{roleName(t, role, names.data?.roles ?? [])}</Link>
+                  {role.preset && <Tag>{t('app.roles.preset', { preset: presetName(t, role.preset) })}</Tag>}
+                </Named>
+              ),
+            },
+            { key: 'description', label: t('app.roles.description'), cell: (role) => role.description ?? '' },
+            {
+              key: 'permissions',
+              label: t('app.roles.permissions'),
+              cell: (role) => t('app.roles.count', { count: role.permissions.length }),
+            },
+          ]}
+        />
       </Loaded>
     </Page>
   );

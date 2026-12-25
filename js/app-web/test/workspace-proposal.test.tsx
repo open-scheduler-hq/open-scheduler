@@ -3,7 +3,7 @@
  * the draft, or a dialog to cancel a booking. Saving, the form's Close, "Cancel booking" and "Keep it" delete the
  * proposal; Escape only drops the parameter. The views and the form are mocked, as in `workspace-book-it`.
  */
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FakeRequest } from './fake-api';
 import { json, refused } from './fake-api';
@@ -182,7 +182,7 @@ describe('a proposal that can’t be read', () => {
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toMatch(/proposal/i);
     await waitFor(() => expect(app.location()).toBe('/o/a/w/w-1?proposal=p-1'));
-    fireEvent.click(within(alert.closest('.read-problem') as HTMLElement).getByRole('button', { name: 'Try again' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await screen.findByTestId('form');
     expect(seen.props.form?.draft).toEqual(draft);
     expect(screen.queryByRole('alert')).toBeNull();

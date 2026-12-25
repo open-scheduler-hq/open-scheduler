@@ -1,11 +1,7 @@
 /*
- * The app's style files, in the order they apply. `old` is what is left of the styles from before MUI: a cascade layer,
- * so whatever MUI's rules say wins over it (they are in none), however specific the old selector is. A page that moves
- * to MUI takes its rules out of `old/`. The plugins' and the theme's files are in no layer.
+ * The app's style files, in the order they apply. What the app draws gets its look from MUI's theme (src/theme) and the
+ * shared parts (src/ui); these are for what they don't reach: a plugin's own controls, the page itself, the elements.
  */
-@layer old;
-@import "./old/base.css" layer(old);
-@import "./old/shared.css" layer(old);
 @import "./plugins.css";
 @import "../theme/page.css";
 @import "../theme/elements.css";

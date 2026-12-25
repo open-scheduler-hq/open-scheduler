@@ -1,0 +1,35 @@
+/**
+ * "New …": the button that adds to a list, and where it stands, the same for every list (M11 spec §1.1). Beside the
+ * title once the list is read and holds something; under "There are none yet" while it is empty; and nowhere before
+ * that, also when the list can't be read: what refused the list (no connection, a role that's gone) would refuse the
+ * new entry too, so "Try again" is the one thing to do. A list that was read stays, and so does its button, when
+ * reading it again is refused. So it never moves away from under a press.
+ */
+import AddOutlined from '@mui/icons-material/AddOutlined';
+import Button from '@mui/material/Button';
+import { type ReactNode, useState } from 'react';
+import { Link } from 'react-router';
+
+export function AddButton(props: { children: ReactNode; to: string } | { children: ReactNode; onClick(): void }) {
+  return (
+    <Button
+      variant="contained"
+      color="primary"
+      startIcon={<AddOutlined />}
+      {...('to' in props ? { component: Link, to: props.to } : { onClick: props.onClick })}
+    >
+      {props.children}
+    </Button>
+  );
+}
+
+/**
+ * Whether a list holds anything, so that its button stands beside the title. It stays so while the list is read again,
+ * and while it's `filtered`: what a filter leaves out is there all the same.
+ */
+export function useHolds(rows: readonly unknown[] | undefined, filtered = false): boolean {
+  const [held, setHeld] = useState(false);
+  const holds = rows === undefined || filtered ? held : rows.length > 0;
+  if (holds !== held) setHeld(holds);
+  return holds;
+}

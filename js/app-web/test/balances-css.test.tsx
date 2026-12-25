@@ -4,7 +4,7 @@
  */
 import { cleanup, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { BookingDialogBody } from '../src/pages/workspace';
+import { BookingDialogBody, OwnBalances } from '../src/pages/workspace';
 import { addSheet, removeSheets } from './css';
 import { renderPart } from './part';
 
@@ -17,12 +17,18 @@ afterEach(() => {
 describe('a hidden <os-balances>', () => {
   it('stays hidden on the workspace page', () => {
     addSheet();
-    const shown = (html: string) => {
-      document.body.innerHTML = html;
-      return getComputedStyle(document.querySelector('os-balances') as Element).display;
+    const looks = (hidden: boolean) => {
+      const { unmount } = renderPart(
+        <OwnBalances>
+          <div data-testid="balances" className="own-balances" hidden={hidden} />
+        </OwnBalances>,
+      );
+      const { display, marginBottom } = getComputedStyle(screen.getByTestId('balances'));
+      unmount();
+      return [display, marginBottom];
     };
-    expect(shown('<os-balances class="workspace-balances" hidden></os-balances>')).toBe('none');
-    expect(shown('<os-balances class="workspace-balances"></os-balances>')).toBe('block');
+    expect(looks(true)[0]).toBe('none');
+    expect(looks(false)).toEqual(['block', '12px']); // clear of the view under it
   });
 
   it('stays hidden beside the form, and shows when it has something to say', () => {

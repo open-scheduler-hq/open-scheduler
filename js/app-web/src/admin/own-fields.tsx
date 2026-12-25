@@ -6,7 +6,6 @@
  */
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import FormControl from '@mui/material/FormControl';
 import FormHelperText from '@mui/material/FormHelperText';
 import FormLabel from '@mui/material/FormLabel';
 import {
@@ -23,7 +22,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useI18n } from '../i18n/provider';
 import { DayField } from '../ui/day-field';
 import { CheckboxField, Field, FieldGroup, SelectField } from '../ui/field';
-import { FieldTexts, useFieldParts } from '../ui/field-shell';
+import { FieldBox, FieldTexts, useFieldParts } from '../ui/field-shell';
+import { FileButton } from '../ui/file-field';
 import { ChipsField } from './chips-field';
 import { ChoiceLine } from './choices';
 import { SEARCH_DELAY } from './finder';
@@ -166,7 +166,7 @@ function Answers({ def, name, hint, disabled, value, onChange }: OwnFieldProps) 
   const { t } = useI18n();
   const parts = useFieldParts(name, hint);
   return (
-    <FormControl className="field" data-field={name} error={Boolean(parts.error)} disabled={disabled}>
+    <FieldBox data-field={name} error={Boolean(parts.error)} disabled={disabled}>
       <FormLabel component="span" id={parts.labelId} sx={{ mb: 0.25, '&.Mui-focused': { color: 'text.primary' } }}>
         {def.label}
       </FormLabel>
@@ -192,7 +192,7 @@ function Answers({ def, name, hint, disabled, value, onChange }: OwnFieldProps) 
         ))}
       </Box>
       <FieldTexts parts={parts} />
-    </FormControl>
+    </FieldBox>
   );
 }
 
@@ -362,7 +362,6 @@ function Picture({ def, name, hint, disabled, value, onChange, files }: OwnField
       setRefusal(error instanceof ProblemError ? t(error.problem.code, error.problem.params) : t('network.error'));
     } finally {
       setBusy(false);
-      if (input.current) input.current.value = ''; // the same file can be picked again
     }
   };
 
@@ -387,31 +386,13 @@ function Picture({ def, name, hint, disabled, value, onChange, files }: OwnField
             }}
           />
         )}
-        {/* The browser's own file input, unseen: its label is the button, and it keeps the keyboard. */}
-        {/* biome-ignore lint/a11y/useValidAriaRole: none, over MUI's `button`; the label's input is the control. */}
-        <Button
-          component="label"
-          role={undefined}
-          tabIndex={-1}
+        <FileButton
+          label={t('ui.form.image_choose')}
+          accept={PICTURES}
           disabled={off}
-          sx={{
-            '&:focus-within': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: '2px' },
-            position: 'relative',
-          }}
-        >
-          {t('ui.form.image_choose')}
-          <input
-            ref={input}
-            type="file"
-            accept={PICTURES}
-            disabled={off}
-            className="visually-hidden"
-            onChange={(event) => {
-              const picked = event.target.files?.[0];
-              if (picked) void upload(picked);
-            }}
-          />
-        </Button>
+          input={{ ref: input }}
+          onChoose={(picked) => void upload(picked)}
+        />
         {file !== null && (
           <Button
             disabled={off}

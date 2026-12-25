@@ -4,16 +4,15 @@
  * leaving; one nobody adds is the not-found page; while the plugins are read, the loading line, and when they fail,
  * a retry.
  */
-import Button from '@mui/material/Button';
 import { mountSettingsPanel } from '@open-scheduler/core';
 import { useEffect, useRef } from 'react';
 import { useParams } from 'react-router';
 import { useI18n } from '../i18n/provider';
 import { NotFound } from '../pages/not-found';
+import { PluginsFailed } from '../plugins/failed';
 import { keyOrText, usePlugins } from '../plugins/load';
 import { useClients } from '../session/session';
 import { Loaded } from '../ui/loaded';
-import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
 import { useWorkspaceAdmin } from './workspace-layout';
 
@@ -37,9 +36,7 @@ export function WorkspacePanelPage() {
   if (!server && failed) {
     return (
       <Page title={workspace.name}>
-        <Notice kind="error" action={<Button onClick={retry}>{t('app.retry')}</Button>}>
-          {t('app.plugins.failed')}
-        </Notice>
+        <PluginsFailed onRetry={retry} />
       </Page>
     );
   }

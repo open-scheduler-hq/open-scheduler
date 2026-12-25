@@ -2,11 +2,11 @@
  * A group of checkboxes that is one field of a `Form`: its checked values are sent under
  * `name`; a disabled option (a synced group) shows as it is and is neither changeable nor sent.
  */
-import Checkbox from '@mui/material/Checkbox';
 import Chip from '@mui/material/Chip';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import Typography from '@mui/material/Typography';
 import { FieldGroup } from '../ui/field';
+import { HeldBox } from '../ui/held-box';
 
 export interface CheckboxOption {
   value: string;
@@ -39,7 +39,7 @@ export function Checkboxes(props: {
           disabled={option.disabled ?? false}
           sx={{ display: 'flex', mr: 0 }}
           control={
-            <Checkbox
+            <HeldBox
               name={props.name}
               value={option.value}
               defaultChecked={props.defaultValues.includes(option.value)}

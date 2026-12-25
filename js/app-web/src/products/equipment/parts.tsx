@@ -151,11 +151,6 @@ export function IconLine(props: { icon: Icon; children: ReactNode }) {
   );
 }
 
-/** What a part of a page is about, in its quiet voice, before its controls. */
-export const Hint = (props: { children: ReactNode }) => (
-  <Typography sx={{ maxWidth: '44rem', mb: 1.5, color: 'text.secondary' }}>{props.children}</Typography>
-);
-
 /** Where an item stands: "Main site › Lab"; nothing for one without a place. */
 export function PlaceLine(props: { path: readonly string[] }) {
   if (props.path.length === 0) return null;

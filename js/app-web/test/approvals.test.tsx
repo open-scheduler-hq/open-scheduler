@@ -236,7 +236,7 @@ describe('my bookings', () => {
     await screen.findByRole('heading', { level: 1, name: 'My bookings' });
     const items = await waitFor(() => {
       // The header's menu has list items too, before the bookings are read.
-      const found = screen.getAllByRole('listitem').filter((item) => item.classList.contains('booking-row'));
+      const found = within(screen.getByRole('main')).getAllByRole('listitem');
       expect(found).toHaveLength(2);
       return found;
     });

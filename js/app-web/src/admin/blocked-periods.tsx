@@ -9,7 +9,6 @@
  * dropped then.
  */
 import Box from '@mui/material/Box';
-import Button from '@mui/material/Button';
 import type { ApiClient, Problem } from '@open-scheduler/core';
 import { useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
@@ -18,20 +17,20 @@ import type { BlockedPeriodIn, BlockedPeriodOut, BlockedPeriodPatch, BookingType
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
-import { Actions } from '../ui/actions';
+import { AddButton, useHolds } from '../ui/add-button';
 import { ConfirmButton } from '../ui/confirm-button';
 import { DayField, DayTimeField } from '../ui/day-field';
 import { CheckboxField, Field, FieldGroup, SelectField, TextAreaField } from '../ui/field';
+import { Folded } from '../ui/folded';
 import { Form } from '../ui/form';
+import { Hint } from '../ui/hint';
 import { Loaded } from '../ui/loaded';
 import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
 import { formatWhen } from '../ui/when';
 import { readBookingTypes } from './booking-types';
 import { ChoiceLine, ChoiceList } from './choices';
-import { Folded } from './folded';
 import { GoneNote } from './gone-ids';
-import { Hint } from './hint';
 import { AdminList, CutNotice, focusAfterRow, Lead, RowRefusal, rowIn, useFocusLater } from './list';
 import { everyPage, PAGE } from './names';
 import { formProblem } from './refusal';
@@ -415,10 +414,13 @@ export function BlockedPeriodsPage() {
   const all = (read.data?.periods.items ?? []).filter((item) => !removed.has(item.id));
   const coming = all.filter((item) => Date.parse(item.end) > now).sort((a, b) => a.start.localeCompare(b.start));
   const past = all.filter((item) => Date.parse(item.end) <= now).sort((a, b) => b.start.localeCompare(a.start));
+  const holds = useHolds(read.data && all);
+  const start = admin ? <AddButton to={`${base}/blocked-periods/new`}>{t('app.blocked.new')}</AddButton> : undefined;
   const list = (rows: BlockedPeriodOut[], caption: string, empty: string) => (
     <AdminList<BlockedPeriodOut>
       caption={caption}
       empty={empty}
+      start={holds ? undefined : start}
       rows={rows}
       rowKey={(item) => item.id}
       columns={[
@@ -463,18 +465,10 @@ export function BlockedPeriodsPage() {
   );
 
   return (
-    <WorkspaceSection label="app.workspaceAdmin.blockedPeriods">
+    <WorkspaceSection label="app.workspaceAdmin.blockedPeriods" actions={holds && start}>
       <StatusLine ref={statusLine}>{note}</StatusLine>
       <Lead>
-        {admin ? (
-          <Actions>
-            <Button variant="contained" color="primary" component={Link} to={`${base}/blocked-periods/new`}>
-              {t('app.blocked.new')}
-            </Button>
-          </Actions>
-        ) : (
-          <Notice kind="info">{t('app.adminWorkspaces.onlyAdmins')}</Notice>
-        )}
+        {!admin && <Notice kind="info">{t('app.adminWorkspaces.onlyAdmins')}</Notice>}
         <Hint>{t('app.blocked.inZone', { zone: workspace.time_zone })}</Hint>
         <CutNotice cut={read.data?.periods.cut} problem={read.problem} />
       </Lead>

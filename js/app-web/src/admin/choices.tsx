@@ -3,12 +3,12 @@
  * nested list). The whole line is what a finger presses. A group that is only boxes is `Checkboxes`, a single box of a
  * form `CheckboxField` (ui/field.tsx).
  */
-import Checkbox from '@mui/material/Checkbox';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import Radio from '@mui/material/Radio';
 import { styled } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
-import type { ReactNode } from 'react';
+import type { ChangeEvent, ReactNode } from 'react';
+import { HeldBox } from '../ui/held-box';
 
 /** The lines of a group, under each other; `nested`: under the choice they belong to. */
 export const ChoiceList = styled('div', { shouldForwardProp: (name) => name !== 'nested' })<{ nested?: boolean }>(
@@ -38,11 +38,14 @@ interface Box extends Line {
 interface OneOf extends Line {
   kind: 'radio';
   checked: boolean;
-  defaultChecked?: never;
 }
 
 export function ChoiceLine(props: Box | OneOf) {
-  const Control = props.kind === 'radio' ? Radio : Checkbox;
+  const control = {
+    name: props.name,
+    ...(props.value === undefined ? {} : { value: props.value }),
+    onChange: (event: ChangeEvent<HTMLInputElement>) => props.onChange?.(event.target.checked),
+  };
   return (
     <FormControlLabel
       disabled={props.disabled ?? false}
@@ -56,14 +59,11 @@ export function ChoiceLine(props: Box | OneOf) {
         '& .MuiFormControlLabel-label': { pt: '7px', '@media (pointer: coarse)': { pt: '12px' } },
       }}
       control={
-        <Control
-          name={props.name}
-          {...(props.value === undefined ? {} : { value: props.value })}
-          {...(props.checked === undefined
-            ? { defaultChecked: props.defaultChecked ?? false }
-            : { checked: props.checked })}
-          onChange={(event) => props.onChange?.(event.target.checked)}
-        />
+        props.kind === 'radio' ? (
+          <Radio {...control} checked={props.checked} />
+        ) : (
+          <HeldBox {...control} checked={props.checked} defaultChecked={props.defaultChecked} />
+        )
       }
       label={
         props.hint ? (

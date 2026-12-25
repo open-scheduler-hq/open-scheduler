@@ -345,7 +345,7 @@ describe('the tree page', () => {
   it('moves nothing on the page when a drag starts: each "Into" target lies on its entry, "At the end" below the tree', async () => {
     renderApp(PATH, api());
     await screen.findByText('Microscope 1', { selector: '.tree-name' });
-    const items = () => [...document.querySelectorAll('ul.tree li')];
+    const items = () => [...document.querySelectorAll('.tree-entries li')];
     const before = items();
     const transfer = dataTransfer();
     fireEvent.dragStart(row('Microscope 2'), { dataTransfer: transfer });

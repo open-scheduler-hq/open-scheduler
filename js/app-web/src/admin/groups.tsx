@@ -10,11 +10,11 @@ import type { GroupOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients, useSession } from '../session/session';
+import { AddButton, useHolds } from '../ui/add-button';
 import { Field, TextAreaField } from '../ui/field';
 import { Form } from '../ui/form';
 import { Loaded } from '../ui/loaded';
 import { Page } from '../ui/page';
-import { AddTo } from './add-to';
 import { groupSourceText } from './groups-text';
 import { AdminList } from './list';
 import { NewCard } from './new-card';
@@ -42,8 +42,10 @@ export function GroupsPage() {
     navigate(`/o/${org}/admin/groups/${group.id}`);
   };
 
+  const holds = useHolds(groups.data?.items);
+  const start = !making && <AddButton onClick={() => setMaking(true)}>{t('app.groups.new')}</AddButton>;
   return (
-    <Page title={t('app.admin.groups')}>
+    <Page title={t('app.admin.groups')} actions={holds && start}>
       {making && (
         <NewCard title={t('app.groups.new')}>
           <Form
@@ -59,38 +61,27 @@ export function GroupsPage() {
         </NewCard>
       )}
       <Loaded loading={groups.loading && !groups.data} problem={groups.problem} reload={groups.reload}>
-        <AddTo
-          none={groups.data?.items.length === 0}
-          nothing={t('app.groups.none')}
-          start={
-            !making && (
-              <Button variant="contained" color="primary" onClick={() => setMaking(true)}>
-                {t('app.groups.new')}
-              </Button>
-            )
-          }
-        >
-          <AdminList<GroupOut>
-            caption={t('app.admin.groups')}
-            empty={t('app.groups.none')}
-            rows={groups.data?.items ?? []}
-            rowKey={(group) => group.id}
-            columns={[
-              {
-                key: 'name',
-                label: t('app.groups.name'),
-                cell: (group) => <Link to={`/o/${org}/admin/groups/${group.id}`}>{group.name}</Link>,
-              },
-              { key: 'description', label: t('app.groups.description'), cell: (group) => group.description },
-              {
-                key: 'members',
-                label: t('app.groups.members'),
-                cell: (group) => t('app.groups.count', { count: group.member_ids.length }),
-              },
-              { key: 'source', label: t('app.groups.source'), cell: (group) => groupSourceText(t, group, status) },
-            ]}
-          />
-        </AddTo>
+        <AdminList<GroupOut>
+          caption={t('app.admin.groups')}
+          empty={t('app.groups.none')}
+          start={start}
+          rows={groups.data?.items ?? []}
+          rowKey={(group) => group.id}
+          columns={[
+            {
+              key: 'name',
+              label: t('app.groups.name'),
+              cell: (group) => <Link to={`/o/${org}/admin/groups/${group.id}`}>{group.name}</Link>,
+            },
+            { key: 'description', label: t('app.groups.description'), cell: (group) => group.description },
+            {
+              key: 'members',
+              label: t('app.groups.members'),
+              cell: (group) => t('app.groups.count', { count: group.member_ids.length }),
+            },
+            { key: 'source', label: t('app.groups.source'), cell: (group) => groupSourceText(t, group, status) },
+          ]}
+        />
       </Loaded>
     </Page>
   );

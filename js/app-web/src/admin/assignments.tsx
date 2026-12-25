@@ -3,20 +3,19 @@
  * whole (the filter by `workspace_id` would need `workspace.admin` there) and filtered on the page by scope; "Add an
  * assignment" gives a role; removing asks first, and a refusal shows in its row.
  */
-import Button from '@mui/material/Button';
 import type { Problem } from '@open-scheduler/core';
 import { useRef, useState } from 'react';
 import { problemOf, unwrap } from '../api/problems';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
+import { AddButton, useHolds } from '../ui/add-button';
 import { ConfirmButton } from '../ui/confirm-button';
 import { SelectField } from '../ui/field';
 import { Filters } from '../ui/filters';
 import { Loaded } from '../ui/loaded';
 import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
-import { AddTo } from './add-to';
 import { AssignmentForm } from './assignment-form';
 import { AdminList, focusAfterRow, RowRefusal, rowIn, useFocusLater } from './list';
 import { everyPage, PAGE, principalName, type RoleAssignmentOut, readAdminNames, roleName, scopeName } from './names';
@@ -100,8 +99,19 @@ export function AssignmentsPage() {
     }
   };
 
+  const holds = useHolds(list.data && known ? items : undefined);
+  const start = !adding && (
+    <AddButton
+      onClick={() => {
+        setAdding(true);
+        setNote(null);
+      }}
+    >
+      {t('app.assignments.add')}
+    </AddButton>
+  );
   return (
-    <Page title={t('app.admin.assignments')}>
+    <Page title={t('app.admin.assignments')} actions={holds && start}>
       <StatusLine ref={statusLine}>{note}</StatusLine>
       <Loaded
         loading={(list.loading && !list.data) || (names.loading && !names.data)}
@@ -127,24 +137,7 @@ export function AssignmentsPage() {
               </section>
             )}
             {(list.data?.cut || known.cut) && <Notice kind="warning">{t('app.admin.namesCut')}</Notice>}
-            <AddTo
-              none={items.length === 0}
-              nothing={t('app.assignments.none')}
-              start={
-                !adding && (
-                  <Button
-                    variant="contained"
-                    color="primary"
-                    onClick={() => {
-                      setAdding(true);
-                      setNote(null);
-                    }}
-                  >
-                    {t('app.assignments.add')}
-                  </Button>
-                )
-              }
-            >
+            {holds && (
               <Filters>
                 <SelectField
                   name="scope"
@@ -158,45 +151,46 @@ export function AssignmentsPage() {
                   ]}
                 />
               </Filters>
-              <div ref={listArea}>
-                <AdminList<RoleAssignmentOut>
-                  caption={t('app.admin.assignments')}
-                  empty={filter ? t('app.assignments.noneHere') : t('app.assignments.none')}
-                  rows={items.filter((item) => inScope(item, filter))}
-                  rowKey={(item) => item.id}
-                  columns={[
-                    {
-                      key: 'role',
-                      label: t('app.assignments.role'),
-                      cell: (item) => {
-                        const role = known.role(item.role_id) ?? item.role;
-                        return role ? roleName(t, role, known.roles) : t('app.names.formerRole');
-                      },
+            )}
+            <div ref={listArea}>
+              <AdminList<RoleAssignmentOut>
+                caption={t('app.admin.assignments')}
+                empty={holds ? t('app.assignments.noneHere') : t('app.assignments.none')}
+                start={holds ? undefined : start}
+                rows={items.filter((item) => inScope(item, filter))}
+                rowKey={(item) => item.id}
+                columns={[
+                  {
+                    key: 'role',
+                    label: t('app.assignments.role'),
+                    cell: (item) => {
+                      const role = known.role(item.role_id) ?? item.role;
+                      return role ? roleName(t, role, known.roles) : t('app.names.formerRole');
                     },
-                    {
-                      key: 'who',
-                      label: t('app.assignments.who'),
-                      cell: (item) => principalName(t, known, item.principal),
-                    },
-                    {
-                      key: 'where',
-                      label: t('app.assignments.where'),
-                      cell: (item) => scopeName(t, known, item.workspace_id),
-                    },
-                  ]}
-                  actions={(item) => (
-                    <>
-                      <ConfirmButton
-                        label={t('app.assignments.remove')}
-                        confirm={t('app.assignments.removeConfirm')}
-                        onConfirm={() => void remove(item)}
-                      />
-                      {refusal?.id === item.id && <RowRefusal>{refusalText(translator, refusal.problem)}</RowRefusal>}
-                    </>
-                  )}
-                />
-              </div>
-            </AddTo>
+                  },
+                  {
+                    key: 'who',
+                    label: t('app.assignments.who'),
+                    cell: (item) => principalName(t, known, item.principal),
+                  },
+                  {
+                    key: 'where',
+                    label: t('app.assignments.where'),
+                    cell: (item) => scopeName(t, known, item.workspace_id),
+                  },
+                ]}
+                actions={(item) => (
+                  <>
+                    <ConfirmButton
+                      label={t('app.assignments.remove')}
+                      confirm={t('app.assignments.removeConfirm')}
+                      onConfirm={() => void remove(item)}
+                    />
+                    {refusal?.id === item.id && <RowRefusal>{refusalText(translator, refusal.problem)}</RowRefusal>}
+                  </>
+                )}
+              />
+            </div>
           </>
         )}
       </Loaded>

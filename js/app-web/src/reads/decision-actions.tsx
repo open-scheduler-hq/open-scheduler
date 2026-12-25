@@ -6,12 +6,12 @@ import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import type { Problem } from '@open-scheduler/core';
 import { useState } from 'react';
-import { Folded } from '../admin/folded';
 import { problemOf } from '../api/problems';
 import { useI18n } from '../i18n/provider';
 import { Actions } from '../ui/actions';
 import { ConfirmButton } from '../ui/confirm-button';
 import { TextAreaField } from '../ui/field';
+import { Folded } from '../ui/folded';
 import { Notice } from '../ui/notice';
 import { type Decision, stale } from './decide';
 

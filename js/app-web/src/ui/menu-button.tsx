@@ -3,6 +3,7 @@
  * a link in it that goes elsewhere closes it. `children` gets `close`, for an entry that acts instead, and for a link:
  * closed by its own press, the menu gives the focus back before the new page takes it.
  */
+import ExpandMoreOutlined from '@mui/icons-material/ExpandMoreOutlined';
 import UnfoldMoreOutlined from '@mui/icons-material/UnfoldMoreOutlined';
 import Button from '@mui/material/Button';
 import IconButton from '@mui/material/IconButton';
@@ -33,6 +34,8 @@ export function MenuButton(props: {
   const close = () => setAnchor(null);
   useOnNavigation(close);
   const open = anchor !== null;
+  // Up and down: one of several takes the place of what the button says. Down: what can be done, as in every list.
+  const Sign = props.look === 'quiet' ? UnfoldMoreOutlined : ExpandMoreOutlined;
   const opens = {
     id: `${id}-button`,
     'aria-label': props.ariaLabel,
@@ -42,7 +45,7 @@ export function MenuButton(props: {
     disabled: props.disabled ?? false,
     onClick: (event: MouseEvent<HTMLElement>) => {
       // The menu gives the focus back to what had it: in Safari a pressed button has none by itself.
-      if (props.look) event.currentTarget.focus();
+      event.currentTarget.focus();
       setAnchor(event.currentTarget);
     },
   } as const;
@@ -59,7 +62,7 @@ export function MenuButton(props: {
           {...opens}
           variant={props.bare || props.look ? 'text' : 'outlined'}
           startIcon={props.icon}
-          endIcon={props.bare ? undefined : <UnfoldMoreOutlined sx={{ color: 'text.secondary' }} />}
+          endIcon={props.bare ? undefined : <Sign sx={{ color: 'text.secondary' }} />}
           sx={{ minWidth: 0, ...(props.bare ? { px: 0.75 } : {}) }}
         >
           {props.label}

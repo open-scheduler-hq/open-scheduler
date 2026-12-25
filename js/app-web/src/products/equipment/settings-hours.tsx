@@ -21,10 +21,10 @@ import { useClients } from '../../session/session';
 import { DayField } from '../../ui/day-field';
 import { Field, FieldGroup } from '../../ui/field';
 import { Form } from '../../ui/form';
+import { Hint } from '../../ui/hint';
 import { Loaded } from '../../ui/loaded';
 import { Section, useStatus } from '../parts/section';
 import { useStored } from '../use-stored';
-import { Hint } from './parts';
 
 type Schemas = components['schemas'];
 type CalendarException = Schemas['CalendarExceptionIn'];
@@ -286,7 +286,7 @@ export function OpeningHoursSection(props: { zone: string }) {
             submit={t('app.save')}
             onSubmit={save}
           >
-            <Hint>{t('app.equipment.settings.hoursHint', { zone: props.zone })}</Hint>
+            <Hint sx={{ mb: 1.5 }}>{t('app.equipment.settings.hoursHint', { zone: props.zone })}</Hint>
             <FieldGroup name="weeks" legend={t('app.equipment.settings.weeks')}>
               <WeekEditor name="weeks" defaultValue={stored.weeks as WeekPatternIn[]} />
             </FieldGroup>

@@ -169,6 +169,7 @@ export function InstanceUsersPage() {
             {
               key: 'last',
               label: t('app.members.lastSignIn'),
+              room: '7rem',
               cell: (user) =>
                 user.last_sign_in_at ? timeAgo(user.last_sign_in_at, tag, zone) : t('app.members.never'),
             },

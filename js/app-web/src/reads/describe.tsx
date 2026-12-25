@@ -60,7 +60,7 @@ export function Described(props: {
   const workspace = names.workspace(item.workspace_id) ?? t('app.names.unknown');
   const details = [...fieldLines(item, names), ...(item.description ? [item.description] : [])];
   return (
-    <Facts className="described">
+    <Facts>
       {person && (
         <>
           <dt>{t('app.booking.for')}</dt>

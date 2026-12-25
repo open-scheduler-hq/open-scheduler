@@ -25,13 +25,13 @@ import { useClients, useSignedIn } from '../../session/session';
 import { ConfirmButton } from '../../ui/confirm-button';
 import { Field, SelectField } from '../../ui/field';
 import { Form } from '../../ui/form';
+import { Hint } from '../../ui/hint';
 import { Loaded } from '../../ui/loaded';
 import { Notice } from '../../ui/notice';
 import { Section, useStatus } from '../parts/section';
 import { useShell } from '../shell-data';
 import { type LeaveData, useLeave } from './data';
 import { leaveYear } from './dates';
-import { Hint } from './parts';
 import { daysTyped, MOST_DAYS } from './settings-allowances';
 import { LeaveWords } from './words';
 

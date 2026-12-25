@@ -5,9 +5,9 @@
 import type { Problem } from '@open-scheduler/core';
 import { useI18n } from '../i18n/provider';
 import { Empty } from '../ui/empty';
+import { Hint } from '../ui/hint';
 import { Notice } from '../ui/notice';
 import { ListCell, ListRow, ListTable } from '../ui/table';
-import { Hint } from './hint';
 import { Lead } from './list';
 import { refusalText } from './refusal';
 

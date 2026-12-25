@@ -20,7 +20,7 @@ import { useApi } from '../api/use-api';
 import { usePaged } from '../api/use-paged';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
-import { Actions } from '../ui/actions';
+import { AddButton, useHolds } from '../ui/add-button';
 import { ConfirmButton } from '../ui/confirm-button';
 import { Empty } from '../ui/empty';
 import { Field, FieldGroup, SelectField, TextAreaField } from '../ui/field';
@@ -30,7 +30,7 @@ import { Loaded, ShowMore } from '../ui/loaded';
 import { Page } from '../ui/page';
 import { readCatalog } from './catalog';
 import { CustomFields, type CustomFieldsHandle } from './custom-fields';
-import { AdminList, CutNotice, focusAfterRow, Lead, RowRefusal, rowIn, useFocusLater } from './list';
+import { AdminList, CutNotice, focusAfterRow, RowRefusal, rowIn, useFocusLater } from './list';
 import { type AdminNames, memberName, readAdminNames } from './names';
 import { PersonPicker } from './person-picker';
 import { formProblem, useRereadOnForbidden } from './refusal';
@@ -240,17 +240,13 @@ export function ResourcesPage() {
     later(moveOn);
   };
 
+  const filtered = query !== '' || typeFilter !== '';
+  const holds = useHolds(paged.items, filtered);
+  const start = <AddButton to={`/o/${org}/admin/advanced/resources/new`}>{t('app.resources.new')}</AddButton>;
   return (
-    <Page title={t('app.admin.resources')}>
+    <Page title={t('app.admin.resources')} actions={holds && start}>
       <StatusLine ref={statusLine}>{note}</StatusLine>
-      <Lead>
-        <Actions>
-          <Button variant="contained" color="primary" component={Link} to={`/o/${org}/admin/advanced/resources/new`}>
-            {t('app.resources.new')}
-          </Button>
-        </Actions>
-        <CutNotice cut={catalog.data?.cut} problem={paged.problem ?? catalog.problem} />
-      </Lead>
+      <CutNotice cut={catalog.data?.cut} problem={paged.problem ?? catalog.problem} />
       <Filters>
         <SearchBox label={t('app.resources.search')} onSearch={setQuery} />
         <SelectField
@@ -268,7 +264,8 @@ export function ResourcesPage() {
         <div ref={listArea}>
           <AdminList<ResourceOut>
             caption={t('app.admin.resources')}
-            empty={query || typeFilter ? t('app.resources.noneFound') : t('app.resources.none')}
+            empty={filtered ? t('app.resources.noneFound') : t('app.resources.none')}
+            start={filtered ? undefined : start}
             rows={paged.items ?? []}
             rowKey={(resource) => resource.id}
             columns={[

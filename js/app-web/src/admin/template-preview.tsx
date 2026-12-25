@@ -11,8 +11,8 @@ import Typography from '@mui/material/Typography';
 import { type ReactNode, useId } from 'react';
 import type { PreviewNodeOut, PreviewRuleOut, TemplatePreviewOut } from '../api/types';
 import { useI18n } from '../i18n/provider';
+import { Hint } from '../ui/hint';
 import { splitDuration } from './duration';
-import { Hint } from './hint';
 
 type T = ReturnType<typeof useI18n>['t'];
 

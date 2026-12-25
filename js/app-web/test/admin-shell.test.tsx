@@ -43,6 +43,16 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe('the administration on a wide window', () => {
+  it('starts at the left, beside the side bar, as every other page', async () => {
+    renderApp('/o/a/admin', adminApi({ tenantAdmin: true }));
+    const sections = await screen.findByRole('navigation', { name: 'Administration' });
+    for (let at = sections.parentElement; at && at !== document.body; at = at.parentElement) {
+      expect(getComputedStyle(at).marginLeft).not.toBe('auto');
+    }
+  });
+});
+
 describe('the user menu', () => {
   it("links to the organization's administration for its admins", async () => {
     renderApp('/o/a', adminApi({ tenantAdmin: true }));

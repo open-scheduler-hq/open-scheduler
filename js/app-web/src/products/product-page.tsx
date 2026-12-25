@@ -21,7 +21,7 @@ import { WorkspacesPage } from '../pages/workspaces';
 import { keyOrText, usePlugins } from '../plugins/load';
 import { useSignedIn } from '../session/session';
 import { Loaded } from '../ui/loaded';
-import { Page, wideEdges } from '../ui/page';
+import { Main, Page, wideEdges } from '../ui/page';
 import { BUILTIN_BASES, builtinProduct, DATED_PAGES, productBase, productPagePath } from './addresses';
 import { Checklist } from './checklist';
 import { EQUIPMENT_PAGES } from './equipment/pages';
@@ -36,11 +36,11 @@ const BUILTIN_PAGES = new Map(Object.entries({ ...LEAVE_PAGES, ...EQUIPMENT_PAGE
 const GENERIC_VIEWS: readonly WorkspaceView[] = ['timeline', 'calendar', 'list'];
 
 /** With the edges of the page that comes. */
-const LoadingMain = styled('main')(({ theme }) => wideEdges(theme));
+const LoadingMain = styled(Main)(({ theme }) => wideEdges(theme));
 
 function Loading() {
   return (
-    <LoadingMain className="page">
+    <LoadingMain>
       <Loaded loading problem={null} reload={() => undefined}>
         {null}
       </Loaded>
@@ -85,9 +85,8 @@ function ProductPage(props: { organization: string; shown: ShownProduct; pageId:
   const title = keyOrText(t, page.label);
   const Builtin =
     delivery.kind === 'builtin' && typeof delivery.page === 'string' ? BUILTIN_PAGES.get(delivery.page) : undefined;
-  // A plugin's page has its name from the plugin's texts: until those are read, there would only be its code to show.
-  // The built-in pages don't wait: they read what they show meanwhile, and keep it when the texts come.
-  if (!Builtin && title === page.label && shell?.named === false) return <Loading />;
+  // A page has its name from its plugin's texts: until those are read, there would only be its code to show.
+  if (title === page.label && shell?.named === false) return <Loading />;
   let body = <NotFound />;
   if (delivery.kind === 'generic' && GENERIC_VIEWS.includes(delivery.view as WorkspaceView)) {
     body = <WorkspacePage workspace={shown.workspace} view={delivery.view as WorkspaceView} title={title} />;

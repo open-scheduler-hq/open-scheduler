@@ -152,6 +152,7 @@ describe('Describe it', () => {
     await tick();
     const summary = await screen.findByText('A lab with three microscopes.');
     expect(within(summary.closest('section') as HTMLElement).getByText('Written by AI')).toBeTruthy();
+    expect(getComputedStyle(summary).whiteSpace).toBe('pre-line'); // it keeps its lines
     expect(screen.getByText(/the clocks skip it/)).toBeTruthy();
     expect(await screen.findByRole('region', { name: 'What it makes' })).toBeTruthy();
     expect(screen.getByLabelText('Team name')).toBeTruthy();

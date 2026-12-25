@@ -29,12 +29,12 @@ import { useClients } from '../../session/session';
 import { CONTROL_TOUCH, TOUCH } from '../../theme/theme';
 import { Empty } from '../../ui/empty';
 import { SelectField } from '../../ui/field';
+import { Hint } from '../../ui/hint';
 import { Loaded } from '../../ui/loaded';
 import { Page } from '../../ui/page';
 import { type LeaveData, type LeavePerson, readPeople, useLeave } from './data';
 import { leaveYear } from './dates';
 import type { BuiltinPageProps } from './pages';
-import { Hint } from './parts';
 
 type BalanceOut = Schemas['BalanceOut'];
 

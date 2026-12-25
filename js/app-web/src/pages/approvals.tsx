@@ -13,7 +13,6 @@ import Typography from '@mui/material/Typography';
 import { type ApiClient, type Booking, type Series, type User, waitingFor } from '@open-scheduler/core';
 import { type ReactNode, useRef, useState } from 'react';
 import { useParams } from 'react-router';
-import { Folded } from '../admin/folded';
 import { useFocusLater } from '../admin/list';
 import { StatusLine } from '../admin/status-line';
 import type { ProductsClient } from '../api/clients';
@@ -29,6 +28,7 @@ import { readAll } from '../reads/pages';
 import { useClients } from '../session/session';
 import { approvalsChanged } from '../shell/approvals-count';
 import { Empty } from '../ui/empty';
+import { Folded } from '../ui/folded';
 import { Loaded } from '../ui/loaded';
 import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
@@ -196,7 +196,8 @@ export function WaitingList(props: {
   const decided = (item: Booking | Series, decision: Decision, what: string) => {
     const row = list.current?.querySelector(`li[data-row="${CSS.escape(item.id)}"]`);
     const next = row?.nextElementSibling ?? row?.previousElementSibling ?? null;
-    const target = next?.querySelector<HTMLElement>('button:not(:disabled)') ?? statusLine.current;
+    // "Approve", not what unfolds the comment over it.
+    const target = next?.querySelector<HTMLElement>('button:not(:disabled):not([aria-expanded])') ?? statusLine.current;
     setDone((before) => new Set(before).add(versionOf(item)));
     setNote(t(decision === 'approve' ? 'app.approvals.approved' : 'app.approvals.declined', { what }));
     approvalsChanged();

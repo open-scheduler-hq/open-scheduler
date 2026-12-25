@@ -4,7 +4,50 @@ import Button from '@mui/material/Button';
 import FormHelperText from '@mui/material/FormHelperText';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
+import type { ComponentProps, ReactNode } from 'react';
 import { FieldShell, useFieldParts } from './field-shell';
+
+/** The button by itself, for a field that shows more than a file's name (a picture). */
+export function FileButton(props: {
+  label: string;
+  icon?: ReactNode;
+  accept: string;
+  disabled?: boolean;
+  /** What the browser's own input has besides: its id, its error. */
+  input?: ComponentProps<'input'>;
+  onChoose(file: File): void;
+}) {
+  return (
+    // biome-ignore lint/a11y/useValidAriaRole: none, over MUI's `button`; the label's input is the control.
+    <Button
+      component="label"
+      role={undefined}
+      tabIndex={-1}
+      disabled={props.disabled ?? false}
+      startIcon={props.icon}
+      sx={{
+        position: 'relative',
+        '&:focus-within': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: '2px' },
+      }}
+    >
+      {props.label}
+      <input
+        {...props.input}
+        type="file"
+        accept={props.accept}
+        disabled={props.disabled ?? false}
+        className="visually-hidden"
+        onChange={(event) => {
+          const input = event.currentTarget;
+          const file = input.files?.[0];
+          // Emptied once read, so choosing the same file again (fixed, after a refusal) reads it again.
+          input.value = '';
+          if (file) props.onChoose(file);
+        }}
+      />
+    </Button>
+  );
+}
 
 export function FileField(props: {
   name: string;
@@ -23,34 +66,13 @@ export function FileField(props: {
   return (
     <FieldShell name={props.name} label={props.label} parts={parts} errorElsewhere={Boolean(props.problem)}>
       <Stack direction="row" sx={{ flexWrap: 'wrap', alignItems: 'center', gap: '6px 12px' }}>
-        {/* biome-ignore lint/a11y/useValidAriaRole: none, over MUI's `button`; the label's input is the control. */}
-        <Button
-          component="label"
-          role={undefined}
-          tabIndex={-1}
-          startIcon={<UploadFileOutlined />}
-          sx={{
-            position: 'relative',
-            '&:focus-within': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: '2px' },
-          }}
-        >
-          {props.button}
-          <input
-            id={parts.id}
-            type="file"
-            accept={props.accept}
-            aria-invalid={parts.error ? true : undefined}
-            aria-describedby={parts.described}
-            className="visually-hidden"
-            onChange={(event) => {
-              const input = event.currentTarget;
-              const file = input.files?.[0];
-              // Emptied once read, so choosing the same file again (fixed, after a refusal) reads it again.
-              input.value = '';
-              if (file) props.onChoose(file);
-            }}
-          />
-        </Button>
+        <FileButton
+          label={props.button}
+          icon={<UploadFileOutlined />}
+          accept={props.accept}
+          onChoose={props.onChoose}
+          input={{ id: parts.id, 'aria-invalid': parts.error ? true : undefined, 'aria-describedby': parts.described }}
+        />
         {props.chosen && (
           <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
             {props.chosen}

@@ -37,23 +37,30 @@
 /* index.html lets the page reach a phone's edges, for the bar at the bottom. Held sideways, the phone's camera is at one
    of its sides: nothing of the page goes there. */
 body {
+  min-width: 320px;
   padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
 }
 
-/* The names the app's own styles use. */
+/* A link that says nothing else is the theme's colour. */
+a {
+  color: var(--os-app-accent);
+}
+
+/* Where the keyboard is. MUI's parts have the same ring (theme.ts); this one is for all others, and as weak as a rule
+   can be: a part that shows it on something around it takes it off itself. */
+:where(:focus-visible) {
+  outline: 2px solid var(--os-app-focus);
+  outline-offset: 2px;
+}
+
+/* The theme's colours by the names these files use (plugins.css, elements.css). */
 :root {
-  --os-app-bg: var(--mui-palette-background-default);
   --os-app-surface: var(--mui-palette-background-paper);
-  --os-app-text: var(--mui-palette-text-primary);
   --os-app-muted: var(--mui-palette-text-secondary);
   --os-app-border: var(--mui-palette-divider);
   --os-app-control: var(--mui-palette-control-border);
   --os-app-accent: var(--mui-palette-primary-main);
-  --os-app-accent-text: var(--mui-palette-primary-contrastText);
   --os-app-danger: var(--mui-palette-error-main);
-  --os-app-danger-bg: var(--mui-palette-Alert-errorStandardBg);
-  --os-app-notice-bg: var(--mui-palette-Alert-infoStandardBg);
-  --os-app-warning-bg: var(--mui-palette-Alert-warningStandardBg);
   --os-app-focus: var(--mui-palette-primary-main);
   --os-app-radius: var(--mui-shape-borderRadius);
   --os-app-touch: 36px;

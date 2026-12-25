@@ -85,7 +85,7 @@ export function DayAndTime(props: {
         onChange={(time) => props.onChange({ day: props.day, time })}
       />
       {error && (
-        <FormHelperText id={id} error className="field-error" sx={{ gridColumn: '1 / -1', mt: -1 }}>
+        <FormHelperText id={id} error sx={{ gridColumn: '1 / -1', mt: -1 }}>
           {error}
         </FormHelperText>
       )}

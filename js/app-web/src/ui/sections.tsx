@@ -22,14 +22,16 @@ export interface SectionLinks {
   links: readonly SectionLink[];
 }
 
-const LINE = '@container (max-width: 639.98px)';
+/** Where the names stand over the open page, in one line. */
+export const LINE = '@container (max-width: 639.98px)';
 
-const Room = styled('div')({ containerType: 'inline-size', maxWidth: '72rem', marginInline: 'auto' });
+/** From the window's left edge on, as the other pages beside the side bar; the open page no wider than those' lists. */
+const Room = styled('div')({ containerType: 'inline-size' });
 
 const Columns = styled('div')({
   display: 'grid',
-  gridTemplateColumns: '14rem minmax(0, 1fr)',
-  gap: 16,
+  gridTemplateColumns: '14rem minmax(0, 70rem)',
+  gap: 24,
   paddingInline: 16,
   [LINE]: { gridTemplateColumns: 'minmax(0, 1fr)', gap: 0, paddingInline: 0 },
 });
@@ -99,8 +101,8 @@ const Entry = styled(ListItemButton)({
 /** The pages inside have the edges of their column, not of a window. */
 const Open = styled('div')({
   minWidth: 0,
-  '& .page': { maxWidth: 'none', margin: 0, padding: '20px 0 32px' },
-  [LINE]: { '& .page': { padding: '16px 12px 32px' } },
+  '& main': { maxWidth: 'none', margin: 0, padding: '20px 0 32px' },
+  [LINE]: { '& main': { padding: '16px 12px 32px' } },
 });
 
 export function Sections(props: {

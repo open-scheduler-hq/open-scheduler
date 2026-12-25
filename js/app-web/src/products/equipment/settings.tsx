@@ -11,13 +11,14 @@ import type { ApiState } from '../../api/use-api';
 import { useI18n } from '../../i18n/provider';
 import { Rows } from '../../reads/rows';
 import { Empty } from '../../ui/empty';
+import { Hint } from '../../ui/hint';
 import { Loaded } from '../../ui/loaded';
 import { Page, Readable } from '../../ui/page';
 import type { BuiltinPageProps } from '../builtin';
 import { Section, useStatus } from '../parts/section';
 import { InEquipmentZone } from './book';
 import { type EquipmentData, useEquipment } from './data';
-import { Hint, ItemTile } from './parts';
+import { ItemTile } from './parts';
 import { CategorySettings } from './settings-category';
 import { OpeningHoursSection } from './settings-hours';
 import { ItemSettings } from './settings-item';
@@ -77,7 +78,7 @@ function CategoriesSection(props: { data: EquipmentData }) {
   const categories = props.data.allCategories;
   return (
     <Section title={t('app.equipment.settings.categories')} status={status}>
-      <Hint>{t('app.equipment.settings.categoriesHint')}</Hint>
+      <Hint sx={{ mb: 1.5 }}>{t('app.equipment.settings.categoriesHint')}</Hint>
       {categories.length === 0 ? (
         <Empty title={t('app.equipment.settings.noCategories')} />
       ) : (

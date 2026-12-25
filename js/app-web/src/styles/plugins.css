@@ -1,5 +1,9 @@
-/* Plugins' settings panels render plain controls into the page: here they take the app's look and touch size, so a
-   plugin needn't know the app's classes. */
+/* Plugins render plain controls into the page, in their settings panels and as the editors of their field types: here
+   they take the app's look and touch size, so a plugin needn't know the app's classes. */
+.settings-panel {
+  margin: 1rem 0;
+}
+
 .settings-panel button {
   font: inherit;
   font-weight: 550;
@@ -48,6 +52,35 @@
 
 .settings-panel [role="alert"]:not(:empty) {
   color: var(--os-app-danger);
+}
+
+/* A field type's editor: as weak as a rule can be, so whatever its plugin says itself wins. */
+:where(.field-editor) :where(input, select, textarea) {
+  font: inherit;
+  min-height: var(--os-app-touch);
+  padding: 0.375rem 0.75rem;
+  border: 1px solid var(--os-app-control);
+  border-radius: var(--os-app-radius);
+  background: var(--os-app-surface);
+  color: inherit;
+  width: 100%;
+  min-width: 0;
+}
+
+:where(.field-editor) :where(input:is([type="checkbox"], [type="radio"])) {
+  width: auto;
+  min-height: 0;
+  margin: 0.25rem 0 0;
+  padding: 0;
+}
+
+:where(.field-editor) :where(label) {
+  font-size: 0.8125rem;
+  font-weight: 550;
+}
+
+:where(.field-editor) :where([aria-invalid="true"]) {
+  border-color: var(--os-app-danger);
 }
 
 /* The calendar feeds (the built-in `ics` UI plugin's panel). */

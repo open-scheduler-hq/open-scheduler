@@ -5,7 +5,6 @@
  * and German, each with its singular), default capacity, calendar, description and the custom field definitions.
  * Saving sends only what changed and takes the server's answer as the new start; a type that's gone says so.
  */
-import Button from '@mui/material/Button';
 import type { Problem } from '@open-scheduler/core';
 import { type CapacityUnit, type FieldDef, unitLabel } from '@open-scheduler/core';
 import { Fragment, useRef, useState } from 'react';
@@ -15,7 +14,7 @@ import type { CalendarOut, ResourceTypeOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
-import { Actions } from '../ui/actions';
+import { AddButton, useHolds } from '../ui/add-button';
 import { ConfirmButton } from '../ui/confirm-button';
 import { Field, FieldGroup, SelectField, TextAreaField } from '../ui/field';
 import { Form } from '../ui/form';
@@ -23,7 +22,7 @@ import { Loaded } from '../ui/loaded';
 import { Page } from '../ui/page';
 import { readCatalog } from './catalog';
 import { FieldDefsEditor, type FieldTypeOption, fieldDefsOf, sameFieldDefs, useFieldTypes } from './field-defs';
-import { AdminList, CutNotice, focusAfterRow, Lead, RowRefusal, rowIn, useFocusLater } from './list';
+import { AdminList, CutNotice, focusAfterRow, RowRefusal, rowIn, useFocusLater } from './list';
 import { useRereadOnForbidden } from './refusal';
 import { StatusLine } from './status-line';
 
@@ -212,28 +211,20 @@ export function ResourceTypesPage() {
     later(moveOn);
   };
 
+  const types = catalog.data?.resourceTypes?.filter((type) => !removed.has(type.id));
+  const holds = useHolds(types);
+  const start = <AddButton to={`/o/${org}/admin/advanced/resource-types/new`}>{t('app.resourceTypes.new')}</AddButton>;
   return (
-    <Page title={t('app.admin.resourceTypes')}>
+    <Page title={t('app.admin.resourceTypes')} actions={holds && start}>
       <StatusLine ref={statusLine}>{note}</StatusLine>
-      <Lead>
-        <Actions>
-          <Button
-            variant="contained"
-            color="primary"
-            component={Link}
-            to={`/o/${org}/admin/advanced/resource-types/new`}
-          >
-            {t('app.resourceTypes.new')}
-          </Button>
-        </Actions>
-        <CutNotice cut={catalog.data?.cut} problem={catalog.problem} />
-      </Lead>
+      <CutNotice cut={catalog.data?.cut} problem={catalog.problem} />
       <Loaded loading={catalog.loading && !catalog.data} problem={catalog.problem} reload={catalog.reload}>
         <div ref={listArea}>
           <AdminList<ResourceTypeOut>
             caption={t('app.admin.resourceTypes')}
             empty={t('app.resourceTypes.none')}
-            rows={(catalog.data?.resourceTypes ?? []).filter((type) => !removed.has(type.id))}
+            start={start}
+            rows={types ?? []}
             rowKey={(type) => type.id}
             columns={[
               {

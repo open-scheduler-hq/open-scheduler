@@ -4,7 +4,6 @@
  * each under the server plugin it requires (the others under "Other panels"), each on its own page
  * (`plugins/panels/:panel`), mounted with core's `mountSettingsPanel` without a workspace, as part F's user panels.
  */
-import Button from '@mui/material/Button';
 import Card from '@mui/material/Card';
 import { styled } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
@@ -16,11 +15,11 @@ import type { PluginOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { NotFound } from '../pages/not-found';
+import { PluginsFailed } from '../plugins/failed';
 import { keyOrText, usePlugins } from '../plugins/load';
 import { useClients } from '../session/session';
 import { Empty } from '../ui/empty';
 import { Loaded } from '../ui/loaded';
-import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
 import { Tag } from '../ui/tag';
 import { Named } from './entry';
@@ -158,16 +157,7 @@ export function TenantPanelPage() {
   if (!server && failed) {
     return (
       <Page title={t('app.admin.plugins')}>
-        <Notice
-          kind="error"
-          action={
-            <Button size="small" variant="text" onClick={retry}>
-              {t('app.retry')}
-            </Button>
-          }
-        >
-          {t('app.plugins.failed')}
-        </Notice>
+        <PluginsFailed onRetry={retry} />
       </Page>
     );
   }

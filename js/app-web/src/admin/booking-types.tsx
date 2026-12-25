@@ -7,7 +7,6 @@
  * sends only what changed and takes the server's answer as the new start. Without `admin` in the workspace's
  * actions everything is off.
  */
-import Button from '@mui/material/Button';
 import type { ApiClient, FieldDef, Problem } from '@open-scheduler/core';
 import { useId, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
@@ -16,7 +15,7 @@ import type { BookingTypeIn, BookingTypeOut, BookingTypePatch } from '../api/typ
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
-import { Actions } from '../ui/actions';
+import { AddButton, useHolds } from '../ui/add-button';
 import { Coloured } from '../ui/coloured';
 import { ConfirmButton } from '../ui/confirm-button';
 import { CheckboxField, Field, FieldGroup, SelectField, TextAreaField } from '../ui/field';
@@ -430,19 +429,17 @@ export function BookingTypesPage() {
     later(moveOn);
   };
 
+  const types = read.data?.items
+    .filter((type) => !removed.has(type.id))
+    // Archived types last, each group in the read's order.
+    .sort((a, b) => Number(a.archived === true) - Number(b.archived === true));
+  const holds = useHolds(types);
+  const start = admin ? <AddButton to={`${base}/booking-types/new`}>{t('app.bookingTypes.new')}</AddButton> : undefined;
   return (
-    <WorkspaceSection label="app.workspaceAdmin.bookingTypes">
+    <WorkspaceSection label="app.workspaceAdmin.bookingTypes" actions={holds && start}>
       <StatusLine ref={statusLine}>{note}</StatusLine>
       <Lead>
-        {admin ? (
-          <Actions>
-            <Button variant="contained" color="primary" component={Link} to={`${base}/booking-types/new`}>
-              {t('app.bookingTypes.new')}
-            </Button>
-          </Actions>
-        ) : (
-          <Notice kind="info">{t('app.adminWorkspaces.onlyAdmins')}</Notice>
-        )}
+        {!admin && <Notice kind="info">{t('app.adminWorkspaces.onlyAdmins')}</Notice>}
         <CutNotice cut={read.data?.cut} problem={read.problem} />
       </Lead>
       <Loaded loading={read.loading && !read.data} problem={read.problem} reload={read.reload}>
@@ -450,10 +447,8 @@ export function BookingTypesPage() {
           <AdminList<BookingTypeOut>
             caption={t('app.workspaceAdmin.bookingTypes')}
             empty={t('app.bookingTypes.none')}
-            rows={(read.data?.items ?? [])
-              .filter((type) => !removed.has(type.id))
-              // Archived types last, each group in the read's order.
-              .sort((a, b) => Number(a.archived === true) - Number(b.archived === true))}
+            start={start}
+            rows={types ?? []}
             rowKey={(type) => type.id}
             columns={[
               {

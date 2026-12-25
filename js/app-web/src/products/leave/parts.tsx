@@ -63,19 +63,6 @@ export function Quiet(props: { icon: ReactNode; title: string; text?: string; ac
   );
 }
 
-/** What there is to know about what stands over it, smaller and quieter; with a `role`, empty until it has to speak. */
-export function Hint(props: { role?: 'status'; children: ReactNode }) {
-  return (
-    <Typography
-      variant="body2"
-      role={props.role}
-      sx={{ color: 'text.secondary', overflowWrap: 'anywhere', '&:empty': { display: props.role ? 'block' : 'none' } }}
-    >
-      {props.children}
-    </Typography>
-  );
-}
-
 /** An entry's name, in a line of a list. */
 export function EntryName(props: { color?: string; children: ReactNode }) {
   return (

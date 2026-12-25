@@ -17,7 +17,8 @@ import { useI18n } from '../i18n/provider';
 import { keyOrText, usePlugins } from '../plugins/load';
 import { useClients } from '../session/session';
 import { Loaded } from '../ui/loaded';
-import { Page } from '../ui/page';
+import { Main, Page } from '../ui/page';
+import { LINE } from '../ui/sections';
 import { readCatalog } from './catalog';
 import { useAdminAccess } from './layout';
 import { useRereadOnForbidden } from './refusal';
@@ -55,12 +56,16 @@ export function useWorkspaceAdmin(): WorkspaceAdmin {
 }
 
 /** A section's page: its name as the heading, and the tab saying whose section it is. */
-export function WorkspaceSection(props: { label: string; children?: ReactNode }) {
+export function WorkspaceSection(props: { label: string; actions?: ReactNode; children?: ReactNode }) {
   const { t } = useI18n();
   const { workspace } = useWorkspaceAdmin();
   const title = t(props.label);
   return (
-    <Page title={title} documentTitle={t('app.workspaceAdmin.tab', { section: title, workspace: workspace.name })}>
+    <Page
+      title={title}
+      documentTitle={t('app.workspaceAdmin.tab', { section: title, workspace: workspace.name })}
+      actions={props.actions}
+    >
       {props.children}
     </Page>
   );
@@ -112,6 +117,9 @@ const Sections = styled('nav')(({ theme }) => {
   };
 });
 
+/** The way back and the name: with the names of the areas over them, at the edge the page under them keeps. */
+const Over = styled('div')({ [LINE]: { paddingInline: 12 } });
+
 export function WorkspaceAdminLayout() {
   const { t } = useI18n();
   const { library } = useClients();
@@ -151,7 +159,7 @@ export function WorkspaceAdminLayout() {
   }
   if (!workspace || !catalog.data) {
     return (
-      <main className="page">
+      <Main>
         <Loaded
           loading={read.problem === null && catalog.problem === null}
           problem={read.problem ?? catalog.problem}
@@ -162,7 +170,7 @@ export function WorkspaceAdminLayout() {
         >
           {null}
         </Loaded>
-      </main>
+      </Main>
     );
   }
 
@@ -180,26 +188,28 @@ export function WorkspaceAdminLayout() {
   return (
     <WorkspaceContext.Provider value={value}>
       <div>
-        {all}
-        <Sections aria-label={workspace.name}>
-          <Typography variant="h2" sx={{ mt: 1, mb: 0.5, overflowWrap: 'anywhere' }}>
-            {workspace.name}
-          </Typography>
-          <ul>
-            {WORKSPACE_SECTIONS.map((section) => (
-              <li key={section.path}>
-                <NavLink to={section.path ? `${base}/${section.path}` : base} end={section.path === ''}>
-                  {t(section.label)}
-                </NavLink>
-              </li>
-            ))}
-            {panelsFor('workspace').map((panel) => (
-              <li key={panel.id}>
-                <NavLink to={`${base}/panels/${encodeURIComponent(panel.id)}`}>{keyOrText(t, panel.title)}</NavLink>
-              </li>
-            ))}
-          </ul>
-        </Sections>
+        <Over>
+          {all}
+          <Sections aria-label={workspace.name}>
+            <Typography variant="h2" sx={{ mt: 1, mb: 0.5, overflowWrap: 'anywhere' }}>
+              {workspace.name}
+            </Typography>
+            <ul>
+              {WORKSPACE_SECTIONS.map((section) => (
+                <li key={section.path}>
+                  <NavLink to={section.path ? `${base}/${section.path}` : base} end={section.path === ''}>
+                    {t(section.label)}
+                  </NavLink>
+                </li>
+              ))}
+              {panelsFor('workspace').map((panel) => (
+                <li key={panel.id}>
+                  <NavLink to={`${base}/panels/${encodeURIComponent(panel.id)}`}>{keyOrText(t, panel.title)}</NavLink>
+                </li>
+              ))}
+            </ul>
+          </Sections>
+        </Over>
         <Outlet />
       </div>
     </WorkspaceContext.Provider>

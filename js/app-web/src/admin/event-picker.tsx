@@ -1,16 +1,16 @@
 /**
- * The events a webhook sends: "Every event" (`*`), or per kind (folded in a
- * `<details>`) "All events" (`<kind>.*`) or some of its actions (`<kind>.<action>`, off while "All events" is checked),
- * from `GET /v1/event-types`. Saved patterns read back to the same checkboxes, a kind or action the app has no name for
- * as it is; checkboxes named `events`. Nothing chosen is refused at the picker before anything is sent.
+ * The events a webhook sends: "Every event" (`*`), or per kind, each folded, "All events" (`<kind>.*`) or some of its
+ * actions (`<kind>.<action>`, off while "All events" is checked), from `GET /v1/event-types`. Saved patterns read back
+ * to the same checkboxes, a kind or action the app has no name for as it is; checkboxes named `events`. Nothing chosen
+ * is refused at the picker before anything is sent.
  */
 import { useState } from 'react';
 import type { EventTypeOut } from '../api/types';
 import { appMessages } from '../i18n';
 import { useI18n } from '../i18n/provider';
 import { FieldGroup } from '../ui/field';
+import { Folded } from '../ui/folded';
 import { ChoiceLine, ChoiceList } from './choices';
-import { Folded } from './folded';
 import { formProblem } from './refusal';
 
 /** A kind's name in the UI's language, or the kind as it is. */
@@ -94,7 +94,7 @@ export function EventPicker(props: { types: readonly EventTypeOut[]; defaultValu
         const all = picked.has(`${kind}.*`);
         return (
           <Folded key={kind} summary={names.kind(kind)} open={opened.has(kind)}>
-            <ChoiceList nested role="group" aria-label={names.kind(kind)}>
+            <ChoiceList nested>
               <ChoiceLine
                 kind="checkbox"
                 name="events"

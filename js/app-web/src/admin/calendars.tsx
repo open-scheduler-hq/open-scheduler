@@ -3,7 +3,6 @@
  * zone ("Inherited" without one), deleted from its row (one still in use is kept, and its row says what uses it); a
  * new one (`…/new`) and one's own page (`…/<id>`) share `CalendarForm`. A calendar that's gone says so.
  */
-import Button from '@mui/material/Button';
 import type { Problem } from '@open-scheduler/core';
 import { useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
@@ -12,14 +11,14 @@ import type { CalendarIn, CalendarOut, CalendarPatch } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
-import { Actions } from '../ui/actions';
+import { AddButton, useHolds } from '../ui/add-button';
 import { ConfirmButton } from '../ui/confirm-button';
 import { Loaded } from '../ui/loaded';
 import { Page } from '../ui/page';
 import { CalendarForm } from './calendar-form';
 import { CalendarPreview } from './calendar-preview';
 import { readCatalog } from './catalog';
-import { AdminList, CutNotice, focusAfterRow, Lead, RowRefusal, rowIn, useFocusLater } from './list';
+import { AdminList, CutNotice, focusAfterRow, RowRefusal, rowIn, useFocusLater } from './list';
 import { useRereadOnForbidden } from './refusal';
 import { calendarName } from './resource-types';
 import { StatusLine } from './status-line';
@@ -57,23 +56,20 @@ export function CalendarsPage() {
     later(moveOn);
   };
 
+  const shown = catalog.data && calendars.filter((calendar) => !removed.has(calendar.id));
+  const holds = useHolds(shown);
+  const start = <AddButton to={`/o/${org}/admin/advanced/calendars/new`}>{t('app.calendars.new')}</AddButton>;
   return (
-    <Page title={t('app.admin.calendars')}>
+    <Page title={t('app.admin.calendars')} actions={holds && start}>
       <StatusLine ref={statusLine}>{note}</StatusLine>
-      <Lead>
-        <Actions>
-          <Button variant="contained" color="primary" component={Link} to={`/o/${org}/admin/advanced/calendars/new`}>
-            {t('app.calendars.new')}
-          </Button>
-        </Actions>
-        <CutNotice cut={catalog.data?.cut} problem={catalog.problem} />
-      </Lead>
+      <CutNotice cut={catalog.data?.cut} problem={catalog.problem} />
       <Loaded loading={catalog.loading && !catalog.data} problem={catalog.problem} reload={catalog.reload}>
         <div ref={listArea}>
           <AdminList<CalendarOut>
             caption={t('app.admin.calendars')}
             empty={t('app.calendars.noneYet')}
-            rows={calendars.filter((calendar) => !removed.has(calendar.id))}
+            start={start}
+            rows={shown ?? []}
             rowKey={(calendar) => calendar.id}
             columns={[
               {

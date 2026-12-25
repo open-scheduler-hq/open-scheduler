@@ -11,7 +11,7 @@ import { useI18n } from '../i18n/provider';
 import { NotFound } from '../pages/not-found';
 import { useSignedIn } from '../session/session';
 import { Loaded } from '../ui/loaded';
-import { Page } from '../ui/page';
+import { Main, Page } from '../ui/page';
 import { Sections } from '../ui/sections';
 import { type AdminScope, useAdminScope } from './use-me';
 
@@ -104,11 +104,11 @@ export function OrganizationAdminLayout() {
   const { scope } = access;
   if (scope === null) {
     return (
-      <main className="page">
+      <Main>
         <Loaded loading={access.problem === null} problem={access.problem} reload={access.reread}>
           {null}
         </Loaded>
-      </main>
+      </Main>
     );
   }
   if (!scope.tenant && scope.workspaces.length === 0) {

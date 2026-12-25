@@ -5,13 +5,13 @@
  */
 import Box from '@mui/material/Box';
 import MuiLink from '@mui/material/Link';
-import { styled } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
 import type { Booking } from '@open-scheduler/core';
 import { type ReactNode, useId } from 'react';
 import { Link } from 'react-router';
 import { useI18n } from '../../i18n/provider';
 import { Rows, RowText } from '../../reads/rows';
+import { Folded } from '../../ui/folded';
 import { formatWhen } from '../../ui/when';
 
 export const bookingHref = (organization: string, booking: string) =>
@@ -36,41 +36,29 @@ export function DeskList(props: {
       >
         {props.title}
       </Typography>
-      <Listed titleId={id} none={props.none}>
+      <Listed title={props.title} none={props.none}>
         {props.children}
       </Listed>
     </Box>
   );
 }
 
-const Fold = styled('details')({
-  '& > summary': { width: 'fit-content', paddingBlock: 6, cursor: 'pointer', borderRadius: 6 },
-  '& > summary > h2': { display: 'inline' },
-  '&[open] > summary': { marginBottom: 6 },
-});
-
 /** A list folded at first: its heading, with the count, opens it. */
 export function FoldedList(props: { title: string; none: string; children: ReactNode[] }) {
-  const id = useId();
   return (
-    <Box component="section" aria-labelledby={id} sx={{ mb: 4 }}>
-      <Fold>
-        <summary>
-          <Typography variant="h2" id={id}>
-            {props.title}
-          </Typography>
-        </summary>
-        <Listed titleId={id} none={props.none}>
+    <Box component="section" aria-label={props.title} sx={{ mb: 4 }}>
+      <Folded summary={props.title} heading="h2">
+        <Listed title={props.title} none={props.none}>
           {props.children}
         </Listed>
-      </Fold>
+      </Folded>
     </Box>
   );
 }
 
-function Listed(props: { titleId: string; none: string; children: ReactNode[] }) {
+function Listed(props: { title: string; none: string; children: ReactNode[] }) {
   if (props.children.length === 0) return <Typography sx={{ color: 'text.secondary' }}>{props.none}</Typography>;
-  return <Rows aria-labelledby={props.titleId}>{props.children}</Rows>;
+  return <Rows aria-label={props.title}>{props.children}</Rows>;
 }
 
 /** A line's words in one column, after its picture if it has one; the line's button stands beside them. */

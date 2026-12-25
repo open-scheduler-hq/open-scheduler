@@ -5,13 +5,30 @@ import { type ReactNode, useId } from 'react';
 
 const Block = styled('section')({ marginTop: 32 });
 
-export function Part(props: { title: string; children: ReactNode }) {
+const Head = styled('div')({
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'center',
+  justifyContent: 'space-between',
+  gap: '8px 16px',
+  marginBottom: 12,
+});
+
+export function Part(props: {
+  title: string;
+  /** Beside the title: the button that adds to the part's list. */
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
   const id = useId();
   return (
     <Block aria-labelledby={id}>
-      <Typography variant="h2" id={id} sx={{ mb: 1.5 }}>
-        {props.title}
-      </Typography>
+      <Head>
+        <Typography variant="h2" id={id}>
+          {props.title}
+        </Typography>
+        {props.actions}
+      </Head>
       {props.children}
     </Block>
   );

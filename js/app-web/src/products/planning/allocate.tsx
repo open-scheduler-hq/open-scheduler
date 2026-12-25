@@ -17,7 +17,6 @@ import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
 import type { Booking, Translator } from '@open-scheduler/core';
 import { useState } from 'react';
-import { ChoiceLine } from '../../admin/choices';
 import { formProblem } from '../../admin/refusal';
 import { dayStart, nextDay } from '../../admin/zoned';
 import { unwrap } from '../../api/problems';
@@ -26,7 +25,7 @@ import { useClients } from '../../session/session';
 import { Actions } from '../../ui/actions';
 import { DayField } from '../../ui/day-field';
 import { Dialog } from '../../ui/dialog';
-import { Field, FieldGroup, SelectField, TextAreaField } from '../../ui/field';
+import { CheckboxField, Field, FieldGroup, SelectField, TextAreaField } from '../../ui/field';
 import { Form } from '../../ui/form';
 import { Pair } from '../../ui/pair';
 import { type BookingIn, type Check, useCheck } from '../parts/use-check';
@@ -265,8 +264,7 @@ function AllocateForm(props: AllocateProps) {
               {t('app.planning.shared.zone', { zone: data.zone })}
             </Typography>
           </div>
-          <ChoiceLine
-            kind="checkbox"
+          <CheckboxField
             name="tentative"
             label={t('app.planning.allocate.tentative')}
             hint={t('app.planning.allocate.tentativeHint')}

@@ -7,7 +7,6 @@
  */
 import SearchOutlined from '@mui/icons-material/SearchOutlined';
 import Autocomplete from '@mui/material/Autocomplete';
-import FormControl from '@mui/material/FormControl';
 import FormHelperText from '@mui/material/FormHelperText';
 import InputAdornment from '@mui/material/InputAdornment';
 import InputLabel from '@mui/material/InputLabel';
@@ -16,6 +15,7 @@ import type { Problem } from '@open-scheduler/core';
 import { useEffect, useId, useRef, useState } from 'react';
 import { problemOf } from '../api/problems';
 import { useI18n } from '../i18n/provider';
+import { FieldBox } from '../ui/field-shell';
 import { FLOATING } from '../ui/floating';
 
 /** How long typing must stop before a search, in milliseconds. */
@@ -90,7 +90,7 @@ export function Finder<T extends { id: string }>(props: {
   const shown = open && options.length > 0;
 
   return (
-    <FormControl ref={setField} className="field" disabled={props.disabled ?? false}>
+    <FieldBox ref={setField} disabled={props.disabled ?? false}>
       <InputLabel id={`${id}-label`} htmlFor={id}>
         {props.label}
       </InputLabel>
@@ -174,6 +174,6 @@ export function Finder<T extends { id: string }>(props: {
       <FormHelperText role="status" component="p" sx={{ '&:empty': { m: 0 } }}>
         {problem ? translator.formatProblem(problem) : answer ? props.said(answer, offered, shown) : ''}
       </FormHelperText>
-    </FormControl>
+    </FieldBox>
   );
 }

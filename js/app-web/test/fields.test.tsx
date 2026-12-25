@@ -4,8 +4,11 @@
  */
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
+import { Checkboxes } from '../src/admin/checkboxes';
+import { ChoiceLine } from '../src/admin/choices';
+import { CONTROL } from '../src/theme/theme';
 import { CheckboxField, Field, FieldGroup, SelectField, TextAreaField } from '../src/ui/field';
 import { choose, chosen, mouse } from './controls';
 import { described, REFUSED, refusal, renderForm } from './part';
@@ -325,7 +328,80 @@ describe('SelectField by keys alone', () => {
   });
 });
 
+describe('a colour', () => {
+  it('fills its field, which is as high as the others', () => {
+    mouse();
+    renderForm(<Field name="color" type="color" label="Color" defaultValue="#3355aa" />);
+    const { height, boxSizing, paddingTop } = getComputedStyle(screen.getByLabelText('Color'));
+    expect({ height, boxSizing, paddingTop }).toEqual({
+      height: `${CONTROL}px`,
+      boxSizing: 'border-box',
+      paddingTop: '4px',
+    });
+  });
+});
+
+/** A page whose stored value is read again: someone else has ticked it. */
+function ReadAgain(props: { box(stored: boolean): ReactNode }) {
+  const [stored, setStored] = useState(false);
+  return (
+    <>
+      {props.box(stored)}
+      <button type="button" onClick={() => setStored(true)}>
+        read again
+      </button>
+    </>
+  );
+}
+
+describe.each<[name: string, box: (stored: boolean) => ReactNode]>([
+  ['CheckboxField', (stored) => <CheckboxField name="agree" label="I agree" defaultChecked={stored} />],
+  ['ChoiceLine', (stored) => <ChoiceLine kind="checkbox" name="agree" label="I agree" defaultChecked={stored} />],
+  [
+    'Checkboxes',
+    (stored) => (
+      <Checkboxes
+        name="agree"
+        legend="To"
+        options={[{ value: 'on', label: 'I agree' }]}
+        defaultValues={stored ? ['on'] : []}
+      />
+    ),
+  ],
+])('a box the form holds: %s', (_, box) => {
+  const drawn = () => screen.getByRole('checkbox', { name: 'I agree' }) as HTMLInputElement;
+  const readAgain = () => fireEvent.click(screen.getByRole('button', { name: 'read again' }));
+
+  it('shows what is stored when that is read again, as a text field does, and sends it', async () => {
+    const form = renderForm(<ReadAgain box={box} />);
+    expect(drawn().checked).toBe(false);
+    readAgain();
+    expect(drawn().checked).toBe(true);
+    form.save();
+    await waitFor(() => expect(form.sent).toEqual([{ agree: 'on' }]));
+  });
+
+  it('keeps what a person chose', async () => {
+    const form = renderForm(<ReadAgain box={box} />);
+    fireEvent.click(drawn());
+    fireEvent.click(drawn());
+    readAgain();
+    expect(drawn().checked).toBe(false);
+    form.save();
+    await waitFor(() => expect(form.sent).toEqual([{}]));
+  });
+});
+
 describe('CheckboxField', () => {
+  it('can be held by the page', () => {
+    const told = vi.fn();
+    renderForm(<CheckboxField name="agree" label="I agree" checked onChange={told} />);
+    const box = screen.getByRole('checkbox', { name: 'I agree' }) as HTMLInputElement;
+    fireEvent.click(box);
+    expect(told.mock.calls).toEqual([[false]]);
+    expect(box.checked).toBe(true); // the page didn't take it
+  });
+
   it('is named by its label, sends “on”, tells its change, and is refused at the control', async () => {
     let refuse = false;
     const told = vi.fn();

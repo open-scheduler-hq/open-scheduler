@@ -74,6 +74,30 @@ describe('MenuButton', () => {
     expect(picked.mock.calls).toEqual([['a']]);
   });
 
+  it.each(['Escape', 'a choice'])('gets the focus back after %s when a press gave it none (Safari)', async (way) => {
+    renderPart(menu());
+    const button = screen.getByRole('button', { name: 'Organization: Acme' });
+    fireEvent.click(button);
+    const first = await screen.findByRole('menuitem', { name: 'Beta' });
+    if (way === 'Escape') fireEvent.keyDown(first, { key: 'Escape' });
+    else fireEvent.click(first);
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    expect(document.activeElement).toBe(button);
+  });
+
+  it('points down, and both ways where it switches between several', () => {
+    renderPart(
+      <>
+        <MenuButton label="Actions">{() => <MenuItem>Do</MenuItem>}</MenuButton>
+        <MenuButton label="Acme" look="quiet">
+          {() => <MenuItem>Beta</MenuItem>}
+        </MenuButton>
+      </>,
+    );
+    expect(within(screen.getByRole('button', { name: 'Actions' })).getByTestId('ExpandMoreOutlinedIcon')).toBeTruthy();
+    expect(within(screen.getByRole('button', { name: 'Acme' })).getByTestId('UnfoldMoreOutlinedIcon')).toBeTruthy();
+  });
+
   it('closes when a link in it goes elsewhere', async () => {
     renderPart(
       <Routes>

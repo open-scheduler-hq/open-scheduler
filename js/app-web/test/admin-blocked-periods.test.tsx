@@ -162,8 +162,10 @@ describe('the blocked periods list', () => {
 
   it('folds the past ones away, newest first', async () => {
     renderApp(BASE, api());
+    const folded = await screen.findByRole('button', { name: 'Past periods', expanded: false });
+    expect(screen.queryByRole('table', { name: 'Past periods' })).toBeNull();
+    fireEvent.click(folded);
     const past = await screen.findByRole('table', { name: 'Past periods' });
-    expect(past.closest('details')?.open).toBe(false);
     expect(rowsOf(past).map((row) => row[0])).toEqual(['Spring audit', 'Winter audit']);
   });
 

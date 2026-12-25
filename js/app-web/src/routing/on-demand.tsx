@@ -18,7 +18,7 @@ import { useClients } from '../session/session';
 import { PRELOAD_ERROR } from '../shell/new-version';
 import { Loaded } from '../ui/loaded';
 import { Notice } from '../ui/notice';
-import { Page } from '../ui/page';
+import { Main, Page } from '../ui/page';
 
 /** How many areas are being asked for. */
 let asked = 0;
@@ -118,11 +118,11 @@ function OnDemand<Pages extends object>(props: { area: Area<Pages>; pick: (pages
     );
   }
   return (
-    <main className="page">
+    <Main>
       <Loaded loading problem={null} reload={() => undefined}>
         {null}
       </Loaded>
-    </main>
+    </Main>
   );
 }
 

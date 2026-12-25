@@ -1,7 +1,7 @@
 /** The app: the session, the texts in the person's language, then the routes. */
 import type { ReactNode } from 'react';
 import { chooseLocale } from './i18n';
-import { I18nProvider, useI18n } from './i18n/provider';
+import { I18nProvider } from './i18n/provider';
 import { type PluginHost, PluginsProvider } from './plugins/load';
 import { AppRoutes } from './routing/routes';
 import { SessionProvider, useSessionLoading } from './session/session';
@@ -9,6 +9,8 @@ import { ConfirmProvider } from './settings/confirm';
 import { OutsideFrame } from './shell/frame';
 import { NewVersion } from './shell/new-version';
 import { AppTheme } from './theme/provider';
+import { Loaded } from './ui/loaded';
+import { Main } from './ui/page';
 
 export interface AppProps {
   /** The `fetch` to send with (tests). */
@@ -55,26 +57,26 @@ function Localized(props: { children: ReactNode }) {
   );
 }
 
-/** Nothing but a loading line until the status is read; afterwards the pages stay mounted. */
+/** Nothing but a page that loads until the status is read; afterwards the pages stay mounted. */
 function Started(props: { children: ReactNode }) {
   const { status, problem, reload } = useSessionLoading();
-  const { t, translator } = useI18n();
   if (status) return <>{props.children}</>;
   if (problem) {
     return (
       <OutsideFrame>
-        <main className="page start-problem">
-          <p role="alert">{translator.formatProblem(problem)}</p>
-          <button type="button" className="button" onClick={() => void reload()}>
-            {t('app.retry')}
-          </button>
-        </main>
+        <Main>
+          <Loaded loading={false} problem={problem} reload={() => void reload()}>
+            {null}
+          </Loaded>
+        </Main>
       </OutsideFrame>
     );
   }
   return (
-    <main className="page start-loading" aria-busy="true">
-      <p>{t('app.loading')}</p>
-    </main>
+    <Main>
+      <Loaded loading problem={null} reload={() => undefined}>
+        {null}
+      </Loaded>
+    </Main>
   );
 }

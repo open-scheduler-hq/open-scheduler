@@ -491,7 +491,7 @@ export function TreePage() {
                 {t('app.tree.hint')}
               </Typography>
             )}
-            <Entries className="tree" ref={list}>
+            <Entries className="tree-entries" ref={list}>
               {(shape.children.get(null) ?? []).map(entry)}
               {dragging !== null && (
                 <li

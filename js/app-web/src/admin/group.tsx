@@ -17,20 +17,20 @@ import { usePaged } from '../api/use-paged';
 import { useI18n } from '../i18n/provider';
 import { Rows } from '../reads/rows';
 import { useClients, useSession } from '../session/session';
+import { useHolds } from '../ui/add-button';
 import { Empty } from '../ui/empty';
 import { Field, TextAreaField } from '../ui/field';
 import { Form } from '../ui/form';
+import { Hint } from '../ui/hint';
 import { Loaded, ShowMore } from '../ui/loaded';
 import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
 import { Tag } from '../ui/tag';
-import { AddTo } from './add-to';
 import { AssignmentForm } from './assignment-form';
 import { DeleteZone } from './delete-zone';
 import { Named } from './entry';
 import { GROUP_FIELDS } from './groups';
 import { groupProvider } from './groups-text';
-import { Hint } from './hint';
 import { AdminList, useFocusLater } from './list';
 import { type AdminNames, memberName, type RoleAssignmentOut, readAdminNames, roleName, scopeName } from './names';
 import { Part } from './part';
@@ -314,8 +314,10 @@ function GroupRoles(props: { group: GroupOut; names: AdminNames }) {
     ...(paged.items ?? []),
     ...added.filter((item) => !paged.items?.some((other) => other.id === item.id)),
   ];
+  const holds = useHolds(paged.items && given);
+  const start = !giving && <Button onClick={() => setGiving(true)}>{t('app.groups.giveRole')}</Button>;
   return (
-    <Part title={t('app.groups.roles')}>
+    <Part title={t('app.groups.roles')} actions={holds && start}>
       {giving && (
         <AssignmentForm
           label={t('app.groups.giveRole')}
@@ -329,34 +331,29 @@ function GroupRoles(props: { group: GroupOut; names: AdminNames }) {
         />
       )}
       <Loaded loading={paged.loading && !paged.items} problem={paged.problem} reload={paged.reload}>
-        <AddTo
-          none={given.length === 0}
-          nothing={t('app.groups.noRoles')}
-          start={!giving && <Button onClick={() => setGiving(true)}>{t('app.groups.giveRole')}</Button>}
-        >
-          <AdminList<RoleAssignmentOut>
-            caption={t('app.groups.rolesOf')}
-            empty={t('app.groups.noRoles')}
-            rows={given}
-            rowKey={(assignment) => assignment.id}
-            columns={[
-              {
-                key: 'role',
-                label: t('app.assignments.role'),
-                cell: (assignment) => {
-                  const role = names.role(assignment.role_id) ?? assignment.role;
-                  return role ? roleName(t, role, names.roles) : t('app.names.formerRole');
-                },
+        <AdminList<RoleAssignmentOut>
+          caption={t('app.groups.rolesOf')}
+          empty={t('app.groups.noRoles')}
+          start={start}
+          rows={given}
+          rowKey={(assignment) => assignment.id}
+          columns={[
+            {
+              key: 'role',
+              label: t('app.assignments.role'),
+              cell: (assignment) => {
+                const role = names.role(assignment.role_id) ?? assignment.role;
+                return role ? roleName(t, role, names.roles) : t('app.names.formerRole');
               },
-              {
-                key: 'where',
-                label: t('app.assignments.where'),
-                cell: (assignment) => scopeName(t, names, assignment.workspace_id),
-              },
-            ]}
-          />
-          <ShowMore more={paged.more} loading={paged.loading} onMore={paged.showMore} />
-        </AddTo>
+            },
+            {
+              key: 'where',
+              label: t('app.assignments.where'),
+              cell: (assignment) => scopeName(t, names, assignment.workspace_id),
+            },
+          ]}
+        />
+        <ShowMore more={paged.more} loading={paged.loading} onMore={paged.showMore} />
       </Loaded>
       <p>
         <Link to={`/o/${org}/admin/assignments`}>{t('app.roles.manage')}</Link>

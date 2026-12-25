@@ -3,8 +3,6 @@
  * view (the library's rule, so an empty list says whose show), each with its time zone and description, linked to its
  * own area (`workspace-layout.tsx`, part H2). "New workspace" is for the organization's admins.
  */
-import Button from '@mui/material/Button';
-import { styled } from '@mui/material/styles';
 import { useEffect, useRef } from 'react';
 import { Link, useLocation, useParams } from 'react-router';
 import type { WorkspaceOut } from '../api/types';
@@ -12,14 +10,15 @@ import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { productName, useShell } from '../products/shell-data';
 import { useClients } from '../session/session';
-import { Actions } from '../ui/actions';
+import { AddButton, useHolds } from '../ui/add-button';
 import { Loaded } from '../ui/loaded';
 import { Page } from '../ui/page';
 import { Tag } from '../ui/tag';
 import { readCatalog } from './catalog';
 import type { DeletedState } from './delete-workspace';
+import { Named } from './entry';
 import { useAdminAccess } from './layout';
-import { AdminList, CutNotice, Lead } from './list';
+import { AdminList, CutNotice } from './list';
 import { useRereadOnForbidden } from './refusal';
 import { StatusLine } from './status-line';
 
@@ -29,9 +28,6 @@ export function fileName(name: string, extension: string): string {
   const safe = name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-').trim();
   return `${safe || 'workspace'}.${extension}`;
 }
-
-/** A workspace's name and the product it belongs to. */
-const Named = styled('span')({ display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 8px' });
 
 export function AdminWorkspacesPage() {
   const shell = useShell();
@@ -49,30 +45,19 @@ export function AdminWorkspacesPage() {
     if (deleted) statusLine.current?.focus();
   }, [deleted]);
 
+  const holds = useHolds(catalog.data?.workspaces);
+  const start = scope.tenant ? (
+    <AddButton to={`/o/${org}/admin/advanced/workspaces/new`}>{t('app.adminWorkspaces.new')}</AddButton>
+  ) : undefined;
   return (
-    <Page title={t('app.admin.workspaces')}>
+    <Page title={t('app.admin.workspaces')} actions={holds && start}>
       <StatusLine ref={statusLine}>{deleted ? t('app.adminWorkspaces.deleted', { name: deleted }) : null}</StatusLine>
-      {(scope.tenant || catalog.data?.cut) && (
-        <Lead>
-          {scope.tenant && (
-            <Actions>
-              <Button
-                variant="contained"
-                color="primary"
-                component={Link}
-                to={`/o/${org}/admin/advanced/workspaces/new`}
-              >
-                {t('app.adminWorkspaces.new')}
-              </Button>
-            </Actions>
-          )}
-          <CutNotice cut={catalog.data?.cut} problem={catalog.problem} />
-        </Lead>
-      )}
+      <CutNotice cut={catalog.data?.cut} problem={catalog.problem} />
       <Loaded loading={catalog.loading && !catalog.data} problem={catalog.problem} reload={catalog.reload}>
         <AdminList<WorkspaceOut>
           caption={t('app.admin.workspaces')}
           empty={t('app.adminWorkspaces.none')}
+          start={start}
           rows={catalog.data?.workspaces ?? []}
           rowKey={(workspace) => workspace.id}
           columns={[

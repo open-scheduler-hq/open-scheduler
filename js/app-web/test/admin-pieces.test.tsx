@@ -88,6 +88,17 @@ describe('AdminList', () => {
     expect(within(table).getByRole('button', { name: 'Edit Bob' })).toBeTruthy();
   });
 
+  it('keeps the room a column asks for, for words that belong beside each other', () => {
+    const columns = [
+      { key: 'name', label: 'Name', cell: (row: { id: string }) => row.id },
+      { key: 'role', label: 'Role', room: '14rem', cell: () => 'Approver in Team' },
+    ];
+    renderPart(
+      <AdminList caption="People" columns={columns} rows={[{ id: 'Bob' }]} rowKey={(row) => row.id} empty="-" />,
+    );
+    expect(getComputedStyle(screen.getByText('Approver in Team')).minWidth).toBe('224px');
+  });
+
   it('says when it is empty', async () => {
     renderTree('/', api(), <AdminList caption="People" empty="Nobody yet." rows={[]} rowKey={() => ''} columns={[]} />);
     expect(await screen.findByText('Nobody yet.')).toBeTruthy();

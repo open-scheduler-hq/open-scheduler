@@ -121,8 +121,13 @@ function world(options: DeskWorld = {}) {
   });
 }
 
-const section = async (name: string | RegExp) =>
-  within((await screen.findByRole('heading', { level: 2, name })).closest('section') as HTMLElement);
+/** A part of the page by its heading; a folded one is opened first. */
+const section = async (name: string | RegExp) => {
+  const heading = await screen.findByRole('heading', { level: 2, name });
+  const folded = within(heading).queryByRole('button', { expanded: false });
+  if (folded) fireEvent.click(folded);
+  return within(heading.closest('section') as HTMLElement);
+};
 
 /** The ids the desk asked the items' read for, read by read. */
 const idsAsked = (api: { requests: FakeRequest[] }) =>
@@ -232,10 +237,10 @@ describe('out on loan', () => {
   it('holds the loans out and due after today, folded, with the count, each with its person and due date', async () => {
     renderApp('/o/a/equipment/desk', world());
     const heading = await screen.findByRole('heading', { level: 2, name: 'Due back later (1)' });
-    const folded = heading.closest('details') as HTMLDetailsElement;
-    expect(folded.open).toBe(false);
-    expect(heading.closest('summary')).toBeTruthy();
-    const onLoan = await section('Due back later (1)');
+    const name = within(heading).getByRole('button', { expanded: false });
+    const onLoan = within(heading.closest('section') as HTMLElement);
+    expect(onLoan.queryByRole('listitem')).toBeNull();
+    fireEvent.click(name);
     const row = within((await onLoan.findByRole('link', { name: 'Microscope' })).closest('li') as HTMLElement);
     expect(row.getByText('For Bob')).toBeTruthy();
     expect(row.getByText(/^Due back Mar 16, 2027, 5:00\sPM$/)).toBeTruthy(); // in Berlin
@@ -598,7 +603,7 @@ describe('out of service', () => {
     expect(await now.findByRole('link', { name: 'Room Ada' })).toBeTruthy();
     expect(now.queryByRole('link', { name: 'Laptop' })).toBeNull();
     const heading = screen.getByRole('heading', { level: 2, name: 'Out of service later (1)' });
-    expect((heading.closest('details') as HTMLDetailsElement).open).toBe(false);
+    fireEvent.click(within(heading).getByRole('button', { expanded: false }));
     const soon = await section('Out of service later (1)');
     const row = within(soon.getByRole('link', { name: 'Laptop' }).closest('li') as HTMLElement);
     expect(row.getByText(/^From Mar 16, 2027, 9:00\sAM, until Mar 16, 2027, 6:00\sPM$/)).toBeTruthy(); // in Berlin
@@ -728,6 +733,9 @@ describe('how the lists look', () => {
 
   it('puts the folded list’s heading beside the marker that opens it', async () => {
     renderApp('/o/a/equipment/desk', world());
-    expect(css(await screen.findByRole('heading', { level: 2, name: /^Due back later/ })).display).toBe('inline');
+    const heading = await screen.findByRole('heading', { level: 2, name: /^Due back later/ });
+    const opens = within(heading).getByRole('button', { expanded: false });
+    expect(within(opens).getByTestId('ChevronRightOutlinedIcon')).toBeTruthy();
+    expect([css(opens).display, css(opens).width]).toEqual(['flex', 'fit-content']);
   });
 });

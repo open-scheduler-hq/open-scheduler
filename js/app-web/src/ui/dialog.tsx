@@ -83,7 +83,15 @@ export function Dialog(props: {
       <DialogTitle id={titleId} component="h2" sx={{ px: 3, pr: 8, pt: 2, pb: 1.5, overflowWrap: 'anywhere' }}>
         {props.title}
       </DialogTitle>
-      <DialogContent className="dialog-body" sx={{ px: 3, pb: 2.5, '&&': { pt: 0.5 } }}>
+      <DialogContent
+        className="dialog-body"
+        sx={{
+          px: 3,
+          // Filling a phone's screen it ends under the line an iPhone is swiped home with: its last button doesn't.
+          pb: narrow ? 'calc(20px + env(safe-area-inset-bottom, 0px))' : 2.5,
+          '&&': { pt: 0.5 },
+        }}
+      >
         {props.children}
       </DialogContent>
       {/* After the content: the keyboard comes to the first field before the way out. */}

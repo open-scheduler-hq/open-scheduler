@@ -34,7 +34,15 @@ export const wideEdges = (theme: Theme) => ({
   [theme.breakpoints.up('xl')]: { paddingInline: 40 },
 });
 
-const WideMain = styled('main')(({ theme }) => ({
+/** What holds a page: in the middle of the window, no wider than a list is read well. */
+export const Main = styled('main')(({ theme }) => ({
+  maxWidth: '72rem',
+  margin: '0 auto',
+  padding: 16,
+  [theme.breakpoints.down('sm')]: { padding: 12 },
+}));
+
+const WideMain = styled(Main)(({ theme }) => ({
   ...wideEdges(theme),
   [theme.breakpoints.up('sm')]: { paddingBlock: 20 },
 }));
@@ -43,7 +51,7 @@ const WideMain = styled('main')(({ theme }) => ({
 export const Readable = styled('div')({ maxWidth: '70rem' });
 
 /** One question at a time: a narrow card on the side bar's ground, its button as wide as its fields. */
-const CardMain = styled('main')(({ theme }) => ({
+const CardMain = styled(Main)(({ theme }) => ({
   width: 'calc(100% - 24px)',
   maxWidth: 416,
   marginBlock: 34,
@@ -102,9 +110,9 @@ export function Page(props: {
     if (document.activeElement && inFloating(document.activeElement)) return;
     heading.current?.focus();
   }, []);
-  const Main = props.card ? CardMain : props.wide ? WideMain : 'main';
+  const Room = props.card ? CardMain : props.wide ? WideMain : Main;
   return (
-    <Main className={props.className ? `page ${props.className}` : 'page'}>
+    <Room className={props.className}>
       {props.card && cardGround}
       {props.card && (
         <Brand>
@@ -134,6 +142,6 @@ export function Page(props: {
         {props.actions && <PageActions>{props.actions}</PageActions>}
       </Head>
       {props.card ? <CardBody>{props.children}</CardBody> : props.children}
-    </Main>
+    </Room>
   );
 }

@@ -9,12 +9,12 @@ import ContentCopyOutlined from '@mui/icons-material/ContentCopyOutlined';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import FormControl from '@mui/material/FormControl';
 import InputLabel from '@mui/material/InputLabel';
 import OutlinedInput from '@mui/material/OutlinedInput';
 import Typography from '@mui/material/Typography';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useI18n } from '../i18n/provider';
+import { FieldBox } from './field-shell';
 
 /** Codes and tokens: every sign as wide as the next, and 0 and O apart. */
 export const MONO = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace';
@@ -56,7 +56,7 @@ export function CopyField(props: { label: string; value: string; focus?: boolean
   };
   return (
     <>
-      <FormControl className="field">
+      <FieldBox>
         <InputLabel htmlFor={id}>{props.label}</InputLabel>
         <OutlinedInput
           id={id}
@@ -65,7 +65,7 @@ export function CopyField(props: { label: string; value: string; focus?: boolean
           value={props.value}
           onFocus={(event) => event.currentTarget.select()}
         />
-      </FormControl>
+      </FieldBox>
       <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, mt: 1 }}>
         <Button size="small" startIcon={<ContentCopyOutlined />} onClick={() => void copy()}>
           {t('app.shownOnce.copy')}

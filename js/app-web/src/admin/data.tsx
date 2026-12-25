@@ -5,7 +5,6 @@
  * checked (none: every status). Resources: every workspace's or one's. Balances: a workspace's quota on a day. A
  * refusal shows at its form. When the server's `csv` plugin is off, the page says so and shows no form.
  */
-import Button from '@mui/material/Button';
 import { attachmentName, csvQuery, saveDownload } from '@open-scheduler/elements/plugins';
 import { useState } from 'react';
 import { useParams } from 'react-router';
@@ -13,17 +12,18 @@ import { unwrap } from '../api/problems';
 import type { WorkspaceOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
+import { PluginsFailed } from '../plugins/failed';
 import { usePlugins } from '../plugins/load';
 import { useClients } from '../session/session';
 import { DayField } from '../ui/day-field';
 import { FieldGroup, SelectField } from '../ui/field';
 import { Form } from '../ui/form';
+import { Hint } from '../ui/hint';
 import { Loaded } from '../ui/loaded';
 import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
 import { readCatalog } from './catalog';
 import { ChoiceLine, ChoiceList } from './choices';
-import { Hint } from './hint';
 import { Lead } from './list';
 import { Part } from './part';
 import { formProblem, useRereadOnForbidden } from './refusal';
@@ -275,16 +275,7 @@ export function DataPage() {
     <Page title={t('app.admin.data')}>
       <p>{t('app.data.intro')}</p>
       {plugins.failed && !plugins.server ? (
-        <Notice
-          kind="error"
-          action={
-            <Button size="small" variant="text" onClick={plugins.retry}>
-              {t('app.retry')}
-            </Button>
-          }
-        >
-          {t('app.plugins.failed')}
-        </Notice>
+        <PluginsFailed onRetry={plugins.retry} />
       ) : off ? (
         <Notice kind="info">{t('app.data.csvOff')}</Notice>
       ) : (

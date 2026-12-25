@@ -21,6 +21,7 @@ import { useClients } from '../session/session';
 import { Actions } from '../ui/actions';
 import { SelectField } from '../ui/field';
 import { FileField } from '../ui/file-field';
+import { Hint } from '../ui/hint';
 import { Loaded, ShowMore } from '../ui/loaded';
 import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
@@ -423,11 +424,6 @@ export function ImportPage() {
       </Loaded>
     </Page>
   );
-}
-
-/** What there is to know about a step. */
-function Hint(props: { children: ReactNode }) {
-  return <Typography sx={{ maxWidth: '44rem', color: 'text.secondary' }}>{props.children}</Typography>;
 }
 
 /** Where the import is: four words, on a phone each under its number, so they fit beside each other. */

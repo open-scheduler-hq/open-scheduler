@@ -1,10 +1,10 @@
 /** A list's search box: it searches 300 ms after typing stops, or at once on Enter. */
 import SearchOutlined from '@mui/icons-material/SearchOutlined';
-import FormControl from '@mui/material/FormControl';
 import InputAdornment from '@mui/material/InputAdornment';
 import InputLabel from '@mui/material/InputLabel';
 import OutlinedInput from '@mui/material/OutlinedInput';
 import { useEffect, useId, useRef, useState } from 'react';
+import { FieldBox } from '../ui/field-shell';
 import { SEARCH_DELAY } from './finder';
 
 export function SearchBox(props: { label: string; onSearch(query: string): void }) {
@@ -26,7 +26,7 @@ export function SearchBox(props: { label: string; onSearch(query: string): void 
   }, [run, text]);
 
   return (
-    <FormControl className="field admin-search" sx={{ maxWidth: '28rem' }}>
+    <FieldBox className="admin-search" sx={{ maxWidth: '28rem' }}>
       <InputLabel htmlFor={id}>{props.label}</InputLabel>
       <OutlinedInput
         id={id}
@@ -44,6 +44,6 @@ export function SearchBox(props: { label: string; onSearch(query: string): void 
           run(text.trim());
         }}
       />
-    </FormControl>
+    </FieldBox>
   );
 }

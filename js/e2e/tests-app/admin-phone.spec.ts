@@ -275,6 +275,21 @@ for (const viewport of [
         .getByLabel(t('app.calendars.exception.hours'), { exact: true })
         .check();
       await stillFits(page, 'the new calendar form', width);
+      // What removes a day's hours stands beside them, on the narrowest phone too.
+      const remove = page.getByRole('button', { name: t('app.calendars.removeHours'), exact: true }).first();
+      for (const narrow of width < 600 ? [width, 320] : [width]) {
+        await page.setViewportSize({ width: narrow, height: viewport.height });
+        const line = await remove.evaluate((button) =>
+          [...(button.parentElement?.children ?? [])].map((part) => {
+            const { left, right, bottom } = part.getBoundingClientRect();
+            return { left, right, bottom: Math.round(bottom) };
+          }),
+        );
+        expect(new Set(line.map((part) => part.bottom)).size, `one line at ${narrow}px`).toBe(1);
+        expect(line.every((part, at) => at === 0 || part.left >= (line[at - 1]?.right ?? 0))).toBe(true);
+        await stillFits(page, 'the hours', narrow);
+      }
+      await page.setViewportSize(viewport);
       await page.goto(`/o/${organization}/admin/advanced/calendars/${calendar.id}`);
       await fits(page, calendar.name, width);
       await expect(page.getByRole('heading', { name: t('app.calendars.preview'), exact: true })).toBeVisible();

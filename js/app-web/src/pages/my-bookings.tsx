@@ -185,7 +185,7 @@ export function MyBookingRow(props: {
     </>
   );
   return (
-    <li className="booking-row">
+    <li>
       {props.picture ? (
         <>
           <Box sx={{ alignSelf: { xs: 'flex-start', sm: 'center' } }}>{props.picture}</Box>

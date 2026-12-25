@@ -7,7 +7,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import userEvent from '@testing-library/user-event';
 import { type ReactNode, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { Disclosure } from '../src/shell/disclosure';
+import { EntryActions } from '../src/admin/entry-actions';
 import { NARROW_PX } from '../src/shell/narrow';
 import { DayField } from '../src/ui/day-field';
 import { Dialog } from '../src/ui/dialog';
@@ -71,6 +71,9 @@ describe('Dialog', () => {
       maxHeight: 'none',
       borderRadius: '0px',
     });
+    // Its last button stands clear of the line an iPhone is swiped home with.
+    const body = phone.querySelector('.dialog-body') as HTMLElement;
+    expect(getComputedStyle(body).paddingBottom).toContain('env(safe-area-inset-bottom');
     media.mockRestore();
   });
 
@@ -120,13 +123,13 @@ describe('Dialog', () => {
     expect(screen.getByRole('dialog', { name: 'Change it' })).toBe(dialog);
   });
 
-  it('is part of the menu it was opened from: a click in it doesn’t close that', async () => {
+  it('is part of the actions it was opened from: a click in it doesn’t close those', async () => {
     renderPart(
-      <Disclosure label="More">
+      <EntryActions name="Lab">
         <Opens />
-      </Disclosure>,
+      </EntryActions>,
     );
-    const more = screen.getByRole('button', { name: 'More' });
+    const more = screen.getByRole('button', { name: 'Actions for Lab' });
     fireEvent.click(more);
     fireEvent.click(screen.getByRole('button', { name: 'Open' }));
     fireEvent.click(await screen.findByLabelText('Note'));

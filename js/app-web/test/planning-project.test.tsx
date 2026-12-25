@@ -132,7 +132,7 @@ describe('a project’s page', () => {
   it('says what the project is', async () => {
     await open('bt-apollo');
     expect(screen.getByRole('heading', { level: 2, name: 'Apollo' })).toBeTruthy();
-    const details = document.querySelector('dl.described')?.textContent ?? '';
+    const details = document.querySelector('main dl')?.textContent ?? '';
     expect(details).toContain('Acme');
     expect(details).toContain('Active');
     expect(details).toContain('Jan 4, 2027 – Jun 30, 2027');
@@ -179,7 +179,7 @@ describe('a project’s page', () => {
   it('says a project has no budget, and reads no balance', async () => {
     const api = world({ plan: { projects: [projectOut(COSMOS, null, null)] } });
     await open('bt-cosmos', api);
-    expect(document.querySelector('dl.described')?.textContent).toContain('No budget');
+    expect(document.querySelector('main dl')?.textContent).toContain('No budget');
     expect(api.requests.filter((request) => request.path.endsWith('/balances'))).toEqual([]);
   });
 

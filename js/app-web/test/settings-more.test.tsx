@@ -150,6 +150,29 @@ describe('the API tokens', () => {
     await waitFor(() => expect(app.location()).toBe('/settings/tokens'));
   });
 
+  it('says a token’s last day, as the form asks for it, when that is today, and when it is over', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-07-01T10:00:00Z'));
+    const items = [
+      token({ id: 't-1', name: 'Today', ends_at: '2026-07-01T22:00:00Z' }), // midnight in Berlin
+      token({ id: 't-2', name: 'At noon', ends_at: '2026-07-01T14:00:00Z' }), // the organization's limit
+      token({ id: 't-3', name: 'Tomorrow', ends_at: '2026-07-02T22:00:00Z' }),
+      token({ id: 't-4', name: 'Never', ends_at: null }),
+      token({ id: 't-5', name: 'Over', ends_at: '2026-07-01T10:00:00Z' }), // this very moment
+      token({ id: 't-6', name: 'Long over', ends_at: '2026-05-31T22:00:00Z' }),
+    ];
+    const signedIn = sessionOut({ user: { ...sessionOut().user, time_zone: 'Europe/Berlin' } });
+    renderApp('/settings/tokens', api({ 'GET /api/app/v1/me/tokens': () => json({ items }) }, statusOut(), signedIn));
+    const row = async (name: string) => (await screen.findByText(name)).closest('li')?.textContent;
+    expect(await row('Today')).toContain('Ends today');
+    expect(await row('At noon')).toContain('Ends today');
+    expect(await row('Tomorrow')).toContain('Ends Jul 2, 2026');
+    expect(await row('Never')).toContain("Doesn't end");
+    expect(await row('Over')).toContain('Ended Jul 1, 2026');
+    expect(await row('Long over')).toContain('Ended May 31, 2026');
+    vi.useRealTimers();
+  });
+
   it('sends the organization it was made in, read-only, and the end of the chosen day', async () => {
     const seen: FakeRequest[] = [];
     renderApp(

@@ -17,14 +17,20 @@ export const FRAMED = {
   '& > legend + *': { clear: 'both' },
 } as const;
 
-/** A row's controls side by side (a day's start, end and "Remove"), their buttons in line with the fields' boxes. */
+/**
+ * A row's controls side by side (a day's start, end and "Remove"), their buttons in line with the fields' boxes. In one
+ * line at any width: on the narrowest phone the fields leave out the clock, which a press on them opens all the same.
+ */
 export const Line = styled('div')({
   display: 'flex',
-  flexWrap: 'wrap',
   alignItems: 'flex-end',
   gap: 8,
-  '& > .field': { flex: '0 1 8rem', minWidth: '7.25rem' },
+  '& > .field': { flex: '0 1 8rem', minWidth: 0 },
+  '& > button': { flex: 'none' },
   '& + &': { marginTop: 8 },
+  '@media (max-width: 374.98px)': {
+    '& input::-webkit-calendar-picker-indicator': { display: 'none' },
+  },
 });
 
 /** Takes a line of hours away: a cross at its end, so that the line fits beside its day's name and on a phone. */

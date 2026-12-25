@@ -23,10 +23,10 @@ import { useI18n } from '../../i18n/provider';
 import { useClients } from '../../session/session';
 import { Field, FieldGroup, SelectField } from '../../ui/field';
 import { Form } from '../../ui/form';
+import { Hint } from '../../ui/hint';
 import { Section, useStatus } from '../parts/section';
 import { useStored } from '../use-stored';
 import type { EquipmentCategory } from './data';
-import { Hint } from './parts';
 import type { EquipmentItem } from './tree';
 
 type Rule = BookingTypeOut['rules'][number];
@@ -386,7 +386,7 @@ export function CategoryLimitsSection(props: {
         submit={t('app.save')}
         onSubmit={save}
       >
-        <Hint>{t('app.equipment.settings.limitsHint')}</Hint>
+        <Hint sx={{ mb: 1.5 }}>{t('app.equipment.settings.limitsHint')}</Hint>
         <LimitsFields limits={stored} others={otherCategoryRules(props.type.rules)} />
       </Form>
     </Section>
@@ -451,7 +451,9 @@ function ItemLimitsForm(props: {
 
   return (
     <Form label={t('app.equipment.settings.limits')} submit={t('app.save')} onSubmit={save}>
-      {KINDS.some((kind) => modes[kind] === 'own') && <Hint>{t('app.equipment.settings.ownLimitsHint')}</Hint>}
+      {KINDS.some((kind) => modes[kind] === 'own') && (
+        <Hint sx={{ mb: 1.5 }}>{t('app.equipment.settings.ownLimitsHint')}</Hint>
+      )}
       {KINDS.map((kind) => (
         <FieldGroup
           key={kind}

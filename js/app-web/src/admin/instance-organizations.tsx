@@ -13,12 +13,13 @@ import { usePaged } from '../api/use-paged';
 import { useI18n } from '../i18n/provider';
 import { useClients, useSession, useSignedIn } from '../session/session';
 import { useConfirm } from '../settings/confirm';
+import { AddButton, useHolds } from '../ui/add-button';
 import { Dialog } from '../ui/dialog';
 import { Field, TextAreaField } from '../ui/field';
 import { Form } from '../ui/form';
 import { Loaded, ShowMore } from '../ui/loaded';
 import { Page } from '../ui/page';
-import { AdminList, Lead, RowActions } from './list';
+import { AdminList, RowActions } from './list';
 import { NewCard } from './new-card';
 import { NewSecret } from './new-secret';
 import { type OwnerChoice, OwnerFields, ownerOf, useOwnerChoice } from './owner-fields';
@@ -83,8 +84,20 @@ export function InstanceOrganizationsPage() {
     await owned(owner, answer.link);
   };
 
+  const holds = useHolds(paged.items, query !== '');
+  const start = !making && (
+    <AddButton
+      onClick={() => {
+        choice.setKind('user');
+        choice.setPerson(null);
+        setMaking(true);
+      }}
+    >
+      {t('app.organizations.new')}
+    </AddButton>
+  );
   return (
-    <Page title={t('app.instance.organizations')}>
+    <Page title={t('app.instance.organizations')} actions={holds && start}>
       <StatusLine>{note}</StatusLine>
       {made && (
         <NewSecret
@@ -93,7 +106,7 @@ export function InstanceOrganizationsPage() {
           note={t('app.organizations.ownerLinkNote')}
         />
       )}
-      {making ? (
+      {making && (
         <NewCard>
           <Form
             label={t('app.organizations.new')}
@@ -105,26 +118,13 @@ export function InstanceOrganizationsPage() {
             <OwnerFields choice={choice} />
           </Form>
         </NewCard>
-      ) : (
-        <Lead>
-          <Button
-            variant="contained"
-            color="primary"
-            onClick={() => {
-              choice.setKind('user');
-              choice.setPerson(null);
-              setMaking(true);
-            }}
-          >
-            {t('app.organizations.new')}
-          </Button>
-        </Lead>
       )}
       <SearchBox label={t('app.organizations.search')} onSearch={setQuery} />
       <Loaded loading={paged.loading && !paged.items} problem={paged.problem} reload={paged.reload}>
         <AdminList<InstanceOrganizationOut>
           caption={t('app.instance.organizations')}
           empty={query ? t('app.organizations.noneFound') : t('app.organizations.none')}
+          start={query ? undefined : start}
           rows={paged.items ?? []}
           rowKey={(organization) => organization.id}
           columns={[

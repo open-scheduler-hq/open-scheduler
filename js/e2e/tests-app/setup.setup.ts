@@ -78,7 +78,7 @@ test('Alice sets the installation up through its screen, and Bob joins her organ
   }
   await page.reload();
   for (const name of TEMPLATE_NAMES.en) {
-    await expect(page.locator('.cards').getByRole('link', { name, exact: true })).toBeVisible();
+    await expect(page.getByRole('main').getByRole('link', { name, exact: true })).toBeVisible();
   }
 
   const bob = await invite(alice, organization, PEOPLE.bob);

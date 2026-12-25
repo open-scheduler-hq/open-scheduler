@@ -110,7 +110,7 @@ export function ProjectView(props: ProjectsViewProps & { id: string; waiting: bo
         </Box>
       )}
       <Card sx={{ p: 2, mb: 4 }}>
-        <Facts className="described">
+        <Facts>
           <div>
             <dt>{t('app.planning.shared.client')}</dt>
             <dd>{client?.name ?? t('app.planning.shared.noClient')}</dd>

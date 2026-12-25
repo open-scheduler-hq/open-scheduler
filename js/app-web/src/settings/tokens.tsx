@@ -3,7 +3,6 @@
  * its end; "New token" makes one (through a confirmation) in an organization of the person's, and shows it once, with
  * "Copy"; "Revoke" stops one at once, after asking.
  */
-import AddOutlined from '@mui/icons-material/AddOutlined';
 import Button from '@mui/material/Button';
 import Card from '@mui/material/Card';
 import Chip from '@mui/material/Chip';
@@ -11,11 +10,13 @@ import { styled } from '@mui/material/styles';
 import type { Problem } from '@open-scheduler/core';
 import { fromWallClock } from '@open-scheduler/core';
 import { useState } from 'react';
+import { todayIn } from '../admin/zoned';
 import { problemOf, unwrap } from '../api/problems';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { Rows } from '../reads/rows';
 import { useClients, useSignedIn } from '../session/session';
+import { AddButton, useHolds } from '../ui/add-button';
 import { ConfirmButton } from '../ui/confirm-button';
 import { DayField } from '../ui/day-field';
 import { Empty } from '../ui/empty';
@@ -50,6 +51,14 @@ export function TokensPage() {
   const preferred = current && ids.includes(current) ? current : ids[0];
   const items = (state.data?.items ?? []).filter((item) => !revoked.has(item.id));
   const dates = new Intl.DateTimeFormat(tag, { timeZone: zone, dateStyle: 'medium' });
+  /** Its last day, as the form asks for it: a token that ends at a day's midnight was last good the day before. */
+  const ends = (at: string) => {
+    const last = Date.parse(at) - 1;
+    if (last < Date.now()) return t('app.tokens.ended', { date: dates.format(last) });
+    return todayIn(zone, last) === todayIn(zone)
+      ? t('app.tokens.endsToday')
+      : t('app.tokens.ends', { date: dates.format(last) });
+  };
 
   const make = async (data: FormData) => {
     const last = String(data.get('ends') ?? '');
@@ -75,24 +84,20 @@ export function TokensPage() {
     }
   };
 
-  // Its place is under what isn't there yet, else at the top: nowhere until the list is read, so it never moves away
-  // from under a press.
+  const holds = useHolds(state.data && items);
   const none = !state.loading && state.problem === null && items.length === 0;
   const start = !making && (
-    <Button
-      variant="contained"
-      color="primary"
-      startIcon={<AddOutlined />}
+    <AddButton
       onClick={() => {
         setMaking(true);
         setMade(null);
       }}
     >
       {t('app.tokens.new')}
-    </Button>
+    </AddButton>
   );
   return (
-    <Page title={t('app.settings.tokens')} subtitle={t('app.tokens.intro')} actions={!state.loading && !none && start}>
+    <Page title={t('app.settings.tokens')} subtitle={t('app.tokens.intro')} actions={holds && start}>
       <Stack>
         {made && <ShownOnce label={t('app.tokens.made')} value={made} note={t('app.tokens.shownOnce')} />}
         {refusal && <Notice kind="error">{translator.formatProblem(refusal)}</Notice>}
@@ -143,11 +148,7 @@ export function TokensPage() {
                         ? t('app.tokens.lastUsed', { when: timeAgo(item.last_used_at, tag, zone) })
                         : t('app.tokens.neverUsed')}
                     </span>
-                    <span>
-                      {item.ends_at
-                        ? t('app.tokens.ends', { date: dates.format(new Date(item.ends_at)) })
-                        : t('app.tokens.endless')}
-                    </span>
+                    <span>{item.ends_at ? ends(item.ends_at) : t('app.tokens.endless')}</span>
                   </SettingText>
                   <ConfirmButton
                     label={t('app.tokens.revoke')}
