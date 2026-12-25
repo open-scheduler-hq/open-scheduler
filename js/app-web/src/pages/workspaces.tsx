@@ -1,5 +1,8 @@
 /** The organization's other workspaces (`/o/:org/workspaces`, and `/o/:org` without products) as cards, each linking to its page. */
 
+import MuiLink from '@mui/material/Link';
+import { styled } from '@mui/material/styles';
+import Typography from '@mui/material/Typography';
 import type { Workspace } from '@open-scheduler/core';
 import { Link, useParams } from 'react-router';
 import { unwrap } from '../api/problems';
@@ -7,10 +10,36 @@ import { usePaged } from '../api/use-paged';
 import { useI18n } from '../i18n/provider';
 import { useShell } from '../products/shell-data';
 import { useClients } from '../session/session';
+import { Empty } from '../ui/empty';
 import { Loaded, ShowMore } from '../ui/loaded';
 import { Page } from '../ui/page';
 
 export const WORKSPACES_PAGE = 100;
+
+const Cards = styled('ul')({
+  display: 'grid',
+  gridTemplateColumns: 'repeat(auto-fill, minmax(min(16rem, 100%), 1fr))',
+  gap: 16,
+  margin: 0,
+  padding: 0,
+  listStyle: 'none',
+});
+
+/** A workspace's card is its link: anywhere on it opens the workspace, and only its name is read out as the link. */
+const WorkspaceCard = styled('li')(({ theme }) => {
+  const { palette } = theme.vars ?? theme;
+  return {
+    position: 'relative',
+    padding: 16,
+    border: `1px solid ${palette.divider}`,
+    borderRadius: 10,
+    backgroundColor: palette.background.paper,
+    '&:hover': { borderColor: palette.control.border, backgroundColor: palette.background.hover },
+    '& a::after': { content: '""', position: 'absolute', inset: 0, borderRadius: 10 },
+    '& a:focus-visible': { outline: 'none' },
+    '& a:focus-visible::after': { outline: `2px solid ${palette.primary.main}`, outlineOffset: 2 },
+  };
+});
 
 export function WorkspacesPage() {
   const { t } = useI18n();
@@ -33,23 +62,27 @@ export function WorkspacesPage() {
     <Page title={products ? t('app.workspaces.others') : t('app.workspaces.title')}>
       <Loaded loading={paged.loading && !paged.items} problem={paged.problem} reload={paged.reload}>
         {items.length === 0 ? (
-          <p>{t('app.workspaces.none')}</p>
+          <Empty title={t('app.workspaces.none')} />
         ) : (
-          <ul className="cards">
+          <Cards className="cards">
             {items.map((workspace) => (
-              <li key={workspace.id} className="card">
-                <h2>
-                  <Link
-                    className="card-link"
+              <WorkspaceCard key={workspace.id}>
+                <Typography variant="subtitle1" component="h2" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>
+                  <MuiLink
+                    component={Link}
                     to={`/o/${encodeURIComponent(org)}/w/${encodeURIComponent(workspace.id)}`}
+                    underline="none"
+                    sx={{ color: 'inherit' }}
                   >
                     {workspace.name}
-                  </Link>
-                </h2>
-                {workspace.description && <p>{workspace.description}</p>}
-              </li>
+                  </MuiLink>
+                </Typography>
+                {workspace.description && (
+                  <Typography sx={{ mt: 0.25, color: 'text.secondary' }}>{workspace.description}</Typography>
+                )}
+              </WorkspaceCard>
             ))}
-          </ul>
+          </Cards>
         )}
         <ShowMore more={paged.more} loading={paged.loading} onMore={paged.showMore} />
       </Loaded>

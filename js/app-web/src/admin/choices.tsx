@@ -1,0 +1,70 @@
+/**
+ * One box or one radio beside its text, for a group of choices the page builds itself (a radio with more under it, a
+ * nested list). The whole line is what a finger presses. A group that is only boxes is `Checkboxes`, a single box of a
+ * form `CheckboxField` (ui/field.tsx).
+ */
+import Checkbox from '@mui/material/Checkbox';
+import FormControlLabel from '@mui/material/FormControlLabel';
+import Radio from '@mui/material/Radio';
+import { styled } from '@mui/material/styles';
+import Typography from '@mui/material/Typography';
+import type { ReactNode } from 'react';
+
+/** The lines of a group, under each other; `nested`: under the choice they belong to. */
+export const ChoiceList = styled('div', { shouldForwardProp: (name) => name !== 'nested' })<{ nested?: boolean }>(
+  ({ nested }) => ({ display: 'grid', justifyItems: 'start', ...(nested ? { paddingInlineStart: 28 } : {}) }),
+);
+
+export function ChoiceLine(props: {
+  kind: 'checkbox' | 'radio';
+  name?: string;
+  value?: string;
+  label: ReactNode;
+  /** Under the label, and part of the choice's name. */
+  hint?: string | undefined;
+  /** Given, the page holds it; else the form does, from `defaultChecked` on. */
+  checked?: boolean;
+  defaultChecked?: boolean;
+  disabled?: boolean;
+  /** How deep it lies in the tree it is a choice of: it stands in that far. */
+  depth?: number;
+  onChange?(checked: boolean): void;
+}) {
+  const Control = props.kind === 'radio' ? Radio : Checkbox;
+  return (
+    <FormControlLabel
+      disabled={props.disabled ?? false}
+      data-depth={props.depth}
+      sx={{
+        alignItems: 'flex-start',
+        mr: 0,
+        // MUI's own, which puts the box in line with the text above; each step of the tree more.
+        ml: `${-11 + (props.depth ?? 0) * 22}px`,
+        // The text's first line beside the box, which is larger for a finger.
+        '& .MuiFormControlLabel-label': { pt: '7px', '@media (pointer: coarse)': { pt: '12px' } },
+      }}
+      control={
+        <Control
+          name={props.name}
+          {...(props.value === undefined ? {} : { value: props.value })}
+          {...(props.checked === undefined
+            ? { defaultChecked: props.defaultChecked ?? false }
+            : { checked: props.checked })}
+          onChange={(event) => props.onChange?.(event.target.checked)}
+        />
+      }
+      label={
+        props.hint ? (
+          <>
+            {props.label}{' '}
+            <Typography component="span" variant="body2" sx={{ display: 'block', color: 'text.secondary' }}>
+              {props.hint}
+            </Typography>
+          </>
+        ) : (
+          props.label
+        )
+      }
+    />
+  );
+}

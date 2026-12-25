@@ -19,8 +19,9 @@ import { useClients } from '../../session/session';
 import { ConfirmButton } from '../../ui/confirm-button';
 import { Form } from '../../ui/form';
 import { Loaded } from '../../ui/loaded';
+import { Section, useStatus } from '../parts/section';
+import type { SectionProps } from './data';
 import { LeaveDays } from './days';
-import { Section, type SectionProps, useStatus } from './section';
 
 export function BlockedSection(props: Omit<SectionProps, 'reload'>) {
   const { t } = useI18n();

@@ -5,7 +5,7 @@
  * violation or a page error (the fixture).
  */
 import type { Page } from '@playwright/test';
-import { misplacedChoices, openFromMenu, openRowActions, openSection, unstyledButtons, wrappedHeaders } from './admin';
+import { misplacedChoices, openFromMenu, openSection, rowMenuEntry, unstyledButtons, wrappedHeaders } from './admin';
 import { PEOPLE, readSeed, signedIn } from './api';
 import { choose } from './controls';
 import { expect, test } from './fixtures';
@@ -150,8 +150,7 @@ for (const viewport of [
         if ((await bobRow.count()) === 0) await more.click({ timeout: 1000 });
         await expect(bobRow).toBeVisible({ timeout: 1000 });
       }).toPass({ timeout: 30_000 });
-      await openRowActions(bobRow);
-      await bobRow.getByRole('button', { name: t('app.users.resetLinkButton'), exact: true }).click();
+      await (await rowMenuEntry(bobRow, t('app.users.resetLinkButton'))).click();
       const link = page.getByLabel(t('app.users.resetLink', { email: PEOPLE.bob.email }), { exact: true });
       await expect(link).toBeFocused();
       await expect(link).toBeInViewport();

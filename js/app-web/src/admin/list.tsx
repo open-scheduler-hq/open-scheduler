@@ -1,16 +1,44 @@
 /**
- * An admin list: a table that turns into cards when the list itself is narrow (a container
- * query, as the admin layout's navigation takes room beside it); each cell carries its column's label for the cards.
+ * An admin list: a table that turns into cards when the list itself is narrow (the admin layout's navigation takes room
+ * beside it), a row's actions, and where the focus goes when a row leaves.
  */
-import { Children, isValidElement, type ReactNode, useCallback, useEffect, useState } from 'react';
+import MenuItem from '@mui/material/MenuItem';
+import Stack from '@mui/material/Stack';
+import { styled } from '@mui/material/styles';
+import Typography from '@mui/material/Typography';
+import {
+  Children,
+  type ComponentProps,
+  isValidElement,
+  type ReactElement,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react';
 import { useI18n } from '../i18n/provider';
-import { Disclosure } from '../shell/disclosure';
+import { ConfirmButton } from '../ui/confirm-button';
+import { Empty } from '../ui/empty';
+import { MenuButton } from '../ui/menu-button';
+import { ListCell, ListRow, ListTable } from '../ui/table';
 
 export interface Column<T> {
   key: string;
   label: string;
   cell(row: T): ReactNode;
 }
+
+/**
+ * A header breaks between words or, hyphenated in the page's language, between syllables: never mid-word anywhere
+ * (German "Organ/isatio/nen" at about 900 px). A cell's long value (an email address, a URL) may break anywhere.
+ */
+const Listing = styled(ListTable)({
+  margin: '16px 0',
+  '& th': { overflowWrap: 'normal', hyphens: 'auto' },
+  '& td': { overflowWrap: 'anywhere' },
+});
 
 export function AdminList<T>(props: {
   rows: readonly T[];
@@ -22,67 +50,159 @@ export function AdminList<T>(props: {
   caption: string;
 }) {
   const { t } = useI18n();
-  if (props.rows.length === 0) return <p className="admin-empty">{props.empty}</p>;
+  if (props.rows.length === 0) return <Empty title={props.empty} />;
   const actions = t('app.admin.actions');
+  const columns = [
+    ...props.columns.map((column) => column.label),
+    ...(props.actions ? [{ label: actions, hidden: true }] : []),
+  ];
   return (
-    <div className="admin-list">
-      <table>
-        <caption className="visually-hidden">{props.caption}</caption>
-        <thead>
-          <tr>
+    <Listing label={props.caption} columns={columns}>
+      {props.rows.map((row) => {
+        const key = props.rowKey(row);
+        return (
+          <ListRow key={key} rowKey={key}>
             {props.columns.map((column) => (
-              <th key={column.key} scope="col">
-                {column.label}
-              </th>
+              <ListCell key={column.key} label={column.label}>
+                {column.cell(row)}
+              </ListCell>
             ))}
-            {props.actions && <th scope="col">{actions}</th>}
-          </tr>
-        </thead>
-        <tbody>
-          {props.rows.map((row) => {
-            const key = props.rowKey(row);
-            return (
-              <tr key={key} data-row={key}>
-                {props.columns.map((column) => (
-                  <td key={column.key} data-label={column.label}>
-                    {column.cell(row)}
-                  </td>
-                ))}
-                {props.actions && (
-                  <td data-label={actions} className="admin-actions">
-                    {props.actions(row)}
-                  </td>
-                )}
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+            {props.actions && (
+              <ListCell label={actions} actions>
+                {props.actions(row)}
+              </ListCell>
+            )}
+          </ListRow>
+        );
+      })}
+    </Listing>
+  );
+}
+
+/** What stands above a list or a form: its main button, a notice, what there is to know. */
+export const Lead = styled('div')({ display: 'grid', justifyItems: 'start', gap: 12, marginBottom: 16 });
+
+/** Why a row's action was refused, under its buttons. */
+export function RowRefusal(props: { children: ReactNode }) {
+  return (
+    <Typography role="alert" variant="body2" sx={{ mt: 0.75, color: 'error.main', whiteSpace: 'normal' }}>
+      {props.children}
+    </Typography>
+  );
+}
+
+/** What a menu takes over from an action's button; the buttons' handlers need nothing of the click itself. */
+interface ActionProps {
+  onClick?(): void;
+  disabled?: boolean;
+  'aria-label'?: string;
+  'data-action'?: string;
+  children?: ReactNode;
+}
+
+/** An action of a row's menu that asks first, in the menu: the answers take its place, as `ConfirmButton`'s do. */
+function ConfirmEntry(props: ComponentProps<typeof ConfirmButton> & { close(): void }) {
+  // What a menu gives its entries (the focus when it opens on them) goes on to the one shown.
+  const { label, confirm, question, disabled = false, onConfirm, close, ...entry } = props;
+  const { t } = useI18n();
+  const id = useId();
+  const [asking, setAsking] = useState(false);
+  const item = useRef<HTMLLIElement>(null);
+  const kept = useRef(false);
+  useEffect(() => {
+    if (asking || !kept.current) return;
+    kept.current = false;
+    item.current?.focus();
+  }, [asking]);
+  if (!asking) {
+    return (
+      <MenuItem {...entry} ref={item} disabled={disabled} onClick={() => setAsking(true)}>
+        {label}
+      </MenuItem>
+    );
+  }
+  return (
+    <>
+      {question && (
+        <Typography
+          component="li"
+          role="presentation"
+          id={id}
+          variant="body2"
+          sx={{ px: 1.25, py: 0.75, maxWidth: '20rem', color: 'text.secondary' }}
+        >
+          {question}
+        </Typography>
+      )}
+      <MenuItem
+        // The question replaces the entry that had the focus.
+        autoFocus
+        aria-describedby={question ? id : undefined}
+        sx={{ color: 'error.main', fontWeight: 550 }}
+        onClick={() => {
+          close();
+          onConfirm();
+        }}
+      >
+        {confirm}
+      </MenuItem>
+      <MenuItem
+        onClick={() => {
+          kept.current = true;
+          setAsking(false);
+        }}
+      >
+        {t('app.keep')}
+      </MenuItem>
+    </>
+  );
+}
+
+const asks = (item: ReactNode): item is ReactElement<ComponentProps<typeof ConfirmButton>> =>
+  isValidElement(item) && item.type === ConfirmButton;
+
+/** `item`, an action's button or a `ConfirmButton`, as an entry of a row's menu. */
+function entryOf(item: ReactNode, index: number, close: () => void): ReactNode {
+  if (asks(item)) return <ConfirmEntry key={item.key ?? index} {...item.props} close={close} />;
+  if (!isValidElement<ActionProps>(item)) return item;
+  const { onClick, disabled = false, children } = item.props;
+  return (
+    <MenuItem
+      key={item.key ?? index}
+      disabled={disabled}
+      aria-label={item.props['aria-label']}
+      data-action={item.props['data-action']}
+      onClick={() => {
+        close();
+        onClick?.();
+      }}
+    >
+      {children}
+    </MenuItem>
   );
 }
 
 /**
- * A row's actions: two side by side, more folded behind "Actions" (`name`: the row's, for the button's label). `open`:
- * folded ones start open (an entry moved elsewhere in a tree reopens its actions).
+ * A row's actions, each a button or a `ConfirmButton`: two side by side, more as the entries of a menu (`name`: the
+ * row's, for the menu's button).
  */
-export function RowActions(props: { name?: string; open?: boolean; children: ReactNode }) {
+export function RowActions(props: { name?: string; children: ReactNode }) {
   const { t } = useI18n();
   const items = Children.toArray(props.children);
-  if (items.length <= 2) return <span className="row-actions">{items}</span>;
+  if (items.length <= 2) {
+    return (
+      <Stack component="span" direction="row" useFlexGap sx={{ display: 'inline-flex', flexWrap: 'wrap', gap: 1 }}>
+        {items}
+      </Stack>
+    );
+  }
   return (
-    <Disclosure
+    <MenuButton
       label={t('app.admin.actions')}
       ariaLabel={props.name ? t('app.admin.actionsFor', { name: props.name }) : undefined}
-      className="row-actions-menu"
-      initialOpen={props.open}
     >
-      <ul className="menu-list">
-        {items.map((item, index) => (
-          <li key={isValidElement(item) && item.key !== null ? item.key : index}>{item}</li>
-        ))}
-      </ul>
-    </Disclosure>
+      {(close) => items.map((item, index) => entryOf(item, index, close))}
+    </MenuButton>
   );
 }
 

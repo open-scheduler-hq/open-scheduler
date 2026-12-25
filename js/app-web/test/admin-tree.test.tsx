@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { dropTarget, moveTarget, treeRows } from '../src/admin/tree';
 import type { NodeOut } from '../src/api/types';
 import { adminApi, resourceOut, sent, workspaceOut } from './admin';
+import { choose, mouse } from './controls';
 import { type FakeRequest, type Handler, json, refused } from './fake-api';
 import { renderApp } from './render';
 
@@ -398,6 +399,19 @@ describe('the tree page', () => {
     fireEvent.change(screen.getByLabelText('Find a resource'), { target: { value: 'micro' } });
     const again = await screen.findByRole('listbox', { name: 'Find a resource' });
     expect(within(again).queryByRole('option', { name: 'Microscope 3' })).toBeNull();
+    const posts = sent(fake.requests, 'POST', '/api/v1/workspaces/w-lab/nodes').map((request) => request.body);
+    expect(posts).toEqual([{ resource_id: 'r-m3', parent_id: 'lab' }]);
+  });
+
+  it('takes the place from its list with a mouse', async () => {
+    mouse();
+    const fake = api();
+    renderApp(PATH, fake);
+    await screen.findByText('Microscope 1', { selector: '.tree-name' });
+    await choose(screen.getByLabelText('Add under'), 'Lab 1');
+    fireEvent.change(screen.getByLabelText('Find a resource'), { target: { value: 'micro' } });
+    fireEvent.click(await screen.findByRole('option', { name: 'Microscope 3' }));
+    await screen.findByText('Microscope 3', { selector: '.tree-name' });
     const posts = sent(fake.requests, 'POST', '/api/v1/workspaces/w-lab/nodes').map((request) => request.body);
     expect(posts).toEqual([{ resource_id: 'r-m3', parent_id: 'lab' }]);
   });

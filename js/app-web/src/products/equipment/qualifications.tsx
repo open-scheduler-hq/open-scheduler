@@ -28,7 +28,7 @@ import { Form } from '../../ui/form';
 import { Loaded, ShowMore } from '../../ui/loaded';
 import { Page } from '../../ui/page';
 import type { BuiltinPageProps } from '../builtin';
-import { type SectionStatus, useStatus } from '../leave/section';
+import { type SectionStatus, useStatus } from '../parts/section';
 import { InEquipmentZone } from './book';
 import { type EquipmentData, useEquipment } from './data';
 import { type EquipmentItem, useEquipmentTree } from './tree';

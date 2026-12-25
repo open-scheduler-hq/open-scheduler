@@ -21,7 +21,7 @@ import { DayField } from '../../ui/day-field';
 import { Dialog } from '../../ui/dialog';
 import { FieldGroup, SelectField, TextAreaField } from '../../ui/field';
 import { Form } from '../../ui/form';
-import { type BookingIn, type Check, useCheck } from '../leave/use-check';
+import { type BookingIn, type Check, useCheck } from '../parts/use-check';
 import type { PlanningData, PlanningProject, PlanRow } from './data';
 import { planningWords } from './words';
 

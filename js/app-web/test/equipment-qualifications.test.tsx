@@ -299,7 +299,7 @@ async function giveDialog() {
 
 async function pickPerson(dialog: ReturnType<typeof within>, name: string) {
   fireEvent.change(dialog.getByRole('combobox', { name: 'Find a person' }), { target: { value: name.slice(0, 3) } });
-  fireEvent.click(await dialog.findByRole('option', { name }));
+  fireEvent.click(await screen.findByRole('option', { name }));
 }
 
 describe('giving a qualification', () => {
@@ -606,9 +606,10 @@ describe('the page', () => {
 
   it('lays out for a phone: its lists turn into cards, its filters stack', async () => {
     await open();
-    const list = screen.getByRole('region', { name: 'All qualifications' }).querySelector('.admin-list');
-    expect(list).toBeTruthy();
-    for (const cell of list?.querySelectorAll('td') ?? []) expect(cell.getAttribute('data-label')).toBeTruthy();
+    const list = within(screen.getByRole('region', { name: 'All qualifications' })).getByRole('table');
+    const cells = within(list).getAllByRole('cell');
+    expect(cells.length).toBeGreaterThan(0);
+    for (const cell of cells) expect(cell.getAttribute('data-label')).toBeTruthy();
     expect(screen.getByRole('group', { name: 'Filters' }).classList.contains('equipment-qualifications-filters')).toBe(
       true,
     );

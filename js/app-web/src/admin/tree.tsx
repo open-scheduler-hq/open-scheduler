@@ -7,6 +7,9 @@
  * after it, so nothing shows where the server didn't put it. Resources are added by name, groups by label, under
  * the place chosen. Without `admin` in the workspace's actions everything is off.
  */
+import Button from '@mui/material/Button';
+import { styled } from '@mui/material/styles';
+import Typography from '@mui/material/Typography';
 import type { Problem } from '@open-scheduler/core';
 import { type DragEvent, useEffect, useId, useRef, useState } from 'react';
 import { problemOf, unwrap } from '../api/problems';
@@ -15,12 +18,16 @@ import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
 import { ConfirmButton } from '../ui/confirm-button';
-import { Field } from '../ui/field';
+import { Empty } from '../ui/empty';
+import { Field, SelectField } from '../ui/field';
 import { Form } from '../ui/form';
 import { Loaded } from '../ui/loaded';
-import { RowActions, useFocusLater } from './list';
+import { Notice } from '../ui/notice';
+import { EntryActions } from './entry-actions';
+import { useFocusLater } from './list';
 import { readEachResource, readResourceNames } from './resource-names';
 import { ResourceSearch } from './resource-search';
+import { StatusLine } from './status-line';
 import { useWorkspaceAdmin, WorkspaceSection } from './workspace-layout';
 
 export interface TreeRow {
@@ -137,6 +144,68 @@ const MOVES: readonly { move: Move; label: string }[] = [
   { move: 'out', label: 'app.tree.moveOut' },
 ];
 
+const Entries = styled('ul')(({ theme }) => {
+  const { palette } = theme.vars ?? theme;
+  return {
+    listStyle: 'none',
+    margin: '0 0 24px',
+    padding: 6,
+    border: '1px solid',
+    borderColor: palette.divider,
+    borderRadius: 10,
+    '& ul': {
+      listStyle: 'none',
+      margin: '0 0 0 15px',
+      padding: '0 0 0 12px',
+      borderInlineStart: `1px solid ${palette.divider}`,
+    },
+    '& .tree-entry': {
+      position: 'relative',
+      display: 'flex',
+      flexWrap: 'wrap',
+      // The name stays in line with "Actions" also while they are open under it, on a phone.
+      alignItems: 'baseline',
+      justifyContent: 'space-between',
+      gap: 8,
+      minHeight: 40,
+      padding: '4px 8px',
+      borderRadius: 7,
+    },
+    '& .tree-entry:hover': { backgroundColor: palette.background.hover },
+    '& .tree-entry[draggable="true"]': { cursor: 'grab' },
+    '& .tree-name': { minWidth: 0, overflowWrap: 'anywhere' },
+    '& .tree-group > .tree-name': { fontWeight: 600 },
+    '& form': { padding: '8px 8px 14px' },
+    '& .drop-target': {
+      display: 'flex',
+      alignItems: 'center',
+      minHeight: 36,
+      margin: '2px 0',
+      padding: '0 10px',
+      border: `1px dashed ${palette.control.hover}`,
+      borderRadius: 7,
+      color: palette.text.secondary,
+      fontSize: '0.8125rem',
+    },
+    // "Into …" lies over an entry's end (its actions' place), so starting a drag moves nothing on the page.
+    '& .drop-into': {
+      position: 'absolute',
+      insetBlock: 3,
+      insetInlineEnd: 6,
+      maxWidth: '50%',
+      minHeight: 0,
+      margin: 0,
+      overflow: 'hidden',
+      whiteSpace: 'nowrap',
+      backgroundColor: palette.background.paper,
+    },
+    '& .drop-over': { outline: `2px solid ${palette.primary.main}`, outlineOffset: -2, color: 'inherit' },
+  };
+});
+
+/** What adds to the tree: the place, a resource, a group, under each other as in a form. */
+const Adding = styled('section')({ display: 'grid', gap: 18, maxWidth: '28rem' });
+
 /** The focus to put back once the tree is read again: an entry's action (null: its actions' button). */
 interface FocusAfter {
   id: string;
@@ -211,7 +280,7 @@ export function TreePage() {
         ? undefined
         : buttons.find((button) => button.dataset.action === focusAfter.action)) ??
       (focusAfter.action === null ? undefined : buttons[0]) ??
-      own?.querySelector<HTMLButtonElement>('.disclosure-button');
+      own?.querySelector<HTMLButtonElement>('button[data-actions]');
     target?.focus();
   }, [focusAfter, read.data]);
 
@@ -344,43 +413,33 @@ export function TreePage() {
           onDrop={(event) => drop(event, node.id, false)}
         >
           <span className="tree-name">{name}</span>
-          <RowActions name={name} open={focusAfter?.id === node.id && focusAfter.action !== null}>
+          <EntryActions name={name} open={focusAfter?.id === node.id && focusAfter.action !== null}>
             {row.group && (
-              <button
-                key="rename"
-                type="button"
-                className="button"
-                data-action="rename"
-                disabled={!admin}
-                onClick={() => setRenaming(node.id)}
-              >
+              <Button data-action="rename" disabled={!admin} onClick={() => setRenaming(node.id)}>
                 {t('app.tree.rename')}
-              </button>
+              </Button>
             )}
             {MOVES.map((item) => {
               const target = moveTarget(nodes, node.id, item.move);
               return (
-                <button
+                <Button
                   key={item.move}
-                  type="button"
-                  className="button"
                   data-action={item.move}
                   disabled={!admin || target === null}
                   onClick={() => target && void send(row, target, item.move)}
                 >
                   {t(item.label)}
-                </button>
+                </Button>
               );
             })}
             <ConfirmButton
-              key="remove"
               label={t('app.tree.remove')}
               confirm={t('app.tree.removeConfirm')}
               question={t('app.tree.removeQuestion')}
               disabled={!admin}
               onConfirm={() => void remove(row)}
             />
-          </RowActions>
+          </EntryActions>
           {/* Laid over the entry's end, so that starting a drag moves nothing on the page; none on
               the entry being dragged, where a drop would do nothing. */}
           {dragging !== null && dragging !== node.id && (
@@ -400,11 +459,7 @@ export function TreePage() {
             label={t('app.tree.renameForm', { name })}
             onSubmit={(data) => rename(row, data)}
             submit={t('app.save')}
-            actions={
-              <button type="button" className="button" onClick={() => setRenaming(null)}>
-                {t('app.cancel')}
-              </button>
-            }
+            actions={<Button onClick={() => setRenaming(null)}>{t('app.cancel')}</Button>}
           >
             <Field
               name="label"
@@ -415,24 +470,28 @@ export function TreePage() {
             />
           </Form>
         )}
-        {kids.length > 0 && <ul className="tree-children">{kids.map(entry)}</ul>}
+        {kids.length > 0 && <ul>{kids.map(entry)}</ul>}
       </li>
     );
   };
 
   return (
     <WorkspaceSection label="app.workspaceAdmin.tree">
-      <p className="list-note tree-status" role="status" tabIndex={-1} ref={statusLine}>
+      <StatusLine className="tree-status" ref={statusLine}>
         {typeof status === 'string' ? status : status && translator.formatProblem(status)}
-      </p>
-      {!admin && <p className="notice">{t('app.adminWorkspaces.onlyAdmins')}</p>}
+      </StatusLine>
+      {!admin && <Notice kind="info">{t('app.adminWorkspaces.onlyAdmins')}</Notice>}
       <Loaded loading={read.loading && !read.data} problem={read.problem} reload={read.reload}>
         {nodes.length === 0 ? (
-          <p>{t('app.tree.empty')}</p>
+          <Empty title={t('app.tree.empty')} />
         ) : (
           <>
-            {admin && <p className="field-hint">{t('app.tree.hint')}</p>}
-            <ul className="tree" ref={list}>
+            {admin && (
+              <Typography variant="body2" sx={{ mb: 1.5, color: 'text.secondary' }}>
+                {t('app.tree.hint')}
+              </Typography>
+            )}
+            <Entries className="tree" ref={list}>
               {(shape.children.get(null) ?? []).map(entry)}
               {dragging !== null && (
                 <li
@@ -444,28 +503,28 @@ export function TreePage() {
                   {t('app.tree.atEnd')}
                 </li>
               )}
-            </ul>
+            </Entries>
           </>
         )}
-        <section className="admin-section" aria-labelledby={`${id}-add`}>
-          <h2 id={`${id}-add`}>{t('app.tree.add')}</h2>
-          <div className="field">
-            <label htmlFor={`${id}-place`}>{t('app.tree.place')}</label>
-            <select
-              id={`${id}-place`}
-              value={placeId}
-              disabled={!admin}
-              onChange={(event) => setPlace(event.currentTarget.value)}
-            >
-              <option value="">{t('app.tree.topLevel')}</option>
-              {rows.map((row) => (
-                <option key={row.node.id} value={row.node.id}>
-                  {' '.repeat(row.depth + 1)}
-                  {nameOf(row)}
-                </option>
-              ))}
-            </select>
-          </div>
+        <Adding aria-labelledby={`${id}-add`}>
+          <Typography variant="h2" id={`${id}-add`}>
+            {t('app.tree.add')}
+          </Typography>
+          <SelectField
+            name="place"
+            label={t('app.tree.place')}
+            value={placeId}
+            disabled={!admin}
+            options={[
+              { value: '', label: t('app.tree.topLevel') },
+              // Indented as the tree is.
+              ...rows.map((row) => ({
+                value: row.node.id,
+                label: `${'\u2003'.repeat(row.depth + 1)}${nameOf(row)}`,
+              })),
+            ]}
+            onChange={setPlace}
+          />
           <ResourceSearch
             label={t('app.tree.findResource')}
             exclude={inTree}
@@ -482,7 +541,7 @@ export function TreePage() {
           >
             <Field name="label" label={t('app.tree.groupName')} required autoComplete="off" disabled={!admin} />
           </Form>
-        </section>
+        </Adding>
       </Loaded>
     </WorkspaceSection>
   );

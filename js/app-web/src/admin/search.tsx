@@ -1,6 +1,11 @@
 /** A list's search box: it searches 300 ms after typing stops, or at once on Enter. */
+import SearchOutlined from '@mui/icons-material/SearchOutlined';
+import FormControl from '@mui/material/FormControl';
+import InputAdornment from '@mui/material/InputAdornment';
+import InputLabel from '@mui/material/InputLabel';
+import OutlinedInput from '@mui/material/OutlinedInput';
 import { useEffect, useId, useRef, useState } from 'react';
-import { SEARCH_DELAY } from './person-picker';
+import { SEARCH_DELAY } from './finder';
 
 export function SearchBox(props: { label: string; onSearch(query: string): void }) {
   const id = useId();
@@ -21,19 +26,24 @@ export function SearchBox(props: { label: string; onSearch(query: string): void 
   }, [run, text]);
 
   return (
-    <div className="field admin-search">
-      <label htmlFor={id}>{props.label}</label>
-      <input
+    <FormControl className="field admin-search" sx={{ maxWidth: '28rem' }}>
+      <InputLabel htmlFor={id}>{props.label}</InputLabel>
+      <OutlinedInput
         id={id}
         type="search"
         value={text}
-        onChange={(event) => setText(event.currentTarget.value)}
+        startAdornment={
+          <InputAdornment position="start" sx={{ mr: 0 }}>
+            <SearchOutlined sx={{ fontSize: 18 }} />
+          </InputAdornment>
+        }
+        onChange={(event) => setText(event.target.value)}
         onKeyDown={(event) => {
           if (event.key !== 'Enter') return;
           event.preventDefault();
           run(text.trim());
         }}
       />
-    </div>
+    </FormControl>
   );
 }

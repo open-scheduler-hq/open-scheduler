@@ -30,7 +30,8 @@ declare module '@mui/material/styles' {
 export const CONTROL = 36;
 export const CONTROL_TOUCH = 44;
 
-const TOUCH = '@media (pointer: coarse)';
+/** Pointed at with a finger. */
+export const TOUCH = '@media (pointer: coarse)';
 const INTER = '"Inter Variable", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 /** A disabled field: its value may still be read by who may not change it (a colleague's first day). */
 const READ_ONLY = {

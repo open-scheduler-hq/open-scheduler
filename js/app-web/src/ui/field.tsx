@@ -16,6 +16,7 @@ import {
   type TextareaHTMLAttributes,
   useState,
 } from 'react';
+import { TOUCH } from '../theme/theme';
 import { FieldShell, FieldTexts, useFieldParts } from './field-shell';
 import { FLOATING } from './floating';
 import { useTouch } from './pointer';
@@ -287,7 +288,7 @@ export function CheckboxField(props: {
     >
       <FormControlLabel
         label={props.label}
-        sx={{ alignItems: 'flex-start', mr: 0, '& .MuiFormControlLabel-label': { pt: '7px' } }}
+        sx={{ alignItems: 'flex-start', mr: 0, '& .MuiFormControlLabel-label': { pt: '7px', [TOUCH]: { pt: '12px' } } }}
         control={
           <Checkbox
             name={props.name}

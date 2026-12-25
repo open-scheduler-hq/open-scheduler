@@ -158,8 +158,8 @@ test('Alice sets a workspace up on its sections, Mia books in it, and the quota 
   await addGroup.getByRole('button', { name: t('app.tree.addIt'), exact: true }).click();
   await expect(page.getByText(t('app.tree.added', { name: groupName }), { exact: true })).toBeVisible();
   const place = page.getByLabel(t('app.tree.place'), { exact: true });
-  const groupValue = await place.locator('option', { hasText: groupName }).getAttribute('value');
-  await choose(place, { value: groupValue ?? '' });
+  const added = await alice.library<Node[]>('GET', `/workspaces/${workspaceId}/nodes`, undefined, organization);
+  await choose(place, { value: added.find((node) => node.label === groupName)?.id ?? '' });
   await addResource(deskB);
   const entry = (name: string) =>
     page.locator('.tree-entry', { has: page.locator('.tree-name', { hasText: new RegExp(`^${name}$`) }) });
@@ -245,7 +245,7 @@ test('Alice sets a workspace up on its sections, Mia books in it, and the quota 
   await choose(give.getByLabel(t('app.assignments.role'), { exact: true }), member.name);
   await choose(give.getByLabel(t('app.assignments.who'), { exact: true }), { value: 'user' });
   await give.getByRole('combobox', { name: t('app.assignments.member'), exact: true }).fill(mia.name);
-  await give.getByRole('option', { name: mia.name, exact: true }).click();
+  await page.getByRole('option', { name: mia.name, exact: true }).click();
   await give.getByRole('button', { name: t('app.assignments.submit'), exact: true }).click();
   await expect(page.getByText(t('app.assignments.added'), { exact: true })).toBeVisible();
   const assignments = page.getByRole('table', { name: t('app.workspaceAdmin.assignments') });

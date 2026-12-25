@@ -7,6 +7,7 @@ import type { Schemas } from '@open-scheduler/core';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { adminApi, balanceOut, bookingTypeOut, memberOut, quotaOut, resourceOut, sent, workspaceOut } from './admin';
+import { choose, mouse } from './controls';
 import { type Handler, json, problem, refused } from './fake-api';
 import { renderApp, sessionOut } from './render';
 
@@ -165,6 +166,27 @@ describe('a new quota', () => {
     const body = sent(fake.requests, 'POST', '/api/v1/quotas')[0]?.body as Record<string, unknown>;
     expect(body).toMatchObject({ unit: 'hours', per: 'resource', period: 'month', allowance: null });
     expect('year_start_month' in body).toBe(false);
+  });
+
+  it('takes the unit, whose it is, the period and the month from their lists with a mouse', async () => {
+    mouse();
+    const fake = api();
+    renderApp(`${BASE}/new`, fake);
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Hours' } });
+    fireEvent.click(screen.getByLabelText('Lab booking'));
+    await choose(screen.getByLabelText('Unit'), 'Hours');
+    await choose(screen.getByLabelText('Whose'), 'Each resource');
+    await choose(screen.getByLabelText('Period'), 'Quarter');
+    await choose(screen.getByLabelText('Year starts in'), 'April');
+    fireEvent.click(screen.getByRole('button', { name: 'Create quota' }));
+    await waitFor(() => expect(sent(fake.requests, 'POST', '/api/v1/quotas')).toHaveLength(1));
+    expect(sent(fake.requests, 'POST', '/api/v1/quotas')[0]?.body).toMatchObject({
+      booking_type_ids: ['bt-lab'],
+      unit: 'hours',
+      per: 'resource',
+      period: 'quarter',
+      year_start_month: 4,
+    });
   });
 
   it('refuses a quota that counts no booking type before sending it', async () => {

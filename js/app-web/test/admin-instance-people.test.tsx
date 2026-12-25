@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { InstanceOrganizationOut, InstanceUserOut } from '../src/api/types';
 import { me } from './account';
 import { cancelConfirmation, confirmPassword, onceRefused, sent } from './admin';
+import { menuEntry, openRowMenu, pressInMenu } from './controls';
 import { type FakeRequest, type Handler, json, problem, refused } from './fake-api';
 import { apiFor, renderApp, sessionOut, statusOut } from './render';
 
@@ -84,11 +85,6 @@ function rowOf(table: HTMLElement, name: string): HTMLElement {
   return row;
 }
 
-function openActions(row: HTMLElement) {
-  const fold = within(row).queryByRole('button', { name: /^Actions for/ });
-  if (fold) fireEvent.click(fold);
-}
-
 async function organizations() {
   return screen.findByRole('table', { name: 'Organizations' });
 }
@@ -136,7 +132,7 @@ describe("the instance's organizations", () => {
     fireEvent.change(within(form).getByLabelText('Name'), { target: { value: 'Delta' } });
     fireEvent.change(within(form).getByRole('combobox', { name: 'User' }), { target: { value: 'bo' } });
     // Each user is offered with their email, so two of the same name can be told apart.
-    fireEvent.click(await within(form).findByRole('option', { name: 'Bob (bob@x.example)' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Bob (bob@x.example)' }));
     fireEvent.click(within(form).getByRole('button', { name: 'Create organization' }));
     expect(await screen.findByText('Delta was created.')).toBeTruthy();
     expect(sent(app.requests, 'POST', '/api/app/v1/instance/organizations').map((request) => request.body)).toEqual([
@@ -180,7 +176,7 @@ describe("the instance's organizations", () => {
     const before = sent(app.requests, 'GET', '/api/app/v1/session').length;
     fireEvent.change(within(form).getByLabelText('Name'), { target: { value: 'Delta' } });
     fireEvent.change(within(form).getByRole('combobox', { name: 'User' }), { target: { value: 'al' } });
-    fireEvent.click(await within(form).findByRole('option', { name: 'Alice (alice@x.example)' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Alice (alice@x.example)' }));
     fireEvent.click(within(form).getByRole('button', { name: 'Create organization' }));
     await screen.findByText('Delta was created.');
     await waitFor(() => expect(sent(app.requests, 'GET', '/api/app/v1/session').length).toBeGreaterThan(before));
@@ -215,8 +211,8 @@ describe("the instance's organizations", () => {
     });
     renderApp('/admin/organizations', app);
     const acme = rowOf(await organizations(), 'Acme');
-    openActions(acme);
-    fireEvent.click(within(acme).getByRole('button', { name: 'Auto-join domains' }));
+    await openRowMenu(acme);
+    await pressInMenu('Auto-join domains');
     const dialog = await screen.findByRole('dialog', { name: 'Auto-join domains of Acme' });
     const field = within(dialog).getByLabelText('Auto-join domains');
     fireEvent.change(field, { target: { value: 'acme.example\n bad domain \n\nacme.test' } });
@@ -246,8 +242,8 @@ describe("the instance's organizations", () => {
       }),
     );
     const beta = rowOf(await organizations(), 'Beta');
-    openActions(beta);
-    fireEvent.click(within(beta).getByRole('button', { name: 'Rename' }));
+    await openRowMenu(beta);
+    await pressInMenu('Rename');
     const dialog = await screen.findByRole('dialog', { name: 'Rename Beta' });
     fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: 'Beta Labs' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
@@ -256,13 +252,9 @@ describe("the instance's organizations", () => {
       expect(within(screen.getByRole('table', { name: 'Organizations' })).getByText('Beta Labs')).toBeTruthy(),
     );
     expect(seen.map((request) => request.body)).toEqual([{ name: 'Beta Labs' }, { name: 'Beta Labs' }]);
-    // Clicks in the dialogs aren't elsewhere, so the row's menu stays open for the focus to come back to.
+    // Through both dialogs, the focus comes back to the row's actions.
     const row = rowOf(screen.getByRole('table', { name: 'Organizations' }), 'Beta Labs');
-    expect(
-      within(row)
-        .getByRole('button', { name: /^Actions for/ })
-        .getAttribute('aria-expanded'),
-    ).toBe('true');
+    expect(document.activeElement).toBe(within(row).getByRole('button', { name: /^Actions for/ }));
   });
 
   it('get an owner by email, whose link shows once', async () => {
@@ -272,8 +264,8 @@ describe("the instance's organizations", () => {
     });
     renderApp('/admin/organizations', app);
     const beta = rowOf(await organizations(), 'Beta');
-    openActions(beta);
-    fireEvent.click(within(beta).getByRole('button', { name: 'Add an owner' }));
+    await openRowMenu(beta);
+    await pressInMenu('Add an owner');
     const dialog = await screen.findByRole('dialog', { name: 'Add an owner to Beta' });
     fireEvent.change(within(dialog).getByLabelText('Owner'), { target: { value: 'email' } });
     fireEvent.change(within(dialog).getByLabelText('Email'), { target: { value: 'erin@x.example' } });
@@ -304,11 +296,12 @@ describe("the instance's users", () => {
   it("offer no disable, demote or delete on the admin's own row", async () => {
     renderApp('/admin/users', api());
     const alice = rowOf(await users(), 'Alice');
-    openActions(alice);
+    // The one left needs no menu.
+    expect(within(alice).queryByRole('button', { name: /^Actions for/ })).toBeNull();
     expect(within(alice).queryByRole('button', { name: 'Disable' })).toBeNull();
     expect(within(alice).queryByRole('button', { name: 'Remove instance admin' })).toBeNull();
     expect(within(alice).queryByRole('button', { name: 'Delete' })).toBeNull();
-    expect(within(alice).getByRole('button', { name: 'Reset link' })).toBeTruthy();
+    expect(within(alice).queryByRole('button', { name: 'Reset link' })).toBeTruthy();
   });
 
   it('disable one, the row updating from the answer', async () => {
@@ -317,8 +310,8 @@ describe("the instance's users", () => {
     });
     renderApp('/admin/users', app);
     const bob = rowOf(await users(), 'Bob');
-    openActions(bob);
-    fireEvent.click(within(bob).getByRole('button', { name: 'Disable' }));
+    await openRowMenu(bob);
+    await pressInMenu('Disable');
     await waitFor(() =>
       expect(within(rowOf(screen.getByRole('table', { name: 'Users' }), 'Bob')).getByText('Disabled')).toBeTruthy(),
     );
@@ -337,16 +330,16 @@ describe("the instance's users", () => {
     });
     renderApp('/admin/users', app);
     const bob = rowOf(await users(), 'Bob');
-    openActions(bob);
-    fireEvent.click(within(bob).getByRole('button', { name: 'Make instance admin' }));
+    await openRowMenu(bob);
+    await pressInMenu('Make instance admin');
     await waitFor(() =>
       expect(
         within(rowOf(screen.getByRole('table', { name: 'Users' }), 'Bob')).getByText('Instance admin'),
       ).toBeTruthy(),
     );
     const dave = rowOf(screen.getByRole('table', { name: 'Users' }), 'Dave');
-    openActions(dave);
-    fireEvent.click(within(dave).getByRole('button', { name: 'Mark email verified' }));
+    await openRowMenu(dave);
+    await pressInMenu('Mark email verified');
     await waitFor(() =>
       expect(
         within(rowOf(screen.getByRole('table', { name: 'Users' }), 'Dave')).queryByText('Not verified'),
@@ -368,8 +361,8 @@ describe("the instance's users", () => {
       }),
     );
     const erin = rowOf(await users(), 'Erin');
-    openActions(erin);
-    fireEvent.click(within(erin).getByRole('button', { name: 'Remove instance admin' }));
+    await openRowMenu(erin);
+    await pressInMenu('Remove instance admin');
     expect((await within(erin).findByRole('alert')).textContent).toMatch(/without an administrator/);
   });
 
@@ -383,11 +376,12 @@ describe("the instance's users", () => {
     );
     const table = await users();
     const carol = rowOf(table, 'Carol');
-    openActions(carol);
-    expect(within(carol).queryByRole('button', { name: 'Reset link' })).toBeNull();
+    await openRowMenu(carol);
+    expect(screen.getByRole('menu')).toBeTruthy();
+    expect(menuEntry('Reset link')).toBeNull();
     const bob = rowOf(table, 'Bob');
-    openActions(bob);
-    fireEvent.click(within(bob).getByRole('button', { name: 'Reset link' }));
+    await openRowMenu(bob);
+    await pressInMenu('Reset link');
     const link = (await screen.findByLabelText('Reset link for bob@x.example')) as HTMLInputElement;
     expect(link.value).toBe('https://x.example/reset-password#code=r');
   });
@@ -399,12 +393,13 @@ describe("the instance's users", () => {
     renderApp('/admin/users', app);
     const table = await users();
     const carol = rowOf(table, 'Carol');
-    openActions(carol);
-    expect(within(carol).queryByRole('button', { name: 'Remove second factor' })).toBeNull();
+    await openRowMenu(carol);
+    expect(screen.getByRole('menu')).toBeTruthy();
+    expect(menuEntry('Remove second factor')).toBeNull();
     const bob = rowOf(table, 'Bob');
-    openActions(bob);
-    fireEvent.click(within(bob).getByRole('button', { name: 'Remove second factor' }));
-    fireEvent.click(within(bob).getByRole('button', { name: 'Yes, remove it' }));
+    await openRowMenu(bob);
+    await pressInMenu('Remove second factor');
+    await pressInMenu('Yes, remove it');
     await waitFor(() =>
       expect(within(rowOf(screen.getByRole('table', { name: 'Users' }), 'Bob')).getByText('Off')).toBeTruthy(),
     );
@@ -415,9 +410,9 @@ describe("the instance's users", () => {
     const app = api({ 'DELETE /api/app/v1/instance/users/{user_id}': () => new Response(null, { status: 204 }) });
     renderApp('/admin/users', app);
     const bob = rowOf(await users(), 'Bob');
-    openActions(bob);
-    fireEvent.click(within(bob).getByRole('button', { name: 'Delete' }));
-    fireEvent.click(within(bob).getByRole('button', { name: 'Yes, delete Bob' }));
+    await openRowMenu(bob);
+    await pressInMenu('Delete');
+    await pressInMenu('Yes, delete Bob');
     await waitFor(() =>
       expect(
         within(screen.getByRole('table', { name: 'Users' })).queryByText('Bob', { selector: 'strong' }),
@@ -438,9 +433,9 @@ describe("the instance's users", () => {
       }),
     );
     const bob = rowOf(await users(), 'Bob');
-    openActions(bob);
-    fireEvent.click(within(bob).getByRole('button', { name: 'Delete' }));
-    fireEvent.click(within(bob).getByRole('button', { name: 'Yes, delete Bob' }));
+    await openRowMenu(bob);
+    await pressInMenu('Delete');
+    await pressInMenu('Yes, delete Bob');
     expect((await within(bob).findByRole('alert')).textContent).toMatch(/Beta/);
   });
 
@@ -450,8 +445,8 @@ describe("the instance's users", () => {
       api({ 'PATCH /api/app/v1/instance/users/{user_id}': () => refused(403, 'reauth.required') }),
     );
     const bob = rowOf(await users(), 'Bob');
-    openActions(bob);
-    fireEvent.click(within(bob).getByRole('button', { name: 'Disable' }));
+    await openRowMenu(bob);
+    await pressInMenu('Disable');
     await cancelConfirmation();
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     const row = rowOf(screen.getByRole('table', { name: 'Users' }), 'Bob');

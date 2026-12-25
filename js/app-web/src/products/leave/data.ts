@@ -30,6 +30,14 @@ export interface LeaveData {
   can: { bookOthers: boolean; settings: boolean };
 }
 
+/** What every section of Leave's Settings is given. */
+export interface SectionProps {
+  workspace: string;
+  data: LeaveData;
+  /** Read Leave's types and allowances again. */
+  reload(): void;
+}
+
 function personIn(nodes: readonly NodeOut[], resource: ResourceOut): LeavePerson | null {
   const node = nodes.find((item) => item.resource_id === resource.id);
   if (!node) return null;

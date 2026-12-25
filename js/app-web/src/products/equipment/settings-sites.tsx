@@ -14,7 +14,7 @@ import { ConfirmButton } from '../../ui/confirm-button';
 import { Field } from '../../ui/field';
 import { Form } from '../../ui/form';
 import { Loaded } from '../../ui/loaded';
-import { Section, useStatus } from '../leave/section';
+import { Section, useStatus } from '../parts/section';
 import { addGroup, type EquipmentNode, type EquipmentTree, removeGroup, renameGroup } from './tree';
 
 /**

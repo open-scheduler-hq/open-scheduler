@@ -20,10 +20,10 @@ import { ConfirmButton } from '../../ui/confirm-button';
 import { Field, SelectField } from '../../ui/field';
 import { Form } from '../../ui/form';
 import { Loaded } from '../../ui/loaded';
+import { Section, useStatus } from '../parts/section';
 import { useShell } from '../shell-data';
 import { type LeaveData, useLeave } from './data';
 import { leaveYear } from './dates';
-import { Section, useStatus } from './section';
 import { daysTyped, MOST_DAYS } from './settings-allowances';
 import { LeaveWords } from './words';
 

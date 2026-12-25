@@ -36,7 +36,11 @@ const Frame = styled('div')(({ theme }) => ({
       clipPath: 'inset(50%)',
       whiteSpace: 'nowrap',
     },
-    '& tbody tr': { padding: '12px 14px', borderBottom: '1px solid', borderColor: 'inherit' },
+    '& tbody tr': {
+      padding: '12px 14px',
+      borderBottom: '1px solid',
+      borderColor: theme.vars?.palette.divider ?? theme.palette.divider,
+    },
     '& tbody tr:last-of-type': { borderBottom: 0 },
     '& tbody td': { display: 'block', padding: '3px 0', border: 0, overflowWrap: 'anywhere' },
     '& tbody td[data-label]:not([data-actions])::before': {

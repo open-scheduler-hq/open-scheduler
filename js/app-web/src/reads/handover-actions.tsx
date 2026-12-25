@@ -3,12 +3,19 @@
  * overdue), and "Check out" / "Return" as `include=allowed` says, with an optional comment and, before the booking's
  * end, "release" (end it at the return). The server still decides: a refusal shows, a 412 goes to `onStale`.
  */
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Typography from '@mui/material/Typography';
 import type { Problem } from '@open-scheduler/core';
 import { type ApiClient, type Booking, handoverOffered } from '@open-scheduler/core';
 import { useState } from 'react';
+import { ChoiceLine } from '../admin/choices';
 import { problemOf, unwrap } from '../api/problems';
 import { useI18n } from '../i18n/provider';
+import { Actions } from '../ui/actions';
+import { Notice } from '../ui/notice';
 import { stale } from './decide';
+import { Comment } from './decision-actions';
 
 export type HandoverAction = 'check_out' | 'return';
 
@@ -39,19 +46,21 @@ export function HandoverState(props: { booking: Booking; who(id: string | null |
     new Intl.DateTimeFormat(tag, { timeZone: zone, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(at));
   if (booking.returned_at) {
     return (
-      <p className="handover-state">
+      <Typography className="handover-state">
         {t('app.handover.returned', { when: when(booking.returned_at), who: props.who(booking.returned_by) })}
-      </p>
+      </Typography>
     );
   }
   if (!booking.checked_out_at) return null;
   return (
     <>
-      <p className="handover-state">
+      <Typography className="handover-state">
         {t('app.handover.checkedOut', { when: when(booking.checked_out_at), who: props.who(booking.checked_out_by) })}
-      </p>
+      </Typography>
       {booking.overdue && (
-        <p className="notice handover-overdue">{t('app.handover.overdue', { when: when(booking.end) })}</p>
+        <Notice kind="warning" className="handover-overdue">
+          {t('app.handover.overdue', { when: when(booking.end) })}
+        </Notice>
       )}
     </>
   );
@@ -95,32 +104,17 @@ export function HandoverActions(props: {
     }
   };
   return (
-    <div className="decision-actions handover-actions">
-      <details className="decision-comment">
-        <summary>{t('app.approvals.addComment')}</summary>
-        <label className="field">
-          <span>{t('app.approvals.comment')}</span>
-          <textarea value={comment} maxLength={2000} onChange={(event) => setComment(event.currentTarget.value)} />
-        </label>
-      </details>
+    <Box sx={{ display: 'grid', gap: 1, mt: 0.5 }}>
+      <Comment value={comment} onChange={setComment} />
       {releasable && (
-        <div className="field checkbox-field">
-          <label>
-            <input type="checkbox" checked={release} onChange={(event) => setRelease(event.currentTarget.checked)} />{' '}
-            {t('app.handover.release')}
-          </label>
-        </div>
+        <ChoiceLine kind="checkbox" label={t('app.handover.release')} checked={release} onChange={setRelease} />
       )}
-      <div className="actions">
-        <button type="button" className="button primary" disabled={busy} onClick={() => void act()}>
+      <Actions>
+        <Button variant="contained" color="primary" disabled={busy} onClick={() => void act()}>
           {t(action === 'check_out' ? 'app.handover.checkOut' : 'app.handover.return')}
-        </button>
-      </div>
-      {refusal && (
-        <p className="notice problem" role="alert">
-          {translator.formatProblem(refusal)}
-        </p>
-      )}
-    </div>
+        </Button>
+      </Actions>
+      {refusal && <Notice kind="error">{translator.formatProblem(refusal)}</Notice>}
+    </Box>
   );
 }

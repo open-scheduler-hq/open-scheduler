@@ -1,8 +1,10 @@
 /** The admin screens' shared pieces. */
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Checkboxes, checked } from '../src/admin/checkboxes';
+import { EntryActions } from '../src/admin/entry-actions';
 import { AdminList, RowActions } from '../src/admin/list';
 import { PersonPicker } from '../src/admin/person-picker';
 import { ApiProblem } from '../src/api/problems';
@@ -13,6 +15,7 @@ import { Field, FieldGroup } from '../src/ui/field';
 import { Form } from '../src/ui/form';
 import { ShownOnce } from '../src/ui/shown-once';
 import { json, problem } from './fake-api';
+import { described } from './part';
 import { apiFor, renderTree, sessionOut } from './render';
 
 interface Row {
@@ -82,7 +85,8 @@ describe('AdminList', () => {
 });
 
 describe('RowActions', () => {
-  it('leaves two actions as they are and folds three behind "Actions"', async () => {
+  it('leaves two actions as they are and folds three into a menu', async () => {
+    const third = vi.fn();
     const first = renderTree(
       '/',
       api(),
@@ -99,38 +103,103 @@ describe('RowActions', () => {
       api(),
       <RowActions name="Bob">
         <button type="button">One</button>
-        <button type="button">Two</button>
-        <button type="button">Three</button>
+        <button type="button" disabled>
+          Two
+        </button>
+        <button type="button" onClick={() => third()}>
+          Three
+        </button>
       </RowActions>,
     );
     const toggle = await screen.findByRole('button', { name: 'Actions for Bob' });
-    expect(screen.queryByRole('button', { name: 'Three' })).toBeNull();
-    fireEvent.click(toggle);
-    expect(screen.getByRole('button', { name: 'Three' })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: 'Three' })).toBeNull();
+    const user = userEvent.setup();
+    await user.click(toggle);
+    const menu = await screen.findByRole('menu', { name: 'Actions for Bob' });
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((item) => [item.textContent, item.getAttribute('aria-disabled')]),
+    ).toEqual([
+      ['One', null],
+      ['Two', 'true'],
+      ['Three', null],
+    ]);
+    await user.click(within(menu).getByRole('menuitem', { name: 'Three' }));
+    expect(third).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    expect(document.activeElement).toBe(toggle);
   });
 
-  it('stays open when what was clicked in it is replaced during the click, as a question replaces its button', async () => {
-    // A browser commits React's change before the click reaches the document, so the clicked button is gone from
-    // the page by then; a listener on the button stands in for that commit here.
+  it('asks in the menu, by keys alone: it stays open for the answer, and for another choice when it was no', async () => {
+    const remove = vi.fn();
     renderTree(
       '/',
       api(),
       <RowActions name="Bob">
         <button type="button">One</button>
         <button type="button">Two</button>
-        <span data-testid="slot" />
+        <ConfirmButton label="Delete" confirm="Yes, delete it" question="His bookings go too." onConfirm={remove} />
       </RowActions>,
     );
-    fireEvent.click(await screen.findByRole('button', { name: 'Actions for Bob' }));
-    const slot = screen.getByTestId('slot');
+    const toggle = await screen.findByRole('button', { name: 'Actions for Bob' });
+    const user = userEvent.setup();
+    toggle.focus();
+    await user.keyboard('{Enter}');
+    await screen.findByRole('menu');
+    await user.keyboard('{End}{Enter}');
+    const yes = await screen.findByRole('menuitem', { name: 'Yes, delete it' });
+    expect(document.activeElement).toBe(yes);
+    expect(described(yes)).toBe('His bookings go too.');
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect(remove).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Delete' }));
+    await user.keyboard('{Enter}');
+    await screen.findByRole('menuitem', { name: 'Yes, delete it' });
+    await user.keyboard('{Enter}');
+    expect(remove).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    expect(document.activeElement).toBe(toggle);
+  });
+});
+
+describe('EntryActions', () => {
+  const actions = (
+    <EntryActions name="Lab">
+      <button type="button">One</button>
+      <span data-testid="slot" />
+    </EntryActions>
+  );
+  const open = () => screen.getByRole('button', { name: 'Actions for Lab' }).getAttribute('aria-expanded');
+
+  it('stays open when what was clicked in it is replaced during the click, as a question replaces its button', async () => {
+    // A browser commits React's change before the click reaches the document, so the clicked button is gone from
+    // the page by then; a listener on the button stands in for that commit here.
+    renderTree('/', api(), actions);
+    fireEvent.click(await screen.findByRole('button', { name: 'Actions for Lab' }));
     const replaced = document.createElement('button');
     replaced.textContent = 'Delete';
     replaced.addEventListener('click', () => replaced.replaceWith(document.createElement('span')));
-    slot.append(replaced);
+    screen.getByTestId('slot').append(replaced);
     fireEvent.click(replaced);
-    expect(screen.getByRole('button', { name: 'Actions for Bob' }).getAttribute('aria-expanded')).toBe('true');
+    expect(open()).toBe('true');
     fireEvent.click(document.body);
-    expect(screen.getByRole('button', { name: 'Actions for Bob' }).getAttribute('aria-expanded')).toBe('false');
+    expect(open()).toBe('false');
+  });
+
+  it('are buttons that Tab goes through; Escape closes them and gives the focus back', async () => {
+    renderTree('/', api(), actions);
+    const button = await screen.findByRole('button', { name: 'Actions for Lab' });
+    expect(screen.queryByRole('button', { name: 'One' })).toBeNull();
+    const user = userEvent.setup();
+    button.focus();
+    await user.keyboard('{Enter}');
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'One' }));
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('button', { name: 'One' })).toBeNull();
+    expect(document.activeElement).toBe(button);
   });
 });
 
@@ -297,6 +366,40 @@ describe('PersonPicker', () => {
     await screen.findByRole('listbox');
     fireEvent.keyDown(box, { key: 'Escape' });
     expect(screen.queryByRole('listbox')).toBeNull();
+  });
+
+  it('finds by name and, where the search knows it, by email, with keys alone', async () => {
+    const people = [
+      { id: 'u-ana', display_name: 'Ana', email: 'a.silva@x.example' },
+      { id: 'u-ben', display_name: 'Ben', email: 'ben@x.example' },
+    ];
+    const search = async (query: string) => ({
+      people: people
+        .filter((one) => one.display_name.toLowerCase().includes(query) || one.email.includes(query))
+        .map(({ id, display_name }) => ({ id, display_name })),
+      more: false,
+    });
+    const picked: string[] = [];
+    renderTree(
+      '/',
+      api(),
+      <PersonPicker label="Owner" search={search} onPick={(person) => picked.push(person.display_name)} />,
+    );
+    const box = await screen.findByRole('combobox', { name: 'Owner' });
+    const user = userEvent.setup();
+    await user.tab();
+    expect(document.activeElement).toBe(box);
+    await user.keyboard('be');
+    await screen.findByRole('option', { name: 'Ben' });
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect(picked).toEqual(['Ben']);
+    expect((box as HTMLInputElement).value).toBe('');
+    // Her name holds nothing of what is typed: the search found her by her email, and the picker leaves that to it.
+    await user.keyboard('silva');
+    await screen.findByRole('option', { name: 'Ana' });
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect(picked).toEqual(['Ben', 'Ana']);
+    expect(document.activeElement).toBe(box);
   });
 
   it('asks for more of the name when everyone on the page found is left out and more may exist', async () => {

@@ -3,11 +3,14 @@
  * hours (intervals, an end of 00:00 sent as `24:00`), and what the day counts as (`day_value`, 0 to 1, any decimal: a
  * stored 0.25 stays 0.25). Each row is a field (`exceptions.<i>`), its hours another, so the server's errors land.
  */
+import Button from '@mui/material/Button';
 import { useState } from 'react';
 import type { CalendarExceptionIn } from '../api/types';
 import { useI18n } from '../i18n/provider';
 import { DayField, TimeField } from '../ui/day-field';
 import { Field, FieldGroup } from '../ui/field';
+import { ChoiceLine, ChoiceList } from './choices';
+import { FRAMED, Line, RemoveHours } from './rows';
 import { hoursIn, hoursOut } from './week-editor';
 
 function text(data: FormData, name: string): string {
@@ -95,7 +98,7 @@ export function ExceptionsEditor(props: { defaultValue: readonly CalendarExcepti
       {rows.map((row, index) => {
         const at = `exceptions.${index}`;
         return (
-          <FieldGroup key={row.id} name={at} legend={t('app.calendars.exceptionRow', { n: index + 1 })}>
+          <FieldGroup key={row.id} name={at} legend={t('app.calendars.exceptionRow', { n: index + 1 })} sx={FRAMED}>
             <DayField
               name={`${at}.start_date`}
               label={t('app.calendars.firstDay')}
@@ -124,33 +127,32 @@ export function ExceptionsEditor(props: { defaultValue: readonly CalendarExcepti
                 change(row.id, (item) => ({ ...item, name: value }));
               }}
             />
-            <div className="choices">
+            <ChoiceList sx={{ mb: 1.75 }}>
               {(['closed', 'hours'] as const).map((mode) => (
-                <label key={mode} className="choice">
-                  <input
-                    type="radio"
-                    name={`${at}.mode`}
-                    value={mode}
-                    checked={row.open === (mode === 'hours')}
-                    onChange={() =>
-                      change(row.id, (item) => ({
-                        ...item,
-                        open: mode === 'hours',
-                        hours:
-                          mode === 'hours' && item.hours.length === 0
-                            ? [{ id: fresh(), start: '09:00', end: '17:00' }]
-                            : item.hours,
-                      }))
-                    }
-                  />{' '}
-                  {t(`app.calendars.exception.${mode}`)}
-                </label>
+                <ChoiceLine
+                  key={mode}
+                  kind="radio"
+                  name={`${at}.mode`}
+                  value={mode}
+                  label={t(`app.calendars.exception.${mode}`)}
+                  checked={row.open === (mode === 'hours')}
+                  onChange={() =>
+                    change(row.id, (item) => ({
+                      ...item,
+                      open: mode === 'hours',
+                      hours:
+                        mode === 'hours' && item.hours.length === 0
+                          ? [{ id: fresh(), start: '09:00', end: '17:00' }]
+                          : item.hours,
+                    }))
+                  }
+                />
               ))}
-            </div>
+            </ChoiceList>
             {row.open && (
               <FieldGroup name={`${at}.hours`} legend={t('app.calendars.hours')}>
                 {row.hours.map((interval, position) => (
-                  <div key={interval.id} className="week-hours">
+                  <Line key={interval.id}>
                     {(['start', 'end'] as const).map((side) => (
                       <TimeField
                         key={side}
@@ -168,23 +170,17 @@ export function ExceptionsEditor(props: { defaultValue: readonly CalendarExcepti
                         }}
                       />
                     ))}
-                    <button
-                      type="button"
-                      className="button"
+                    <RemoveHours
                       onClick={() =>
                         change(row.id, (item) => ({
                           ...item,
                           hours: item.hours.filter((hours) => hours.id !== interval.id),
                         }))
                       }
-                    >
-                      {t('app.calendars.removeHours')}
-                    </button>
-                  </div>
+                    />
+                  </Line>
                 ))}
-                <button
-                  type="button"
-                  className="button"
+                <Button
                   onClick={() =>
                     change(row.id, (item) => ({
                       ...item,
@@ -193,7 +189,7 @@ export function ExceptionsEditor(props: { defaultValue: readonly CalendarExcepti
                   }
                 >
                   {t('app.calendars.addHours')}
-                </button>
+                </Button>
               </FieldGroup>
             )}
             <Field
@@ -210,21 +206,13 @@ export function ExceptionsEditor(props: { defaultValue: readonly CalendarExcepti
                 change(row.id, (item) => ({ ...item, dayValue: value }));
               }}
             />
-            <p>
-              <button
-                type="button"
-                className="button"
-                onClick={() => setRows((current) => current.filter((item) => item.id !== row.id))}
-              >
-                {t('app.calendars.removeException')}
-              </button>
-            </p>
+            <Button onClick={() => setRows((current) => current.filter((item) => item.id !== row.id))}>
+              {t('app.calendars.removeException')}
+            </Button>
           </FieldGroup>
         );
       })}
-      <button
-        type="button"
-        className="button"
+      <Button
         onClick={() =>
           setRows((current) => [
             ...current,
@@ -233,7 +221,7 @@ export function ExceptionsEditor(props: { defaultValue: readonly CalendarExcepti
         }
       >
         {t('app.calendars.addException')}
-      </button>
+      </Button>
     </FieldGroup>
   );
 }

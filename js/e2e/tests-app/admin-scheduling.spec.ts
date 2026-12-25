@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { misplacedChoices, openSection, unstyledButtons } from './admin';
 import { every, invite, PEOPLE, personFor, readSeed, signedIn } from './api';
-import { choicesOf, choose } from './controls';
+import { choicesOf, choose, expectDay, setDay, setTime } from './controls';
 import { expect, test } from './fixtures';
 import { signIn } from './session';
 import { textsOf } from './texts';
@@ -160,6 +160,53 @@ test('Alice makes a resource type with a choice, a calendar with Bavaria’s hol
   expect(byName(made[0] ?? '')?.fields).toEqual({ floor: '2' });
   expect(byName(made[1] ?? '')?.fields).toEqual({});
   expect(byName(made[2] ?? '')?.user_id).toBe(lenaId);
+});
+
+test.describe('on a German desktop', () => {
+  test.use({ locale: 'de-DE' });
+
+  test('Alice types a calendar’s hours, a later pattern and an exception as they are written there', async ({
+    page,
+  }) => {
+    const de = textsOf('de');
+    const organization = readSeed().organization;
+    const alice = await signedIn(PEOPLE.alice);
+    const name = `Werkstatt ${test.info().retry + 1}`;
+    await signIn(page, PEOPLE.alice, de);
+    await page.goto(`/o/${organization}/admin/organization`);
+    await openSection(page, AREA, 'app.admin.calendars', de);
+    await page.getByRole('link', { name: de('app.calendars.new'), exact: true }).click();
+    await expect(heading(page)).toHaveText(de('app.calendars.new'));
+    await page.getByLabel(de('app.calendars.name'), { exact: true }).fill(name);
+    await page.getByLabel(de('app.calendars.mode.own'), { exact: true }).check();
+    const friday = page.getByRole('group', { name: 'Freitag', exact: true });
+    await setTime(friday.first().getByLabel(de('app.calendars.end'), { exact: true }), '14:30');
+    await page.getByRole('button', { name: de('app.calendars.addPattern'), exact: true }).click();
+    const from = page.getByLabel(de('app.calendars.from'), { exact: true });
+    await setDay(from, '2027-07-01');
+    // As it's written there: the day, then the month.
+    await expect(from).toHaveText(/01\.07\.2027/);
+    await page.getByRole('button', { name: de('app.calendars.addException'), exact: true }).click();
+    const exception = page.getByRole('group', { name: de('app.calendars.exceptionRow', { n: 1 }), exact: true });
+    await setDay(exception.getByLabel(de('app.calendars.firstDay'), { exact: true }), '2027-03-04');
+    // The last day follows the first until it's typed.
+    await expectDay(exception.getByLabel(de('app.calendars.lastDay'), { exact: true }), '2027-03-04');
+    await setDay(exception.getByLabel(de('app.calendars.lastDay'), { exact: true }), '2027-03-05');
+    await page.getByRole('button', { name: de('app.calendars.create'), exact: true }).click();
+    await expect(heading(page)).toHaveText(name);
+
+    interface Calendar {
+      name: string;
+      weeks: { from: string | null; days: Record<string, { start: string; end: string }[]> }[];
+      exceptions: { start_date: string; end_date: string }[];
+    }
+    const made = (await every<Calendar>(alice, '/calendars?limit=100', organization)).find(
+      (item) => item.name === name,
+    );
+    expect(made?.weeks.map((week) => week.from)).toEqual([null, '2027-07-01']);
+    expect(made?.weeks[0]?.days.fri).toEqual([{ start: '09:00', end: '14:30' }]);
+    expect(made?.exceptions).toMatchObject([{ start_date: '2027-03-04', end_date: '2027-03-05' }]);
+  });
 });
 
 test('Alice makes a webhook whose secret shows once, pings it, opens Plugins and downloads the bookings', async ({

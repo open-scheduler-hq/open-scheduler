@@ -5,8 +5,9 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { adminApi, calendarOut, page, sent } from './admin';
+import { mouse, setDay, setTime } from './controls';
 import { type Handler, json, problem, refused } from './fake-api';
-import { renderApp } from './render';
+import { renderApp, sessionOut } from './render';
 
 const NINE_TO_FIVE = [{ start: '09:00', end: '17:00' }];
 const OFFICE = calendarOut({ id: 'c-office', name: 'Office' });
@@ -20,18 +21,21 @@ const NIGHT = calendarOut({
 });
 const CALENDARS = [OFFICE, LAB, NIGHT];
 
-function api(routes: Record<string, Handler> = {}) {
-  return adminApi({
-    'GET /api/v1/calendars': () => page(CALENDARS),
-    'GET /api/v1/calendars/{calendar_id}': (request) => {
-      const found = CALENDARS.find((item) => item.id === request.params.calendar_id);
-      return found ? json(found) : refused(404, 'not_found');
+function api(routes: Record<string, Handler> = {}, options: Parameters<typeof adminApi>[1] = {}) {
+  return adminApi(
+    {
+      'GET /api/v1/calendars': () => page(CALENDARS),
+      'GET /api/v1/calendars/{calendar_id}': (request) => {
+        const found = CALENDARS.find((item) => item.id === request.params.calendar_id);
+        return found ? json(found) : refused(404, 'not_found');
+      },
+      'GET /api/v1/calendars/{calendar_id}/working-time': () =>
+        json({ time_zone: 'Europe/Berlin', working: [], non_working: [] }),
+      'GET /api/v1/holidays/countries': () => json([]),
+      ...routes,
     },
-    'GET /api/v1/calendars/{calendar_id}/working-time': () =>
-      json({ time_zone: 'Europe/Berlin', working: [], non_working: [] }),
-    'GET /api/v1/holidays/countries': () => json([]),
-    ...routes,
-  });
+    options,
+  );
 }
 
 function created(fake: ReturnType<typeof api>) {
@@ -160,6 +164,44 @@ describe('the calendars', () => {
     ];
     expect(created(fake)?.weeks).toEqual([
       { from: null, days: { mon: split, tue: split, wed: split, thu: split, fri: [{ start: '09:00', end: '12:00' }] } },
+    ]);
+  });
+
+  it('takes a pattern’s first day and hours, and an exception’s days and hours, typed with a mouse', async () => {
+    mouse();
+    const fake = api(
+      {
+        'POST /api/v1/calendars': (request) =>
+          json(calendarOut({ id: 'c-new', ...(request.body as { name: string }) }), 201),
+      },
+      { session: sessionOut({ user: { ...sessionOut().user, locale: 'de-DE' } }) },
+    );
+    renderApp('/o/a/admin/advanced/calendars/new', fake);
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Name' }), { target: { value: 'Büro' } });
+    const monday = day(pattern('Immer'), 'Montag');
+    await setTime(monday.getByLabelText('Beginn'), '07:30');
+    fireEvent.click(monday.getByRole('button', { name: 'Zeiten hinzufügen' }));
+    await setTime(monday.getAllByLabelText('Beginn')[1] as HTMLElement, '18:00');
+    await setTime(monday.getAllByLabelText('Ende')[1] as HTMLElement, '20:15');
+    fireEvent.click(screen.getByRole('button', { name: 'Muster ab einem Datum hinzufügen' }));
+    await setDay(pattern('Ab einem Datum').getByLabelText('Ab'), '2027-01-04');
+    fireEvent.click(screen.getByRole('button', { name: 'Ausnahme hinzufügen' }));
+    const exception = pattern('Ausnahme 1');
+    await setDay(exception.getByLabelText('Erster Tag'), '2026-12-24');
+    // The last day follows the first until it has one of its own.
+    await setDay(exception.getByLabelText('Letzter Tag'), '2026-12-31');
+    fireEvent.click(exception.getByLabelText('Zu diesen Zeiten geöffnet'));
+    await setTime(exception.getByLabelText('Ende'), '12:00');
+    fireEvent.click(screen.getByRole('button', { name: 'Kalender anlegen' }));
+    await waitFor(() => expect(created(fake)).toBeDefined());
+    const weeks = created(fake)?.weeks as { from: string | null; days: Record<string, unknown> }[];
+    expect(weeks.map((week) => week.from)).toEqual([null, '2027-01-04']);
+    expect(weeks[0]?.days.mon).toEqual([
+      { start: '07:30', end: '17:00' },
+      { start: '18:00', end: '20:15' },
+    ]);
+    expect(created(fake)?.exceptions).toMatchObject([
+      { start_date: '2026-12-24', end_date: '2026-12-31', hours: [{ start: '09:00', end: '12:00' }] },
     ]);
   });
 

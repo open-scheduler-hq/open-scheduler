@@ -66,10 +66,9 @@ test('Alice lists who may use a microscope; Bob is refused and told why', async 
   await expect(heading(page)).toHaveText(t('app.resources.new'));
   await choose(page.getByLabel(t('app.resources.type'), { exact: true }), typeName);
   await page.getByLabel(t('app.resources.name'), { exact: true }).fill(microscope);
-  const picker = page.locator('.custom-fields .osf-principals');
-  await picker.locator('.osf-principals-search').fill(PEOPLE.alice.name);
-  await picker.locator('.osf-principals-results').getByRole('button', { name: PEOPLE.alice.name, exact: true }).click();
-  await expect(picker.locator('.osf-chip-name')).toHaveText([PEOPLE.alice.name]);
+  await page.getByRole('combobox', { name: 'Qualified' }).fill(PEOPLE.alice.name);
+  await page.getByRole('option', { name: PEOPLE.alice.name, exact: true }).click();
+  await expect(page.locator('.custom-fields [data-chip]')).toHaveText([PEOPLE.alice.name]);
   await page.getByRole('button', { name: t('app.resources.create'), exact: true }).click();
   await expect(heading(page)).toHaveText(microscope);
   const resources = await every<{ id: string; name: string; fields: Record<string, unknown> }>(

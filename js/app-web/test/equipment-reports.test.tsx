@@ -7,8 +7,10 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dayIn, dayStart, nextDay } from '../src/admin/zoned';
 import { forbiddenIn } from '../src/products/equipment/admin-words';
-import { periodOf, type ReportLine, reportCsv } from '../src/products/equipment/reports';
+import { type ReportLine, reportCsv } from '../src/products/equipment/reports';
+import { periodOf } from '../src/reads/period';
 import { resourceOut } from './admin';
+import { choose, mouse, setDay } from './controls';
 import { EQUIPMENT_WORKSPACE } from './equipment';
 import { ADMIN_NODES, ADMIN_RESOURCES, adminWorld, pageText, resourcesAnswer } from './equipment-admin';
 import { type FakeRequest, type Handler, json } from './fake-api';
@@ -224,6 +226,23 @@ describe('Reports', () => {
     await waitFor(() => expect(reads(api)).toHaveLength(before + 1));
     expect(reads(api).at(-1)).toMatchObject({ from: '2025-02-28T23:00:00.000Z', to: '2026-04-04T22:00:00.000Z' });
     expect(screen.queryByText('At most 400 days at a time.')).toBeNull();
+  });
+
+  it('reads other dates typed with a mouse', async () => {
+    mouse();
+    const api = world();
+    renderApp('/o/a/equipment/reports', api);
+    await shown();
+    await choose(screen.getByLabelText('Period'), 'Other dates');
+    await setDay(screen.getByLabelText('First day'), '2026-10-01');
+    await setDay(screen.getByLabelText('Last day'), '2026-10-31');
+    await waitFor(() =>
+      expect(reads(api).at(-1)).toEqual({
+        from: '2026-09-30T22:00:00.000Z',
+        to: '2026-10-31T23:00:00.000Z',
+        step: 'month',
+      }),
+    );
   });
 
   it('shows a five-unit item with two booked all month at 40 %, and its category weighted by capacity', async () => {

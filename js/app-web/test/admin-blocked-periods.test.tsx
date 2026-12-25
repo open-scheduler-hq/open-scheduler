@@ -10,6 +10,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { formatWhen } from '../src/ui/when';
 import { adminApi, bookingTypeOut, resourceOut, STAMPS, sent, workspaceOut } from './admin';
+import { choose, mouse, setDay } from './controls';
 import { type Handler, json, problem, refused } from './fake-api';
 import { renderApp } from './render';
 
@@ -223,6 +224,23 @@ describe('a new blocked period', () => {
       end: '2026-03-29T08:00:00.000Z',
       booking_type_ids: ['bt-lab'],
       node_ids: ['n-scope'],
+      on_violation: 'warn',
+    });
+  });
+
+  it('takes days typed with a mouse, and what happens from its list', async () => {
+    mouse();
+    const fake = api();
+    renderApp(`${BASE}/new`, fake);
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Inventory' } });
+    await setDay(screen.getByLabelText('First day'), '2026-11-01');
+    await setDay(screen.getByLabelText('Last day'), '2026-11-02');
+    await choose(screen.getByLabelText('When a booking falls in it'), 'Allow it with a warning');
+    fireEvent.click(screen.getByRole('button', { name: 'Create blocked period' }));
+    await waitFor(() => expect(sent(fake.requests, 'POST', '/api/v1/blocked-periods')).toHaveLength(1));
+    expect(sent(fake.requests, 'POST', '/api/v1/blocked-periods')[0]?.body).toMatchObject({
+      start: '2026-11-01T04:00:00.000Z',
+      end: '2026-11-03T05:00:00.000Z',
       on_violation: 'warn',
     });
   });

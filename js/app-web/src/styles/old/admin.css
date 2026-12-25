@@ -97,8 +97,7 @@
   margin-top: 0;
 }
 
-.workspace-choices,
-.checkbox-list {
+.workspace-choices {
   display: grid;
 }
 

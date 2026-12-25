@@ -2,6 +2,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { adminApi, calendarOut, page, sent } from './admin';
+import { choose, mouse } from './controls';
 import { type Handler, json, problem } from './fake-api';
 import { renderApp, sessionOut } from './render';
 
@@ -126,6 +127,24 @@ describe('a calendar’s public holidays', () => {
     expect(created(fake)?.holidays).toEqual([
       { country: 'DE', subdivision: null, categories: ['public'], observed: true },
       { country: 'DE', subdivision: 'BE', observed: true },
+    ]);
+  });
+
+  it('takes the country and the region from their lists with a mouse', async () => {
+    mouse();
+    const fake = api();
+    await newCalendar(fake);
+    fireEvent.click(screen.getByRole('button', { name: 'Add public holidays' }));
+    const row = group('Holidays 1');
+    await waitFor(() => expect(row.getByLabelText('Country').getAttribute('aria-disabled')).not.toBe('true'));
+    await choose(row.getByLabelText('Country'), 'Germany');
+    await row.findByLabelText('Catholic holidays');
+    await choose(row.getByLabelText('Region'), 'Bayern');
+    fireEvent.click(row.getByLabelText('Catholic holidays'));
+    fireEvent.click(screen.getByRole('button', { name: 'Create calendar' }));
+    await waitFor(() => expect(created(fake)).toBeDefined());
+    expect(created(fake)?.holidays).toEqual([
+      { country: 'DE', subdivision: 'BY', categories: ['public', 'catholic'], observed: true },
     ]);
   });
 

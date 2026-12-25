@@ -182,7 +182,7 @@ describe('a proposal that can’t be read', () => {
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toMatch(/proposal/i);
     await waitFor(() => expect(app.location()).toBe('/o/a/w/w-1?proposal=p-1'));
-    fireEvent.click(within(alert.parentElement as HTMLElement).getByRole('button', { name: 'Try again' }));
+    fireEvent.click(within(alert.closest('.read-problem') as HTMLElement).getByRole('button', { name: 'Try again' }));
     await screen.findByTestId('form');
     expect(seen.props.form?.draft).toEqual(draft);
     expect(screen.queryByRole('alert')).toBeNull();

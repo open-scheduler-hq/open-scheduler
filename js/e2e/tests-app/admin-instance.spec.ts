@@ -5,7 +5,7 @@
  * shows the environment's server, read-only, whose test email arrives.
  */
 import type { Page } from '@playwright/test';
-import { openFromMenu, openRowActions, openSection } from './admin';
+import { openFromMenu, openSection, rowMenuEntry } from './admin';
 import { invite, mails, newPerson, PEOPLE, personFor, readSeed, signedIn } from './api';
 import { choose } from './controls';
 import { expect, test, watch } from './fixtures';
@@ -48,8 +48,7 @@ test('Alice gives Judy a reset link, which Judy uses in her own browser', async 
 
   await openInstance(page, 'app.instance.users');
   const row = await userRow(page, judy.name, judy.email);
-  await openRowActions(row);
-  await row.getByRole('button', { name: t('app.users.resetLinkButton'), exact: true }).click();
+  await (await rowMenuEntry(row, t('app.users.resetLinkButton'))).click();
   const field = page.getByLabel(t('app.users.resetLink', { email: judy.email }), { exact: true });
   const link = await field.inputValue();
   expect(link).toContain('/reset-password#code=');
@@ -74,8 +73,7 @@ test('Alice disables Ken, whose sign-in is then refused, then deletes him', asyn
 
   await openInstance(page, 'app.instance.users');
   const row = await userRow(page, ken.name, ken.email);
-  await openRowActions(row);
-  await row.getByRole('button', { name: t('app.users.disable'), exact: true }).click();
+  await (await rowMenuEntry(row, t('app.users.disable'))).click();
   await expect(row).toContainText(t('app.members.disabled'));
 
   const request = await newPerson();
@@ -83,15 +81,14 @@ test('Alice disables Ken, whose sign-in is then refused, then deletes him', asyn
   expect(refused.ok()).toBe(false);
   await request.dispose();
 
-  // Deleting him through the folded menu: its question stays in the open menu.
-  // The row redraws after Disable and folds its menu again, so open it until Delete shows (it raced under load).
-  const remove = row.getByRole('button', { name: t('app.users.delete'), exact: true });
+  // Deleting him through the row's menu: its question stays in the open menu.
+  // The row redraws after Disable, which closes its menu, so open it until Delete shows (it raced under load).
   await expect(async () => {
-    await openRowActions(row);
+    const remove = await rowMenuEntry(row, t('app.users.delete'));
     await expect(remove).toBeVisible({ timeout: 1000 });
   }).toPass();
-  await remove.click();
-  await row.getByRole('button', { name: t('app.users.deleteConfirm', { name: ken.name }), exact: true }).click();
+  await (await rowMenuEntry(row, t('app.users.delete'))).click();
+  await (await rowMenuEntry(row, t('app.users.deleteConfirm', { name: ken.name }))).click();
   await expect(page.getByText(t('app.users.deleted', { name: ken.name }))).toBeVisible();
   await expect(row).toHaveCount(0);
 });

@@ -62,9 +62,10 @@ const TYPES = [
 ];
 
 /** An admin's world whose items, tree and marked items the writes change, as the server would. */
-function world(options: EquipmentWorld = {}) {
+/** `laptop`: more of the laptop's field values. */
+function world(options: EquipmentWorld = {}, laptop: Record<string, unknown> = {}) {
   const resources = ADMIN_RESOURCES.map((resource) =>
-    resource.id === 'r-laptop' ? { ...resource, fields: { serial_number: 'L-5' } } : resource,
+    resource.id === 'r-laptop' ? { ...resource, fields: { serial_number: 'L-5', ...laptop } } : resource,
   );
   const nodes = [...ADMIN_NODES];
   const required = [...EQUIPMENT_STATE.required_items];
@@ -484,11 +485,11 @@ describe('the item’s details', () => {
   });
 
   it('label their fields, space them and style the picture’s Remove as the form above does', async () => {
-    await open('?item=r-laptop');
+    await open('?item=r-laptop', world({}, { image: 'f-1' }));
     await screen.findByLabelText('Serial number');
     addSheet();
     const details = document.querySelector('.catalogue-details') as HTMLElement;
-    const picture = within(details).getByText('Picture').closest('.field-label') as HTMLElement;
+    const picture = within(details).getByText('Picture', { selector: 'legend' });
     const name = document.querySelector(`label[for="${input('Name').id}"]`) as HTMLElement;
     expect(getComputedStyle(picture).fontWeight).toBe(getComputedStyle(name).fontWeight);
     const fields = details.querySelector('.custom-fields') as HTMLElement;
@@ -499,11 +500,11 @@ describe('the item’s details', () => {
     expect(remove.textContent).toBe('Remove');
     const button = screen.getByRole('button', { name: 'Delete the item' });
     // The theme says its padding by `padding-block` and `padding-inline`, which happy-dom doesn't read as the sides'.
-    const padding = (style: CSSStyleDeclaration) => `${style.paddingTop} ${style.paddingLeft}`;
+    const padding = (style: CSSStyleDeclaration) =>
+      `${style.getPropertyValue('padding-block')} ${style.getPropertyValue('padding-inline')}`;
     const of = getComputedStyle(button);
-    expect(padding(getComputedStyle(remove))).toBe(
-      `${of.getPropertyValue('padding-block')} ${of.getPropertyValue('padding-inline')}`,
-    );
+    expect(padding(of)).toBe('6px 14px');
+    expect(padding(getComputedStyle(remove))).toBe(padding(of));
     for (const property of [
       'borderTopWidth',
       'borderTopStyle',

@@ -8,27 +8,35 @@
  * browser's zone; a time is sent only when its input's text changed, and a list only when the choice changed, gone ids
  * dropped then.
  */
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Typography from '@mui/material/Typography';
 import type { ApiClient, Problem } from '@open-scheduler/core';
-import { useRef, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { ApiProblem, problemOf, unwrap } from '../api/problems';
 import type { BlockedPeriodIn, BlockedPeriodOut, BlockedPeriodPatch, BookingTypeOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
+import { Actions } from '../ui/actions';
 import { ConfirmButton } from '../ui/confirm-button';
 import { DayField, DayTimeField } from '../ui/day-field';
 import { CheckboxField, Field, FieldGroup, SelectField, TextAreaField } from '../ui/field';
 import { Form } from '../ui/form';
 import { Loaded } from '../ui/loaded';
+import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
 import { formatWhen } from '../ui/when';
 import { readBookingTypes } from './booking-types';
+import { ChoiceLine, ChoiceList } from './choices';
+import { Folded } from './folded';
 import { GoneNote } from './gone-ids';
-import { AdminList, focusAfterRow, rowIn, useFocusLater } from './list';
+import { AdminList, focusAfterRow, Lead, RowRefusal, rowIn, useFocusLater } from './list';
 import { everyPage, PAGE } from './names';
 import { formProblem } from './refusal';
 import { readResourceNames } from './resource-names';
+import { StatusLine } from './status-line';
 import { type TreeRow, treeRows } from './tree';
 import { useWorkspaceAdmin, WorkspaceSection } from './workspace-layout';
 import { allDayOf, dayIn, dayStart, fromLocalInput, nextDay, toLocalInput } from './zoned';
@@ -182,21 +190,29 @@ function Mode(props: {
   onChange(value: 'all' | 'chosen'): void;
 }) {
   return (
-    <div className="choices">
+    <ChoiceList>
       {(['all', 'chosen'] as const).map((value) => (
-        <label key={value} className="choice">
-          <input
-            type="radio"
-            name={props.name}
-            value={value}
-            checked={props.value === value}
-            disabled={props.disabled}
-            onChange={() => props.onChange(value)}
-          />{' '}
-          {props.labels[value]}
-        </label>
+        <ChoiceLine
+          key={value}
+          kind="radio"
+          name={props.name}
+          value={value}
+          label={props.labels[value]}
+          checked={props.value === value}
+          disabled={props.disabled}
+          onChange={() => props.onChange(value)}
+        />
       ))}
-    </div>
+    </ChoiceList>
+  );
+}
+
+/** Said beside the fields in the page's quiet voice. */
+function Hint(props: { children: ReactNode }) {
+  return (
+    <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+      {props.children}
+    </Typography>
   );
 }
 
@@ -271,7 +287,7 @@ export function PeriodFields(props: {
           />
         </>
       )}
-      <p className="field-hint">{t('app.blocked.inZone', { zone })}</p>
+      <Hint>{t('app.blocked.inZone', { zone })}</Hint>
       <FieldGroup name="booking_type_ids" legend={t('app.blocked.types')}>
         <Mode
           name="types_mode"
@@ -281,20 +297,19 @@ export function PeriodFields(props: {
           onChange={setTypesMode}
         />
         {typesMode === 'chosen' && (
-          <div className="choices nested">
+          <ChoiceList nested>
             {choices.types.map((type) => (
-              <label key={type.id} className="choice">
-                <input
-                  type="checkbox"
-                  name="booking_type_ids"
-                  value={type.id}
-                  defaultChecked={period?.booking_type_ids.includes(type.id) ?? false}
-                  disabled={disabled}
-                />{' '}
-                {type.name}
-              </label>
+              <ChoiceLine
+                key={type.id}
+                kind="checkbox"
+                name="booking_type_ids"
+                value={type.id}
+                label={type.name}
+                defaultChecked={period?.booking_type_ids.includes(type.id) ?? false}
+                disabled={disabled}
+              />
             ))}
-          </div>
+          </ChoiceList>
         )}
         <GoneNote count={goneTypes} />
       </FieldGroup>
@@ -307,26 +322,21 @@ export function PeriodFields(props: {
           onChange={setNodesMode}
         />
         {nodesMode === 'chosen' && (
-          <div className="choices nested">
-            <p className="field-hint">{t('app.blocked.entryHint')}</p>
+          <ChoiceList nested>
+            <Hint>{t('app.blocked.entryHint')}</Hint>
             {choices.tree.map((row) => (
-              <label
+              <ChoiceLine
                 key={row.node.id}
-                className="choice"
-                data-depth={row.depth}
-                style={{ paddingInlineStart: `${row.depth * 1.5}em` }}
-              >
-                <input
-                  type="checkbox"
-                  name="node_ids"
-                  value={row.node.id}
-                  defaultChecked={period?.node_ids.includes(row.node.id) ?? false}
-                  disabled={disabled}
-                />{' '}
-                {row.name || t('app.quotas.goneResource')}
-              </label>
+                kind="checkbox"
+                name="node_ids"
+                value={row.node.id}
+                label={row.name || t('app.quotas.goneResource')}
+                depth={row.depth}
+                defaultChecked={period?.node_ids.includes(row.node.id) ?? false}
+                disabled={disabled}
+              />
             ))}
-          </div>
+          </ChoiceList>
         )}
         <GoneNote count={goneNodes} />
       </FieldGroup>
@@ -455,11 +465,7 @@ export function BlockedPeriodsPage() {
             disabled={!admin}
             onConfirm={() => void remove(item)}
           />
-          {refusal?.id === item.id && (
-            <p className="field-error" role="alert">
-              {translator.formatProblem(refusal.problem)}
-            </p>
-          )}
+          {refusal?.id === item.id && <RowRefusal>{translator.formatProblem(refusal.problem)}</RowRefusal>}
         </>
       )}
     />
@@ -467,28 +473,27 @@ export function BlockedPeriodsPage() {
 
   return (
     <WorkspaceSection label="app.workspaceAdmin.blockedPeriods">
-      <p className="list-note" role="status" tabIndex={-1} ref={statusLine}>
-        {note}
-      </p>
-      {admin ? (
-        <div className="admin-toolbar">
-          <Link className="button primary" to={`${base}/blocked-periods/new`}>
-            {t('app.blocked.new')}
-          </Link>
-        </div>
-      ) : (
-        <p className="notice">{t('app.adminWorkspaces.onlyAdmins')}</p>
-      )}
-      <p className="field-hint">{t('app.blocked.inZone', { zone: workspace.time_zone })}</p>
+      <StatusLine ref={statusLine}>{note}</StatusLine>
+      <Lead>
+        {admin ? (
+          <Actions>
+            <Button variant="contained" color="primary" component={Link} to={`${base}/blocked-periods/new`}>
+              {t('app.blocked.new')}
+            </Button>
+          </Actions>
+        ) : (
+          <Notice kind="info">{t('app.adminWorkspaces.onlyAdmins')}</Notice>
+        )}
+        <Hint>{t('app.blocked.inZone', { zone: workspace.time_zone })}</Hint>
+        {read.data?.periods.cut && <Notice kind="warning">{t('app.admin.catalogCut')}</Notice>}
+      </Lead>
       <Loaded loading={read.loading && !read.data} problem={read.problem} reload={read.reload}>
-        {read.data?.periods.cut && <p className="notice">{t('app.admin.catalogCut')}</p>}
         <div ref={listArea}>
           {list(coming, t('app.workspaceAdmin.blockedPeriods'), t('app.blocked.none'))}
           {past.length > 0 && (
-            <details className="past-periods">
-              <summary>{t('app.blocked.past')}</summary>
-              {list(past, t('app.blocked.past'), '')}
-            </details>
+            <Box sx={{ mt: 2 }}>
+              <Folded summary={t('app.blocked.past')}>{list(past, t('app.blocked.past'), '')}</Folded>
+            </Box>
           )}
         </div>
       </Loaded>
@@ -519,7 +524,11 @@ export function NewBlockedPeriodPage() {
       <p>
         <Link to={`${base}/blocked-periods`}>{t('app.blocked.all')}</Link>
       </p>
-      {!admin && <p className="notice">{t('app.adminWorkspaces.onlyAdmins')}</p>}
+      {!admin && (
+        <Lead>
+          <Notice kind="info">{t('app.adminWorkspaces.onlyAdmins')}</Notice>
+        </Lead>
+      )}
       <Loaded loading={choices.loading && !choices.data} problem={choices.problem} reload={choices.reload}>
         {choices.data && (
           <Form onSubmit={create} submit={t('app.blocked.create')} disabled={!admin}>
@@ -603,10 +612,12 @@ export function BlockedPeriodPage() {
   return (
     <Page title={section} documentTitle={t('app.workspaceAdmin.tab', { section, workspace: workspace.name })}>
       {all}
-      <p className="list-note" role="status" tabIndex={-1} ref={statusLine}>
-        {note}
-      </p>
-      {!admin && <p className="notice">{t('app.adminWorkspaces.onlyAdmins')}</p>}
+      <StatusLine ref={statusLine}>{note}</StatusLine>
+      {!admin && (
+        <Lead>
+          <Notice kind="info">{t('app.adminWorkspaces.onlyAdmins')}</Notice>
+        </Lead>
+      )}
       <Loaded
         loading={(read.loading && !period) || (choices.loading && !choices.data)}
         problem={read.problem ?? choices.problem}

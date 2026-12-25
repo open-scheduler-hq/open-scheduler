@@ -29,6 +29,9 @@ packages, the npm packages, the container images and the Helm chart share one ve
   the order the person's language and region have; on a phone, the system's own pickers. A day that is half typed or
   doesn't exist is refused at its field, which says how to write it. Dialogs fill a phone's screen and have a button
   that closes them.
+- **Workspaces, a workspace's page, My bookings and Approvals are rebuilt with the new parts**, and so are the lists,
+  trees, searches, custom fields and the editors for hours, holidays and blocked periods that the settings share. They
+  do what they did.
 - What the app prints is dark on white, also while the page is dark.
 - A booking form that `<os-timeline>`, `<os-list>` or `<os-calendar>` opens takes the colors your page set on that
   view (`--os-background`, `--os-surface`, `--os-text`, `--os-line` and the others), and its light or dark. It showed

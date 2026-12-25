@@ -21,7 +21,7 @@ import { Form } from '../../ui/form';
 import { Loaded } from '../../ui/loaded';
 import { Page } from '../../ui/page';
 import type { BuiltinPageProps } from '../builtin';
-import { Section, useStatus } from '../leave/section';
+import { Section, useStatus } from '../parts/section';
 import { type PlanningClient, type PlanningData, usePlanning } from './data';
 
 type ClientPatch = components['schemas']['ClientPatch'];

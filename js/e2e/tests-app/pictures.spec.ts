@@ -76,7 +76,7 @@ test('a picture is uploaded on the admin form, shows in the tooltip and on the p
   await page.getByLabel(t('app.resources.name'), { exact: true }).fill(microscope);
   const picker = page.locator('.custom-fields .os-image-field');
   const chooseButton = picker.getByLabel(t('ui.form.image_choose'), { exact: true });
-  const error = picker.locator('.os-image-error');
+  const error = page.locator('.custom-fields .os-image-error');
   const refusals: [{ name: string; mimeType: string; buffer: Buffer }, string][] = [
     [
       { name: 'logo.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>') },

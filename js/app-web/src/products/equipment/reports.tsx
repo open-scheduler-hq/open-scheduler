@@ -14,9 +14,9 @@
  * then (the API books a retired item), so such a month is read by day too. An item whose days miss the period, with
  * nothing booked in it, isn't listed.
  */
-import { dateFormat, type Schemas } from '@open-scheduler/core';
+import type { Schemas } from '@open-scheduler/core';
 import { csvQuery, saveDownload } from '@open-scheduler/elements/plugins';
-import { useId, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { AdminList, type Column } from '../../admin/list';
 import { dayIn, dayStart, nextDay } from '../../admin/zoned';
@@ -25,8 +25,9 @@ import { useApi } from '../../api/use-api';
 import { useI18n } from '../../i18n/provider';
 import { useWorkspaceToday } from '../../pages/workspace-today';
 import { guardCell, writeCsv } from '../../people/csv';
+import { type PeriodChoice, periodOf, ReportPeriodFields, useChosenPeriod } from '../../reads/period';
 import { useClients } from '../../session/session';
-import { DayField } from '../../ui/day-field';
+import { SelectField } from '../../ui/field';
 import { Loaded } from '../../ui/loaded';
 import { Page } from '../../ui/page';
 import type { BuiltinPageProps } from '../builtin';
@@ -38,62 +39,15 @@ type UtilizationOut = Schemas['UtilizationOut'];
 type UtilizationValue = Schemas['UtilizationValueOut'];
 type Span = Schemas['UtilizationBucketOut'];
 
-/** The periods offered; `custom` is from one day to another. */
-const CHOICES = ['lastMonth', 'thisMonth', 'thisQuarter', 'thisYear', 'lastQuarter', 'lastYear'] as const;
-export type PeriodChoice = (typeof CHOICES)[number];
-const CUSTOM = 'custom';
-type Choice = PeriodChoice | typeof CUSTOM;
-
-/** The core reads at most this many days at a time. */
-export const MAX_DAYS = 400;
-const DAY_MS = 86_400_000;
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
-
-/** A period of whole days, both included (`YYYY-MM-DD`). */
-export interface Period {
-  first: string;
-  last: string;
-}
-
-/** `day` of `month` (1–12; 0 is the year before's December, a day 0 the month before's last) of `year`. */
-const dayOf = (year: number, month: number, day: number) =>
-  new Date(Date.UTC(year, month - 1, day)).toISOString().slice(0, 10);
-
-/** The days of `choice` when it is `today`: this month, quarter and year until today, the last ones whole. */
-export function periodOf(choice: PeriodChoice, today: string): Period {
-  const [year = 0, month = 1] = today.split('-').map(Number);
-  const quarter = month - ((month - 1) % 3);
-  switch (choice) {
-    case 'lastMonth':
-      return { first: dayOf(year, month - 1, 1), last: dayOf(year, month, 0) };
-    case 'thisMonth':
-      return { first: dayOf(year, month, 1), last: today };
-    case 'thisQuarter':
-      return { first: dayOf(year, quarter, 1), last: today };
-    case 'thisYear':
-      return { first: dayOf(year, 1, 1), last: today };
-    case 'lastQuarter':
-      return { first: dayOf(year, quarter - 3, 1), last: dayOf(year, quarter, 0) };
-    case 'lastYear':
-      return { first: dayOf(year - 1, 1, 1), last: dayOf(year - 1, 12, 31) };
-  }
-}
-
-const isDay = (value: string) => DAY.test(value) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
-
-export type Bounds = { from: string; to: string } | { field: 'first' | 'last'; code: string };
-
-/** The instants a period reads, from its first day's start to the start of the day after its last, in `zone`. */
-export function boundsOf(period: Period, zone: string): Bounds {
-  if (!isDay(period.first)) return { field: 'first', code: 'dayNeeded' };
-  if (!isDay(period.last)) return { field: 'last', code: 'dayNeeded' };
-  if (period.last < period.first) return { field: 'last', code: 'lastBeforeFirst' };
-  const from = dayStart(period.first, zone);
-  const to = dayStart(nextDay(period.last), zone);
-  // As the core counts it: a clock change inside makes 400 days an hour longer or shorter.
-  if (Date.parse(to) - Date.parse(from) > MAX_DAYS * DAY_MS) return { field: 'last', code: 'tooLong' };
-  return { from, to };
-}
+/** The periods offered, beside any two days. */
+const CHOICES: readonly PeriodChoice[] = [
+  'lastMonth',
+  'thisMonth',
+  'thisQuarter',
+  'thisYear',
+  'lastQuarter',
+  'lastYear',
+];
 
 export interface ReportLine {
   /** Unique among the lines: the category's on its row, else the item's. */
@@ -335,15 +289,12 @@ function Report(props: { organization: string; workspace: string; data: Equipmen
   const { t, tag } = useI18n();
   const { library } = useClients();
   const { data, workspace } = props;
-  const id = useId();
   const today = useWorkspaceToday(data.zone);
-  const [choice, setChoice] = useState<Choice>('lastMonth');
-  const [custom, setCustom] = useState<Period>({ first: '', last: '' });
+  const chosen = useChosenPeriod<PeriodChoice>({ first: 'lastMonth', days: periodOf, today, zone: data.zone });
   const [category, setCategory] = useState('');
   const tree = useEquipmentTree(workspace, data);
 
-  const period = choice === CUSTOM ? custom : today ? periodOf(choice, today) : null;
-  const bounds = period ? boundsOf(period, data.zone) : null;
+  const { period, bounds } = chosen;
   const from = bounds && 'from' in bounds ? bounds.from : null;
   const to = bounds && 'to' in bounds ? bounds.to : null;
   const read = useApi(
@@ -392,22 +343,6 @@ function Report(props: { organization: string; workspace: string; data: Equipmen
   const collator = new Intl.Collator(tag);
   const categories = [...data.allCategories].sort((a, b) => collator.compare(a.name, b.name));
 
-  const choose = (value: Choice) => {
-    // Other dates start at the period chosen before.
-    if (value === CUSTOM && period) setCustom(period);
-    setChoice(value);
-  };
-  const span =
-    choice !== CUSTOM && period
-      ? dateFormat(tag, { dateStyle: 'medium', timeZone: 'UTC' }).formatRange(
-          new Date(`${period.first}T00:00:00Z`),
-          new Date(`${period.last}T00:00:00Z`),
-        )
-      : null;
-  const refusal = (field: 'first' | 'last') =>
-    bounds && 'field' in bounds && bounds.field === field
-      ? t(`app.equipment.reports.${bounds.code}`, { days: MAX_DAYS })
-      : undefined;
   const download = () => {
     // The mark tells Excel the file is UTF-8.
     const blob = new Blob(['﻿', reportCsv(shown, tag, t)], { type: 'text/csv;charset=utf-8' });
@@ -455,56 +390,17 @@ function Report(props: { organization: string; workspace: string; data: Equipmen
   return (
     <>
       <div className="people-filters">
-        <div className="field">
-          <label htmlFor={`${id}-period`}>{t('app.equipment.reports.period')}</label>
-          <select
-            id={`${id}-period`}
-            value={choice}
-            aria-describedby={span ? `${id}-span` : undefined}
-            onChange={(event) => choose(event.target.value as Choice)}
-          >
-            {CHOICES.map((item) => (
-              <option key={item} value={item}>
-                {t(`app.equipment.reports.${item}`)}
-              </option>
-            ))}
-            <option value={CUSTOM}>{t('app.equipment.reports.custom')}</option>
-          </select>
-          {span && (
-            <p id={`${id}-span`} className="field-hint">
-              {span}
-            </p>
-          )}
-        </div>
-        {choice === CUSTOM && (
-          <>
-            <DayField
-              name="first"
-              label={t('app.equipment.reports.first')}
-              value={custom.first}
-              error={refusal('first')}
-              onChange={(value) => setCustom((was) => ({ ...was, first: value }))}
-            />
-            <DayField
-              name="last"
-              label={t('app.equipment.reports.last')}
-              value={custom.last}
-              error={refusal('last')}
-              onChange={(value) => setCustom((was) => ({ ...was, last: value }))}
-            />
-          </>
-        )}
-        <div className="field">
-          <label htmlFor={`${id}-category`}>{t('app.equipment.reports.category')}</label>
-          <select id={`${id}-category`} value={category} onChange={(event) => setCategory(event.target.value)}>
-            <option value="">{t('app.equipment.reports.everyCategory')}</option>
-            {categories.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
-              </option>
-            ))}
-          </select>
-        </div>
+        <ReportPeriodFields chosen={chosen} choices={CHOICES} words="app.equipment.reports" />
+        <SelectField
+          name="category"
+          label={t('app.equipment.reports.category')}
+          options={[
+            { value: '', label: t('app.equipment.reports.everyCategory') },
+            ...categories.map((item) => ({ value: item.id, label: item.name })),
+          ]}
+          value={category}
+          onChange={setCategory}
+        />
         <button type="button" className="button" disabled={loading || shown.length === 0} onClick={download}>
           {t('app.equipment.reports.export')}
         </button>

@@ -6,24 +6,30 @@
  * description. A booking type the quota names that's gone is noted, kept through a rename and dropped when the list
  * changes. The quota's page then shows its balances. Without `admin` in the workspace's actions everything is off.
  */
+import Button from '@mui/material/Button';
+import { styled } from '@mui/material/styles';
+import Typography from '@mui/material/Typography';
 import type { ApiClient, Problem } from '@open-scheduler/core';
-import { useRef, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { problemOf, unwrap } from '../api/problems';
 import type { BookingTypeOut, QuotaIn, QuotaOut, QuotaPatch, ResourceTypeOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
+import { Actions } from '../ui/actions';
 import { ConfirmButton } from '../ui/confirm-button';
 import { Field, FieldGroup, SelectField, TextAreaField } from '../ui/field';
 import { Form } from '../ui/form';
 import { Loaded } from '../ui/loaded';
+import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
 import { readBookingTypes } from './booking-types';
 import { readCatalog } from './catalog';
+import { ChoiceLine, ChoiceList } from './choices';
 import { GoneNote } from './gone-ids';
 import { useAdminAccess } from './layout';
-import { AdminList, focusAfterRow, rowIn, useFocusLater } from './list';
+import { AdminList, focusAfterRow, Lead, RowRefusal, rowIn, useFocusLater } from './list';
 import { everyPage, PAGE } from './names';
 import { formatAmount } from './numbers';
 import { Balances } from './quota-balances';
@@ -31,6 +37,7 @@ import { Allowances, CarryOverNow, Grants, Recompute } from './quota-grants';
 import { QuotaSettings, settingsBody } from './quota-settings';
 import { readSubjects } from './quota-subjects';
 import { formProblem } from './refusal';
+import { StatusLine } from './status-line';
 import { useWorkspaceAdmin, WorkspaceSection } from './workspace-layout';
 
 const UNITS = ['days', 'hours', 'working_hours', 'bookings'] as const;
@@ -141,20 +148,19 @@ function QuotaFields(props: {
     <>
       <Field name="name" label={t('app.quotas.name')} required defaultValue={quota?.name ?? ''} disabled={disabled} />
       <FieldGroup name="booking_type_ids" legend={t('app.quotas.bookingTypes')}>
-        <div className="choices">
+        <ChoiceList>
           {props.types.map((type) => (
-            <label key={type.id} className="choice">
-              <input
-                type="checkbox"
-                name="booking_type_ids"
-                value={type.id}
-                defaultChecked={quota?.booking_type_ids.includes(type.id) ?? false}
-                disabled={disabled}
-              />{' '}
-              {type.name}
-            </label>
+            <ChoiceLine
+              key={type.id}
+              kind="checkbox"
+              name="booking_type_ids"
+              value={type.id}
+              label={type.name}
+              defaultChecked={quota?.booking_type_ids.includes(type.id) ?? false}
+              disabled={disabled}
+            />
           ))}
-        </div>
+        </ChoiceList>
         <GoneNote count={gone} />
       </FieldGroup>
       <SelectField
@@ -278,20 +284,20 @@ export function QuotasPage() {
   const names = read.data?.types;
   return (
     <WorkspaceSection label="app.workspaceAdmin.quotas">
-      <p className="list-note" role="status" tabIndex={-1} ref={statusLine}>
-        {note}
-      </p>
-      {admin ? (
-        <div className="admin-toolbar">
-          <Link className="button primary" to={`${base}/quotas/new`}>
-            {t('app.quotas.new')}
-          </Link>
-        </div>
-      ) : (
-        <p className="notice">{t('app.adminWorkspaces.onlyAdmins')}</p>
-      )}
+      <StatusLine ref={statusLine}>{note}</StatusLine>
+      <Lead>
+        {admin ? (
+          <Actions>
+            <Button variant="contained" color="primary" component={Link} to={`${base}/quotas/new`}>
+              {t('app.quotas.new')}
+            </Button>
+          </Actions>
+        ) : (
+          <Notice kind="info">{t('app.adminWorkspaces.onlyAdmins')}</Notice>
+        )}
+        {read.data?.quotas.cut && <Notice kind="warning">{t('app.admin.catalogCut')}</Notice>}
+      </Lead>
       <Loaded loading={read.loading && !read.data} problem={read.problem} reload={read.reload}>
-        {read.data?.quotas.cut && <p className="notice">{t('app.admin.catalogCut')}</p>}
         <div ref={listArea}>
           <AdminList<QuotaOut>
             caption={t('app.workspaceAdmin.quotas')}
@@ -338,11 +344,7 @@ export function QuotasPage() {
                   disabled={!admin}
                   onConfirm={() => void remove(quota)}
                 />
-                {refusal?.id === quota.id && (
-                  <p className="field-error" role="alert">
-                    {translator.formatProblem(refusal.problem)}
-                  </p>
-                )}
+                {refusal?.id === quota.id && <RowRefusal>{translator.formatProblem(refusal.problem)}</RowRefusal>}
               </>
             )}
           />
@@ -373,13 +375,31 @@ export function NewQuotaPage() {
       <p>
         <Link to={`${base}/quotas`}>{t('app.quotas.all')}</Link>
       </p>
-      {!admin && <p className="notice">{t('app.adminWorkspaces.onlyAdmins')}</p>}
+      {!admin && (
+        <Lead>
+          <Notice kind="info">{t('app.adminWorkspaces.onlyAdmins')}</Notice>
+        </Lead>
+      )}
       <Loaded loading={types.loading && !types.data} problem={types.problem} reload={types.reload}>
         <Form onSubmit={create} submit={t('app.quotas.create')} disabled={!admin} notes={{ forbidden: t(FORBIDDEN) }}>
           <QuotaFields quota={null} types={types.data?.items ?? []} resourceTypes={resourceTypes} disabled={!admin} />
         </Form>
       </Loaded>
     </WorkspaceSection>
+  );
+}
+
+const Block = styled('section')({ marginTop: 32 });
+
+/** A part of a quota's page under its form: its balances, its grants. */
+function Part(props: { id: string; title: string; children: ReactNode }) {
+  return (
+    <Block aria-labelledby={props.id}>
+      <Typography variant="h2" id={props.id} sx={{ mb: 1.5 }}>
+        {props.title}
+      </Typography>
+      {props.children}
+    </Block>
   );
 }
 
@@ -456,11 +476,13 @@ export function QuotaPage() {
   return (
     <Page title={section} documentTitle={t('app.workspaceAdmin.tab', { section, workspace: workspace.name })}>
       {all}
-      <p className="list-note" role="status" tabIndex={-1} ref={statusLine}>
-        {note}
-      </p>
-      {!admin && <p className="notice">{t('app.adminWorkspaces.onlyAdmins')}</p>}
-      {privateType && <p className="notice">{t('app.quotas.privateNote')}</p>}
+      <StatusLine ref={statusLine}>{note}</StatusLine>
+      {(!admin || privateType) && (
+        <Lead>
+          {!admin && <Notice kind="info">{t('app.adminWorkspaces.onlyAdmins')}</Notice>}
+          {privateType && <Notice kind="info">{t('app.quotas.privateNote')}</Notice>}
+        </Lead>
+      )}
       <Loaded
         loading={(read.loading && !quota) || (types.loading && !types.data)}
         problem={read.problem ?? types.problem}
@@ -480,8 +502,7 @@ export function QuotaPage() {
             >
               <QuotaFields quota={quota} types={types.data.items} resourceTypes={resourceTypes} disabled={!admin} />
             </Form>
-            <section className="admin-section" aria-labelledby="quota-balances">
-              <h2 id="quota-balances">{t('app.quotas.balances')}</h2>
+            <Part id="quota-balances" title={t('app.quotas.balances')}>
               {subjects.problem ? (
                 <Loaded loading={false} problem={subjects.problem} reload={subjects.reload}>
                   {null}
@@ -489,11 +510,10 @@ export function QuotaPage() {
               ) : (
                 <Balances quota={quota} zone={workspace.time_zone} subjects={subjects.data ?? null} version={version} />
               )}
-            </section>
+            </Part>
             {subjects.data && (
               <>
-                <section className="admin-section" aria-labelledby="quota-grants">
-                  <h2 id="quota-grants">{t('app.grants.title')}</h2>
+                <Part id="quota-grants" title={t('app.grants.title')}>
                   <Grants
                     quota={quota}
                     subjects={subjects.data}
@@ -501,9 +521,8 @@ export function QuotaPage() {
                     disabled={!admin}
                     onChanged={changed}
                   />
-                </section>
-                <section className="admin-section" aria-labelledby="quota-allowances">
-                  <h2 id="quota-allowances">{t('app.allowances.title')}</h2>
+                </Part>
+                <Part id="quota-allowances" title={t('app.allowances.title')}>
                   <Allowances
                     quota={quota}
                     subjects={subjects.data}
@@ -511,17 +530,15 @@ export function QuotaPage() {
                     disabled={!admin}
                     onChanged={changed}
                   />
-                </section>
+                </Part>
                 {quota.carry_over && (
-                  <section className="admin-section" aria-labelledby="quota-carry-over">
-                    <h2 id="quota-carry-over">{t('app.carryOver.title')}</h2>
+                  <Part id="quota-carry-over" title={t('app.carryOver.title')}>
                     <CarryOverNow quota={quota} disabled={!admin} onChanged={changed} />
-                  </section>
+                  </Part>
                 )}
-                <section className="admin-section" aria-labelledby="quota-recompute">
-                  <h2 id="quota-recompute">{t('app.recompute.title')}</h2>
+                <Part id="quota-recompute" title={t('app.recompute.title')}>
                   <Recompute quota={quota} subjects={subjects.data} disabled={!admin} onChanged={changed} />
-                </section>
+                </Part>
               </>
             )}
           </>

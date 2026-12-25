@@ -19,7 +19,7 @@ import { DayField } from '../../ui/day-field';
 import { Field, FieldGroup } from '../../ui/field';
 import { Form } from '../../ui/form';
 import { Loaded } from '../../ui/loaded';
-import { Section, useStatus } from '../leave/section';
+import { Section, useStatus } from '../parts/section';
 import { useStored } from '../use-stored';
 
 type Schemas = components['schemas'];

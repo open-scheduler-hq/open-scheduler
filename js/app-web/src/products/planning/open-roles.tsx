@@ -13,7 +13,7 @@ import { useClients } from '../../session/session';
 import { ConfirmButton } from '../../ui/confirm-button';
 import { Field } from '../../ui/field';
 import { Form } from '../../ui/form';
-import { Section, useStatus } from '../leave/section';
+import { Section, useStatus } from '../parts/section';
 import type { PlanningData, PlanningRole } from './data';
 import { SwapDialog, swappedText } from './swap';
 

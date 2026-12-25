@@ -11,7 +11,7 @@ import { useI18n } from '../../i18n/provider';
 import { Loaded } from '../../ui/loaded';
 import { Page } from '../../ui/page';
 import type { BuiltinPageProps } from '../builtin';
-import { Section, useStatus } from '../leave/section';
+import { Section, useStatus } from '../parts/section';
 import { InEquipmentZone } from './book';
 import { type EquipmentData, useEquipment } from './data';
 import { CategorySettings } from './settings-category';

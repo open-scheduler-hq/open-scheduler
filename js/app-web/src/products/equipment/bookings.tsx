@@ -15,6 +15,7 @@ import { useI18n } from '../../i18n/provider';
 import { type MinePage, MyBookingRow, type MyRow, readMine } from '../../pages/my-bookings';
 import { type Names, readNames } from '../../reads/names';
 import { readAll } from '../../reads/pages';
+import { Rows } from '../../reads/rows';
 import { useClients, useSignedIn } from '../../session/session';
 import { Loaded } from '../../ui/loaded';
 import { Page } from '../../ui/page';
@@ -103,14 +104,14 @@ export function MyBookingsPage(props: BuiltinPageProps) {
           <>
             {state.data.out.length > 0 && (
               <Section title={t('app.equipment.bookings.out')}>
-                <Rows rows={state.data.out} data={data} organization={props.organization} />
+                <BookingRows rows={state.data.out} data={data} organization={props.organization} />
               </Section>
             )}
             <Section title={t('app.equipment.bookings.coming')}>
               {state.data.coming.length === 0 ? (
                 <p>{t('app.equipment.bookings.none')}</p>
               ) : (
-                <Rows rows={state.data.coming} data={data} organization={props.organization} />
+                <BookingRows rows={state.data.coming} data={data} organization={props.organization} />
               )}
             </Section>
             {state.data.qualifications.length > 0 && (
@@ -142,12 +143,12 @@ function titleOf(row: MyRow, data: EquipmentData, unknown: string): string {
   return data.categories.find((category) => category.bookingType === row.booking.booking_type_id)?.name ?? unknown;
 }
 
-function Rows(props: { rows: MyRow[]; data: EquipmentData; organization: string }) {
+function BookingRows(props: { rows: MyRow[]; data: EquipmentData; organization: string }) {
   const { t, tag } = useI18n();
   const { zone } = props.data;
   const moment = new Intl.DateTimeFormat(tag, { timeZone: zone, dateStyle: 'medium', timeStyle: 'short' });
   return (
-    <ul className="booking-list">
+    <Rows>
       {props.rows.map((row) => {
         const { booking } = row;
         const out = isOut(row);
@@ -172,7 +173,7 @@ function Rows(props: { rows: MyRow[]; data: EquipmentData; organization: string 
           />
         );
       })}
-    </ul>
+    </Rows>
   );
 }
 

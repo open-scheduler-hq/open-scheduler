@@ -20,8 +20,8 @@ export function offeredViews(today: boolean): readonly WorkspaceView[] {
   return today ? [...WORKSPACE_VIEWS, 'today'] : WORKSPACE_VIEWS;
 }
 
-export const TIMELINE_SCALES: readonly string[] = ['day', 'week', 'month', 'year'];
-export const CALENDAR_SCALES: readonly string[] = ['day', 'week', 'month', 'year', 'agenda'];
+export const TIMELINE_SCALES = ['day', 'week', 'month', 'year'] as const;
+export const CALENDAR_SCALES = [...TIMELINE_SCALES, 'agenda'] as const;
 
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 

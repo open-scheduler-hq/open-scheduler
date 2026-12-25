@@ -25,9 +25,9 @@ import { SelectField, TextAreaField } from '../../ui/field';
 import { firstControl } from '../../ui/focus';
 import { Form } from '../../ui/form';
 import { Loaded } from '../../ui/loaded';
+import { type BookingIn, type Check, useCheck } from '../parts/use-check';
 import { type LeaveData, type LeavePerson, readPeople } from './data';
 import { type Days, type Part, spanOf } from './dates';
-import { type BookingIn, type Check, useCheck } from './use-check';
 import { leaveWords } from './words';
 
 export interface RequestInitial {
@@ -254,12 +254,14 @@ function RequestForm(props: RequestProps) {
             </div>
             {defs.length > 0 && (
               // The editors keep their own values: what they hold is read again after each change.
-              <div
-                onInput={() => setValues(fields.current?.read() ?? {})}
+              <CustomFields
+                key={typeId}
+                defs={defs}
+                values={initial.fields ?? {}}
+                name="fields"
+                handle={fields}
                 onChange={() => setValues(fields.current?.read() ?? {})}
-              >
-                <CustomFields key={typeId} defs={defs} values={initial.fields ?? {}} name="fields" handle={fields} />
-              </div>
+              />
             )}
             <TextAreaField
               name="description"

@@ -5,6 +5,7 @@
  * weekday (`observed`, on by default). A country's regions and categories are read once, whichever rows use it. A
  * stored country, region or category the server doesn't offer stays offered as itself.
  */
+import Button from '@mui/material/Button';
 import { useEffect, useRef, useState } from 'react';
 import { unwrap } from '../api/problems';
 import type { HolidayCountryDetail, HolidayRegionIn } from '../api/types';
@@ -13,7 +14,9 @@ import { appMessages } from '../i18n';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
 import { FieldGroup, SelectField } from '../ui/field';
+import { ChoiceLine, ChoiceList } from './choices';
 import { formProblem } from './refusal';
+import { FRAMED } from './rows';
 
 function text(data: FormData, name: string): string {
   const value = data.get(name);
@@ -127,7 +130,7 @@ export function HolidaysEditor(props: { defaultValue: readonly HolidayRegionIn[]
         ];
         const categories = [...new Set([...(detail?.categories ?? []), ...row.categories])];
         return (
-          <FieldGroup key={row.id} name={at} legend={t('app.calendars.holidayRow', { n: index + 1 })}>
+          <FieldGroup key={row.id} name={at} legend={t('app.calendars.holidayRow', { n: index + 1 })} sx={FRAMED}>
             <SelectField
               name={`${at}.country`}
               label={t('app.calendars.country')}
@@ -144,52 +147,42 @@ export function HolidaysEditor(props: { defaultValue: readonly HolidayRegionIn[]
               onChange={(value) => change(row.id, { subdivision: value })}
             />
             {categories.length > 0 && (
-              <FieldGroup name={`${at}.categories`} legend={t('app.calendars.categories')} className="checkbox-list">
-                {categories.map((category) => (
-                  <label key={category} className="choice">
-                    <input
-                      type="checkbox"
+              <FieldGroup name={`${at}.categories`} legend={t('app.calendars.categories')}>
+                <ChoiceList sx={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(12rem, 100%), 1fr))' }}>
+                  {categories.map((category) => (
+                    <ChoiceLine
+                      key={category}
+                      kind="checkbox"
                       name={`${at}.categories`}
                       value={category}
+                      label={categoryName(category)}
                       checked={row.categories.includes(category)}
-                      onChange={(event) => {
-                        const on = event.currentTarget.checked;
+                      onChange={(on) =>
                         change(row.id, {
                           categories: on
                             ? [...row.categories, category]
                             : row.categories.filter((item) => item !== category),
-                        });
-                      }}
-                    />{' '}
-                    {categoryName(category)}
-                  </label>
-                ))}
+                        })
+                      }
+                    />
+                  ))}
+                </ChoiceList>
               </FieldGroup>
             )}
-            <label className="choice">
-              <input
-                type="checkbox"
-                name={`${at}.observed`}
-                checked={row.observed}
-                onChange={(event) => change(row.id, { observed: event.currentTarget.checked })}
-              />{' '}
-              {t('app.calendars.observed')}
-            </label>
-            <p>
-              <button
-                type="button"
-                className="button"
-                onClick={() => setRows((current) => current.filter((item) => item.id !== row.id))}
-              >
-                {t('app.calendars.removeHolidays')}
-              </button>
-            </p>
+            <ChoiceLine
+              kind="checkbox"
+              name={`${at}.observed`}
+              label={t('app.calendars.observed')}
+              checked={row.observed}
+              onChange={(observed) => change(row.id, { observed })}
+            />
+            <Button onClick={() => setRows((current) => current.filter((item) => item.id !== row.id))}>
+              {t('app.calendars.removeHolidays')}
+            </Button>
           </FieldGroup>
         );
       })}
-      <button
-        type="button"
-        className="button"
+      <Button
         onClick={() => {
           next += 1;
           setRows((current) => [
@@ -199,7 +192,7 @@ export function HolidaysEditor(props: { defaultValue: readonly HolidayRegionIn[]
         }}
       >
         {t('app.calendars.addHolidays')}
-      </button>
+      </Button>
     </FieldGroup>
   );
 }

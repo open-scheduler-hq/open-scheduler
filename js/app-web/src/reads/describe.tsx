@@ -1,4 +1,6 @@
 /** What a booking or a series is, in one block: the type, the person, the resources, when, the workspace, the fields. */
+import MuiLink from '@mui/material/Link';
+import { styled } from '@mui/material/styles';
 import type { Booking, Series } from '@open-scheduler/core';
 import { Fragment } from 'react';
 import { Link } from 'react-router';
@@ -31,6 +33,16 @@ function fieldLines(item: Booking | Series, names: Names): string[] {
   return lines;
 }
 
+/** Each fact's name at the left, muted, and the fact beside it; a long name wraps, so both fit a phone. */
+const Facts = styled('dl')(({ theme }) => ({
+  display: 'grid',
+  gridTemplateColumns: 'fit-content(40%) minmax(0, 1fr)',
+  gap: '6px 20px',
+  margin: 0,
+  '& > dt': { color: (theme.vars ?? theme).palette.text.secondary },
+  '& > dd': { gridColumn: 2, margin: 0, overflowWrap: 'anywhere' },
+}));
+
 export function Described(props: {
   item: Booking | Series;
   names: Names;
@@ -48,7 +60,7 @@ export function Described(props: {
   const workspace = names.workspace(item.workspace_id) ?? t('app.names.unknown');
   const details = [...fieldLines(item, names), ...(item.description ? [item.description] : [])];
   return (
-    <dl className="described">
+    <Facts className="described">
       {person && (
         <>
           <dt>{t('app.booking.for')}</dt>
@@ -62,7 +74,9 @@ export function Described(props: {
         {resources.map((resource, index) => (
           <Fragment key={resource.id}>
             {index > 0 && ', '}
-            <Link to={resourceLink(organization, resource.id)}>{resource.name}</Link>
+            <MuiLink component={Link} to={resourceLink(organization, resource.id)}>
+              {resource.name}
+            </MuiLink>
           </Fragment>
         ))}
       </dd>
@@ -78,14 +92,14 @@ export function Described(props: {
       )}
       <dt>{t('app.booking.workspace')}</dt>
       <dd>
-        <Link to={workspaceLink(organization, item.workspace_id, item.start, zone)}>{workspace}</Link>
+        <MuiLink component={Link} to={workspaceLink(organization, item.workspace_id, item.start, zone)}>
+          {workspace}
+        </MuiLink>
       </dd>
       {details.length > 0 && <dt>{t('app.booking.details')}</dt>}
       {details.map((line) => (
-        <dd key={line} className="described-field">
-          {line}
-        </dd>
+        <dd key={line}>{line}</dd>
       ))}
-    </dl>
+    </Facts>
   );
 }

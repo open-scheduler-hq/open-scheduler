@@ -157,7 +157,7 @@ describe('a workspace’s assignments for an admin of the workspace only', () =>
     expect([...who.options].map((option) => option.value)).toEqual(['user', 'everyone']);
     fireEvent.change(within(form).getByLabelText('Role'), { target: { value: 'r-lab' } });
     fireEvent.change(within(form).getByRole('combobox', { name: 'Member' }), { target: { value: 'bo' } });
-    fireEvent.click(await within(form).findByRole('option', { name: 'Bob (people)' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Bob (people)' }));
     fireEvent.click(within(form).getByRole('button', { name: 'Add' }));
     await waitFor(() =>
       expect(sent(fake.requests, 'POST', '/api/v1/role-assignments').map((request) => request.body)).toEqual([

@@ -118,7 +118,7 @@ function form(name: string) {
 
 async function pickPerson(within_: HTMLElement, text: string, name: string) {
   fireEvent.change(within(within_).getByRole('combobox', { name: 'Person' }), { target: { value: text } });
-  fireEvent.click(await within(within_).findByRole('option', { name }));
+  fireEvent.click(await screen.findByRole('option', { name }));
 }
 
 function balanceReads(fake: ReturnType<typeof api>, quota = 'q-days') {

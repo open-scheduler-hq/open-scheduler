@@ -138,7 +138,7 @@ describe('the assignments', () => {
     fireEvent.change(within(form).getByLabelText('Who'), { target: { value: kind } });
     if (kind === 'user') {
       fireEvent.change(within(form).getByRole('combobox', { name: 'Member' }), { target: { value: 'bo' } });
-      fireEvent.click(await within(form).findByRole('option', { name: 'Bob' }));
+      fireEvent.click(await screen.findByRole('option', { name: 'Bob' }));
       expect(within(form).getByText('Bob')).toBeTruthy();
     }
     if (kind === 'group') fireEvent.change(within(form).getByLabelText('Group'), { target: { value: 'g-crew' } });

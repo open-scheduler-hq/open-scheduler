@@ -5,9 +5,13 @@
  * The codes come from `GET /api/app/v1/qr-sheet.svg` through the app's client (an `<img>` would send no organization
  * header). The answer is read, never put into the page as markup: each `<symbol>` gives its title, its `viewBox`, its
  * path and its `data-link`, and the page draws them itself. The paper size is a class on the sheet picking a named
- * `@page` rule in the stylesheet (an inline `<style>` is blocked by `style-src 'self'`); print hides the app's chrome.
+ * `@page` rule; print hides everything around the sheet.
  * When the codes hold a loopback address, the page warns that a phone can't open them.
  */
+import Button from '@mui/material/Button';
+import GlobalStyles from '@mui/material/GlobalStyles';
+import { styled } from '@mui/material/styles';
+import Typography from '@mui/material/Typography';
 import { type ReactNode, useState } from 'react';
 import { unwrap } from '../api/problems';
 import type { NodeOut } from '../api/types';
@@ -16,6 +20,7 @@ import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
 import { SelectField } from '../ui/field';
 import { Loaded } from '../ui/loaded';
+import { Notice } from '../ui/notice';
 import { useWorkspaceAdmin, WorkspaceSection } from './workspace-layout';
 
 export const PAPERS = ['a4', 'letter'] as const;
@@ -83,10 +88,59 @@ export function groupsOf(nodes: readonly NodeOut[], separator = ' › '): { id: 
   return found;
 }
 
+/** The papers, and what isn't printed: the app around the page, the page's headings and the controls. */
+const PRINT = (
+  <GlobalStyles
+    styles={{
+      '@page qr-a4': { size: 'A4', margin: '10mm' },
+      '@page qr-letter': { size: 'letter', margin: '0.4in' },
+      '@media print': {
+        'body:has(.qr-sheet) :is(header, nav, h1, .back-link, .qr-controls, .equipment-qr > h2)': { display: 'none' },
+      },
+    }}
+  />
+);
+
+/** The controls' bar: each choice a field with its label above it, its bottom in line with Print's. */
+const Controls = styled('div')({
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'end',
+  gap: '12px 16px',
+  marginBottom: 24,
+  '& > .field': { flex: '0 1 16rem', minWidth: '10rem' },
+  '& > :is(p, .qr-warning)': { flexBasis: '100%', margin: 0 },
+});
+
+const Sheet = styled('div')({
+  display: 'grid',
+  gridTemplateColumns: 'repeat(auto-fill, minmax(42mm, 1fr))',
+  gap: '6mm',
+  '&.paper-a4': { page: 'qr-a4' },
+  '&.paper-letter': { page: 'qr-letter' },
+  '@media print': { color: '#000', background: '#fff' },
+});
+
+const Figure = styled('figure')(({ theme }) => ({
+  margin: 0,
+  textAlign: 'center',
+  breakInside: 'avoid',
+  // The code's own white ground is its quiet zone: rounded, it still has all of it.
+  '& svg': { display: 'block', width: '100%', height: 'auto', borderRadius: 6, shapeRendering: 'crispEdges' },
+  '& figcaption': { display: 'grid', gap: 2, marginTop: 6, fontSize: '0.8125rem' },
+  '& .qr-name': { fontWeight: 600, overflowWrap: 'anywhere' },
+  '& .qr-link': {
+    color: (theme.vars ?? theme).palette.text.secondary,
+    fontSize: '0.6875rem',
+    overflowWrap: 'anywhere',
+    '@media print': { color: 'inherit' },
+  },
+}));
+
 function QrCode(props: { code: Code }) {
   const { code } = props;
   return (
-    <figure className="qr-code">
+    <Figure>
       <svg viewBox={code.viewBox} role="img" aria-label={code.name}>
         <rect width="100%" height="100%" fill="#fff" />
         <path d={code.path} fill="#000" />
@@ -95,7 +149,7 @@ function QrCode(props: { code: Code }) {
         <span className="qr-name">{code.name}</span>
         <span className="qr-link">{code.link}</span>
       </figcaption>
-    </figure>
+    </Figure>
   );
 }
 
@@ -125,7 +179,8 @@ export function QrSheet(props: { workspace: string; node: string | null; childre
   const loopback = codes.data?.some((code) => isLoopback(code.link)) ?? false;
   return (
     <>
-      <div className="qr-controls">
+      {PRINT}
+      <Controls className="qr-controls">
         {props.children}
         <SelectField
           name="paper"
@@ -134,23 +189,23 @@ export function QrSheet(props: { workspace: string; node: string | null; childre
           value={paper}
           onChange={(value) => setPaper(value as Paper)}
         />
-        <button type="button" className="button primary" onClick={() => window.print()}>
+        <Button variant="contained" color="primary" onClick={() => window.print()}>
           {t('app.qr.print')}
-        </button>
+        </Button>
         {loopback && (
-          <p className="qr-warning" role="alert">
+          <Notice kind="warning" role="alert" className="qr-warning">
             {t('app.qr.loopback')}
-          </p>
+          </Notice>
         )}
-      </div>
+      </Controls>
       <Loaded loading={codes.loading} problem={codes.problem} reload={codes.reload}>
-        <div className={`qr-sheet paper-${paper}`}>
+        <Sheet className={`qr-sheet paper-${paper}`}>
           {codes.data?.length === 0 ? (
             <p>{t('app.qr.none')}</p>
           ) : (
             codes.data?.map((code) => <QrCode key={code.resource} code={code} />)
           )}
-        </div>
+        </Sheet>
       </Loaded>
     </>
   );
@@ -175,7 +230,7 @@ export function QrSheetPage() {
   return (
     <WorkspaceSection label="app.workspaceAdmin.qr">
       <QrSheet workspace={workspace.id} node={node || null}>
-        <p className="qr-intro">{t('app.qr.intro')}</p>
+        <Typography>{t('app.qr.intro')}</Typography>
         <SelectField
           name="part"
           label={t('app.qr.part')}

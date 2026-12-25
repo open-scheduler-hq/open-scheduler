@@ -5,6 +5,7 @@
  */
 import { createRegistry, type FieldDef, type FieldEditorContribution, type Registry } from '@open-scheduler/core';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { useRef, useState } from 'react';
 import { Route, Routes } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -12,7 +13,8 @@ import { CustomFields, type CustomFieldsHandle } from '../src/admin/custom-field
 import { formProblem } from '../src/admin/refusal';
 import { Form } from '../src/ui/form';
 import { pluginOut } from './admin';
-import { json } from './fake-api';
+import { choose, dayOf, mouse, setDay } from './controls';
+import { json, refused } from './fake-api';
 import { apiFor, renderTree, sessionOut } from './render';
 
 const DEFS: FieldDef[] = [
@@ -32,6 +34,8 @@ const DEFS: FieldDef[] = [
 ];
 
 let handle: CustomFieldsHandle | null = null;
+/** What the fields held at each change they told of. */
+let told: Record<string, unknown>[] = [];
 
 function Harness(props: { defs: FieldDef[]; next?: FieldDef[]; values?: Record<string, unknown>; refuse?: boolean }) {
   const ref = useRef<CustomFieldsHandle>(null);
@@ -59,6 +63,7 @@ function Harness(props: { defs: FieldDef[]; next?: FieldDef[]; values?: Record<s
           ref.current = value;
           handle = value;
         }}
+        onChange={() => told.push(ref.current?.read() ?? {})}
       />
     </Form>
   );
@@ -86,6 +91,7 @@ function ticketEditor(create: FieldEditorContribution['create']): FieldEditorCon
 
 afterEach(() => {
   handle = null;
+  told = [];
   vi.restoreAllMocks();
 });
 
@@ -119,10 +125,16 @@ describe('CustomFields', () => {
     show({ defs: DEFS, values: { serial: 'S-1' } });
     const serial = (await screen.findByLabelText('Serial')) as HTMLInputElement;
     expect(handle?.changed()).toBe(false);
-    serial.value = 'S-2';
-    fireEvent.input(serial);
+    fireEvent.change(serial, { target: { value: 'S-2' } });
     expect(handle?.changed()).toBe(true);
     expect(handle?.read().serial).toBe('S-2');
+  });
+
+  it('puts a star behind a required field’s name also where a browser can’t keep it from being read out', () => {
+    show({ defs: DEFS });
+    const css = [...document.head.querySelectorAll('style[data-emotion]')].map((style) => style.textContent).join('');
+    // A browser drops the one it doesn't know, and keeps the one before it.
+    expect(css.replaceAll(/\s*([:;/])\s*/g, '$1')).toContain('content:" *";content:" *"/""');
   });
 
   describe('a required yes or no', () => {
@@ -165,6 +177,118 @@ describe('CustomFields', () => {
     });
   });
 
+  describe('the built-in types, on the app’s own fields', () => {
+    const TAGS: FieldDef = {
+      key: 'tags',
+      label: 'Tags',
+      type: 'select',
+      multiple: true,
+      options: ['Laser', 'Optics', 'Vacuum'].map((label) => ({ value: label.toLowerCase(), label })),
+    };
+    const chips = () =>
+      [...document.querySelectorAll('[data-field="fields.tags"] [data-chip]')].map((chip) => chip.textContent);
+
+    it('gives a day as ISO text, typed with a mouse, and tells of each change', async () => {
+      mouse();
+      show({ defs: DEFS, values: { bought: '2026-01-02' } });
+      const bought = await screen.findByLabelText('Bought');
+      expect(dayOf(bought)).toBe('2026-01-02');
+      expect(handle?.changed()).toBe(false);
+      await setDay(bought, '2027-03-04');
+      expect(handle?.read().bought).toBe('2027-03-04');
+      expect(told.at(-1)?.bought).toBe('2027-03-04');
+      expect(handle?.changed()).toBe(true);
+    });
+
+    it('takes one choice from its list with a mouse, and none again', async () => {
+      mouse();
+      show({ defs: DEFS });
+      await choose(await screen.findByLabelText('Room'), 'Room B');
+      expect(handle?.read()).toEqual({ room: 'b', portable: false });
+      expect(told).toHaveLength(1);
+      await choose(screen.getByLabelText('Room'), '');
+      expect(handle?.read()).toEqual({ portable: false });
+      expect(handle?.changed()).toBe(false);
+    });
+
+    it('shows several choices as chips, picked by typing and taken away by the keyboard', async () => {
+      mouse();
+      const user = userEvent.setup();
+      show({ defs: [TAGS], values: { tags: ['vacuum'] } });
+      const tags = await screen.findByRole('combobox', { name: 'Tags' });
+      expect(chips()).toEqual(['Vacuum']);
+      await user.click(tags);
+      await user.keyboard('las{ArrowDown}{Enter}');
+      expect(chips()).toEqual(['Laser', 'Vacuum']);
+      expect(handle?.read()).toEqual({ tags: ['laser', 'vacuum'] });
+      expect(told.at(-1)).toEqual({ tags: ['laser', 'vacuum'] });
+      await user.keyboard('{Backspace}{Backspace}');
+      expect(chips()).toEqual([]);
+      expect(handle?.read()).toEqual({});
+    });
+
+    it('keeps a stored choice that is offered no more among the chips until it is taken away', async () => {
+      show({ defs: [TAGS], values: { tags: ['laser', 'steam'] } });
+      const tags = await screen.findByRole('combobox', { name: 'Tags' });
+      expect(chips()).toEqual(['Laser', 'steam']);
+      expect(handle?.changed()).toBe(false);
+      fireEvent.keyDown(tags, { key: 'Backspace' });
+      expect(handle?.read()).toEqual({ tags: ['laser'] });
+    });
+
+    it('keeps a value of a shape it can’t show until it is edited', async () => {
+      show({ defs: [TAGS], values: { tags: 'laser' } });
+      await screen.findByRole('combobox', { name: 'Tags' });
+      expect(chips()).toEqual([]);
+      expect(handle?.read()).toEqual({ tags: 'laser' });
+      expect(handle?.changed()).toBe(false);
+    });
+
+    it('is off, with its value, where the person may only look', async () => {
+      renderTree(
+        '/o/a/x',
+        apiFor(sessionOut(), undefined, { 'GET /api/v1/plugins': () => json([]) }),
+        <Routes>
+          <Route
+            path="/o/:org/x"
+            element={
+              <CustomFields
+                defs={[...DEFS, TAGS]}
+                values={{ serial: 'S-1', tags: ['laser'] }}
+                name="fields"
+                handle={(value) => {
+                  handle = value;
+                }}
+                readOnly
+              />
+            }
+          />
+        </Routes>,
+      );
+      for (const label of ['Serial', 'Size', 'Portable', 'Bought', 'Room', 'Tags']) {
+        expect([label, ((await screen.findByLabelText(label)) as HTMLInputElement).disabled]).toEqual([label, true]);
+      }
+      expect(handle?.read()).toEqual({ serial: 'S-1', portable: false, tags: ['laser'] });
+    });
+
+    it('gives way to a plugin’s editor for the same type', async () => {
+      const element = document.createElement('input');
+      const registry = createRegistry();
+      registry.add('fieldEditors', {
+        ...ticketEditor(() => ({
+          element,
+          value: 'from the plugin',
+          focus: () => element.focus(),
+          onChange: () => undefined,
+        })),
+        type: 'text',
+      });
+      show({ defs: [{ key: 'serial', label: 'Serial', type: 'text' }] }, [pluginOut('demo')], registry);
+      expect(await screen.findByLabelText('Serial')).toBe(element);
+      expect(handle?.read()).toEqual({ serial: 'from the plugin' });
+    });
+  });
+
   it('uses a plugin’s editor for its type', async () => {
     const element = document.createElement('input');
     const registry = createRegistry();
@@ -179,6 +303,37 @@ describe('CustomFields', () => {
     );
     expect(await screen.findByLabelText('Ticket')).toBe(element);
     expect(handle?.read()).toEqual({ ticket: 'APO-7' });
+  });
+
+  it('tells of a change in a plugin’s editor', async () => {
+    let heard: () => void = () => undefined;
+    const element = document.createElement('input');
+    const registry = createRegistry();
+    registry.add(
+      'fieldEditors',
+      ticketEditor(() => ({
+        element,
+        get value() {
+          return element.value;
+        },
+        set value(value: unknown) {
+          element.value = String(value);
+        },
+        focus: () => element.focus(),
+        onChange: (listener) => {
+          heard = listener;
+        },
+      })),
+    );
+    show(
+      { defs: [{ key: 'ticket', label: 'Ticket', type: 'demo.ticket' }] },
+      [pluginOut('demo', { field_types: ['demo.ticket'] })],
+      registry,
+    );
+    await screen.findByLabelText('Ticket');
+    element.value = 'APO-8';
+    act(() => heard());
+    expect(told).toEqual([{ ticket: 'APO-8' }]);
   });
 
   it('shows a plugin type without an editor as JSON, and says so', async () => {
@@ -287,8 +442,7 @@ describe('CustomFields', () => {
       registry,
     );
     const serial = (await screen.findByLabelText('Serial')) as HTMLInputElement;
-    serial.value = 'X';
-    fireEvent.input(serial);
+    fireEvent.change(serial, { target: { value: 'X' } });
     fireEvent.click(screen.getByRole('button', { name: 'Switch' }));
     await screen.findByLabelText('Colour');
     expect(destroy).toHaveBeenCalledTimes(1);
@@ -312,14 +466,19 @@ describe('people and groups (M8 spec §2.1)', () => {
     },
   };
 
-  it('names the stored people and finds more through the library’s search', async () => {
-    const defs: FieldDef[] = [{ key: 'qualified', label: 'Qualified', type: 'principals' }];
-    show({ defs, values: { qualified: [{ kind: 'user', id: 'u-ann' }] } }, [], createRegistry(), routes);
+  const QUALIFIED: FieldDef[] = [{ key: 'qualified', label: 'Qualified', type: 'principals' }];
+  const chips = () => [...document.querySelectorAll('[data-chip]')].map((chip) => chip.textContent);
+
+  it('names the stored people and finds more through the library’s search, with keys alone', async () => {
+    const user = userEvent.setup();
+    show({ defs: QUALIFIED, values: { qualified: [{ kind: 'user', id: 'u-ann' }] } }, [], createRegistry(), routes);
     await screen.findByText('Ann');
-    const search = document.querySelector<HTMLInputElement>('.osf-principals-search');
-    expect(search).not.toBeNull();
-    fireEvent.input(search as HTMLInputElement, { target: { value: 'bo' } });
-    fireEvent.click(await screen.findByRole('button', { name: 'Bob' }, { timeout: 2000 }));
+    const search = screen.getByRole('combobox', { name: 'Qualified' });
+    act(() => search.focus());
+    await user.keyboard('bo');
+    await screen.findByRole('option', { name: 'Bob' }, { timeout: 5000 });
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect(chips()).toEqual(['Ann', 'Bob']);
     expect(handle?.read()).toEqual({
       qualified: [
         { kind: 'user', id: 'u-ann' },
@@ -327,5 +486,41 @@ describe('people and groups (M8 spec §2.1)', () => {
       ],
     });
     expect(handle?.changed()).toBe(true);
+    expect(told).toHaveLength(1);
+  });
+
+  it('asks only from two characters on', async () => {
+    const asked: string[] = [];
+    show({ defs: QUALIFIED }, [], createRegistry(), {
+      'GET /api/v1/principals': (request: { query: URLSearchParams }) => {
+        asked.push(request.query.get('query') ?? '');
+        return json(PEOPLE);
+      },
+    });
+    const search = await screen.findByRole('combobox', { name: 'Qualified' });
+    act(() => search.focus());
+    fireEvent.change(search, { target: { value: 'b' } });
+    fireEvent.change(search, { target: { value: 'bo' } });
+    await screen.findByRole('option', { name: 'Bob' }, { timeout: 5000 });
+    expect(asked).toEqual(['bo']);
+  });
+
+  it('says that a search didn’t work, and is read-only with its people where they can’t be looked up', async () => {
+    const value = [{ kind: 'user', id: 'u-ann' }];
+    const failing = show({ defs: QUALIFIED }, [], createRegistry(), {
+      'GET /api/v1/principals': () => refused(403, 'forbidden'),
+    });
+    const search = await screen.findByRole('combobox', { name: 'Qualified' });
+    act(() => search.focus());
+    fireEvent.change(search, { target: { value: 'bo' } });
+    expect(await screen.findByText(/^The search didn’t work/, {}, { timeout: 5000 })).toBeTruthy();
+    failing.unmount();
+    show({ defs: QUALIFIED, values: { qualified: value } }, [], createRegistry(), {
+      'GET /api/v1/principals': () => refused(501, 'principals.unsupported'),
+    });
+    expect(await screen.findByText(/can’t be looked up here/)).toBeTruthy();
+    expect((screen.getByRole('combobox', { name: 'Qualified' }) as HTMLInputElement).disabled).toBe(true);
+    expect(chips()).toEqual(['u-ann']);
+    expect(handle?.read()).toEqual({ qualified: value });
   });
 });

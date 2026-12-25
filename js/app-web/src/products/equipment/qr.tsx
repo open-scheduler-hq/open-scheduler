@@ -4,6 +4,7 @@
  * the sheet (`qr.too_many`), and the page says to print a site or a group at a time. A group is named with the groups
  * above it, joined by " / " as the Catalogue names a place.
  */
+import Typography from '@mui/material/Typography';
 import { useId } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router';
 import { groupsOf, QrSheet } from '../../admin/qr-sheet';
@@ -43,7 +44,7 @@ export function QrView(props: CatalogueViewProps) {
       </p>
       <h2 id={titleId}>{t('app.equipment.admin.qr')}</h2>
       <QrSheet workspace={props.workspace} node={node}>
-        <p className="qr-intro">{t('app.equipment.qr.intro')}</p>
+        <Typography>{t('app.equipment.qr.intro')}</Typography>
         <SelectField
           name="part"
           label={t('app.equipment.qr.part')}

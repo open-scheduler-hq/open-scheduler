@@ -84,3 +84,30 @@ export function dayOf(field: HTMLElement): string {
   if (!holder) throw new Error('not a field of a day or a time');
   return holder.value;
 }
+
+/** The open menu's entry `name`, or null. */
+export const menuEntry = (name: string) => screen.queryByRole('menuitem', { name });
+
+/** Opens a row's menu of actions ("Actions for Bob"), when it has one; another row's, if it is open, closes. */
+export async function openRowMenu(row: HTMLElement): Promise<void> {
+  const open = screen.queryByRole('menu');
+  if (open) {
+    fireEvent.keyDown(open, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+  }
+  const button = within(row).queryByRole('button', { name: /^Actions for/ });
+  if (!button) return;
+  button.focus(); // as a press does, for the menu to give the focus back
+  fireEvent.click(button);
+  await screen.findByRole('menu');
+}
+
+/** Presses `name` in a row's open menu, and waits until it has closed or, where the action asks first, asks. */
+export async function pressInMenu(name: string): Promise<void> {
+  const entry = screen.getByRole('menuitem', { name });
+  fireEvent.click(entry);
+  await waitFor(() => {
+    if (screen.queryByRole('menuitem', { name: 'Keep it' })) return;
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+}

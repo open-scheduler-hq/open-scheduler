@@ -12,6 +12,7 @@ import type { components } from '../src/api/products-schema';
 import { forbiddenIn } from '../src/products/equipment/admin-words';
 import { NARROW_PX } from '../src/shell/narrow';
 import { sent } from './admin';
+import { menuEntry, openRowMenu, pressInMenu } from './controls';
 import { appCss } from './css';
 import { EQUIPMENT_WORKSPACE } from './equipment';
 import { ADMIN_NODES, adminWorld, pageText } from './equipment-admin';
@@ -243,9 +244,8 @@ describe('the sites', () => {
     sites.getAllByText(/./, { selector: '.equipment-site-name' }).map((item: HTMLElement) => item.textContent);
   const site = async (name: string) => {
     const sites = await section('Sites');
-    const row = within(sites.getByText(name, { selector: '.equipment-site-name' }).closest('li') as HTMLElement);
-    fireEvent.click(row.getByRole('button', { name: `Actions for ${name}` }));
-    return { sites, row };
+    await openRowMenu(sites.getByText(name, { selector: '.equipment-site-name' }).closest('li') as HTMLElement);
+    return { sites };
   };
 
   it('lists the tree’s top groups in its order, not its items', async () => {
@@ -276,8 +276,8 @@ describe('the sites', () => {
 
   it('renames one', async () => {
     const { api } = await openSettings();
-    const { sites, row } = await site('North');
-    fireEvent.click(row.getByRole('button', { name: 'Rename' }));
+    const { sites } = await site('North');
+    await pressInMenu('Rename');
     const form = within(sites.getByRole('form', { name: 'Rename North' }));
     fireEvent.change(form.getByLabelText('Name'), { target: { value: 'North campus' } });
     fireEvent.click(form.getByRole('button', { name: 'Save' }));
@@ -291,8 +291,8 @@ describe('the sites', () => {
     const { api } = await openSettings();
     const north = await site('North');
     // Room Ada, an item, comes after North at the top level: North is the last site.
-    expect((north.row.getByRole('button', { name: 'Move down' }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(north.row.getByRole('button', { name: 'Move up' }));
+    expect(menuEntry('Move down')?.getAttribute('aria-disabled')).toBe('true');
+    await pressInMenu('Move up');
     expect(await north.sites.findByText('Moved North.')).toBeTruthy();
     expect(sent(api.requests, 'PATCH', '/api/v1/nodes/n-north').map((request) => request.body)).toEqual([
       { parent_id: null, position: 0 },
@@ -316,8 +316,8 @@ describe('the sites', () => {
     const { api } = await openSettings(
       world({ more: { 'GET /api/v1/workspaces/{workspace_id}/nodes': () => json(nodes) } }),
     );
-    const { row } = await site('A');
-    fireEvent.click(row.getByRole('button', { name: 'Move down' }));
+    await site('A');
+    await pressInMenu('Move down');
     await waitFor(() => expect(sent(api.requests, 'PATCH', '/api/v1/nodes/n-a')).toHaveLength(1));
     // Among Room Ada and B (without A itself), after B.
     expect(sent(api.requests, 'PATCH', '/api/v1/nodes/n-a')[0]?.body).toEqual({ parent_id: null, position: 2 });
@@ -326,12 +326,12 @@ describe('the sites', () => {
   it('removes an empty one, and says how many entries keep another', async () => {
     const { api } = await openSettings();
     const main = await site('Main');
-    fireEvent.click(main.row.getByRole('button', { name: 'Remove' }));
-    fireEvent.click(main.row.getByRole('button', { name: 'Remove the site' }));
+    await pressInMenu('Remove');
+    await pressInMenu('Remove the site');
     expect(await main.sites.findByText('2 entries are still in this group: move or remove them first.')).toBeTruthy();
     const north = await site('North');
-    fireEvent.click(north.row.getByRole('button', { name: 'Remove' }));
-    fireEvent.click(north.row.getByRole('button', { name: 'Remove the site' }));
+    await pressInMenu('Remove');
+    await pressInMenu('Remove the site');
     expect(await north.sites.findByText('One entry is still in this group: move or remove them first.')).toBeTruthy();
     expect(sent(api.requests, 'DELETE', '/api/v1/plugins/products/equipment/groups/n-north')).toHaveLength(1);
   });
@@ -357,8 +357,8 @@ describe('the sites', () => {
     });
     await openSettings(api);
     const south = await site('South');
-    fireEvent.click(south.row.getByRole('button', { name: 'Remove' }));
-    fireEvent.click(south.row.getByRole('button', { name: 'Remove the site' }));
+    await pressInMenu('Remove');
+    await pressInMenu('Remove the site');
     expect(await south.sites.findByText('Removed South.')).toBeTruthy();
     await waitFor(() => expect(south.sites.queryByText('South', { selector: '.equipment-site-name' })).toBeNull());
   });

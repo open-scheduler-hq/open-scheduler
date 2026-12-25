@@ -5,12 +5,17 @@
  * 00:00 (a time field can't show 24:00). Controls are named by the body's paths (`weeks.1.from`,
  * `weeks.0.days.mon.2.end`), and each day is a field (`weeks.0.days.mon`), so the server's errors land at them.
  */
+import Button from '@mui/material/Button';
+import { styled } from '@mui/material/styles';
+import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import type { WeekPatternIn } from '../api/types';
 import { useI18n } from '../i18n/provider';
+import { Actions } from '../ui/actions';
 import { DayField, TimeField } from '../ui/day-field';
 import { FieldGroup } from '../ui/field';
 import { formProblem } from './refusal';
+import { FRAMED, Line, RemoveHours } from './rows';
 
 export const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
 export type Day = (typeof DAYS)[number];
@@ -115,6 +120,36 @@ function patternOf(week: WeekPatternIn): Pattern {
   return { id: fresh(), from: week.from ?? '', days };
 }
 
+/** A pattern: a fieldset in a frame, as a `FieldGroup` in one is; it is no field itself, only its days are. */
+const PatternFrame = styled('fieldset')(({ theme }) => ({
+  ...theme.unstable_sx(FRAMED),
+  minWidth: 0,
+  margin: '0 0 12px',
+  '& > legend': { ...theme.typography.subtitle1, float: 'left', width: '100%', padding: 0, marginBottom: 10 },
+  '& > legend ~ *': { clear: 'both' },
+}));
+
+/** The days under each other, a hairline between two; where there is room, a day's name stands beside its hours. */
+const DayList = styled('div')(({ theme }) => ({
+  containerType: 'inline-size',
+  marginBlock: 12,
+  '& > fieldset': { paddingBlock: 10, borderTop: `1px solid ${(theme.vars ?? theme).palette.divider}` },
+  // Below the line, not in it, as a fieldset draws it.
+  '& > fieldset > legend': { float: 'left', width: '100%', marginBottom: 6 },
+  '& > fieldset > legend + *': { clear: 'both' },
+  '& > fieldset > button': { marginTop: 8 },
+  '& > fieldset > p': { margin: 0 },
+  '@container (min-width: 410px)': {
+    '& > fieldset > legend': { width: '6.25rem', marginBottom: 0 },
+    '& > fieldset > legend + *': { clear: 'none' },
+    '& > fieldset > :not(legend)': { marginInlineStart: '6.25rem' },
+    // A day off: its line and "Add hours" side by side, the name in line with them.
+    '& > fieldset:has(> p) > legend': { paddingTop: 8 },
+    '& > fieldset > p': { float: 'left', marginInline: '0 12px', paddingTop: 7 },
+    '& > fieldset > p + button': { marginTop: 0, marginInlineStart: 0 },
+  },
+}));
+
 export function WeekEditor(props: { name: string; defaultValue: readonly WeekPatternIn[] }) {
   const { t, tag } = useI18n();
   const [patterns, setPatterns] = useState<Pattern[]>(() =>
@@ -131,7 +166,7 @@ export function WeekEditor(props: { name: string; defaultValue: readonly WeekPat
       {patterns.map((pattern, index) => {
         const at = `${props.name}.${index}`;
         return (
-          <fieldset key={pattern.id} className="week-pattern">
+          <PatternFrame key={pattern.id}>
             <legend>{index === 0 ? t('app.calendars.always') : t('app.calendars.fromDate')}</legend>
             <input type="hidden" name={`${at}.pattern`} value="1" />
             {index > 0 && (
@@ -145,12 +180,16 @@ export function WeekEditor(props: { name: string; defaultValue: readonly WeekPat
                 }}
               />
             )}
-            <div className="week-days">
+            <DayList>
               {DAYS.map((day, dayIndex) => (
-                <FieldGroup key={day} name={`${at}.days.${day}`} legend={dayName(tag, dayIndex)} className="week-day">
-                  {pattern.days[day].length === 0 && <p className="field-hint">{t('app.calendars.dayOff')}</p>}
+                <FieldGroup key={day} name={`${at}.days.${day}`} legend={dayName(tag, dayIndex)}>
+                  {pattern.days[day].length === 0 && (
+                    <Typography component="p" variant="body2" sx={{ color: 'text.secondary' }}>
+                      {t('app.calendars.dayOff')}
+                    </Typography>
+                  )}
                   {pattern.days[day].map((interval, position) => (
-                    <div key={interval.id} className="week-hours">
+                    <Line key={interval.id}>
                       <TimeField
                         name={`${at}.days.${day}.${position}.start`}
                         label={t('app.calendars.start')}
@@ -173,31 +212,23 @@ export function WeekEditor(props: { name: string; defaultValue: readonly WeekPat
                           );
                         }}
                       />
-                      <button
-                        type="button"
-                        className="button"
+                      <RemoveHours
                         onClick={() =>
                           changeDay(pattern.id, day, (hours) => hours.filter((item) => item.id !== interval.id))
                         }
-                      >
-                        {t('app.calendars.removeHours')}
-                      </button>
-                    </div>
+                      />
+                    </Line>
                   ))}
-                  <button
-                    type="button"
-                    className="button"
+                  <Button
                     onClick={() => changeDay(pattern.id, day, (hours) => [...hours, { id: fresh(), ...NINE_TO_FIVE }])}
                   >
                     {t('app.calendars.addHours')}
-                  </button>
+                  </Button>
                 </FieldGroup>
               ))}
-            </div>
-            <div className="admin-toolbar">
-              <button
-                type="button"
-                className="button"
+            </DayList>
+            <Actions>
+              <Button
                 onClick={() =>
                   change(pattern.id, (item) => {
                     const days = { ...item.days };
@@ -209,27 +240,19 @@ export function WeekEditor(props: { name: string; defaultValue: readonly WeekPat
                 }
               >
                 {t('app.calendars.copyMonday')}
-              </button>
+              </Button>
               {index > 0 && (
-                <button
-                  type="button"
-                  className="button"
-                  onClick={() => setPatterns((current) => current.filter((item) => item.id !== pattern.id))}
-                >
+                <Button onClick={() => setPatterns((current) => current.filter((item) => item.id !== pattern.id))}>
                   {t('app.calendars.removePattern')}
-                </button>
+                </Button>
               )}
-            </div>
-          </fieldset>
+            </Actions>
+          </PatternFrame>
         );
       })}
-      <button
-        type="button"
-        className="button"
-        onClick={() => setPatterns((current) => [...current, patternOf({ from: null, days: OFFICE_WEEK.days })])}
-      >
+      <Button onClick={() => setPatterns((current) => [...current, patternOf({ from: null, days: OFFICE_WEEK.days })])}>
         {t('app.calendars.addPattern')}
-      </button>
+      </Button>
     </div>
   );
 }

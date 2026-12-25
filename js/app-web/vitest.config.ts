@@ -18,5 +18,10 @@ export default defineConfig({
       { find: '@open-scheduler/react', replacement: source('../react/src/index.ts') },
     ],
   },
-  test: { environment: 'happy-dom', setupFiles: ['test/setup.ts'] },
+  test: {
+    environment: 'happy-dom',
+    setupFiles: ['test/setup.ts'],
+    // A form filled in key by key, with its lists and calendars, takes seconds on a busy machine: five are too few.
+    testTimeout: 15_000,
+  },
 });

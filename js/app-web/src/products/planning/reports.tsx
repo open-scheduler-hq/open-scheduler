@@ -28,13 +28,12 @@ import { useApi } from '../../api/use-api';
 import { useI18n } from '../../i18n/provider';
 import { useWorkspaceToday } from '../../pages/workspace-today';
 import { guardCell, writeCsv } from '../../people/csv';
+import { type Period, periodOf, ReportPeriodFields, useChosenPeriod } from '../../reads/period';
 import { useClients } from '../../session/session';
-import { DayField } from '../../ui/day-field';
 import { Loaded } from '../../ui/loaded';
 import { Page } from '../../ui/page';
 import { productBase } from '../addresses';
 import type { BuiltinPageProps } from '../builtin';
-import { boundsOf, MAX_DAYS, type Period, periodOf } from '../equipment/reports';
 import {
   type PlanningClient,
   type PlanningData,
@@ -50,11 +49,9 @@ type HoursOut = components['schemas']['open_scheduler_products__planning__hours_
 /** A bucket's length, the same in both reads: a week or a month of the plan's zone. */
 export type Step = HoursOut['step'];
 
-/** The periods offered; `custom` is from one day to another. */
+/** The periods offered, beside any two days. */
 const CHOICES = ['thisMonth', 'lastMonth', 'thisQuarter', 'lastQuarter', 'thisYear'] as const;
 export type PlanningChoice = (typeof CHOICES)[number];
-const CUSTOM = 'custom';
-type Choice = PlanningChoice | typeof CUSTOM;
 
 /** What utilization is shown per. */
 const GROUPINGS = ['people', 'teams', 'jobRoles'] as const;
@@ -68,7 +65,7 @@ const firstOf = (year: number, month: number) => new Date(Date.UTC(year, month -
 
 /**
  * The days of `choice` when it is `today`. This month, quarter and year are whole, since a plan looks ahead: each is
- * the last one as of the next one's first day. Last month and quarter are Equipment's.
+ * the last one as of the next one's first day. Last month and quarter are every report's.
  */
 export function planningPeriod(choice: PlanningChoice, today: string): Period {
   if (choice === 'lastMonth' || choice === 'lastQuarter') return periodOf(choice, today);
@@ -390,13 +387,16 @@ function Report(props: { organization: string; data: PlanningData }) {
   const { data } = props;
   const id = useId();
   const today = useWorkspaceToday(data.zone);
-  const [choice, setChoice] = useState<Choice>('thisMonth');
-  const [custom, setCustom] = useState<Period>({ first: '', last: '' });
+  const chosen = useChosenPeriod<PlanningChoice>({
+    first: 'thisMonth',
+    days: planningPeriod,
+    today,
+    zone: data.zone,
+  });
   const [grouping, setGrouping] = useState<Grouping>('people');
   const people = usePlanPeople(data);
 
-  const period = choice === CUSTOM ? custom : today ? planningPeriod(choice, today) : null;
-  const bounds = period ? boundsOf(period, data.zone) : null;
+  const { period, bounds } = chosen;
   const read =
     period && bounds && 'from' in bounds
       ? { from: bounds.from, to: bounds.to, first: period.first, after: nextDay(period.last), step: stepOf(period) }
@@ -442,66 +442,12 @@ function Report(props: { organization: string; data: PlanningData }) {
   const projects = useMemo(() => (planned ? projectLines(planned, data) : []), [planned, data]);
   const clients = useMemo(() => clientLines(projects, data), [projects, data]);
 
-  const choose = (value: Choice) => {
-    // Other dates start at the period chosen before.
-    if (value === CUSTOM && period) setCustom(period);
-    setChoice(value);
-  };
-  const span =
-    choice !== CUSTOM && period
-      ? dateFormat(tag, { dateStyle: 'medium', timeZone: 'UTC' }).formatRange(
-          new Date(`${period.first}T00:00:00Z`),
-          new Date(`${period.last}T00:00:00Z`),
-        )
-      : null;
-  const refusal = (field: 'first' | 'last') =>
-    bounds && 'field' in bounds && bounds.field === field
-      ? t(`app.planning.reports.${bounds.code}`, { days: MAX_DAYS })
-      : undefined;
   const named = (file: string) => `planning-${file}-${period?.first}-${period?.last}.csv`;
 
   return (
     <>
       <div className="people-filters">
-        <div className="field">
-          <label htmlFor={`${id}-period`}>{t('app.planning.reports.period')}</label>
-          <select
-            id={`${id}-period`}
-            value={choice}
-            aria-describedby={span ? `${id}-span` : undefined}
-            onChange={(event) => choose(event.target.value as Choice)}
-          >
-            {CHOICES.map((item) => (
-              <option key={item} value={item}>
-                {t(`app.planning.reports.${item}`)}
-              </option>
-            ))}
-            <option value={CUSTOM}>{t('app.planning.reports.custom')}</option>
-          </select>
-          {span && (
-            <p id={`${id}-span`} className="field-hint">
-              {span}
-            </p>
-          )}
-        </div>
-        {choice === CUSTOM && (
-          <>
-            <DayField
-              name="first"
-              label={t('app.planning.reports.first')}
-              value={custom.first}
-              error={refusal('first')}
-              onChange={(value) => setCustom((was) => ({ ...was, first: value }))}
-            />
-            <DayField
-              name="last"
-              label={t('app.planning.reports.last')}
-              value={custom.last}
-              error={refusal('last')}
-              onChange={(value) => setCustom((was) => ({ ...was, last: value }))}
-            />
-          </>
-        )}
+        <ReportPeriodFields chosen={chosen} choices={CHOICES} words="app.planning.reports" />
         <div className="field">
           <label htmlFor={`${id}-grouping`}>{t('app.planning.reports.per')}</label>
           <select

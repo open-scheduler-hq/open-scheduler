@@ -15,7 +15,7 @@ import { useClients } from '../../session/session';
 import { CheckboxField, SelectField } from '../../ui/field';
 import { Form } from '../../ui/form';
 import { Loaded } from '../../ui/loaded';
-import { Section, useStatus } from '../leave/section';
+import { Section, useStatus } from '../parts/section';
 import { useStored } from '../use-stored';
 import type { EquipmentCategory, Handover } from './data';
 import type { SettingsViewProps } from './settings';

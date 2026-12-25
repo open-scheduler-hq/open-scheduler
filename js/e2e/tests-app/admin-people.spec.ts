@@ -75,8 +75,15 @@ test('Alice invites Hank, gives his group a role, and Hank books', async ({ page
   await page.getByLabel(t('app.groups.name'), { exact: true }).fill(crew);
   await page.getByRole('button', { name: t('app.groups.create'), exact: true }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(crew);
-  await page.getByRole('combobox', { name: t('app.groups.addMember') }).fill(hank.name);
-  await page.getByRole('option', { name: hank.name, exact: true }).click();
+  const finder = page.getByRole('combobox', { name: t('app.groups.addMember') });
+  await finder.fill(hank.name);
+  const option = page.getByRole('option', { name: hank.name, exact: true });
+  await expect(option).toBeVisible();
+  // The list opens below the whole field, so its label, what is typed and the line under it stay in sight.
+  const field = await finder.locator('xpath=ancestor::*[contains(@class, "field")][1]').boundingBox();
+  const list = await page.getByRole('listbox').boundingBox();
+  expect(list?.y).toBeGreaterThanOrEqual((field?.y ?? 0) + (field?.height ?? 0) - 1);
+  await option.click();
   await expect(page.getByRole('list', { name: t('app.groups.membersOf') })).toContainText(hank.name);
   await page.getByRole('button', { name: t('app.groups.giveRole'), exact: true }).click();
   const give = page.getByRole('form', { name: t('app.groups.giveRole') });

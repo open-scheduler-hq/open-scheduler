@@ -12,11 +12,19 @@
  * An assistant's proposal (`?proposal=`) that is gone says so and leaves the address; one that can't be read for
  * another reason (a 5xx, the network) says why and offers "Try again", keeping the address.
  */
+import AddOutlined from '@mui/icons-material/AddOutlined';
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import { styled } from '@mui/material/styles';
+import ToggleButton from '@mui/material/ToggleButton';
+import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
+import Typography from '@mui/material/Typography';
 import type { Filter, Problem } from '@open-scheduler/core';
 import { Balances, BookingForm, BookingList, Timeline } from '@open-scheduler/react';
 import { Calendar } from '@open-scheduler/react/calendar';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
+import { StatusLine } from '../admin/status-line';
 import { unwrap } from '../api/problems';
 import type { AiProposeOut } from '../api/types';
 import { useApi } from '../api/use-api';
@@ -25,6 +33,7 @@ import { useClients, useSession } from '../session/session';
 import { useNarrow } from '../shell/narrow';
 import { Dialog } from '../ui/dialog';
 import { Loaded } from '../ui/loaded';
+import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
 import { BookIt, draftLine } from './book-it';
 import { NotFound } from './not-found';
@@ -32,12 +41,36 @@ import { CancelProposal, useDiscard, useProposal } from './proposal';
 import { browserStorage, readRememberedView, rememberView } from './remembered-view';
 import { useWorkspaceBalances } from './workspace-balances';
 import { useWorkspaceToday } from './workspace-today';
-import { offeredViews, readWorkspaceUrl, type WorkspaceView, writeWorkspaceUrl } from './workspace-url';
+import {
+  CALENDAR_SCALES,
+  offeredViews,
+  readWorkspaceUrl,
+  TIMELINE_SCALES,
+  type WorkspaceView,
+  writeWorkspaceUrl,
+} from './workspace-url';
 
 export const API_BASE = '/api';
 
 type Refused = CustomEvent<{ problem: Problem; message: string }>;
 type ViewChanged = CustomEvent<{ view: string; date: string }>;
+
+/**
+ * The booking form, with the balances of the one resource it books beside it: under it on a phone, and gone, with its
+ * place, where there is nothing the reader may see (an `<os-balances>` hides itself then).
+ */
+export const BookingDialogBody = styled('div')(({ theme }) => ({
+  display: 'grid',
+  gridTemplateColumns: 'minmax(0, 1fr)',
+  gap: 16,
+  '& > .booking-balances[hidden]': { display: 'none' },
+  [theme.breakpoints.up('sm')]: {
+    '&:has(> .booking-balances:not([hidden]))': {
+      gridTemplateColumns: 'minmax(0, 2fr) minmax(14rem, 1fr)',
+      alignItems: 'start',
+    },
+  },
+}));
 
 /**
  * `/o/<org>/w/<workspace>`, or a product's generic page (M10 spec §2.4): `workspace` its product's workspace, whose
@@ -172,29 +205,33 @@ export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView;
   return (
     <Page
       title={props.title ?? workspace?.name ?? (state.problem ? t('app.workspace.title') : t('app.loading'))}
+      subtitle={workspace?.description}
       className="workspace-page"
+      actions={
+        workspace && (
+          <Button variant="contained" color="primary" startIcon={<AddOutlined />} onClick={() => setCreating(true)}>
+            {t('app.workspace.newBooking')}
+          </Button>
+        )
+      }
     >
       <Loaded loading={state.loading} problem={state.problem} reload={state.reload}>
-        {workspace?.description && <p className="workspace-description">{workspace.description}</p>}
-        <div className="workspace-toolbar">
-          <fieldset className="view-switch" hidden={props.view !== undefined}>
-            <legend className="visually-hidden">{t('app.workspace.views')}</legend>
+        {props.view === undefined && (
+          <ToggleButtonGroup
+            exclusive
+            aria-label={t('app.workspace.views')}
+            value={url.view}
+            // Pressing the view that shows leaves it there.
+            onChange={(_, view: WorkspaceView | null) => show(view ?? url.view)}
+            sx={{ mb: 2, maxWidth: '100%' }}
+          >
             {offered.map((view) => (
-              <button
-                key={view}
-                type="button"
-                className="button"
-                aria-pressed={url.view === view}
-                onClick={() => show(view)}
-              >
+              <ToggleButton key={view} value={view}>
                 {t(`app.workspace.view.${view}`)}
-              </button>
+              </ToggleButton>
             ))}
-          </fieldset>
-          <button type="button" className="button primary" onClick={() => setCreating(true)}>
-            {t('app.workspace.newBooking')}
-          </button>
-        </div>
+          </ToggleButtonGroup>
+        )}
         {bookingAi && (
           <BookIt
             key={id}
@@ -221,36 +258,50 @@ export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView;
             onError={refused}
           />
         )}
-        {url.view === 'timeline' && <Timeline {...common} {...scaleAndDate(url)} onViewChange={viewChanged} />}
-        {url.view === 'calendar' && <Calendar {...common} {...scaleAndDate(url)} onViewChange={viewChanged} />}
+        {url.view === 'timeline' && (
+          <Timeline {...common} {...scaleAndDate(url, TIMELINE_SCALES)} onViewChange={viewChanged} />
+        )}
+        {url.view === 'calendar' && (
+          <Calendar {...common} {...scaleAndDate(url, CALENDAR_SCALES)} onViewChange={viewChanged} />
+        )}
         {url.view === 'list' && <BookingList {...common} />}
         {url.view === 'today' && today && <TodayList common={common} today={today} />}
         {unreadProposal && (
-          <div className="read-problem">
-            <p role="alert">{t('app.proposal.unread', { reason: translator.formatProblem(unreadProposal) })}</p>
-            <button type="button" className="button" onClick={asked.reload}>
-              {t('app.retry')}
-            </button>
-          </div>
+          <Box sx={{ mt: 1.5 }}>
+            <Notice
+              kind="error"
+              className="read-problem"
+              action={
+                <Button size="small" variant="text" onClick={asked.reload}>
+                  {t('app.retry')}
+                </Button>
+              }
+            >
+              {t('app.proposal.unread', { reason: translator.formatProblem(unreadProposal) })}
+            </Notice>
+          </Box>
         )}
-        <p className="view-message" role="status">
-          {message}
-        </p>
+        <Box sx={{ '&:has(> :not(:empty))': { mt: 1.5 } }}>
+          <StatusLine>{message}</StatusLine>
+        </Box>
         {creating && (
           <Dialog
             title={t('app.workspace.newBooking')}
             onClose={() => closeForm(false)}
-            className={booked ? 'booking-dialog with-balances' : 'booking-dialog'}
             maxWidth={booked ? 'md' : 'sm'}
             narrowWith=".booking-balances[hidden]"
           >
-            {fromAssistant && <p className="proposal-intro">{t('app.proposal.intro')}</p>}
-            {proposal && workspace && (
-              <p className="book-it-line">
-                {draftLine(proposal, t, tag, workspace.time_zone, zone ?? workspace.time_zone)}
-              </p>
+            {fromAssistant && (
+              <Box sx={{ mb: 1.5 }}>
+                <Notice kind="info">{t('app.proposal.intro')}</Notice>
+              </Box>
             )}
-            <div className="booking-dialog-body">
+            {proposal && workspace && (
+              <Typography sx={{ mb: 1.5, fontWeight: 550 }}>
+                {draftLine(proposal, t, tag, workspace.time_zone, zone ?? workspace.time_zone)}
+              </Typography>
+            )}
+            <BookingDialogBody>
               <BookingForm
                 workspace={id}
                 apiBase={API_BASE}
@@ -278,7 +329,7 @@ export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView;
                   className="booking-balances"
                 />
               )}
-            </div>
+            </BookingDialogBody>
           </Dialog>
         )}
         {cancelling && (
@@ -308,10 +359,11 @@ function TodayList(props: { common: Record<string, unknown> & { timeZone?: strin
 
 const TODAY_SORT = ['typeName', 'resources'] as const;
 
-/** The scale and the date to open at, only those the address names (`as never`: each view checks its own). */
-function scaleAndDate(url: { scale: string | null; date: string | null }) {
-  return {
-    ...(url.scale ? { view: url.scale as never } : {}),
-    ...(url.date ? { date: url.date } : {}),
-  };
+/** The scale and the date to open at, only those the address names. */
+function scaleAndDate<Scale extends string>(
+  url: { scale: string | null; date: string | null },
+  scales: readonly Scale[],
+): { view?: Scale; date?: string } {
+  const view = scales.find((scale) => scale === url.scale);
+  return { ...(view ? { view } : {}), ...(url.date ? { date: url.date } : {}) };
 }

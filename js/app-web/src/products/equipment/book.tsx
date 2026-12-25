@@ -37,7 +37,7 @@ import { DayField, TimeField } from '../../ui/day-field';
 import { Dialog } from '../../ui/dialog';
 import { Field, FieldGroup, TextAreaField } from '../../ui/field';
 import { Form } from '../../ui/form';
-import { type BookingIn, type Check, useCheck } from '../leave/use-check';
+import { type BookingIn, type Check, useCheck } from '../parts/use-check';
 import { instantOf, localOf } from '../times';
 import type { EquipmentCategory, EquipmentData } from './data';
 import { equipmentWords } from './words';

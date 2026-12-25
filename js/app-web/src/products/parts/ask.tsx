@@ -1,4 +1,4 @@
-/** A question before a form of Leave's Settings sends something far-reaching: `await ask(…)`, true for yes. */
+/** A question before a form of a product's settings sends something far-reaching: `await ask(…)`, true for yes. */
 import Button from '@mui/material/Button';
 import { type ReactNode, useCallback, useState } from 'react';
 import { useI18n } from '../../i18n/provider';

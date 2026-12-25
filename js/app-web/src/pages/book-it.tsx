@@ -4,12 +4,17 @@
  * status line, there from the start, says "Working…" while the AI works and then its question; a draft clears the
  * field only when it still holds what was sent (text typed meanwhile stays).
  */
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import { styled } from '@mui/material/styles';
 import type { Problem } from '@open-scheduler/core';
-import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { problemOf, unwrap } from '../api/problems';
 import type { AiProposeOut } from '../api/types';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
+import { Field } from '../ui/field';
+import { Notice } from '../ui/notice';
 
 const MAX_TEXT = 2000;
 
@@ -86,6 +91,22 @@ export function draftLine(
   return draft.rule ? `${line}, ${t('app.bookIt.repeats')}` : line;
 }
 
+/** The field and "Go" on one line, "Go" under it where there is no room; the sentence is as wide as it is read. */
+const Ask = styled('form')({
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'end',
+  gap: 8,
+  '& > .field': { flex: '1 1 16rem', minWidth: 0, maxWidth: '44rem' },
+});
+
+/** There from the start, and empty it takes no room: a live region that appears with its text isn't always read out. */
+const Said = styled('p')(({ theme }) => ({
+  margin: '8px 0 0',
+  color: (theme.vars ?? theme).palette.text.secondary,
+  '&:empty': { margin: 0 },
+}));
+
 export function BookIt(props: {
   workspace: string;
   /** The field's label and its example, when a page says them its own way (Find & book); the defaults otherwise. */
@@ -100,7 +121,6 @@ export function BookIt(props: {
 }) {
   const { t, tag, translator } = useI18n();
   const { ai } = useClients();
-  const id = useId();
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [hidden, setHidden] = useState(false);
@@ -158,41 +178,40 @@ export function BookIt(props: {
 
   if (hidden) return null;
   return (
-    <div className="book-it">
-      <form className="book-it-form" onSubmit={submit}>
-        <label htmlFor={id}>{props.label ?? t('app.bookIt.label')}</label>
-        <input
-          id={id}
-          type="text"
+    <Box className="book-it" sx={{ mb: 2 }}>
+      <Ask onSubmit={submit}>
+        <Field
+          name="text"
+          label={props.label ?? t('app.bookIt.label')}
           value={text}
           maxLength={MAX_TEXT}
           placeholder={props.placeholder ?? t('app.bookIt.placeholder')}
           onChange={(event) => setText(event.target.value)}
         />
-        <button type="submit" className="button" disabled={busy || !text.trim()}>
+        <Button type="submit" disabled={busy || !text.trim()}>
           {t('app.bookIt.go')}
-        </button>
-      </form>
-      <p className="book-it-status" role="status">
-        {busy ? t('app.bookIt.working') : (asked?.answer.question ?? '')}
-      </p>
-      {notice && <p role="alert">{typeof notice === 'string' ? notice : translator.formatProblem(notice)}</p>}
+        </Button>
+      </Ask>
+      <Said role="status">{busy ? t('app.bookIt.working') : (asked?.answer.question ?? '')}</Said>
+      {notice && (
+        <Box sx={{ mt: 1 }}>
+          <Notice kind="error">{typeof notice === 'string' ? notice : translator.formatProblem(notice)}</Notice>
+        </Box>
+      )}
       {asked && (
-        <div className="book-it-question">
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mt: 1 }}>
           {asked.answer.choices.map((choice, index) => (
-            <button
+            <Button
               // biome-ignore lint/suspicious/noArrayIndexKey: choices may share a label; they never move
               key={index}
-              type="button"
-              className="button"
               disabled={busy}
               onClick={() => void send(withChoice(asked.original, choice.text), asked.typed)}
             >
               {choice.label}
-            </button>
+            </Button>
           ))}
-        </div>
+        </Box>
       )}
-    </div>
+    </Box>
   );
 }

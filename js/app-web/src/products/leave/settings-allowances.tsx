@@ -11,8 +11,8 @@ import { useClients } from '../../session/session';
 import { Field, FieldGroup } from '../../ui/field';
 import { Form } from '../../ui/form';
 import { Loaded } from '../../ui/loaded';
+import { Section, useStatus } from '../parts/section';
 import type { LeaveData } from './data';
-import { Section, useStatus } from './section';
 
 /** The server's largest allowance. */
 export const MOST_DAYS = 1000;

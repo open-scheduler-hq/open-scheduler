@@ -12,10 +12,10 @@ import { useI18n } from '../../i18n/provider';
 import { useClients } from '../../session/session';
 import { CheckboxField, Field, SelectField } from '../../ui/field';
 import { Form } from '../../ui/form';
+import { useAsk } from '../parts/ask';
+import { Section, useStatus } from '../parts/section';
 import { useStored } from '../use-stored';
-import { useAsk } from './ask';
 import type { LeaveData } from './data';
-import { Section, useStatus } from './section';
 import { daysTyped } from './settings-allowances';
 
 const MONTHS = /^P(\d+)M$/;

@@ -17,7 +17,7 @@ import { useClients } from '../../session/session';
 import { FieldGroup } from '../../ui/field';
 import { Form } from '../../ui/form';
 import { Loaded } from '../../ui/loaded';
-import { Section, useStatus } from '../leave/section';
+import { Section, useStatus } from '../parts/section';
 import { useStored } from '../use-stored';
 import { type Problem, readWeeks } from './settings-hours';
 

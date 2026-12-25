@@ -6,10 +6,16 @@
  * previous row's, else the status line). With Equipment & rooms among the organization's products, a request with an
  * item out of service in its time says so (M10 spec §6.2): shown, not enforced.
  */
+import Box from '@mui/material/Box';
+import Card from '@mui/material/Card';
+import { styled } from '@mui/material/styles';
+import Typography from '@mui/material/Typography';
 import { type ApiClient, type Booking, type Series, type User, waitingFor } from '@open-scheduler/core';
 import { type ReactNode, useRef, useState } from 'react';
 import { useParams } from 'react-router';
+import { Folded } from '../admin/folded';
 import { useFocusLater } from '../admin/list';
+import { StatusLine } from '../admin/status-line';
 import type { ProductsClient } from '../api/clients';
 import { unwrap } from '../api/problems';
 import { type ApiState, useApi } from '../api/use-api';
@@ -22,7 +28,9 @@ import { type Names, readNames } from '../reads/names';
 import { readAll } from '../reads/pages';
 import { useClients } from '../session/session';
 import { approvalsChanged } from '../shell/approvals-count';
+import { Empty } from '../ui/empty';
 import { Loaded } from '../ui/loaded';
+import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
 import { When } from '../ui/when';
 
@@ -150,7 +158,7 @@ export function ApprovalsPage() {
   const out = asked.data ?? new Set<string>();
   const note = (item: Booking | Series) =>
     out.has(item.id) || (waiting?.dates.get(item.id) ?? []).some((date) => out.has(date.id)) ? (
-      <p className="notice warning">{t('app.equipment.approvals.outOfService', { count: item.resources.length })}</p>
+      <Notice kind="warning">{t('app.equipment.approvals.outOfService', { count: item.resources.length })}</Notice>
     ) : null;
   return (
     <Page title={t('app.approvals.title')}>
@@ -161,6 +169,9 @@ export function ApprovalsPage() {
 
 /** What a page of its own says of a request (a product's Approvals): its name, and what's under it. */
 export type DescribeRequest = (item: Booking | Series, names: Names) => { what: string; body: ReactNode };
+
+/** The requests under each other, each a card of its own with its decision in it. */
+const Requests = styled('ul')({ display: 'grid', gap: 12, margin: 0, padding: 0, listStyle: 'none' });
 
 const versionOf = (item: Booking | Series) => `${item.id} ${item.version}`;
 
@@ -210,14 +221,12 @@ export function WaitingList(props: {
   const bookings = data?.bookings.filter((item) => !done.has(versionOf(item))) ?? [];
   return (
     <>
-      <p className="list-note" role="status" tabIndex={-1} ref={statusLine}>
-        {note}
-      </p>
+      <StatusLine ref={statusLine}>{note}</StatusLine>
       <Loaded loading={state.loading && !data} problem={state.problem} reload={state.reload}>
         {data && series.length + bookings.length === 0 ? (
-          <p>{props.none}</p>
+          <Empty title={props.none} />
         ) : (
-          <ul className="decisions" ref={list}>
+          <Requests ref={list}>
             {data &&
               series.map((item) => (
                 <DecisionRow
@@ -250,7 +259,7 @@ export function WaitingList(props: {
                   onStale={reread}
                 />
               ))}
-          </ul>
+          </Requests>
         )}
       </Loaded>
     </>
@@ -278,26 +287,29 @@ function DecisionRow(props: {
   const what = own?.what ?? (person ? t('app.approvals.what', { type, person }) : type);
   const isSeries = 'rule' in item;
   return (
-    <li className="decision" data-row={item.id}>
-      <h2 className="decision-title">{isSeries ? t('app.approvals.seriesTitle', { what }) : what}</h2>
-      {waiting && (
-        <p className="decision-waiting">
-          {t('app.approvals.waiting', { stage: waiting.label, index: waiting.index, count: waiting.count })}
-        </p>
-      )}
+    <Card component="li" className="decision" data-row={item.id} sx={{ p: 2, display: 'grid', gap: 1.25 }}>
+      <div>
+        <Typography variant="subtitle1" component="h2" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>
+          {isSeries ? t('app.approvals.seriesTitle', { what }) : what}
+        </Typography>
+        {waiting && (
+          <Typography variant="body2" className="decision-waiting" sx={{ color: 'text.secondary' }}>
+            {t('app.approvals.waiting', { stage: waiting.label, index: waiting.index, count: waiting.count })}
+          </Typography>
+        )}
+      </div>
       {own ? own.body : <Described item={item} names={names} organization={props.organization} />}
       {props.note?.(item)}
       {props.dates.length > 0 && (
-        <details className="decision-dates">
-          <summary>{t('app.approvals.seriesDates', { count: props.dates.length })}</summary>
-          <ul>
+        <Folded summary={t('app.approvals.seriesDates', { count: props.dates.length })}>
+          <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
             {props.dates.map((date) => (
               <li key={date.id}>
                 <When start={date.start} end={date.end} />
               </li>
             ))}
-          </ul>
-        </details>
+          </Box>
+        </Folded>
       )}
       <DecisionActions
         canDecide
@@ -306,6 +318,6 @@ function DecisionRow(props: {
         onDecided={(decision) => props.onDone(item, decision, what)}
         onStale={props.onStale}
       />
-    </li>
+    </Card>
   );
 }

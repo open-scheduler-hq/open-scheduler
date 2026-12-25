@@ -2,6 +2,10 @@
  * A group of checkboxes that is one field of a `Form`: its checked values are sent under
  * `name`; a disabled option (a synced group) shows as it is and is neither changeable nor sent.
  */
+import Checkbox from '@mui/material/Checkbox';
+import Chip from '@mui/material/Chip';
+import FormControlLabel from '@mui/material/FormControlLabel';
+import Typography from '@mui/material/Typography';
 import { FieldGroup } from '../ui/field';
 
 export interface CheckboxOption {
@@ -24,19 +28,33 @@ export function Checkboxes(props: {
 }) {
   return (
     <FieldGroup name={props.name} legend={props.legend} hint={props.hint} error={props.error} className="checkboxes">
-      {props.options.length === 0 && props.empty ? <p className="field-hint">{props.empty}</p> : null}
+      {props.options.length === 0 && props.empty ? (
+        <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+          {props.empty}
+        </Typography>
+      ) : null}
       {props.options.map((option) => (
-        <label key={option.value} className="checkbox">
-          <input
-            type="checkbox"
-            name={props.name}
-            value={option.value}
-            defaultChecked={props.defaultValues.includes(option.value)}
-            disabled={option.disabled}
-          />{' '}
-          {option.label}
-          {option.hint && <span className="tag">{option.hint}</span>}
-        </label>
+        <FormControlLabel
+          key={option.value}
+          disabled={option.disabled ?? false}
+          sx={{ display: 'flex', mr: 0 }}
+          control={
+            <Checkbox
+              name={props.name}
+              value={option.value}
+              defaultChecked={props.defaultValues.includes(option.value)}
+            />
+          }
+          label={
+            option.hint ? (
+              <>
+                {option.label} <Chip component="span" size="small" variant="outlined" label={option.hint} />
+              </>
+            ) : (
+              option.label
+            )
+          }
+        />
       ))}
     </FieldGroup>
   );

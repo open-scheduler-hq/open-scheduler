@@ -10,8 +10,9 @@ import { useI18n } from '../../i18n/provider';
 import { useClients } from '../../session/session';
 import { CheckboxField, Field } from '../../ui/field';
 import { Form } from '../../ui/form';
-import { useAsk } from './ask';
-import { Section, type SectionProps, useStatus } from './section';
+import { useAsk } from '../parts/ask';
+import { Section, useStatus } from '../parts/section';
+import type { SectionProps } from './data';
 import { countWaiting, hrStageOf, vacationQuota } from './settings-types';
 
 type Stage = NonNullable<BookingTypeOut['approval_stages']>[number];

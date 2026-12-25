@@ -8,6 +8,9 @@
  * A choice list may hold "Several values" (`multiple`); "People and groups" (`principals`) is offered where the library
  * allows it, on resource types (M8 spec §2.1, §2.2).
  */
+import Button from '@mui/material/Button';
+import { styled } from '@mui/material/styles';
+import Typography from '@mui/material/Typography';
 import type { FieldDef, Problem } from '@open-scheduler/core';
 import { useEffect, useRef, useState } from 'react';
 import { unwrap } from '../api/problems';
@@ -15,8 +18,10 @@ import type { PluginOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
+import { Actions } from '../ui/actions';
 import { CheckboxField, Field, FieldGroup, SelectField, TextAreaField } from '../ui/field';
 import { formProblem } from './refusal';
+import { FRAMED } from './rows';
 
 /** A type the editor offers; `group`: the plugin it belongs to. */
 export interface FieldTypeOption {
@@ -166,6 +171,18 @@ interface Row {
 /** Where the focus goes after a row moves or goes away: a row's control, or the add button. */
 type Focus = { row: number; control: 'up' | 'down' | 'remove' } | { row: null };
 
+/** A definition: a fieldset in a frame, its fields under each other. */
+const DefFrame = styled('fieldset')(({ theme }) => ({
+  ...theme.unstable_sx(FRAMED),
+  minWidth: 0,
+  margin: '0 0 12px',
+  '& > legend': { ...theme.typography.subtitle1, float: 'left', width: '100%', padding: 0, marginBottom: 10 },
+  '& > :not(legend, input, :last-child)': { marginBottom: 14 },
+}));
+
+/** What only some types have; what is hidden is still sent. */
+const Extra = styled('div')({ display: 'grid', gap: 14, '&[hidden]': { display: 'none' } });
+
 export function FieldDefsEditor(props: {
   name: string;
   legend: string;
@@ -247,9 +264,8 @@ export function FieldDefsEditor(props: {
         // Fixed while it was saved with its own type; one given another type in Advanced may be set back to it.
         const typeFixed = keyFixed && def?.type === keeps;
         return (
-          <fieldset
+          <DefFrame
             key={row.id}
-            className="field-def"
             onInput={() => {
               if (!row.edited) update(row.id, { edited: true });
             }}
@@ -262,7 +278,9 @@ export function FieldDefsEditor(props: {
             <input type="hidden" name={`${at}.edited`} value={row.edited ? '1' : ''} />
             {keyFixed && (
               <>
-                <p className="field-hint">{props.kept?.hint}</p>
+                <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                  {props.kept?.hint}
+                </Typography>
                 <input type="hidden" name={`${at}.key`} value={def?.key ?? ''} />
               </>
             )}
@@ -321,7 +339,7 @@ export function FieldDefsEditor(props: {
               defaultValue={def?.description ?? ''}
               disabled={off}
             />
-            <div hidden={row.type !== 'select'}>
+            <Extra hidden={row.type !== 'select'}>
               <TextAreaField
                 name={`${at}.options`}
                 label={t('app.fieldDefs.options')}
@@ -337,8 +355,8 @@ export function FieldDefsEditor(props: {
                 defaultChecked={def?.multiple ?? false}
                 disabled={off}
               />
-            </div>
-            <div hidden={isCore(row.type)}>
+            </Extra>
+            <Extra hidden={isCore(row.type)}>
               <TextAreaField
                 name={`${at}.settings`}
                 label={t('app.fieldDefs.settings')}
@@ -347,11 +365,9 @@ export function FieldDefsEditor(props: {
                 defaultValue={def?.settings ? JSON.stringify(def.settings, null, 2) : ''}
                 disabled={off}
               />
-            </div>
-            <div className="field-def-actions">
-              <button
-                type="button"
-                className="button"
+            </Extra>
+            <Actions>
+              <Button
                 ref={(element) => {
                   if (element) buttons.current.set(`${row.id}.up`, element);
                   else buttons.current.delete(`${row.id}.up`);
@@ -360,10 +376,8 @@ export function FieldDefsEditor(props: {
                 onClick={() => move(index, -1)}
               >
                 {t('app.fieldDefs.up')}
-              </button>
-              <button
-                type="button"
-                className="button"
+              </Button>
+              <Button
                 ref={(element) => {
                   if (element) buttons.current.set(`${row.id}.down`, element);
                   else buttons.current.delete(`${row.id}.down`);
@@ -372,10 +386,8 @@ export function FieldDefsEditor(props: {
                 onClick={() => move(index, 1)}
               >
                 {t('app.fieldDefs.down')}
-              </button>
-              <button
-                type="button"
-                className="button"
+              </Button>
+              <Button
                 ref={(element) => {
                   if (element) buttons.current.set(`${row.id}.remove`, element);
                   else buttons.current.delete(`${row.id}.remove`);
@@ -384,14 +396,14 @@ export function FieldDefsEditor(props: {
                 onClick={() => remove(index)}
               >
                 {t('app.fieldDefs.remove')}
-              </button>
-            </div>
-          </fieldset>
+              </Button>
+            </Actions>
+          </DefFrame>
         );
       })}
-      <button type="button" className="button" ref={addButton} disabled={off} onClick={add}>
+      <Button ref={addButton} disabled={off} onClick={add}>
         {t('app.fieldDefs.add')}
-      </button>
+      </Button>
     </FieldGroup>
   );
 }

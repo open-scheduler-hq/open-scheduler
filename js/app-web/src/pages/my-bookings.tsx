@@ -2,6 +2,10 @@
  * My bookings (`/o/:org/my`): the person's bookings from today to 400 days ahead (the library's widest window), by
  * start, with their status, their workspace, and "Cancel booking" where the server allows it.
  */
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import MuiLink from '@mui/material/Link';
+import Typography from '@mui/material/Typography';
 import type { ApiClient, Booking, BookingAction, Problem, User } from '@open-scheduler/core';
 import { type ReactNode, useState } from 'react';
 import { Link, useParams } from 'react-router';
@@ -13,9 +17,13 @@ import { useI18n } from '../i18n/provider';
 import { decideBooking } from '../reads/decide';
 import { workspaceLink } from '../reads/describe';
 import { type Names, readNames } from '../reads/names';
+import { Rows, RowText, StatusChip } from '../reads/rows';
 import { useClients } from '../session/session';
+import { Actions } from '../ui/actions';
 import { ConfirmButton } from '../ui/confirm-button';
+import { Empty } from '../ui/empty';
 import { Loaded, ShowMore } from '../ui/loaded';
+import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
 import { When, windowFromToday } from '../ui/when';
 import { useDiscard } from './proposal';
@@ -95,13 +103,13 @@ export function MyBookingsPage() {
       <Proposals organization={org} />
       <Loaded loading={paged.loading && !paged.items} problem={paged.problem} reload={paged.reload}>
         {items.length === 0 ? (
-          <p>{t('app.my.none')}</p>
+          <Empty title={t('app.my.none')} />
         ) : (
-          <ul className="booking-list">
+          <Rows>
             {items.map((row) => (
               <MyBookingRow key={row.booking.id} row={row} organization={org} />
             ))}
-          </ul>
+          </Rows>
         )}
         <ShowMore more={paged.more} loading={paged.loading} onMore={paged.showMore} />
       </Loaded>
@@ -150,19 +158,16 @@ export function MyBookingRow(props: {
     booking.status !== 'declined';
   return (
     <li className="booking-row">
-      <div className="booking-row-main">
-        <Link to={`/o/${org}/bookings/${encodeURIComponent(booking.id)}`} className="booking-row-title">
-          {type}
-        </Link>
+      <RowText title={type} to={`/o/${org}/bookings/${encodeURIComponent(booking.id)}`}>
         {props.when ?? <When start={booking.start} end={booking.end} />}
-        <span className={`booking-status status-${booking.status}`}>{t(`app.status.${booking.status}`)}</span>
-        {props.note}
         {props.workspace !== false && (
-          <Link to={workspaceLink(props.organization, booking.workspace_id, booking.start, zone)}>
+          <MuiLink component={Link} to={workspaceLink(props.organization, booking.workspace_id, booking.start, zone)}>
             {names.workspace(booking.workspace_id) ?? t('app.names.unknown')}
-          </Link>
+          </MuiLink>
         )}
-      </div>
+      </RowText>
+      {props.note}
+      <StatusChip status={booking.status} />
       {mayCancel && (
         <ConfirmButton
           label={t('app.booking.cancel')}
@@ -172,9 +177,9 @@ export function MyBookingRow(props: {
         />
       )}
       {refusal && (
-        <p className="notice problem" role="alert">
-          {translator.formatProblem(refusal)}
-        </p>
+        <Box sx={{ flexBasis: '100%' }}>
+          <Notice kind="error">{translator.formatProblem(refusal)}</Notice>
+        </Box>
       )}
     </li>
   );
@@ -204,25 +209,27 @@ function Proposals(props: { organization: string }) {
     await discard(id);
   };
   return (
-    <section className="proposals" aria-labelledby="proposals-title">
-      <h2 id="proposals-title">{t('app.proposals.title', { count: items.length })}</h2>
-      <p className="hint">{t('app.proposals.note')}</p>
-      <ul className="booking-list">
+    <Box component="section" aria-labelledby="proposals-title" sx={{ mb: 4 }}>
+      <Typography variant="h2" id="proposals-title">
+        {t('app.proposals.title', { count: items.length })}
+      </Typography>
+      <Typography sx={{ mt: 0.5, mb: 1.5, color: 'text.secondary' }}>{t('app.proposals.note')}</Typography>
+      <Rows>
         {items.map((item) => (
-          <li key={item.id} className="proposal-row">
-            <span className="proposal-summary">{item.summary}</span>
-            <Link
-              to={`/o/${org}/w/${encodeURIComponent(item.workspace_id)}?proposal=${encodeURIComponent(item.id)}`}
-              className="button"
-            >
-              {t('app.proposals.open')}
-            </Link>
-            <button type="button" className="button" onClick={() => void drop(item.id)}>
-              {t('app.proposal.discard')}
-            </button>
+          <li key={item.id}>
+            <Box sx={{ flex: '1 1 16rem', minWidth: 0, overflowWrap: 'anywhere' }}>{item.summary}</Box>
+            <Actions>
+              <Button
+                component={Link}
+                to={`/o/${org}/w/${encodeURIComponent(item.workspace_id)}?proposal=${encodeURIComponent(item.id)}`}
+              >
+                {t('app.proposals.open')}
+              </Button>
+              <Button onClick={() => void drop(item.id)}>{t('app.proposal.discard')}</Button>
+            </Actions>
           </li>
         ))}
-      </ul>
-    </section>
+      </Rows>
+    </Box>
   );
 }

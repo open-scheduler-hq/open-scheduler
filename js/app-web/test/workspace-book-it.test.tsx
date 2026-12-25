@@ -3,10 +3,11 @@
  * opens the booking form with it and a line written from it; a question shows its choices, each sent back with the
  * text. The views and the form are mocked: the form's own handling of a draft is the elements' tests' and e2e's.
  */
-import { fireEvent, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AiProposeOut } from '../src/api/types';
 import { draftLine, withChoice } from '../src/pages/book-it';
+import { addSheet, removeSheets } from './css';
 import { json, refused } from './fake-api';
 import { apiFor, renderApp, sessionOut } from './render';
 
@@ -72,6 +73,25 @@ async function say(text: string) {
   fireEvent.change(field, { target: { value: text } });
   fireEvent.click(screen.getByRole('button', { name: 'Go' }));
 }
+
+describe('how “Describe a booking” is laid out', () => {
+  afterEach(removeSheets);
+
+  it('has its field and "Go" on one line, and keeps an empty status line shown, as a live region must be', async () => {
+    addSheet();
+    renderApp(
+      '/o/a/w/w-1',
+      api(true, () => json(proposal())),
+    );
+    const form = (await screen.findByLabelText('Describe a booking')).closest('form') as HTMLElement;
+    expect(within(form).getByRole('button', { name: 'Go' })).toBeTruthy();
+    expect(getComputedStyle(form).display).toBe('flex');
+    const status = form.parentElement?.querySelector('[role="status"]') as Element;
+    expect(status.textContent).toBe('');
+    expect(getComputedStyle(status).display).not.toBe('none');
+    expect(getComputedStyle(status).marginTop).toBe('0px');
+  });
+});
 
 describe('Describe it', () => {
   it('shows only when the organization’s AI books', async () => {

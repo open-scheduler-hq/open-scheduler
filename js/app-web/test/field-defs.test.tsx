@@ -11,6 +11,7 @@ import { FieldDefsEditor, fieldDefsOf, keyFrom, sameFieldDefs, useFieldTypes } f
 import { ApiProblem } from '../src/api/problems';
 import { Form } from '../src/ui/form';
 import { pluginOut } from './admin';
+import { choose, mouse } from './controls';
 import { json } from './fake-api';
 import { apiFor, renderTree, sessionOut } from './render';
 
@@ -179,6 +180,28 @@ describe('FieldDefsEditor', () => {
     fireEvent.change(row(3).getByLabelText('Type'), { target: { value: 'demo.ticket' } });
     type(row(3).getByLabelText('Settings (JSON)'), '{"project": "APO"}');
     expect(await save()).toEqual([SERIAL, ROOM, TICKET]);
+  });
+
+  it('takes a row’s type from its list with a mouse, a saved row’s too, and counts it as touched', async () => {
+    mouse();
+    show([SERIAL]);
+    await screen.findByRole('group', { name: 'Field 1' });
+    await choose(row(1).getByLabelText('Type'), 'Date');
+    fireEvent.click(screen.getByRole('button', { name: 'Add a field' }));
+    type(row(2).getByLabelText('Label'), 'Room');
+    await choose(row(2).getByLabelText('Type'), 'Choice list');
+    type(row(2).getByLabelText('Options'), 'a = Room A');
+    expect(await save()).toEqual([
+      { ...SERIAL, type: 'date' },
+      {
+        key: 'room',
+        label: 'Room',
+        type: 'select',
+        required: false,
+        private: false,
+        options: [{ value: 'a', label: 'Room A' }],
+      },
+    ]);
   });
 
   it('sends rows it was given and nobody touched exactly as they were read', async () => {

@@ -14,8 +14,8 @@ import { readAll } from '../../reads/pages';
 import { useClients } from '../../session/session';
 import { CheckboxField, Field } from '../../ui/field';
 import { Form } from '../../ui/form';
-import type { LeaveData } from './data';
-import { Section, type SectionProps, useStatus } from './section';
+import { Section, useStatus } from '../parts/section';
+import type { LeaveData, SectionProps } from './data';
 
 type Stages = NonNullable<BookingTypePatch['approval_stages']>;
 type Translate = (code: string, params?: Record<string, unknown>) => string;

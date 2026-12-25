@@ -2,11 +2,17 @@
  * Approve, decline (with an optional comment) and cancel, for a booking or a series. A refusal shows under the
  * buttons; a 412 (it changed meanwhile) goes to `onStale`.
  */
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
 import type { Problem } from '@open-scheduler/core';
 import { useState } from 'react';
+import { Folded } from '../admin/folded';
 import { problemOf } from '../api/problems';
 import { useI18n } from '../i18n/provider';
+import { Actions } from '../ui/actions';
 import { ConfirmButton } from '../ui/confirm-button';
+import { TextAreaField } from '../ui/field';
+import { Notice } from '../ui/notice';
 import { type Decision, stale } from './decide';
 
 export function DecisionActions(props: {
@@ -39,25 +45,17 @@ export function DecisionActions(props: {
   };
   if (!props.canDecide && !props.canCancel) return null;
   return (
-    <div className="decision-actions">
-      {props.canDecide && (
-        <details className="decision-comment">
-          <summary>{t('app.approvals.addComment')}</summary>
-          <label className="field">
-            <span>{t('app.approvals.comment')}</span>
-            <textarea value={comment} maxLength={2000} onChange={(event) => setComment(event.currentTarget.value)} />
-          </label>
-        </details>
-      )}
-      <div className="actions">
+    <Box sx={{ display: 'grid', gap: 1, mt: 0.5 }}>
+      {props.canDecide && <Comment value={comment} onChange={setComment} />}
+      <Actions>
         {props.canDecide && (
           <>
-            <button type="button" className="button primary" disabled={busy} onClick={() => void act('approve')}>
+            <Button variant="contained" color="primary" disabled={busy} onClick={() => void act('approve')}>
               {t('app.approvals.approve')}
-            </button>
-            <button type="button" className="button" disabled={busy} onClick={() => void act('decline')}>
+            </Button>
+            <Button disabled={busy} onClick={() => void act('decline')}>
               {t('app.approvals.decline')}
-            </button>
+            </Button>
           </>
         )}
         {props.canCancel && (
@@ -68,12 +66,27 @@ export function DecisionActions(props: {
             onConfirm={() => void act('cancel')}
           />
         )}
-      </div>
-      {refusal && (
-        <p className="notice problem" role="alert">
-          {translator.formatProblem(refusal)}
-        </p>
-      )}
-    </div>
+      </Actions>
+      {refusal && <Notice kind="error">{translator.formatProblem(refusal)}</Notice>}
+    </Box>
+  );
+}
+
+/** "Add a comment": folded, as few people write one. */
+export function Comment(props: { value: string; onChange(value: string): void }) {
+  const { t } = useI18n();
+  return (
+    <Folded summary={t('app.approvals.addComment')}>
+      <Box sx={{ maxWidth: '32rem' }}>
+        <TextAreaField
+          name="comment"
+          label={t('app.approvals.comment')}
+          rows={2}
+          maxLength={2000}
+          value={props.value}
+          onChange={(event) => props.onChange(event.currentTarget.value)}
+        />
+      </Box>
+    </Folded>
   );
 }

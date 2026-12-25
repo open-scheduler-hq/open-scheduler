@@ -29,6 +29,13 @@ export async function openRowActions(row: Locator): Promise<void> {
   if ((await fold.count()) > 0 && (await fold.getAttribute('aria-expanded')) !== 'true') await fold.click();
 }
 
+/** The entry `name` of a row's menu, open already or opened here. The page behind an open menu has no roles. */
+export async function rowMenuEntry(row: Locator, name: string): Promise<Locator> {
+  const page = row.page();
+  if ((await page.getByRole('menu').count()) === 0) await openRowActions(row);
+  return page.getByRole('menu').getByRole('menuitem', { name, exact: true });
+}
+
 /**
  * The shown checkboxes and radios in `main` that don't sit beside their label: a box wider than
  * 32 px, or label text whose first line doesn't start just right of the box. Each as its label's text. The first
