@@ -8,7 +8,6 @@ import { parse, TYPE } from '@formatjs/icu-messageformat-parser';
 import { createRegistry, createTranslator, pluginMessages } from '@open-scheduler/core';
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { appMessages } from '../src/i18n';
 import { useI18n } from '../src/i18n/provider';
 import { forbiddenIn } from '../src/products/equipment/admin-words';
 import { type PlanningData, type PlanRow, planRows, usePlanning, usePlanPeople } from '../src/products/planning/data';
@@ -17,6 +16,7 @@ import { planningRegistry, planningWords } from '../src/products/planning/words'
 import { ShellProvider } from '../src/products/shell-data';
 import { ProductWords } from '../src/products/words';
 import { resourceOut } from './admin';
+import { appMessages } from './app-texts';
 import { json, refused } from './fake-api';
 import { BERLIN } from './people';
 import {

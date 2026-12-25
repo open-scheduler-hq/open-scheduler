@@ -10,7 +10,6 @@
  *   there: then the workspace page stays, with what it says once the person has acted, until their next visit.
  * - `Landing`: `/o/<org>`: the product used last, else the only or first one, else the workspaces.
  */
-import { styled } from '@mui/material/styles';
 import { createElement, useEffect, useState } from 'react';
 import { Navigate, useLocation, useNavigationType, useParams } from 'react-router';
 import { useI18n } from '../i18n/provider';
@@ -20,8 +19,8 @@ import type { WorkspaceView } from '../pages/workspace-url';
 import { WorkspacesPage } from '../pages/workspaces';
 import { keyOrText, usePlugins } from '../plugins/load';
 import { useSignedIn } from '../session/session';
-import { Loaded } from '../ui/loaded';
-import { Main, Page, wideEdges } from '../ui/page';
+import { LoadingPage } from '../ui/loading-page';
+import { Page } from '../ui/page';
 import { BUILTIN_BASES, builtinProduct, DATED_PAGES, productBase, productPagePath } from './addresses';
 import { Checklist } from './checklist';
 import { EQUIPMENT_PAGES } from './equipment/pages';
@@ -36,17 +35,7 @@ const BUILTIN_PAGES = new Map(Object.entries({ ...LEAVE_PAGES, ...EQUIPMENT_PAGE
 const GENERIC_VIEWS: readonly WorkspaceView[] = ['timeline', 'calendar', 'list'];
 
 /** With the edges of the page that comes. */
-const LoadingMain = styled(Main)(({ theme }) => wideEdges(theme));
-
-function Loading() {
-  return (
-    <LoadingMain>
-      <Loaded loading problem={null} reload={() => undefined}>
-        {null}
-      </Loaded>
-    </LoadingMain>
-  );
-}
+const Loading = () => <LoadingPage wide />;
 
 /** `base`: a built-in product's first segment (`leave`); without, the product is the address's `:product`. */
 export function ProductRoute(props: { base?: string }) {

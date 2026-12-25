@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { type Ref, useImperativeHandle } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CALENDAR_VIEWS } from '../../elements/src/calendar-options';
 import { VIEWS } from '../../elements/src/options';
@@ -7,14 +8,18 @@ import { json, refused } from './fake-api';
 import { apiFor, renderApp, sessionOut } from './render';
 
 /** The last props each mocked view got. */
-const seen = vi.hoisted(() => ({ props: {} as Record<string, Record<string, unknown>> }));
+const seen = vi.hoisted(() => ({
+  props: {} as Record<string, Record<string, unknown>>,
+  reload: vi.fn(async () => {}),
+}));
 
 vi.mock('@open-scheduler/react', () => {
   const view = (name: string) => (props: Record<string, unknown>) => {
     seen.props[name] = props;
     return <div data-testid={name} />;
   };
-  const balances = (props: Record<string, unknown>) => {
+  const balances = (props: Record<string, unknown> & { ref?: Ref<unknown> }) => {
+    useImperativeHandle(props.ref, () => ({ reload: seen.reload }));
     seen.props[`balances:${String(props.className)}`] = props;
     return <div data-testid={`balances:${String(props.className)}`} />;
   };
@@ -58,6 +63,7 @@ function fire(name: string, handler: string, detail: unknown) {
 
 beforeEach(() => {
   seen.props = {};
+  seen.reload.mockClear();
   window.localStorage.clear(); // a remembered view outranks the workspace's default
 });
 afterEach(() => {
@@ -254,6 +260,25 @@ describe('balances', () => {
       apiBase: '/api',
       locale: 'en',
     });
+  });
+
+  it('reads them again after changes made elsewhere, over the view’s stream and none of their own', async () => {
+    renderApp('/o/a/w/w-1', withQuotas([QUOTA]));
+    await screen.findByTestId('balances:own-balances');
+    expect(props('balances:own-balances').live).toBeUndefined();
+    for (const [name, view] of [
+      ['timeline', 'Timeline'],
+      ['calendar', 'Calendar'],
+      ['list', 'List'],
+    ] as const) {
+      fireEvent.click(await screen.findByRole('button', { name: view }));
+      await screen.findByTestId(name);
+      seen.reload.mockClear();
+      fire(name, 'onLiveChange', {});
+      fire(name, 'onLiveChange', {});
+      expect(seen.reload).not.toHaveBeenCalled(); // a burst waits until it is over
+      await waitFor(() => expect(seen.reload).toHaveBeenCalledTimes(1));
+    }
   });
 
   it('shows none without quotas', async () => {

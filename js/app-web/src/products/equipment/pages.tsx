@@ -4,16 +4,15 @@
  * a person sees, the product's declared permissions decide; each speaks of items, categories and sites (§9).
  */
 import type { ComponentType } from 'react';
+import { pagesOf } from '../../routing/on-demand';
 import type { BuiltinPageProps } from '../builtin';
-import { CataloguePage } from './catalogue';
-import { DeskPage } from './desk';
 import { FindPage } from './find';
 import { MyBookingsPage } from './my-bookings';
-import { QualificationsPage } from './qualifications';
-import { ReportsPage } from './reports';
 import { RoomsPage } from './rooms';
-import { SettingsPage } from './settings';
 import { EquipmentWords } from './words';
+
+/** Their script comes when one of them is opened. */
+const manage = pagesOf(() => import('./manage'), { wide: true });
 
 const inEquipmentWords = (Body: ComponentType<BuiltinPageProps>) =>
   function EquipmentPage(props: BuiltinPageProps) {
@@ -28,9 +27,9 @@ export const EQUIPMENT_PAGES: Readonly<Record<string, ComponentType<BuiltinPageP
   'equipment.home': inEquipmentWords(FindPage),
   'equipment.calendar': inEquipmentWords(RoomsPage),
   'equipment.bookings': inEquipmentWords(MyBookingsPage),
-  'equipment.desk': inEquipmentWords(DeskPage),
-  'equipment.catalogue': inEquipmentWords(CataloguePage),
-  'equipment.qualifications': inEquipmentWords(QualificationsPage),
-  'equipment.reports': inEquipmentWords(ReportsPage),
-  'equipment.settings': inEquipmentWords(SettingsPage),
+  'equipment.desk': inEquipmentWords(manage((pages) => pages.DeskPage)),
+  'equipment.catalogue': inEquipmentWords(manage((pages) => pages.CataloguePage)),
+  'equipment.qualifications': inEquipmentWords(manage((pages) => pages.QualificationsPage)),
+  'equipment.reports': inEquipmentWords(manage((pages) => pages.ReportsPage)),
+  'equipment.settings': inEquipmentWords(manage((pages) => pages.SettingsPage)),
 };

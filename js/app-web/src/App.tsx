@@ -1,7 +1,6 @@
 /** The app: the session, the texts in the person's language, then the routes. */
 import type { ReactNode } from 'react';
-import { chooseLocale } from './i18n';
-import { I18nProvider } from './i18n/provider';
+import { Localized, WithTexts } from './i18n/localized';
 import { type PluginHost, PluginsProvider } from './plugins/load';
 import { AppRoutes } from './routing/routes';
 import { SessionProvider, useSessionLoading } from './session/session';
@@ -10,6 +9,7 @@ import { OutsideFrame } from './shell/frame';
 import { NewVersion } from './shell/new-version';
 import { AppTheme } from './theme/provider';
 import { Loaded } from './ui/loaded';
+import { LoadingPage } from './ui/loading-page';
 import { Main } from './ui/page';
 
 export interface AppProps {
@@ -25,11 +25,13 @@ export function AppProviders(props: AppProps & { children: ReactNode }) {
     <SessionProvider fetchImpl={props.fetchImpl}>
       <Localized>
         <AppTheme>
-          <PluginsProvider host={props.plugins}>
-            <Started>
-              <ConfirmProvider>{props.children}</ConfirmProvider>
-            </Started>
-          </PluginsProvider>
+          <WithTexts>
+            <PluginsProvider host={props.plugins}>
+              <Started>
+                <ConfirmProvider>{props.children}</ConfirmProvider>
+              </Started>
+            </PluginsProvider>
+          </WithTexts>
         </AppTheme>
       </Localized>
     </SessionProvider>
@@ -42,18 +44,6 @@ export function App(props: AppProps) {
       <NewVersion />
       <AppRoutes />
     </AppProviders>
-  );
-}
-
-/** The texts in the person's language and zone, else the browser's language. */
-function Localized(props: { children: ReactNode }) {
-  const { session } = useSessionLoading();
-  const browser = typeof navigator === 'undefined' ? [] : navigator.languages;
-  const tag = chooseLocale(session?.user.locale ?? null, browser);
-  return (
-    <I18nProvider tag={tag} timeZone={session?.user.time_zone ?? undefined}>
-      {props.children}
-    </I18nProvider>
   );
 }
 
@@ -72,11 +62,5 @@ function Started(props: { children: ReactNode }) {
       </OutsideFrame>
     );
   }
-  return (
-    <Main>
-      <Loaded loading problem={null} reload={() => undefined}>
-        {null}
-      </Loaded>
-    </Main>
-  );
+  return <LoadingPage />;
 }

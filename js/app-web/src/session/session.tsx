@@ -9,6 +9,7 @@ import { type AiClient, type AppClient, createClients, type ProductsClient } fro
 import { Connection } from '../api/connection';
 import { problemOf, unwrap } from '../api/problems';
 import type { SessionOut, StatusOut } from '../api/types';
+import { bringTexts, pageTag } from '../i18n';
 import { signInPath } from '../routing/next';
 
 export interface SessionState {
@@ -81,11 +82,16 @@ export function SessionProvider(props: { children: ReactNode; fetchImpl?: typeof
   const signedInAs = useRef<string | null>(null);
 
   const [{ clients, fetchSession }] = useState(() => {
-    /** The session, or null when there is none; the connection takes its CSRF token. */
+    /**
+     * The session, or null when there is none; the connection takes its CSRF token. It is given once the person's texts
+     * are here, so that no page is drawn in the browser's language first. When they can't come, that is said over the
+     * pages (i18n/localized.tsx).
+     */
     const fetch = async (): Promise<SessionOut | null> => {
       try {
         const session = await unwrap(clients.app.GET('/v1/session'));
         connection.csrfToken = session.csrf_token;
+        await bringTexts(pageTag(session.user.locale)).catch(() => undefined);
         return session;
       } catch (error) {
         const found = problemOf(error);

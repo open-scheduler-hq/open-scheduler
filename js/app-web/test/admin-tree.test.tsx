@@ -5,7 +5,7 @@
  */
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { dropTarget, moveTarget, treeRows } from '../src/admin/tree';
+import { dropTarget, moveTarget, treeRows } from '../src/admin/tree-shape';
 import type { NodeOut } from '../src/api/types';
 import { adminApi, resourceOut, sent, workspaceOut } from './admin';
 import { choose, mouse } from './controls';

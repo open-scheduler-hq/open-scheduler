@@ -4,7 +4,7 @@
  * Safari does with it is in the browser test (`phone-bar.spec.ts`).
  */
 import { act, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useClearFields } from '../src/shell/clear-field';
 
 function Page() {
@@ -90,4 +90,91 @@ it('moves the page for a refused field pressed for after they came back, where t
   field('Name').focus();
   await frames();
   expect(scrolled).toHaveBeenCalledTimes(1);
+});
+
+it('moves the page for a link a key went to, by the margin it keeps, and not for one that was clicked', async () => {
+  const link = document.createElement('a');
+  link.href = '#here';
+  link.style.scrollMarginTop = '10px';
+  link.getBoundingClientRect = () => new DOMRect(0, 4, 100, 20);
+  screen.getByRole('main').append(link);
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' }));
+  link.focus();
+  await frames();
+  expect(scrolled.mock.calls).toEqual([[0, -6]]);
+  link.blur();
+  window.dispatchEvent(new Event('pointerdown'));
+  window.dispatchEvent(new Event('pointerup'));
+  link.focus();
+  await frames();
+  expect(scrolled).toHaveBeenCalledTimes(1);
+});
+
+describe('a plan', () => {
+  /** A plan 100 px over the window's edge, with a booking 60 px over it and one in sight. */
+  function plan(): Record<'host' | 'high' | 'low', HTMLElement> {
+    const host = document.createElement('os-timeline');
+    host.getBoundingClientRect = () => new DOMRect(0, -100, 300, 600);
+    const root = host.attachShadow({ mode: 'open' });
+    const booking = (top: number) => {
+      const made = root.appendChild(document.createElement('div'));
+      made.tabIndex = 0;
+      made.getBoundingClientRect = () => new DOMRect(0, top, 100, 30);
+      return made;
+    };
+    screen.getByRole('main').append(host);
+    return { host, high: booking(-60), low: booking(200) };
+  }
+  /** A key pressed and let go in the plan, as the page hears of it: on the plan. `go`: where it moves the focus. */
+  const press = (host: HTMLElement, key: string, go?: HTMLElement) => {
+    host.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+    go?.focus();
+    host.dispatchEvent(new KeyboardEvent('keyup', { key, bubbles: true }));
+  };
+  const click = (part: HTMLElement) => {
+    window.dispatchEvent(new Event('pointerdown'));
+    part.focus();
+    window.dispatchEvent(new Event('pointerup'));
+  };
+
+  it('moves the page for the booking a key went to, once', async () => {
+    const { host, high, low } = plan();
+    press(host, 'Tab', low);
+    await frames();
+    expect(scrolled).not.toHaveBeenCalled();
+    press(host, 'Tab', high);
+    await frames();
+    expect(scrolled.mock.calls).toEqual([[0, -60]]);
+    // Page Down, with the booking still in focus: the page goes where the person sends it.
+    press(host, 'PageDown');
+    await frames();
+    expect(scrolled).toHaveBeenCalledTimes(1);
+  });
+
+  it('moves the page once for a key held down, whose last repeats went no further', async () => {
+    const { host, high, low } = plan();
+    low.focus();
+    host.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+    high.focus();
+    host.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, repeat: true }));
+    host.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowUp', bubbles: true }));
+    await frames();
+    expect(scrolled.mock.calls).toEqual([[0, -60]]);
+  });
+
+  it('leaves the page alone for a booking that was clicked, also at the next key', async () => {
+    const { host, high, low } = plan();
+    click(high);
+    await frames();
+    // Scrolled away with the wheel, and then a key that moves no focus.
+    press(host, 'Shift');
+    press(host, 'PageDown');
+    await frames();
+    expect(scrolled).not.toHaveBeenCalled();
+    // From there on with the keyboard, and back to it: now the page goes with it.
+    press(host, 'Tab', low);
+    press(host, 'Tab', high);
+    await frames();
+    expect(scrolled.mock.calls).toEqual([[0, -60]]);
+  });
 });

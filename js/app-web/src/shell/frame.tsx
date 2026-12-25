@@ -4,7 +4,6 @@
  * page that isn't there) a line with the switch between light and dark.
  */
 import Box from '@mui/material/Box';
-import GlobalStyles from '@mui/material/GlobalStyles';
 import { styled } from '@mui/material/styles';
 import type { ReactNode } from 'react';
 import { Outlet } from 'react-router';
@@ -20,13 +19,16 @@ const Column = styled('div')({ display: 'flex', flexDirection: 'column', minHeig
 const Beside = styled('div')({ display: 'flex', flex: '1 0 auto', alignItems: 'flex-start' });
 
 /**
- * What takes the focus on the page, or is scrolled to, keeps clear of the bars over the window's edges. A margin of the
- * page's own parts, not a padding of the window: that would count for the bars' buttons too, and the page would move
- * whenever one of them takes the focus. The phone's bar may take two lines of names: a line more.
+ * What takes the focus between the bars, on the page or in the line of sections over it, or is scrolled to, keeps clear
+ * of them. A margin of the parts themselves, not a padding of the window: that would count for the bars' buttons too,
+ * and the page would move whenever one of them takes the focus. The phone's bar may take two lines of names: a line
+ * more.
  */
 const CLEAR = 8;
+const STOPS =
+  'a, button, input, select, textarea, summary, nav, h1, h2, h3, [tabindex], [id], os-timeline, os-calendar, os-list';
 const clearOfBars = (narrow: boolean) => ({
-  'main :is(a, button, input, select, textarea, h1, h2, h3, [tabindex], [id])': {
+  [`& :is(${STOPS})`]: {
     scrollMarginTop: HEADER_HEIGHT + CLEAR,
     scrollMarginBottom: narrow ? `calc(${PHONE_BAR_HEIGHT + 14 + CLEAR}px + env(safe-area-inset-bottom, 0px))` : CLEAR,
   },
@@ -37,12 +39,11 @@ export function OrganizationFrame(props: { organization: string }) {
   useClearFields();
   return (
     <Column>
-      <GlobalStyles styles={clearOfBars(narrow)} />
       <Header organization={props.organization} products />
       <Beside>
         {!narrow && <Sidebar />}
         {/* A page never grows past its column. */}
-        <Box sx={{ flex: '1 1 0', minWidth: 0 }}>
+        <Box sx={{ flex: '1 1 0', minWidth: 0, ...clearOfBars(narrow) }}>
           <Outlet />
         </Box>
       </Beside>
@@ -55,9 +56,8 @@ export function AccountFrame(props: { organization: string | null; children: Rea
   useClearFields();
   return (
     <Column>
-      <GlobalStyles styles={clearOfBars(false)} />
       <Header organization={props.organization} />
-      <div>{props.children}</div>
+      <Box sx={clearOfBars(false)}>{props.children}</Box>
     </Column>
   );
 }

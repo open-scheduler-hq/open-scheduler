@@ -7,8 +7,7 @@ import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import { useEffect, useState } from 'react';
 import { useI18n } from '../i18n/provider';
-
-export const PRELOAD_ERROR = 'vite:preloadError';
+import { PRELOAD_ERROR } from '../routing/area';
 
 export function NewVersion() {
   const { t } = useI18n();

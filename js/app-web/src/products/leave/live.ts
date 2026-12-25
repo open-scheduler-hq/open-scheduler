@@ -5,11 +5,9 @@
  * them from it (`os-live-change`, with `useSettled`) and holds no stream of its own.
  */
 import { type ApiClient, subscribe } from '@open-scheduler/core';
-import { useCallback, useEffect, useRef } from 'react';
+import { useEffect } from 'react';
+import { useSettled } from '../../reads/use-settled';
 import { useClients } from '../../session/session';
-
-/** Milliseconds a burst waits before the page reads again. */
-const SETTLE_MS = 500;
 
 /** Follows the stream from now until the returned function is called. */
 function follow(library: ApiClient, workspace: string, changed: () => void): () => void {
@@ -37,18 +35,6 @@ function follow(library: ApiClient, workspace: string, changed: () => void): () 
   };
   start();
   return () => current.abort();
-}
-
-/** A function to call for each change: once a burst of them is over, `changed` is called. */
-export function useSettled(changed: () => void): () => void {
-  const latest = useRef(changed);
-  latest.current = changed;
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
-  return useCallback(() => {
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => latest.current(), SETTLE_MS);
-  }, []);
 }
 
 /** Calls `changed` after bookings of `workspace` changed; `on`: whether to follow it at all. */

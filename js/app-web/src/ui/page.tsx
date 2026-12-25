@@ -10,7 +10,7 @@ import GlobalStyles from '@mui/material/GlobalStyles';
 import { styled, type Theme } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
 import { type ReactNode, useEffect, useRef } from 'react';
-import { useSession } from '../session/session';
+import { useSessionLoading } from '../session/session';
 import { Mark } from '../shell/icons';
 import { inFloating } from './floating';
 
@@ -42,7 +42,8 @@ export const Main = styled('main')(({ theme }) => ({
   [theme.breakpoints.down('sm')]: { padding: 12 },
 }));
 
-const WideMain = styled(Main)(({ theme }) => ({
+/** The same for a product's page, which uses the whole window. */
+export const WideMain = styled(Main)(({ theme }) => ({
   ...wideEdges(theme),
   [theme.breakpoints.up('sm')]: { paddingBlock: 20 },
 }));
@@ -100,11 +101,12 @@ export function Page(props: {
   card?: boolean;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
-  const { status } = useSession();
+  // Not known yet on the page that says the app couldn't start.
+  const instance = useSessionLoading().status?.instance_name ?? 'Open Scheduler';
   const tab = props.documentTitle ?? props.title;
   useEffect(() => {
-    document.title = `${tab} · ${status.instance_name}`;
-  }, [tab, status.instance_name]);
+    document.title = `${tab} · ${instance}`;
+  }, [tab, instance]);
   useEffect(() => {
     // A menu or dialog opened while the page was still loading keeps the focus.
     if (document.activeElement && inFloating(document.activeElement)) return;
@@ -118,7 +120,7 @@ export function Page(props: {
         <Brand>
           <Mark size={30} />
           <Box component="span" sx={{ minWidth: 0, fontSize: '1rem', fontWeight: 'bold', overflowWrap: 'anywhere' }}>
-            {status.instance_name}
+            {instance}
           </Box>
         </Brand>
       )}

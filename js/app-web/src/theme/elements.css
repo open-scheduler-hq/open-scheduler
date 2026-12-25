@@ -27,6 +27,7 @@ os-balances {
   --os-radius: var(--mui-shape-borderRadius);
   --os-control-height: var(--os-app-touch);
   --os-control-border: var(--mui-palette-control-border);
+  --os-button-border: var(--mui-palette-control-quiet);
   --os-field: var(--mui-palette-background-paper);
   --os-ground: var(--mui-palette-background-paper);
   --os-bar-radius: 6px;

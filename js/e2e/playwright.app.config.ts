@@ -13,11 +13,12 @@
  * Resource planning (planning.spec.ts) and the products' other runs (M10 spec §12: the first run with each product,
  * HR's part of Leave, an overdue loan, Describe it on Find & book) set their own screen and language: `chromium` runs
  * them in English on a desktop and in German on a phone, `mobile-safari` the phone; phone-header.spec.ts and
- * phone-bar.spec.ts are a German phone in both. `firefox` runs four files (M11): policy.spec.ts, as the theme's styles
+ * phone-bar.spec.ts are a German phone in both. `firefox` runs six files (M11): policy.spec.ts, as the theme's styles
  * are inserted by script and each browser reads the security policy its own way, controls.spec.ts, the app's lists,
- * days and times, mode.spec.ts, the switch between light and dark, which `mobile-safari` runs too, and
- * admin-pages.spec.ts, the pages that load when they are opened. The support servers' AI stub stands for an
- * OpenAI-compatible provider (M9 part A).
+ * days and times, and four that `mobile-safari` runs too: mode.spec.ts, the switch between light and dark,
+ * admin-pages.spec.ts and language.spec.ts, the pages and the texts that load when they are needed, and
+ * every-page.spec.ts, every page's contrast, names, order and width in Chromium, the long forms in the other two. The
+ * support servers' AI stub stands for an OpenAI-compatible provider (M9 part A).
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -113,7 +114,7 @@ export default defineConfig({
       testMatch: [
         MAIN_FLOW,
         /admin-phone\.spec\.ts/,
-        /admin-pages\.spec\.ts/,
+        /\/(admin-pages|every-page|language)\.spec\.ts$/,
         /feeds-panel\.spec\.ts/,
         /shell\.spec\.ts/,
         /\/controls\.spec\.ts$/,
@@ -127,8 +128,8 @@ export default defineConfig({
     {
       name: 'firefox',
       dependencies: ['setup'],
-      // admin-pages: pages whose script comes when they open; what a browser says of a missing one is its own.
-      testMatch: /\/(policy|controls|mode|admin-pages)\.spec\.ts$/,
+      // admin-pages, language: scripts that come when they are needed; what a browser says of a missing one is its own.
+      testMatch: /\/(policy|controls|mode|admin-pages|language|every-page)\.spec\.ts$/,
       use: { ...devices['Desktop Firefox'], viewport: { width: 1400, height: 800 }, locale: 'en-US' },
     },
   ],

@@ -15,5 +15,12 @@
       "@open-scheduler/react/calendar": ["../react/src/calendar.ts"]
     }
   },
-  "include": ["src", "test", "vite.config.ts", "vitest.config.ts", "../elements/src/bryntum-modules.d.ts"]
+  "include": [
+    "src",
+    "test",
+    "vite.config.ts",
+    "vitest.config.ts",
+    "check-size.ts",
+    "../elements/src/bryntum-modules.d.ts"
+  ]
 }

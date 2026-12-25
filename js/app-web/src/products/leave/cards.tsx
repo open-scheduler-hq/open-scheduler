@@ -48,7 +48,7 @@ function Tile(props: { title: string; end?: ReactNode; children: ReactNode }) {
           color: 'text.secondary',
         }}
       >
-        <Typography variant="subtitle2" component="h3" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+        <Typography variant="subtitle2" component="h2" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
           {props.title}
         </Typography>
         {props.end}

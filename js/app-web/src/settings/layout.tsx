@@ -36,7 +36,8 @@ export const ORGANIZATION_SECTIONS: readonly SettingsSection[] = [
 
 /** `organization`: the one whose sections show; by default the page's, else the session's current one. */
 export function SettingsLayout(props: { organization?: string | null }) {
-  const { t } = useI18n();
+  const i18n = useI18n();
+  const { t } = i18n;
   const { session } = useSignedIn();
   const { org } = useParams();
   const [search, setSearch] = useSearchParams();
@@ -47,13 +48,13 @@ export function SettingsLayout(props: { organization?: string | null }) {
 
   useEffect(() => {
     if (!search.has('oidc_error') && !search.has('provider_error')) return;
-    const text = oidcErrorText(search.get('oidc_error'), t);
+    const text = oidcErrorText(search.get('oidc_error'), i18n);
     if (text) setRefusal({ text, reason: providerReason(search.get('provider_error')) });
     const rest = new URLSearchParams(search);
     rest.delete('oidc_error');
     rest.delete('provider_error');
     setSearch(rest, { replace: true });
-  }, [search, setSearch, t]);
+  }, [search, setSearch, i18n]);
 
   const base = organization ? `/o/${encodeURIComponent(organization)}/settings` : null;
   const account = ACCOUNT_SECTIONS.map((section) => ({ to: `/settings/${section.path}`, label: t(section.label) }));

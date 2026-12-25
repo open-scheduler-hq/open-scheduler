@@ -21,7 +21,7 @@ import { RowRefusal, useFocusLater } from '../../admin/list';
 import { formatDay } from '../../admin/numbers';
 import { formProblem } from '../../admin/refusal';
 import { StatusLine } from '../../admin/status-line';
-import type { Move } from '../../admin/tree';
+import type { Move } from '../../admin/tree-shape';
 import { problemOf } from '../../api/problems';
 import { useI18n } from '../../i18n/provider';
 import { useClients } from '../../session/session';

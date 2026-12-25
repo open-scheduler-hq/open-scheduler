@@ -36,7 +36,7 @@ import { everyPage, PAGE } from './names';
 import { formProblem } from './refusal';
 import { readResourceNames } from './resource-names';
 import { StatusLine } from './status-line';
-import { type TreeRow, treeRows } from './tree';
+import { type TreeRow, treeRows } from './tree-shape';
 import { useWorkspaceAdmin, WorkspaceSection } from './workspace-layout';
 import { allDayOf, dayIn, dayStart, fromLocalInput, nextDay, toLocalInput } from './zoned';
 

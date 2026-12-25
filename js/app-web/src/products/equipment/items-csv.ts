@@ -8,7 +8,6 @@
  * `capacity`, `description`, `field.<key>`); a Place names its groups from the top, joined by " / ".
  */
 import { csvQuery } from '@open-scheduler/elements/plugins';
-import { appMessages } from '../../i18n';
 import { guardCell, writeCsv } from '../../people/csv';
 import type { FieldDef } from '../../people/person-type';
 import { type EquipmentItem, type EquipmentTree, PLACE_SEPARATOR } from './tree';
@@ -110,12 +109,17 @@ const plain = (text: string) =>
     .toLowerCase()
     .replace(/[\s_-]/g, '');
 
-/** The columns a category's file can have: the item's own, then its fields', with every header that names each. */
-export function itemTargets(fields: readonly FieldDef[], t: Translate): ItemTarget[] {
-  const both = (message: string) =>
-    [appMessages.en[message], appMessages.de[message]].filter((text): text is string => typeof text === 'string');
+/**
+ * The columns a category's file can have: the item's own, then its fields', with every header that names each;
+ * `inEvery` says a message in every language (i18n's `inEveryLanguage`), for a file a colleague downloaded in theirs.
+ */
+export function itemTargets(
+  fields: readonly FieldDef[],
+  t: Translate,
+  inEvery: (message: string) => string[] = () => [],
+): ItemTarget[] {
   return [
-    ...OWN.map(([key, message]) => ({ key, label: t(message), headers: [key, t(message), ...both(message)] })),
+    ...OWN.map(([key, message]) => ({ key, label: t(message), headers: [key, t(message), ...inEvery(message)] })),
     ...cellFields(fields).map((def) => ({
       key: `field.${def.key}`,
       label: def.label,

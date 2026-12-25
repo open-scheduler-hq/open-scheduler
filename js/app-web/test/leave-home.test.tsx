@@ -63,7 +63,7 @@ const cards = async () => within(await screen.findByRole('list', { name: 'Allowa
 
 /** The first card of the allowance or the suggestion called `name`. */
 async function card(name: string): Promise<HTMLElement> {
-  const heading = (await screen.findAllByRole('heading', { level: 3, name }))[0];
+  const heading = (await screen.findAllByRole('heading', { level: 2, name }))[0];
   return heading?.closest('li') as HTMLElement;
 }
 
@@ -210,11 +210,11 @@ describe('the allowances', () => {
     const first = renderApp('/o/a/leave', api);
     await waitFor(() => expect(api.requests.some((item) => item.query.get('date') === '2028-01-01')).toBe(true));
     expect(said(await card('Vacation days'))).toMatch(/2027 ?30 ?of 30 days left/);
-    expect(screen.getAllByRole('heading', { level: 3, name: 'Vacation days' })).toHaveLength(1);
+    expect(screen.getAllByRole('heading', { level: 2, name: 'Vacation days' })).toHaveLength(1);
     first.unmount();
     booked = 4;
     renderApp('/o/a/leave', api);
-    await waitFor(() => expect(screen.getAllByRole('heading', { level: 3, name: 'Vacation days' })).toHaveLength(2));
+    await waitFor(() => expect(screen.getAllByRole('heading', { level: 2, name: 'Vacation days' })).toHaveLength(2));
     expect(said((await cards())[1] as HTMLElement)).toMatch(/2028 ?26 ?of 30 days left/);
   });
 
@@ -320,7 +320,7 @@ describe('the allowances', () => {
     });
     renderApp('/o/a/leave', api);
     const names = async () =>
-      (await cards()).map((item) => within(item).getByRole('heading', { level: 3 }).textContent ?? '');
+      (await cards()).map((item) => within(item).getByRole('heading', { level: 2 }).textContent ?? '');
     const allowances = async () => (await names()).filter((name) => name.startsWith('Allowance'));
     await waitFor(async () =>
       expect(await allowances()).toEqual(['Allowance account', 'Allowance 1', 'Allowance 2', 'Allowance 3']),
@@ -425,7 +425,7 @@ describe('the next time off', () => {
     fireEvent.click(within(waiting).getByRole('button', { name: 'Withdraw' }));
     fireEvent.click(within(waiting).getByRole('button', { name: 'Yes, withdraw it' }));
     expect(await screen.findByText('Request withdrawn.')).toBeTruthy();
-    await waitFor(() => expect(screen.queryByRole('heading', { level: 3, name: 'Next time off' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('heading', { level: 2, name: 'Next time off' })).toBeNull());
     expect(screen.queryByText(/Jan 18/)).toBeNull();
   });
 
@@ -515,7 +515,7 @@ describe('days worth taking', () => {
     fireEvent.click(within(waiting).getByRole('button', { name: 'Withdraw' }));
     fireEvent.click(within(waiting).getByRole('button', { name: 'Yes, withdraw it' }));
     await screen.findByText('Request withdrawn.');
-    await waitFor(() => expect(screen.queryByRole('heading', { level: 3, name: 'Long weekend' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('heading', { level: 2, name: 'Long weekend' })).toBeNull());
   });
 
   it('open the form filled in with them', async () => {

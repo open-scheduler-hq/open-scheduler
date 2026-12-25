@@ -11,11 +11,9 @@
  */
 import type { Messages, Registry } from '@open-scheduler/core';
 import type { ReactNode } from 'react';
-import { appMessages } from '../i18n';
 import { useI18n, WordsProvider } from '../i18n/provider';
+import { type Language, textsIn } from '../i18n/texts';
 import { useShell } from './shell-data';
-
-type Language = 'en' | 'de';
 
 const LANGUAGES = ['en', 'de'] as const;
 
@@ -26,25 +24,28 @@ const PREFIXES: Readonly<Record<string, string>> = {
   'products.planning': 'app.planning.words.',
 };
 
-function wordsOf(prefix: string, language: Language): Messages {
-  return Object.fromEntries(
-    Object.entries(appMessages[language])
-      .filter(([key]) => key.startsWith(prefix))
-      .map(([key, text]) => [key.slice(prefix.length), text]),
-  );
-}
-
-const WORDS: ReadonlyMap<string, Readonly<Record<Language, Messages>>> = new Map(
-  Object.entries(PREFIXES).map(([product, prefix]) => [
-    product,
-    { en: wordsOf(prefix, 'en'), de: wordsOf(prefix, 'de') },
-  ]),
-);
 const NONE: Messages = {};
+/** Each product's words, picked once from a language's texts. */
+const picked = new Map<string, { from: Messages; words: Messages }>();
 
-/** The codes `product` replaces, with its texts; the same object each time; none for a product without words. */
+/**
+ * The codes `product` replaces, with its texts; the same object each time; none for a product without words, nor for a
+ * language whose texts aren't here (i18n/texts.ts): nothing is shown in it then.
+ */
 export function productWords(product: string, language: Language): Messages {
-  return WORDS.get(product)?.[language] ?? NONE;
+  const prefix = PREFIXES[product];
+  if (prefix === undefined) return NONE;
+  const from = textsIn(language);
+  const key = `${prefix}${language}`;
+  const found = picked.get(key);
+  if (found?.from === from) return found.words;
+  const words = Object.fromEntries(
+    Object.entries(from)
+      .filter(([code]) => code.startsWith(prefix))
+      .map(([code, text]) => [code.slice(prefix.length), text]),
+  );
+  picked.set(key, { from, words });
+  return words;
 }
 
 const forks = new Map<string, WeakMap<Registry, Registry>>();
@@ -61,18 +62,20 @@ export function productRegistry(product: string, base: Registry): Registry {
   }
   const found = made.get(base);
   if (found) return found;
-  const words = LANGUAGES.map((locale) => ({
-    id: `${PREFIXES[product] ?? product}${locale}`,
-    plugin: 'app',
-    locale,
-    entries: productWords(product, locale),
-  }));
+  // Read each time: a language's texts may come later than the page (the person changes theirs).
+  const words = () =>
+    LANGUAGES.map((locale) => ({
+      id: `${PREFIXES[product] ?? product}${locale}`,
+      plugin: 'app',
+      locale,
+      entries: productWords(product, locale),
+    }));
   const fork: Registry = {
     use: (plugin) => base.use(plugin),
     add: (point, contribution) => base.add(point, contribution),
     list(point, active) {
       const listed = base.list(point, active);
-      return point === 'messages' ? [...listed, ...(words as unknown as typeof listed)] : listed;
+      return point === 'messages' ? [...listed, ...(words() as unknown as typeof listed)] : listed;
     },
     subscribe: (callback) => base.subscribe(callback),
     attempt: (contribution, run) => base.attempt(contribution, run),

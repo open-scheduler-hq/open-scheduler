@@ -6,7 +6,6 @@
  */
 import { useState } from 'react';
 import type { EventTypeOut } from '../api/types';
-import { appMessages } from '../i18n';
 import { useI18n } from '../i18n/provider';
 import { FieldGroup } from '../ui/field';
 import { Folded } from '../ui/folded';
@@ -15,8 +14,7 @@ import { formProblem } from './refusal';
 
 /** A kind's name in the UI's language, or the kind as it is. */
 export function useEventNames(): { kind(kind: string): string; action(action: string): string } {
-  const { t } = useI18n();
-  const known = (code: string) => code in appMessages.en;
+  const { t, known } = useI18n();
   return {
     kind: (kind) => (known(`app.events.kind.${kind}`) ? t(`app.events.kind.${kind}`) : kind),
     action: (action) => (known(`app.events.action.${action}`) ? t(`app.events.action.${action}`) : action),

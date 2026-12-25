@@ -59,6 +59,7 @@ a {
   --os-app-muted: var(--mui-palette-text-secondary);
   --os-app-border: var(--mui-palette-divider);
   --os-app-control: var(--mui-palette-control-border);
+  --os-app-button: var(--mui-palette-control-quiet);
   --os-app-accent: var(--mui-palette-primary-main);
   --os-app-danger: var(--mui-palette-error-main);
   --os-app-focus: var(--mui-palette-primary-main);

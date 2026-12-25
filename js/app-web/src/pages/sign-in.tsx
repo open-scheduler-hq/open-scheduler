@@ -3,8 +3,7 @@
  * (`?oidc_error=`, `provider_error`). `next` is read through `safeNext` only.
  */
 import { useNavigate, useSearchParams } from 'react-router';
-import { appMessages } from '../i18n';
-import { useI18n } from '../i18n/provider';
+import { type I18n, useI18n } from '../i18n/provider';
 import { safeNext } from '../routing/next';
 import { useSession } from '../session/session';
 import { Notice } from '../ui/notice';
@@ -14,10 +13,10 @@ import { Providers } from '../ui/providers';
 import { type SignedInOut, SignInForm } from '../ui/sign-in-form';
 
 /** The text of a problem a provider's sign-in came back with: only the app's own codes, else the general one. */
-export function oidcErrorText(code: string | null, t: (key: string) => string): string | null {
+export function oidcErrorText(code: string | null, i18n: Pick<I18n, 't' | 'known'>): string | null {
   if (code === null) return null;
-  const known = !code.startsWith('app.') && Object.hasOwn(appMessages.en, code);
-  return t(known ? code : 'oidc.failed');
+  const known = !code.startsWith('app.') && i18n.known(code);
+  return i18n.t(known ? code : 'oidc.failed');
 }
 
 /** A provider's own error word (`access_denied`): shown as it is only when it looks like one. */
@@ -26,12 +25,13 @@ export function providerReason(value: string | null): string | null {
 }
 
 export function SignIn() {
-  const { t } = useI18n();
+  const i18n = useI18n();
+  const { t } = i18n;
   const { status, signedIn } = useSession();
   const [search] = useSearchParams();
   const navigate = useNavigate();
   const next = safeNext(search.get('next'));
-  const failed = oidcErrorText(search.get('oidc_error'), t);
+  const failed = oidcErrorText(search.get('oidc_error'), i18n);
   const reason = providerReason(search.get('provider_error'));
   const withNext = (path: string) => (next === '/' ? path : `${path}?${new URLSearchParams({ next })}`);
 

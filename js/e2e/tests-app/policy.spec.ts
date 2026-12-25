@@ -204,10 +204,14 @@ test('“Getting started” begins and ends where the page under it does, howeve
   await expect(balances(page)).toBeVisible();
   for (const width of [2500, 1400, 390, 320]) {
     await page.setViewportSize({ width, height: 800 });
-    const [box, cards] = [await started.boundingBox(), await balances(page).boundingBox()];
-    if (!box || !cards) throw new Error('not drawn');
-    expect(Math.abs(box.x - cards.x), `left at ${width}`).toBeLessThan(1);
-    expect(Math.abs(box.x + box.width - cards.x - cards.width), `right at ${width}`).toBeLessThan(1);
+    // How far the two are apart, at the left and at the right. Asked until it is right: a new width takes the page a
+    // few frames, as the sidebar comes or goes and the cards find their columns.
+    const apart = async () => {
+      const [box, cards] = [await started.boundingBox(), await balances(page).boundingBox()];
+      if (!box || !cards) return null;
+      return [box.x - cards.x, box.x + box.width - cards.x - cards.width].map((by) => Math.floor(Math.abs(by)));
+    };
+    await expect.poll(apart, { message: `left and right at ${width}` }).toEqual([0, 0]);
   }
 });
 

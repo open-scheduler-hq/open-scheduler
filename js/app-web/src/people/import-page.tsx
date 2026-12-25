@@ -14,7 +14,7 @@ import { type ReactNode, type RefObject, useEffect, useId, useMemo, useRef, useS
 import { Link, useParams, useSearchParams } from 'react-router';
 import { problemOf, unwrap } from '../api/problems';
 import type { PeopleImportOut, ResourceTypeOut } from '../api/types';
-import { appMessages } from '../i18n';
+import { inEveryLanguage } from '../i18n';
 import { useI18n } from '../i18n/provider';
 import { usePlugins } from '../plugins/load';
 import { useClients } from '../session/session';
@@ -139,15 +139,12 @@ export function ImportPage() {
 
   const targets = useMemo<(ImportTarget & { label: string })[]>(() => {
     if (!type.data) return [];
-    const builtIn = (language: 'en' | 'de', key: string) => appMessages[language][`app.people.field.${key}`];
     return [
       { key: 'name', label: t('app.people.name'), labels: [t('app.people.name'), 'Name'] },
       ...type.data.field_defs.map((def) => ({
         key: `field.${def.key}`,
         label: fieldLabel(type.data, def.key, t),
-        labels: [fieldLabel(type.data, def.key, t), def.label, builtIn('en', def.key), builtIn('de', def.key)].filter(
-          (label): label is string => typeof label === 'string',
-        ),
+        labels: [fieldLabel(type.data, def.key, t), def.label],
       })),
     ];
   }, [type.data, t]);
@@ -204,8 +201,14 @@ export function ImportPage() {
       setFileProblem(t('app.people.import.tooMany', { max: MAX_ROWS }));
       return;
     }
+    // A file may be headed in the app's other language (`app.people.field.<key>`).
+    const inEvery = await inEveryLanguage();
+    const named = targets.map((target) => ({
+      ...target,
+      labels: [...target.labels, ...inEvery(`app.people.${target.key}`)],
+    }));
     setTable({ header: read.header, rows });
-    setColumns(guessColumns(read.header, targets));
+    setColumns(guessColumns(read.header, named));
     setColumnsProblem(null);
     go('columns');
   };

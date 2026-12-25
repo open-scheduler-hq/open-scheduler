@@ -2,12 +2,15 @@
 import { browserZone, type Messages, messageLanguage, type Translator } from '@open-scheduler/core';
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from 'react';
 import { createAppTranslator } from './index';
+import { textsIn } from './texts';
 
 export interface I18n {
   t: Translator['t'];
   translator: Translator;
   tag: string;
   language: 'en' | 'de';
+  /** Whether the app itself has a text for `code`: a code the server gave, which a newer server or a plugin may add. */
+  known(code: string): boolean;
   /** The zone times show in: the person's, else the browser's. */
   zone: string;
   /** The plugins' texts over the app's: the translator's layers. */
@@ -26,11 +29,16 @@ export function I18nProvider(props: {
 }) {
   const [layers, setLayers] = useState<readonly Messages[]>(props.layers ?? []);
   const { tag, timeZone } = props;
+  const language = messageLanguage(tag);
+  // Others once the language's script is here: whoever waits for it (localized.tsx) renders this again then.
+  const texts = textsIn(language);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the translator reads `texts` itself
+  const translator = useMemo(() => createAppTranslator(tag, timeZone, layers), [tag, timeZone, layers, texts]);
   const value = useMemo<I18n>(() => {
-    const translator = createAppTranslator(tag, timeZone, layers);
+    const known = (code: string) => Object.hasOwn(texts, code);
     const zone = translator.timeZone ?? browserZone();
-    return { t: translator.t, translator, tag, language: messageLanguage(tag), zone, layers, setLayers };
-  }, [tag, timeZone, layers]);
+    return { t: translator.t, translator, tag, language, known, zone, layers, setLayers };
+  }, [translator, tag, language, texts, layers]);
   useEffect(() => {
     document.documentElement.lang = tag;
   }, [tag]);

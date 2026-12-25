@@ -1,9 +1,11 @@
 import { parse } from '@formatjs/icu-messageformat-parser';
 import type { Problem } from '@open-scheduler/core';
 import { describe, expect, it } from 'vitest';
-import { appMessages, chooseLocale, createAppTranslator } from '../src/i18n';
+import { chooseLocale, createAppTranslator, inEveryLanguage } from '../src/i18n';
 import de from '../src/i18n/de.json';
 import en from '../src/i18n/en.json';
+import { startTexts } from '../src/i18n/start';
+import { textsIn } from '../src/i18n/texts';
 
 type Element = ReturnType<typeof parse>[number];
 
@@ -45,8 +47,17 @@ describe('the message files', () => {
 
   it('have the same keys', () => {
     expect(Object.keys(de).sort()).toEqual(Object.keys(en).sort());
-    expect(appMessages.en).toBe(en);
-    expect(appMessages.de).toBe(de);
+    expect(textsIn('en')).toEqual(en);
+    expect(textsIn('de')).toEqual(de);
+  });
+
+  it.each([
+    ['en', en],
+    ['de', de],
+  ] as const)('say the same as the few texts that are there from the start (%s)', (language, texts) => {
+    const all: Record<string, string> = texts;
+    for (const [code, text] of Object.entries(startTexts[language])) expect(text, code).toBe(all[code]);
+    expect(Object.keys(startTexts[language])).toEqual(Object.keys(startTexts.en));
   });
 
   it('address the reader in German as "Sie", as the library\'s texts and the emails do', () => {
@@ -72,6 +83,17 @@ describe('chooseLocale', () => {
     expect(chooseLocale('en-GB', ['de'])).toBe('en-GB');
     expect(chooseLocale(null, [])).toBe('en');
     expect(chooseLocale('', ['not a tag!'])).toBe('en');
+  });
+});
+
+describe('inEveryLanguage', () => {
+  it('gives a code’s text in each language, and none for a code without one', async () => {
+    const inEvery = await inEveryLanguage();
+    expect(inEvery('app.people.field.location')).toEqual([
+      en['app.people.field.location'],
+      de['app.people.field.location'],
+    ]);
+    expect(inEvery('app.people.field.none')).toEqual([]);
   });
 });
 

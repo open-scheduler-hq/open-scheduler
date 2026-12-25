@@ -4,142 +4,52 @@
  * stands while the script comes; the page's heading takes the focus when it is drawn, as any page's does; and once the
  * area is here, its other pages are there at once.
  *
- * Not `React.lazy`: that keeps a failure for good, and shows each further page of an area loading once more. A script
- * can fail to come: without a connection, or in a tab left open while the server was updated, whose old files are gone.
- * Then the page says so and offers "Try again", which asks for the script again; where only the script is missing and
- * the server answers, it loads the app anew, since nothing else brings the new version's files (and since a browser may
- * remember that a script failed). Never by itself: a file missing for good would reload the page without end.
+ * Not `React.lazy`: that keeps a failure for good, and shows each further page of an area loading once more. When a
+ * script can't come, the page says so and offers "Try again" (use-area.ts).
  */
 import Button from '@mui/material/Button';
-import { type ComponentType, useEffect, useState } from 'react';
-import { unwrap } from '../api/problems';
+import type { ComponentType } from 'react';
 import { useI18n } from '../i18n/provider';
-import { useClients } from '../session/session';
-import { PRELOAD_ERROR } from '../shell/new-version';
-import { Loaded } from '../ui/loaded';
+import { LoadingPage } from '../ui/loading-page';
 import { Notice } from '../ui/notice';
-import { Main, Page } from '../ui/page';
-
-/** How many areas are being asked for. */
-let asked = 0;
+import { Page } from '../ui/page';
+import { type Area, areaOf } from './area';
+import { useArea } from './use-area';
 
 /**
- * The app's banner says that a new version is there when a part is missing (shell/new-version.tsx). While an area is
- * asked for, its page says what is wrong itself. Listened to from the start, so before the banner: a browser asks the
- * window's listeners in the order they came, whatever phase they are for.
+ * The area `load` imports: a function that gives one of its pages, as a component for a route or a product's page.
+ * `wide`: its pages have the whole window, and so has what stands there while they come.
  */
-window.addEventListener(PRELOAD_ERROR, (event) => {
-  if (asked === 0) return;
-  event.preventDefault();
-  event.stopImmediatePropagation();
-});
-
-/** An area: its pages once they are here, and the asking for them. */
-interface Area<Pages> {
-  here(): Pages | null;
-  /** Asks once however many pages wait for it; after a failure, again. */
-  bring(): Promise<Pages>;
-}
-
-function areaOf<Pages extends object>(load: () => Promise<Pages | undefined>): Area<Pages> {
-  let here: Pages | null = null;
-  let coming: Promise<Pages> | null = null;
-  async function ask(): Promise<Pages> {
-    asked += 1;
-    try {
-      const pages = await load();
-      // What Vite's import gives once somebody has said that the missing part is dealt with.
-      if (!pages) throw new Error("a part of the app didn't load");
-      here = pages;
-      return pages;
-    } finally {
-      asked -= 1;
-      coming = null;
-    }
-  }
-  return {
-    here: () => here,
-    bring: () => {
-      coming ??= ask();
-      return coming;
-    },
-  };
-}
-
-/** The area `load` imports: a function that gives one of its pages, as a component for a route. */
-export function pagesOf<Pages extends object>(load: () => Promise<Pages | undefined>) {
+export function pagesOf<Pages extends object>(
+  load: () => Promise<Pages | undefined>,
+  options: { wide?: boolean } = {},
+) {
   const area = areaOf(load);
-  return (pick: (pages: Pages) => ComponentType): ComponentType =>
-    () => <OnDemand area={area} pick={pick} />;
+  const wide = options.wide ?? false;
+  return <Props extends object = object>(pick: (pages: Pages) => ComponentType<Props>): ComponentType<Props> =>
+    (page) => <OnDemand area={area} pick={pick} page={page} wide={wide} />;
 }
 
-function OnDemand<Pages extends object>(props: { area: Area<Pages>; pick: (pages: Pages) => ComponentType }) {
-  const { area } = props;
-  const { app } = useClients();
-  const [pages, setPages] = useState(area.here);
-  const [failed, setFailed] = useState(false);
-  /** Whether "Try again" was pressed: only then may the app be loaded anew. */
-  const [again, setAgain] = useState(false);
-  useEffect(() => {
-    if (pages || failed) return;
-    let open = true;
-    const wait = async () => {
-      try {
-        const arrived = await area.bring();
-        if (open) setPages(arrived);
-        return;
-      } catch {
-        // Said below, or put right by loading the app anew.
-      }
-      const updated = open && again && (await answers(app));
-      // Gone on to another page by then: that one stays as it is.
-      if (!open) return;
-      if (updated) window.location.reload();
-      else setFailed(true);
-    };
-    void wait();
-    return () => {
-      open = false;
-    };
-  }, [area, pages, failed, again, app]);
-
-  if (pages) {
-    const Shown = props.pick(pages);
-    return <Shown />;
+function OnDemand<Pages extends object, Props extends object>(props: {
+  area: Area<Pages>;
+  pick(pages: Pages): ComponentType<Props>;
+  page: Props;
+  wide: boolean;
+}) {
+  const { here, failed, retry } = useArea(props.area);
+  if (here) {
+    const Shown = props.pick(here);
+    return <Shown {...props.page} />;
   }
-  if (failed) {
-    return (
-      <NotLoaded
-        onRetry={() => {
-          setAgain(true);
-          setFailed(false);
-        }}
-      />
-    );
-  }
-  return (
-    <Main>
-      <Loaded loading problem={null} reload={() => undefined}>
-        {null}
-      </Loaded>
-    </Main>
-  );
+  if (failed) return <NotLoaded onRetry={retry} wide={props.wide} />;
+  return <LoadingPage wide={props.wide} />;
 }
 
-/** Whether the server can be reached. */
-async function answers(app: ReturnType<typeof useClients>['app']): Promise<boolean> {
-  try {
-    await unwrap(app.GET('/v1/status'));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function NotLoaded(props: { onRetry(): void }) {
+/** What stands in the place of a page that couldn't come. */
+export function NotLoaded(props: { onRetry(): void; wide?: boolean }) {
   const { t } = useI18n();
   return (
-    <Page title={t('app.notLoaded.title')}>
+    <Page title={t('app.notLoaded.title')} wide={props.wide ?? false}>
       <Notice
         kind="error"
         action={

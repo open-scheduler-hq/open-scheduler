@@ -5,9 +5,9 @@
  * session's current organization; without one only the switch and the person's menu show, and nothing is polled.
  *
  * It keeps one line at any width: names end in an ellipsis. Under 900 px, beside the switchers, the instance's name and
- * the word "Approvals" give way: where the person is matters more. Under 600 px the organizations and light or dark are in the
- * person's menu, approvals become an icon with the count, as the bell is, and one name stands beside the mark: the
- * product's, else the instance's.
+ * the word "Approvals" give way: where the person is matters more. Under 600 px the organizations and light or dark are
+ * in the person's menu, approvals become an icon with the count, as the bell is, and one name stands beside the mark:
+ * the product's, else the instance's.
  */
 import AppBar from '@mui/material/AppBar';
 import Box from '@mui/material/Box';
@@ -112,7 +112,7 @@ export function Header(props: { organization: string | null; products?: boolean 
         >
           {organization !== null && !narrow && <OrganizationSwitcher organization={organization} />}
           {several && !narrow && (
-            <Box component="span" aria-hidden="true" sx={{ opacity: 0.3, px: 0.25 }}>
+            <Box component="span" aria-hidden="true" sx={{ color: 'text.secondary', px: 0.25 }}>
               /
             </Box>
           )}

@@ -1,14 +1,15 @@
 /**
  * A workspace (`/o/:org/w/:id`): its name, a switch between the timeline, the calendar and the
  * list, "New booking", and the view. The view's scale and date live in the address (replaced, not pushed); the
- * filter is kept across the views. The elements' refused requests go through the app's connection, which ends the
- * session or moves the page where it should; what it leaves shows in a line under the view. When the workspace has
- * quotas, the person's own balances show above the view, and the new-booking dialog shows the balances of the one
- * resource the form books beside it. `?book=<resource>` (a resource's page's "Book") opens the
- * new-booking dialog with that resource picked, and closing it drops `book` from the address. Without a view in the
- * address the page starts at the person's last view of this workspace, else at the workspace's `views.default`; without
- * a scale the elements start at its `views.range` themselves. With `views.host.today` the switch
- * has "Today": the list of today's bookings in the workspace's zone, by type and then resource, where a phone starts.
+ * filter is kept across the views, and what is beside the view follows its stream. The elements' refused requests go
+ * through the app's connection, which ends the session or moves the page where it should; what it leaves shows in a
+ * line under the view. When the workspace has quotas, the person's own balances show above the view, and the
+ * new-booking dialog shows the balances of the one resource the form books beside it. `?book=<resource>` (a
+ * resource's page's "Book") opens the new-booking dialog with that resource picked, and closing it drops `book` from
+ * the address. Without a view in the address the page starts at the person's last view of this workspace, else at the
+ * workspace's `views.default`; without a scale the elements start at its `views.range` themselves. With
+ * `views.host.today` the switch has "Today": the list of today's bookings in the workspace's zone, by type and then
+ * resource, where a phone starts.
  * An assistant's proposal (`?proposal=`) that is gone says so and leaves the address; one that can't be read for
  * another reason (a 5xx, the network) says why and offers "Try again", keeping the address.
  */
@@ -30,6 +31,7 @@ import { unwrap } from '../api/problems';
 import type { AiProposeOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
+import { useSettled } from '../reads/use-settled';
 import { useClients, useSession } from '../session/session';
 import { useNarrow } from '../shell/narrow';
 import { Dialog } from '../ui/dialog';
@@ -111,6 +113,11 @@ export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView;
   const aiStatus = useApi((signal) => unwrap(ai.GET('/v1/plugins/ai/status', { signal })), [ai]);
   const bookingAi = aiStatus.data?.booking === true;
   const balances = useWorkspaceBalances(id);
+  const own = useRef<HTMLElement & { reload?(): Promise<void> }>(null);
+  // The balances follow the view's stream: one of their own would be a second one for the same workspace.
+  const changedElsewhere = useSettled(() => {
+    own.current?.reload?.().catch(() => undefined);
+  });
   const booked = balances.quotas && picked.length === 1 ? (picked[0] ?? null) : null;
   const state = useApi(
     (signal) =>
@@ -213,6 +220,7 @@ export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView;
     onFilterChange: (event: CustomEvent<{ filter: Filter }>) => setFilter(event.detail.filter),
     onError: refused,
     onBookingRejected: refused,
+    onLiveChange: changedElsewhere,
   };
   return (
     <Page
@@ -259,13 +267,13 @@ export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView;
         {balances.own && (
           <OwnBalances>
             <Balances
+              ref={own}
               workspace={id}
               resource={balances.own}
               apiBase={API_BASE}
               locale={tag}
               theme="auto"
               getHeaders={getHeaders}
-              live
               bridgeDays
               className="own-balances"
               onError={refused}

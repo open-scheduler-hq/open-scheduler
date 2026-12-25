@@ -18,11 +18,14 @@ declare module '@mui/material/styles' {
     hover: string;
   }
   interface Palette {
-    /** A control's edge, stronger than the hairline between two parts (`divider`). */
-    control: { border: string; hover: string };
+    /**
+     * A control's edge. `border` says where a field or a switch is, so it is 3:1 on every ground, unlike the hairline
+     * (`divider`). `quiet` is around what its own words name: a button, a chip. Each has its darker one, pointed at.
+     */
+    control: { border: string; hover: string; quiet: string; quietHover: string };
   }
   interface PaletteOptions {
-    control?: { border: string; hover: string };
+    control?: Palette['control'];
   }
 }
 
@@ -63,7 +66,7 @@ const look: ThemeOptions = {
         text: { primary: '#16181D', secondary: '#5B6270', disabled: '#9198A5' },
         background: { default: '#FFFFFF', paper: '#FFFFFF', side: '#F8F9FB', hover: '#F5F6F8' },
         divider: '#E5E7EC',
-        control: { border: '#CDD1D9', hover: '#9BA2AF' },
+        control: { border: '#868D9B', hover: '#6B7280', quiet: '#CDD1D9', quietHover: '#9BA2AF' },
         action: { hover: 'rgb(22 24 29 / 0.045)', selected: 'rgb(47 91 234 / 0.09)', focus: 'rgb(47 91 234 / 0.14)' },
         Alert: {
           infoStandardBg: '#EFF3FE',
@@ -85,7 +88,7 @@ const look: ThemeOptions = {
         text: { primary: '#ECEDF1', secondary: '#A2A8B4', disabled: '#6A707D' },
         background: { default: '#121317', paper: '#17191E', side: '#0F1013', hover: '#1F2127' },
         divider: '#2A2D35',
-        control: { border: '#3B3F4A', hover: '#5F6675' },
+        control: { border: '#6A7180', hover: '#8A91A0', quiet: '#3B3F4A', quietHover: '#5F6675' },
         action: {
           hover: 'rgb(236 237 241 / 0.06)',
           selected: 'rgb(143 168 255 / 0.15)',
@@ -145,11 +148,11 @@ const look: ThemeOptions = {
           [TOUCH]: { minHeight: CONTROL_TOUCH },
         },
         outlined: {
-          borderColor: 'var(--mui-palette-control-border)',
+          borderColor: 'var(--mui-palette-control-quiet)',
           backgroundColor: 'var(--mui-palette-background-paper)',
           '&:hover': {
             backgroundColor: 'var(--mui-palette-background-hover)',
-            borderColor: 'var(--mui-palette-control-hover)',
+            borderColor: 'var(--mui-palette-control-quietHover)',
           },
         },
         text: { paddingInline: 10 },
@@ -225,6 +228,11 @@ const look: ThemeOptions = {
           },
           '&.Mui-focused': { boxShadow: '0 0 0 3px var(--mui-palette-action-focus)' },
           '&.Mui-focused .MuiOutlinedInput-notchedOutline': { borderWidth: 1 },
+          // Tab into a system's date field: Safari sends no `focusin`, so React, and MUI with it, never hears of it.
+          '&:has(> input:focus):not(.Mui-focused)': {
+            boxShadow: '0 0 0 3px var(--mui-palette-action-focus)',
+            '& .MuiOutlinedInput-notchedOutline': { borderColor: 'var(--mui-palette-primary-main)' },
+          },
           '&.Mui-disabled': READ_ONLY,
         },
         input: {
@@ -276,7 +284,11 @@ const look: ThemeOptions = {
       styleOverrides: { root: { padding: 7, color: 'var(--mui-palette-control-hover)', [TOUCH]: { padding: 12 } } },
     },
     MuiFormControlLabel: { styleOverrides: { label: { fontSize: '0.875rem' } } },
-    MuiSwitch: { defaultProps: { color: 'primary' } },
+    MuiSwitch: {
+      defaultProps: { color: 'primary' },
+      // Off, its track is all there is to see of it: a control's edge, where MUI's is a faint grey.
+      styleOverrides: { track: { opacity: 1, backgroundColor: 'var(--mui-palette-control-border)' } },
+    },
     MuiMenu: {
       defaultProps: { transitionDuration: 120 },
       styleOverrides: {
@@ -328,7 +340,7 @@ const look: ThemeOptions = {
     MuiChip: {
       styleOverrides: {
         root: { height: 24, borderRadius: 6, fontSize: '0.75rem', fontWeight: 550 },
-        outlined: { borderColor: 'var(--mui-palette-control-border)' },
+        outlined: { borderColor: 'var(--mui-palette-control-quiet)' },
         sizeSmall: { height: 20, '& .MuiChip-label': { paddingInline: 7 } },
       },
     },
@@ -361,7 +373,7 @@ const look: ThemeOptions = {
         root: {
           minHeight: CONTROL,
           padding: '5px 12px',
-          borderColor: 'var(--mui-palette-control-border)',
+          borderColor: 'var(--mui-palette-control-quiet)',
           color: 'var(--mui-palette-text-secondary)',
           '&.Mui-selected': {
             backgroundColor: 'var(--mui-palette-action-selected)',

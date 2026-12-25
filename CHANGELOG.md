@@ -12,13 +12,13 @@ packages, the npm packages, the container images and the Helm chart share one ve
 - **The elements' look can follow your page's**: optional CSS properties on an element's tag set its corners, the
   height, lines and ground of its controls, its accent and the text on its primary buttons, the ground and the height of
   its rows, the names over the form's fields, and its bars' corners, tint and edge, another workspace's too
-  (`--os-radius`, `--os-control-height`, `--os-control-border`, `--os-field`, `--os-ground`, `--os-accent`,
-  `--os-accent-text`, `--os-label-size`, `--os-label-weight`, `--os-row-height`, `--os-bar-radius`, `--os-bar-tint`,
-  `--os-bar-tint-hover`, `--os-bar-edge` and `--os-other-tint`). Four more change how a part works: a bar's name that stays in view when the bar's start is
-  scrolled away (`--os-bar-name-position`), a wider reach for the pointer around a bar of a few pixels
-  (`--os-bar-reach`), off-time drawn in whole days in a month and a year (`--os-day-step`), and a booking form without
-  its title (`--os-form-head`). A page that sets none sees no change. The table is in the guide, under
-  [Themes](docs/getting-started.md#themes).
+  (`--os-radius`, `--os-control-height`, `--os-control-border`, `--os-button-border`, `--os-field`, `--os-ground`,
+  `--os-accent`, `--os-accent-text`, `--os-label-size`, `--os-label-weight`, `--os-row-height`, `--os-bar-radius`,
+  `--os-bar-tint`, `--os-bar-tint-hover`, `--os-bar-edge` and `--os-other-tint`). Four more change how a part works: a
+  bar's name that stays in view when the bar's start is scrolled away (`--os-bar-name-position`), a wider reach for the
+  pointer around a bar of a few pixels (`--os-bar-reach`), off-time drawn in whole days in a month and a year
+  (`--os-day-step`), and a booking form without its title (`--os-form-head`). A page that sets none sees no change. The
+  table is in the guide, under [Themes](docs/getting-started.md#themes).
 - **`os-live-change`**: `<os-timeline>`, `<os-list>` and `<os-calendar>` say when a change has arrived on their
   stream, so a page that shows more beside them reads again without a stream of its own.
 - **`<os-timeline>` can show some of a workspace's resources**: its `resources` attribute, and `<Timeline>`'s prop, name
@@ -62,11 +62,16 @@ packages, the npm packages, the container images and the Helm chart share one ve
 - **The administration is rebuilt with the new parts**, the organization's and the instance's: workspaces, booking
   types, quotas, resources and calendars; members, groups, roles and assignments; webhooks, plugins, AI and data. Its
   pages load when they are first opened, so everybody else's pages have less to load.
+- **The app has less to load**: only the texts of the person's language, and the pages of those who run a product, and
+  People, when they are first opened. Its first page's scripts take about 500 KB compressed, texts included, instead of
+  620 KB.
 - **The timeline and the calendar match the app's new look**, and are clearer in the dark, where bars were dim: more of
   a type's color in its bars, and an edge at their start. A short booking in a week is drawn in full color and easy to
   point at, a long one keeps its name in view as you scroll, and a month's weekends are whole days.
 - The products' pages use the whole window, and "Getting started" is one line over them.
 - What the app prints is dark on white, also while the page is dark.
+- **The edges of fields, checkboxes and switches are easier to see**, in light and dark: at least 3:1 against what they
+  stand on.
 - A booking form that `<os-timeline>`, `<os-list>` or `<os-calendar>` opens takes the colors your page set on that
   view (`--os-background`, `--os-surface`, `--os-text`, `--os-line` and the others), and its light or dark. It showed
   the defaults.
@@ -96,7 +101,15 @@ packages, the npm packages, the container images and the Helm chart share one ve
 - The timeline's filter offers only what the rows of its `resources` attribute have; it listed those left out too.
 - **The calendar marks today, and today only, with a filled circle.** The day it's on, as the first of a week after
   Forward, had the same one; it has a thin ring now.
-- Leave's Team calendar holds one stream of changes open instead of two; a browser allows six for each server.
+- Leave's Team calendar holds one stream of changes open instead of two, and so does a workspace's page with balances;
+  a browser allows six for each server.
+- **The entry drawn in the calendar follows the form**: another type picked there gives the entry behind it that type's
+  name and color. It kept those of the first type until the booking was saved.
+- `<os-calendar>`: the other months' days, the hours beside a day, "2 more" and the weekend's names are dark enough to
+  read (4.5:1), a day's hours show a ring when Tab stops at them, and an entry's ring stands out from any color.
+- **`<os-timeline>` shows which booking has the focus**: a ring around the one that Tab or an arrow key went to.
+- Tab no longer stops at something unseen on a page with a timeline, calendar or list, and a booking or a section it
+  goes to isn't left behind the app's header or the phone's bar.
 - A year keeps its days' width while a bar booked by the minute is held and the element's width changes.
 - A week or month first drawn in a window of no size (a tab in the background) shows the right days once it's in front.
 - **A booking form opened for a resource on a workspace's page keeps it.** Now and then the resource was gone again a

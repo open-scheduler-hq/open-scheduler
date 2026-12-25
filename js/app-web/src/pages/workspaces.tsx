@@ -34,7 +34,7 @@ const WorkspaceCard = styled('li')(({ theme }) => {
     border: `1px solid ${palette.divider}`,
     borderRadius: 10,
     backgroundColor: palette.background.paper,
-    '&:hover': { borderColor: palette.control.border, backgroundColor: palette.background.hover },
+    '&:hover': { borderColor: palette.control.quiet, backgroundColor: palette.background.hover },
     '& a::after': { content: '""', position: 'absolute', inset: 0, borderRadius: 10 },
     '& a:focus-visible': { outline: 'none' },
     '& a:focus-visible::after': { outline: `2px solid ${palette.primary.main}`, outlineOffset: 2 },

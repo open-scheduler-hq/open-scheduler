@@ -283,7 +283,7 @@ const Entries = styled('ol')({
     top: 19,
     bottom: -3,
     width: 1,
-    backgroundColor: 'var(--mui-palette-control-border)',
+    backgroundColor: 'var(--mui-palette-control-quiet)',
   },
 });
 

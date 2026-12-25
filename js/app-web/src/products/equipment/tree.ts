@@ -5,7 +5,7 @@
  */
 import type { ApiClient } from '@open-scheduler/core';
 import { formProblem } from '../../admin/refusal';
-import { type Move, moveTarget } from '../../admin/tree';
+import { type Move, moveTarget } from '../../admin/tree-shape';
 import type { ProductsClient } from '../../api/clients';
 import { unwrap } from '../../api/problems';
 import type { NodeOut, ResourceOut } from '../../api/types';

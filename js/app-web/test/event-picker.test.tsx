@@ -8,8 +8,8 @@ import { Route, Routes } from 'react-router';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { EventPicker, patternsOf } from '../src/admin/event-picker';
 import { WorkspacePicker, workspaceIdsOf } from '../src/admin/workspace-picker';
-import { appMessages } from '../src/i18n';
 import { Form } from '../src/ui/form';
+import { appMessages } from './app-texts';
 import { apiFor, renderTree, sessionOut } from './render';
 
 const TYPES = [

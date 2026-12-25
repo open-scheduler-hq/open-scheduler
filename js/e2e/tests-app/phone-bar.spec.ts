@@ -111,8 +111,9 @@ test('the bar is at the window’s edge from its first paint, and never over the
   await page.goto(`/o/${organization}/admin/products`);
   await expect(page.getByRole('main').getByRole('heading', { level: 2 }).first()).toBeVisible();
   await expect(more).toBeVisible();
-  const heights = await page.evaluate(() => [document.documentElement.scrollHeight, innerHeight]);
-  expect(heights[0], 'the page is longer than the window').toBeGreaterThan((heights[1] ?? 0) + 100);
+  // The heading may be the navigation's, there before the page's own list is.
+  const beyond = () => page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
+  await expect.poll(beyond, 'the page is longer than the window').toBeGreaterThan(100);
   await expectAtTheEdge(page, 'at the top of a long page');
   await page.evaluate(() => window.scrollTo(0, 80));
   await expectAtTheEdge(page, 'in the middle of a long page');

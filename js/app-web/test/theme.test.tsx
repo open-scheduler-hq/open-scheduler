@@ -83,6 +83,38 @@ describe('the theme’s colours', () => {
   });
 });
 
+describe('a control’s edge', () => {
+  it.each(SCHEMES)('stands out at 3:1 or more, also pointed at, on every ground, %s', (scheme) => {
+    const { control, background } = palette(scheme);
+    for (const edge of [control.border, control.hover]) {
+      for (const ground of [background.paper, background.default, background.side, background.hover]) {
+        expect(contrast(edge, ground), `${edge} on ${ground}`).toBeGreaterThanOrEqual(3);
+      }
+    }
+  });
+});
+
+describe('a button’s edge', () => {
+  it('is quieter than a field’s: its words say where it is, and a list has one on every row', () => {
+    for (const scheme of SCHEMES) {
+      const { control, background } = palette(scheme);
+      expect(contrast(control.quiet, background.paper)).toBeLessThan(contrast(control.border, background.paper) - 1);
+      expect(contrast(control.quietHover, background.paper)).toBeGreaterThan(contrast(control.quiet, background.paper));
+    }
+    renderPart(
+      <>
+        <Button variant="outlined">Actions</Button>
+        <TextField label="Name" id="name" />
+      </>,
+    );
+    const { control } = palette('light');
+    const edge = (element: Element | null | undefined) => element && getComputedStyle(element).borderTopColor;
+    expect(edge(screen.getByRole('button', { name: 'Actions' }))).toBe(control.quiet);
+    const field = screen.getByRole('textbox', { name: 'Name' });
+    expect(edge(field.parentElement?.querySelector('fieldset'))).toBe(control.border);
+  });
+});
+
 describe('what a field says without being filled', () => {
   /** `ink` at `opacity` over `ground`. */
   const faded = (ink: string, ground: string, opacity: number) =>

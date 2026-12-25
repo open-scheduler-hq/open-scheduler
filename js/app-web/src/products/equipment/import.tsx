@@ -18,6 +18,7 @@ import { useLocation, useSearchParams } from 'react-router';
 import { problemOf, unwrap } from '../../api/problems';
 import type { components } from '../../api/products-schema';
 import { useApi } from '../../api/use-api';
+import { inEveryLanguage } from '../../i18n';
 import { useI18n } from '../../i18n/provider';
 import { type CsvTable, readCsv, writeCsv } from '../../people/csv';
 import { decoded, MAX_ROWS, withoutEmptyEnd } from '../../people/import-page';
@@ -229,8 +230,9 @@ function ImportSteps(props: { workspace: string; category: EquipmentCategory; fi
       setFileProblem(t('app.equipment.import.tooMany', { max: MAX_ROWS }));
       return;
     }
+    const guessed = guessTargets(found.header, itemTargets(fields, t, await inEveryLanguage()));
     setTable({ header: found.header, rows, lines });
-    setChosen(guessTargets(found.header, targets));
+    setChosen(guessed);
     setColumnsProblem(null);
     go('columns');
   };
