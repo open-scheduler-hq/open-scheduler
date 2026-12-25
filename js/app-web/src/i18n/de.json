@@ -46,6 +46,7 @@
   "app.adminWorkspaces.export": "Export",
   "app.adminWorkspaces.exportHint": "Eine Vorlage dieses Arbeitsbereichs: seine Einstellungen, Buchungsarten, Kontingente und sein Baum, aber keine Buchungen.",
   "app.adminWorkspaces.file": "Vorlagendatei",
+  "app.adminWorkspaces.fileButton": "Datei auswählen",
   "app.adminWorkspaces.fileHint": "Eine Vorlage als .json-Datei, etwa eine von der Seite eines Arbeitsbereichs heruntergeladene.",
   "app.adminWorkspaces.from.empty": "Leer",
   "app.adminWorkspaces.from.file": "Einer Vorlagendatei",

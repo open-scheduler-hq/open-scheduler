@@ -1,46 +1,17 @@
 /**
- * What more than one of Planning's pages and dialogs is made of: a name behind its colour, and what a dry run says of
- * a form before it is sent.
+ * What more than one of Planning's pages and dialogs is made of: a project's state, and what a dry run says of a form
+ * before it is sent.
  */
 import ErrorOutlineOutlined from '@mui/icons-material/ErrorOutlineOutlined';
 import WarningAmberOutlined from '@mui/icons-material/WarningAmberOutlined';
-import Box from '@mui/material/Box';
 import CircularProgress from '@mui/material/CircularProgress';
 import { styled } from '@mui/material/styles';
-import type { ReactNode } from 'react';
 import { useI18n } from '../../i18n/provider';
 import { Tag } from '../../ui/tag';
 import type { ProjectStatus } from './data';
 
 /** Allocations under each other in one cell or line, without bullets. */
 export const Plain = styled('ul')({ display: 'grid', gap: 4, margin: 0, padding: 0, listStyle: 'none' });
-
-/** A project's or a client's name behind its colour; the name says it all, so the colour is only seen. */
-export function Coloured(props: { color: string | null; children: ReactNode }) {
-  return (
-    <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
-      {props.color && (
-        <Box
-          component="span"
-          aria-hidden="true"
-          // A colour of the person's own, which may be the page's: an edge keeps it seen.
-          sx={{
-            flex: 'none',
-            width: 12,
-            height: 12,
-            borderRadius: '4px',
-            border: '1px solid',
-            borderColor: 'control.border',
-          }}
-          style={{ backgroundColor: props.color }}
-        />
-      )}
-      <Box component="span" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
-        {props.children}
-      </Box>
-    </Box>
-  );
-}
 
 /** Whether a project is tentative, active or done. */
 export function ProjectState(props: { status: ProjectStatus }) {

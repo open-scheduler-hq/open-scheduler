@@ -46,6 +46,7 @@
   "app.adminWorkspaces.export": "Export",
   "app.adminWorkspaces.exportHint": "A template of this workspace: its settings, booking types, quotas and tree, but no bookings.",
   "app.adminWorkspaces.file": "Template file",
+  "app.adminWorkspaces.fileButton": "Choose a file",
   "app.adminWorkspaces.fileHint": "A template as a .json file, such as one downloaded from a workspace’s page.",
   "app.adminWorkspaces.from.empty": "Empty",
   "app.adminWorkspaces.from.file": "A template file",

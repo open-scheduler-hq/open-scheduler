@@ -3,6 +3,7 @@
  * zone ("Inherited" without one), deleted from its row (one still in use is kept, and its row says what uses it); a
  * new one (`…/new`) and one's own page (`…/<id>`) share `CalendarForm`. A calendar that's gone says so.
  */
+import Button from '@mui/material/Button';
 import type { Problem } from '@open-scheduler/core';
 import { useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
@@ -11,15 +12,18 @@ import type { CalendarIn, CalendarOut, CalendarPatch } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
+import { Actions } from '../ui/actions';
 import { ConfirmButton } from '../ui/confirm-button';
 import { Loaded } from '../ui/loaded';
+import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
 import { CalendarForm } from './calendar-form';
 import { CalendarPreview } from './calendar-preview';
 import { readCatalog } from './catalog';
-import { AdminList, focusAfterRow, rowIn, useFocusLater } from './list';
+import { AdminList, focusAfterRow, Lead, RowRefusal, rowIn, useFocusLater } from './list';
 import { useRereadOnForbidden } from './refusal';
 import { calendarName } from './resource-types';
+import { StatusLine } from './status-line';
 
 export function CalendarsPage() {
   const { t, translator } = useI18n();
@@ -56,16 +60,16 @@ export function CalendarsPage() {
 
   return (
     <Page title={t('app.admin.calendars')}>
-      <p className="list-note" role="status" tabIndex={-1} ref={statusLine}>
-        {note}
-      </p>
-      <div className="admin-toolbar">
-        <Link className="button primary" to={`/o/${org}/admin/advanced/calendars/new`}>
-          {t('app.calendars.new')}
-        </Link>
-      </div>
+      <StatusLine ref={statusLine}>{note}</StatusLine>
+      <Lead>
+        <Actions>
+          <Button variant="contained" color="primary" component={Link} to={`/o/${org}/admin/advanced/calendars/new`}>
+            {t('app.calendars.new')}
+          </Button>
+        </Actions>
+        {catalog.data?.cut && <Notice kind="warning">{t('app.admin.catalogCut')}</Notice>}
+      </Lead>
       <Loaded loading={catalog.loading && !catalog.data} problem={catalog.problem} reload={catalog.reload}>
-        {catalog.data?.cut && <p className="notice">{t('app.admin.catalogCut')}</p>}
         <div ref={listArea}>
           <AdminList<CalendarOut>
             caption={t('app.admin.calendars')}
@@ -98,11 +102,7 @@ export function CalendarsPage() {
                   confirm={t('app.calendars.deleteConfirm')}
                   onConfirm={() => void remove(calendar)}
                 />
-                {refusal?.id === calendar.id && (
-                  <p className="field-error" role="alert">
-                    {translator.formatProblem(refusal.problem)}
-                  </p>
-                )}
+                {refusal?.id === calendar.id && <RowRefusal>{translator.formatProblem(refusal.problem)}</RowRefusal>}
               </>
             )}
           />
@@ -202,9 +202,7 @@ export function CalendarPage() {
   return (
     <Page title={calendar?.name ?? t('app.admin.calendars')}>
       {all}
-      <p className="list-note" role="status" tabIndex={-1} ref={statusLine}>
-        {note}
-      </p>
+      <StatusLine ref={statusLine}>{note}</StatusLine>
       <Loaded
         loading={(read.loading && !calendar) || (catalog.loading && !catalog.data)}
         problem={read.problem ?? catalog.problem}

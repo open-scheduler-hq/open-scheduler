@@ -12,6 +12,10 @@
  * it goes back to the form. Someone who has gone elsewhere on the page meanwhile keeps the focus there; the
  * status line or the failure, live regions, tell them.
  */
+import Button from '@mui/material/Button';
+import LinearProgress from '@mui/material/LinearProgress';
+import { styled } from '@mui/material/styles';
+import Typography from '@mui/material/Typography';
 import type { Problem } from '@open-scheduler/core';
 import { saveDownload } from '@open-scheduler/elements/plugins';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
@@ -20,8 +24,13 @@ import type { AiSetupOut, TemplateWarningOut } from '../api/types';
 import { useI18n } from '../i18n/provider';
 import { useClients, useSession } from '../session/session';
 import { LANGUAGES } from '../settings/profile';
+import { Actions } from '../ui/actions';
 import { CheckboxField, SelectField, TextAreaField } from '../ui/field';
 import { Form } from '../ui/form';
+import { Notice } from '../ui/notice';
+import { Tag } from '../ui/tag';
+import { Found } from './found';
+import { StatusLine } from './status-line';
 import { inDocument } from './template-paths';
 
 /** How often a running setup is read again, in milliseconds (spec §3.1). */
@@ -93,6 +102,12 @@ function download(document: unknown) {
   saveDownload(new Blob([`${JSON.stringify(document, null, 2)}\n`], { type: 'application/json' }), 'template.json');
 }
 
+/** What a phase shows, under the line that says how far it is. */
+const Flow = styled('div')({ display: 'grid', gap: 16 });
+
+/** The AI's own words about what it wrote. */
+const Summary = styled('section')({ display: 'grid', justifyItems: 'start', gap: 8, maxWidth: '40rem' });
+
 export function DescribeIt(props: { org: string; template(written: Written, onCreated: () => void): ReactNode }) {
   const { t, translator, language } = useI18n();
   const { ai } = useClients();
@@ -111,6 +126,9 @@ export function DescribeIt(props: { org: string; template(written: Written, onCr
   });
   const runningId = phase.kind === 'running' ? phase.id : null;
   const root = useRef<HTMLDivElement>(null);
+  const statusLine = useRef<HTMLParagraphElement>(null);
+  const summary = useRef<HTMLHeadingElement>(null);
+  const failure = useRef<HTMLDivElement>(null);
   const shownKind = useRef(phase.kind);
 
   // A new phase takes the focus (never when first drawn: a resumed setup leaves it where it is), unless the person is in
@@ -121,7 +139,12 @@ export function DescribeIt(props: { org: string; template(written: Written, onCr
     shownKind.current = phase.kind;
     const focused = document.activeElement;
     if (focused instanceof HTMLElement && focused.tabIndex >= 0 && !root.current?.contains(focused)) return;
-    const target = root.current?.querySelector<HTMLElement>(phase.kind === 'form' ? 'textarea' : '[data-focus-phase]');
+    const target = {
+      form: () => root.current?.querySelector<HTMLElement>('textarea'),
+      running: () => statusLine.current,
+      done: () => summary.current,
+      failed: () => failure.current,
+    }[phase.kind]();
     target?.focus();
   }, [phase.kind]);
   const firstDelay = phase.kind === 'running' ? phase.first : 0;
@@ -205,36 +228,31 @@ export function DescribeIt(props: { org: string; template(written: Written, onCr
         ? t('app.describeIt.state.repairing', { turn, turns: TURNS })
         : t(`app.describeIt.state.${state}`);
     body = (
-      <div className="describe-it">
-        {phase.trouble && <p role="alert">{translator.formatProblem(phase.trouble)}</p>}
-        <button type="button" className="button" onClick={() => void cancel(phase.id)}>
-          {t('app.describeIt.cancel')}
-        </button>
-      </div>
+      <>
+        {phase.trouble && <Notice kind="error">{translator.formatProblem(phase.trouble)}</Notice>}
+        <LinearProgress aria-hidden="true" sx={{ maxWidth: '28rem' }} />
+        <Actions>
+          <Button onClick={() => void cancel(phase.id)}>{t('app.describeIt.cancel')}</Button>
+        </Actions>
+      </>
     );
   } else if (phase.kind === 'done') {
     const { setup } = phase;
     const template = setup.template ?? {};
     status = t('app.describeIt.state.done');
     body = (
-      <div className="describe-it">
-        <section className="describe-it-summary" aria-labelledby={`${id}-summary`}>
-          <h3 id={`${id}-summary`} tabIndex={-1} data-focus-phase>
+      <>
+        <Summary aria-labelledby={`${id}-summary`}>
+          <Typography variant="h3" id={`${id}-summary`} ref={summary} tabIndex={-1}>
             {t('app.describeIt.summary')}
-          </h3>
-          <p>
-            <strong className="badge">{t('app.describeIt.writtenByAi')}</strong>
-          </p>
-          <p className="describe-it-text">{setup.summary}</p>
-        </section>
-        <p className="actions">
-          <button type="button" className="button" onClick={() => download(template)}>
-            {t('app.describeIt.download')}
-          </button>{' '}
-          <button type="button" className="button" onClick={() => again(setup.id)}>
-            {t('app.describeIt.tryAgain')}
-          </button>
-        </p>
+          </Typography>
+          <Tag tone="primary">{t('app.describeIt.writtenByAi')}</Tag>
+          <Typography sx={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{setup.summary}</Typography>
+        </Summary>
+        <Actions>
+          <Button onClick={() => download(template)}>{t('app.describeIt.download')}</Button>
+          <Button onClick={() => again(setup.id)}>{t('app.describeIt.tryAgain')}</Button>
+        </Actions>
         {props.template(
           {
             template,
@@ -244,16 +262,16 @@ export function DescribeIt(props: { org: string; template(written: Written, onCr
           },
           () => forget(org, person),
         )}
-      </div>
+      </>
     );
   } else if (phase.kind === 'failed') {
     const { setup } = phase;
     body = (
-      <div className="describe-it">
-        <p role="alert" tabIndex={-1} data-focus-phase>
+      <>
+        <Notice kind="error" ref={failure} tabIndex={-1}>
           {t('app.describeIt.failed')}
-        </p>
-        <ul>
+        </Notice>
+        <Found>
           {(setup.errors ?? []).map((item) => {
             const code = String(item.code ?? '');
             const path = (Array.isArray(item.path) ? item.path : []) as (string | number)[];
@@ -266,25 +284,19 @@ export function DescribeIt(props: { org: string; template(written: Written, onCr
               </li>
             );
           })}
-        </ul>
-        <p className="actions">
+        </Found>
+        <Actions>
           {setup.template_draft && (
-            <>
-              <button type="button" className="button" onClick={() => download(setup.template_draft)}>
-                {t('app.describeIt.downloadDraft')}
-              </button>{' '}
-            </>
+            <Button onClick={() => download(setup.template_draft)}>{t('app.describeIt.downloadDraft')}</Button>
           )}
-          <button type="button" className="button" onClick={() => again(setup.id)}>
-            {t('app.describeIt.tryAgain')}
-          </button>
-        </p>
-      </div>
+          <Button onClick={() => again(setup.id)}>{t('app.describeIt.tryAgain')}</Button>
+        </Actions>
+      </>
     );
   } else {
     body = (
       <>
-        {phase.notice && <p role="alert">{translator.formatProblem(phase.notice)}</p>}
+        {phase.notice && <Notice kind="error">{translator.formatProblem(phase.notice)}</Notice>}
         <Form onSubmit={start} submit={t('app.describeIt.write')}>
           <TextAreaField
             name="description"
@@ -308,16 +320,9 @@ export function DescribeIt(props: { org: string; template(written: Written, onCr
   }
 
   return (
-    <div ref={root} className="describe-it-flow">
-      <p
-        className="describe-it-status"
-        role="status"
-        tabIndex={-1}
-        data-focus-phase={phase.kind === 'running' || undefined}
-      >
-        {status}
-      </p>
-      {body}
+    <div ref={root}>
+      <StatusLine ref={statusLine}>{status}</StatusLine>
+      <Flow>{body}</Flow>
     </div>
   );
 }

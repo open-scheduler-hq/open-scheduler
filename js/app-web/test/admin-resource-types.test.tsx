@@ -2,6 +2,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { adminApi, calendarOut, page, resourceTypeOut, sent } from './admin';
+import { choose, mouse } from './controls';
 import { type Handler, json, problem, refused } from './fake-api';
 import { renderApp, sessionOut } from './render';
 
@@ -116,6 +117,28 @@ describe('the resource types', () => {
       calendar_id: null,
       description: null,
       field_defs: [],
+    });
+  });
+
+  it('takes its calendar and a field’s type from their lists with a mouse', async () => {
+    mouse();
+    const fake = api({
+      'POST /api/v1/resource-types': (request) =>
+        json(resourceTypeOut({ id: 'rt-new', ...(request.body as { name: string }) }), 201),
+    });
+    renderApp('/o/a/admin/advanced/resource-types/new', fake);
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Microscope' } });
+    await choose(screen.getByLabelText('Calendar'), 'Lab');
+    fireEvent.click(screen.getByRole('button', { name: 'Add a field' }));
+    const field = within(screen.getByRole('group', { name: 'Field 1' }));
+    fireEvent.input(field.getByLabelText('Label'), { target: { value: 'Bought on' } });
+    await choose(field.getByLabelText('Type'), 'Date');
+    fireEvent.click(screen.getByRole('button', { name: 'Create resource type' }));
+    await waitFor(() => expect(sent(fake.requests, 'POST', '/api/v1/resource-types')).toHaveLength(1));
+    expect(sent(fake.requests, 'POST', '/api/v1/resource-types')[0]?.body).toMatchObject({
+      name: 'Microscope',
+      calendar_id: 'c-lab',
+      field_defs: [{ key: 'bought_on', label: 'Bought on', type: 'date' }],
     });
   });
 

@@ -4,26 +4,34 @@
  * asked); where its pages start (its `views`); and deleting it. Without `admin` in its actions
  * everything here is off.
  */
+import Button from '@mui/material/Button';
+import { styled } from '@mui/material/styles';
 import type { Problem } from '@open-scheduler/core';
 import { saveDownload } from '@open-scheduler/elements/plugins';
-import { useId, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { problemOf, unwrap } from '../api/problems';
 import type { WorkspaceOut } from '../api/types';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
 import { Field, SelectField, TextAreaField } from '../ui/field';
 import { Form } from '../ui/form';
+import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
+import { ChoiceLine } from './choices';
 import { DeleteWorkspace } from './delete-workspace';
-import { useFocusLater } from './list';
+import { Hint } from './hint';
+import { Lead, useFocusLater } from './list';
+import { Part } from './part';
+import { StatusLine } from './status-line';
 import { TimeZoneField } from './time-zone';
 import { useWorkspaceAdmin } from './workspace-layout';
 import { fileName } from './workspaces';
 
+const Export = styled('div')({ display: 'grid', justifyItems: 'start', gap: 10, marginTop: 8 });
+
 function TemplateExport(props: { workspace: WorkspaceOut; disabled: boolean }) {
   const { t, translator } = useI18n();
   const { library } = useClients();
-  const id = useId();
   const [resources, setResources] = useState(false);
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<Problem | null>(null);
@@ -48,29 +56,22 @@ function TemplateExport(props: { workspace: WorkspaceOut; disabled: boolean }) {
   };
 
   return (
-    <section className="admin-section" aria-labelledby={`${id}-heading`}>
-      <h2 id={`${id}-heading`}>{t('app.adminWorkspaces.export')}</h2>
-      <p className="field-hint">{t('app.adminWorkspaces.exportHint')}</p>
-      <div className="field checkbox-field">
-        <label>
-          <input
-            type="checkbox"
-            checked={resources}
-            disabled={props.disabled}
-            onChange={(event) => setResources(event.currentTarget.checked)}
-          />{' '}
-          {t('app.adminWorkspaces.withResources')}
-        </label>
-      </div>
-      <button type="button" className="button" disabled={props.disabled || busy} onClick={() => void download()}>
-        {t('app.adminWorkspaces.download')}
-      </button>
-      {refusal && (
-        <p className="notice problem" role="alert">
-          {translator.formatProblem(refusal)}
-        </p>
-      )}
-    </section>
+    <Part title={t('app.adminWorkspaces.export')}>
+      <Hint>{t('app.adminWorkspaces.exportHint')}</Hint>
+      <Export>
+        <ChoiceLine
+          kind="checkbox"
+          label={t('app.adminWorkspaces.withResources')}
+          checked={resources}
+          disabled={props.disabled}
+          onChange={setResources}
+        />
+        <Button disabled={props.disabled} loading={busy} onClick={() => void download()}>
+          {t('app.adminWorkspaces.download')}
+        </Button>
+        {refusal && <Notice kind="error">{translator.formatProblem(refusal)}</Notice>}
+      </Export>
+    </Part>
   );
 }
 
@@ -89,7 +90,6 @@ function ViewsSection(props: {
 }) {
   const { t } = useI18n();
   const { library } = useClients();
-  const id = useId();
   const [note, setNote] = useState<string | null>(null);
   const views: Views = props.workspace.views ?? {};
   const choices = (prefix: string, values: readonly string[]) => [
@@ -128,9 +128,10 @@ function ViewsSection(props: {
   };
 
   return (
-    <section className="admin-section" aria-labelledby={`${id}-heading`}>
-      <h2 id={`${id}-heading`}>{t('app.adminWorkspaces.views')}</h2>
-      <p className="field-hint">{t('app.adminWorkspaces.viewsHint')}</p>
+    <Part title={t('app.adminWorkspaces.views')}>
+      <Lead>
+        <Hint>{t('app.adminWorkspaces.viewsHint')}</Hint>
+      </Lead>
       <Form
         key={JSON.stringify(views)}
         onSubmit={save}
@@ -169,10 +170,8 @@ function ViewsSection(props: {
           disabled={props.disabled}
         />
       </Form>
-      <p className="list-note" role="status">
-        {note}
-      </p>
-    </section>
+      <StatusLine>{note}</StatusLine>
+    </Part>
   );
 }
 
@@ -217,10 +216,12 @@ export function WorkspaceSettingsPage() {
 
   return (
     <Page title={workspace.name}>
-      <p className="list-note" role="status" tabIndex={-1} ref={statusLine}>
-        {note}
-      </p>
-      {!admin && <p className="notice">{t('app.adminWorkspaces.onlyAdmins')}</p>}
+      <StatusLine ref={statusLine}>{note}</StatusLine>
+      {!admin && (
+        <Lead>
+          <Notice kind="info">{t('app.adminWorkspaces.onlyAdmins')}</Notice>
+        </Lead>
+      )}
       <Form key={JSON.stringify(workspace)} onSubmit={save} submit={t('app.save')} disabled={!admin}>
         <Field
           name="name"

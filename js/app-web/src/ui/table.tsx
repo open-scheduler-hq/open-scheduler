@@ -12,8 +12,8 @@ import TableRow from '@mui/material/TableRow';
 import type { ReactNode, Ref } from 'react';
 import { NARROW_PX } from '../shell/narrow';
 
-/** A column: its name, or one that is only read out (a column of buttons). */
-export type ListColumn = string | { label: string; hidden?: boolean };
+/** A column: its name; `hidden`: one only read out (a column of buttons); `number`: its numbers stand at the right. */
+export type ListColumn = string | { label: string; hidden?: boolean; number?: boolean };
 
 const CARDS = `@container (max-width: ${NARROW_PX - 0.02}px)`;
 
@@ -24,7 +24,7 @@ const Frame = styled('div')(({ theme }) => ({
   borderColor: theme.vars?.palette.divider ?? theme.palette.divider,
   borderRadius: 10,
   overflowX: 'auto',
-  '& tbody tr:last-of-type > td': { borderBottom: 0 },
+  '& tbody tr:last-of-type > :is(td, th)': { borderBottom: 0 },
   [CARDS]: {
     '& table, & tbody, & tbody tr': { display: 'block' },
     // Out of sight, still read out with each cell.
@@ -42,8 +42,14 @@ const Frame = styled('div')(({ theme }) => ({
       borderColor: theme.vars?.palette.divider ?? theme.palette.divider,
     },
     '& tbody tr:last-of-type': { borderBottom: 0 },
-    '& tbody td': { display: 'block', padding: '3px 0', border: 0, overflowWrap: 'anywhere' },
-    '& tbody td[data-label]:not([data-actions])::before': {
+    '& tbody :is(td, th)': {
+      display: 'block',
+      padding: '3px 0',
+      border: 0,
+      overflowWrap: 'anywhere',
+      textAlign: 'left',
+    },
+    '& tbody :is(td, th)[data-label]:not([data-actions])::before': {
       content: 'attr(data-label)',
       display: 'block',
       color: theme.vars?.palette.text.secondary ?? theme.palette.text.secondary,
@@ -68,9 +74,9 @@ export function ListTable(props: {
         <TableHead role="rowgroup">
           <TableRow role="row">
             {props.columns.map((column) => {
-              const { label, hidden = false } = typeof column === 'string' ? { label: column } : column;
+              const { label, hidden = false, number = false } = typeof column === 'string' ? { label: column } : column;
               return (
-                <TableCell key={label} role="columnheader" scope="col">
+                <TableCell key={label} role="columnheader" scope="col" align={number ? 'right' : 'left'}>
                   {hidden ? <span className="visually-hidden">{label}</span> : label}
                 </TableCell>
               );
@@ -98,21 +104,29 @@ export function ListRow(props: {
 }
 
 export function ListCell(props: {
-  /** Its column's name, over it on a card. */
-  label: string;
+  /** Its column's name, over it on a card; none for a cell over several columns. */
+  label?: string;
   /** The row's buttons: at the end of the row, and without the name on a card. */
   actions?: boolean;
+  /** What the row is called: its header, read out with each of its cells. */
+  rowHeader?: boolean;
+  /** A number, at the right of its column (`ListColumn`'s `number`). */
+  number?: boolean;
+  /** The columns it takes (a form in the place of its row). */
+  span?: number;
+  title?: string;
   className?: string;
   children?: ReactNode;
 }) {
   return (
     <TableCell
-      role="cell"
+      {...(props.rowHeader ? { component: 'th', scope: 'row', role: 'rowheader' } : { role: 'cell' })}
       data-label={props.label}
       data-actions={props.actions ? '' : undefined}
-      align={props.actions ? 'right' : 'left'}
+      align={props.actions || props.number ? 'right' : 'left'}
+      colSpan={props.span}
+      title={props.title}
       className={props.className}
-      sx={props.actions ? { [CARDS]: { textAlign: 'left' } } : {}}
     >
       {props.children}
     </TableCell>

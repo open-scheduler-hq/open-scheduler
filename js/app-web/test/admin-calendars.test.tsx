@@ -5,7 +5,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { adminApi, calendarOut, page, sent } from './admin';
-import { mouse, setDay, setTime } from './controls';
+import { choose, mouse, setDay, setTime } from './controls';
 import { type Handler, json, problem, refused } from './fake-api';
 import { renderApp, sessionOut } from './render';
 
@@ -203,6 +203,29 @@ describe('the calendars', () => {
     expect(created(fake)?.exceptions).toMatchObject([
       { start_date: '2026-12-24', end_date: '2026-12-31', hours: [{ start: '09:00', end: '12:00' }] },
     ]);
+  });
+
+  it('takes its parent and time zone from their lists with a mouse, and keeps its own weeks', async () => {
+    mouse();
+    const fake = creating();
+    await newCalendar(fake);
+    const monday = () => day(within(screen.getByRole('group', { name: 'Always' })), 'Monday');
+    await setTime(monday().getByRole('group', { name: 'Start' }), '07:30');
+    await choose(screen.getByLabelText('Parent'), 'Office');
+    // With a parent it starts with the parent's weeks and time zone; its own are kept, only hidden.
+    expect((screen.getByLabelText('Inherit the parent’s') as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByText('Always').closest('[hidden]')).not.toBeNull();
+    expect(screen.queryByLabelText('Open around the clock')).toBeNull();
+    await choose(screen.getByLabelText('Time zone'), 'Europe/Berlin');
+    fireEvent.click(screen.getByLabelText('Its own working weeks'));
+    expect(screen.getByText('Always').closest('[hidden]')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Create calendar' }));
+    await waitFor(() => expect(created(fake)).toBeDefined());
+    expect(created(fake)).toMatchObject({
+      parent_id: 'c-office',
+      time_zone: 'Europe/Berlin',
+      weeks: [{ from: null, days: { mon: [{ start: '07:30', end: '17:00' }] } }],
+    });
   });
 
   it('asks a later pattern for its first day, before sending', async () => {

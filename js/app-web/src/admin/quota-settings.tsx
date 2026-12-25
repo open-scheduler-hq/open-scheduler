@@ -8,6 +8,7 @@ import { useState } from 'react';
 import type { QuotaOut, ResourceTypeOut } from '../api/types';
 import { useI18n } from '../i18n/provider';
 import { CheckboxField, Field, FieldGroup, SelectField } from '../ui/field';
+import { Extra } from './editor-row';
 import { formProblem } from './refusal';
 
 type CarryOver = NonNullable<QuotaOut['carry_over']>;
@@ -165,7 +166,7 @@ export function QuotaSettings(props: {
           disabled={disabled}
           onChange={setCarry}
         />
-        <div hidden={!carry}>
+        <Extra hidden={!carry}>
           <Field
             name="carry_over_max"
             label={t('app.quotas.carryOver.max')}
@@ -195,7 +196,7 @@ export function QuotaSettings(props: {
             defaultValue={simple?.[2] ?? (expiry ? SAVED : 'M')}
             disabled={disabled}
           />
-        </div>
+        </Extra>
       </FieldGroup>
       {props.per === 'resource' && (
         <FieldGroup name="pro_rate" legend={t('app.quotas.proRate')}>
@@ -207,7 +208,7 @@ export function QuotaSettings(props: {
             disabled={disabled}
             onChange={setProrate}
           />
-          <div hidden={!prorate}>
+          <Extra hidden={!prorate}>
             <SelectField
               name="pro_rate_start"
               label={t('app.quotas.proRate.start')}
@@ -248,7 +249,7 @@ export function QuotaSettings(props: {
               defaultValue={stored?.round ?? 'half_or_more_up'}
               disabled={disabled}
             />
-          </div>
+          </Extra>
         </FieldGroup>
       )}
       {countsTime(props.unit) && (

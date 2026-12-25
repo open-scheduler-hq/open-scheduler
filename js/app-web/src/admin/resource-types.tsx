@@ -5,6 +5,7 @@
  * and German, each with its singular), default capacity, calendar, description and the custom field definitions.
  * Saving sends only what changed and takes the server's answer as the new start; a type that's gone says so.
  */
+import Button from '@mui/material/Button';
 import type { Problem } from '@open-scheduler/core';
 import { type CapacityUnit, type FieldDef, unitLabel } from '@open-scheduler/core';
 import { Fragment, useRef, useState } from 'react';
@@ -14,15 +15,18 @@ import type { CalendarOut, ResourceTypeOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
+import { Actions } from '../ui/actions';
 import { ConfirmButton } from '../ui/confirm-button';
 import { Field, FieldGroup, SelectField, TextAreaField } from '../ui/field';
 import { Form } from '../ui/form';
 import { Loaded } from '../ui/loaded';
+import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
 import { readCatalog } from './catalog';
 import { FieldDefsEditor, type FieldTypeOption, fieldDefsOf, sameFieldDefs, useFieldTypes } from './field-defs';
-import { AdminList, focusAfterRow, rowIn, useFocusLater } from './list';
+import { AdminList, focusAfterRow, Lead, RowRefusal, rowIn, useFocusLater } from './list';
 import { useRereadOnForbidden } from './refusal';
+import { StatusLine } from './status-line';
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 
@@ -211,16 +215,21 @@ export function ResourceTypesPage() {
 
   return (
     <Page title={t('app.admin.resourceTypes')}>
-      <p className="list-note" role="status" tabIndex={-1} ref={statusLine}>
-        {note}
-      </p>
-      <div className="admin-toolbar">
-        <Link className="button primary" to={`/o/${org}/admin/advanced/resource-types/new`}>
-          {t('app.resourceTypes.new')}
-        </Link>
-      </div>
+      <StatusLine ref={statusLine}>{note}</StatusLine>
+      <Lead>
+        <Actions>
+          <Button
+            variant="contained"
+            color="primary"
+            component={Link}
+            to={`/o/${org}/admin/advanced/resource-types/new`}
+          >
+            {t('app.resourceTypes.new')}
+          </Button>
+        </Actions>
+        {catalog.data?.cut && <Notice kind="warning">{t('app.admin.catalogCut')}</Notice>}
+      </Lead>
       <Loaded loading={catalog.loading && !catalog.data} problem={catalog.problem} reload={catalog.reload}>
-        {catalog.data?.cut && <p className="notice">{t('app.admin.catalogCut')}</p>}
         <div ref={listArea}>
           <AdminList<ResourceTypeOut>
             caption={t('app.admin.resourceTypes')}
@@ -257,11 +266,7 @@ export function ResourceTypesPage() {
                   confirm={t('app.resourceTypes.deleteConfirm')}
                   onConfirm={() => void remove(type)}
                 />
-                {refusal?.id === type.id && (
-                  <p className="field-error" role="alert">
-                    {translator.formatProblem(refusal.problem)}
-                  </p>
-                )}
+                {refusal?.id === type.id && <RowRefusal>{translator.formatProblem(refusal.problem)}</RowRefusal>}
               </>
             )}
           />
@@ -374,9 +379,7 @@ export function ResourceTypePage() {
   return (
     <Page title={type?.name ?? t('app.admin.resourceTypes')}>
       {all}
-      <p className="list-note" role="status" tabIndex={-1} ref={statusLine}>
-        {note}
-      </p>
+      <StatusLine ref={statusLine}>{note}</StatusLine>
       <Loaded
         loading={(read.loading && !type) || (catalog.loading && !catalog.data)}
         problem={read.problem ?? catalog.problem}

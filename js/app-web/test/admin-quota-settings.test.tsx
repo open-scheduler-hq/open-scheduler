@@ -16,6 +16,7 @@ import {
   sent,
   workspaceOut,
 } from './admin';
+import { choose, mouse, setDay } from './controls';
 import { type Handler, json, refused } from './fake-api';
 import { renderApp } from './render';
 
@@ -175,6 +176,32 @@ describe('a new quota’s settings over time', () => {
     expect(body).not.toHaveProperty('weight');
   });
 
+  it('takes them from their lists with a mouse, and keeps what was typed when a choice comes back', async () => {
+    mouse();
+    const fake = api();
+    renderApp(`${BASE}/new`, fake);
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Leave' } });
+    fireEvent.click(screen.getByLabelText('Vacation'));
+    await choose(screen.getByLabelText('Whose'), 'Each resource');
+    fireEvent.click(screen.getByLabelText('Carry over what’s left'));
+    fireEvent.change(screen.getByLabelText('At most'), { target: { value: '5' } });
+    fireEvent.change(screen.getByLabelText('Expires after'), { target: { value: '6' } });
+    await choose(screen.getByLabelText('Expiry unit'), 'Weeks');
+    fireEvent.click(screen.getByLabelText('Carry over what’s left'));
+    expect(screen.getByLabelText('Expires after').closest('[hidden]')).not.toBeNull();
+    fireEvent.click(screen.getByLabelText('Carry over what’s left'));
+    expect(screen.getByLabelText('Expires after').closest('[hidden]')).toBeNull();
+    fireEvent.click(screen.getByLabelText('Pro-rate for people who join or leave'));
+    await choose(screen.getByLabelText('First day employed'), 'Start date (Person)');
+    await choose(screen.getByLabelText('Last day employed'), 'Last day (Person)');
+    fireEvent.click(screen.getByRole('button', { name: 'Create quota' }));
+    await waitFor(() => expect(sent(fake.requests, 'POST', '/api/v1/quotas')).toHaveLength(1));
+    expect(sent(fake.requests, 'POST', '/api/v1/quotas')[0]?.body).toMatchObject({
+      carry_over: { max: 5, expires_after: 'P6W' },
+      pro_rate: { start_field: 'start_date', end_field: 'end_date' },
+    });
+  });
+
   it('offers counting by share only for hours, and sends it', async () => {
     const fake = api();
     renderApp(`${BASE}/new`, fake);
@@ -286,6 +313,20 @@ describe('a quota’s page', () => {
     expect(sent(fake.requests, 'POST', '/api/v1/quotas/q-leave/carry-over')[0]?.body).toEqual({
       period: '2025-06-01',
       force: true,
+    });
+  });
+
+  it('takes the day of the period key by key with a mouse', async () => {
+    mouse();
+    const fake = api();
+    renderApp(`${BASE}/q-leave`, fake);
+    const section = (await screen.findByRole('heading', { name: 'Carry over now' })).closest('section') as HTMLElement;
+    await setDay(within(section).getByRole('group', { name: 'A day of the period' }), '2025-06-01');
+    fireEvent.click(within(section).getByRole('button', { name: 'Carry over' }));
+    await waitFor(() => expect(sent(fake.requests, 'POST', '/api/v1/quotas/q-leave/carry-over')).toHaveLength(1));
+    expect(sent(fake.requests, 'POST', '/api/v1/quotas/q-leave/carry-over')[0]?.body).toEqual({
+      period: '2025-06-01',
+      force: false,
     });
   });
 

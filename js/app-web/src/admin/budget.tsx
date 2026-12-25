@@ -5,15 +5,22 @@
  * failed read would make a second budget), and a budget gone over says by how much. Deleting the type deletes its
  * budgets too (`deleteBudgets`).
  */
+import Button from '@mui/material/Button';
+import { styled } from '@mui/material/styles';
+import Typography from '@mui/material/Typography';
 import type { ApiClient, Problem } from '@open-scheduler/core';
-import { type FormEvent, useId, useState } from 'react';
+import { type FormEvent, useState } from 'react';
 import { Link } from 'react-router';
 import { problemOf, unwrap } from '../api/problems';
 import type { BookingTypeOut, QuotaIn, QuotaOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
+import { Actions } from '../ui/actions';
 import { ConfirmButton } from '../ui/confirm-button';
+import { Field } from '../ui/field';
+import { Notice } from '../ui/notice';
+import { Part } from './part';
 import { readQuotas } from './quotas';
 
 /** Whether a quota is the shape of a budget for `typeId`. */
@@ -71,12 +78,15 @@ export async function deleteBudgets(library: ApiClient, workspaceId: string, typ
 
 const hoursFormat = (locale: string) => new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
 
+/** What the section says and its form, under each other, as wide as a form. */
+const Lines = styled('div')({ display: 'grid', gap: 12, maxWidth: '28rem', '& > p': { margin: 0 } });
+
+const BudgetForm = styled('form')({ display: 'grid', gap: 14 });
+
 export function BudgetSection(props: { type: BookingTypeOut; base: string; disabled: boolean }) {
   const { t, translator } = useI18n();
   const { library } = useClients();
   const { type, base, disabled } = props;
-  const headingId = useId();
-  const hoursId = useId();
   const quotas = useApi((signal) => readQuotas(library, signal, type.workspace_id), [library, type.workspace_id]);
   const found = budgetsOf(quotas.data?.items ?? [], type.id);
   const quota = found[0];
@@ -142,21 +152,21 @@ export function BudgetSection(props: { type: BookingTypeOut; base: string; disab
   const number = hoursFormat(translator.locale);
   const used = balance.data ? balance.data.used : null; // `used` holds `requested`, what still waits
   return (
-    <section className="admin-section budget" aria-labelledby={headingId}>
-      <h2 id={headingId}>{t('app.budget.title')}</h2>
-      <p className="field-hint">{t('app.budget.hint')}</p>
-      {quotas.problem && <p className="field-error">{translator.formatProblem(quotas.problem)}</p>}
-      {found.length > 1 && (
-        <p className="notice">
-          {t('app.budget.several')} <Link to={`${base}/quotas`}>{t('app.budget.quotas')}</Link>
-        </p>
-      )}
-      <form onSubmit={save} className="budget-form">
-        <div className="field">
-          <label htmlFor={hoursId}>{t('app.budget.hours')}</label>
-          <input
-            id={hoursId}
+    <Part title={t('app.budget.title')}>
+      <Lines>
+        <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+          {t('app.budget.hint')}
+        </Typography>
+        {quotas.problem && <Notice kind="error">{translator.formatProblem(quotas.problem)}</Notice>}
+        {found.length > 1 && (
+          <Notice kind="info">
+            {t('app.budget.several')} <Link to={`${base}/quotas`}>{t('app.budget.quotas')}</Link>
+          </Notice>
+        )}
+        <BudgetForm onSubmit={save}>
+          <Field
             name="budget_hours"
+            label={t('app.budget.hours')}
             type="number"
             min="0"
             step="any"
@@ -164,46 +174,48 @@ export function BudgetSection(props: { type: BookingTypeOut; base: string; disab
             onChange={(event) => setTyped(event.currentTarget.value)}
             disabled={disabled || busy || quotas.loading}
           />
-        </div>
-        <div className="form-actions">
-          <button type="submit" className="button primary" disabled={disabled || busy || !valid || unread}>
-            {t('app.budget.save')}
-          </button>
-          {quota && (
-            <ConfirmButton
-              label={t('app.budget.remove')}
-              confirm={t('app.budget.removeConfirm')}
-              disabled={disabled || busy}
-              onConfirm={remove}
-            />
-          )}
-        </div>
-      </form>
-      {refusal && (
-        <p className="field-error" role="alert">
-          {translator.formatProblem(refusal)}
-        </p>
-      )}
-      {quota && used !== null && balance.data && (
-        <p>
-          {balance.data.remaining < 0
-            ? t('app.budget.over', {
-                used: number.format(used),
-                total: number.format(used + balance.data.remaining),
-                over: number.format(-balance.data.remaining),
-              })
-            : t('app.budget.use', {
-                used: number.format(used),
-                total: number.format(used + balance.data.remaining),
-                left: number.format(balance.data.remaining),
-              })}
-        </p>
-      )}
-      {quota && (
-        <p>
-          <Link to={`${base}/quotas/${quota.id}`}>{t('app.budget.open')}</Link>
-        </p>
-      )}
-    </section>
+          <Actions>
+            <Button
+              type="submit"
+              variant="contained"
+              color="primary"
+              loading={busy}
+              disabled={disabled || !valid || unread}
+            >
+              {t('app.budget.save')}
+            </Button>
+            {quota && (
+              <ConfirmButton
+                label={t('app.budget.remove')}
+                confirm={t('app.budget.removeConfirm')}
+                disabled={disabled || busy}
+                onConfirm={remove}
+              />
+            )}
+          </Actions>
+        </BudgetForm>
+        {refusal && <Notice kind="error">{translator.formatProblem(refusal)}</Notice>}
+        {quota && used !== null && balance.data && (
+          <p>
+            {balance.data.remaining < 0
+              ? t('app.budget.over', {
+                  used: number.format(used),
+                  total: number.format(used + balance.data.remaining),
+                  over: number.format(-balance.data.remaining),
+                })
+              : t('app.budget.use', {
+                  used: number.format(used),
+                  total: number.format(used + balance.data.remaining),
+                  left: number.format(balance.data.remaining),
+                })}
+          </p>
+        )}
+        {quota && (
+          <p>
+            <Link to={`${base}/quotas/${quota.id}`}>{t('app.budget.open')}</Link>
+          </p>
+        )}
+      </Lines>
+    </Part>
   );
 }

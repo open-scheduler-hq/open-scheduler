@@ -4,10 +4,12 @@
  * zone by default). The exports read through the person's session, so an admin of the workspace only gets what their
  * reads give. When the server's `csv` plugin is off, the section says so.
  */
+import Button from '@mui/material/Button';
 import { useParams } from 'react-router';
 import { useI18n } from '../i18n/provider';
 import { usePlugins } from '../plugins/load';
 import { Loaded } from '../ui/loaded';
+import { Notice } from '../ui/notice';
 import { BalancesExport, BookingsExport, ResourcesExport } from './data';
 import { useWorkspaceAdmin, WorkspaceSection } from './workspace-layout';
 
@@ -23,14 +25,11 @@ export function WorkspaceDataPage() {
     <WorkspaceSection label="app.workspaceAdmin.data">
       <p>{t('app.data.workspaceIntro')}</p>
       {plugins.failed && !plugins.server ? (
-        <div className="notice problem">
-          <p role="alert">{t('app.plugins.failed')}</p>
-          <button type="button" className="button" onClick={plugins.retry}>
-            {t('app.retry')}
-          </button>
-        </div>
+        <Notice kind="error" action={<Button onClick={plugins.retry}>{t('app.retry')}</Button>}>
+          {t('app.plugins.failed')}
+        </Notice>
       ) : off ? (
-        <p className="notice">{t('app.data.csvOff')}</p>
+        <Notice kind="info">{t('app.data.csvOff')}</Notice>
       ) : (
         <Loaded loading={!plugins.server} problem={null} reload={plugins.retry}>
           <BookingsExport {...fixed} />

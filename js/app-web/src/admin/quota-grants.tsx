@@ -7,6 +7,10 @@
  * these are. Recompute counts the usage again for everyone or one subject, from a date or for all. Every change calls
  * `onChanged`, so the balances are read again.
  */
+import Button from '@mui/material/Button';
+import FormControl from '@mui/material/FormControl';
+import { styled } from '@mui/material/styles';
+import Typography from '@mui/material/Typography';
 import type { Problem, Schemas } from '@open-scheduler/core';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiProblem, problemOf, unwrap } from '../api/problems';
@@ -16,15 +20,21 @@ import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
 import { ConfirmButton } from '../ui/confirm-button';
 import { DayField } from '../ui/day-field';
+import { Empty } from '../ui/empty';
 import { CheckboxField, Field, SelectField } from '../ui/field';
-import { Form, useFormState } from '../ui/form';
+import { FieldTexts, useFieldParts } from '../ui/field-shell';
+import { Form } from '../ui/form';
 import { Loaded } from '../ui/loaded';
-import { focusAfterRow, rowIn, useFocusLater } from './list';
+import { ListCell, ListRow, ListTable } from '../ui/table';
+import { Tag } from '../ui/tag';
+import { Hint } from './hint';
+import { focusAfterRow, RowActions, RowRefusal, rowIn, useFocusLater } from './list';
 import { everyPage, PAGE } from './names';
 import { formatAmount, formatDay } from './numbers';
 import { PersonPicker } from './person-picker';
 import type { Subjects } from './quota-subjects';
 import { formProblem } from './refusal';
+import { StatusLine } from './status-line';
 
 type Grant = Schemas['QuotaGrantOut'];
 type Allowance = Schemas['QuotaAllowanceOut'];
@@ -48,10 +58,16 @@ function dayOf(data: FormData, name: string, problems: Item[]): string {
   return value;
 }
 
+/** The form for a new entry, under the list. */
+const Adding = styled('div')({ display: 'grid', gap: 12, marginTop: 24 });
+
+/** What a form's button did, under the form. */
+const Said = styled('div')({ marginTop: 12 });
+
 /** Whom an entry is for: a resource of the tree, a person picked by name, or (the whole workspace) nothing. */
 export function SubjectField(props: { name: string; subjects: Subjects; disabled?: boolean }) {
   const { t } = useI18n();
-  const { errors } = useFormState();
+  const parts = useFieldParts(props.name, undefined);
   const [picked, setPicked] = useState<PersonOut | null>(null);
   if (props.subjects.per === 'workspace') return null;
   if (props.subjects.per === 'resource') {
@@ -65,23 +81,25 @@ export function SubjectField(props: { name: string; subjects: Subjects; disabled
       />
     );
   }
-  const error = picked ? undefined : errors[props.name];
+  // Whom one picks is an answer to the refusal, so it goes with the pick.
+  const error = picked ? undefined : parts.error;
   return (
-    <div
+    <FormControl
       className="field"
       data-field={props.name}
-      tabIndex={error ? -1 : undefined}
+      error={Boolean(error)}
       aria-invalid={error ? true : undefined}
+      aria-describedby={error ? parts.errorId : undefined}
     >
       <PersonPicker label={t('app.grants.person')} onPick={setPicked} disabled={props.disabled} />
       <input type="hidden" name={props.name} value={picked?.id ?? ''} />
       {picked && (
-        <p className="picked">
+        <Typography variant="body2" sx={{ mt: 0.5 }}>
           {t('app.assignments.picked')} <strong>{picked.display_name}</strong>
-        </p>
+        </Typography>
       )}
-      {error && <p className="field-error">{error}</p>}
-    </div>
+      <FieldTexts parts={{ ...parts, error }} />
+    </FormControl>
   );
 }
 
@@ -220,112 +238,107 @@ function Entries<T extends Entry>(props: {
   const span = kind.columns.length + 2;
   return (
     <>
-      <p className="list-note" role="status" tabIndex={-1} ref={statusLine}>
-        {status}
-      </p>
+      <StatusLine ref={statusLine}>{status}</StatusLine>
       <Loaded loading={read.loading && !rows} problem={read.problem} reload={read.reload}>
-        {rows && sorted.length === 0 && <p className="admin-empty">{kind.empty}</p>}
+        {rows && sorted.length === 0 && <Empty title={kind.empty} />}
         {sorted.length > 0 && (
-          <div className="admin-list" ref={area}>
-            <table>
-              <caption className="visually-hidden">{kind.caption}</caption>
-              <thead>
-                <tr>
-                  <th scope="col">{t('app.quotas.subject')}</th>
-                  {kind.columns.map((column) => (
-                    <th key={column.key} scope="col">
-                      {column.label}
-                    </th>
-                  ))}
-                  <th scope="col">{t('app.admin.actions')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {sorted.map((entry) => {
-                  const name = subjects.name(entry.subject);
-                  if (editing === entry.id) {
-                    return (
-                      <tr key={entry.id} data-row={entry.id}>
-                        <td colSpan={span}>
-                          <Form
-                            label={kind.editTitle(name)}
-                            onSubmit={(data) => save(data, entry)}
-                            submit={t('app.save')}
-                            disabled={disabled}
-                            notes={notes}
-                            actions={
-                              <button
-                                type="button"
-                                className="button"
-                                onClick={() => {
-                                  setEditing(null);
-                                  later(toEdit(entry.id));
-                                }}
-                              >
-                                {t('app.cancel')}
-                              </button>
-                            }
-                          >
-                            {kind.fields(entry, disabled)}
-                          </Form>
-                        </td>
-                      </tr>
-                    );
-                  }
-                  const locked = kind.locked?.(entry) ?? null;
+          <div ref={area}>
+            <ListTable
+              label={kind.caption}
+              columns={[
+                t('app.quotas.subject'),
+                ...kind.columns.map((column) => column.label),
+                { label: t('app.admin.actions'), hidden: true },
+              ]}
+            >
+              {sorted.map((entry) => {
+                const name = subjects.name(entry.subject);
+                if (editing === entry.id) {
                   return (
-                    <tr key={entry.id} data-row={entry.id}>
-                      <th scope="row" title={subjects.found(entry.subject) ? undefined : entry.subject}>
-                        {name}
-                      </th>
-                      {kind.columns.map((column) => (
-                        <td key={column.key} data-label={column.label}>
-                          {column.cell(entry)}
-                        </td>
-                      ))}
-                      <td data-label={t('app.admin.actions')} className="admin-actions">
-                        <button
-                          type="button"
-                          className="button"
+                    <ListRow key={entry.id} rowKey={entry.id}>
+                      <ListCell span={span}>
+                        <Form
+                          label={kind.editTitle(name)}
+                          onSubmit={(data) => save(data, entry)}
+                          submit={t('app.save')}
+                          disabled={disabled}
+                          notes={notes}
+                          actions={
+                            <Button
+                              onClick={() => {
+                                setEditing(null);
+                                later(toEdit(entry.id));
+                              }}
+                            >
+                              {t('app.cancel')}
+                            </Button>
+                          }
+                        >
+                          {/* The row's name is gone with its cells. */}
+                          <Typography variant="subtitle1" component="h3">
+                            {kind.editTitle(name)}
+                          </Typography>
+                          {kind.fields(entry, disabled)}
+                        </Form>
+                      </ListCell>
+                    </ListRow>
+                  );
+                }
+                const locked = kind.locked?.(entry) ?? null;
+                return (
+                  <ListRow key={entry.id} rowKey={entry.id}>
+                    <ListCell
+                      label={t('app.quotas.subject')}
+                      rowHeader
+                      {...(subjects.found(entry.subject) ? {} : { title: entry.subject })}
+                    >
+                      {name}
+                    </ListCell>
+                    {kind.columns.map((column) => (
+                      <ListCell key={column.key} label={column.label}>
+                        {column.cell(entry)}
+                      </ListCell>
+                    ))}
+                    <ListCell label={t('app.admin.actions')} actions>
+                      <RowActions>
+                        <Button
                           data-action="edit"
                           disabled={disabled || locked !== null}
-                          title={locked ?? undefined}
                           onClick={() => setEditing(entry.id)}
                         >
                           {t('app.grants.editIt')}
-                        </button>
+                        </Button>
                         <ConfirmButton
                           label={t('app.delete')}
                           confirm={kind.deleteConfirm}
                           disabled={disabled || locked !== null}
                           onConfirm={() => void remove(entry)}
                         />
-                        {locked && <p className="field-hint">{locked}</p>}
-                        {refusal?.id === entry.id && (
-                          <p className="field-error" role="alert">
-                            {translator.formatProblem(refusal.problem)}
-                          </p>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                      </RowActions>
+                      {locked && <Hint>{locked}</Hint>}
+                      {refusal?.id === entry.id && <RowRefusal>{translator.formatProblem(refusal.problem)}</RowRefusal>}
+                    </ListCell>
+                  </ListRow>
+                );
+              })}
+            </ListTable>
           </div>
         )}
       </Loaded>
-      <Form
-        key={round}
-        label={kind.addTitle}
-        onSubmit={add}
-        submit={t('app.grants.addIt')}
-        disabled={disabled}
-        notes={notes}
-      >
-        <SubjectField name="subject" subjects={subjects} disabled={disabled} />
-        {kind.fields(null, disabled)}
-      </Form>
+      <Adding>
+        <Typography variant="h3">{kind.addTitle}</Typography>
+        <Form
+          key={round}
+          label={kind.addTitle}
+          onSubmit={add}
+          submit={t('app.grants.addIt')}
+          disabled={disabled}
+          notes={notes}
+        >
+          <SubjectField name="subject" subjects={subjects} disabled={disabled} />
+          {kind.fields(null, disabled)}
+        </Form>
+      </Adding>
     </>
   );
 }
@@ -355,7 +368,7 @@ function useKinds(quota: QuotaOut) {
           cell: (grant) =>
             grant.amount < 0 ? (
               <>
-                {formatAmount(grant.amount, tag)} <span className="tag">{t('app.grants.deduction')}</span>
+                {formatAmount(grant.amount, tag)} <Tag>{t('app.grants.deduction')}</Tag>
               </>
             ) : (
               formatAmount(grant.amount, tag)
@@ -373,7 +386,7 @@ function useKinds(quota: QuotaOut) {
           cell: (grant) =>
             grant.carried_from ? (
               <>
-                <span className="tag">{t('app.grants.carried')}</span> {grant.note ?? ''}
+                <Tag>{t('app.grants.carried')}</Tag> {grant.note ?? ''}
               </>
             ) : (
               (grant.note ?? '')
@@ -475,7 +488,7 @@ function useKinds(quota: QuotaOut) {
           cell: (item) =>
             item.pro_rate === false ? (
               <>
-                {formatAmount(item.amount, tag)} <span className="tag">{t('app.allowances.notProRated')}</span>
+                {formatAmount(item.amount, tag)} <Tag>{t('app.allowances.notProRated')}</Tag>
               </>
             ) : (
               formatAmount(item.amount, tag)
@@ -629,7 +642,7 @@ export function Recompute(props: { quota: QuotaOut; subjects: Subjects; disabled
         submit={t('app.recompute.run')}
         disabled={props.disabled}
       >
-        <p className="field-hint">{t('app.recompute.hint')}</p>
+        <Hint>{t('app.recompute.hint')}</Hint>
         {per !== 'workspace' && (
           <SelectField
             name="whose"
@@ -651,9 +664,9 @@ export function Recompute(props: { quota: QuotaOut; subjects: Subjects; disabled
           disabled={props.disabled}
         />
       </Form>
-      <p className="list-note" role="status">
-        {done}
-      </p>
+      <Said>
+        <StatusLine>{done}</StatusLine>
+      </Said>
     </>
   );
 }
@@ -683,7 +696,7 @@ export function CarryOverNow(props: { quota: QuotaOut; disabled: boolean; onChan
   return (
     <>
       <Form label={t('app.carryOver.title')} onSubmit={run} submit={t('app.carryOver.run')} disabled={props.disabled}>
-        <p className="field-hint">{t('app.carryOver.hint')}</p>
+        <Hint>{t('app.carryOver.hint')}</Hint>
         <DayField
           name="period"
           label={t('app.carryOver.period')}
@@ -697,9 +710,9 @@ export function CarryOverNow(props: { quota: QuotaOut; disabled: boolean; onChan
           disabled={props.disabled}
         />
       </Form>
-      <p className="list-note" role="status">
-        {done}
-      </p>
+      <Said>
+        <StatusLine>{done}</StatusLine>
+      </Said>
     </>
   );
 }

@@ -6,13 +6,18 @@
  *
  * The form holds them as `approval_stages.<i>.origin|label|by|permission|field`; `stagesOf` reads them back.
  */
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
 import type { Schemas } from '@open-scheduler/core';
 import { useRef, useState } from 'react';
 import { unwrap } from '../api/problems';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
+import { Actions } from '../ui/actions';
 import { Field, FieldGroup, SelectField } from '../ui/field';
+import { Notice } from '../ui/notice';
+import { Extra, RowFrame } from './editor-row';
 import { permissionText } from './permissions';
 import type { ResourceFieldChoice } from './rules-editor';
 
@@ -123,9 +128,9 @@ export function ApprovalStagesEditor(props: {
   return (
     <FieldGroup name={props.name} legend={t('app.stages.title')} hint={t('app.stages.hint')}>
       {props.privateType && rows.some((row) => row.by === 'field') && (
-        <p className="notice" role="note">
-          {t('app.stages.privateWarning')}
-        </p>
+        <Box role="note" sx={{ mb: 1.5 }}>
+          <Notice kind="warning">{t('app.stages.privateWarning')}</Notice>
+        </Box>
       )}
       {rows.map((row, index) => {
         const at = `${props.name}.${index}`;
@@ -149,7 +154,7 @@ export function ApprovalStagesEditor(props: {
         }
         if (fieldOptions.length === 0) fieldOptions.push({ value: '', label: t('app.stages.noFields') });
         return (
-          <fieldset key={row.id} className="stage">
+          <RowFrame key={row.id}>
             <legend>{t('app.stages.stage', { index: index + 1 })}</legend>
             <input type="hidden" name={`${at}.origin`} value={row.origin ?? ''} />
             <Field
@@ -172,7 +177,7 @@ export function ApprovalStagesEditor(props: {
               onChange={(value) => update(row.id, value === 'field' ? 'field' : 'permission')}
               disabled={props.disabled}
             />
-            <div hidden={row.by !== 'permission'}>
+            <Extra hidden={row.by !== 'permission'}>
               <SelectField
                 name={`${at}.permission`}
                 label={t('app.stages.permission')}
@@ -180,8 +185,8 @@ export function ApprovalStagesEditor(props: {
                 defaultValue={storedPermission ?? DEFAULT_PERMISSION}
                 disabled={props.disabled}
               />
-            </div>
-            <div hidden={row.by !== 'field'}>
+            </Extra>
+            <Extra hidden={row.by !== 'field'}>
               <SelectField
                 name={`${at}.field`}
                 label={t('app.stages.field')}
@@ -190,39 +195,25 @@ export function ApprovalStagesEditor(props: {
                 defaultValue={storedField ?? fieldOptions[0]?.value}
                 disabled={props.disabled}
               />
-            </div>
-            <div className="stage-actions">
-              <button
-                type="button"
-                className="button"
-                disabled={props.disabled || index === 0}
-                onClick={() => move(index, -1)}
-              >
+            </Extra>
+            <Actions>
+              <Button disabled={props.disabled || index === 0} onClick={() => move(index, -1)}>
                 {t('app.stages.up')}
-              </button>
-              <button
-                type="button"
-                className="button"
-                disabled={props.disabled || index === rows.length - 1}
-                onClick={() => move(index, 1)}
-              >
+              </Button>
+              <Button disabled={props.disabled || index === rows.length - 1} onClick={() => move(index, 1)}>
                 {t('app.stages.down')}
-              </button>
-              <button
-                type="button"
-                className="button"
+              </Button>
+              <Button
                 disabled={props.disabled}
                 onClick={() => setRows((before) => before.filter((item) => item.id !== row.id))}
               >
                 {t('app.stages.remove')}
-              </button>
-            </div>
-          </fieldset>
+              </Button>
+            </Actions>
+          </RowFrame>
         );
       })}
-      <button
-        type="button"
-        className="button"
+      <Button
         disabled={props.disabled || rows.length >= MAX_STAGES}
         onClick={() => {
           const id = next.current;
@@ -231,7 +222,7 @@ export function ApprovalStagesEditor(props: {
         }}
       >
         {t('app.stages.add')}
-      </button>
+      </Button>
     </FieldGroup>
   );
 }

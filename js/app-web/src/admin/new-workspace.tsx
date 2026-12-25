@@ -9,7 +9,11 @@
  * parameters at "Check". "Describe it" (M9 part B) is offered when the AI plugin says setup is on; its document goes
  * through the same steps as a file's.
  */
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import { styled } from '@mui/material/styles';
+import Typography from '@mui/material/Typography';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { ApiProblem, problemOf, unwrap } from '../api/problems';
 import type {
@@ -23,11 +27,16 @@ import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { browserZone, localeRegion, type Place, placeValues } from '../pages/place-defaults';
 import { useClients, useSession } from '../session/session';
-import { CheckboxField, Field, SelectField, TextAreaField } from '../ui/field';
-import { Form, useFormState } from '../ui/form';
+import { CheckboxField, Field, FieldGroup, SelectField, TextAreaField } from '../ui/field';
+import { FileField } from '../ui/file-field';
+import { Form } from '../ui/form';
+import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
+import { ChoiceLine, ChoiceList } from './choices';
 import { CustomFields, type CustomFieldsHandle } from './custom-fields';
 import { DescribeIt, storedSetup, type Written } from './describe-it';
+import { Found } from './found';
+import { Hint } from './hint';
 import { useFocusLater } from './list';
 import { formProblem } from './refusal';
 import { inDocument } from './template-paths';
@@ -61,43 +70,13 @@ function EmptyWorkspace(props: { onZone(): void }) {
   );
 }
 
-/** The template file's field: what reading or describing it found wrong, or the form's refusal at it. */
-function TemplateFile(props: { problem: string | null; onPick(file: File | undefined): void }) {
-  const { t } = useI18n();
-  const { errors } = useFormState();
-  const id = useId();
-  const error = props.problem ?? errors.template_file;
-  return (
-    <div className="field">
-      <label htmlFor={id}>{t('app.adminWorkspaces.file')}</label>
-      <p id={`${id}-hint`} className="field-hint">
-        {t('app.adminWorkspaces.fileHint')}
-      </p>
-      <input
-        id={id}
-        type="file"
-        name="template_file"
-        accept=".json,application/json"
-        aria-invalid={error ? true : undefined}
-        aria-describedby={error ? `${id}-hint ${id}-error` : `${id}-hint`}
-        onChange={(event) => props.onPick(event.currentTarget.files?.[0])}
-      />
-      {error && (
-        <p id={`${id}-error`} className="field-error" role={props.problem ? 'alert' : undefined}>
-          {error}
-        </p>
-      )}
-    </div>
-  );
-}
-
 function Warnings(props: { warnings: readonly TemplateWarningOut[] }) {
   const { t, translator } = useI18n();
   if (props.warnings.length === 0) return null;
   return (
     <>
-      <h3>{t('app.adminWorkspaces.warnings')}</h3>
-      <ul className="template-warnings">
+      <Typography variant="h3">{t('app.adminWorkspaces.warnings')}</Typography>
+      <Found>
         {props.warnings.map((warning) => (
           <li key={JSON.stringify([warning.code, warning.path, warning.params])}>
             {translator.t(warning.code, warning.params, warning.path)} <code>{warning.path.join('.')}</code>
@@ -109,7 +88,7 @@ function Warnings(props: { warnings: readonly TemplateWarningOut[] }) {
             )}
           </li>
         ))}
-      </ul>
+      </Found>
     </>
   );
 }
@@ -148,11 +127,12 @@ function TemplateWorkspace(props: {
   const [document, setDocument] = useState<Record<string, unknown> | null>(props.written?.template ?? null);
   const [described, setDescribed] = useState<TemplateDescriptionOut | null>(null);
   const [preview, setPreview] = useState<TemplatePreviewOut | null>(null);
+  const [fileName, setFileName] = useState<string | null>(null);
   const [fileProblem, setFileProblem] = useState<ApiProblem['problem'] | string | null>(null);
   const [checked, setChecked] = useState<TemplateAppliedOut | null>(null);
   const handle = useRef<CustomFieldsHandle>(null);
   const picks = useRef(0);
-  const result = useRef<HTMLParagraphElement>(null);
+  const result = useRef<HTMLDivElement>(null);
   const shown = props.from === 'installed' ? props.templates.find((item) => item.id === chosen) : described;
   const written = props.written;
   const countries = useApi((signal) => unwrap(library.GET('/v1/holidays/countries', { signal })), [library]);
@@ -225,14 +205,14 @@ function TemplateWorkspace(props: {
       : translator.formatProblem(problem);
   const fileTrouble = fileProblem === null || typeof fileProblem === 'string' ? fileProblem : placed(fileProblem);
 
-  const pick = async (file: File | undefined) => {
+  const pick = async (file: File) => {
     picks.current += 1;
     const round = picks.current;
+    setFileName(file.name);
     setChecked(null);
     setDocument(null);
     setDescribed(null);
     setFileProblem(null);
-    if (!file) return;
     let parsed: unknown;
     try {
       parsed = JSON.parse(await file.text());
@@ -331,9 +311,9 @@ function TemplateWorkspace(props: {
       onSubmit={apply}
       submit={t('app.adminWorkspaces.create')}
       actions={
-        <button type="submit" className="button" data-check="true">
+        <Button type="submit" data-check="true">
           {t('app.adminWorkspaces.check')}
-        </button>
+        </Button>
       }
     >
       {props.from === 'installed' ? (
@@ -348,17 +328,26 @@ function TemplateWorkspace(props: {
           }}
         />
       ) : props.from === 'file' ? (
-        <TemplateFile problem={fileTrouble} onPick={(file) => void pick(file)} />
+        <FileField
+          name="template_file"
+          label={t('app.adminWorkspaces.file')}
+          hint={t('app.adminWorkspaces.fileHint')}
+          button={t('app.adminWorkspaces.fileButton')}
+          accept=".json,application/json"
+          chosen={fileName}
+          problem={fileTrouble}
+          onChoose={(file) => void pick(file)}
+        />
       ) : (
-        fileTrouble && <p role="alert">{fileTrouble}</p>
+        fileTrouble && <Notice kind="error">{fileTrouble}</Notice>
       )}
       {shown && (
         <>
-          {props.from !== 'installed' && <h3>{shown.name}</h3>}
-          {shown.description && <p className="field-hint">{shown.description}</p>}
+          {props.from !== 'installed' && <Typography variant="h3">{shown.name}</Typography>}
+          {shown.description && <Hint>{shown.description}</Hint>}
           {shown.parameters.length > 0 && !countries.loading && (
             <>
-              <h3>{t('app.adminWorkspaces.parameters')}</h3>
+              <Typography variant="h3">{t('app.adminWorkspaces.parameters')}</Typography>
               <CustomFields
                 key={props.from === 'installed' ? chosen : `file-${picks.current}`}
                 defs={shown.parameters}
@@ -378,16 +367,19 @@ function TemplateWorkspace(props: {
       />
       {written && !checked && <Warnings warnings={written.warnings} />}
       {checked && (
-        <div className="template-check">
-          <p ref={result} tabIndex={-1} role="status">
+        <>
+          <Notice kind="success" role="status" ref={result} tabIndex={-1}>
             {t('app.adminWorkspaces.wouldCreate', { name: checked.workspace.name })}
-          </p>
+          </Notice>
           <Warnings warnings={checked.warnings} />
-        </div>
+        </>
       )}
     </Form>
   );
 }
+
+/** The question above the form it opens. */
+const StartFromGroup = styled('div')({ maxWidth: '28rem', marginBottom: 18 });
 
 export function NewWorkspacePage() {
   const { t, translator, tag } = useI18n();
@@ -410,6 +402,9 @@ export function NewWorkspacePage() {
     [library, tag],
   );
   const installed = templates.data ?? [];
+  const noTemplates = templates.problem
+    ? translator.formatProblem(templates.problem)
+    : templates.data?.length === 0 && t('app.adminWorkspaces.noTemplates');
   const choices: StartFrom[] = setupOn ? ['empty', 'installed', 'file', 'describe'] : ['empty', 'installed', 'file'];
 
   return (
@@ -417,33 +412,33 @@ export function NewWorkspacePage() {
       <p>
         <Link to={`/o/${org}/admin/advanced/workspaces`}>{t('app.adminWorkspaces.all')}</Link>
       </p>
-      <fieldset className="field field-group">
-        <legend>{t('app.adminWorkspaces.startFrom')}</legend>
-        {choices.map((choice) => (
-          <div key={choice}>
-            <label className="choice">
-              <input
-                type="radio"
-                name="start_from"
-                value={choice}
-                checked={from === choice}
-                disabled={choice === 'installed' && installed.length === 0}
-                onChange={() => {
-                  begun.current = true;
-                  setFrom(choice);
-                }}
-              />{' '}
-              {t(`app.adminWorkspaces.from.${choice}`)}
-            </label>
-            {choice === 'installed' && templates.data?.length === 0 && (
-              <p className="field-hint">{t('app.adminWorkspaces.noTemplates')}</p>
-            )}
-            {choice === 'installed' && templates.problem && (
-              <p className="field-hint">{translator.formatProblem(templates.problem)}</p>
-            )}
-          </div>
-        ))}
-      </fieldset>
+      <StartFromGroup>
+        <FieldGroup name="start_from" legend={t('app.adminWorkspaces.startFrom')}>
+          <ChoiceList>
+            {choices.map((choice) => (
+              <Fragment key={choice}>
+                <ChoiceLine
+                  kind="radio"
+                  name="start_from"
+                  value={choice}
+                  label={t(`app.adminWorkspaces.from.${choice}`)}
+                  checked={from === choice}
+                  disabled={choice === 'installed' && installed.length === 0}
+                  onChange={() => {
+                    begun.current = true;
+                    setFrom(choice);
+                  }}
+                />
+                {choice === 'installed' && noTemplates && (
+                  <Box sx={{ pl: 3.5, mb: 0.5 }}>
+                    <Hint>{noTemplates}</Hint>
+                  </Box>
+                )}
+              </Fragment>
+            ))}
+          </ChoiceList>
+        </FieldGroup>
+      </StartFromGroup>
       {from === 'empty' && (
         <div
           onChange={() => {

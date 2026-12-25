@@ -21,6 +21,7 @@ import { canWritePeople, useDirectory } from '../../people/directory';
 import { readAll } from '../../reads/pages';
 import { Rows, StatusChip } from '../../reads/rows';
 import { useClients } from '../../session/session';
+import { Coloured } from '../../ui/coloured';
 import { Empty } from '../../ui/empty';
 import { Loaded } from '../../ui/loaded';
 import { Notice } from '../../ui/notice';
@@ -28,7 +29,7 @@ import { Page, Readable } from '../../ui/page';
 import { Tag } from '../../ui/tag';
 import type { BuiltinPageProps } from '../builtin';
 import { type PlanningData, usePlanning } from './data';
-import { Coloured, Plain } from './parts';
+import { Plain } from './parts';
 import { addDays, weekStartOf } from './weeks';
 
 /** Hours as the pages write them: to the hundredth. */

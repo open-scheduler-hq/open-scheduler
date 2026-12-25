@@ -13,18 +13,26 @@
  * it counts, chosen as "No overlap"'s are; "Listed people only" (`allowed_users`) names a `principals` field of the
  * resource types and what an empty field means. A stored field the resource types no longer have is kept "As saved".
  */
+import Button from '@mui/material/Button';
+import { styled } from '@mui/material/styles';
+import Typography from '@mui/material/Typography';
 import type { Schemas } from '@open-scheduler/core';
-import { type ReactNode, useId, useRef, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import { ApiProblem, unwrap } from '../api/problems';
 import type { PluginOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
 import { Field, FieldGroup, SelectField, TextAreaField } from '../ui/field';
+import { Notice } from '../ui/notice';
+import { Pair } from '../ui/pair';
 import { readCatalog } from './catalog';
+import { ChoiceLine, ChoiceList } from './choices';
 import { DURATION_UNITS, type DurationUnit, joinDuration, splitDuration } from './duration';
+import { Extra } from './editor-row';
 import { GoneNote, keptIds } from './gone-ids';
 import { formProblem } from './refusal';
+import { FRAMED } from './rows';
 
 export type RuleIn =
   | Schemas['DurationRuleIn']
@@ -83,43 +91,71 @@ interface Row {
   edited: boolean;
 }
 
+/** A row's fields, under each other; a change to one of them marks the row as edited. */
+const RuleFields = styled('div')({ display: 'grid', gap: 14, marginBottom: 14 });
+
+/** The kind to add and its button, in line with the field's box; the button wraps under it on a phone. */
+const AddLine = styled('div')({
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'flex-end',
+  gap: 8,
+  marginTop: 12,
+  '& > .field': { flex: '1 1 12rem' },
+});
+
+/** What there is to know about the rows, beside their fields. */
+function Note(props: { children: ReactNode }) {
+  return (
+    <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+      {props.children}
+    </Typography>
+  );
+}
+
 /** A length's or a notice's bound: a whole number and a unit, or the stored value "As saved". */
-function Bound(props: { at: string; legend: string; value: string | null; unit: DurationUnit; disabled: boolean }) {
+function Bound(props: {
+  at: string;
+  legend: string;
+  value: string | null;
+  unit: DurationUnit;
+  disabled: boolean;
+  onChange(): void;
+}) {
   const { t } = useI18n();
   const split = props.value ? splitDuration(props.value) : null;
   const saved = props.value && !split ? props.value : null;
   const [unit, setUnit] = useState<string>(saved ? 'saved' : (split?.unit ?? props.unit));
-  const id = useId();
   return (
-    <FieldGroup name={props.at} legend={props.legend} className="rule-bound">
-      <div className="rule-bound-controls">
-        <input
-          id={`${id}-amount`}
-          name={`${props.at}.amount`}
-          type="number"
-          min="0"
-          step="1"
-          inputMode="numeric"
-          aria-label={t('app.rules.number')}
-          defaultValue={split?.amount ?? ''}
-          disabled={props.disabled || unit === 'saved'}
-          hidden={unit === 'saved'}
-        />
-        <select
+    <FieldGroup name={props.at} legend={props.legend}>
+      <Pair>
+        <Extra hidden={unit === 'saved'}>
+          <Field
+            name={`${props.at}.amount`}
+            label={t('app.rules.number')}
+            type="number"
+            min="0"
+            step="1"
+            inputMode="numeric"
+            defaultValue={split?.amount ?? ''}
+            disabled={props.disabled || unit === 'saved'}
+          />
+        </Extra>
+        <SelectField
           name={`${props.at}.unit`}
-          aria-label={t('app.rules.unit')}
+          label={t('app.rules.unit')}
+          options={[
+            ...(saved ? [{ value: 'saved', label: t('app.rules.asSaved', { value: saved }) }] : []),
+            ...DURATION_UNITS.map((item) => ({ value: item, label: t(`app.rules.unit.${item}`) })),
+          ]}
           value={unit}
           disabled={props.disabled}
-          onChange={(event) => setUnit(event.currentTarget.value)}
-        >
-          {saved && <option value="saved">{t('app.rules.asSaved', { value: saved })}</option>}
-          {DURATION_UNITS.map((item) => (
-            <option key={item} value={item}>
-              {t(`app.rules.unit.${item}`)}
-            </option>
-          ))}
-        </select>
-      </div>
+          onChange={(value) => {
+            setUnit(value);
+            props.onChange();
+          }}
+        />
+      </Pair>
     </FieldGroup>
   );
 }
@@ -158,26 +194,29 @@ function TypeChoices(props: {
   const gone = ids.filter((id) => !props.known.has(id)).length;
   return (
     <FieldGroup name={props.at} legend={props.legend}>
-      <div className="choices">
-        <label className="choice">
-          <input type="checkbox" name={props.at} value={SELF} defaultChecked={self} disabled={props.disabled} />{' '}
-          {t('app.rules.thisType')}
-        </label>
+      <ChoiceList>
+        <ChoiceLine
+          kind="checkbox"
+          name={props.at}
+          value={SELF}
+          label={t('app.rules.thisType')}
+          defaultChecked={self}
+          disabled={props.disabled}
+        />
         {props.self !== null &&
           props.others.map((type) => (
-            <label key={type.id} className="choice">
-              <input
-                type="checkbox"
-                name={props.at}
-                value={type.id}
-                defaultChecked={ids.includes(type.id)}
-                disabled={props.disabled}
-              />{' '}
-              {type.name}
-            </label>
+            <ChoiceLine
+              key={type.id}
+              kind="checkbox"
+              name={props.at}
+              value={type.id}
+              label={type.name}
+              defaultChecked={ids.includes(type.id)}
+              disabled={props.disabled}
+            />
           ))}
-      </div>
-      {props.self === null && <p className="field-hint">{t('app.rules.overlapNew')}</p>}
+      </ChoiceList>
+      {props.self === null && <Note>{t('app.rules.overlapNew')}</Note>}
       <GoneNote count={gone} />
     </FieldGroup>
   );
@@ -236,8 +275,22 @@ export function RulesEditor(props: {
         const max = row.kind === 'duration' ? 'app.rules.atMost' : 'app.rules.noticeMax';
         return (
           <>
-            <Bound at={`${at}.min`} legend={t(min)} value={rule?.min ?? null} unit={unit} disabled={off} />
-            <Bound at={`${at}.max`} legend={t(max)} value={rule?.max ?? null} unit={unit} disabled={off} />
+            <Bound
+              at={`${at}.min`}
+              legend={t(min)}
+              value={rule?.min ?? null}
+              unit={unit}
+              disabled={off}
+              onChange={touched}
+            />
+            <Bound
+              at={`${at}.max`}
+              legend={t(max)}
+              value={rule?.max ?? null}
+              unit={unit}
+              disabled={off}
+              onChange={touched}
+            />
             <OnViolation at={at} value={rule?.on_violation} disabled={off} onChange={touched} />
           </>
         );
@@ -340,7 +393,7 @@ export function RulesEditor(props: {
         return (
           <>
             {options.length === 0 ? (
-              <p className="notice">{t('app.rules.noPrincipalsField')}</p>
+              <Notice kind="warning">{t('app.rules.noPrincipalsField')}</Notice>
             ) : (
               <SelectField
                 name={`${at}.field`}
@@ -371,10 +424,10 @@ export function RulesEditor(props: {
         if (rule && !props.ruleKinds.some((kind) => kind.name === rule.name)) {
           return (
             <>
-              <p>
-                <code>{rule.name}</code>
-              </p>
-              <p className="notice">{t('app.rules.pluginOff')}</p>
+              <Typography component="code" sx={{ fontFamily: 'monospace', overflowWrap: 'anywhere' }}>
+                {rule.name}
+              </Typography>
+              <Notice kind="warning">{t('app.rules.pluginOff')}</Notice>
             </>
           );
         }
@@ -404,8 +457,8 @@ export function RulesEditor(props: {
   };
 
   return (
-    <FieldGroup name={props.name} legend={t('app.bookingTypes.rules')} className="rules">
-      {rows.length === 0 && <p className="field-hint">{t('app.rules.none')}</p>}
+    <FieldGroup name={props.name} legend={t('app.bookingTypes.rules')}>
+      {rows.length === 0 && <Note>{t('app.rules.none')}</Note>}
       {rows.map((row, index) => {
         const at = `${props.name}.${index}`;
         return (
@@ -413,44 +466,34 @@ export function RulesEditor(props: {
             key={row.id}
             name={at}
             legend={t('app.rules.row', { n: index + 1, kind: t(`app.rules.kind.${row.kind}`) })}
-            className="rule"
-            sx={{ p: 1.5, border: '1px solid', borderColor: 'divider', borderRadius: 1 }}
+            sx={FRAMED}
           >
-            <div onInput={() => touch(row.id)} onChange={() => touch(row.id)}>
+            <RuleFields onInput={() => touch(row.id)} onChange={() => touch(row.id)}>
               <input type="hidden" name={`${at}.kind`} value={row.kind} />
               <input type="hidden" name={`${at}.origin`} value={row.origin ?? ''} />
               <input type="hidden" name={`${at}.edited`} value={row.edited ? '1' : ''} />
               {body(row, at)}
-            </div>
-            <button type="button" className="button" disabled={off} onClick={() => remove(row.id)}>
+            </RuleFields>
+            <Button disabled={off} onClick={() => remove(row.id)}>
               {t('app.rules.remove')}
-            </button>
+            </Button>
           </FieldGroup>
         );
       })}
-      <div className="rule-add">
-        <select
-          aria-label={t('app.rules.newRule')}
+      <AddLine>
+        <SelectField
+          // Which kind to add is no part of what is saved: `rulesOf` reads the rows alone.
+          name={`${props.name}.adding`}
+          label={t('app.rules.newRule')}
+          options={offered.map((kind) => ({ value: kind, label: t(`app.rules.kind.${kind}`) }))}
           value={adding}
           disabled={off}
-          onChange={(event) => setAdding(event.currentTarget.value as Kind)}
-        >
-          {offered.map((kind) => (
-            <option key={kind} value={kind}>
-              {t(`app.rules.kind.${kind}`)}
-            </option>
-          ))}
-        </select>
-        <button
-          ref={addButton}
-          type="button"
-          className="button"
-          disabled={off || rows.length >= MAX_RULES}
-          onClick={add}
-        >
+          onChange={(value) => setAdding(offered.find((kind) => kind === value) ?? 'duration')}
+        />
+        <Button ref={addButton} disabled={off || rows.length >= MAX_RULES} onClick={add}>
           {t('app.rules.add')}
-        </button>
-      </div>
+        </Button>
+      </AddLine>
     </FieldGroup>
   );
 }

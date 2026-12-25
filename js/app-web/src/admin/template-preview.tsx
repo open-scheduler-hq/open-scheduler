@@ -6,10 +6,13 @@
  * sentences; a plugin's rule shows by its kind's name with its settings. A preset role reads by its name in the
  * page's language (`approver` → "Approver"). Lists key their items by place and name: a template may repeat a name.
  */
-import { useId } from 'react';
+import { styled } from '@mui/material/styles';
+import Typography from '@mui/material/Typography';
+import { type ReactNode, useId } from 'react';
 import type { PreviewNodeOut, PreviewRuleOut, TemplatePreviewOut } from '../api/types';
 import { useI18n } from '../i18n/provider';
 import { splitDuration } from './duration';
+import { Hint } from './hint';
 
 type T = ReturnType<typeof useI18n>['t'];
 
@@ -105,7 +108,7 @@ function when(value: unknown, tag: string, zone: string | null | undefined): str
 function Nodes(props: { nodes: readonly PreviewNodeOut[]; more: number; label?: string }) {
   const { t } = useI18n();
   return (
-    <ul aria-label={props.label} className="template-preview-tree">
+    <ul aria-label={props.label}>
       {props.nodes.map((node, index) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: a preview's nodes have no ids, and never move
         <li key={index}>
@@ -118,6 +121,23 @@ function Nodes(props: { nodes: readonly PreviewNodeOut[]; more: number; label?: 
   );
 }
 
+/** What a template makes, set apart from the form it stands in; its lists are short and close together. */
+const Frame = styled('section')(({ theme }) => ({
+  ...theme.unstable_sx({ border: '1px solid', borderColor: 'divider', borderRadius: '10px', px: 2, py: 1.5 }),
+  overflowWrap: 'anywhere',
+  '& p': { margin: '4px 0 0' },
+  '& ul': { margin: '4px 0 0', paddingInlineStart: 20 },
+  '& li': { marginTop: 4 },
+}));
+
+function Heading(props: { children: ReactNode }) {
+  return (
+    <Typography variant="subtitle1" component="h4" sx={{ mt: 1.5 }}>
+      {props.children}
+    </Typography>
+  );
+}
+
 export function TemplatePreview(props: { preview: TemplatePreviewOut }) {
   const { t, tag } = useI18n();
   const id = useId();
@@ -127,8 +147,10 @@ export function TemplatePreview(props: { preview: TemplatePreviewOut }) {
   const { workspace } = preview;
 
   return (
-    <section className="template-preview" aria-labelledby={`${id}-heading`}>
-      <h3 id={`${id}-heading`}>{t('app.preview.heading')}</h3>
+    <Frame aria-labelledby={`${id}-heading`}>
+      <Typography variant="h3" id={`${id}-heading`}>
+        {t('app.preview.heading')}
+      </Typography>
       <p>
         {workspace.time_zone
           ? t('app.preview.workspace', { name: workspace.name, zone: workspace.time_zone })
@@ -136,14 +158,14 @@ export function TemplatePreview(props: { preview: TemplatePreviewOut }) {
       </p>
       {preview.resource_types.length > 0 && (
         <>
-          <h4>{t('app.preview.resourceTypes')}</h4>
+          <Heading>{t('app.preview.resourceTypes')}</Heading>
           <ul>
             {preview.resource_types.map((kind, index) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: a template may repeat a name; its lists never move
               <li key={`${index}:${kind.name}`}>
                 <span>{t('app.preview.resourceCount', { name: kind.name, count: kind.resources })}</span>
                 {kind.fields.length > 0 && (
-                  <p className="field-hint">
+                  <Hint>
                     {t('app.preview.fields', {
                       fields: kind.fields
                         .map((field) =>
@@ -154,7 +176,7 @@ export function TemplatePreview(props: { preview: TemplatePreviewOut }) {
                         )
                         .join(', '),
                     })}
-                  </p>
+                  </Hint>
                 )}
               </li>
             ))}
@@ -163,13 +185,13 @@ export function TemplatePreview(props: { preview: TemplatePreviewOut }) {
       )}
       {preview.tree.length > 0 && (
         <>
-          <h4>{t('app.preview.tree')}</h4>
+          <Heading>{t('app.preview.tree')}</Heading>
           <Nodes nodes={preview.tree} more={0} label={t('app.preview.tree')} />
         </>
       )}
       {preview.booking_types.length > 0 && (
         <>
-          <h4>{t('app.preview.bookingTypes')}</h4>
+          <Heading>{t('app.preview.bookingTypes')}</Heading>
           <ul>
             {preview.booking_types.map((type, index) => {
               const approval = t('app.preview.approval', { count: type.approval_stages });
@@ -177,11 +199,11 @@ export function TemplatePreview(props: { preview: TemplatePreviewOut }) {
                 // biome-ignore lint/suspicious/noArrayIndexKey: a template may repeat a name; its lists never move
                 <li key={`${index}:${type.name}`}>
                   <span>{type.name}</span>
-                  <p className="field-hint">
+                  <Hint>
                     {type.quotas.length
                       ? t('app.preview.countedBy', { approval, quotas: type.quotas.join(', ') })
                       : approval}
-                  </p>
+                  </Hint>
                   {type.rules.length > 0 && (
                     <ul>
                       {type.rules.map((rule, index) => (
@@ -198,7 +220,7 @@ export function TemplatePreview(props: { preview: TemplatePreviewOut }) {
       )}
       {preview.quotas.length > 0 && (
         <>
-          <h4>{t('app.preview.quotas')}</h4>
+          <Heading>{t('app.preview.quotas')}</Heading>
           <ul>
             {preview.quotas.map((quota, index) => {
               const values = {
@@ -221,7 +243,7 @@ export function TemplatePreview(props: { preview: TemplatePreviewOut }) {
       )}
       {preview.blocked_periods.length > 0 && (
         <>
-          <h4>{t('app.preview.blockedPeriods')}</h4>
+          <Heading>{t('app.preview.blockedPeriods')}</Heading>
           <ul>
             {preview.blocked_periods.map((block, index) => {
               const start = when(block.start, tag, workspace.time_zone);
@@ -238,7 +260,7 @@ export function TemplatePreview(props: { preview: TemplatePreviewOut }) {
       )}
       {preview.assignments.length > 0 && (
         <>
-          <h4>{t('app.preview.roles')}</h4>
+          <Heading>{t('app.preview.roles')}</Heading>
           <ul>
             {preview.assignments.map((grant, index) => {
               const kind = String(grant.principal?.kind ?? 'everyone');
@@ -253,6 +275,6 @@ export function TemplatePreview(props: { preview: TemplatePreviewOut }) {
         </>
       )}
       {preview.samples > 0 && <p>{t('app.preview.samples', { count: preview.samples })}</p>}
-    </section>
+    </Frame>
   );
 }

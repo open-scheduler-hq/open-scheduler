@@ -8,6 +8,8 @@
  * organization's assignments for those who may open them. Without `admin` here the section says who can see it and
  * reads nothing.
  */
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
 import type { Problem } from '@open-scheduler/core';
 import { useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
@@ -15,13 +17,17 @@ import { problemOf, unwrap } from '../api/problems';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
+import { Actions } from '../ui/actions';
 import { ConfirmButton } from '../ui/confirm-button';
 import { Loaded } from '../ui/loaded';
+import { Notice } from '../ui/notice';
 import { AssignmentForm } from './assignment-form';
+import { Hint } from './hint';
 import { useAdminAccess } from './layout';
-import { AdminList, focusAfterRow, rowIn, useFocusLater } from './list';
+import { AdminList, focusAfterRow, Lead, RowRefusal, rowIn, useFocusLater } from './list';
 import { everyPage, PAGE, principalName, type RoleAssignmentOut, readAdminNames, roleName } from './names';
 import { refusalText } from './refusal';
+import { StatusLine } from './status-line';
 import { useWorkspaceAdmin, WorkspaceSection } from './workspace-layout';
 
 export function WorkspaceAssignmentsPage() {
@@ -30,7 +36,7 @@ export function WorkspaceAssignmentsPage() {
   if (!admin) {
     return (
       <WorkspaceSection label="app.workspaceAdmin.assignments">
-        <p className="notice">{t('app.workspaceAssignments.onlyAdmins')}</p>
+        <Notice kind="info">{t('app.workspaceAssignments.onlyAdmins')}</Notice>
       </WorkspaceSection>
     );
   }
@@ -111,10 +117,10 @@ function Assignments(props: { workspaceId: string }) {
 
   return (
     <WorkspaceSection label="app.workspaceAdmin.assignments">
-      <OrganizationWide tenant={tenant} />
-      <p className="list-note" role="status" tabIndex={-1} ref={statusLine}>
-        {note}
-      </p>
+      <Lead>
+        <OrganizationWide tenant={tenant} />
+      </Lead>
+      <StatusLine ref={statusLine}>{note}</StatusLine>
       <Loaded
         loading={(list.loading && !list.data) || (names.loading && !names.data)}
         problem={list.problem ?? names.problem}
@@ -125,22 +131,25 @@ function Assignments(props: { workspaceId: string }) {
       >
         {known && (
           <>
-            {!adding && (
-              <div className="admin-toolbar">
-                <button
-                  type="button"
-                  className="button primary"
-                  onClick={() => {
-                    setAdding(true);
-                    setNote(null);
-                  }}
-                >
-                  {t('app.assignments.add')}
-                </button>
-              </div>
-            )}
+            <Lead>
+              {!adding && (
+                <Actions>
+                  <Button
+                    variant="contained"
+                    color="primary"
+                    onClick={() => {
+                      setAdding(true);
+                      setNote(null);
+                    }}
+                  >
+                    {t('app.assignments.add')}
+                  </Button>
+                </Actions>
+              )}
+              {(list.data?.cut || known.cut) && <Notice kind="warning">{t('app.admin.namesCut')}</Notice>}
+            </Lead>
             {adding && (
-              <section className="admin-section" aria-label={t('app.assignments.add')}>
+              <Box component="section" aria-label={t('app.assignments.add')} sx={{ mb: 3 }}>
                 <AssignmentForm
                   names={known}
                   workspace={props.workspaceId}
@@ -152,9 +161,8 @@ function Assignments(props: { workspaceId: string }) {
                     setNote(t('app.assignments.added'));
                   }}
                 />
-              </section>
+              </Box>
             )}
-            {(list.data?.cut || known.cut) && <p className="notice">{t('app.admin.namesCut')}</p>}
             <div ref={listArea}>
               <AdminList<RoleAssignmentOut>
                 caption={t('app.workspaceAdmin.assignments')}
@@ -183,11 +191,7 @@ function Assignments(props: { workspaceId: string }) {
                       confirm={t('app.assignments.removeConfirm')}
                       onConfirm={() => void remove(item)}
                     />
-                    {refusal?.id === item.id && (
-                      <p className="field-error" role="alert">
-                        {refusalText(translator, refusal.problem)}
-                      </p>
-                    )}
+                    {refusal?.id === item.id && <RowRefusal>{refusalText(translator, refusal.problem)}</RowRefusal>}
                   </>
                 )}
               />
@@ -208,7 +212,7 @@ function OrganizationWide(props: { tenant: boolean }) {
     marker,
   );
   return (
-    <p className="field-hint">
+    <Hint>
       {before}
       {props.tenant ? (
         <Link to={`/o/${encodeURIComponent(org)}/admin/assignments`}>{t('app.admin.assignments')}</Link>
@@ -216,6 +220,6 @@ function OrganizationWide(props: { tenant: boolean }) {
         t('app.admin.assignments')
       )}
       {after}
-    </p>
+    </Hint>
   );
 }

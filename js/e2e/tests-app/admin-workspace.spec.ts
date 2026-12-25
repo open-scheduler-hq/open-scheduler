@@ -279,7 +279,10 @@ test('Alice sets a workspace up on its sections, Mia books in it, and the quota 
   // Every header of the balances on one line, never broken inside a word, and the numbers right-aligned.
   const balancesTable = page.getByRole('table', { name: t('app.quotas.balances') });
   expect(await wrappedHeaders(balancesTable)).toEqual([]);
-  await expect(balancesTable.locator('td.number').first()).toHaveCSS('text-align', 'right');
+  await expect(balancesTable.locator(`td[data-label="${t('app.quotas.balance.allowance')}"]`).first()).toHaveCSS(
+    'text-align',
+    'right',
+  );
   const row = page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: miaDesk, exact: true }) });
   await expect(row.locator(`td[data-label="${t('app.quotas.balance.requested')}"]`)).toHaveText(
     new Intl.NumberFormat('en-US', { maximumFractionDigits: 4 }).format(requested ?? -1),

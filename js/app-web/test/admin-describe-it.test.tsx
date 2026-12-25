@@ -170,10 +170,21 @@ describe('Describe it', () => {
     expect(window.sessionStorage.getItem(STORED)).toBeNull();
   });
 
+  it('takes the workspace’s language from its list with a mouse, and keeps it for another try', async () => {
+    mouse();
+    const fake = api();
+    await describeIt(fake);
+    await choose(screen.getByLabelText('Language of the workspace'), 'Deutsch');
+    await started();
+    expect(sent(fake.requests, 'POST', '/api/v1/plugins/ai/setup')[0]?.body).toMatchObject({ locale: 'de' });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(chosen(await screen.findByLabelText('Language of the workspace'))).toBe('Deutsch');
+  });
+
   it('moves the focus with each phase and says when the setup is written', async () => {
     const fake = api({ 'GET /api/v1/plugins/ai/setup/{setup_id}': polled([setup('writing'), DONE]) });
     await describeIt(fake);
-    const statusLine = () => document.querySelector('.describe-it-status');
+    const statusLine = () => screen.getByRole('status');
     const status = statusLine() as HTMLElement;
     expect(status.getAttribute('role')).toBe('status');
     await started();

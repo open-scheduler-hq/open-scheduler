@@ -7,6 +7,7 @@ import type { Schemas } from '@open-scheduler/core';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { adminApi, bookingTypeOut, sent, workspaceOut } from './admin';
+import { choose, chosen, mouse } from './controls';
 import { type Handler, json, problem, refused } from './fake-api';
 import { renderApp } from './render';
 
@@ -79,8 +80,8 @@ describe('the booking types list', () => {
     expect(cells('Vacation')).toEqual(['Yes', 'Away everywhere', 'Yes']);
     expect(cells('On call')).toEqual(['No', 'Only here', 'No']);
     expect(screen.getByRole('link', { name: 'Vacation' }).getAttribute('href')).toBe(`${BASE}/bt-vac`);
-    const swatch = rowOf('Vacation').querySelector<HTMLElement>('.swatch');
-    expect(swatch?.style.backgroundColor).toMatch(/^(#3b82f6|rgb\(59, 130, 246\))$/i);
+    const colour = rowOf('Vacation').querySelector<HTMLElement>('[aria-hidden="true"][style]');
+    expect(colour?.style.backgroundColor).toMatch(/^(#3b82f6|rgb\(59, 130, 246\))$/i);
     expect(screen.getByRole('link', { name: 'New booking type' }).getAttribute('href')).toBe(`${BASE}/new`);
   });
 
@@ -162,6 +163,45 @@ describe('a new booking type', () => {
     });
   });
 
+  it('picks from its lists with a mouse, its rule’s unit and its stage’s approvers among them', async () => {
+    mouse();
+    const fake = api();
+    renderApp(`${BASE}/new`, fake);
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Lab booking' } });
+    await choose(screen.getByLabelText('Granularity'), 'Whole minutes');
+    fireEvent.change(screen.getByLabelText('Steps of … minutes'), { target: { value: '15' } });
+    // Another choice and back: what was typed is still there.
+    await choose(screen.getByLabelText('Granularity'), 'Whole days');
+    await choose(screen.getByLabelText('Granularity'), 'Whole minutes');
+    fireEvent.click(screen.getByLabelText('Allow with a warning'));
+    await choose(screen.getByLabelText('Handover'), 'By staff');
+    await choose(screen.getByLabelText('New rule'), 'Notice');
+    fireEvent.click(screen.getByRole('button', { name: 'Add a rule' }));
+    const rule = within(screen.getByRole('group', { name: 'Rule 1: Notice' }));
+    const least = within(rule.getByRole('group', { name: 'Book at least … ahead' }));
+    fireEvent.change(least.getByLabelText('Number'), { target: { value: '2' } });
+    await choose(least.getByLabelText('Unit'), 'weeks');
+    fireEvent.click(screen.getByRole('button', { name: 'Add a stage' }));
+    const stage = within(screen.getByRole('group', { name: 'Stage 1' }));
+    fireEvent.change(stage.getByLabelText('Stage name'), { target: { value: 'Lab head' } });
+    await choose(stage.getByLabelText('Approved by'), 'The people a field of the resources names');
+    await choose(stage.getByLabelText('Approved by'), 'Everyone with a permission');
+    expect(chosen(stage.getByLabelText('Permission'))).toBe('Approve bookings');
+    // Every list is the app's own, none the browser's.
+    expect(document.querySelector('main select')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Create booking type' }));
+    await waitFor(() => expect(sent(fake.requests, 'POST', '/api/v1/booking-types')).toHaveLength(1));
+    expect(sent(fake.requests, 'POST', '/api/v1/booking-types')[0]?.body).toMatchObject({
+      name: 'Lab booking',
+      granularity: 'minute',
+      minute_step: 15,
+      on_conflict: 'warn',
+      handover: 'staff',
+      rules: [{ kind: 'notice', min: 'P2W', max: null, on_violation: 'reject' }],
+      approval_stages: [{ key: 'lab_head', label: 'Lab head', approvers: { permission: 'booking.approve' } }],
+    });
+  });
+
   it('says what each choice of what it blocks means', async () => {
     renderApp(`${BASE}/new`, api());
     await screen.findByLabelText('Name');
@@ -173,6 +213,16 @@ describe('a new booking type', () => {
 });
 
 describe('a booking type’s page', () => {
+  it('draws the choice made last as the only one', async () => {
+    renderApp(`${BASE}/bt-vac`, api());
+    const who = within(await screen.findByRole('group', { name: 'Privacy' }));
+    const drawn = () => who.getAllByRole('radio').filter((radio) => radio.closest('.Mui-checked'));
+    const [first, second] = who.getAllByRole('radio') as [HTMLInputElement, HTMLInputElement];
+    const other = first.checked ? second : first;
+    fireEvent.click(other);
+    expect(drawn()).toEqual([other]);
+  });
+
   it('sends only what changed, re-based on each answer, and a color in another case is no change', async () => {
     const fake = api();
     renderApp(`${BASE}/bt-vac`, fake);

@@ -9,7 +9,6 @@
  * allows it, on resource types (M8 spec §2.1, §2.2).
  */
 import Button from '@mui/material/Button';
-import { styled } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
 import type { FieldDef, Problem } from '@open-scheduler/core';
 import { useEffect, useRef, useState } from 'react';
@@ -20,8 +19,8 @@ import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
 import { Actions } from '../ui/actions';
 import { CheckboxField, Field, FieldGroup, SelectField, TextAreaField } from '../ui/field';
+import { Extra, RowFrame } from './editor-row';
 import { formProblem } from './refusal';
-import { FRAMED } from './rows';
 
 /** A type the editor offers; `group`: the plugin it belongs to. */
 export interface FieldTypeOption {
@@ -171,18 +170,6 @@ interface Row {
 /** Where the focus goes after a row moves or goes away: a row's control, or the add button. */
 type Focus = { row: number; control: 'up' | 'down' | 'remove' } | { row: null };
 
-/** A definition: a fieldset in a frame, its fields under each other. */
-const DefFrame = styled('fieldset')(({ theme }) => ({
-  ...theme.unstable_sx(FRAMED),
-  minWidth: 0,
-  margin: '0 0 12px',
-  '& > legend': { ...theme.typography.subtitle1, float: 'left', width: '100%', padding: 0, marginBottom: 10 },
-  '& > :not(legend, input, :last-child)': { marginBottom: 14 },
-}));
-
-/** What only some types have; what is hidden is still sent. */
-const Extra = styled('div')({ display: 'grid', gap: 14, '&[hidden]': { display: 'none' } });
-
 export function FieldDefsEditor(props: {
   name: string;
   legend: string;
@@ -264,7 +251,7 @@ export function FieldDefsEditor(props: {
         // Fixed while it was saved with its own type; one given another type in Advanced may be set back to it.
         const typeFixed = keyFixed && def?.type === keeps;
         return (
-          <DefFrame
+          <RowFrame
             key={row.id}
             onInput={() => {
               if (!row.edited) update(row.id, { edited: true });
@@ -398,7 +385,7 @@ export function FieldDefsEditor(props: {
                 {t('app.fieldDefs.remove')}
               </Button>
             </Actions>
-          </DefFrame>
+          </RowFrame>
         );
       })}
       <Button ref={addButton} disabled={off} onClick={add}>

@@ -7,10 +7,8 @@
  * changes. The quota's page then shows its balances. Without `admin` in the workspace's actions everything is off.
  */
 import Button from '@mui/material/Button';
-import { styled } from '@mui/material/styles';
-import Typography from '@mui/material/Typography';
 import type { ApiClient, Problem } from '@open-scheduler/core';
-import { type ReactNode, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { problemOf, unwrap } from '../api/problems';
 import type { BookingTypeOut, QuotaIn, QuotaOut, QuotaPatch, ResourceTypeOut } from '../api/types';
@@ -32,6 +30,7 @@ import { useAdminAccess } from './layout';
 import { AdminList, focusAfterRow, Lead, RowRefusal, rowIn, useFocusLater } from './list';
 import { everyPage, PAGE } from './names';
 import { formatAmount } from './numbers';
+import { Part } from './part';
 import { Balances } from './quota-balances';
 import { Allowances, CarryOverNow, Grants, Recompute } from './quota-grants';
 import { QuotaSettings, settingsBody } from './quota-settings';
@@ -389,20 +388,6 @@ export function NewQuotaPage() {
   );
 }
 
-const Block = styled('section')({ marginTop: 32 });
-
-/** A part of a quota's page under its form: its balances, its grants. */
-function Part(props: { id: string; title: string; children: ReactNode }) {
-  return (
-    <Block aria-labelledby={props.id}>
-      <Typography variant="h2" id={props.id} sx={{ mb: 1.5 }}>
-        {props.title}
-      </Typography>
-      {props.children}
-    </Block>
-  );
-}
-
 export function QuotaPage() {
   const { t } = useI18n();
   const clients = useClients();
@@ -502,7 +487,7 @@ export function QuotaPage() {
             >
               <QuotaFields quota={quota} types={types.data.items} resourceTypes={resourceTypes} disabled={!admin} />
             </Form>
-            <Part id="quota-balances" title={t('app.quotas.balances')}>
+            <Part title={t('app.quotas.balances')}>
               {subjects.problem ? (
                 <Loaded loading={false} problem={subjects.problem} reload={subjects.reload}>
                   {null}
@@ -513,7 +498,7 @@ export function QuotaPage() {
             </Part>
             {subjects.data && (
               <>
-                <Part id="quota-grants" title={t('app.grants.title')}>
+                <Part title={t('app.grants.title')}>
                   <Grants
                     quota={quota}
                     subjects={subjects.data}
@@ -522,7 +507,7 @@ export function QuotaPage() {
                     onChanged={changed}
                   />
                 </Part>
-                <Part id="quota-allowances" title={t('app.allowances.title')}>
+                <Part title={t('app.allowances.title')}>
                   <Allowances
                     quota={quota}
                     subjects={subjects.data}
@@ -532,11 +517,11 @@ export function QuotaPage() {
                   />
                 </Part>
                 {quota.carry_over && (
-                  <Part id="quota-carry-over" title={t('app.carryOver.title')}>
+                  <Part title={t('app.carryOver.title')}>
                     <CarryOverNow quota={quota} disabled={!admin} onChanged={changed} />
                   </Part>
                 )}
-                <Part id="quota-recompute" title={t('app.recompute.title')}>
+                <Part title={t('app.recompute.title')}>
                   <Recompute quota={quota} subjects={subjects.data} disabled={!admin} onChanged={changed} />
                 </Part>
               </>

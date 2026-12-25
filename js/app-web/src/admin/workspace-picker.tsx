@@ -7,6 +7,7 @@
 import { useState } from 'react';
 import { useI18n } from '../i18n/provider';
 import { FieldGroup } from '../ui/field';
+import { ChoiceLine, ChoiceList } from './choices';
 import { formProblem } from './refusal';
 
 /** The ids a `WorkspacePicker` named `name` holds: `[]` for every workspace. */
@@ -32,31 +33,33 @@ export function WorkspacePicker(props: {
 
   return (
     <FieldGroup name={props.name} legend={t('app.webhooks.workspaces')} hint={t('app.webhooks.workspacesHint')}>
-      {(['all', 'chosen'] as const).map((mode) => (
-        <label key={mode} className="choice">
-          <input
-            type="radio"
+      <ChoiceList>
+        {(['all', 'chosen'] as const).map((mode) => (
+          <ChoiceLine
+            key={mode}
+            kind="radio"
             name={`${props.name}_mode`}
             value={mode}
+            label={t(`app.webhooks.workspaceMode.${mode}`)}
             checked={chosen === (mode === 'chosen')}
             onChange={() => setChosen(mode === 'chosen')}
-          />{' '}
-          {t(`app.webhooks.workspaceMode.${mode}`)}
-        </label>
-      ))}
-      <div className="workspace-choices" hidden={!chosen}>
-        {rows.map((row) => (
-          <label key={row.id} className="choice">
-            <input
-              type="checkbox"
+          />
+        ))}
+      </ChoiceList>
+      <div hidden={!chosen}>
+        <ChoiceList nested>
+          {rows.map((row) => (
+            <ChoiceLine
+              key={row.id}
+              kind="checkbox"
               name={props.name}
               value={row.id}
+              label={row.label}
               defaultChecked={props.defaultValue.includes(row.id)}
               disabled={!chosen}
-            />{' '}
-            {row.label}
-          </label>
-        ))}
+            />
+          ))}
+        </ChoiceList>
       </div>
     </FieldGroup>
   );

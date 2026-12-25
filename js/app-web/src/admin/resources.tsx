@@ -7,9 +7,12 @@
  * since the API keeps it), calendar (the type's, or one), the person it is, description, and its custom field values.
  * Saving sends only what changed, `fields` whole when a value changed or the type did.
  */
+import Button from '@mui/material/Button';
+import { styled } from '@mui/material/styles';
+import Typography from '@mui/material/Typography';
 import type { Problem } from '@open-scheduler/core';
 import { unitLabel } from '@open-scheduler/core';
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { ApiProblem, problemOf, unwrap } from '../api/problems';
 import type { CalendarOut, PersonOut, ResourceOut, ResourceTypeOut } from '../api/types';
@@ -17,18 +20,23 @@ import { useApi } from '../api/use-api';
 import { usePaged } from '../api/use-paged';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
+import { Actions } from '../ui/actions';
 import { ConfirmButton } from '../ui/confirm-button';
+import { Empty } from '../ui/empty';
 import { Field, FieldGroup, SelectField, TextAreaField } from '../ui/field';
+import { Filters } from '../ui/filters';
 import { Form } from '../ui/form';
 import { Loaded, ShowMore } from '../ui/loaded';
+import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
 import { readCatalog } from './catalog';
 import { CustomFields, type CustomFieldsHandle } from './custom-fields';
-import { AdminList, focusAfterRow, rowIn, useFocusLater } from './list';
+import { AdminList, focusAfterRow, Lead, RowRefusal, rowIn, useFocusLater } from './list';
 import { type AdminNames, memberName, readAdminNames } from './names';
 import { PersonPicker } from './person-picker';
 import { formProblem, useRereadOnForbidden } from './refusal';
 import { SearchBox } from './search';
+import { StatusLine } from './status-line';
 
 export const RESOURCES_PAGE = 50;
 
@@ -61,6 +69,15 @@ function linkRefusal(error: unknown, linked: boolean): unknown {
   return error;
 }
 
+/** Whom the resource is, and the button that takes them away: under the name where it's long. */
+const Picked = styled('div')({
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'center',
+  gap: '6px 12px',
+  overflowWrap: 'anywhere',
+});
+
 function ResourceForm(props: {
   resource?: ResourceOut;
   types: readonly ResourceTypeOut[];
@@ -76,6 +93,7 @@ function ResourceForm(props: {
     resource?.user_id ? { id: resource.user_id, name: personName(t, props.names, resource.user_id) } : null,
   );
   const fields = useRef<CustomFieldsHandle>(null);
+  const fieldsHeading = useId();
   const type = types.find((item) => item.id === typeId);
 
   const typeOptions = [
@@ -138,12 +156,10 @@ function ResourceForm(props: {
       />
       <FieldGroup name="user_id" legend={t('app.resources.person')} hint={t('app.resources.personHint')}>
         {person ? (
-          <p className="picked">
-            <strong>{person.name}</strong>{' '}
-            <button type="button" className="button" onClick={() => setPerson(null)}>
-              {t('app.resources.removePerson')}
-            </button>
-          </p>
+          <Picked>
+            <strong>{person.name}</strong>
+            <Button onClick={() => setPerson(null)}>{t('app.resources.removePerson')}</Button>
+          </Picked>
         ) : (
           <PersonPicker
             label={t('app.resources.findPerson')}
@@ -158,8 +174,10 @@ function ResourceForm(props: {
         defaultValue={resource?.description ?? ''}
       />
       {type && type.field_defs.length > 0 && (
-        <section className="admin-section" aria-labelledby="resource-fields-heading">
-          <h2 id="resource-fields-heading">{t('app.resources.fields')}</h2>
+        <section aria-labelledby={fieldsHeading}>
+          <Typography variant="h2" id={fieldsHeading} sx={{ mt: 1, mb: 1.5 }}>
+            {t('app.resources.fields')}
+          </Typography>
           <CustomFields defs={type.field_defs} values={resource?.fields ?? {}} name="fields" handle={fields} />
         </section>
       )}
@@ -225,10 +243,16 @@ export function ResourcesPage() {
 
   return (
     <Page title={t('app.admin.resources')}>
-      <p className="list-note" role="status" tabIndex={-1} ref={statusLine}>
-        {note}
-      </p>
-      <div className="admin-toolbar">
+      <StatusLine ref={statusLine}>{note}</StatusLine>
+      <Lead>
+        <Actions>
+          <Button variant="contained" color="primary" component={Link} to={`/o/${org}/admin/advanced/resources/new`}>
+            {t('app.resources.new')}
+          </Button>
+        </Actions>
+        {catalog.data?.cut && <Notice kind="warning">{t('app.admin.catalogCut')}</Notice>}
+      </Lead>
+      <Filters>
         <SearchBox label={t('app.resources.search')} onSearch={setQuery} />
         <SelectField
           name="resource_type_filter"
@@ -240,12 +264,8 @@ export function ResourcesPage() {
             ...types.map((type) => ({ value: type.id, label: type.name })),
           ]}
         />
-        <Link className="button primary" to={`/o/${org}/admin/advanced/resources/new`}>
-          {t('app.resources.new')}
-        </Link>
-      </div>
+      </Filters>
       <Loaded loading={paged.loading && !paged.items} problem={paged.problem} reload={paged.reload}>
-        {catalog.data?.cut && <p className="notice">{t('app.admin.catalogCut')}</p>}
         <div ref={listArea}>
           <AdminList<ResourceOut>
             caption={t('app.admin.resources')}
@@ -298,11 +318,7 @@ export function ResourcesPage() {
                   confirm={t('app.resources.deleteConfirm')}
                   onConfirm={() => void remove(resource)}
                 />
-                {refusal?.id === resource.id && (
-                  <p className="field-error" role="alert">
-                    {translator.formatProblem(refusal.problem)}
-                  </p>
-                )}
+                {refusal?.id === resource.id && <RowRefusal>{translator.formatProblem(refusal.problem)}</RowRefusal>}
               </>
             )}
           />
@@ -354,10 +370,19 @@ export function NewResourcePage() {
       <Loaded loading={catalog.loading && !catalog.data} problem={catalog.problem} reload={catalog.reload}>
         {catalog.data &&
           (catalog.data.resourceTypes.length === 0 ? (
-            <p>
-              {t('app.resources.typeFirst')}{' '}
-              <Link to={`/o/${org}/admin/advanced/resource-types/new`}>{t('app.resourceTypes.new')}</Link>
-            </p>
+            <Empty
+              title={t('app.resources.typeFirst')}
+              action={
+                <Button
+                  variant="contained"
+                  color="primary"
+                  component={Link}
+                  to={`/o/${org}/admin/advanced/resource-types/new`}
+                >
+                  {t('app.resourceTypes.new')}
+                </Button>
+              }
+            />
           ) : (
             <ResourceForm
               types={catalog.data.resourceTypes}
@@ -446,9 +471,7 @@ export function ResourcePage() {
   return (
     <Page title={resource?.name ?? t('app.admin.resources')}>
       {all}
-      <p className="list-note" role="status" tabIndex={-1} ref={statusLine}>
-        {note}
-      </p>
+      <StatusLine ref={statusLine}>{note}</StatusLine>
       <Loaded
         loading={(read.loading && !resource) || (catalog.loading && !catalog.data) || (names.loading && !names.data)}
         problem={read.problem ?? catalog.problem}

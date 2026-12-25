@@ -7,6 +7,7 @@
  * sends only what changed and takes the server's answer as the new start. Without `admin` in the workspace's
  * actions everything is off.
  */
+import Button from '@mui/material/Button';
 import type { ApiClient, FieldDef, Problem } from '@open-scheduler/core';
 import { useId, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
@@ -15,17 +16,23 @@ import type { BookingTypeIn, BookingTypeOut, BookingTypePatch } from '../api/typ
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
+import { Actions } from '../ui/actions';
+import { Coloured } from '../ui/coloured';
 import { ConfirmButton } from '../ui/confirm-button';
 import { CheckboxField, Field, FieldGroup, SelectField, TextAreaField } from '../ui/field';
 import { Form } from '../ui/form';
 import { Loaded } from '../ui/loaded';
+import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
+import { Tag } from '../ui/tag';
 import { ApprovalStagesEditor, sameStages, stagesOf } from './approval-stages';
 import { BudgetSection, deleteBudgets } from './budget';
+import { ChoiceLine, ChoiceList } from './choices';
 import { FieldDefsEditor, fieldDefsOf, sameFieldDefs, useFieldTypes } from './field-defs';
-import { AdminList, focusAfterRow, rowIn, useFocusLater } from './list';
+import { AdminList, focusAfterRow, Lead, RowRefusal, rowIn, useFocusLater } from './list';
 import { everyPage, PAGE } from './names';
 import { RulesEditor, rulesOf, rulesTouched, sameRules, useResourceFields, useRuleKinds } from './rules-editor';
+import { StatusLine } from './status-line';
 import { useWorkspaceAdmin, WorkspaceSection } from './workspace-layout';
 
 const BLOCKS = ['everywhere', 'shared', 'workspace'] as const;
@@ -156,30 +163,32 @@ function Choices<T extends string>(props: {
   name: string;
   legend: string;
   choices: readonly { value: T; label: string; hint?: string }[];
+  /** The one chosen at first. */
   value: T;
   disabled: boolean;
   onChange?(value: T): void;
 }) {
+  const [chosen, setChosen] = useState(props.value);
   return (
     <FieldGroup name={props.name} legend={props.legend}>
-      <div className="choices">
+      <ChoiceList>
         {props.choices.map((choice) => (
-          <label key={choice.value} className="choice">
-            <input
-              type="radio"
-              name={props.name}
-              value={choice.value}
-              defaultChecked={choice.value === props.value}
-              disabled={props.disabled}
-              onChange={() => props.onChange?.(choice.value)}
-            />{' '}
-            <span>
-              {choice.label}
-              {choice.hint && <span className="field-hint choice-hint">{choice.hint}</span>}
-            </span>
-          </label>
+          <ChoiceLine
+            key={choice.value}
+            kind="radio"
+            name={props.name}
+            value={choice.value}
+            label={choice.label}
+            hint={choice.hint}
+            checked={choice.value === chosen}
+            disabled={props.disabled}
+            onChange={() => {
+              setChosen(choice.value);
+              props.onChange?.(choice.value);
+            }}
+          />
         ))}
-      </div>
+      </ChoiceList>
     </FieldGroup>
   );
 }
@@ -423,20 +432,20 @@ export function BookingTypesPage() {
 
   return (
     <WorkspaceSection label="app.workspaceAdmin.bookingTypes">
-      <p className="list-note" role="status" tabIndex={-1} ref={statusLine}>
-        {note}
-      </p>
-      {admin ? (
-        <div className="admin-toolbar">
-          <Link className="button primary" to={`${base}/booking-types/new`}>
-            {t('app.bookingTypes.new')}
-          </Link>
-        </div>
-      ) : (
-        <p className="notice">{t('app.adminWorkspaces.onlyAdmins')}</p>
-      )}
+      <StatusLine ref={statusLine}>{note}</StatusLine>
+      <Lead>
+        {admin ? (
+          <Actions>
+            <Button variant="contained" color="primary" component={Link} to={`${base}/booking-types/new`}>
+              {t('app.bookingTypes.new')}
+            </Button>
+          </Actions>
+        ) : (
+          <Notice kind="info">{t('app.adminWorkspaces.onlyAdmins')}</Notice>
+        )}
+        {read.data?.cut && <Notice kind="warning">{t('app.admin.catalogCut')}</Notice>}
+      </Lead>
       <Loaded loading={read.loading && !read.data} problem={read.problem} reload={read.reload}>
-        {read.data?.cut && <p className="notice">{t('app.admin.catalogCut')}</p>}
         <div ref={listArea}>
           <AdminList<BookingTypeOut>
             caption={t('app.workspaceAdmin.bookingTypes')}
@@ -451,11 +460,15 @@ export function BookingTypesPage() {
                 key: 'name',
                 label: t('app.bookingTypes.name'),
                 cell: (type) => (
-                  <span className="type-name">
-                    <span className="swatch" aria-hidden="true" style={{ backgroundColor: type.color }} />
+                  <Coloured color={type.color}>
                     <Link to={`${base}/booking-types/${type.id}`}>{type.name}</Link>
-                    {type.archived === true && <span className="tag">{t('app.bookingTypes.archivedBadge')}</span>}
-                  </span>
+                    {type.archived === true && (
+                      <>
+                        {' '}
+                        <Tag>{t('app.bookingTypes.archivedBadge')}</Tag>
+                      </>
+                    )}
+                  </Coloured>
                 ),
               },
               {
@@ -488,10 +501,10 @@ export function BookingTypesPage() {
                   onConfirm={() => void remove(type)}
                 />
                 {refusal?.id === type.id && (
-                  <p className="field-error" role="alert">
+                  <RowRefusal>
                     {translator.formatProblem(refusal.problem)}
                     {refusal.problem.code === 'forbidden' && ` ${t(FORBIDDEN_PRIVATE)}`}
-                  </p>
+                  </RowRefusal>
                 )}
               </>
             )}
@@ -522,7 +535,11 @@ export function NewBookingTypePage() {
       <p>
         <Link to={`${base}/booking-types`}>{t('app.bookingTypes.all')}</Link>
       </p>
-      {!admin && <p className="notice">{t('app.adminWorkspaces.onlyAdmins')}</p>}
+      {!admin && (
+        <Lead>
+          <Notice kind="info">{t('app.adminWorkspaces.onlyAdmins')}</Notice>
+        </Lead>
+      )}
       <Loaded loading={types.loading && !types.data} problem={types.problem} reload={types.reload}>
         <Form
           onSubmit={create}
@@ -608,10 +625,12 @@ export function BookingTypePage() {
       })}
     >
       {all}
-      <p className="list-note" role="status" tabIndex={-1} ref={statusLine}>
-        {note}
-      </p>
-      {!admin && <p className="notice">{t('app.adminWorkspaces.onlyAdmins')}</p>}
+      <StatusLine ref={statusLine}>{note}</StatusLine>
+      {!admin && (
+        <Lead>
+          <Notice kind="info">{t('app.adminWorkspaces.onlyAdmins')}</Notice>
+        </Lead>
+      )}
       <Loaded
         loading={(read.loading && !type) || (types.loading && !types.data)}
         problem={read.problem ?? types.problem}

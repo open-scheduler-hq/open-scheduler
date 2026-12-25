@@ -5,6 +5,9 @@
  * whether the person administers it are read once here, for every section (`useWorkspaceAdmin`). A workspace that's
  * gone, or that the person may not view, says so instead.
  */
+import Box from '@mui/material/Box';
+import { styled } from '@mui/material/styles';
+import Typography from '@mui/material/Typography';
 import { createContext, type ReactNode, useContext, useState } from 'react';
 import { Link, NavLink, Outlet, useParams } from 'react-router';
 import { unwrap } from '../api/problems';
@@ -84,6 +87,31 @@ function CantView() {
   );
 }
 
+/** The workspace's pages, under its name: they wrap, so that none is out of sight on a phone. */
+const Sections = styled('nav')(({ theme }) => {
+  const { palette } = theme.vars ?? theme;
+  return {
+    borderBottom: `1px solid ${palette.divider}`,
+    '& ul': { display: 'flex', flexWrap: 'wrap', gap: 4, listStyle: 'none', margin: 0, padding: '0 0 8px' },
+    '& a': {
+      display: 'flex',
+      alignItems: 'center',
+      minHeight: 36,
+      paddingInline: 12,
+      borderRadius: 8,
+      color: palette.text.secondary,
+      fontWeight: 550,
+      textDecoration: 'none',
+      '@media (pointer: coarse)': { minHeight: 44 },
+    },
+    '& a:hover': { color: palette.text.primary, backgroundColor: palette.action.hover },
+    '& a[aria-current="page"]': {
+      color: `color-mix(in srgb, ${palette.primary.main} 75%, ${palette.text.primary})`,
+      backgroundColor: `color-mix(in srgb, ${palette.primary.main} 12%, transparent)`,
+    },
+  };
+});
+
 export function WorkspaceAdminLayout() {
   const { t } = useI18n();
   const { library } = useClients();
@@ -100,9 +128,9 @@ export function WorkspaceAdminLayout() {
   const workspace = saved?.id === id ? saved : read.data;
   const base = `/o/${org}/admin/advanced/workspaces/${id}`;
   const all = (
-    <p className="back-link">
+    <Box component="p" sx={{ mt: 2, mb: 0 }}>
       <Link to={`/o/${org}/admin/advanced/workspaces`}>{t('app.adminWorkspaces.all')}</Link>
-    </p>
+    </Box>
   );
 
   if (read.problem?.status === 404) {
@@ -151,10 +179,12 @@ export function WorkspaceAdminLayout() {
   };
   return (
     <WorkspaceContext.Provider value={value}>
-      <div className="workspace-admin">
+      <div>
         {all}
-        <nav className="workspace-nav" aria-label={workspace.name}>
-          <h2>{workspace.name}</h2>
+        <Sections aria-label={workspace.name}>
+          <Typography variant="h2" sx={{ mt: 1, mb: 0.5, overflowWrap: 'anywhere' }}>
+            {workspace.name}
+          </Typography>
           <ul>
             {WORKSPACE_SECTIONS.map((section) => (
               <li key={section.path}>
@@ -169,7 +199,7 @@ export function WorkspaceAdminLayout() {
               </li>
             ))}
           </ul>
-        </nav>
+        </Sections>
         <Outlet />
       </div>
     </WorkspaceContext.Provider>

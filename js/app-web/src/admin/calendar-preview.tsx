@@ -4,13 +4,20 @@
  * inherits; never the browser's) and split at its local midnights; a table of the month's days with their working
  * hours and reasons (a weekly day off, a holiday's or an exception's name, the latter also on a day with some hours).
  */
+import Button from '@mui/material/Button';
+import { styled } from '@mui/material/styles';
+import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { unwrap } from '../api/problems';
 import type { WorkingTimeOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
+import { NARROW_PX } from '../shell/narrow';
+import { Actions } from '../ui/actions';
 import { Loaded } from '../ui/loaded';
+import { ListCell, ListRow, ListTable } from '../ui/table';
+import { Part } from './part';
 
 export interface PreviewDay {
   date: string;
@@ -103,6 +110,26 @@ function shiftMonth(month: string, by: number): string {
   return moved.toISOString().slice(0, 7);
 }
 
+/** The month and the buttons to the ones around it. */
+const Months = styled('div')({
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'center',
+  justifyContent: 'space-between',
+  gap: 12,
+  marginBottom: 12,
+});
+
+/** A month has 31 rows: where a list's rows turn into cards, a day stays one line of its own. */
+const Days = styled(ListTable)({
+  '& tbody th': { whiteSpace: 'nowrap' },
+  [`@container (max-width: ${NARROW_PX - 0.02}px)`]: {
+    '& tbody tr': { display: 'flex', flexWrap: 'wrap', columnGap: 12, padding: '7px 14px' },
+    '& tbody th': { flex: '0 0 6.5rem' },
+    '& tbody :is(td, th)[data-label]:not([data-actions])::before': { display: 'none' },
+  },
+});
+
 export function CalendarPreview(props: { calendarId: string; revision: number }) {
   const { t, tag } = useI18n();
   const { library } = useClients();
@@ -131,48 +158,41 @@ export function CalendarPreview(props: { calendarId: string; revision: number })
     reason.kind === 'off' ? t('app.calendars.dayOffReason') : reason.name || t(`app.calendars.reason.${reason.kind}`);
 
   return (
-    <section className="admin-section calendar-preview" aria-labelledby="calendar-preview-heading">
-      <h2 id="calendar-preview-heading">{t('app.calendars.preview')}</h2>
-      <div className="admin-toolbar">
-        <button type="button" className="button" onClick={() => setMonth((value) => shiftMonth(value, -1))}>
-          {t('app.calendars.previousMonth')}
-        </button>
-        <button type="button" className="button" onClick={() => setMonth((value) => shiftMonth(value, 1))}>
-          {t('app.calendars.nextMonth')}
-        </button>
-      </div>
+    <Part title={t('app.calendars.preview')}>
+      <Months>
+        <Typography variant="h3" component="p">
+          {caption}
+        </Typography>
+        <Actions>
+          <Button onClick={() => setMonth((value) => shiftMonth(value, -1))}>{t('app.calendars.previousMonth')}</Button>
+          <Button onClick={() => setMonth((value) => shiftMonth(value, 1))}>{t('app.calendars.nextMonth')}</Button>
+        </Actions>
+      </Months>
       <Loaded loading={read.loading && !read.data} problem={read.problem} reload={read.reload}>
         {read.data && (
-          <div className="admin-list">
-            <table>
-              <caption>{caption}</caption>
-              <thead>
-                <tr>
-                  <th scope="col">{t('app.calendars.day')}</th>
-                  <th scope="col">{t('app.calendars.workingHours')}</th>
-                  <th scope="col">{t('app.calendars.reasons')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {daysOf(read.data, month).map((day) => {
-                  const [y, m, d] = day.date.split('-').map(Number);
-                  return (
-                    <tr key={day.date}>
-                      <th scope="row">{dayFormat.format(Date.UTC(y ?? 0, (m ?? 1) - 1, d ?? 1))}</th>
-                      <td data-label={t('app.calendars.workingHours')}>
-                        {day.hours.length > 0
-                          ? day.hours.map((hours) => `${hours.start}–${hours.end}`).join(', ')
-                          : t('app.calendars.noHours')}
-                      </td>
-                      <td data-label={t('app.calendars.reasons')}>{day.reasons.map(reasonText).join(', ')}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <Days
+            label={caption}
+            columns={[t('app.calendars.day'), t('app.calendars.workingHours'), t('app.calendars.reasons')]}
+          >
+            {daysOf(read.data, month).map((day) => {
+              const [y, m, d] = day.date.split('-').map(Number);
+              return (
+                <ListRow key={day.date}>
+                  <ListCell label={t('app.calendars.day')} rowHeader>
+                    {dayFormat.format(Date.UTC(y ?? 0, (m ?? 1) - 1, d ?? 1))}
+                  </ListCell>
+                  <ListCell label={t('app.calendars.workingHours')}>
+                    {day.hours.length > 0
+                      ? day.hours.map((hours) => `${hours.start}–${hours.end}`).join(', ')
+                      : t('app.calendars.noHours')}
+                  </ListCell>
+                  <ListCell label={t('app.calendars.reasons')}>{day.reasons.map(reasonText).join(', ')}</ListCell>
+                </ListRow>
+              );
+            })}
+          </Days>
         )}
       </Loaded>
-    </section>
+    </Part>
   );
 }

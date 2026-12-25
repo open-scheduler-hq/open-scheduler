@@ -4,6 +4,7 @@
  * leaving; one nobody adds is the not-found page; while the plugins are read, the loading line, and when they fail,
  * a retry.
  */
+import Button from '@mui/material/Button';
 import { mountSettingsPanel } from '@open-scheduler/core';
 import { useEffect, useRef } from 'react';
 import { useParams } from 'react-router';
@@ -11,6 +12,8 @@ import { useI18n } from '../i18n/provider';
 import { NotFound } from '../pages/not-found';
 import { keyOrText, usePlugins } from '../plugins/load';
 import { useClients } from '../session/session';
+import { Loaded } from '../ui/loaded';
+import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
 import { useWorkspaceAdmin } from './workspace-layout';
 
@@ -34,19 +37,18 @@ export function WorkspacePanelPage() {
   if (!server && failed) {
     return (
       <Page title={workspace.name}>
-        <div className="notice problem">
-          <p role="alert">{t('app.plugins.failed')}</p>
-          <button type="button" className="button" onClick={retry}>
-            {t('app.retry')}
-          </button>
-        </div>
+        <Notice kind="error" action={<Button onClick={retry}>{t('app.retry')}</Button>}>
+          {t('app.plugins.failed')}
+        </Notice>
       </Page>
     );
   }
   if (!server || !panel || !ready) {
     return (
       <Page title={workspace.name}>
-        <p aria-busy="true">{t('app.loading')}</p>
+        <Loaded loading problem={null} reload={retry}>
+          {null}
+        </Loaded>
       </Page>
     );
   }

@@ -6,6 +6,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { adminApi, sent, workspaceOut } from './admin';
+import { choose, chosen, mouse } from './controls';
 import { type Handler, json, refused } from './fake-api';
 import { renderApp } from './render';
 
@@ -148,6 +149,32 @@ describe('the workspaces in the admin area', () => {
       views: { default: 'calendar', group_by: 'department', utilization: 'left', host },
     });
     expect(await within(views).findByText('Saved.')).toBeTruthy();
+  });
+
+  it('takes its time zone and its views from their lists with a mouse', async () => {
+    mouse();
+    let stored = { ...TEAM, views: { range: 'month' } };
+    const fake = api({
+      'GET /api/v1/workspaces/{workspace_id}': () => json(stored),
+      'PATCH /api/v1/workspaces/{workspace_id}': (request) => {
+        stored = { ...stored, ...(request.body as object) };
+        return json(stored);
+      },
+    });
+    renderApp('/o/a/admin/advanced/workspaces/w-team', fake);
+    const views = within(await screen.findByRole('region', { name: 'Views' }));
+    expect(chosen(views.getByLabelText('Range'))).toBe('Month');
+    await choose(views.getByLabelText('Starting view'), 'Calendar');
+    await choose(views.getByLabelText('Range'), 'Default');
+    fireEvent.click(views.getByRole('button', { name: 'Save views' }));
+    await waitFor(() => expect(sent(fake.requests, 'PATCH', '/api/v1/workspaces/w-team')).toHaveLength(1));
+    await choose(screen.getByLabelText('Time zone'), 'Asia/Tokyo');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(sent(fake.requests, 'PATCH', '/api/v1/workspaces/w-team')).toHaveLength(2));
+    expect(sent(fake.requests, 'PATCH', '/api/v1/workspaces/w-team').map((request) => request.body)).toEqual([
+      { views: { default: 'calendar' } },
+      { time_zone: 'Asia/Tokyo' },
+    ]);
   });
 
   it('lets only the workspace’s administrators change it', async () => {

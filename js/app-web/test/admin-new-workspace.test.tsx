@@ -6,6 +6,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { adminApi, sent, workspaceOut } from './admin';
+import { choose, mouse, setDay } from './controls';
 import { type FakeRequest, type Handler, json, refused } from './fake-api';
 import { renderApp, sessionOut } from './render';
 
@@ -247,6 +248,31 @@ describe('a workspace from an installed template', () => {
   });
 });
 
+describe('with a mouse', () => {
+  it('takes the template from its list and a parameter’s day key by key', async () => {
+    mouse();
+    const DATED = {
+      ...LAB,
+      parameters: [{ key: 'opens_on', label: 'Opens on', type: 'date', required: true }],
+    };
+    const fake = api({ 'GET /api/v1/templates': () => json([VACATION, DATED]) });
+    const app = await installed(fake);
+    await choose(await screen.findByLabelText('Template'), 'Lab equipment');
+    await setDay(await screen.findByRole('group', { name: 'Opens on' }), '2027-01-11');
+    fireEvent.click(screen.getByRole('button', { name: 'Create workspace' }));
+    await waitFor(() => expect(app.location()).toBe('/o/a/admin/advanced/workspaces/w-new'));
+    expect(applies(fake)).toEqual([
+      {
+        template: 'equipment.lab',
+        parameters: { opens_on: '2027-01-11' },
+        samples: true,
+        locale: 'en',
+        dry_run: false,
+      },
+    ]);
+  });
+});
+
 describe('a workspace from a template file', () => {
   const DOCUMENT = { format: 'open-scheduler.template/1', workspace: { name: 'Rooms' } };
 
@@ -292,6 +318,7 @@ describe('a workspace from a template file', () => {
     await fromFile(fake);
     pick('{ not json');
     expect(await screen.findByText('This file isn’t JSON.')).toBeTruthy();
+    expect(screen.getByText('rooms.json')).toBeTruthy(); // the file it says that of
     expect(fileField().getAttribute('aria-invalid')).toBe('true');
     pick('[1, 2]');
     expect(await screen.findByText('This file isn’t a template: a template is a JSON object.')).toBeTruthy();
@@ -304,6 +331,7 @@ describe('a workspace from a template file', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Check' }));
     await waitFor(() => expect(fileField().getAttribute('aria-invalid')).toBe('true'));
     expect(screen.getByText('Choose a template file.')).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(fileField()));
     expect(applies(fake)).toHaveLength(0);
   });
 });

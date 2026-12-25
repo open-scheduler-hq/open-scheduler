@@ -9,6 +9,8 @@ import type { EventTypeOut } from '../api/types';
 import { appMessages } from '../i18n';
 import { useI18n } from '../i18n/provider';
 import { FieldGroup } from '../ui/field';
+import { ChoiceLine, ChoiceList } from './choices';
+import { Folded } from './folded';
 import { formProblem } from './refusal';
 
 /** A kind's name in the UI's language, or the kind as it is. */
@@ -77,50 +79,45 @@ export function EventPicker(props: { types: readonly EventTypeOut[]; defaultValu
     });
 
   return (
-    <FieldGroup name="events" legend={t('app.webhooks.events')} className="event-picker">
-      <label className="choice">
-        <input
-          type="checkbox"
+    <FieldGroup name="events" legend={t('app.webhooks.events')}>
+      <ChoiceList>
+        <ChoiceLine
+          kind="checkbox"
           name="events"
           value="*"
+          label={t('app.webhooks.everyEvent')}
           checked={every}
-          onChange={(event) => toggle('*', event.currentTarget.checked)}
-        />{' '}
-        {t('app.webhooks.everyEvent')}
-      </label>
+          onChange={(on) => toggle('*', on)}
+        />
+      </ChoiceList>
       {kindsOf(props.types, props.defaultValue).map(({ kind, actions }) => {
         const all = picked.has(`${kind}.*`);
         return (
-          <details key={kind} open={opened.has(kind) || undefined}>
-            <summary>{names.kind(kind)}</summary>
-            <fieldset className="field-group">
-              <legend>{names.kind(kind)}</legend>
-              <label className="choice">
-                <input
-                  type="checkbox"
-                  name="events"
-                  value={`${kind}.*`}
-                  checked={all}
-                  disabled={every}
-                  onChange={(event) => toggle(`${kind}.*`, event.currentTarget.checked)}
-                />{' '}
-                {t('app.webhooks.allEvents')}
-              </label>
+          <Folded key={kind} summary={names.kind(kind)} open={opened.has(kind)}>
+            <ChoiceList nested role="group" aria-label={names.kind(kind)}>
+              <ChoiceLine
+                kind="checkbox"
+                name="events"
+                value={`${kind}.*`}
+                label={t('app.webhooks.allEvents')}
+                checked={all}
+                disabled={every}
+                onChange={(on) => toggle(`${kind}.*`, on)}
+              />
               {actions.map((action) => (
-                <label key={action} className="choice">
-                  <input
-                    type="checkbox"
-                    name="events"
-                    value={`${kind}.${action}`}
-                    checked={picked.has(`${kind}.${action}`)}
-                    disabled={every || all}
-                    onChange={(event) => toggle(`${kind}.${action}`, event.currentTarget.checked)}
-                  />{' '}
-                  {names.action(action)}
-                </label>
+                <ChoiceLine
+                  key={action}
+                  kind="checkbox"
+                  name="events"
+                  value={`${kind}.${action}`}
+                  label={names.action(action)}
+                  checked={picked.has(`${kind}.${action}`)}
+                  disabled={every || all}
+                  onChange={(on) => toggle(`${kind}.${action}`, on)}
+                />
               ))}
-            </fieldset>
-          </details>
+            </ChoiceList>
+          </Folded>
         );
       })}
     </FieldGroup>

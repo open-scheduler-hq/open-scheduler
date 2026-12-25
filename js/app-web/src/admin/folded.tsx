@@ -22,9 +22,15 @@ const Details = styled('details')(({ theme }) => {
   };
 });
 
-export function Folded(props: { summary: string; className?: string; children: ReactNode }) {
+export function Folded(props: {
+  summary: string;
+  className?: string;
+  /** Unfolded from the start: something in it is set. */
+  open?: boolean;
+  children: ReactNode;
+}) {
   return (
-    <Details className={props.className}>
+    <Details className={props.className} open={props.open || undefined}>
       <summary>{props.summary}</summary>
       {props.children}
     </Details>

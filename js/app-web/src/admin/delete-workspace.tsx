@@ -5,7 +5,7 @@
  */
 import Button from '@mui/material/Button';
 import type { Problem } from '@open-scheduler/core';
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { problemOf, unwrap } from '../api/problems';
 import type { WorkspaceOut } from '../api/types';
@@ -17,6 +17,7 @@ import { Dialog } from '../ui/dialog';
 import { Field } from '../ui/field';
 import { Notice } from '../ui/notice';
 import { useAdminAccess } from './layout';
+import { Part } from './part';
 
 /** What the list reads from the location's state after a deletion. */
 export interface DeletedState {
@@ -29,7 +30,6 @@ export function DeleteWorkspace(props: { workspace: WorkspaceOut; disabled?: boo
   const { org = '' } = useParams();
   const navigate = useNavigate();
   const access = useAdminAccess();
-  const id = useId();
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
@@ -63,22 +63,19 @@ export function DeleteWorkspace(props: { workspace: WorkspaceOut; disabled?: boo
     // A product's workspace goes with the product's data (M10 spec §2.5): deleting it alone would leave the product
     // added without its workspace.
     return (
-      <section className="admin-section" aria-labelledby={`${id}-heading`}>
-        <h2 id={`${id}-heading`}>{t('app.adminWorkspaces.deleteHeading')}</h2>
+      <Part title={t('app.adminWorkspaces.deleteHeading')}>
         <p>
           {t('app.adminWorkspaces.productHolds', { name: product })}{' '}
           <Link to={`/o/${encodeURIComponent(org)}/admin/products`}>{t('app.adminWorkspaces.productWhere')}</Link>
         </p>
-      </section>
+      </Part>
     );
   }
 
   return (
-    <section className="admin-section danger-zone" aria-labelledby={`${id}-heading`}>
-      <h2 id={`${id}-heading`}>{t('app.adminWorkspaces.deleteHeading')}</h2>
-      <button
-        type="button"
-        className="button danger"
+    <Part title={t('app.adminWorkspaces.deleteHeading')}>
+      <Button
+        color="error"
         disabled={props.disabled}
         onClick={() => {
           setTyped('');
@@ -87,7 +84,7 @@ export function DeleteWorkspace(props: { workspace: WorkspaceOut; disabled?: boo
         }}
       >
         {t('app.adminWorkspaces.delete')}
-      </button>
+      </Button>
       {open && (
         <Dialog title={t('app.adminWorkspaces.deleteTitle', { name: workspace.name })} onClose={() => setOpen(false)}>
           <p>{t('app.adminWorkspaces.deleteGoes')}</p>
@@ -113,6 +110,6 @@ export function DeleteWorkspace(props: { workspace: WorkspaceOut; disabled?: boo
           </Actions>
         </Dialog>
       )}
-    </section>
+    </Part>
   );
 }

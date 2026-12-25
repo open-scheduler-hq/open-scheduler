@@ -8,6 +8,7 @@ import type { Schemas } from '@open-scheduler/core';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { adminApi, balanceOut, bookingTypeOut, memberOut, quotaOut, resourceOut, sent, workspaceOut } from './admin';
+import { choose, mouse, setDay } from './controls';
 import { type Handler, json, problem } from './fake-api';
 import { renderApp } from './render';
 
@@ -172,6 +173,37 @@ describe('a quota’s grants', () => {
         { subject: 'r-scope', amount: 10, valid_from: '2026-02-01', valid_until: null, note: null },
       ]),
     );
+  });
+
+  it('takes the resource from its list and the days key by key with a mouse', async () => {
+    mouse();
+    const fake = api();
+    renderApp(`${BASE}/q-hours`, fake);
+    const add = await form('Add a grant');
+    await choose(await within(add).findByLabelText('Resource'), 'Microscope');
+    fireEvent.change(within(add).getByLabelText('Amount'), { target: { value: '10' } });
+    await setDay(within(add).getByRole('group', { name: 'Valid from' }), '2026-02-01');
+    await setDay(within(add).getByRole('group', { name: 'Until' }), '2026-11-30');
+    fireEvent.click(within(add).getByRole('button', { name: 'Add' }));
+    await waitFor(() =>
+      expect(sent(fake.requests, 'POST', '/api/v1/quotas/q-hours/grants').map((request) => request.body)).toEqual([
+        { subject: 'r-scope', amount: 10, valid_from: '2026-02-01', valid_until: '2026-11-30', note: null },
+      ]),
+    );
+  });
+
+  it('shows the balances of one resource picked from the list with a mouse, on a day typed key by key', async () => {
+    mouse();
+    const fake = api();
+    renderApp(`${BASE}/q-hours`, fake);
+    await choose(await screen.findByLabelText('Only'), 'Microscope');
+    await setDay(screen.getByRole('group', { name: 'On' }), '2027-02-01');
+    await waitFor(() => {
+      const last = sent(fake.requests, 'GET', '/api/v1/quotas/q-hours/balances').at(-1)?.query;
+      expect([last?.get('date'), last?.getAll('subject')]).toEqual(['2027-02-01', ['r-scope']]);
+    });
+    // Every list is the app's own, none the browser's.
+    expect(document.querySelector('main select')).toBeNull();
   });
 
   it('adds one for the whole workspace without asking whose', async () => {
@@ -404,6 +436,22 @@ describe('computing a quota’s usage again', () => {
     fireEvent.click(within(recompute).getByRole('button', { name: 'Compute again' }));
     expect(await screen.findByText('Usage of 3 bookings computed again.')).toBeTruthy();
     expect(sent(fake.requests, 'POST', '/api/v1/quotas/q-days/recompute').map((request) => request.body)).toEqual([{}]);
+  });
+
+  it('does it for one resource, both from lists, from a day typed key by key with a mouse', async () => {
+    mouse();
+    const fake = api();
+    renderApp(`${BASE}/q-hours`, fake);
+    const recompute = await form('Compute usage again');
+    await choose(within(recompute).getByLabelText('Whose'), 'One resource');
+    await choose(within(recompute).getByLabelText('Resource'), 'Microscope');
+    await setDay(within(recompute).getByRole('group', { name: 'From' }), '2026-01-01');
+    fireEvent.click(within(recompute).getByRole('button', { name: 'Compute again' }));
+    await waitFor(() =>
+      expect(sent(fake.requests, 'POST', '/api/v1/quotas/q-hours/recompute').map((request) => request.body)).toEqual([
+        { subject: 'r-scope', from: '2026-01-01' },
+      ]),
+    );
   });
 
   it('does it for one person from a date', async () => {

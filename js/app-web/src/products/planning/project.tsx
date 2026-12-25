@@ -24,12 +24,13 @@ import { useApi } from '../../api/use-api';
 import { useI18n } from '../../i18n/provider';
 import { readAll } from '../../reads/pages';
 import { useClients } from '../../session/session';
+import { Coloured } from '../../ui/coloured';
 import { Empty } from '../../ui/empty';
 import { Loaded } from '../../ui/loaded';
 import { Notice } from '../../ui/notice';
 import { Tag } from '../../ui/tag';
 import { type PlanningData, type PlanningProject, type PlanRow, usePlanPeople } from './data';
-import { Coloured, Plain, ProjectState } from './parts';
+import { Plain, ProjectState } from './parts';
 import { AllProjects, datesText, ProjectForm, type ProjectsViewProps, useSaid } from './project-form';
 import { addDays, daysBetween, earlier, later, weekStartOf } from './weeks';
 

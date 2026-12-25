@@ -19,6 +19,7 @@ import type { components } from '../../api/products-schema';
 import { useI18n } from '../../i18n/provider';
 import { Rows } from '../../reads/rows';
 import { useClients } from '../../session/session';
+import { Coloured } from '../../ui/coloured';
 import { ConfirmButton } from '../../ui/confirm-button';
 import { Empty } from '../../ui/empty';
 import { Field } from '../../ui/field';
@@ -30,7 +31,6 @@ import { Pair } from '../../ui/pair';
 import type { BuiltinPageProps } from '../builtin';
 import { Section, useStatus } from '../parts/section';
 import { type PlanningClient, type PlanningData, usePlanning } from './data';
-import { Coloured } from './parts';
 
 type ClientPatch = components['schemas']['ClientPatch'];
 

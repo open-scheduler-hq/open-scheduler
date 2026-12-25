@@ -17,6 +17,7 @@ import {
   resourceTypeOut,
   sent,
 } from './admin';
+import { choose, mouse } from './controls';
 import { type Handler, json, problem, refused } from './fake-api';
 import { renderApp } from './render';
 
@@ -219,6 +220,31 @@ describe('the resources', () => {
       user_id: 'u-bob',
       description: null,
       fields: { team: 'Core' },
+    });
+  });
+
+  it('takes its type and calendar, and the list’s type, from their lists with a mouse', async () => {
+    mouse();
+    const fake = api({
+      'POST /api/v1/resources': (request) =>
+        json(resourceOut({ id: 'r-new', ...(request.body as { name: string; resource_type_id: string }) }), 201),
+    });
+    const app = renderApp('/o/a/admin/advanced/resources', fake);
+    await screen.findByRole('link', { name: 'Ana' });
+    await waitFor(() => expect(rowOf('Ana').textContent).toContain('Person')); // the types are read beside the list
+    await choose(screen.getByLabelText('Type'), 'Device');
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Ana' })).toBeNull());
+    fireEvent.click(screen.getByRole('link', { name: 'New resource' }));
+    await waitFor(() => expect(app.location()).toBe('/o/a/admin/advanced/resources/new'));
+    await choose(await screen.findByLabelText('Type'), 'Bench');
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Bench 4' } });
+    await choose(screen.getByLabelText('Calendar'), 'Lab');
+    fireEvent.click(screen.getByRole('button', { name: 'Create resource' }));
+    await waitFor(() => expect(sent(fake.requests, 'POST', '/api/v1/resources')).toHaveLength(1));
+    expect(sent(fake.requests, 'POST', '/api/v1/resources')[0]?.body).toMatchObject({
+      resource_type_id: 'rt-bench',
+      name: 'Bench 4',
+      calendar_id: 'c-lab',
     });
   });
 

@@ -10,9 +10,8 @@
  */
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import Typography from '@mui/material/Typography';
 import type { ApiClient, Problem } from '@open-scheduler/core';
-import { type ReactNode, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { ApiProblem, problemOf, unwrap } from '../api/problems';
 import type { BlockedPeriodIn, BlockedPeriodOut, BlockedPeriodPatch, BookingTypeOut } from '../api/types';
@@ -32,6 +31,7 @@ import { readBookingTypes } from './booking-types';
 import { ChoiceLine, ChoiceList } from './choices';
 import { Folded } from './folded';
 import { GoneNote } from './gone-ids';
+import { Hint } from './hint';
 import { AdminList, focusAfterRow, Lead, RowRefusal, rowIn, useFocusLater } from './list';
 import { everyPage, PAGE } from './names';
 import { formProblem } from './refusal';
@@ -204,15 +204,6 @@ function Mode(props: {
         />
       ))}
     </ChoiceList>
-  );
-}
-
-/** Said beside the fields in the page's quiet voice. */
-function Hint(props: { children: ReactNode }) {
-  return (
-    <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-      {props.children}
-    </Typography>
   );
 }
 

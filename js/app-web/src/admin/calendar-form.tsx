@@ -6,11 +6,13 @@
  * time zone; picking a parent for it switches to the parent's weeks and zone. A saved calendar's form sends only the
  * parts that changed, and starts again from the server's answer.
  */
+import Box from '@mui/material/Box';
 import { useState } from 'react';
 import type { CalendarIn, CalendarOut, CalendarPatch } from '../api/types';
 import { useI18n } from '../i18n/provider';
 import { Field, FieldGroup, SelectField, TextAreaField } from '../ui/field';
 import { Form } from '../ui/form';
+import { ChoiceLine, ChoiceList } from './choices';
 import { ExceptionsEditor, exceptionsOf, normalExceptions } from './exceptions-editor';
 import { HolidaysEditor, holidaysOf, normalHolidays } from './holidays-editor';
 import { TimeZoneField } from './time-zone';
@@ -147,23 +149,22 @@ function CalendarFields(props: {
         defaultValue={parent ? zone : (zone ?? undefined)}
       />
       <FieldGroup name="weeks" legend={t('app.calendars.weeks')}>
-        <div className="choices" role="radiogroup" aria-label={t('app.calendars.weeks')}>
+        <ChoiceList role="radiogroup" aria-label={t('app.calendars.weeks')}>
           {modes.map((item) => (
-            <label key={item} className="choice">
-              <input
-                type="radio"
-                name="weeks_mode"
-                value={item}
-                checked={mode === item}
-                onChange={() => setMode(item)}
-              />{' '}
-              {t(`app.calendars.mode.${item}`)}
-            </label>
+            <ChoiceLine
+              key={item}
+              kind="radio"
+              name="weeks_mode"
+              value={item}
+              label={t(`app.calendars.mode.${item}`)}
+              checked={mode === item}
+              onChange={() => setMode(item)}
+            />
           ))}
-        </div>
-        <div hidden={mode !== 'own'}>
+        </ChoiceList>
+        <Box hidden={mode !== 'own'} sx={{ mt: 1.5 }}>
           <WeekEditor name="weeks" defaultValue={calendar?.weeks ?? []} />
-        </div>
+        </Box>
       </FieldGroup>
       <HolidaysEditor defaultValue={calendar?.holidays ?? []} />
       <ExceptionsEditor defaultValue={calendar?.exceptions ?? []} />
