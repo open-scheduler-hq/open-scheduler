@@ -26,9 +26,10 @@
 }
 
 /* The look's own properties (M11 spec §4) are not set here: `--os-radius`, `--os-control-height`,
-   `--os-control-border`, `--os-field`, `--os-ground`, `--os-accent`, `--os-accent-text`, `--os-label-size`,
-   `--os-label-weight`, `--os-row-height`, `--os-bar-radius`, `--os-bar-tint`, `--os-bar-tint-hover`, `--os-bar-edge`,
-   `--os-bar-reach`, `--os-bar-name-position`, `--os-day-step` (os-timeline.ts reads that one) and `--os-form-head`.
+   `--os-control-border`, `--os-button-border`, `--os-field`, `--os-ground`, `--os-accent`, `--os-accent-text`,
+   `--os-label-size`, `--os-label-weight`, `--os-row-height`, `--os-bar-radius`, `--os-bar-tint`,
+   `--os-bar-tint-hover`, `--os-bar-edge`, `--os-bar-reach`, `--os-bar-name-position`, `--os-day-step` (os-timeline.ts
+   reads that one) and `--os-form-head`.
    Each has its default where it's used, as the parts differ, so a page that sets none sees no change
    (js/e2e/tests/look.spec.ts holds the values from before). Where Bryntum or the browser has the default, a rule falls
    back to theirs: `inherit` takes the value from the element around it, `revert` the browser's own look, and a helper
@@ -335,6 +336,13 @@
 
 .b-sch-event-wrap.b-style-tonal.os-slim:is(:hover, .b-hover, .b-selected) {
   --b-sch-event-background: color-mix(in srgb, var(--b-primary) 45%, var(--b-opposite));
+}
+
+/* The ring around the booking a key went to. Bryntum draws one only below an element it has marked, on the shadow root's
+   own children, and ours is the frame. It stands around the bar, on the row, so the type's color can't hide it. */
+.b-scheduler .b-sch-event-wrap:focus-visible .b-sch-event {
+  outline: 2px solid var(--os-accent, var(--os-text));
+  outline-offset: 1px;
 }
 
 /* The list's row of a tentative booking, and its mark beside the status. */
@@ -730,7 +738,7 @@
 .os-comment-buttons button,
 .os-dialog-buttons button,
 .os-dialog-body button {
-  border: 1px solid var(--os-control-border, var(--os-line));
+  border: 1px solid var(--os-button-border, var(--os-control-border, var(--os-line)));
   border-radius: var(--os-radius, 6px);
   font: inherit;
   color: var(--os-text);
@@ -748,6 +756,7 @@
   --side: var(--wide, 6px);
   min-height: var(--os-control-height, 32px);
   padding: 2px var(--side);
+  border-color: var(--os-control-border, var(--os-line));
   background-color: var(--os-field, var(--os-surface));
 }
 

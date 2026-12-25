@@ -19,24 +19,30 @@ function more(page: Page) {
 
 /**
  * A phone shows about two days of a week, and Bryntum draws only the bars in view: this scrolls the first booking the
- * time axis holds into view and gives its bar.
+ * time axis holds into view and gives its bar. The view goes to its own day a moment after its rows are drawn, and takes
+ * a bar scrolled to before that away again: so the bar must stay. Bryntum hides removed bars for reuse (`b-released`).
  */
 async function firstBar(page: Page) {
-  await page.evaluate(async () => {
-    const scheduler = (
-      globalThis as unknown as { bryntum: { query(test: (widget: unknown) => boolean): unknown } }
-    ).bryntum.query((widget) => (widget as { isScheduler?: boolean }).isScheduler === true) as {
-      startDate: Date;
-      endDate: Date;
-      eventStore: { records: { startDate: Date; endDate: Date }[] };
-      scrollEventIntoView(record: unknown, options: object): Promise<void>;
-    };
-    const shown = scheduler.eventStore.records.find(
-      (record) => record.endDate > scheduler.startDate && record.startDate < scheduler.endDate,
-    );
-    if (shown) await scheduler.scrollEventIntoView(shown, { animate: false, block: 'center' });
-  });
-  return page.locator('os-timeline .b-sch-event').first();
+  const bar = page.locator('os-timeline .b-sch-event-wrap:not(.b-released) .b-sch-event').first();
+  await expect(async () => {
+    await page.evaluate(async () => {
+      const scheduler = (
+        globalThis as unknown as { bryntum: { query(test: (widget: unknown) => boolean): unknown } }
+      ).bryntum.query((widget) => (widget as { isScheduler?: boolean }).isScheduler === true) as {
+        startDate: Date;
+        endDate: Date;
+        eventStore: { records: { startDate: Date; endDate: Date }[] };
+        scrollEventIntoView(record: unknown, options: object): Promise<void>;
+      };
+      const shown = scheduler.eventStore.records.find(
+        (record) => record.endDate > scheduler.startDate && record.startDate < scheduler.endDate,
+      );
+      if (shown) await scheduler.scrollEventIntoView(shown, { animate: false, block: 'center' });
+    });
+    await page.waitForTimeout(150);
+    await expect(bar).toBeVisible({ timeout: 100 });
+  }).toPass();
+  return bar;
 }
 
 async function viewChoices(page: Page): Promise<string[]> {

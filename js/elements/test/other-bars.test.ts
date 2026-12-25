@@ -590,6 +590,24 @@ describe('the workspace’s own entries', () => {
   });
 });
 
+describe('what a calendar writes beside its entries', () => {
+  const quiet = declarations(':host(:not(.b-nothing))', CALENDAR);
+
+  for (const scheme of ['light', 'dark'] as const) {
+    it(`reads on every day, ${scheme}: the other months’ days, the hours, "2 more" and the weekend’s names`, () => {
+      expect(quiet.size).toBe(6);
+      for (const [name, value] of quiet) {
+        const [, token] = /^var\((--os-[\w-]+)\)$/.exec(value) ?? [];
+        const text = token ? hostToken(token) : value;
+        for (const day of days(scheme)) {
+          expect(contrast(color(side(text, scheme)), day), name).toBeGreaterThanOrEqual(4.5);
+        }
+        expect(THIN, name).toContain(`${name}:`); // Bryntum still has it
+      }
+    });
+  }
+});
+
 /** A late loan's own text colors (calendar.css), if it sets them; otherwise an own entry's are its. */
 function lateEntry(): Map<string, string> {
   const selector = '.b-cal-event-wrap.os-overdue.b-colorize, .b-cal-event-wrap.os-overdue .b-colorize';

@@ -389,6 +389,7 @@ const LOOK = {
   '--os-radius': '3px',
   '--os-control-height': '40px',
   '--os-control-border': '#010203',
+  '--os-button-border': '#040506',
   '--os-field': '#fff8e1',
   '--os-ground': '#f4fff4',
   '--os-accent': '#a000a0',
@@ -419,7 +420,7 @@ test('set on an element’s tag, each property of the look reaches its parts', a
   });
   const controls = await controlsLook(page);
   expect(controls.looks).toEqual({
-    button: '3px | 1px solid #010203ff | #ffffffff | #1f1f1fff | 40px',
+    button: '3px | 1px solid #040506ff | #ffffffff | #1f1f1fff | 40px',
     picker: '3px | 1px solid #010203ff | #fff8e1ff | #1f1f1fff | 40px',
     panel: '3px | 1px solid #d0d7deff | #ffffffff | #1f1f1fff',
     group: '3px | 1px solid #d0d7deff | #00000000 | #1f1f1fff',
@@ -427,7 +428,7 @@ test('set on an element’s tag, each property of the look reaches its parts', a
     menu: '3px | 0px none #1a1a1aff | #ffffffff | #1a1a1aff | 28px',
     dialog: '3px | 1px solid #c4c4c4ff | #ffffffff | #1f1f1fff',
     typed: '3px | 1px solid #010203ff | #fff8e1ff | #1f1f1fff | 40px',
-    back: '3px | 1px solid #010203ff | #ffffffff | #1f1f1fff | 40px',
+    back: '3px | 1px solid #040506ff | #ffffffff | #1f1f1fff | 40px',
     primary: '3px | 1px solid #1f6febff | #1f6febff | #ffee00ff | 40px',
   });
   expect(controls.sizes).toEqual({
@@ -447,7 +448,7 @@ test('set on an element’s tag, each property of the look reaches its parts', a
     date: '3px | 0px none #a000a0ff | #fff8e1ff | #a000a0ff',
     dateBorder: '1px solid #010203ff',
     save: '3px | 1px solid #1f6febff | #1f6febff | #ffee00ff | 40px',
-    close: '3px | 1px solid #010203ff | #ffffffff | #1f1f1fff | 40px',
+    close: '3px | 1px solid #040506ff | #ffffffff | #1f1f1fff | 40px',
     dateHovered: '#fff8e1ff in 1px solid #010203ff',
     name: '13px 500',
     ticked: 'rgb(160, 0, 160)',

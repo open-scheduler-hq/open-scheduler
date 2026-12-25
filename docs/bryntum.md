@@ -508,6 +508,8 @@ What the part D spike found in 8.0.2 (a throwaway page, both widgets in a shadow
   - **The drawn entry is rendered once**, at the drag's first move, so changing its record in `beforeDragCreateEnd`
     shows nothing. `features.drag.newName` can be a function: it's called with the record just before that render, and
     what it returns is the name; a color it sets on the record shows too. Unset, the name is the locale's "New event".
+    Later changes are ours to draw: `<os-calendar>` writes the name, color and label of the type picked in the form
+    into the entry's element (`.b-cal-tentative-event`).
   - **`beforeAutoCreate` fires for a drag-create too**: at its start, with `domEvent.type` `mousemove`, and
     `startDate` equal to `endDate`. Returning `false` there stops the drawing.
   - A double-click fires it with `dblclick` and a one-hour range (`autoCreate.duration`). So we veto only
@@ -688,6 +690,13 @@ tree row would change the tree that drops and filters work on). It uses only wha
   the menu right after the finger lifts or the key is pressed passes anyway (it fades for about 150 ms): check it half
   a second later (`touch.spec.ts`, `menu-keys.spec.ts`). Only Chromium was run (CI runs Chromium); Firefox's behavior
   is from a probe.
+- **Tab stops at what scrolls, in Chromium.** `DomHelper.scrollBarWidth` measures with a small scroller it leaves on
+  `<html>` at `top: -9999em` (`.b-scrollbar-measure-element`): Tab stopped there, out of sight, on every page that had
+  shown a view. `scroll-measure.ts` gives it `tabindex="-1"`. A day view's hours (`.b-day-view-day-content`) are a stop
+  too, a useful one, but Bryntum sets `outline: none` on them: `calendar.css` draws the ring.
+- **A focused booking has no ring in a shadow root.** `b-using-keyboard`, below which Scheduler draws it, goes on the
+  root's own `.b-outer` children; ours is the frame around the toolbar and the widget. `styles.css` draws the ring for
+  `:focus-visible`.
 - **Themes.** `svalbard-light.css` and `svalbard-dark.css` set fixed colors and `--b-widget-color-scheme` (`light`,
   `dark`). `svalbard.css` uses `light-dark()` pairs and doesn't set it, and `.b-widget` takes `color-scheme:
   var(--b-widget-color-scheme)`. So with `svalbard.css` alone a widget inherits the page's `color-scheme` (`normal`

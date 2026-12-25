@@ -81,6 +81,7 @@ import { Narrow } from './narrow';
 import type { HeaderSource } from './options';
 import { isoDate } from './range';
 import { LIST_ROW, RowHeight } from './row-height';
+import { skipScrollMeasure } from './scroll-measure';
 import { dialogTexts, isHandover, statusText } from './status';
 import { parseTheme, showTheme } from './theme';
 import { Toolbar } from './toolbar';
@@ -354,6 +355,7 @@ export class OsList extends HTMLElement {
 
   connectedCallback(): void {
     ensureIconFont(this.ownerDocument);
+    skipScrollMeasure(this.ownerDocument);
     this.#narrow ??= new Narrow(
       this.#frame,
       (narrow) => this.#narrowChanged(narrow),

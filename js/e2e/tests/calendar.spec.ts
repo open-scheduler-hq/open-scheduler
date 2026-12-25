@@ -309,12 +309,12 @@ test('a drawn entry shows the name and colour of the type its form starts with, 
     return (await answer.json()) as T;
   };
   const workspace = await make<{ id: string }>('workspaces', { name: 'Z drawn', time_zone: 'Europe/Berlin' });
-  /** Draws an hour on Thursday and gives its entry, while the pointer is down and once the form is open. */
-  const draw = async (check: (drawn: Locator) => Promise<void>) => {
+  /** Draws an hour on Thursday, from `hour`, and gives its entry, while the pointer is down and once the form is open. */
+  const draw = async (check: (drawn: Locator) => Promise<void>, hour = 10) => {
     await page.goto(`${CALENDAR}?${LAB_WEEK}&workspace=${workspace.id}&resources=`);
     const thursday = await column(page, '2027-04-22');
     const drawn = page.locator('os-calendar .b-cal-tentative-event');
-    const [from, to] = [at(thursday, 10.1), at(thursday, 10.9)];
+    const [from, to] = [at(thursday, hour + 0.1), at(thursday, hour + 0.9)];
     await page.mouse.move(from.x, from.y);
     await page.mouse.down();
     await page.mouse.move(to.x, to.y, { steps: 5 });
@@ -358,6 +358,23 @@ test('a drawn entry shows the name and colour of the type its form starts with, 
     const red = 'rgb(185, 28, 28)';
     expect([...seen.slice(2), await colour(entry(page, saved.id))]).toEqual([red, red, red]);
     expect(seen.slice(0, 2)).not.toContain(red);
+
+    // Another type picked in the form: the entry behind it shows as one of it, and as the first one again.
+    await make('booking-types', { workspace_id: workspace.id, name: 'Travel', color: '#15803d' });
+    await draw(async (drawn) => {
+      await expect(drawn.locator('.os-entry')).toHaveText('Sick leave');
+    }, 12);
+    const drawn = page.locator('os-calendar .b-cal-tentative-event');
+    const times = (await drawn.getAttribute('aria-label'))?.replace('Sick leave', '');
+    for (const [name, paint] of [
+      ['Travel', 'rgb(21, 128, 61)'],
+      ['Sick leave', red],
+    ] as const) {
+      await form.locator('select[name="type"]').selectOption({ label: name });
+      await expect(drawn.locator('.os-entry')).toHaveText(name);
+      await expect(drawn).toHaveAttribute('aria-label', `${name}${times}`);
+      expect(await colour(drawn)).toBe(paint);
+    }
   } finally {
     expect((await page.request.delete(`/scheduler/v1/workspaces/${workspace.id}`)).status()).toBe(204);
   }

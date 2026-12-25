@@ -39,6 +39,7 @@ const LOOK = [
   '--os-radius',
   '--os-control-height',
   '--os-control-border',
+  '--os-button-border',
   '--os-field',
   '--os-ground',
   '--os-accent',
@@ -65,6 +66,12 @@ describe('the look’s properties', () => {
       else expect(SHEETS, name).toContain(`var(${name}`);
       expect(SHEETS, name).not.toMatch(new RegExp(`[\\s{;]${name}\\s*:`));
     }
+  });
+
+  it('give buttons the line of the other controls until the page sets theirs', () => {
+    const lines = SHEETS.match(/var\(--os-button-border[^;]*;/g) ?? [];
+    expect(lines.length).toBeGreaterThan(1);
+    expect([...new Set(lines)]).toEqual(['var(--os-button-border, var(--os-control-border, var(--os-line)));']);
   });
 
   it('repeat Bryntum’s defaults only where they still are Bryntum’s', () => {

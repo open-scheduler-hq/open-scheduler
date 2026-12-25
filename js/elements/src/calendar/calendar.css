@@ -18,6 +18,12 @@
   --b-day-view-event-border-inline-start-width: var(--os-bar-edge, inherit);
 }
 
+/* The ring lies on an entry's own fill, whatever its type's color: in the text's color, which stands out from any. */
+.b-cal-event-wrap {
+  --b-widget-focus-outline-color: var(--os-text);
+  --b-day-view-focus-outline-color: var(--os-text);
+}
+
 /* As weak as Bryntum's own `.b-colorize`, so its rules for a selected bar, or for a day's dots, still win. */
 :where(.b-cal-event-wrap).b-colorize,
 :where(.b-cal-event-wrap) .b-colorize {
@@ -43,6 +49,23 @@
     color-mix(in srgb, var(--b-primary) 38%, var(--b-mix))
   );
   --b-day-view-event-selected-color: color-mix(in srgb, var(--b-primary) 45%, var(--b-opposite));
+}
+
+/* What Bryntum writes too faintly to read (about 2:1 to 4:1), at 4.5:1 or more: the other months' days, the hours beside
+   a day, "2 more", and the weekend’s red. test/other-bars.test.ts measures them. */
+:host(:not(.b-nothing)) {
+  --b-month-view-cell-other-month-color: var(--os-text-muted);
+  --b-day-view-time-axis-color: var(--os-text-muted);
+  --b-day-view-time-axis-hour-color: var(--os-text-muted);
+  --b-calendar-cell-overflow-color: var(--os-text-muted);
+  --b-calendar-cell-overflow-hover-color: var(--os-text);
+  --b-calendar-view-header-cell-non-working-day-color: light-dark(#c62828, #ff7b72);
+}
+
+/* Chromium lets Tab stop at a day's hours, to scroll them with the arrow keys: Bryntum draws no ring there. */
+.b-day-view-day-content:focus-visible {
+  outline: var(--b-widget-focus-outline-width) solid var(--b-widget-focus-outline-color);
+  outline-offset: calc(var(--b-widget-focus-outline-width) * -1);
 }
 
 /* The filled circle in a day's head is today's, whatever day the calendar is on. Bryntum fills the day it's on, so

@@ -274,7 +274,7 @@
 .osf-occurrence button {
   min-height: var(--os-control-height, 32px);
   padding: 4px 14px;
-  border: 1px solid var(--os-control-border, var(--os-line));
+  border: 1px solid var(--os-button-border, var(--os-control-border, var(--os-line)));
   border-radius: var(--os-radius, 4px);
   font: inherit;
   color: inherit;

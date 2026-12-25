@@ -152,6 +152,7 @@ import {
 import { inWholeDays, opensOn, type Resolution, rangeAt, rangesHtml, resolutionFor, tailsHtml } from './ranges';
 import { type Ground, nearer, pixels, type Span } from './reach';
 import { RowHeight, TIMELINE_ROW } from './row-height';
+import { skipScrollMeasure } from './scroll-measure';
 import { allowedOf, dialogTexts, ITEM_RIGHTS, isHandover } from './status';
 import { storeEvent } from './store';
 import { parseTheme, showTheme } from './theme';
@@ -625,6 +626,7 @@ export class OsTimeline extends HTMLElement {
 
   connectedCallback(): void {
     ensureIconFont(this.ownerDocument);
+    skipScrollMeasure(this.ownerDocument);
     this.#narrow ??= new Narrow(
       this.#frame,
       (narrow) => this.#narrowChanged(narrow),

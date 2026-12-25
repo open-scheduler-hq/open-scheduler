@@ -3437,6 +3437,7 @@ leaves its parts as they are.
 | `--os-radius` | 4 to 8 px, by part; Bryntum's own in its parts | The corners of buttons, fields, the form's lists, menus, tooltips, panels, dialogs, messages and `<os-balances>`' cards. A length with its unit: `0px`, not `0` |
 | `--os-control-height` | 32 px (28 px for the filter panel's search); Bryntum's own in its date, time and filter fields | The height of buttons, pickers and fields. A length with its unit. With it, a list of choices has the elements' own arrow in place of the browser's, so Safari on a Mac gives it this height and these corners too |
 | `--os-control-border` | `--os-line`; Bryntum's own in its fields | The color of the lines around buttons, pickers, fields and the form's lists |
+| `--os-button-border` | `--os-control-border` | The color of the lines around buttons alone, where they should be quieter than the fields: a field has only its line to say where it is |
 | `--os-field` | `--os-surface`; Bryntum's own in its fields, none in the form's lists | The ground of fields, of the toolbar's pickers and of the form's lists |
 | `--os-ground` | white; `#1a1a1a` in the dark | What the rows, the days and their heads lie on, in the timeline, the calendar and the list, where every other row is a shade off it, as a month's weekends are |
 | `--os-accent` | Bryntum's blue, `#1e88e5`, in its parts; the browser's in ours | The color of what is chosen or in use: today in the calendar, the day picked in a date field, a ticked box, a button that is on, the line around the field you're in |

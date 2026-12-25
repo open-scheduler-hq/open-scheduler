@@ -82,6 +82,7 @@ import { NARROW_PX } from '../narrow';
 import type { HeaderSource } from '../options';
 import { covers, isoDate, loadWindow, periodTitle, type Range, step, visibleRange } from '../range';
 import { ResourcePicker } from '../resource-picker';
+import { skipScrollMeasure } from '../scroll-measure';
 import { dialogTexts, isHandover } from '../status';
 import { type StoredEvent, storeEvent } from '../store';
 import { parseTheme, showTheme } from '../theme';
@@ -335,6 +336,7 @@ export class OsCalendar extends HTMLElement {
 
   connectedCallback(): void {
     ensureIconFont(this.ownerDocument);
+    skipScrollMeasure(this.ownerDocument);
     this.ownerDocument.addEventListener('visibilitychange', this.#onVisibility);
     this.#plugins.connect();
     this.#upgrade('registry');
@@ -550,12 +552,7 @@ export class OsCalendar extends HTMLElement {
       modeDefaults: {
         eventRenderer: ({ eventRecord }: { eventRecord: EventModel }) => ({
           class: 'os-entry',
-          html: barHtml(
-            this.#plugins.barName(() => this.#bookingContext(eventRecord)) || (eventRecord.name ?? ''),
-            eventRecord.get('seriesId'),
-            StringHelper.encodeHtml,
-            this.#plugins.barLine(() => this.#bookingContext(eventRecord)),
-          ),
+          html: this.#entryHtml(eventRecord),
         }),
       },
       // A filter applies to entries that arrive later too (off by default in Bryntum).
@@ -649,6 +646,16 @@ export class OsCalendar extends HTMLElement {
       project: calendar.project as unknown as ProjectModelCommunity,
       decorate: this.#decorate,
     };
+  }
+
+  /** What an entry says: its name, a repeat marker and the plugins' line. */
+  #entryHtml(record: EventModel): string {
+    return barHtml(
+      this.#plugins.barName(() => this.#bookingContext(record)) || (record.name ?? ''),
+      record.get('seriesId'),
+      StringHelper.encodeHtml,
+      this.#plugins.barLine(() => this.#bookingContext(record)),
+    );
   }
 
   /** Whole days are all-day entries while the calendar shows the workspace's zone (Decision 5, `isAllDay`). */
@@ -1141,6 +1148,24 @@ export class OsCalendar extends HTMLElement {
   };
 
   /**
+   * The form's type, at first and as the user picks another: the drawn entry shows as one of it, as the timeline's bar
+   * does. Calendar never renders it from its record again (`#nameDrawn`), so what it says is changed where it stands.
+   */
+  #markDrawn(record: EventModel, type: BookingType | undefined): void {
+    if (!type || record.get('bookingTypeId') === type.id) return;
+    const before = `${record.name},`;
+    record.set({ bookingTypeId: type.id, name: type.name, eventColor: type.color });
+    for (const entry of this.#root.querySelectorAll<HTMLElement>('.b-cal-tentative-event')) {
+      const text = entry.querySelector('.os-entry');
+      if (text) text.innerHTML = this.#entryHtml(record);
+      entry.style.setProperty('--b-primary', type.color);
+      // "Sick leave, 10:00 to 11:00": the times after the name stay.
+      const label = entry.getAttribute('aria-label') ?? '';
+      if (label.startsWith(before)) entry.setAttribute('aria-label', `${type.name},${label.slice(before.length)}`);
+    }
+  }
+
+  /**
    * Drawing opens the form with the drawn times, and the picked resource when exactly one is picked (Decision 6). The
    * drawn entry stays while the form is open; it always goes, since the booking that stays is the server's.
    */
@@ -1150,7 +1175,11 @@ export class OsCalendar extends HTMLElement {
     return new Promise<boolean>((resolve) => {
       this.#sheet.open(
         { draft: this.#draft(newStartDate, newEndDate) },
-        { id: String(eventRecord.id), discard: () => resolve(false) },
+        {
+          id: String(eventRecord.id),
+          discard: () => resolve(false),
+          typed: (typeId) => this.#markDrawn(eventRecord, this.#typeOf(typeId)),
+        },
       );
     });
   };

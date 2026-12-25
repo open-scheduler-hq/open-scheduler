@@ -43,6 +43,7 @@ import { openDialog } from '../dialog';
 import { emit } from '../events';
 import { Narrow } from '../narrow';
 import type { HeaderSource } from '../options';
+import { skipScrollMeasure } from '../scroll-measure';
 import { dialogTexts, MENU_ITEMS } from '../status';
 import { parseTheme, showTheme, type Theme } from '../theme';
 import { feedbackLines, seriesLines } from './feedback';
@@ -212,6 +213,7 @@ export class OsBookingForm extends HTMLElement {
 
   connectedCallback(): void {
     ensureIconFont(this.ownerDocument);
+    skipScrollMeasure(this.ownerDocument);
     this.#narrow ??= new Narrow(
       this.#frame,
       (narrow) => this.#frame.classList.toggle('os-narrow', narrow),
