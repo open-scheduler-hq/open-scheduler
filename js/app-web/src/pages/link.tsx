@@ -45,7 +45,7 @@ export function LinkAccount() {
   }
 
   return (
-    <Page title={t('app.link.title')} className="narrow">
+    <Page title={t('app.link.title')} card>
       <p>{t('app.link.text')}</p>
       <Form
         onSubmit={link}

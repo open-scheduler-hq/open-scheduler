@@ -5,6 +5,7 @@
 import type { ApiClient, Series } from '@open-scheduler/core';
 import { useState } from 'react';
 import { useParams } from 'react-router';
+import { StatusLine } from '../admin/status-line';
 import { unwrap } from '../api/problems';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
@@ -13,9 +14,10 @@ import { DecisionActions } from '../reads/decision-actions';
 import { Described } from '../reads/describe';
 import { readNames } from '../reads/names';
 import { useClients } from '../session/session';
+import { Empty } from '../ui/empty';
 import { Loaded } from '../ui/loaded';
 import { Page } from '../ui/page';
-import { peopleAround } from './booking';
+import { BookingCard, peopleAround } from './booking';
 import { NotFound } from './not-found';
 
 const SERIES_DONE = {
@@ -46,7 +48,7 @@ export function SeriesPage() {
   if (state.problem?.status === 403) {
     return (
       <Page title={t('app.series.title')}>
-        <p>{t('app.series.private')}</p>
+        <Empty title={t('app.series.private')} />
       </Page>
     );
   }
@@ -59,12 +61,10 @@ export function SeriesPage() {
       : t('app.series.title');
   return (
     <Page title={title}>
-      <p className="list-note" role="status">
-        {note}
-      </p>
+      <StatusLine>{note}</StatusLine>
       <Loaded loading={state.loading} problem={state.problem} reload={state.reload}>
         {series && data && (
-          <>
+          <BookingCard>
             <Described item={series} names={data.names} organization={org} />
             <DecisionActions
               canDecide={allowed.includes('approve')}
@@ -80,7 +80,7 @@ export function SeriesPage() {
                 state.reload();
               }}
             />
-          </>
+          </BookingCard>
         )}
       </Loaded>
     </Page>

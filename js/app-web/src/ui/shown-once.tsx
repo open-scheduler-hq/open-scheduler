@@ -16,7 +16,8 @@ import Typography from '@mui/material/Typography';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useI18n } from '../i18n/provider';
 
-const MONO = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace';
+/** Codes and tokens: every sign as wide as the next, and 0 and O apart. */
+export const MONO = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace';
 
 export function ShownOnce(props: { label: string; value: string; note: string }) {
   return (

@@ -2,12 +2,15 @@
  * `/sign-in`: email and password, the identity providers, and why a provider's sign-in came back refused
  * (`?oidc_error=`, `provider_error`). `next` is read through `safeNext` only.
  */
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import { appMessages } from '../i18n';
 import { useI18n } from '../i18n/provider';
 import { safeNext } from '../routing/next';
 import { useSession } from '../session/session';
+import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
+import { PageLinks } from '../ui/page-links';
+import { Providers } from '../ui/providers';
 import { type SignedInOut, SignInForm } from '../ui/sign-in-form';
 
 /** The text of a problem a provider's sign-in came back with: only the app's own codes, else the general one. */
@@ -38,38 +41,21 @@ export function SignIn() {
   }
 
   return (
-    <Page title={t('app.signIn.title')} className="narrow">
+    <Page title={t('app.signIn.title')} card>
       {failed && (
-        <div className="notice problem" role="status">
+        <Notice kind="error" role="status">
           <p>{failed}</p>
           {reason && <p>{t('app.signIn.providerSaid', { reason })}</p>}
-        </div>
+        </Notice>
       )}
       <SignInForm onSignedIn={done} onSecondFactor={() => navigate(withNext('/sign-in/second-factor'))} />
-      {status.providers.length > 0 && (
-        <section className="providers" aria-label={t('app.signIn.providers')}>
-          <p className="or">{t('app.signIn.or')}</p>
-          {status.providers.map((provider) => (
-            <a
-              key={provider.slug}
-              className="button provider"
-              href={`/api/app/v1/auth/oidc/${encodeURIComponent(provider.slug)}/start?${new URLSearchParams({ next })}`}
-            >
-              {t('app.signIn.with', { provider: provider.name })}
-            </a>
-          ))}
-        </section>
-      )}
-      <ul className="link-list plain">
-        <li>
-          <Link to="/forgot-password">{t('app.signIn.forgot')}</Link>
-        </li>
-        {status.sign_up && (
-          <li>
-            <Link to={withNext('/sign-up')}>{t('app.signIn.signUp')}</Link>
-          </li>
-        )}
-      </ul>
+      <Providers next={next} />
+      <PageLinks
+        links={[
+          { to: '/forgot-password', text: t('app.signIn.forgot') },
+          ...(status.sign_up ? [{ to: withNext('/sign-up'), text: t('app.signIn.signUp') }] : []),
+        ]}
+      />
     </Page>
   );
 }

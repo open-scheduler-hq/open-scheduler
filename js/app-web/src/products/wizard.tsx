@@ -1,10 +1,11 @@
 /**
  * A product's wizard (M10 spec §2.1, §8.1): its questions as fields named `answers.<key>` (so the server's 422 at
  * `answers.<key>` shows at the field), their defaults the organization's. Each kind has its control: a text, a
- * number, a choice (buttons for up to four, else a list), a time, a date, a month (by name), a list (one entry per
- * line). Adding sends the answers; the server takes the organization's basics itself.
+ * number, a choice (radio buttons for up to four, else a list), a time, a date, a month (by name), a list (one entry
+ * per line). Adding sends the answers; the server takes the organization's basics itself.
  */
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
+import { ChoiceLine, ChoiceList } from '../admin/choices';
 import { unwrap } from '../api/problems';
 import type { ProductStateOut, WizardQuestionOut } from '../api/types';
 import { useApi } from '../api/use-api';
@@ -15,8 +16,9 @@ import { DayField, TimeField } from '../ui/day-field';
 import { Field, FieldGroup, SelectField, TextAreaField } from '../ui/field';
 import { Form } from '../ui/form';
 import { Loaded } from '../ui/loaded';
+import { useShell } from './shell-data';
 
-/** Up to this many choices show as buttons. */
+/** Up to this many choices show as radio buttons. */
 const RADIO_CHOICES = 4;
 
 /** The answers the form holds: an empty field is left out (its default applies), a list is its non-empty lines. */
@@ -45,6 +47,34 @@ function defaultText(question: WizardQuestionOut): string {
   if (value === null || value === undefined) return '';
   if (Array.isArray(value)) return value.map(String).join('\n');
   return String(value);
+}
+
+/** All of them in view, one chosen; the form is sent with it. */
+function FewChoices(props: {
+  name: string;
+  label: string;
+  hint: string | undefined;
+  options: readonly { value: string; label: string }[];
+  first: string;
+}) {
+  const [chosen, setChosen] = useState(props.first);
+  return (
+    <FieldGroup name={props.name} legend={props.label} hint={props.hint}>
+      <ChoiceList>
+        {props.options.map((option) => (
+          <ChoiceLine
+            key={option.value}
+            kind="radio"
+            name={props.name}
+            value={option.value}
+            label={option.label}
+            checked={chosen === option.value}
+            onChange={() => setChosen(option.value)}
+          />
+        ))}
+      </ChoiceList>
+    </FieldGroup>
+  );
 }
 
 function QuestionField(props: { question: WizardQuestionOut }) {
@@ -79,16 +109,7 @@ function QuestionField(props: { question: WizardQuestionOut }) {
       if (options.length > RADIO_CHOICES) {
         return <SelectField name={name} label={label} hint={hint} options={options} defaultValue={value} />;
       }
-      return (
-        <FieldGroup name={name} legend={label} hint={hint}>
-          {options.map((option) => (
-            <label key={option.value} className="choice">
-              <input type="radio" name={name} value={option.value} defaultChecked={option.value === value} />{' '}
-              {option.label}
-            </label>
-          ))}
-        </FieldGroup>
-      );
+      return <FewChoices name={name} label={label} hint={hint} options={options} first={value} />;
     }
     default:
       return (
@@ -113,6 +134,7 @@ export function ProductWizard(props: {
   const { t } = useI18n();
   const { app } = useClients();
   const { product } = props;
+  const shell = useShell();
   const questions = useApi(
     (signal) =>
       unwrap(app.GET('/v1/products/{product_id}/wizard', { params: { path: { product_id: product.id } }, signal })),
@@ -125,8 +147,10 @@ export function ProductWizard(props: {
     );
     props.onAdded(added);
   };
+  // The questions are the plugin's texts: until those are read, there would only be their codes to show.
+  const loading = questions.loading || shell?.named === false;
   return (
-    <Loaded loading={questions.loading} problem={questions.problem} reload={questions.reload}>
+    <Loaded loading={loading} problem={questions.problem} reload={questions.reload}>
       <Form onSubmit={add} submit={props.submit ?? t('app.products.add')} label={keyOrText(t, product.name)}>
         {(questions.data ?? []).map((question) => (
           <QuestionField key={question.key} question={question} />

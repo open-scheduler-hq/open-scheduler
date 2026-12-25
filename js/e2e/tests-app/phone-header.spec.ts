@@ -74,6 +74,28 @@ test('the person’s menu stays inside the narrowest phone, however long an orga
   expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(320);
 });
 
+test('the settings on a phone say which organization a section is of', async ({ page }, info) => {
+  const tag = `${info.project.name}${info.retry}-${info.repeatEachIndex}`;
+  const name = `Werk ${tag}`;
+  await signIn(page, PEOPLE.alice, t);
+  const alice = await asPerson(page);
+  const organization = (await alice.app<{ id: string }>('POST', '/organizations', { name })).id;
+  await page.goto(`/o/${organization}/settings/notifications`);
+  const sections = page.getByRole('navigation', { name: t('app.settings.title') });
+  await expect(sections.getByRole('link', { name: t('app.settings.notifications') })).toBeInViewport();
+  const title = sections.getByRole('heading', { name });
+  await expect(title).toBeInViewport({ ratio: 0.95 });
+  expect((await title.boundingBox())?.width ?? 0).toBeGreaterThan(40); // seen, not only read out
+  // It stays in view further on too, and the open link, longer than the room beside it, begins after it.
+  await sections.getByRole('link', { name: t('app.settings.substitutes') }).click();
+  await expect(page).toHaveURL(/\/settings\/substitutes$/);
+  const open = sections.locator('[aria-current="page"]');
+  await expect(open).toBeInViewport({ ratio: 0.6 });
+  await expect(title).toBeInViewport({ ratio: 0.95 });
+  const [from, to] = [await title.boundingBox(), await open.boundingBox()];
+  expect((from?.x ?? 0) + (from?.width ?? 0)).toBeLessThanOrEqual((to?.x ?? 0) + 1);
+});
+
 test('a phone in German: the header on one line with both counts, light and dark; a long name on two lines', async ({
   page,
   browser,

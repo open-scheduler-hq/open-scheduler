@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { me } from './account';
+import { choose, chosen, mouse } from './controls';
 import { type FakeRequest, json, refused } from './fake-api';
 import { apiFor, renderApp, sessionOut } from './render';
 
@@ -73,6 +74,27 @@ describe('the profile', () => {
     await waitFor(() => expect(seen).toHaveLength(1));
     expect(seen[0]?.body).toEqual({ display_name: 'Alicia' });
     expect(await screen.findByText('Saved.')).toBeTruthy();
+  });
+
+  it('takes a language and a time zone from their lists with a mouse, and sends only what changed', async () => {
+    mouse();
+    const seen: FakeRequest[] = [];
+    renderApp(
+      '/settings/profile',
+      api({
+        'PATCH /api/app/v1/me': (request) => {
+          seen.push(request);
+          return json(me({ locale: 'de', time_zone: 'Europe/Vienna' }));
+        },
+      }),
+    );
+    expect(chosen(await screen.findByLabelText('Language'))).toBe('English');
+    await choose(screen.getByLabelText('Language'), 'Deutsch');
+    expect(chosen(screen.getByLabelText('Time zone'))).toBe('The browser’s');
+    await choose(screen.getByLabelText('Time zone'), 'Europe/Vienna');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(seen).toHaveLength(1));
+    expect(seen[0]?.body).toEqual({ locale: 'de', time_zone: 'Europe/Vienna' });
   });
 
   it("keeps a stored language and time zone it doesn't list, and offers them", async () => {
@@ -185,6 +207,28 @@ describe('the second factor', () => {
     expect(code).toEqual({ code: '123456' });
     fireEvent.click(screen.getByRole('button', { name: 'I’ve saved them' }));
     await waitFor(() => expect(screen.queryByText('aaaa-bbbb')).toBeNull());
+  });
+
+  it('moves the focus to the recovery codes, a list with a name, and keeps them on the page alone', async () => {
+    const codes = ['aaaa-bbbb', 'cccc-dddd'];
+    const said = [vi.spyOn(console, 'log'), vi.spyOn(console, 'info'), vi.spyOn(console, 'warn')];
+    const fake = api({ 'POST /api/app/v1/me/recovery-codes': () => json({ recovery_codes: codes }) }, { totp: true });
+    const app = renderApp('/settings/second-factor', fake);
+    fireEvent.click(await screen.findByRole('button', { name: 'New recovery codes' }));
+    const list = await screen.findByRole('list', { name: 'Recovery codes' });
+    await waitFor(() => expect(document.activeElement).toBe(list)); // read out, with how many there are
+    expect(within(list).getAllByRole('listitem')).toHaveLength(2);
+    expect(list.textContent).toBe(codes.join('')); // text, not a field's value or a picture: it prints and copies
+    const kept = [
+      app.location(),
+      document.location.href,
+      JSON.stringify(window.history.state ?? null),
+      JSON.stringify({ ...window.localStorage }),
+      JSON.stringify({ ...window.sessionStorage }),
+      JSON.stringify(said.flatMap((spy) => spy.mock.calls)),
+      ...fake.requests.map((request) => `${request.path}?${request.query} ${JSON.stringify(request.body ?? null)}`),
+    ].join('\n');
+    for (const code of codes) expect(kept).not.toContain(code);
   });
 
   it("selects the recovery codes and says so where there's no clipboard (plain http)", async () => {

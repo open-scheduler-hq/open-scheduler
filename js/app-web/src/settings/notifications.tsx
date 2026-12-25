@@ -3,7 +3,16 @@
  * column per channel, a box in each; "Save" sends the boxes that changed. A plugin's kind is named by the plugin's own
  * text `<kind>.name`; a kind or channel without a text shows by its id.
  */
+import Card from '@mui/material/Card';
+import Checkbox from '@mui/material/Checkbox';
+import { styled } from '@mui/material/styles';
+import Table from '@mui/material/Table';
+import TableBody from '@mui/material/TableBody';
+import TableCell from '@mui/material/TableCell';
+import TableHead from '@mui/material/TableHead';
+import TableRow from '@mui/material/TableRow';
 import { useState } from 'react';
+import { StatusLine } from '../admin/status-line';
 import { unwrap } from '../api/problems';
 import type { PreferencesOut } from '../api/types';
 import { useApi } from '../api/use-api';
@@ -52,52 +61,63 @@ export function NotificationsPage() {
   };
 
   return (
-    <Page title={t('app.settings.notifications')}>
-      <p>{t('app.notifications.intro')}</p>
-      <p className="list-note" role="status">
-        {note}
-      </p>
+    <Page title={t('app.settings.notifications')} subtitle={t('app.notifications.intro')}>
+      <StatusLine>{note}</StatusLine>
       <Loaded loading={state.loading} problem={state.problem} reload={state.reload}>
         {shown && (
-          <Form onSubmit={save} submit={t('app.save')}>
-            <div className="table-scroll">
-              <table className="preferences">
-                <thead>
-                  <tr>
-                    <th scope="col">{t('app.notifications.kindHeader')}</th>
-                    {shown.channels.map((channel) => (
-                      <th key={channel} scope="col">
-                        {channelName(channel)}
-                      </th>
+          <WideForm>
+            <Form onSubmit={save} submit={t('app.save')}>
+              <Card sx={{ position: 'relative', overflowX: 'auto' }}>
+                <Boxes size="small">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell scope="col">{t('app.notifications.kindHeader')}</TableCell>
+                      {shown.channels.map((channel) => (
+                        <TableCell key={channel} scope="col" align="center">
+                          {channelName(channel)}
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {shown.kinds.map((kind) => (
+                      <TableRow key={kind.kind}>
+                        <TableCell component="th" scope="row">
+                          {kindName(kind.kind)}
+                        </TableCell>
+                        {shown.channels.map((channel) => {
+                          const key = cell(kind.kind, channel);
+                          return (
+                            <TableCell key={channel} align="center" padding="none">
+                              <Checkbox
+                                checked={changes.get(key) ?? stored.get(key) ?? false}
+                                onChange={(_, checked) => toggle(kind.kind, channel, checked)}
+                                slotProps={{
+                                  input: { 'aria-label': `${kindName(kind.kind)}: ${channelName(channel)}` },
+                                }}
+                              />
+                            </TableCell>
+                          );
+                        })}
+                      </TableRow>
                     ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {shown.kinds.map((kind) => (
-                    <tr key={kind.kind}>
-                      <th scope="row">{kindName(kind.kind)}</th>
-                      {shown.channels.map((channel) => {
-                        const key = cell(kind.kind, channel);
-                        const checked = changes.get(key) ?? stored.get(key) ?? false;
-                        return (
-                          <td key={channel}>
-                            <input
-                              type="checkbox"
-                              aria-label={`${kindName(kind.kind)}: ${channelName(channel)}`}
-                              checked={checked}
-                              onChange={(event) => toggle(kind.kind, channel, event.currentTarget.checked)}
-                            />
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </Form>
+                  </TableBody>
+                </Boxes>
+              </Card>
+            </Form>
+          </WideForm>
         )}
       </Loaded>
     </Page>
   );
 }
+
+/** The table is as wide as it is read well, not as a field. */
+const WideForm = styled('div')({ '& > form': { maxWidth: '44rem' } });
+
+/** A table on a phone too: a line per kind with its boxes beside it is shorter than a card for each. */
+const Boxes = styled(Table)({
+  '& th': { overflowWrap: 'break-word' },
+  '& tbody th': { fontWeight: 'inherit' },
+  '& tbody tr:last-of-type > *': { borderBottom: 0 },
+});

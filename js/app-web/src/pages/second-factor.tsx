@@ -1,10 +1,11 @@
 /** `/sign-in/second-factor?next=`: the second step of a sign-in with a second factor. */
 import { useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import { useI18n } from '../i18n/provider';
 import { safeNext, signInPath } from '../routing/next';
 import { useSession } from '../session/session';
 import { Page } from '../ui/page';
+import { PageLinks } from '../ui/page-links';
 import { SecondFactorForm, type SignedInOut } from '../ui/sign-in-form';
 
 export function SecondFactor() {
@@ -21,13 +22,9 @@ export function SecondFactor() {
   }
 
   return (
-    <Page title={t('app.secondFactor.title')} className="narrow">
+    <Page title={t('app.secondFactor.title')} card>
       <SecondFactorForm onSignedIn={done} onExpired={() => setExpired(true)} />
-      {expired && (
-        <p>
-          <Link to={signInPath(next)}>{t('app.secondFactor.again')}</Link>
-        </p>
-      )}
+      {expired && <PageLinks links={[{ to: signInPath(next), text: t('app.secondFactor.again') }]} />}
     </Page>
   );
 }

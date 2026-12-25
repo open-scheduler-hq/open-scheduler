@@ -3,6 +3,8 @@
  * signs up with it (which accepts it) or signs in (with the second factor in place, so the code stays here) and
  * accepts. Signed in as someone else, the page says so and offers to sign out, staying here.
  */
+import Button from '@mui/material/Button';
+import Typography from '@mui/material/Typography';
 import type { Problem } from '@open-scheduler/core';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
@@ -15,24 +17,22 @@ import { Field } from '../ui/field';
 import { Form } from '../ui/form';
 import { Page } from '../ui/page';
 import { SecondFactorForm, type SignedInOut, SignInForm } from '../ui/sign-in-form';
-import { LinkEnded } from './emailed';
+import { LinkEnded, SignOutHere } from './emailed';
 
 type InvitationOut = components['schemas']['InvitationOut'];
 
+/** The button that changes the form for the other: its text begins where the fields do. */
+const OTHER_WAY = { justifySelf: 'start', ml: -1.25 };
+
 export function Invitation() {
   const { t, translator } = useI18n();
-  const { session, signedIn, signOut, reload } = useSession();
+  const { session, signedIn, reload } = useSession();
   const { app } = useClients();
   const navigate = useNavigate();
   const code = useCapturedCode();
   const [invitation, setInvitation] = useState<InvitationOut | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [way, setWay] = useState<'sign-up' | 'sign-in' | 'second-factor'>('sign-up');
-  const [signOutFailed, setSignOutFailed] = useState(false);
-  const out = async () => {
-    setSignOutFailed(false);
-    setSignOutFailed(!(await signOut({ stay: true })));
-  };
   const inspected = useRef(false);
 
   useEffect(() => {
@@ -77,25 +77,15 @@ export function Invitation() {
     const mine = session && session.user.email.toLowerCase() === invitation.email.toLowerCase();
     body = (
       <>
-        <p className="lead">
+        <Typography variant="subtitle1" component="p">
           {invitation.invited_by
             ? t('app.invitation.from', { inviter: invitation.invited_by, organization: invitation.organization_name })
             : t('app.invitation.anonymous', { organization: invitation.organization_name })}
-        </p>
+        </Typography>
         <p>{t('app.invitation.for', { email: invitation.email })}</p>
         {session && mine && <AcceptForm onAccept={accept} />}
         {session && !mine && (
-          <>
-            <p>{t('app.invitation.mismatch', { current: session.user.email, email: invitation.email })}</p>
-            <button type="button" className="button" onClick={() => void out()}>
-              {t('app.invitation.signOut')}
-            </button>
-            {signOutFailed && (
-              <p className="notice problem" role="alert">
-                {t('app.shell.signOutFailed')}
-              </p>
-            )}
-          </>
+          <SignOutHere text={t('app.invitation.mismatch', { current: session.user.email, email: invitation.email })} />
         )}
         {!session && way === 'sign-up' && (
           <>
@@ -112,9 +102,9 @@ export function Invitation() {
                 minLength={10}
               />
             </Form>
-            <button type="button" className="link-button" onClick={() => setWay('sign-in')}>
+            <Button variant="text" color="primary" onClick={() => setWay('sign-in')} sx={OTHER_WAY}>
               {t('app.invitation.haveAccount')}
-            </button>
+            </Button>
           </>
         )}
         {!session && way === 'sign-in' && (
@@ -124,9 +114,9 @@ export function Invitation() {
               onSignedIn={signedInThenAccept}
               onSecondFactor={() => setWay('second-factor')}
             />
-            <button type="button" className="link-button" onClick={() => setWay('sign-up')}>
+            <Button variant="text" color="primary" onClick={() => setWay('sign-up')} sx={OTHER_WAY}>
               {t('app.invitation.newAccount')}
-            </button>
+            </Button>
           </>
         )}
         {!session && way === 'second-factor' && (
@@ -137,7 +127,7 @@ export function Invitation() {
   }
 
   return (
-    <Page title={t('app.invitation.title')} className="narrow">
+    <Page title={t('app.invitation.title')} card>
       {body}
     </Page>
   );

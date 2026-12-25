@@ -66,16 +66,9 @@ describe('the AI setup’s summary', () => {
 describe('a link that looks like a button', () => {
   it('has its text in the middle, as a button has by itself: for a finger it is taller than its text', () => {
     addSheet();
-    document.body.innerHTML =
-      '<a class="button primary" href="/people/new">Add a person</a>' +
-      '<div class="providers"><a class="button provider" href="/oidc">Sign in with Test ID</a></div>';
-    for (const [link, display] of [
-      ['.primary', 'inline-flex'],
-      ['.provider', 'flex'],
-    ] as const) {
-      const looks = getComputedStyle(document.querySelector(link) as Element);
-      expect([looks.display, looks.alignItems, looks.justifyContent], link).toEqual([display, 'center', 'center']);
-    }
+    document.body.innerHTML = '<a class="button primary" href="/people/new">Add a person</a>';
+    const looks = getComputedStyle(document.querySelector('.primary') as Element);
+    expect([looks.display, looks.alignItems, looks.justifyContent]).toEqual(['inline-flex', 'center', 'center']);
   });
 
   it('has no line under its text, as a link in a sentence has', () => {

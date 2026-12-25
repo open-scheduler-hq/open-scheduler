@@ -13,6 +13,13 @@
  * Once the section shows the item, the handover state above it is in Equipment's zone too, which the page names when
  * it isn't the reader's; until the section knows, that line waits, so its times never change zone under the reader.
  */
+import EventAvailableOutlined from '@mui/icons-material/EventAvailableOutlined';
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Card from '@mui/material/Card';
+import MuiLink from '@mui/material/Link';
+import { styled } from '@mui/material/styles';
+import Typography from '@mui/material/Typography';
 import {
   type ApiClient,
   type Booking,
@@ -22,7 +29,7 @@ import {
   type ResourceType,
   type User,
 } from '@open-scheduler/core';
-import { type ReactNode, useCallback, useEffect, useState } from 'react';
+import { Fragment, type ReactNode, useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { unwrap } from '../api/problems';
 import { useApi } from '../api/use-api';
@@ -30,8 +37,12 @@ import { useImages } from '../api/use-images';
 import { useI18n } from '../i18n/provider';
 import { equipmentWorkspaceOf, ItemSection, ItemZone } from '../products/equipment/item-section';
 import { useShell } from '../products/shell-data';
+import { Facts } from '../reads/describe';
+import { Rows } from '../reads/rows';
 import { useClients } from '../session/session';
+import { Empty } from '../ui/empty';
 import { Loaded } from '../ui/loaded';
+import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
 import { formatWhen, windowFromToday } from '../ui/when';
 import { NotFound } from './not-found';
@@ -207,6 +218,14 @@ function pictureOf(resource: Resource, type: ResourceType | null): string | null
   return null;
 }
 
+const PictureFrame = styled('img')({
+  maxWidth: 'min(20rem, 100%)',
+  maxHeight: '16rem',
+  objectFit: 'contain',
+  border: '1px solid var(--mui-palette-divider)',
+  borderRadius: 10,
+});
+
 function Picture(props: { library: ApiClient; file: string; name: string }) {
   const picture = useImages(props.library);
   const [url, setUrl] = useState<string | null>(null);
@@ -220,7 +239,7 @@ function Picture(props: { library: ApiClient; file: string; name: string }) {
     };
   }, [picture, props.file]);
   if (!url) return null;
-  return <img className="resource-picture" src={url} alt={props.name} />;
+  return <PictureFrame src={url} alt={props.name} />;
 }
 
 function Fields(props: { resource: Resource; type: ResourceType | null }) {
@@ -231,14 +250,14 @@ function Fields(props: { resource: Resource; type: ResourceType | null }) {
     .filter((row) => row.text !== '');
   if (rows.length === 0) return null;
   return (
-    <dl className="described resource-fields">
+    <Facts>
       {rows.map(({ def, text }) => (
-        <div key={def.key} className="resource-field">
+        <Fragment key={def.key}>
           <dt>{def.label || def.key}</dt>
           <dd>{text}</dd>
-        </div>
+        </Fragment>
       ))}
-    </dl>
+    </Facts>
   );
 }
 
@@ -250,34 +269,38 @@ function Handover(props: { organization: string; out: Loan | null; overdue: Loan
   const someone = t('app.history.someone');
   if (props.failed && !props.overdue) {
     return (
-      <p className="notice problem" role="alert">
-        {t('app.resource.loansFailed')}
-      </p>
+      <Line>
+        <Notice kind="error">{t('app.resource.loansFailed')}</Notice>
+      </Line>
     );
   }
   if (props.overdue) {
     const { booking, who } = props.overdue;
     return (
-      <p className="resource-handover overdue" role="status">
-        <Link to={page(booking.id)}>
-          {t('app.resource.overdue', { due: when.format(new Date(booking.end)), who: who ?? someone })}
-        </Link>
-      </p>
+      <Line>
+        <Notice kind="warning" role="status">
+          <MuiLink component={Link} to={page(booking.id)} sx={{ color: 'inherit', fontWeight: 600 }} underline="always">
+            {t('app.resource.overdue', { due: when.format(new Date(booking.end)), who: who ?? someone })}
+          </MuiLink>
+        </Notice>
+      </Line>
     );
   }
   if (props.out) {
     const { booking, who } = props.out;
     const since = booking.checked_out_at ?? booking.start;
     return (
-      <p className="resource-handover" role="status">
-        <Link to={page(booking.id)}>
-          {t('app.resource.out', {
-            who: who ?? someone,
-            since: when.format(new Date(since)),
-            due: when.format(new Date(booking.end)),
-          })}
-        </Link>
-      </p>
+      <Line>
+        <Notice kind="info" role="status">
+          <MuiLink component={Link} to={page(booking.id)} sx={{ color: 'inherit' }} underline="always">
+            {t('app.resource.out', {
+              who: who ?? someone,
+              since: when.format(new Date(since)),
+              due: when.format(new Date(booking.end)),
+            })}
+          </MuiLink>
+        </Notice>
+      </Line>
     );
   }
   return null;
@@ -289,42 +312,65 @@ function AgendaSection(props: { organization: string; resource: string; agenda: 
   const { agenda, organization, resource } = props;
   const base = `/o/${encodeURIComponent(organization)}`;
   return (
-    <section className="resource-agenda">
-      <h2>{agenda.name}</h2>
+    <AgendaPart className="resource-agenda">
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+        <Typography variant="h2">{agenda.name}</Typography>
+        {agenda.canBook && props.offerBook !== false && (
+          <Button
+            component={Link}
+            to={`${base}/w/${encodeURIComponent(agenda.id)}?${new URLSearchParams({ book: resource })}`}
+            aria-label={t('app.resource.bookIn', { workspace: agenda.name })}
+            variant="contained"
+            color="primary"
+            startIcon={<EventAvailableOutlined />}
+          >
+            {t('app.resource.book')}
+          </Button>
+        )}
+      </Box>
       {agenda.failed ? (
-        <p className="notice problem" role="alert">
-          {t('app.resource.agendaFailed')}
-        </p>
+        <Notice kind="error">{t('app.resource.agendaFailed')}</Notice>
       ) : agenda.entries.length === 0 ? (
-        <p>{t('app.resource.free', { days: AGENDA_DAYS })}</p>
+        <Empty title={t('app.resource.free', { days: AGENDA_DAYS })} />
       ) : (
-        <ul>
+        <Rows>
           {agenda.entries.map((entry) => (
-            <li key={entry.key} className={entry.what === null ? 'resource-busy' : undefined}>
-              <span className="resource-when">{formatWhen(entry.start, entry.end, tag, zone)}</span>{' '}
+            <li key={entry.key}>
+              <Box component="span" sx={{ flex: '0 1 22rem', fontVariantNumeric: 'tabular-nums' }}>
+                {formatWhen(entry.start, entry.end, tag, zone)}
+              </Box>
               {entry.booking ? (
-                <Link to={`${base}/bookings/${encodeURIComponent(entry.booking)}`}>
+                <MuiLink component={Link} to={`${base}/bookings/${encodeURIComponent(entry.booking)}`}>
                   {entry.what ?? t('app.resource.busy')}
-                </Link>
+                </MuiLink>
               ) : (
-                <span>{entry.what ?? t('app.resource.busy')}</span>
+                <Box component="span" sx={entry.what === null ? { color: 'text.secondary' } : {}}>
+                  {entry.what ?? t('app.resource.busy')}
+                </Box>
               )}
             </li>
           ))}
-        </ul>
+        </Rows>
       )}
-      {agenda.canBook && props.offerBook !== false && (
-        <Link
-          className="button"
-          to={`${base}/w/${encodeURIComponent(agenda.id)}?${new URLSearchParams({ book: resource })}`}
-          aria-label={t('app.resource.bookIn', { workspace: agenda.name })}
-        >
-          {t('app.resource.book')}
-        </Link>
-      )}
-    </section>
+    </AgendaPart>
   );
 }
+
+const AgendaPart = styled('section')({ display: 'grid', gap: 12, marginBlock: 28 });
+
+/** A line about the resource as it is now, on a row of its own. */
+const Line = styled('div')({ marginBlock: 16 });
+
+/** Its picture beside its fields, under each other on a phone; nothing where it has neither. */
+const Summary = styled(Card)({
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'flex-start',
+  gap: 24,
+  padding: 20,
+  '&:empty': { display: 'none' },
+  '& > dl': { flex: '1 1 14rem' },
+});
 
 export function ResourcePermalinkPage() {
   const { t, zone } = useI18n();
@@ -342,15 +388,15 @@ export function ResourcePermalinkPage() {
   // undefined while Equipment's section hasn't said yet; null: the page as it was.
   const itemZone = inEquipment ? (item?.id === id ? item.zone : undefined) : null;
   return (
-    <Page title={data?.resource.name ?? t('app.resource.title')} className="resource-page">
+    <Page title={data?.resource.name ?? t('app.resource.title')}>
       {/* A read again (after a booking on the page) keeps what the page shows. */}
       <Loaded loading={state.loading && !data} problem={data ? null : state.problem} reload={state.reload}>
         {data && (
           <>
-            <div className="resource-summary">
+            <Summary>
               {picture && <Picture library={library} file={picture} name={data.resource.name} />}
               <Fields resource={data.resource} type={data.type} />
-            </div>
+            </Summary>
             {itemZone === null ? (
               <Handover organization={org} out={data.out} overdue={data.overdue} failed={data.loansFailed} />
             ) : (
@@ -361,7 +407,7 @@ export function ResourcePermalinkPage() {
               )
             )}
             {data.agendas.length === 0 ? (
-              <p>{t('app.resource.nowhere')}</p>
+              <Empty title={t('app.resource.nowhere')} />
             ) : (
               data.agendas.map(
                 (agenda): ReactNode =>

@@ -2,16 +2,21 @@
  * The sessions (`/settings/sessions`): every signed-in browser of the account, with its device, address and last use,
  * and which is this one; "Sign out" ends another, "Sign out everywhere else" all the others, each after asking.
  */
+import Box from '@mui/material/Box';
+import Chip from '@mui/material/Chip';
 import type { Problem } from '@open-scheduler/core';
 import { useState } from 'react';
 import { problemOf, unwrap } from '../api/problems';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
+import { Rows } from '../reads/rows';
 import { useClients } from '../session/session';
 import { ConfirmButton } from '../ui/confirm-button';
 import { Loaded } from '../ui/loaded';
+import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
 import { timeAgo } from '../ui/when';
+import { SettingText } from './row';
 
 const BROWSERS: readonly [RegExp, string][] = [
   [/\bEdg(e|A|iOS)?\//, 'Edge'],
@@ -74,25 +79,27 @@ export function SessionsPage() {
   };
 
   return (
-    <Page title={t('app.settings.sessions')}>
-      <p>{t('app.sessions.intro')}</p>
+    <Page title={t('app.settings.sessions')} subtitle={t('app.sessions.intro')}>
       {refusal && (
-        <p className="notice problem" role="alert">
-          {translator.formatProblem(refusal)}
-        </p>
+        <Box sx={{ mb: 2 }}>
+          <Notice kind="error">{translator.formatProblem(refusal)}</Notice>
+        </Box>
       )}
       <Loaded loading={state.loading} problem={state.problem} reload={state.reload}>
-        <ul className="settings-list">
+        <Rows>
           {items.map((item) => (
-            <li key={item.id} className="settings-row" aria-label={device(item.user_agent)}>
-              <div className="settings-row-main">
-                <strong>{device(item.user_agent)}</strong>
-                {item.current && <span className="tag">{t('app.sessions.current')}</span>}
-                <p className="settings-meta">
-                  {item.address && <span>{item.address}</span>}
-                  <span>{t('app.sessions.lastSeen', { when: timeAgo(item.last_seen_at, tag, zone) })}</span>
-                </p>
-              </div>
+            <li key={item.id} aria-label={device(item.user_agent)}>
+              <SettingText
+                title={device(item.user_agent)}
+                chip={
+                  item.current && (
+                    <Chip size="small" variant="outlined" color="success" label={t('app.sessions.current')} />
+                  )
+                }
+              >
+                {item.address && <span>{item.address}</span>}
+                <span>{t('app.sessions.lastSeen', { when: timeAgo(item.last_seen_at, tag, zone) })}</span>
+              </SettingText>
               {!item.current && (
                 <ConfirmButton
                   label={t('app.sessions.end')}
@@ -102,13 +109,15 @@ export function SessionsPage() {
               )}
             </li>
           ))}
-        </ul>
+        </Rows>
         {items.some((item) => !item.current) && (
-          <ConfirmButton
-            label={t('app.sessions.endOthers')}
-            confirm={t('app.sessions.endOthersConfirm')}
-            onConfirm={() => void endOthers()}
-          />
+          <Box sx={{ mt: 2 }}>
+            <ConfirmButton
+              label={t('app.sessions.endOthers')}
+              confirm={t('app.sessions.endOthersConfirm')}
+              onConfirm={() => void endOthers()}
+            />
+          </Box>
         )}
       </Loaded>
     </Page>

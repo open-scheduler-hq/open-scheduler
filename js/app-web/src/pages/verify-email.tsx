@@ -6,23 +6,24 @@
  */
 import type { Problem } from '@open-scheduler/core';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router';
 import { problemOf, unwrap } from '../api/problems';
 import { useI18n } from '../i18n/provider';
 import { useCapturedCode } from '../routing/use-code';
 import { useClients, useSession } from '../session/session';
+import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
+import { PageLinks } from '../ui/page-links';
+import { Providers } from '../ui/providers';
 import { SecondFactorForm, type SignedInOut, SignInForm } from '../ui/sign-in-form';
-import { LinkEnded } from './emailed';
+import { LinkEnded, SignOutHere } from './emailed';
 
 export function VerifyEmail() {
   const { t, translator } = useI18n();
-  const { session, status, reload, signedIn, signOut } = useSession();
+  const { session, reload, signedIn } = useSession();
   const { app } = useClients();
   const code = useCapturedCode();
   const [result, setResult] = useState<'working' | 'done' | Problem>(code ? 'working' : 'done');
   const [way, setWay] = useState<'sign-in' | 'second-factor'>('sign-in');
-  const [signOutFailed, setSignOutFailed] = useState(false);
   const sent = useRef(false);
   const hasSession = session !== null;
 
@@ -55,79 +56,42 @@ export function VerifyEmail() {
     }
   }
 
-  async function out() {
-    setSignOutFailed(false);
-    setSignOutFailed(!(await signOut({ stay: true })));
-  }
-
   let body: ReactNode;
   if (!code) body = <LinkEnded />;
   else if (result === 'working') body = <p aria-busy="true">{t('app.verify.working')}</p>;
   else if (result === 'done') {
     body = (
       <>
-        <p role="status">{t('app.verify.done')}</p>
-        <p>
-          <Link to="/">{t('app.verify.continue')}</Link>
-        </p>
+        <Notice kind="success" role="status">
+          {t('app.verify.done')}
+        </Notice>
+        <PageLinks links={[{ to: '/', text: t('app.verify.continue') }]} />
       </>
     );
   } else if (result.code === 'verification.sign_in_required') {
     body = (
       <>
         {session ? (
-          <>
-            <p>{t('app.verify.otherAccount', { current: session.user.email })}</p>
-            <button type="button" className="button" onClick={() => void out()}>
-              {t('app.invitation.signOut')}
-            </button>
-            {signOutFailed && (
-              <p className="notice problem" role="alert">
-                {t('app.shell.signOutFailed')}
-              </p>
-            )}
-          </>
+          <SignOutHere text={t('app.verify.otherAccount', { current: session.user.email })} />
         ) : way === 'sign-in' ? (
           <>
             <p>{t('app.verify.signIn')}</p>
             <SignInForm onSignedIn={signedInThenVerify} onSecondFactor={() => setWay('second-factor')} />
-            {status.providers.length > 0 && (
-              <section className="providers" aria-label={t('app.signIn.providers')}>
-                <p>{t('app.verify.noPassword')}</p>
-                {status.providers.map((provider) => (
-                  <a
-                    key={provider.slug}
-                    className="button provider"
-                    href={`/api/app/v1/auth/oidc/${encodeURIComponent(provider.slug)}/start?${new URLSearchParams({ next: '/' })}`}
-                  >
-                    {t('app.signIn.with', { provider: provider.name })}
-                  </a>
-                ))}
-              </section>
-            )}
+            <Providers next="/" note={t('app.verify.noPassword')} />
           </>
         ) : (
           <SecondFactorForm onSignedIn={signedInThenVerify} onExpired={() => setWay('sign-in')} />
         )}
         <p>{t('app.verify.notYours')}</p>
-        <p>
-          <Link to="/forgot-password">{t('app.signIn.forgot')}</Link>
-        </p>
+        <PageLinks links={[{ to: '/forgot-password', text: t('app.signIn.forgot') }]} />
       </>
     );
   } else if (result.code === 'code.invalid') {
-    body = (
-      <>
-        <LinkEnded />
-        <p>
-          <Link to="/settings/profile">{t('app.verify.newLink')}</Link>
-        </p>
-      </>
-    );
-  } else body = <p role="alert">{translator.formatProblem(result)}</p>;
+    body = <LinkEnded again={{ to: '/settings/profile', text: t('app.verify.newLink') }} />;
+  } else body = <Notice kind="error">{translator.formatProblem(result)}</Notice>;
 
   return (
-    <Page title={t('app.verify.title')} className="narrow">
+    <Page title={t('app.verify.title')} card>
       {body}
     </Page>
   );

@@ -4,13 +4,14 @@
  * again: no email is on its way then.
  */
 import { useState } from 'react';
-import { Link } from 'react-router';
 import { ApiProblem, problemOf, unwrap } from '../api/problems';
 import { useI18n } from '../i18n/provider';
 import { useClients, useSession } from '../session/session';
 import { Field } from '../ui/field';
 import { Form } from '../ui/form';
+import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
+import { PageLinks } from '../ui/page-links';
 
 export function ForgotPassword() {
   const { t } = useI18n();
@@ -36,11 +37,13 @@ export function ForgotPassword() {
   }
 
   return (
-    <Page title={t('app.forgot.title')} className="narrow">
+    <Page title={t('app.forgot.title')} card>
       {!status.smtp ? (
         <p>{t('app.forgot.noEmail')}</p>
       ) : sent ? (
-        <p role="status">{t('app.forgot.sent')}</p>
+        <Notice kind="success" role="status">
+          {t('app.forgot.sent')}
+        </Notice>
       ) : (
         <>
           <p>{t('app.forgot.text')}</p>
@@ -49,9 +52,7 @@ export function ForgotPassword() {
           </Form>
         </>
       )}
-      <p>
-        <Link to="/sign-in">{t('app.forgot.back')}</Link>
-      </p>
+      <PageLinks links={[{ to: '/sign-in', text: t('app.forgot.back') }]} />
     </Page>
   );
 }

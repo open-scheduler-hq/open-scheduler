@@ -3,12 +3,15 @@
  * heading, which gets the focus after a navigation. `subtitle` stands under the heading, `actions` (the page's main
  * button) beside it, under it on a phone. A product's page is `wide`: it has the whole window, which on a wide one
  * means more cards beside each other and more days of a calendar. What is only a list or a form stays readable by
- * itself.
+ * itself. A page before signing in is a `card` in the middle of the window, which says whose installation this is.
  */
+import Box from '@mui/material/Box';
+import GlobalStyles from '@mui/material/GlobalStyles';
 import { styled, type Theme } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
 import { type ReactNode, useEffect, useRef } from 'react';
 import { useSession } from '../session/session';
+import { Mark } from '../shell/icons';
 import { inFloating } from './floating';
 
 const Head = styled('div')(({ theme }) => ({
@@ -39,6 +42,43 @@ const WideMain = styled('main')(({ theme }) => ({
 /** A list or a form on a wide page, no wider than its lines are read well. */
 export const Readable = styled('div')({ maxWidth: '70rem' });
 
+/** One question at a time: a narrow card on the side bar's ground, its button as wide as its fields. */
+const CardMain = styled('main')(({ theme }) => ({
+  width: 'calc(100% - 24px)',
+  maxWidth: 416,
+  marginBlock: 34,
+  padding: 32,
+  border: '1px solid var(--mui-palette-divider)',
+  borderRadius: 14,
+  backgroundColor: 'var(--mui-palette-background-paper)',
+  [theme.breakpoints.down('sm')]: { marginBlock: '12px 24px', padding: 24 },
+  '& form button[type="submit"]': { flex: '1 1 100%' },
+  // A long German button takes two lines, rather than reaching out of the card.
+  '& .MuiButton-root': { whiteSpace: 'normal' },
+}));
+
+/**
+ * The window around a card, not the paper; `html` keeps the ground it has before the script has run. `html >` makes it
+ * count for more than the baseline's own rule for `body`, whichever of the two is put into the page last.
+ */
+const cardGround = (
+  <GlobalStyles
+    styles={{
+      '@media screen': {
+        'html > body': {
+          display: 'flow-root', // the card's margin stays inside, on this ground
+          minHeight: '100dvh',
+          backgroundColor: 'var(--mui-palette-background-side)',
+        },
+      },
+    }}
+  />
+);
+
+const CardBody = styled('div')({ display: 'grid', gap: 18, '& > p': { margin: 0 } });
+
+const Brand = styled('div')({ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 22 });
+
 const PageActions = styled('div')({ display: 'flex', flexWrap: 'wrap', gap: 8 });
 
 export function Page(props: {
@@ -49,6 +89,7 @@ export function Page(props: {
   children?: ReactNode;
   className?: string;
   wide?: boolean;
+  card?: boolean;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const { status } = useSession();
@@ -61,9 +102,18 @@ export function Page(props: {
     if (document.activeElement && inFloating(document.activeElement)) return;
     heading.current?.focus();
   }, []);
-  const Main = props.wide ? WideMain : 'main';
+  const Main = props.card ? CardMain : props.wide ? WideMain : 'main';
   return (
     <Main className={props.className ? `page ${props.className}` : 'page'}>
+      {props.card && cardGround}
+      {props.card && (
+        <Brand>
+          <Mark size={30} />
+          <Box component="span" sx={{ minWidth: 0, fontSize: '1rem', fontWeight: 'bold', overflowWrap: 'anywhere' }}>
+            {status.instance_name}
+          </Box>
+        </Brand>
+      )}
       <Head>
         <div>
           {/* A name or an address may have no space to break at: it breaks anywhere rather than widen a phone's page. */}
@@ -83,7 +133,7 @@ export function Page(props: {
         </div>
         {props.actions && <PageActions>{props.actions}</PageActions>}
       </Head>
-      {props.children}
+      {props.card ? <CardBody>{props.children}</CardBody> : props.children}
     </Main>
   );
 }

@@ -73,11 +73,11 @@ export function CancelProposal(props: {
     }
   };
   return (
-    <Dialog title={t('app.proposal.cancelTitle')} onClose={props.onClose} className="proposal-dialog">
+    <Dialog title={t('app.proposal.cancelTitle')} onClose={props.onClose}>
       {booking ? (
         <>
           <p>{t('app.proposal.cancelIntro')}</p>
-          <p className="proposal-booking">
+          <p>
             <strong>
               {t('app.proposal.summary', {
                 label: booking.label,

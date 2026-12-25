@@ -3,8 +3,12 @@
  * goes through a confirmation and takes effect once the link sent to the new address is opened. A new language or
  * zone applies at once.
  */
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import { styled } from '@mui/material/styles';
 import type { Problem } from '@open-scheduler/core';
 import { useState } from 'react';
+import { StatusLine } from '../admin/status-line';
 import { problemOf, unwrap } from '../api/problems';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
@@ -12,6 +16,7 @@ import { useClients, useSession } from '../session/session';
 import { Field, SelectField } from '../ui/field';
 import { Form } from '../ui/form';
 import { Loaded } from '../ui/loaded';
+import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
 import { useConfirm } from './confirm';
 
@@ -50,6 +55,8 @@ export function withStored(
   if (!stored || options.some((option) => option.value === stored)) return [...options];
   return [...options, { value: stored, label: label(stored) }];
 }
+
+const Stack = styled('div')({ display: 'grid', gap: 20, maxWidth: '44rem' });
 
 export function ProfilePage() {
   const { t, translator } = useI18n();
@@ -94,12 +101,19 @@ export function ProfilePage() {
   const browser = { value: '', label: t('app.profile.browsers') };
   return (
     <Page title={t('app.settings.profile')}>
-      <p className="list-note" role="status">
-        {note}
-      </p>
+      <StatusLine>{note}</StatusLine>
       <Loaded loading={state.loading && !me} problem={state.problem} reload={state.reload}>
         {me && (
-          <>
+          <Stack>
+            {!me.email_verified && (
+              <Notice kind="warning">
+                {t('app.profile.unverified')}
+                <Box sx={{ mt: 1 }}>
+                  <Button onClick={() => void verify()}>{t('app.profile.verifyAgain')}</Button>
+                </Box>
+              </Notice>
+            )}
+            {refusal && <Notice kind="error">{translator.formatProblem(refusal)}</Notice>}
             <Form onSubmit={save} submit={t('app.save')}>
               <Field
                 name="display_name"
@@ -132,20 +146,7 @@ export function ProfilePage() {
                 hint={t('app.profile.emailHint')}
               />
             </Form>
-            {!me.email_verified && (
-              <section className="verify">
-                <p>{t('app.profile.unverified')}</p>
-                <button type="button" className="button" onClick={() => void verify()}>
-                  {t('app.profile.verifyAgain')}
-                </button>
-              </section>
-            )}
-            {refusal && (
-              <p className="notice problem" role="alert">
-                {translator.formatProblem(refusal)}
-              </p>
-            )}
-          </>
+          </Stack>
         )}
       </Loaded>
     </Page>

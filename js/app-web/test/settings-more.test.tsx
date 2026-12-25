@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { away } from '../src/routing/away';
 import { IDENTITY, me } from './account';
+import { choose, mouse, setDay } from './controls';
 import { type FakeRequest, json, refused } from './fake-api';
 import { apiFor, renderApp, sessionOut, statusOut } from './render';
 
@@ -178,6 +179,58 @@ describe('the API tokens', () => {
       read_only: true,
       ends_at: '2027-01-31T23:00:00.000Z',
     });
+  });
+
+  it('offers a new token once the list is read, so the button never moves away from under a press', async () => {
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const read = async () => {
+      await held;
+      return json({ items: [] });
+    };
+    renderApp('/settings/tokens', api({ 'GET /api/app/v1/me/tokens': read }));
+    await screen.findByRole('heading', { level: 1, name: 'API tokens' });
+    expect(screen.queryByRole('button', { name: 'New token' })).toBeNull(); // where it will stand isn't known yet
+    answer();
+    await screen.findByText('You have no API tokens.');
+    expect(screen.getAllByRole('button', { name: 'New token' })).toHaveLength(1);
+  });
+
+  it('takes the organization, "Read-only" and the last day, typed key by key, with a mouse', async () => {
+    mouse();
+    const seen: FakeRequest[] = [];
+    renderApp(
+      '/settings/tokens',
+      api(
+        {
+          'GET /api/app/v1/me/tokens': () => json({ items: [] }),
+          'POST /api/app/v1/me/tokens': (request) => {
+            seen.push(request);
+            return json({ ...token(), token: 'osat_x' }, 201);
+          },
+        },
+        statusOut(),
+        sessionOut({ user: { ...sessionOut().user, time_zone: 'Europe/Berlin' } }),
+      ),
+    );
+    expect(await screen.findByText('You have no API tokens.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'New token' })); // the one, under what isn't there yet
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Reports' } });
+    await choose(screen.getByLabelText('Organization it acts in'), 'Beta');
+    fireEvent.click(screen.getByLabelText('Read-only'));
+    await setDay(screen.getByRole('group', { name: 'Last day' }), '2027-01-31');
+    fireEvent.click(screen.getByRole('button', { name: 'Make the token' }));
+    await waitFor(() => expect(seen).toHaveLength(1));
+    expect(seen[0]?.body).toEqual({
+      name: 'Reports',
+      organization_id: 'b',
+      read_only: true,
+      ends_at: '2027-01-31T23:00:00.000Z',
+    });
+    const shown = await screen.findByLabelText('Your new token');
+    await waitFor(() => expect(document.activeElement).toBe(shown));
   });
 
   it('revokes one after asking', async () => {

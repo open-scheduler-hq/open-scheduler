@@ -6,6 +6,7 @@
  * rejects with a problem the connection "handled", so the page shows nothing.
  */
 import Button from '@mui/material/Button';
+import { styled } from '@mui/material/styles';
 import type { Problem } from '@open-scheduler/core';
 import { createContext, type ReactNode, useCallback, useContext, useRef, useState } from 'react';
 import { useLocation } from 'react-router';
@@ -100,7 +101,7 @@ function ConfirmDialog(props: { onConfirmed(): void; onCancel(): void }) {
   );
   const cancel = <Button onClick={props.onCancel}>{t('app.cancel')}</Button>;
   return (
-    <Dialog title={t('app.confirm.title')} onClose={props.onCancel} className="confirm-dialog">
+    <Dialog title={t('app.confirm.title')} onClose={props.onCancel}>
       {state.data ? (
         state.data.me.has_password ? (
           <PasswordConfirm totp={state.data.me.totp} onConfirmed={props.onConfirmed} cancel={cancel} />
@@ -148,6 +149,9 @@ function PasswordConfirm(props: { totp: boolean; onConfirmed(): void; cancel: Re
   );
 }
 
+/** Not the shared `Form`: a button of it leads to a provider, and there may be several. */
+const ProviderForm = styled('form')({ display: 'grid', gap: 18, '& > p': { margin: 0 } });
+
 function ProviderConfirm(props: {
   totp: boolean;
   identities: readonly { provider: string; name: string }[];
@@ -178,7 +182,7 @@ function ProviderConfirm(props: {
     }
   };
   return (
-    <form ref={form} className="form" onSubmit={(event) => event.preventDefault()} noValidate>
+    <ProviderForm ref={form} onSubmit={(event) => event.preventDefault()} noValidate>
       <p>{t('app.confirm.providerText')}</p>
       {props.totp && <SecondFactorFields />}
       {refusal && <Notice kind="error">{translator.formatProblem(refusal)}</Notice>}
@@ -196,6 +200,6 @@ function ProviderConfirm(props: {
         ))}
         {props.cancel}
       </Actions>
-    </form>
+    </ProviderForm>
   );
 }

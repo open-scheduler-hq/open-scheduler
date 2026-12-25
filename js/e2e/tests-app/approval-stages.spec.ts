@@ -177,5 +177,5 @@ test('a request passes the lead, then HR; a substitute approves for the lead', a
     'app.history.on_behalf_of',
     { name: lead.name },
   )}`;
-  await expect(page.locator('.history').getByText(said)).toBeVisible();
+  await expect(page.getByRole('region', { name: t('app.history.title') }).getByText(said)).toBeVisible();
 });

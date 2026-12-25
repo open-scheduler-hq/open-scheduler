@@ -3,12 +3,15 @@
  * session's current one) with its plugins' user panels, beside the page. A provider's refusal that came back here
  * (`?oidc_error=`, `provider_error`) shows once and leaves the address.
  */
+import Box from '@mui/material/Box';
 import { useEffect, useState } from 'react';
-import { NavLink, Outlet, useParams, useSearchParams } from 'react-router';
+import { Outlet, useParams, useSearchParams } from 'react-router';
 import { useI18n } from '../i18n/provider';
 import { oidcErrorText, providerReason } from '../pages/sign-in';
 import { keyOrText, usePlugins } from '../plugins/load';
 import { accountOrganization, useSignedIn } from '../session/session';
+import { Notice } from '../ui/notice';
+import { Sections } from '../ui/sections';
 
 export interface SettingsSection {
   path: string;
@@ -40,7 +43,7 @@ export function SettingsLayout(props: { organization?: string | null }) {
   const [refusal, setRefusal] = useState<{ text: string; reason: string | null } | null>(null);
   const member = (id: string | null | undefined) => session.organizations.some((item) => item.id === id);
   const organization = props.organization ?? (member(org) ? (org ?? null) : accountOrganization(session));
-  const { panels } = usePlugins(organization);
+  const { panels, ready } = usePlugins(organization);
 
   useEffect(() => {
     if (!search.has('oidc_error') && !search.has('provider_error')) return;
@@ -53,44 +56,31 @@ export function SettingsLayout(props: { organization?: string | null }) {
   }, [search, setSearch, t]);
 
   const base = organization ? `/o/${encodeURIComponent(organization)}/settings` : null;
+  const account = ACCOUNT_SECTIONS.map((section) => ({ to: `/settings/${section.path}`, label: t(section.label) }));
+  const own = ORGANIZATION_SECTIONS.map((section) => ({ to: `${base}/${section.path}`, label: t(section.label) }));
+  // The plugins' panels have their names from the plugins' texts: they come with them.
+  const plugins = (ready ? panels : []).map((panel) => ({
+    to: `${base}/panels/${encodeURIComponent(panel.id)}`,
+    label: keyOrText(t, panel.title),
+  }));
+  const name = session.organizations.find((item) => item.id === organization)?.name;
   return (
-    <div className="settings">
-      <nav className="settings-nav" aria-label={t('app.settings.title')}>
-        <h2>{t('app.settings.account')}</h2>
-        <ul>
-          {ACCOUNT_SECTIONS.map((section) => (
-            <li key={section.path}>
-              <NavLink to={`/settings/${section.path}`}>{t(section.label)}</NavLink>
-            </li>
-          ))}
-        </ul>
-        {base && (
-          <>
-            <h2>{session.organizations.find((item) => item.id === organization)?.name}</h2>
-            <ul>
-              {ORGANIZATION_SECTIONS.map((section) => (
-                <li key={section.path}>
-                  <NavLink to={`${base}/${section.path}`}>{t(section.label)}</NavLink>
-                </li>
-              ))}
-              {panels.map((panel) => (
-                <li key={panel.id}>
-                  <NavLink to={`${base}/panels/${encodeURIComponent(panel.id)}`}>{keyOrText(t, panel.title)}</NavLink>
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-      </nav>
-      <div className="settings-body">
-        {refusal && (
-          <div className="notice problem" role="alert">
+    <Sections
+      label={t('app.settings.title')}
+      groups={[
+        { title: t('app.settings.account'), links: account },
+        ...(base ? [{ title: name, links: [...own, ...plugins] }] : []),
+      ]}
+    >
+      {refusal && (
+        <Box sx={{ mt: 2.5, mx: { xs: 1.5, sm: 0 } }}>
+          <Notice kind="error">
             <p>{refusal.text}</p>
             {refusal.reason && <p>{t('app.signIn.providerSaid', { reason: refusal.reason })}</p>}
-          </div>
-        )}
-        <Outlet />
-      </div>
-    </div>
+          </Notice>
+        </Box>
+      )}
+      <Outlet />
+    </Sections>
   );
 }

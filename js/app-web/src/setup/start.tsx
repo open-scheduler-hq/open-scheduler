@@ -8,23 +8,44 @@
  * Then the first product's home, with the checklist. Each step comes from what the server has (the company step until
  * the organization has a time zone) and the address (`?step=products|people`), so a reload resumes where it was.
  */
-import { useState } from 'react';
+import AddOutlined from '@mui/icons-material/AddOutlined';
+import CheckOutlined from '@mui/icons-material/CheckOutlined';
+import ChevronRightOutlined from '@mui/icons-material/ChevronRightOutlined';
+import MailOutlined from '@mui/icons-material/MailOutlined';
+import PersonAddOutlined from '@mui/icons-material/PersonAddOutlined';
+import UploadFileOutlined from '@mui/icons-material/UploadFileOutlined';
+import Button from '@mui/material/Button';
+import Card from '@mui/material/Card';
+import Chip from '@mui/material/Chip';
+import List from '@mui/material/List';
+import ListItem from '@mui/material/ListItem';
+import ListItemButton from '@mui/material/ListItemButton';
+import ListItemIcon from '@mui/material/ListItemIcon';
+import ListItemText from '@mui/material/ListItemText';
+import { styled } from '@mui/material/styles';
+import Typography from '@mui/material/Typography';
+import { type ReactNode, useId, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
 import { TimeZoneField } from '../admin/time-zone';
 import { unwrap } from '../api/problems';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { keyOrText } from '../plugins/load';
+import { ProductCard, ProductCards } from '../products/product-card';
 import { useShell } from '../products/shell-data';
 import { ProductWizard } from '../products/wizard';
 import { useClients } from '../session/session';
+import { Actions } from '../ui/actions';
 import { CountryRegionFields } from '../ui/country-region';
+import { Empty } from '../ui/empty';
 import { SelectField } from '../ui/field';
 import { Form } from '../ui/form';
 import { Loaded } from '../ui/loaded';
-import { Page } from '../ui/page';
+import { Page, Readable } from '../ui/page';
+import { Steps } from '../ui/steps';
 
-type Step = 'company' | 'products' | 'people';
+const STEPS = ['company', 'products', 'people'] as const;
+type Step = (typeof STEPS)[number];
 
 export function StartPage() {
   const { t } = useI18n();
@@ -39,28 +60,48 @@ export function StartPage() {
     organization.data && organization.data.time_zone === null ? 'company' : asked === 'people' ? 'people' : 'products';
   const go = (next: Step) => setSearch({ step: next });
   return (
-    <Page title={t('app.start.title')}>
-      <ol className="steps" aria-label={t('app.start.steps')}>
-        {(['company', 'products', 'people'] as const).map((item) => (
-          <li key={item} aria-current={item === step ? 'step' : undefined}>
-            {t(`app.start.step.${item}`)}
-          </li>
-        ))}
-      </ol>
-      <Loaded loading={organization.loading} problem={organization.problem} reload={organization.reload}>
-        {step === 'company' && organization.data && (
-          <CompanyStep
-            onDone={() => {
-              organization.reload();
-              shell?.reload(); // the basics set People up: the shell reads it again
-              go('products');
-            }}
-          />
-        )}
-        {step === 'products' && <ProductsStep onDone={() => go('people')} />}
-        {step === 'people' && <PeopleStep organization={org} />}
-      </Loaded>
+    <Page title={t('app.start.title')} wide>
+      <Readable>
+        <Steps
+          label={t('app.start.steps')}
+          steps={STEPS.map((item) => t(`app.start.step.${item}`))}
+          current={STEPS.indexOf(step)}
+        />
+        <Loaded loading={organization.loading} problem={organization.problem} reload={organization.reload}>
+          {step === 'company' && organization.data && (
+            <CompanyStep
+              onDone={() => {
+                organization.reload();
+                shell?.reload(); // the basics set People up: the shell reads it again
+                go('products');
+              }}
+            />
+          )}
+          {step === 'products' && <ProductsStep onDone={() => go('people')} />}
+          {step === 'people' && <PeopleStep organization={org} />}
+        </Loaded>
+      </Readable>
     </Page>
+  );
+}
+
+const Section = styled('section')({ display: 'grid', gap: 20 });
+
+/** A step: its name, what it is about, and what there is to do. */
+function StepSection(props: { title: string; text?: string; children: ReactNode }) {
+  const title = useId();
+  return (
+    <Section aria-labelledby={title}>
+      <div>
+        <Typography variant="h2" id={title}>
+          {props.title}
+        </Typography>
+        {props.text && (
+          <Typography sx={{ color: 'text.secondary', mt: 0.5, maxWidth: '44rem' }}>{props.text}</Typography>
+        )}
+      </div>
+      {props.children}
+    </Section>
   );
 }
 
@@ -83,9 +124,7 @@ function CompanyStep(props: { onDone(): void }) {
     props.onDone();
   };
   return (
-    <section aria-labelledby="start-company">
-      <h2 id="start-company">{t('app.start.step.company')}</h2>
-      <p>{t('app.start.companyText')}</p>
+    <StepSection title={t('app.start.step.company')} text={t('app.start.companyText')}>
       <Form onSubmit={save} submit={t('app.start.continue')}>
         <CountryRegionFields country={null} region={null} nameCountry="country" nameRegion="region" guess />
         <TimeZoneField name="time_zone" label={t('app.start.timeZone')} />
@@ -100,7 +139,7 @@ function CompanyStep(props: { onDone(): void }) {
           defaultValue={language === 'de' ? 'de' : 'en'}
         />
       </Form>
-    </section>
+    </StepSection>
   );
 }
 
@@ -112,46 +151,57 @@ function ProductsStep(props: { onDone(): void }) {
   const listed = useApi((signal) => unwrap(app.GET('/v1/products', { signal })), [app]);
   const [adding, setAdding] = useState<string | null>(null);
   const products = listed.data ?? [];
+  const some = products.some((product) => product.added);
   const added = () => {
     setAdding(null);
     listed.reload();
     shell?.reload();
   };
+  // The products' names are their plugins' texts: until those are read, there would only be their codes to show.
+  const loading = (listed.loading && !listed.data) || shell?.named === false;
   return (
-    <section aria-labelledby="start-products">
-      <h2 id="start-products">{t('app.start.step.products')}</h2>
-      <Loaded loading={listed.loading && !listed.data} problem={listed.problem} reload={listed.reload}>
+    <StepSection
+      title={t('app.start.step.products')}
+      {...(products.length > 0 ? { text: t('app.start.productsText') } : {})}
+    >
+      <Loaded loading={loading} problem={listed.problem} reload={listed.reload}>
         {products.length === 0 ? (
-          <p>{t('app.start.noProducts')}</p>
+          <Empty title={t('app.start.noProducts')} />
         ) : (
-          <>
-            <p>{t('app.start.productsText')}</p>
-            <ul className="cards product-cards">
-              {products.map((product) => (
-                <li key={product.id} className="card">
-                  <h3>{keyOrText(t, product.name)}</h3>
-                  <p>{keyOrText(t, product.description)}</p>
-                  {product.added ? (
-                    <p className="product-status">{t('app.start.added')}</p>
-                  ) : adding === product.id ? (
-                    <ProductWizard product={product} onAdded={added} />
-                  ) : (
-                    <button type="button" className="button" onClick={() => setAdding(product.id)}>
-                      {t('app.products.add')}
-                    </button>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </>
+          <ProductCards uneven={adding !== null}>
+            {products.map((product) => (
+              <ProductCard
+                key={product.id}
+                name={keyOrText(t, product.name)}
+                description={keyOrText(t, product.description)}
+              >
+                {product.added ? (
+                  <Chip
+                    size="small"
+                    color="success"
+                    variant="outlined"
+                    icon={<CheckOutlined />}
+                    label={t('app.start.added')}
+                  />
+                ) : adding === product.id ? (
+                  <ProductWizard product={product} onAdded={added} />
+                ) : (
+                  <Button color="primary" startIcon={<AddOutlined />} onClick={() => setAdding(product.id)}>
+                    {t('app.products.add')}
+                  </Button>
+                )}
+              </ProductCard>
+            ))}
+          </ProductCards>
         )}
-        <div className="form-actions">
-          <button type="button" className="button primary" onClick={props.onDone}>
-            {products.some((product) => product.added) ? t('app.start.continue') : t('app.start.later')}
-          </button>
-        </div>
+        <Actions>
+          {/* The main button once there is a product to go on with; before, adding one is what the page is for. */}
+          <Button {...(some ? { variant: 'contained', color: 'primary' } : {})} onClick={props.onDone}>
+            {some ? t('app.start.continue') : t('app.start.later')}
+          </Button>
+        </Actions>
       </Loaded>
-    </section>
+    </StepSection>
   );
 }
 
@@ -161,39 +211,46 @@ function PeopleStep(props: { organization: string }) {
   const navigate = useNavigate();
   const shell = useShell();
   const base = `/o/${encodeURIComponent(props.organization)}`;
+  const ready = shell?.directory?.ready === true;
+  const ways = ready
+    ? [
+        { to: `${base}/people/import`, text: t('app.start.importPeople'), Icon: UploadFileOutlined },
+        { to: `${base}/people/new`, text: t('app.start.addPeople'), Icon: PersonAddOutlined },
+        { to: `${base}/people`, text: t('app.start.invite'), Icon: MailOutlined },
+      ]
+    : [{ to: `${base}/admin/members`, text: t('app.start.invite'), Icon: MailOutlined }];
   return (
-    <section aria-labelledby="start-people">
-      <h2 id="start-people">{t('app.start.step.people')}</h2>
-      <p>{t(shell?.directory?.ready ? 'app.start.peopleReadyText' : 'app.start.peopleText')}</p>
-      {shell?.directory?.ready ? (
-        <ul className="start-people">
-          <li>
-            <Link to={`${base}/people/import`}>{t('app.start.importPeople')}</Link>
-          </li>
-          <li>
-            <Link to={`${base}/people/new`}>{t('app.start.addPeople')}</Link>
-          </li>
-          <li>
-            <Link to={`${base}/people`}>{t('app.start.invite')}</Link>
-          </li>
-        </ul>
-      ) : (
-        <p>
-          <Link to={`${base}/admin/members`}>{t('app.start.invite')}</Link>
-        </p>
-      )}
-      <div className="form-actions">
-        <button
-          type="button"
-          className="button primary"
+    <StepSection
+      title={t('app.start.step.people')}
+      text={t(ready ? 'app.start.peopleReadyText' : 'app.start.peopleText')}
+    >
+      <Card sx={{ maxWidth: '28rem' }}>
+        <List disablePadding>
+          {ways.map((way, index) => (
+            <ListItem key={way.to} disablePadding divider={index < ways.length - 1}>
+              <ListItemButton component={Link} to={way.to} sx={{ borderRadius: 0, minHeight: 52, gap: 1.5 }}>
+                <ListItemIcon>
+                  <way.Icon fontSize="small" />
+                </ListItemIcon>
+                <ListItemText primary={way.text} />
+                <ChevronRightOutlined fontSize="small" sx={{ color: 'text.secondary' }} />
+              </ListItemButton>
+            </ListItem>
+          ))}
+        </List>
+      </Card>
+      <Actions>
+        <Button
+          variant="contained"
+          color="primary"
           onClick={() => {
             shell?.reload();
             navigate(base);
           }}
         >
           {t('app.start.finish')}
-        </button>
-      </div>
-    </section>
+        </Button>
+      </Actions>
+    </StepSection>
   );
 }

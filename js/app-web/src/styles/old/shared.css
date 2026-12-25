@@ -553,25 +553,3 @@
 .describe-it-text {
   white-space: pre-line;
 }
-
-.people-filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 0.75rem 1rem;
-  margin: 0 0 1rem;
-}
-
-.people-filters .field {
-  flex: 0 1 12rem;
-}
-
-.people-filters .checkbox {
-  min-height: var(--os-app-touch);
-}
-
-@media (max-width: 599.98px) {
-  .people-filters .field {
-    flex: 1 1 100%;
-  }
-}

@@ -161,8 +161,10 @@ test('a laptop loan is checked out and returned on its page, and an overdue one 
   await page.getByLabel(t('app.approvals.comment'), { exact: true }).fill('Charger included');
   await page.getByRole('button', { name: t('app.handover.checkOut'), exact: true }).click();
   await expect(page.locator('.handover-state')).toContainText(PEOPLE.alice.name);
-  await expect(page.locator('.history')).toContainText(t('app.history.checked_out', { who: PEOPLE.alice.name }));
-  await expect(page.locator('.history')).toContainText('Charger included');
+  await expect(page.getByRole('region', { name: t('app.history.title') })).toContainText(
+    t('app.history.checked_out', { who: PEOPLE.alice.name }),
+  );
+  await expect(page.getByRole('region', { name: t('app.history.title') })).toContainText('Charger included');
 
   // The overdue schedule, run through its route, tells Alice; the timeline draws the late loan's tail up to now.
   await alice.library('POST', '/schedules/bookings.overdue/run', undefined, org);
@@ -170,7 +172,8 @@ test('a laptop loan is checked out and returned on its page, and an overdue one 
     await page.goto(`/o/${org}/inbox`);
     await expect(
       page
-        .locator('.inbox-open')
+        .getByRole('main')
+        .getByRole('listitem')
         .filter({ hasText: OVERDUE_NOTICE[language](pool) })
         .first(),
     ).toBeVisible({

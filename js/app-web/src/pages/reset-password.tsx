@@ -49,7 +49,7 @@ export function ResetPassword() {
   }
 
   return (
-    <Page title={t('app.reset.title')} className="narrow">
+    <Page title={t('app.reset.title')} card>
       {!code || ended ? (
         <LinkEnded />
       ) : (

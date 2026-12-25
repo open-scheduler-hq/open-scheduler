@@ -43,7 +43,8 @@ export function SecondFactorFields() {
         variant="text"
         color="primary"
         onClick={() => setRecovery((value) => !value)}
-        sx={{ justifySelf: 'start', ml: -1.25 }}
+        // Two lines in German beside a phone's edges, here and in the dialog that asks again.
+        sx={{ justifySelf: 'start', ml: -1.25, whiteSpace: 'normal', textAlign: 'start' }}
       >
         {recovery ? t('app.secondFactor.useApp') : t('app.secondFactor.useRecovery')}
       </Button>

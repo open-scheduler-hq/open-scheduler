@@ -3,13 +3,15 @@
  * steps with the checklist after it.
  */
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProductStateOut, WizardQuestionOut } from '../src/api/types';
 import { readAnswers } from '../src/products/wizard';
 import { organizationOut } from './admin';
+import { choose, chosen, mouse, setDay } from './controls';
 import { json } from './fake-api';
 import { renderApp } from './render';
-import { DESKS, world } from './shelf';
+import { DESKS, productOut, world } from './shelf';
 
 vi.mock('@open-scheduler/react', () => {
   const view = (name: string) => () => <div data-testid={name} />;
@@ -19,6 +21,38 @@ vi.mock('@open-scheduler/react/calendar', () => ({ Calendar: () => <div data-tes
 
 beforeEach(() => window.localStorage.clear());
 afterEach(() => vi.restoreAllMocks());
+
+const NEW_DESKS: ProductStateOut = { ...DESKS, added: false, enabled: null, workspace_id: null };
+
+/** The server's answer about its plugins, held back until `release`: with the texts of the plugin "shelf". */
+function lateTexts(messages: Record<string, string>) {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const plugin = {
+    name: 'shelf',
+    version: '1.0.0',
+    builtin: false,
+    routes: false,
+    permissions: [],
+    field_types: [],
+    rule_kinds: [],
+    templates: [],
+    messages,
+    notice_kinds: [],
+    channels: [],
+    ui: null,
+  };
+  const plugins = async () => {
+    await held;
+    return json([plugin]);
+  };
+  return { release: () => release(), plugins };
+}
+
+/** Long enough for every other read to have answered. */
+const others = () => new Promise((resolve) => setTimeout(resolve, 150));
 
 describe('the wizard', () => {
   const WIZARD: WizardQuestionOut[] = [
@@ -51,6 +85,80 @@ describe('the wizard', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Add' }).at(-1) as HTMLElement);
     await waitFor(() => expect(app.location()).toBe('/o/a/p/shelf.desks'));
     expect(added).toEqual([{ answers: { name: 'Board', rows: ['East', 'West'], start: 4 } }]);
+  });
+
+  it('takes every kind of answer with a mouse: a list, choices, a day and a time typed key by key', async () => {
+    mouse();
+    const added: unknown[] = [];
+    const question = (key: string, kind: string, label: string, more: Partial<WizardQuestionOut> = {}) =>
+      ({ key, kind, label, help: null, default: null, required: false, options: [], ...more }) as WizardQuestionOut;
+    const options = (...values: string[]) => values.map((value) => ({ value, label: `The ${value}` }));
+    renderApp(
+      '/o/a/admin/products',
+      world({
+        tenantAdmin: true,
+        products: [NEW_DESKS],
+        more: {
+          'GET /api/app/v1/products/{product_id}/wizard': () =>
+            json([
+              question('month', 'month', 'Year starts', { default: 1 }),
+              question('days', 'number', 'Days', { default: 30 }),
+              question('week', 'choice', 'Week', { default: 'five', options: options('five', 'six') }),
+              question('floor', 'choice', 'Floor', { default: 'a', options: options('a', 'b', 'c', 'd', 'e') }),
+              question('from', 'date', 'Starts on'),
+              question('opens', 'time', 'Opens at', { default: '08:00' }),
+            ]),
+          'POST /api/app/v1/products/{product_id}': (request) => {
+            added.push(request.body);
+            return json(DESKS, 201);
+          },
+        },
+      }),
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Add' }));
+    const form = within(await screen.findByRole('form', { name: 'Desks' }));
+    await choose(form.getByLabelText('Year starts'), 'April');
+    fireEvent.change(form.getByLabelText('Days'), { target: { value: '28' } });
+    const week = within(form.getByRole('group', { name: 'Week' }));
+    expect((week.getByRole('radio', { name: 'The five' }) as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(week.getByRole('radio', { name: 'The six' }));
+    // What is drawn as chosen, which MUI keeps by itself, is the one that is.
+    const drawn = week.getAllByRole('radio').filter((radio) => radio.closest('.Mui-checked'));
+    expect(drawn).toEqual([week.getByRole('radio', { name: 'The six' })]);
+    await choose(form.getByLabelText('Floor'), 'The c');
+    await setDay(form.getByRole('group', { name: 'Starts on' }), '2027-03-04');
+    const user = userEvent.setup();
+    await user.click(within(form.getByRole('group', { name: 'Opens at' })).getAllByRole('spinbutton')[0] as Element);
+    await user.keyboard('0930a'); // a clock of twelve hours: the parts follow each other by themselves
+    fireEvent.click(form.getByRole('button', { name: 'Add' }));
+    await waitFor(() =>
+      expect(added).toEqual([
+        { answers: { month: 4, days: 28, week: 'six', floor: 'c', from: '2027-03-04', opens: '09:30' } },
+      ]),
+    );
+  });
+
+  it('asks its questions once the plugin’s texts are read, never by their codes', async () => {
+    const texts = lateTexts({ 'shelf.name': 'Desks', 'shelf.board': 'Board name' });
+    renderApp(
+      '/o/a/admin/products',
+      world({
+        tenantAdmin: true,
+        products: [productOut('shelf.desks', 'shelf.name', { added: false, enabled: null, workspace_id: null })],
+        more: {
+          'GET /api/v1/plugins': texts.plugins,
+          'GET /api/app/v1/products/{product_id}/wizard': () =>
+            json([{ ...WIZARD[0], label: 'shelf.board' } as WizardQuestionOut]),
+        },
+      }),
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Add' }));
+    await others();
+    expect(screen.queryByRole('form')).toBeNull();
+    expect(document.body.textContent).not.toContain('shelf.board');
+    texts.release();
+    const form = await screen.findByRole('form', { name: 'Desks' });
+    expect(within(form).getByLabelText('Board name')).toBeTruthy();
   });
 
   it('reads a list answer line by line, and leaves out an empty field', () => {
@@ -90,6 +198,8 @@ describe('the start page', () => {
     await waitFor(() => expect(app.location()).toBe('/o/a/start?step=products'));
     expect(patched).toEqual([{ country: 'DE', region: 'BY', time_zone: 'Europe/Berlin', language: 'en' }]);
     expect(await screen.findByRole('heading', { level: 2, name: 'Products' })).toBeTruthy();
+    const steps = within(screen.getByRole('list', { name: 'Steps' })).getAllByRole('listitem');
+    expect(steps.map((step) => step.getAttribute('aria-current'))).toEqual([null, 'step', null]);
     expect(await screen.findByRole('button', { name: 'Add' })).toBeTruthy();
     app.go('/o/a/start?step=products'); // a reload resumes here: the company has its time zone
     fireEvent.click(await screen.findByRole('button', { name: 'Later' }));
@@ -97,6 +207,74 @@ describe('the start page', () => {
     expect(screen.getByRole('link', { name: 'Invite people' }).getAttribute('href')).toBe('/o/a/admin/members');
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     await waitFor(() => expect(app.location()).toBe('/o/a'));
+  });
+
+  it('takes the company with a mouse: its country, region, zone and language from their lists', async () => {
+    mouse();
+    const patched: unknown[] = [];
+    const organization = { current: organizationOut() };
+    renderApp(
+      '/o/a/start',
+      world({
+        tenantAdmin: true,
+        products: [NEW_DESKS],
+        more: {
+          'GET /api/app/v1/organization': () => json(organization.current),
+          'PATCH /api/app/v1/organization': (request) => {
+            patched.push(request.body);
+            organization.current = { ...organization.current, time_zone: 'Europe/Vienna', country: 'AT' };
+            return json(organization.current);
+          },
+          'GET /api/v1/holidays/countries': () => json([{ code: 'DE' }, { code: 'AT' }]),
+          'GET /api/v1/holidays/countries/{code}': (request) =>
+            json({
+              code: request.params.code,
+              categories: [],
+              languages: [],
+              regions: request.params.code === 'AT' ? [{ code: '9', name: 'Wien' }] : [{ code: 'BY', name: 'Bayern' }],
+            }),
+        },
+      }),
+    );
+    await choose(await screen.findByLabelText('Country (public holidays)'), 'Austria');
+    await choose(await screen.findByLabelText('Region'), 'Wien');
+    await choose(screen.getByLabelText('Time zone'), 'Europe/Vienna');
+    expect(chosen(screen.getByLabelText('Language'))).toBe('English');
+    await choose(screen.getByLabelText('Language'), 'Deutsch');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(await screen.findByRole('heading', { level: 2, name: 'Products' })).toBeTruthy();
+    expect(patched).toEqual([{ country: 'AT', region: '9', time_zone: 'Europe/Vienna', language: 'de' }]);
+  });
+
+  it('names the products once their plugins’ texts are read, never by their codes', async () => {
+    const texts = lateTexts({ 'shelf.name': 'Desks', 'shelf.about': 'Desks for everyone' });
+    const products = [
+      productOut('shelf.desks', 'shelf.name', {
+        description: 'shelf.about',
+        added: false,
+        enabled: null,
+        workspace_id: null,
+      }),
+    ];
+    const more = { 'GET /api/app/v1/organization': () => json({ ...organizationOut(), time_zone: 'Europe/Berlin' }) };
+    const first = renderApp(
+      '/o/a/start?step=products',
+      world({ tenantAdmin: true, products, more: { ...more, 'GET /api/v1/plugins': texts.plugins } }),
+    );
+    expect(await screen.findByRole('heading', { level: 1, name: 'Set up your organization' })).toBeTruthy();
+    await others();
+    expect(document.body.textContent).not.toContain('shelf.');
+    texts.release();
+    expect(await screen.findByRole('heading', { level: 3, name: 'Desks' })).toBeTruthy();
+    expect(screen.getByText('Desks for everyone')).toBeTruthy();
+    expect(document.body.textContent).not.toContain('shelf.');
+    first.unmount();
+    // The texts can't be read: the products can still be set up.
+    renderApp(
+      '/o/a/start?step=products',
+      world({ tenantAdmin: true, products, more: { ...more, 'GET /api/v1/plugins': () => json({}, 500) } }),
+    );
+    expect(await screen.findByRole('heading', { level: 3, name: 'shelf.name' })).toBeTruthy();
   });
 
   it('offers importing and adding people right after the company step set People up', async () => {

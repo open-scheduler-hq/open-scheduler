@@ -1,11 +1,12 @@
 /** `/sign-up`, when the installation allows it, and `/sign-up/check-email`. */
-import { Link, useNavigate } from 'react-router';
+import { useNavigate } from 'react-router';
 import { unwrap } from '../api/problems';
 import { useI18n } from '../i18n/provider';
 import { useClients, useSession } from '../session/session';
 import { Field } from '../ui/field';
 import { Form } from '../ui/form';
 import { Page } from '../ui/page';
+import { PageLinks } from '../ui/page-links';
 
 export function SignUp() {
   const { t } = useI18n();
@@ -29,7 +30,7 @@ export function SignUp() {
   }
 
   return (
-    <Page title={t('app.signUp.title')} className="narrow">
+    <Page title={t('app.signUp.title')} card>
       {status.sign_up ? (
         <Form onSubmit={signUp} submit={t('app.signUp.submit')}>
           <Field name="name" label={t('app.signUp.name')} autoComplete="name" required maxLength={100} />
@@ -47,9 +48,7 @@ export function SignUp() {
       ) : (
         <p>{t('sign_up.closed')}</p>
       )}
-      <p>
-        <Link to="/sign-in">{t('app.signUp.haveAccount')}</Link>
-      </p>
+      <PageLinks links={[{ to: '/sign-in', text: t('app.signUp.haveAccount') }]} />
     </Page>
   );
 }
@@ -57,11 +56,9 @@ export function SignUp() {
 export function CheckEmail() {
   const { t } = useI18n();
   return (
-    <Page title={t('app.checkEmail.title')} className="narrow">
+    <Page title={t('app.checkEmail.title')} card>
       <p>{t('app.checkEmail.text')}</p>
-      <p>
-        <Link to="/sign-in">{t('app.signUp.haveAccount')}</Link>
-      </p>
+      <PageLinks links={[{ to: '/sign-in', text: t('app.signUp.haveAccount') }]} />
     </Page>
   );
 }

@@ -4,13 +4,14 @@
  * Once set up, a signed-in person who opens it goes to their organization.
  */
 import { useState } from 'react';
-import { Link, Navigate } from 'react-router';
+import { Navigate } from 'react-router';
 import { unwrap } from '../api/problems';
 import { useI18n } from '../i18n/provider';
 import { useClients, useSession } from '../session/session';
 import { Field } from '../ui/field';
 import { Form } from '../ui/form';
 import { Page } from '../ui/page';
+import { PageLinks } from '../ui/page-links';
 
 export function Setup() {
   const { t } = useI18n();
@@ -27,11 +28,9 @@ export function Setup() {
   if (!status.setup_required) {
     if (session) return <Navigate to="/" replace />;
     return (
-      <Page title={t('app.setup.title')}>
+      <Page title={t('app.setup.title')} card>
         <p>{t('setup.done')}</p>
-        <p>
-          <Link to="/sign-in">{t('app.signIn.submit')}</Link>
-        </p>
+        <PageLinks links={[{ to: '/sign-in', text: t('app.signIn.submit') }]} />
       </Page>
     );
   }
@@ -54,7 +53,7 @@ export function Setup() {
   }
 
   return (
-    <Page title={t('app.setup.title')}>
+    <Page title={t('app.setup.title')} card>
       <p>{t('app.setup.text')}</p>
       <Form onSubmit={setUp} submit={t('app.setup.submit')} codeFields={{ 'setup.code_invalid': 'code' }}>
         <Field

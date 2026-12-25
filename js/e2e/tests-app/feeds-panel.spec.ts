@@ -27,6 +27,9 @@ test('the calendar feeds panel reads apart, fits a phone, and keeps the keyboard
   const panel = page.locator('.settings-panel');
   const row = panel.locator('li.os-ics-feed').filter({ hasText: name });
   await expect(row).toBeVisible();
+  // The settings' sections are one line on a phone: the open one is in sight, though it comes last, with its plugin.
+  const sections = page.getByRole('navigation', { name: t('app.settings.title') });
+  await expect(sections.getByRole('link', { name: t('ui.ics.feeds_title'), exact: true })).toBeInViewport({ ratio: 1 });
   await expect(row.locator('.os-ics-feed-meta')).toContainText(`${t('ui.ics.mine')} · ${t('ui.ics.feeds_busy')}`);
 
   const rotate = row.getByRole('button', { name: t('ui.ics.rotate'), exact: true });

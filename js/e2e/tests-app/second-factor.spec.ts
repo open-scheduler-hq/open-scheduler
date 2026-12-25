@@ -40,7 +40,7 @@ test('Frank turns the second factor on, and signs in with his password and a cod
   // He sets it up: the page shows a QR code and the secret, which his app (here: totp.ts) reads.
   await page.getByRole('button', { name: t('app.totp.setUp'), exact: true }).click();
   await expect(page.getByRole('img', { name: t('app.totp.qr') })).toBeVisible();
-  const secret = (await page.locator('code.secret').textContent()) ?? '';
+  const secret = (await page.getByRole('code').textContent()) ?? '';
   expect(secret.replace(/\s/g, '')).toMatch(/^[A-Z2-7]{16,}=*$/);
   const enrolled = stepAt();
   await page.getByLabel(t('app.secondFactor.code')).fill(codeAt(secret, enrolled));
@@ -48,7 +48,7 @@ test('Frank turns the second factor on, and signs in with his password and a cod
 
   // His recovery codes show once; he saves them.
   await expect(page.getByText(t('app.totp.codesText'))).toBeVisible();
-  await expect(page.locator('.recovery-codes .codes code')).toHaveCount(10);
+  await expect(page.getByRole('list', { name: t('app.totp.codes') }).getByRole('listitem')).toHaveCount(10);
   await page.getByRole('button', { name: t('app.totp.saved'), exact: true }).click();
   await expect(page.getByText(t('app.totp.onText'))).toBeVisible();
 

@@ -5,7 +5,11 @@
  * and their leave (kept as the product used last: the organization's page goes there while Planning shows, else to
  * the first product by id).
  */
-
+import ArrowForwardOutlined from '@mui/icons-material/ArrowForwardOutlined';
+import Button from '@mui/material/Button';
+import Card from '@mui/material/Card';
+import { styled } from '@mui/material/styles';
+import Typography from '@mui/material/Typography';
 import type { Problem } from '@open-scheduler/core';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
@@ -14,7 +18,21 @@ import type { SampleOrganizationOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients, useSignedIn } from '../session/session';
+import { Notice } from '../ui/notice';
 import { browserStorage, rememberProduct } from './remembered';
+
+/** Apart from the products above it: an offer, not one of them. */
+const SampleCard = styled(Card)({
+  display: 'grid',
+  justifyItems: 'start',
+  gap: 14,
+  maxWidth: '44rem',
+  marginTop: 32,
+  padding: 18,
+  '& > .MuiAlert-root': { justifySelf: 'stretch' },
+}) as typeof Card;
+
+const SampleText = styled('p')({ margin: 0, color: 'var(--mui-palette-text-secondary)' });
 
 /** The product a sample company opens on. */
 const FIRST_PRODUCT = 'products.planning';
@@ -57,37 +75,40 @@ export function SamplePanel() {
   };
 
   return (
-    <section className="admin-section sample-panel" aria-labelledby="sample-title">
-      <h2 id="sample-title">{t('app.sample.title')}</h2>
+    <SampleCard component="section" aria-labelledby="sample-title">
+      <Typography variant="h2" id="sample-title">
+        {t('app.sample.title')}
+      </Typography>
       {found.member && found.id ? (
         <>
           {found.incomplete && (
-            <>
-              <p role="status">{t('app.sample.incomplete')}</p>
-              <button type="button" className="button" disabled={busy} onClick={() => void make()}>
-                {t('app.sample.finish')}
-              </button>
-            </>
+            <Notice
+              kind="warning"
+              role="status"
+              action={
+                <Button size="small" variant="text" loading={busy} onClick={() => void make()}>
+                  {t('app.sample.finish')}
+                </Button>
+              }
+            >
+              {t('app.sample.incomplete')}
+            </Notice>
           )}
-          <p>
-            <Link to={`/o/${encodeURIComponent(found.id)}`}>{t('app.sample.open')}</Link>
-          </p>
+          <Button component={Link} to={`/o/${encodeURIComponent(found.id)}`} endIcon={<ArrowForwardOutlined />}>
+            {t('app.sample.open')}
+          </Button>
         </>
       ) : found.admins.length > 0 ? (
-        <p>{t('app.sample.askAdmins', { names: found.admins.join(', ') })}</p>
+        <SampleText>{t('app.sample.askAdmins', { names: found.admins.join(', ') })}</SampleText>
       ) : (
         <>
-          <p>{t('app.sample.text')}</p>
-          <button type="button" className="button" disabled={busy} onClick={() => void make()}>
+          <SampleText>{t('app.sample.text')}</SampleText>
+          <Button loading={busy} onClick={() => void make()}>
             {t('app.sample.try')}
-          </button>
+          </Button>
         </>
       )}
-      {refusal && (
-        <p className="notice problem" role="alert">
-          {translator.formatProblem(refusal)}
-        </p>
-      )}
-    </section>
+      {refusal && <Notice kind="error">{translator.formatProblem(refusal)}</Notice>}
+    </SampleCard>
   );
 }

@@ -135,10 +135,10 @@ test('Alice asks for vacation, Bob approves it, and Alice sees it confirmed', as
   }).toPass({ timeout: 15_000 });
   await bell.click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('app.inbox.title'));
-  await page.locator('.inbox-open').filter({ hasText: APPROVED_NOTICE[language] }).first().click();
+  await page.getByRole('main').getByRole('button', { name: APPROVED_NOTICE[language] }).first().click();
   await expect(page).toHaveURL(new RegExp(`/o/${org}/bookings/${booking.id}$`));
-  await expect(page.locator('.booking-status')).toHaveText(t('app.status.confirmed'));
-  if (language === 'de') await expect(page.locator('.booking-status')).toHaveText('Bestätigt');
+  await expect(page.getByRole('main').getByText(t('app.status.confirmed'), { exact: true })).toBeVisible();
+  if (language === 'de') await expect(page.getByRole('main').getByText('Bestätigt', { exact: true })).toBeVisible();
 
   if (project === 'chromium') {
     // The list view shows it confirmed too.

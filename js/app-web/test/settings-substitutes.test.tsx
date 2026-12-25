@@ -6,6 +6,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pluginOut } from './admin';
+import { choose, mouse, setDay } from './controls';
 import { type FakeRequest, json, productsMessages, refused } from './fake-api';
 import { apiFor, renderApp, sessionOut } from './render';
 
@@ -101,6 +102,54 @@ describe('the substitutes', () => {
       note: null,
     });
     expect(seen[0]?.headers.get('X-Open-Scheduler-Organization')).toBe('a');
+  });
+
+  it('offers a new one once the list is read, so the button never moves away from under a press', async () => {
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const read = async () => {
+      await held;
+      return json({ items: [], next_cursor: null, users: {} });
+    };
+    renderApp(PAGE, api({ 'GET /api/v1/approval-substitutes': read }));
+    await screen.findByRole('heading', { level: 1, name: 'Stand-ins while I’m away' });
+    expect(screen.queryByRole('button', { name: 'Add a substitute' })).toBeNull(); // its place isn't known yet
+    answer();
+    await screen.findByText('No substitutes.');
+    expect(screen.getAllByRole('button', { name: 'Add a substitute' })).toHaveLength(1);
+  });
+
+  it('adds one with a mouse: the workspace from its list, the days typed key by key', async () => {
+    mouse();
+    const seen: FakeRequest[] = [];
+    renderApp(
+      PAGE,
+      api({
+        'POST /api/app/v1/organization/member-lookup': () => json({ id: 'u-dana', name: 'Dana' }),
+        'POST /api/v1/approval-substitutes': (request) => {
+          seen.push(request);
+          return json(row({ id: 'as-3', substitute_id: 'u-dana' }), 201);
+        },
+      }),
+    );
+    const mine = (await screen.findByText('Holidays')).closest('li') as HTMLElement;
+    await within(mine).findByText('Team'); // the workspaces are read, so the list has them
+    fireEvent.click(screen.getByRole('button', { name: 'Add a substitute' }));
+    fireEvent.change(screen.getByLabelText('Colleague’s email'), { target: { value: 'dana@x.example' } });
+    await choose(screen.getByLabelText('Workspace'), 'Team');
+    await setDay(screen.getByRole('group', { name: 'First day' }), '2026-12-21');
+    await setDay(screen.getByRole('group', { name: 'Last day' }), '2027-01-03');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(seen).toHaveLength(1));
+    expect(seen[0]?.body).toEqual({
+      substitute_id: 'u-dana',
+      workspace_id: 'w-1',
+      start: '2026-12-21',
+      end: '2027-01-03',
+      note: null,
+    });
   });
 
   it('adds one for all workspaces, and says when the email is nobody it knows', async () => {
@@ -274,20 +323,18 @@ describe('the substitutes', () => {
     });
     const looked: FakeRequest[] = [];
     const seen: FakeRequest[] = [];
-    renderApp(
-      PAGE,
-      api({
-        'GET /api/v1/me': async () => (await me).clone(), // the shell asks too
-        'POST /api/app/v1/organization/member-lookup': (request) => {
-          looked.push(request);
-          return json({ id: 'u-dana', name: 'Dana' });
-        },
-        'POST /api/v1/approval-substitutes': (request) => {
-          seen.push(request);
-          return json(row({ id: 'as-3', substitute_id: 'u-dana' }), 201);
-        },
-      }),
-    );
+    const fake = api({
+      'GET /api/v1/me': async () => (await me).clone(), // the shell asks too
+      'POST /api/app/v1/organization/member-lookup': (request) => {
+        looked.push(request);
+        return json({ id: 'u-dana', name: 'Dana' });
+      },
+      'POST /api/v1/approval-substitutes': (request) => {
+        seen.push(request);
+        return json(row({ id: 'as-3', substitute_id: 'u-dana' }), 201);
+      },
+    });
+    renderApp(PAGE, fake);
     fireEvent.click(await screen.findByRole('button', { name: 'Add a substitute' }));
     fireEvent.change(screen.getByLabelText('Colleague’s email'), { target: { value: 'dana@x.example' } });
     answer(json({ id: 'u-alice', groups: [], tenant_admin: true }));
@@ -299,7 +346,10 @@ describe('the substitutes', () => {
     await waitFor(() => expect(seen).toHaveLength(1));
     expect(looked.map((request) => request.body)).toEqual([{ email: 'dana@x.example' }]);
     expect(seen[0]?.body).toMatchObject({ substitute_id: 'u-dana' });
-    // Opened now, the form picks people by name.
+    // Opened now, once the list is read again, the form picks people by name.
+    const reads = () =>
+      fake.requests.filter(({ method, path }) => method === 'GET' && path === '/api/v1/approval-substitutes');
+    await waitFor(() => expect(reads()).toHaveLength(2));
     fireEvent.click(await screen.findByRole('button', { name: 'Add a substitute' }));
     expect(screen.getByRole('combobox', { name: 'Substitute' })).toBeTruthy();
     expect(screen.queryByLabelText('Colleague’s email')).toBeNull();

@@ -10,6 +10,7 @@
  *   there: then the workspace page stays, with what it says once the person has acted, until their next visit.
  * - `Landing`: `/o/<org>`: the product used last, else the only or first one, else the workspaces.
  */
+import { styled } from '@mui/material/styles';
 import { createElement, useEffect, useState } from 'react';
 import { Navigate, useLocation, useNavigationType, useParams } from 'react-router';
 import { useI18n } from '../i18n/provider';
@@ -20,6 +21,7 @@ import { WorkspacesPage } from '../pages/workspaces';
 import { keyOrText, usePlugins } from '../plugins/load';
 import { useSignedIn } from '../session/session';
 import { Loaded } from '../ui/loaded';
+import { Page, wideEdges } from '../ui/page';
 import { BUILTIN_BASES, builtinProduct, DATED_PAGES, productBase, productPagePath } from './addresses';
 import { Checklist } from './checklist';
 import { EQUIPMENT_PAGES } from './equipment/pages';
@@ -33,13 +35,16 @@ const BUILTIN_PAGES = new Map(Object.entries({ ...LEAVE_PAGES, ...EQUIPMENT_PAGE
 
 const GENERIC_VIEWS: readonly WorkspaceView[] = ['timeline', 'calendar', 'list'];
 
+/** With the edges of the page that comes. */
+const LoadingMain = styled('main')(({ theme }) => wideEdges(theme));
+
 function Loading() {
   return (
-    <main className="page">
+    <LoadingMain className="page">
       <Loaded loading problem={null} reload={() => undefined}>
         {null}
       </Loaded>
-    </main>
+    </LoadingMain>
   );
 }
 
@@ -68,6 +73,7 @@ export function ProductRoute(props: { base?: string }) {
 function ProductPage(props: { organization: string; shown: ShownProduct; pageId: string }) {
   const { t } = useI18n();
   const { session } = useSignedIn();
+  const shell = useShell();
   const { shown, organization } = props;
   const page = shown.pages.find((item) => item.id === props.pageId);
   useEffect(() => {
@@ -79,6 +85,9 @@ function ProductPage(props: { organization: string; shown: ShownProduct; pageId:
   const title = keyOrText(t, page.label);
   const Builtin =
     delivery.kind === 'builtin' && typeof delivery.page === 'string' ? BUILTIN_PAGES.get(delivery.page) : undefined;
+  // A plugin's page has its name from the plugin's texts: until those are read, there would only be its code to show.
+  // The built-in pages don't wait: they read what they show meanwhile, and keep it when the texts come.
+  if (!Builtin && title === page.label && shell?.named === false) return <Loading />;
   let body = <NotFound />;
   if (delivery.kind === 'generic' && GENERIC_VIEWS.includes(delivery.view as WorkspaceView)) {
     body = <WorkspacePage workspace={shown.workspace} view={delivery.view as WorkspaceView} title={title} />;
@@ -102,10 +111,9 @@ function ElementPage(props: { organization: string; workspace: string; tag: stri
   if (!plugins.ready) return <Loading />;
   if (customElements.get(props.tag) === undefined) return <NotFound />;
   return (
-    <main className="page product-element-page">
-      <h1>{props.title}</h1>
+    <Page title={props.title} wide>
       {createElement(props.tag, { organization: props.organization, workspace: props.workspace })}
-    </main>
+    </Page>
   );
 }
 

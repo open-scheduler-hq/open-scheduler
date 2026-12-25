@@ -196,6 +196,42 @@ describe('a product’s names', () => {
     expect(document.body.textContent).not.toContain('shelf.');
   });
 
+  it('name a product’s page once its texts are read, not by their code', async () => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const more = {
+      'GET /api/v1/plugins': async () => {
+        await held;
+        return json([
+          {
+            name: 'shelf',
+            version: '1.0.0',
+            builtin: false,
+            routes: false,
+            permissions: [],
+            field_types: [],
+            rule_kinds: [],
+            templates: [],
+            messages: WORDS,
+            notice_kinds: [],
+            channels: [],
+            ui: null,
+          },
+        ]);
+      },
+    };
+    renderApp('/o/a/p/shelf.desks', world({ products, more }));
+    await waitFor(() => expect(screen.getByRole('main').textContent).toContain('Loading'));
+    await new Promise((resolve) => setTimeout(resolve, 150)); // every other read has answered
+    expect(document.body.textContent).not.toContain('shelf.');
+    expect(document.title).not.toContain('shelf.');
+    release();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Desk board' })).toBeTruthy();
+    expect(document.title).toContain('Desk board');
+  });
+
   it('are shown as the server wrote them when the texts can’t be read', async () => {
     renderApp('/o/a/w/w-team', world({ products, more: { 'GET /api/v1/plugins': () => json({}, 500) } }));
     expect(await within(await sidebar()).findByRole('link', { name: 'shelf.board' })).toBeTruthy();

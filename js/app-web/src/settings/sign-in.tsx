@@ -3,17 +3,24 @@
  * use, and "Unlink"; "Link <provider>" for each other provider the installation offers, which goes to it and comes back
  * here. Both go through a confirmation; the server refuses to unlink the last way to sign in, which shows in its words.
  */
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
 import type { Problem } from '@open-scheduler/core';
 import { useState } from 'react';
 import { problemOf, unwrap } from '../api/problems';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
+import { Rows } from '../reads/rows';
 import { away } from '../routing/away';
 import { useClients, useSession } from '../session/session';
+import { Actions } from '../ui/actions';
+import { Empty } from '../ui/empty';
 import { Loaded } from '../ui/loaded';
+import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
 import { timeAgo } from '../ui/when';
 import { useConfirm } from './confirm';
+import { SettingText } from './row';
 
 const HERE = '/settings/sign-in';
 
@@ -57,52 +64,51 @@ export function SignInMethodsPage() {
       away.go(found.redirect);
     });
 
+  const links = others.length > 0 && (
+    <Actions>
+      {others.map((provider) => (
+        <Button
+          key={provider.slug}
+          disabled={busy}
+          onClick={() => void link(provider.slug)}
+          sx={{ whiteSpace: 'normal' }} // a provider's name may be long
+        >
+          {t('app.signInMethods.link', { provider: provider.name })}
+        </Button>
+      ))}
+    </Actions>
+  );
   return (
     <Page title={t('app.settings.signIn')}>
       {refusal && (
-        <p className="notice problem" role="alert">
-          {translator.formatProblem(refusal)}
-        </p>
+        <Box sx={{ mb: 2 }}>
+          <Notice kind="error">{translator.formatProblem(refusal)}</Notice>
+        </Box>
       )}
       <Loaded loading={state.loading} problem={state.problem} reload={state.reload}>
         {items.length === 0 ? (
-          <p>{t('app.signInMethods.none')}</p>
+          <Empty title={t('app.signInMethods.none')} action={links} />
         ) : (
-          <ul className="settings-list">
-            {items.map((item) => (
-              <li key={item.id} className="settings-row">
-                <div className="settings-row-main">
-                  <strong>{item.name}</strong>
-                  <p className="settings-meta">
+          <Box sx={{ display: 'grid', gap: 2 }}>
+            <Rows>
+              {items.map((item) => (
+                <li key={item.id}>
+                  <SettingText title={item.name}>
                     {item.email && <span>{item.email}</span>}
                     <span>
                       {item.last_used_at
                         ? t('app.signInMethods.lastUsed', { when: timeAgo(item.last_used_at, tag, zone) })
                         : t('app.signInMethods.neverUsed')}
                     </span>
-                  </p>
-                </div>
-                <button type="button" className="button" disabled={busy} onClick={() => void unlink(item.id)}>
-                  {t('app.signInMethods.unlink')}
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-        {others.length > 0 && (
-          <div className="settings-actions">
-            {others.map((provider) => (
-              <button
-                key={provider.slug}
-                type="button"
-                className="button"
-                disabled={busy}
-                onClick={() => void link(provider.slug)}
-              >
-                {t('app.signInMethods.link', { provider: provider.name })}
-              </button>
-            ))}
-          </div>
+                  </SettingText>
+                  <Button disabled={busy} onClick={() => void unlink(item.id)}>
+                    {t('app.signInMethods.unlink')}
+                  </Button>
+                </li>
+              ))}
+            </Rows>
+            {links}
+          </Box>
         )}
       </Loaded>
     </Page>

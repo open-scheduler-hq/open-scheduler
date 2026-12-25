@@ -6,9 +6,15 @@
  * its times are in the product's zone (M10 spec §6.3), not the viewer's: named at the top when it isn't the viewer's,
  * as an item's page does.
  */
+import Box from '@mui/material/Box';
+import Card from '@mui/material/Card';
+import Chip from '@mui/material/Chip';
+import { styled } from '@mui/material/styles';
+import Typography from '@mui/material/Typography';
 import type { ApiClient, Booking, BookingAction, BookingType, Messages, User } from '@open-scheduler/core';
 import { useState } from 'react';
 import { useParams } from 'react-router';
+import { StatusLine } from '../admin/status-line';
 import { unwrap } from '../api/problems';
 import { type ApiState, useApi } from '../api/use-api';
 import { useI18n, WordsProvider } from '../i18n/provider';
@@ -19,9 +25,12 @@ import { Described } from '../reads/describe';
 import { HandoverActions, HandoverState } from '../reads/handover-actions';
 import { type Names, readNames } from '../reads/names';
 import { readAll } from '../reads/pages';
+import { StatusChip } from '../reads/rows';
 import { useClients, useSignedIn } from '../session/session';
+import { Empty } from '../ui/empty';
 import { Loaded } from '../ui/loaded';
 import { Page } from '../ui/page';
+import { Quote } from '../ui/quote';
 import { NotFound } from './not-found';
 
 export const HISTORY_PAGE = 200;
@@ -156,7 +165,7 @@ function BookingView(props: {
   if (state.problem?.status === 403) {
     return (
       <Page title={t('app.booking.title')}>
-        <p>{t('app.booking.private')}</p>
+        <Empty title={t('app.booking.private')} />
       </Page>
     );
   }
@@ -170,69 +179,113 @@ function BookingView(props: {
       : t('app.booking.title');
   return (
     <Page title={title}>
-      <p className="list-note" role="status">
-        {note}
-      </p>
+      <StatusLine>{note}</StatusLine>
       <Loaded loading={state.loading} problem={state.problem} reload={state.reload}>
         {booking && data && (
-          <>
-            {props.zone && <p className="field-hint">{t('app.booking.zone', { zone: props.zone })}</p>}
-            <p>
-              <span className={`booking-status status-${booking.status}`}>{t(`app.status.${booking.status}`)}</span>
-              {booking.tentative === true && <span className="tag">{t('app.booking.tentative')}</span>}
-            </p>
-            <HandoverState
-              booking={booking}
-              who={(person) =>
-                !person
-                  ? t('app.history.someone')
-                  : person === session.user.id
-                    ? session.user.display_name || session.user.email
-                    : (data.names.user(person) ?? t('app.history.someone'))
-              }
-            />
-            <Described item={booking} names={data.names} organization={org} personless={personless} />
-            <DecisionActions
-              canDecide={booking.status === 'requested' && data.allowed?.includes('approve') === true}
-              canCancel={
-                (booking.status === 'requested' || booking.status === 'confirmed') &&
-                (data.allowed === null || data.allowed.includes('cancel'))
-              }
-              decide={(decision, comment) => decideBooking(library, booking.id, decision, booking.version, comment)}
-              onDecided={(_, result) => {
-                setNote(null);
-                setChanged(result as Booking);
-                state.reload();
-              }}
-              onStale={() => {
-                setChanged(null);
-                setNote(t('app.booking.changed'));
-                state.reload();
-              }}
-            />
-            <HandoverActions
-              library={library}
-              booking={booking}
-              // The read's actions once the reread shows the answer's version or a newer one.
-              allowed={booking === read ? data.allowed : null}
-              onDone={(result) => {
-                setNote(null);
-                setChanged(result);
-                state.reload();
-              }}
-              onStale={() => {
-                setChanged(null);
-                setNote(t('app.booking.changed'));
-                state.reload();
-              }}
-            />
+          <Beside>
+            <BookingCard>
+              <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
+                <StatusChip status={booking.status} />
+                {booking.tentative === true && (
+                  <Chip size="small" variant="outlined" label={t('app.booking.tentative')} />
+                )}
+                {props.zone && (
+                  <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                    {t('app.booking.zone', { zone: props.zone })}
+                  </Typography>
+                )}
+              </Box>
+              <HandoverState
+                booking={booking}
+                who={(person) =>
+                  !person
+                    ? t('app.history.someone')
+                    : person === session.user.id
+                      ? session.user.display_name || session.user.email
+                      : (data.names.user(person) ?? t('app.history.someone'))
+                }
+              />
+              <Described item={booking} names={data.names} organization={org} personless={personless} />
+              <DecisionActions
+                canDecide={booking.status === 'requested' && data.allowed?.includes('approve') === true}
+                canCancel={
+                  (booking.status === 'requested' || booking.status === 'confirmed') &&
+                  (data.allowed === null || data.allowed.includes('cancel'))
+                }
+                decide={(decision, comment) => decideBooking(library, booking.id, decision, booking.version, comment)}
+                onDecided={(_, result) => {
+                  setNote(null);
+                  setChanged(result as Booking);
+                  state.reload();
+                }}
+                onStale={() => {
+                  setChanged(null);
+                  setNote(t('app.booking.changed'));
+                  state.reload();
+                }}
+              />
+              <HandoverActions
+                library={library}
+                booking={booking}
+                // The read's actions once the reread shows the answer's version or a newer one.
+                allowed={booking === read ? data.allowed : null}
+                onDone={(result) => {
+                  setNote(null);
+                  setChanged(result);
+                  state.reload();
+                }}
+                onStale={() => {
+                  setChanged(null);
+                  setNote(t('app.booking.changed'));
+                  state.reload();
+                }}
+              />
+            </BookingCard>
             <History history={data.history} names={data.names} type={data.names.bookingType(booking.booking_type_id)} />
-          </>
+          </Beside>
         )}
       </Loaded>
     </Page>
   );
 }
+
+/** What it is and what may be done with it; the history stands beside it where the window has the room. */
+export const BookingCard = styled(Card)({ display: 'grid', gap: 18, maxWidth: '46rem', padding: 20 });
+
+const Beside = styled('div')(({ theme }) => ({
+  display: 'grid',
+  gap: 24,
+  alignItems: 'start',
+  [theme.breakpoints.up('lg')]: { gridTemplateColumns: 'minmax(0, 46rem) minmax(0, 1fr)' },
+}));
+
+/** One line down the entries' left, a dot on it for each. */
+const Entries = styled('ol')({
+  margin: 0,
+  padding: 0,
+  listStyle: 'none',
+  '& > li': { position: 'relative', paddingInlineStart: 22, paddingBottom: 16, overflowWrap: 'anywhere' },
+  '& > li:last-of-type': { paddingBottom: 0 },
+  '& > li::before': {
+    content: '""',
+    position: 'absolute',
+    insetInlineStart: 0,
+    top: 7,
+    width: 8,
+    height: 8,
+    borderRadius: '50%',
+    backgroundColor: 'var(--mui-palette-control-hover)',
+  },
+  '& > li:not(:last-of-type)::after': {
+    content: '""',
+    position: 'absolute',
+    insetInlineStart: 3.5,
+    top: 19,
+    bottom: -3,
+    width: 1,
+    backgroundColor: 'var(--mui-palette-control-border)',
+  },
+});
 
 interface HistoryEntry {
   id: string;
@@ -277,16 +330,27 @@ function History(props: { history: HistoryEntry[]; names: Names; type: BookingTy
     return entry.on_behalf_of ? `${what} ${t('app.history.on_behalf_of', { name: who(entry.on_behalf_of) })}` : what;
   };
   return (
-    <section className="history">
-      <h2>{t('app.history.title')}</h2>
-      <ol>
+    <section aria-labelledby="history-title">
+      <Typography variant="h2" id="history-title" sx={{ mb: 1.5 }}>
+        {t('app.history.title')}
+      </Typography>
+      {/* Safari reads a list without its numbers as one only when it says so. */}
+      <Entries role="list">
         {props.history.map((entry) => (
           <li key={entry.id}>
-            <time dateTime={entry.created_at}>{when.format(new Date(entry.created_at))}</time> {said(entry)}
-            {entry.comment && <blockquote>{entry.comment}</blockquote>}
+            <Typography
+              component="time"
+              variant="body2"
+              dateTime={entry.created_at}
+              sx={{ display: 'block', color: 'text.secondary' }}
+            >
+              {when.format(new Date(entry.created_at))}
+            </Typography>{' '}
+            <span>{said(entry)}</span>
+            {entry.comment && <Quote as="blockquote">{entry.comment}</Quote>}
           </li>
         ))}
-      </ol>
+      </Entries>
     </section>
   );
 }

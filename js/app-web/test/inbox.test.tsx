@@ -44,7 +44,7 @@ function api(routes: Parameters<typeof apiFor>[2] = {}, session = sessionOut()) 
   });
 }
 
-const items = () => screen.getAllByRole('listitem').filter((item) => item.classList.contains('inbox-item'));
+const items = () => within(screen.getByRole('list', { name: 'Notifications' })).getAllByRole('listitem');
 
 describe('the inbox', () => {
   it("reads the notices in the person's language and zone", async () => {

@@ -3,22 +3,31 @@
  * its end; "New token" makes one (through a confirmation) in an organization of the person's, and shows it once, with
  * "Copy"; "Revoke" stops one at once, after asking.
  */
+import AddOutlined from '@mui/icons-material/AddOutlined';
+import Button from '@mui/material/Button';
+import Card from '@mui/material/Card';
+import Chip from '@mui/material/Chip';
+import { styled } from '@mui/material/styles';
 import type { Problem } from '@open-scheduler/core';
 import { fromWallClock } from '@open-scheduler/core';
 import { useState } from 'react';
 import { problemOf, unwrap } from '../api/problems';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
+import { Rows } from '../reads/rows';
 import { useClients, useSignedIn } from '../session/session';
 import { ConfirmButton } from '../ui/confirm-button';
 import { DayField } from '../ui/day-field';
-import { Field, SelectField } from '../ui/field';
+import { Empty } from '../ui/empty';
+import { CheckboxField, Field, SelectField } from '../ui/field';
 import { Form } from '../ui/form';
 import { Loaded } from '../ui/loaded';
+import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
 import { ShownOnce } from '../ui/shown-once';
 import { timeAgo } from '../ui/when';
 import { useConfirm } from './confirm';
+import { SettingText } from './row';
 
 /** The end of the day `date` (`YYYY-MM-DD`) in `zone`: the next day's midnight there. */
 export function endOfDay(date: string, zone: string): string {
@@ -66,66 +75,67 @@ export function TokensPage() {
     }
   };
 
+  // Its place is under what isn't there yet, else at the top: nowhere until the list is read, so it never moves away
+  // from under a press.
+  const none = !state.loading && state.problem === null && items.length === 0;
+  const start = !making && (
+    <Button
+      variant="contained"
+      color="primary"
+      startIcon={<AddOutlined />}
+      onClick={() => {
+        setMaking(true);
+        setMade(null);
+      }}
+    >
+      {t('app.tokens.new')}
+    </Button>
+  );
   return (
-    <Page title={t('app.settings.tokens')}>
-      <p>{t('app.tokens.intro')}</p>
-      {made && <ShownOnce label={t('app.tokens.made')} value={made} note={t('app.tokens.shownOnce')} />}
-      {refusal && (
-        <p className="notice problem" role="alert">
-          {translator.formatProblem(refusal)}
-        </p>
-      )}
-      {making ? (
-        <Form
-          onSubmit={make}
-          submit={t('app.tokens.make')}
-          codeFields={{ 'token.ends_invalid': 'ends', 'organization.not_member': 'organization' }}
-          actions={
-            <button type="button" className="button" onClick={() => setMaking(false)}>
-              {t('app.cancel')}
-            </button>
-          }
-        >
-          <Field name="name" label={t('app.tokens.name')} required maxLength={200} autoComplete="off" />
-          <SelectField
-            name="organization"
-            label={t('app.tokens.organization')}
-            defaultValue={preferred}
-            options={session.organizations.map((organization) => ({
-              value: organization.id,
-              label: organization.name,
-            }))}
-          />
-          <div className="field field-check">
-            <label>
-              <input type="checkbox" name="read_only" /> {t('app.tokens.readOnly')}
-            </label>
-          </div>
-          <DayField name="ends" label={t('app.tokens.lastDay')} hint={t('app.tokens.lastDayHint')} />
-        </Form>
-      ) : (
-        <button
-          type="button"
-          className="button primary"
-          onClick={() => {
-            setMaking(true);
-            setMade(null);
-          }}
-        >
-          {t('app.tokens.new')}
-        </button>
-      )}
-      <Loaded loading={state.loading} problem={state.problem} reload={state.reload}>
-        {items.length === 0 ? (
-          <p>{t('app.tokens.none')}</p>
-        ) : (
-          <ul className="settings-list">
-            {items.map((item) => (
-              <li key={item.id} className="settings-row">
-                <div className="settings-row-main">
-                  <strong>{item.name}</strong>
-                  <span className="tag">{t(item.read_only ? 'app.tokens.readOnly' : 'app.tokens.mayChange')}</span>
-                  <p className="settings-meta">
+    <Page title={t('app.settings.tokens')} subtitle={t('app.tokens.intro')} actions={!state.loading && !none && start}>
+      <Stack>
+        {made && <ShownOnce label={t('app.tokens.made')} value={made} note={t('app.tokens.shownOnce')} />}
+        {refusal && <Notice kind="error">{translator.formatProblem(refusal)}</Notice>}
+        {making && (
+          <Card sx={{ p: 2.5 }}>
+            <Form
+              onSubmit={make}
+              submit={t('app.tokens.make')}
+              codeFields={{ 'token.ends_invalid': 'ends', 'organization.not_member': 'organization' }}
+              actions={<Button onClick={() => setMaking(false)}>{t('app.cancel')}</Button>}
+            >
+              <Field name="name" label={t('app.tokens.name')} required maxLength={200} autoComplete="off" />
+              <SelectField
+                name="organization"
+                label={t('app.tokens.organization')}
+                defaultValue={preferred}
+                options={session.organizations.map((organization) => ({
+                  value: organization.id,
+                  label: organization.name,
+                }))}
+              />
+              <CheckboxField name="read_only" label={t('app.tokens.readOnly')} />
+              <DayField name="ends" label={t('app.tokens.lastDay')} hint={t('app.tokens.lastDayHint')} />
+            </Form>
+          </Card>
+        )}
+        <Loaded loading={state.loading} problem={state.problem} reload={state.reload}>
+          {none ? (
+            !making && <Empty title={t('app.tokens.none')} action={start} />
+          ) : (
+            <Rows>
+              {items.map((item) => (
+                <li key={item.id}>
+                  <SettingText
+                    title={item.name}
+                    chip={
+                      <Chip
+                        size="small"
+                        variant="outlined"
+                        label={t(item.read_only ? 'app.tokens.readOnly' : 'app.tokens.mayChange')}
+                      />
+                    }
+                  >
                     <span>{item.organization_name}</span>
                     <code>osat_{item.hint}…</code>
                     <span>
@@ -138,18 +148,20 @@ export function TokensPage() {
                         ? t('app.tokens.ends', { date: dates.format(new Date(item.ends_at)) })
                         : t('app.tokens.endless')}
                     </span>
-                  </p>
-                </div>
-                <ConfirmButton
-                  label={t('app.tokens.revoke')}
-                  confirm={t('app.tokens.revokeConfirm')}
-                  onConfirm={() => void revoke(item.id)}
-                />
-              </li>
-            ))}
-          </ul>
-        )}
-      </Loaded>
+                  </SettingText>
+                  <ConfirmButton
+                    label={t('app.tokens.revoke')}
+                    confirm={t('app.tokens.revokeConfirm')}
+                    onConfirm={() => void revoke(item.id)}
+                  />
+                </li>
+              ))}
+            </Rows>
+          )}
+        </Loaded>
+      </Stack>
     </Page>
   );
 }
+
+const Stack = styled('div')({ display: 'grid', gap: 20 });

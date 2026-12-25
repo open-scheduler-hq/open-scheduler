@@ -50,8 +50,11 @@ describe("a booking's page", () => {
   it('shows the booking, its history and a link to its workspace at its date', async () => {
     renderApp('/o/a/bookings/b-1', api());
     expect(await screen.findByRole('heading', { level: 1, name: 'Vacation' })).toBeTruthy();
-    expect(await screen.findByText('Enjoy')).toBeTruthy();
-    expect(screen.getByText('Requested', { selector: '.booking-status' })).toBeTruthy();
+    const comment = await screen.findByText('Enjoy');
+    expect(comment.closest('blockquote')).toBeTruthy(); // somebody's own words
+    // A list without its numbers: Safari reads it as one only when it says so.
+    expect(comment.closest('ol')?.getAttribute('role')).toBe('list');
+    expect(screen.getByText('Requested')).toBeTruthy();
     expect(within(screen.getByRole('main')).getByRole('link', { name: 'Team' }).getAttribute('href')).toBe(
       '/o/a/w/w-1?view=timeline&date=2026-12-21',
     );
@@ -63,13 +66,13 @@ describe("a booking's page", () => {
       '/o/a/bookings/b-1',
       api({ 'GET /api/v1/bookings/{booking_id}': () => json({ ...booking(), tentative: true }) }),
     );
-    expect(await screen.findByText('Tentative', { selector: '.tag' })).toBeTruthy();
+    expect(await screen.findByText('Tentative')).toBeTruthy();
   });
 
   it('marks nothing for a firm booking', async () => {
     renderApp('/o/a/bookings/b-1', api());
-    await screen.findByText('Requested', { selector: '.booking-status' });
-    expect(screen.queryByText('Tentative', { selector: '.tag' })).toBeNull();
+    await screen.findByText('Requested');
+    expect(screen.queryByText('Tentative')).toBeNull();
   });
 
   it('links each resource to its page', async () => {
@@ -91,7 +94,7 @@ describe("a booking's page", () => {
     );
     fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
     await waitFor(() => expect((seen as FakeRequest | null)?.headers.get('If-Match')).toBe('"3"'));
-    expect(await screen.findByText('Confirmed', { selector: '.booking-status' })).toBeTruthy();
+    expect(await screen.findByText('Confirmed')).toBeTruthy();
   });
 
   it('offers only what the person may do: the requester cancels, and neither approves nor declines', async () => {

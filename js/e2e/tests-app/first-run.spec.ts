@@ -139,7 +139,8 @@ for (const run of RUNS) {
         await expect(step).toHaveText(t('app.start.step.products'));
         const card = (named: string) =>
           page
-            .locator('.product-cards > li')
+            .getByRole('main')
+            .getByRole('listitem')
             .filter({ has: page.getByRole('heading', { level: 3, name: named, exact: true }) });
         // The built-in ones and the e2e plugin's (tests/e2e_products.py; §1.4 item 11).
         for (const each of [...Object.values(words.names), words.plugin]) {

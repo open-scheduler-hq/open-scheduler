@@ -47,6 +47,8 @@ packages, the npm packages, the container images and the Helm chart share one ve
   Settings. While you pick another time or amount, the booking dialog no longer goes on saying it's free.
 - **People and Locations are rebuilt with the new parts**, the import of a file too. A reason for refusing a row that
   the app has no words for is shown with its code.
+- **Sign-in and your own pages are rebuilt with the new parts**: the first setup, signing in with its second factor, a
+  forgotten password, invitations, the start page, notifications, a booking's and an item's page, and your settings.
 - The products' pages use the whole window, and "Getting started" is one line over them.
 - What the app prints is dark on white, also while the page is dark.
 - A booking form that `<os-timeline>`, `<os-list>` or `<os-calendar>` opens takes the colors your page set on that

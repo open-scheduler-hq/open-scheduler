@@ -15,21 +15,33 @@ export const ChoiceList = styled('div', { shouldForwardProp: (name) => name !== 
   ({ nested }) => ({ display: 'grid', justifyItems: 'start', ...(nested ? { paddingInlineStart: 28 } : {}) }),
 );
 
-export function ChoiceLine(props: {
-  kind: 'checkbox' | 'radio';
+interface Line {
   name?: string;
   value?: string;
   label: ReactNode;
   /** Under the label, and part of the choice's name. */
   hint?: string | undefined;
-  /** Given, the page holds it; else the form does, from `defaultChecked` on. */
-  checked?: boolean;
-  defaultChecked?: boolean;
   disabled?: boolean;
   /** How deep it lies in the tree it is a choice of: it stands in that far. */
   depth?: number;
   onChange?(checked: boolean): void;
-}) {
+}
+
+/** A box is held by the page (`checked`) or by the form, from `defaultChecked` on. */
+interface Box extends Line {
+  kind: 'checkbox';
+  checked?: boolean;
+  defaultChecked?: boolean;
+}
+
+/** A radio always by the page: nothing tells one that the choice of another took it back, so it would stay drawn. */
+interface OneOf extends Line {
+  kind: 'radio';
+  checked: boolean;
+  defaultChecked?: never;
+}
+
+export function ChoiceLine(props: Box | OneOf) {
   const Control = props.kind === 'radio' ? Radio : Checkbox;
   return (
     <FormControlLabel
