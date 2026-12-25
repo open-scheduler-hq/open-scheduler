@@ -15,7 +15,7 @@ import { useTouch } from '../src/ui/pointer';
 import { ListCell, ListRow, ListTable } from '../src/ui/table';
 import { mouse } from './controls';
 import { renderPart } from './part';
-import { apiFor, renderTree } from './render';
+import { apiFor, renderTree, sessionOut } from './render';
 
 function Shows() {
   return <output>{useTouch() ? 'finger' : 'mouse'}</output>;
@@ -151,7 +151,8 @@ describe('Page', () => {
     const loading = new Promise<void>((resolve) => {
       load = resolve;
     });
-    renderTree('/x', apiFor(null), <LoadsLate loading={loading} />);
+    // Signed in: else the app goes to the sign-in page in the middle of it, which closes the menu.
+    renderTree('/x', apiFor(sessionOut()), <LoadsLate loading={loading} />);
     const user = userEvent.setup();
     const button = await screen.findByRole('button', { name: 'Acme' });
     button.focus();
@@ -174,7 +175,7 @@ describe('Page', () => {
       </Page>,
     );
     const heading = await screen.findByRole('heading', { level: 1, name: 'Approvals' });
-    expect(document.activeElement).toBe(heading);
+    await waitFor(() => expect(document.activeElement).toBe(heading));
     expect(document.title).toBe('Approvals · Open Scheduler');
     const main = screen.getByRole('main');
     expect(within(main).getByText('What waits for you')).toBeTruthy();
