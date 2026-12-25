@@ -178,6 +178,11 @@ test('Alice books Bob at 40 % with a ticket through the UI plugin, and the form 
   const form = sheetForm(page);
   await expect(form.locator('select[name="type"] option:checked')).toHaveText('Allocation');
   await formField(form, 'amount').fill('40');
+  // The wheel scrolls; it doesn't change the number under the pointer.
+  await formField(form, 'amount').hover();
+  await page.mouse.wheel(0, 120);
+  await expect(formField(form, 'amount')).not.toBeFocused();
+  await expect(formField(form, 'amount')).toHaveValue('40');
   const ticketRow = form.locator('.osf-field[data-key="ticket"]');
   const ticket = ticketRow.locator('input');
   await expect(ticket).toHaveAttribute('placeholder', 'ABC-123');

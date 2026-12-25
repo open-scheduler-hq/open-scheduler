@@ -132,6 +132,25 @@ for (const place of PLACES) {
   });
 }
 
+test('the mouse wheel over a number field scrolls the page and leaves the number alone', async ({
+  page,
+  isMobile,
+}, info) => {
+  test.skip(isMobile, 'a phone has no wheel');
+  const t = textsOf('en');
+  const { organization } = await withLeave(`${info.project.name}${info.retry}`);
+  await page.setViewportSize({ width: 1000, height: 500 });
+  await signIn(page, PEOPLE.alice, t);
+  await page.goto(`/o/${organization}/leave/settings`);
+  const most = page.getByLabel(t('app.leave.settings.maxAwayPeople'), { exact: true });
+  await most.fill('8');
+  await most.hover();
+  const before = await page.evaluate(() => window.scrollY);
+  await page.mouse.wheel(0, 120);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(before);
+  await expect(most).toHaveValue('8');
+});
+
 test('in a dialog, Escape closes what is open in it, then the dialog, and the focus is back at its button', async ({
   page,
 }, info) => {

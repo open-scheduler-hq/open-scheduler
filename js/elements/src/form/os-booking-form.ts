@@ -143,6 +143,16 @@ export class OsBookingForm extends HTMLElement {
       },
       { capture: true },
     );
+    // Over a number field with the focus, the mouse wheel would change the number: it scrolls instead.
+    this.#root.addEventListener(
+      'wheel',
+      (event) => {
+        const over = event.target;
+        if (over instanceof HTMLInputElement && over.type === 'number' && this.#root.activeElement === over)
+          over.blur();
+      },
+      { passive: true },
+    );
   }
 
   /** Extra request headers, e.g. `() => ({ Authorization: 'Bearer …' })`. Never put tokens in attributes. */
