@@ -109,7 +109,7 @@ test('the bar is at the window’s edge from its first paint, and never over the
 
   // A page longer than the window: at the edge all the way, the page's end above it once scrolled there.
   await page.goto(`/o/${organization}/admin/products`);
-  await expect(page.getByRole('heading', { level: 2 }).first()).toBeVisible();
+  await expect(page.getByRole('main').getByRole('heading', { level: 2 }).first()).toBeVisible();
   await expect(more).toBeVisible();
   const heights = await page.evaluate(() => [document.documentElement.scrollHeight, innerHeight]);
   expect(heights[0], 'the page is longer than the window').toBeGreaterThan((heights[1] ?? 0) + 100);
@@ -236,10 +236,13 @@ test('the bar’s entries stand above the phone’s own bar, and sideways nothin
   const person = page.getByRole('button', { name: 'Alice', exact: true });
   const sidebar = page.getByRole('navigation', { name: t('app.nav.label') });
   await expect(sidebar).toBeVisible();
-  for (const part of [mark, sidebar, person, page.getByRole('main')]) {
-    const at = await part.boundingBox();
-    expect(at?.x ?? 0).toBeGreaterThanOrEqual(59);
-    expect((at?.x ?? 0) + (at?.width ?? 0)).toBeLessThanOrEqual(844 - 59);
-  }
+  // The bar at the window's edge has the sidebar's name, and goes as the sidebar comes.
+  await expect(async () => {
+    for (const part of [mark, sidebar, person, page.getByRole('main')]) {
+      const at = await part.boundingBox();
+      expect(at?.x ?? 0).toBeGreaterThanOrEqual(59);
+      expect((at?.x ?? 0) + (at?.width ?? 0)).toBeLessThanOrEqual(844 - 59);
+    }
+  }).toPass({ timeout: 5000 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(844);
 });

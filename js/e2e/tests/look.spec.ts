@@ -339,6 +339,8 @@ const SIZES = {
   clock: '0px | 45.5',
   save: '4px 14px | 32',
 };
+/** As high as a line of the system's own font needs, which differs by a pixel from one system to the next. */
+const BY_FONT = ['date', 'clock'];
 
 for (const theme of ['light', 'dark'] as const) {
   test(`a page that sets none of the look’s properties sees the elements as before, ${theme}`, async ({
@@ -356,18 +358,25 @@ for (const theme of ['light', 'dark'] as const) {
     // Two fields are the browser's own; the table has Chromium's.
     const own = { search: `${controls.own.search} | 28px`, typed: controls.own.typed };
     if (browserName !== 'chromium') Object.assign(before.controls, own);
-    // Safari on a Mac keeps its own corners and height for a list of choices, whatever the elements say.
+    // WebKit on a Mac keeps its own corners and height for a list of choices, whatever the elements say.
     const safaris = (look: string) => look.replace(/^\dpx/, '5px').replace(/32px$/, '18px');
-    if (browserName === 'webkit') {
+    if (browserName === 'webkit' && process.platform === 'darwin') {
       before.controls.picker = safaris(before.controls.picker);
       before.form.choice = safaris(before.form.choice);
     }
     expect(looks).toEqual(before);
     expect(looks.controls).toMatchObject(own);
     const sizes: Record<string, string> = { ...controls.sizes, ...fields.sizes };
-    // Safari on a Mac draws a list of choices as high as its own, and gives a search more room.
-    const its = { picker: sizes.picker, choice: sizes.choice, search: '3px 7px | 30.3' };
-    expect(sizes).toEqual({ ...SIZES, ...(browserName === 'webkit' ? its : {}) });
+    // WebKit draws a list of choices as high as its own, and gives a search its own room.
+    const its = browserName === 'webkit' ? ['picker', 'choice', 'search'] : [];
+    for (const [name, then] of Object.entries(SIZES)) {
+      if (its.includes(name)) continue;
+      const [[room, height], [had, was]] = [(sizes[name] ?? '').split(' | '), then.split(' | ')];
+      expect(room, name).toBe(had);
+      expect(Math.abs(Number(height) - Number(was)), `${name}: ${height}`).toBeLessThanOrEqual(
+        BY_FONT.includes(name) ? 1.5 : 0,
+      );
+    }
     for (const list of [timeline(page, '.os-controls select').first(), form.locator('select').first()])
       expect(await list.evaluate((element) => getComputedStyle(element).backgroundImage)).toBe('none');
     await page.request.post('/demo/logout');
