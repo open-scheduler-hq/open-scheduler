@@ -18,14 +18,19 @@ export function answer(query: string, matches: boolean): MediaQueryList {
   };
 }
 
-/** Whether the pointer is as `query` asks; null when it asks about something else. */
-export function pointerIs(query: string): boolean | null {
-  const [, asked] = /\(pointer:\s*(coarse|fine)\)/.exec(query) ?? [];
-  if (!asked) return null;
-  return (asked === 'coarse') === pointer.coarse;
+/**
+ * What the tests' system answers: whether the pointer is as `query` asks, and that less motion is asked for, so that
+ * nothing fades. A dialog that fades out hides the page behind it from a test for as long, though the page already says
+ * what came of it. Null when `query` asks about something else.
+ */
+export function systemIs(query: string): boolean | null {
+  const [, pointed] = /\(pointer:\s*(coarse|fine)\)/.exec(query) ?? [];
+  if (pointed) return (pointed === 'coarse') === pointer.coarse;
+  const [, motion] = /\(prefers-reduced-motion:\s*(reduce|no-preference)\)/.exec(query) ?? [];
+  return motion ? motion === 'reduce' : null;
 }
 
-/** `matchMedia` for a test that chooses the width: `width(query)` answers, but for the pointer (above). */
+/** `matchMedia` for a test that chooses the width: `width(query)` answers, but for the system's own (above). */
 export function mediaOf(width: (query: string) => boolean): (query: string) => MediaQueryList {
-  return (query) => answer(query, pointerIs(query) ?? width(query));
+  return (query) => answer(query, systemIs(query) ?? width(query));
 }

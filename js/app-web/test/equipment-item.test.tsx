@@ -282,7 +282,9 @@ describe("Equipment's section on an item's page", () => {
       end: '2027-03-15T14:00:00.000Z',
       resources: [{ resource_id: 'r-tripods', amount: 1 }],
     });
-    expect(screen.getByRole('link', { name: 'Open the booking' }).getAttribute('href')).toBe('/o/a/bookings/b-made');
+    // Behind the dialog until that is gone.
+    const link = await screen.findByRole('link', { name: 'Open the booking' });
+    expect(link.getAttribute('href')).toBe('/o/a/bookings/b-made');
   });
 
   it('with a mouse, books it at a day and a time typed key by key', async () => {

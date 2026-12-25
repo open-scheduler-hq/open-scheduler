@@ -25,7 +25,8 @@ export async function choose(field: HTMLElement, label: string): Promise<void> {
   }
   fireEvent.mouseDown(field);
   const list = await screen.findByRole('listbox');
-  fireEvent.click(within(list).getByText(wanted(label), { selector: '[role="option"]' }));
+  // Waits for it, as a person would: a list can be opened before what it offers is read.
+  fireEvent.click(await within(list).findByText(wanted(label), { selector: '[role="option"]' }));
   // Until it's gone, not only fading: it has the field's name too.
   await waitFor(() => expect(document.querySelector('[role="listbox"]')).toBeNull());
 }

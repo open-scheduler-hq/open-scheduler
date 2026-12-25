@@ -2,7 +2,7 @@
 import { act } from '@testing-library/react';
 import { vi } from 'vitest';
 import { NARROW_PX } from '../src/shell/narrow';
-import { pointerIs } from './pointer';
+import { systemIs } from './pointer';
 
 type Listener = (event: { matches: boolean }) => void;
 
@@ -25,7 +25,7 @@ export function lightSystem(options: { narrow?: boolean } = {}): void {
     return {
       get matches() {
         if (query === '(prefers-color-scheme: dark)') return dark;
-        return pointerIs(query) ?? (options.narrow === true && query.includes(`max-width: ${NARROW_PX - 0.02}px`));
+        return systemIs(query) ?? (options.narrow === true && query.includes(`max-width: ${NARROW_PX - 0.02}px`));
       },
       media: query,
       addListener: add,
