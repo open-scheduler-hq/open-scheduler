@@ -233,6 +233,16 @@ describe('Reports', () => {
     expect(screen.getByText('Training days')).toBeTruthy();
   });
 
+  it('leads to adding people where nobody is in the plan, but only those who may add them', async () => {
+    const first = renderApp('/o/a/leave/reports', world([], { people: [], can: ['products.people_write'] }));
+    const add = await screen.findByRole('link', { name: 'Add a person' });
+    expect(add.getAttribute('href')).toBe('/o/a/people/new');
+    first.unmount();
+    renderApp('/o/a/leave/reports', world([], { people: [] }));
+    expect(await screen.findByText('Nobody to show.')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Add a person' })).toBeNull();
+  });
+
   it('says so without any allowance', async () => {
     renderApp('/o/a/leave/reports', world([], { quotas: [], language: 'de' }));
     expect(await screen.findByText(/Es gibt keine Ansprüche/)).toBeTruthy();

@@ -146,7 +146,8 @@ async function agendaOf(
 function loanOut(page: { items: Booking[]; users?: User[] | null }): Loan | null {
   const found = page.items.find((booking) => booking.checked_out_at && !booking.returned_at);
   if (!found) return null;
-  const person = found.checked_out_by ?? found.booked_for ?? found.created_by;
+  // Whose loan it is, as on the desk's page: whoever checked it out may be the desk.
+  const person = found.booked_for ?? found.created_by;
   const who = page.users?.find((user) => user.id === person)?.display_name ?? null;
   return { booking: found, who };
 }

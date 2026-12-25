@@ -145,7 +145,8 @@ function Offer(props: {
             )}
             <DeleteProduct
               name={name}
-              onDelete={() => run(() => unwrap(app.DELETE('/v1/products/{product_id}', path)))}
+              onDelete={() => unwrap(app.DELETE('/v1/products/{product_id}', path))}
+              onDeleted={changed}
             />
           </Actions>
         )}
@@ -163,17 +164,30 @@ const Foot = styled('div')({
   '& > form, & > .MuiAlert-root': { justifySelf: 'stretch' },
 });
 
-/** "Delete the product's data": a dialog saying what goes, its button enabled once the product's name is typed. */
-function DeleteProduct(props: { name: string; onDelete(): Promise<void> }) {
-  const { t } = useI18n();
+/**
+ * "Delete the product's data": a dialog saying what goes, its button enabled once the product's name is typed. A
+ * refusal stands in the dialog, which stays open.
+ */
+function DeleteProduct(props: { name: string; onDelete(): Promise<unknown>; onDeleted(): void }) {
+  const { t, translator } = useI18n();
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
+  const [refusal, setRefusal] = useState<Problem | null>(null);
   const remove = async () => {
     setBusy(true);
-    await props.onDelete();
-    setBusy(false);
+    setRefusal(null);
+    try {
+      await props.onDelete();
+    } catch (error) {
+      const found = problemOf(error);
+      if (!found.handled) setRefusal(found.problem);
+      return;
+    } finally {
+      setBusy(false);
+    }
     setOpen(false);
+    props.onDeleted();
   };
   return (
     <>
@@ -181,6 +195,7 @@ function DeleteProduct(props: { name: string; onDelete(): Promise<void> }) {
         color="error"
         onClick={() => {
           setTyped('');
+          setRefusal(null);
           setOpen(true);
         }}
       >
@@ -197,6 +212,7 @@ function DeleteProduct(props: { name: string; onDelete(): Promise<void> }) {
             value={typed}
             onChange={(event) => setTyped(event.currentTarget.value)}
           />
+          {refusal && <Notice kind="error">{translator.formatProblem(refusal)}</Notice>}
           <Actions>
             <Button
               variant="contained"

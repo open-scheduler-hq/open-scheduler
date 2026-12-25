@@ -5,7 +5,7 @@
  * leave year, and HR may give the difference now: an adjustment marked with the year and the new allowance, so each
  * change is suggested once, and a later one only by what it adds.
  */
-import AddRounded from '@mui/icons-material/AddRounded';
+import AddOutlined from '@mui/icons-material/AddOutlined';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Card from '@mui/material/Card';
@@ -346,7 +346,7 @@ function OneAllowance(props: {
               )}
             </Form>
           ) : (
-            <div>{button('add', t('app.leave.allowances.add'), <AddRounded />)}</div>
+            <div>{button('add', t('app.leave.allowances.add'), <AddOutlined />)}</div>
           )}
         </>
       )}

@@ -2,7 +2,7 @@
  * Blocked periods in Leave's Settings (M10 spec §5.3): the current and coming ones, the past ones folded, added, edited
  * and deleted in place, with the same form as the workspace's administration, in Leave's words.
  */
-import AddRounded from '@mui/icons-material/AddRounded';
+import AddOutlined from '@mui/icons-material/AddOutlined';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
@@ -180,7 +180,7 @@ export function BlockedSection(props: Omit<SectionProps, 'reload'>) {
               <PeriodFields period={null} choices={choices} zone={zone} disabled={false} />
             </Form>
           ) : (
-            <Button startIcon={<AddRounded />} onClick={() => start('new')}>
+            <Button startIcon={<AddOutlined />} onClick={() => start('new')}>
               {t('app.leave.settings.blockedAdd')}
             </Button>
           )}

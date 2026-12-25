@@ -11,6 +11,7 @@ import IconButton from '@mui/material/IconButton';
 import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from 'react';
 import { useI18n } from '../i18n/provider';
 import { useNarrow } from '../shell/narrow';
+import { TOUCH } from '../theme/theme';
 import { FLOATING } from './floating';
 import { firstControl, openerNow } from './focus';
 
@@ -98,7 +99,7 @@ export function Dialog(props: {
       <IconButton
         aria-label={t('app.close')}
         onClick={props.onClose}
-        sx={{ position: 'absolute', top: 10, right: 12, color: 'text.secondary' }}
+        sx={{ position: 'absolute', top: 10, right: 12, color: 'text.secondary', [TOUCH]: { top: 5 } }}
       >
         <CloseOutlined fontSize="small" />
       </IconButton>

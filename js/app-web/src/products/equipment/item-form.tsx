@@ -227,7 +227,12 @@ function ItemEditor(props: {
       <Empty
         title={t('app.equipment.catalogue.needsCategory')}
         action={
-          <Button component={Link} to={catalogueHref(organization, '?category=new')}>
+          <Button
+            component={Link}
+            to={catalogueHref(organization, '?category=new')}
+            variant="contained"
+            color="primary"
+          >
             {t('app.equipment.catalogue.addCategory')}
           </Button>
         }
@@ -408,7 +413,11 @@ function ItemEditor(props: {
       </Form>
       {item && (
         <Box sx={{ display: 'grid', justifyItems: 'start', gap: 2 }}>
-          <Button component={Link} to={equipmentHref(organization, 'settings', `?item=${encodeURIComponent(item.id)}`)}>
+          <Button
+            component={Link}
+            to={equipmentHref(organization, 'settings', `?item=${encodeURIComponent(item.id)}`)}
+            sx={{ whiteSpace: 'normal' }} // its German words are wider than the narrowest phone
+          >
             {t('app.equipment.catalogue.itemRules')}
           </Button>
           <RetireOrDelete view={view} item={item} onSaved={props.onSaved} />
@@ -508,6 +517,7 @@ function RetireOrDelete(props: { view: CatalogueViewProps; item: EquipmentItem; 
         label={t('app.equipment.catalogue.retireForm')}
         onSubmit={retire}
         submit={t('app.equipment.catalogue.retire')}
+        quiet
         actions={
           item.activeUntil && (
             <Button onClick={() => void offerAgain()}>{t('app.equipment.catalogue.offerAgain')}</Button>

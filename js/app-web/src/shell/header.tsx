@@ -108,7 +108,17 @@ export function Header(props: { organization: string | null; products?: boolean 
         <Brand named={!productHere} besideOthers={organization !== null} />
         <Box
           {...(switchers ? { component: 'nav', 'aria-label': t('app.shell.navigation') } : {})}
-          sx={{ display: 'flex', alignItems: 'center', gap: 0.25, minWidth: 0, flex: '1 1 0' }}
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 0.25,
+            minWidth: 0,
+            flex: '1 1 0',
+            // On a phone a switcher begins as near to the mark as a name alone does, and leaves its name all the room:
+            // "Ressourcenplanung" fits 360 px beside approvals, the bell and the person.
+            '& > button': { px: { xs: 0.5, sm: 1.25 } },
+            '& > button > .MuiButton-endIcon': { ml: { xs: 0.25, sm: 1 } },
+          }}
         >
           {organization !== null && !narrow && <OrganizationSwitcher organization={organization} />}
           {several && !narrow && (

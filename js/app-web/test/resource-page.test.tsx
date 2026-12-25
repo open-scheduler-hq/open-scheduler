@@ -114,6 +114,19 @@ describe("a resource's page", () => {
     expect((await screen.findByText(/^Out with Bob since/)).textContent).toMatch(/, due /);
   });
 
+  it('names the person the loan is for, not the desk that made the booking and handed it over', async () => {
+    const lent = loan({ created_by: 'u-carol', booked_for: 'u-bob', checked_out_by: 'u-carol' });
+    const users = [{ id: 'u-carol', display_name: 'Carol' }, BOB];
+    renderApp(
+      '/o/a/r/r-1',
+      api({
+        'GET /api/v1/bookings': (request) =>
+          json({ items: request.query.get('overdue') === 'true' ? [] : [lent], next_cursor: null, users }),
+      }),
+    );
+    expect(await screen.findByText(/^Out with Bob since/)).toBeTruthy();
+  });
+
   it('says since when a loan is overdue, finding one that ended before the agenda', async () => {
     let asked: FakeRequest | null = null;
     renderApp(

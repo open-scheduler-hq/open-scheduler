@@ -251,6 +251,7 @@ function Desk(props: { organization: string; workspace: string; data: EquipmentD
                 note={<OutThen booking={booking} outages={found.outages} items={items} />}
               >
                 <HandoverActions
+                  aside
                   library={library}
                   booking={booking}
                   allowed={found.handOver.allowed[booking.id] ?? []}

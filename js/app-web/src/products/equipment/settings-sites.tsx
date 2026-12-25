@@ -177,11 +177,7 @@ export function SitesSection(props: { workspace: string; tree: ApiState<Equipmen
                       label={t('app.equipment.settings.renameSite', { name: site.label ?? '' })}
                       submit={t('app.save')}
                       onSubmit={(data) => rename(site, data)}
-                      actions={
-                        <Button variant="text" onClick={() => keepName(site)}>
-                          {t('app.cancel')}
-                        </Button>
-                      }
+                      actions={<Button onClick={() => keepName(site)}>{t('app.cancel')}</Button>}
                     >
                       <Field
                         name="label"

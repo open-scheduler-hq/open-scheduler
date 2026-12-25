@@ -259,7 +259,7 @@ export function ReturnLoan(props: {
         <Button type="submit" variant="contained" color="primary" disabled={busy}>
           {t('app.equipment.return.confirm')}
         </Button>
-        <Button variant="text" disabled={busy} onClick={() => setOpen(false)}>
+        <Button disabled={busy} onClick={() => setOpen(false)}>
           {t('app.cancel')}
         </Button>
       </Actions>

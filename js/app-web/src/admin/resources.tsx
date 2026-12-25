@@ -279,6 +279,7 @@ export function ResourcesPage() {
               {
                 key: 'type',
                 label: t('app.resources.type'),
+                room: '6.5rem',
                 cell: (resource) =>
                   types.find((type) => type.id === resource.resource_type_id)?.name ??
                   (catalog.data ? t('app.resources.typeGone') : ''),
@@ -304,6 +305,7 @@ export function ResourcesPage() {
               {
                 key: 'person',
                 label: t('app.resources.personColumn'),
+                room: '6.5rem',
                 cell: (resource) => (resource.user_id && names.data ? personName(t, names.data, resource.user_id) : ''),
               },
             ]}

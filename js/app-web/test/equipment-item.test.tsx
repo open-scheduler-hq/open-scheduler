@@ -439,11 +439,11 @@ describe('every time of the page in Equipment’s zone', () => {
   const OUT = loan('b-bob', 'u-bob');
   const LATE = loan('b-dave', 'u-dave', { end: '2027-03-14T16:00:00Z', overdue: true });
 
-  it('says a loan out at the top of the page in Equipment’s zone, after naming the zone', async () => {
+  it('says whose loan is out, not who handed it over, in Equipment’s zone, after naming the zone', async () => {
     process.env.TZ = 'America/Los_Angeles';
     renderApp('/o/a/r/r-tripods', world({ bookings: [OUT] }));
-    const line = await screen.findByText(/^Out with Carol since /);
-    expect(line.textContent).toMatch(/^Out with Carol since Mar 14, 2027, 10:00\sAM, due Mar 16, 2027, 10:00\sAM$/);
+    const line = await screen.findByText(/^Out with Bob since /);
+    expect(line.textContent).toMatch(/^Out with Bob since Mar 14, 2027, 10:00\sAM, due Mar 16, 2027, 10:00\sAM$/);
     const zone = screen.getByText('Times here are in Europe/Berlin time.');
     expect(zone.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getAllByText(/^Times here are in /)).toHaveLength(1);
@@ -462,8 +462,8 @@ describe('every time of the page in Equipment’s zone', () => {
     const api = world({ bookings: [OUT], page: () => refused(404, 'products.not_an_item') });
     renderApp('/o/a/r/r-tripods', api);
     expect(await screen.findByRole('link', { name: 'Book in Equipment & rooms' })).toBeTruthy();
-    const line = await screen.findByText(/^Out with Carol since /);
-    expect(line.textContent).toMatch(/^Out with Carol since Mar 14, 2027, 1:00\sAM, due Mar 16, 2027, 2:00\sAM$/);
+    const line = await screen.findByText(/^Out with Bob since /);
+    expect(line.textContent).toMatch(/^Out with Bob since Mar 14, 2027, 1:00\sAM, due Mar 16, 2027, 2:00\sAM$/);
     expect(screen.queryByText(/^Times here are in /)).toBeNull();
   });
 });

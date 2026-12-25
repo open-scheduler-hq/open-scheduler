@@ -187,11 +187,7 @@ function OutOfServiceDialog(props: {
     props.onDone(made);
   }
 
-  const cancel = (
-    <Button variant="text" onClick={props.onClose}>
-      {t('app.cancel')}
-    </Button>
-  );
+  const cancel = <Button onClick={props.onClose}>{t('app.cancel')}</Button>;
   return (
     <Dialog title={t('app.equipment.item.takeOutTitle', { name: item.name })} onClose={props.onClose}>
       <Form onSubmit={submit} submit={t('app.equipment.item.takeOut')} actions={cancel}>

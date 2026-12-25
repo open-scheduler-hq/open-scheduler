@@ -191,7 +191,20 @@ test('Equipment: found and booked, handed over, returned broken and out of servi
   const handOver = deskRow(desk, t, 'app.equipment.desk.handOver', CAMERA);
   await expect(handOver).toContainText(t('app.equipment.desk.for', { name: made.borrower.name }));
   await speaksEquipment(desk);
-  await handOver.getByRole('button', { name: t('app.handover.checkOut'), exact: true }).click();
+  const checkOut = handOver.getByRole('button', { name: t('app.handover.checkOut'), exact: true });
+  if ((desk.viewportSize()?.width ?? 0) >= 600) {
+    const measured = (part: Locator) => part.evaluate((element) => element.getBoundingClientRect().toJSON() as DOMRect);
+    // At the line's right edge, as "Return" is in the other lists.
+    const place = await measured(checkOut);
+    expect((await measured(handOver)).right - place.right).toBeLessThanOrEqual(20);
+    // With a comment, the button keeps its place and the field is wide enough to write in.
+    await handOver.getByRole('button', { name: t('app.approvals.addComment'), exact: true }).click();
+    const comment = handOver.getByLabel(t('app.approvals.comment'), { exact: true });
+    await comment.fill('With its charger.');
+    expect((await measured(comment)).width).toBeGreaterThan(240);
+    expect((await measured(checkOut)).right).toBeCloseTo(place.right, 0);
+  }
+  await checkOut.click();
   await expect(handOver).toHaveCount(0);
   await expect(desk.getByRole('region', { name: t('app.equipment.desk.handOver'), exact: true })).toContainText(
     t('app.equipment.desk.noHandOver'),

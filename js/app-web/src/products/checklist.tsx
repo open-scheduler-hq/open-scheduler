@@ -52,6 +52,8 @@ const Started = styled('section')(({ theme }) => {
     '& li svg': { fontSize: 20, color: palette.text.disabled },
     '& li[data-done="true"]': { color: palette.text.secondary },
     '& li[data-done="true"] svg': { color: palette.success.main },
+    // On a phone it stands under the steps: its words begin where theirs do, not its box.
+    [theme.breakpoints.down('sm')]: { '& > button': { marginInlineStart: -10 } },
   };
 });
 

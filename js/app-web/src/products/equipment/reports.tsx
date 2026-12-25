@@ -14,8 +14,7 @@
  * then (the API books a retired item), so such a month is read by day too. An item whose days miss the period, with
  * nothing booked in it, isn't listed.
  */
-import DownloadOutlined from '@mui/icons-material/DownloadOutlined';
-import Box from '@mui/material/Box';
+import FileDownloadOutlined from '@mui/icons-material/FileDownloadOutlined';
 import Button from '@mui/material/Button';
 import MuiLink from '@mui/material/Link';
 import Typography from '@mui/material/Typography';
@@ -33,6 +32,7 @@ import { guardCell, writeCsv } from '../../people/csv';
 import { type PeriodChoice, periodOf, ReportPeriodFields, useChosenPeriod } from '../../reads/period';
 import { useClients } from '../../session/session';
 import { SelectField } from '../../ui/field';
+import { Filters } from '../../ui/filters';
 import { Loaded } from '../../ui/loaded';
 import { Page } from '../../ui/page';
 import type { BuiltinPageProps } from '../builtin';
@@ -397,18 +397,7 @@ function Report(props: { organization: string; workspace: string; data: Equipmen
 
   return (
     <>
-      <Box
-        sx={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          // The fields' labels stand in one line, whatever hint is under one of them.
-          alignItems: 'flex-start',
-          gap: 2,
-          mb: 3,
-          '& > .field': { flex: '0 1 15rem', minWidth: 'min(12rem, 100%)' },
-          '& > button': { mt: { sm: '26px' } },
-        }}
-      >
+      <Filters>
         <ReportPeriodFields chosen={chosen} choices={CHOICES} words="app.equipment.reports" />
         <SelectField
           name="category"
@@ -420,10 +409,10 @@ function Report(props: { organization: string; workspace: string; data: Equipmen
           value={category}
           onChange={setCategory}
         />
-        <Button startIcon={<DownloadOutlined />} disabled={loading || shown.length === 0} onClick={download}>
+        <Button startIcon={<FileDownloadOutlined />} disabled={loading || shown.length === 0} onClick={download}>
           {t('app.equipment.reports.export')}
         </Button>
-      </Box>
+      </Filters>
       {from && to && (
         <Loaded
           loading={loading}

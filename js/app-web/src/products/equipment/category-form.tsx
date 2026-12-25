@@ -226,6 +226,7 @@ function SavedCategory(props: { view: CatalogueViewProps; id: string }) {
             <Button
               component={Link}
               to={equipmentHref(view.organization, 'settings', `?category=${encodeURIComponent(id)}`)}
+              sx={{ whiteSpace: 'normal' }} // its German words are wider than the narrowest phone
             >
               {t('app.equipment.catalogue.categoryRules')}
             </Button>

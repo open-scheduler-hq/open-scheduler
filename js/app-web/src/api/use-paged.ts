@@ -1,7 +1,7 @@
 /**
  * A paged read (the library's `{items, next_cursor}`): the first page, then "Show more" appends the next one. A
  * change of `deps` or `reload` starts again from the first page; `replace` and `remove` change one row, by `rowKey`,
- * and keep the pages already shown.
+ * and keep the pages already shown. What was read for other `deps` is never handed out, not even for one render.
  */
 import type { Problem } from '@open-scheduler/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -36,6 +36,16 @@ export function usePaged<T>(
   const [problem, setProblem] = useState<Problem | null>(null);
   const [loading, setLoading] = useState(true);
   const [round, setRound] = useState(0);
+  const [asked, setAsked] = useState(deps);
+  // Forgotten while rendering, not in the effect: that comes after a render with the old rows under the new search.
+  const other = deps.length !== asked.length || deps.some((dep, index) => !Object.is(dep, asked[index]));
+  if (other) {
+    setAsked(deps);
+    setItems(undefined);
+    setCursor(null);
+    setProblem(null);
+    setLoading(true);
+  }
   const latest = useRef(read);
   latest.current = read;
   const controller = useRef<AbortController | null>(null);
@@ -71,10 +81,10 @@ export function usePaged<T>(
   }, [...deps, round, load]);
 
   return {
-    items,
-    problem,
-    loading,
-    more: cursor !== null,
+    items: other ? undefined : items,
+    problem: other ? null : problem,
+    loading: other || loading,
+    more: !other && cursor !== null,
     showMore: () => {
       if (cursor !== null && !loading) load(cursor, true);
     },

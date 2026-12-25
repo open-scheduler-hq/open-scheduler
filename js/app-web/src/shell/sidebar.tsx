@@ -58,6 +58,8 @@ interface Entry {
   icon: string;
   /** Whether only the exact address marks it current (a product's home, at its base). */
   end?: boolean;
+  /** Whether an address is one of the other pages of the area it opens: Members, of Organization admin. */
+  holds?(pathname: string): boolean;
 }
 
 function productEntries(organization: string, current: ShownProduct, t: (key: string) => string): Entry[] {
@@ -73,14 +75,22 @@ function productEntries(organization: string, current: ShownProduct, t: (key: st
 function organizationEntries(shell: Shell, t: (key: string) => string): Entry[] {
   const base = `/o/${encodeURIComponent(shell.organization)}`;
   const entries: Entry[] = [];
-  const add = (key: string, to: string, label: string) => entries.push({ key, to: `${base}/${to}`, label, icon: key });
+  const add = (key: string, to: string, label: string, holds?: Entry['holds']) =>
+    entries.push({ key, to: `${base}/${to}`, label, icon: key, ...(holds ? { holds } : {}) });
+  const advanced = (pathname: string) => pathname.startsWith(`${base}/admin/advanced/`);
+  const products = (pathname: string) => pathname === `${base}/admin/products`;
   if (shell.directory?.ready) {
     add('people', 'people', t('app.nav.people'));
     if (canWriteLocations(shell.directory)) add('locations', 'locations', t('app.nav.locations'));
   }
   if (shell.tenantAdmin) add('products', 'admin/products', t('app.nav.products'));
-  if (shell.tenantAdmin || shell.workspaceAdmin) add('advanced', 'admin/advanced/workspaces', t('app.nav.advanced'));
-  if (shell.tenantAdmin) add('admin', 'admin/organization', t('app.nav.organizationAdmin'));
+  if (shell.tenantAdmin || shell.workspaceAdmin)
+    add('advanced', 'admin/advanced/workspaces', t('app.nav.advanced'), advanced);
+  if (shell.tenantAdmin) {
+    const others = (pathname: string) =>
+      pathname.startsWith(`${base}/admin/`) && !advanced(pathname) && !products(pathname);
+    add('admin', 'admin/organization', t('app.nav.organizationAdmin'), others);
+  }
   return entries;
 }
 
@@ -95,9 +105,15 @@ function workspaceEntries(shell: Shell): Entry[] {
 }
 
 /** Whether the address is an entry's page or one below it, as `NavLink` marks it. */
-function isHere(entry: Entry, pathname: string): boolean {
+function isPage(entry: Entry, pathname: string): boolean {
   const { pathname: to } = new URL(entry.to, 'http://app'); // as the address has it: `ü` is `%C3%BC` there
   return pathname === to || (!entry.end && pathname.startsWith(`${to}/`));
+}
+
+/** How the navigation marks an entry: the present page, or the part of the app the present page is in. */
+function currentOf(entry: Entry, pathname: string): 'page' | 'true' | undefined {
+  if (isPage(entry, pathname)) return 'page';
+  return entry.holds?.(pathname) ? 'true' : undefined;
 }
 
 const EntryButton = styled(ListItemButton)(({ theme }) => ({
@@ -106,7 +122,7 @@ const EntryButton = styled(ListItemButton)(({ theme }) => ({
   padding: '2px 10px',
   fontSize: '0.875rem',
   color: theme.vars?.palette.text.primary,
-  '&[aria-current="page"]': {
+  '&[aria-current]': {
     backgroundColor: theme.vars?.palette.action.selected,
     color: theme.vars?.palette.primary.main,
     fontWeight: 550,
@@ -115,11 +131,17 @@ const EntryButton = styled(ListItemButton)(({ theme }) => ({
 })) as typeof ListItemButton;
 
 function Entries(props: { entries: readonly Entry[]; labelledBy?: string; onChosen?(): void }) {
+  const { pathname } = useLocation();
   return (
     <List disablePadding aria-labelledby={props.labelledBy}>
       {props.entries.map((entry) => (
         <ListItem key={entry.key} disablePadding>
-          <EntryButton component={NavLink} to={entry.to} end={entry.end ?? false} onClick={props.onChosen}>
+          <EntryButton
+            component={Link}
+            to={entry.to}
+            aria-current={currentOf(entry, pathname)}
+            onClick={props.onChosen}
+          >
             <ListItemIcon>
               <NavIcon name={entry.icon} sx={{ fontSize: 19 }} />
             </ListItemIcon>
@@ -274,8 +296,8 @@ export function PhoneBar() {
   const rest = fits ? [] : pages.slice(PHONE_PAGES - 1);
   const under = [...rest, ...organizationEntries(shell, t), ...workspaceEntries(shell)];
   if (inBar.length === 0 && under.length === 0) return null;
-  const here = inBar.find((entry) => isHere(entry, pathname))?.key;
-  const more = under.some((entry) => isHere(entry, pathname)) ? 'more' : null;
+  const here = inBar.find((entry) => currentOf(entry, pathname))?.key;
+  const more = under.some((entry) => currentOf(entry, pathname)) ? 'more' : null;
   return (
     <>
       <Bar as="nav" aria-label={t('app.nav.label')}>

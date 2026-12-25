@@ -105,13 +105,25 @@ describe('the People list', () => {
     await waitFor(() => expect(asked()).toEqual({ limit: '100', location: MUNICH }));
   });
 
-  it('offers adding someone where nobody is yet, but not where the search finds nobody', async () => {
-    renderApp('/o/a/people', peopleWorld({ can: MANAGER }));
+  it('offers adding someone where nobody is yet, once, and not where the search finds nobody', async () => {
+    const view = renderApp('/o/a/people', peopleWorld({ can: MANAGER }));
     expect(await screen.findByText('No one here yet.')).toBeTruthy();
-    expect(await screen.findAllByRole('link', { name: 'Add a person' })).toHaveLength(2);
+    expect(await screen.findAllByRole('link', { name: 'Add a person' })).toHaveLength(1);
+    view.unmount();
+    const some = peopleWorld({
+      can: MANAGER,
+      more: {
+        'GET /api/v1/plugins/products/people': (request) =>
+          json({ items: request.query.get('q') ? [] : [ANA], next_cursor: null }),
+      },
+    });
+    renderApp('/o/a/people', some);
+    await rowOf('Ana');
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search people' }), { target: { value: 'zoe' } });
-    expect(await screen.findByText('No one matches the search and the filters.')).toBeTruthy();
-    expect(screen.getAllByRole('link', { name: 'Add a person' })).toHaveLength(1);
+    const none = await screen.findByText('No one matches the search and the filters.');
+    // Beside the title still, as while the list was whole, and not under the sentence.
+    const add = screen.getByRole('link', { name: 'Add a person' });
+    expect(add.compareDocumentPosition(none) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('keeps what is typed before the first people come, and lists only what it finds', async () => {

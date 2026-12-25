@@ -5,7 +5,6 @@
  * people select some and invite them, with who was skipped and why, and withdraw the invitations of people removed
  * since.
  */
-import AddOutlined from '@mui/icons-material/AddOutlined';
 import UploadFileOutlined from '@mui/icons-material/UploadFileOutlined';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -29,6 +28,8 @@ import { useShell } from '../products/shell-data';
 import { Rows } from '../reads/rows';
 import { useClients, useSession } from '../session/session';
 import { NARROW_PX } from '../shell/narrow';
+import { TOUCH } from '../theme/theme';
+import { AddButton, useHolds } from '../ui/add-button';
 import { Empty } from '../ui/empty';
 import { CheckboxField, type Choice, SelectField } from '../ui/field';
 import { Filters } from '../ui/filters';
@@ -229,6 +230,8 @@ export function PeoplePage() {
     }),
     [type.data, t],
   );
+  const narrowed = Boolean(query || team || jobRole || location);
+  const holds = useHolds(paged.items, narrowed);
   const [result, setResult] = useState<Invited | null>(null);
   const [sending, setSending] = useState(false);
   const arrived = (useLocation().state as { note?: unknown } | null)?.note;
@@ -270,12 +273,7 @@ export function PeoplePage() {
     if (person.former) return t('app.people.former');
     return hasLeft(person, zoneOf) ? t('app.people.left') : null;
   };
-  const add = (
-    <Button component={Link} to={`${base}/people/new`} variant="contained" color="primary" startIcon={<AddOutlined />}>
-      {t('app.people.add')}
-    </Button>
-  );
-  const narrowed = Boolean(query || team || jobRole || location);
+  const add = <AddButton to={`${base}/people/new`}>{t('app.people.add')}</AddButton>;
 
   return (
     <Page
@@ -284,7 +282,7 @@ export function PeoplePage() {
       actions={
         managing && (
           <>
-            {add}
+            {holds && add}
             <Button component={Link} to={`${base}/people/import`} startIcon={<UploadFileOutlined />}>
               {t('app.people.importCsv')}
             </Button>
@@ -312,8 +310,8 @@ export function PeoplePage() {
           setLocation,
           (locations.data?.items ?? []).map((item) => ({ value: item.id, label: item.name })),
         )}
-        {/* On the line of the lists' controls, not of their names. */}
-        <Box sx={{ alignSelf: 'flex-end' }}>
+        {/* On the line of the lists' controls, not of their names: its box in the middle of theirs. */}
+        <Box sx={{ alignSelf: 'flex-end', pb: '7px', [TOUCH]: { pb: '10px' } }}>
           <CheckboxField name="former" label={t('app.people.showFormer')} onChange={setFormer} />
         </Box>
       </PeopleFilters>

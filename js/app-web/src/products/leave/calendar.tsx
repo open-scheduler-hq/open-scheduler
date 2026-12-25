@@ -4,7 +4,7 @@
  * says the working days and records leave for the person drawn on, never for whoever draws. The toolbar's Subscribe is
  * the ICS plugin's; it has no Utilization, which is Planning's (§7.2).
  */
-import AddRounded from '@mui/icons-material/AddRounded';
+import AddOutlined from '@mui/icons-material/AddOutlined';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Card from '@mui/material/Card';
@@ -44,7 +44,7 @@ export function CalendarPage(props: BuiltinPageProps) {
       actions={
         data &&
         mayAsk(data) && (
-          <Button variant="contained" color="primary" startIcon={<AddRounded />} onClick={() => setAsking({})}>
+          <Button variant="contained" color="primary" startIcon={<AddOutlined />} onClick={() => setAsking({})}>
             {t(data.can.bookOthers ? 'app.leave.home.record' : 'app.leave.home.request')}
           </Button>
         )

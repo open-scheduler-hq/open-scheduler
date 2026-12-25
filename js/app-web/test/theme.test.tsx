@@ -115,15 +115,30 @@ describe('a button’s edge', () => {
   });
 });
 
-describe('what a field says without being filled', () => {
-  /** `ink` at `opacity` over `ground`. */
-  const faded = (ink: string, ground: string, opacity: number) =>
-    `#${[1, 3, 5]
-      .map((at) => [ink, ground].map((color) => Number.parseInt(color.slice(at, at + 2), 16)) as [number, number])
-      .map(([over, under]) => Math.round(over * opacity + under * (1 - opacity)))
-      .map((value) => value.toString(16).padStart(2, '0'))
-      .join('')}`;
+/** `ink` at `opacity` over `ground`. */
+const faded = (ink: string, ground: string, opacity: number) =>
+  `#${[1, 3, 5]
+    .map((at) => [ink, ground].map((color) => Number.parseInt(color.slice(at, at + 2), 16)) as [number, number])
+    .map(([over, under]) => Math.round(over * opacity + under * (1 - opacity)))
+    .map((value) => value.toString(16).padStart(2, '0'))
+    .join('')}`;
 
+describe('a block on the timeline whose type is hidden', () => {
+  it.each(SCHEMES)('is a quiet grey: its name reads, and it is no heavier than the bars around it, %s', (scheme) => {
+    const css = readFileSync(join(import.meta.dirname, '..', 'src', 'theme', 'elements.css'), 'utf8');
+    const mixed =
+      /--os-private-color: color-mix\(in srgb, var\(--mui-palette-text-secondary\) (\d+)%, var\(--mui-palette-background-paper\)\);/;
+    const share = Number(mixed.exec(css)?.[1]);
+    const { text, background } = palette(scheme);
+    const fill = faded(text.secondary, background.paper, share / 100);
+    expect(contrast(text.primary, fill)).toBeGreaterThanOrEqual(7);
+    // Seen on paper and on a holiday's shade (1.25:1).
+    expect(contrast(fill, background.paper)).toBeGreaterThanOrEqual(1.45);
+    expect(contrast(fill, background.paper)).toBeLessThanOrEqual(2);
+  });
+});
+
+describe('what a field says without being filled', () => {
   it.each(SCHEMES)('reads at 4.5:1 or more: how a day is written, and a value one may only read, %s', (scheme) => {
     const { text, background } = palette(scheme);
     const placeholder = theme.colorSchemes[scheme]?.opacity?.inputPlaceholder ?? 0;

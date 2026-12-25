@@ -34,28 +34,31 @@ export const wideEdges = (theme: Theme) => ({
   [theme.breakpoints.up('xl')]: { paddingInline: 40 },
 });
 
-/** What holds a page: in the middle of the window, no wider than a list is read well. */
+/**
+ * What holds a page: from the side bar on, where the wide ones begin too, so a title stays in its place from page to
+ * page; no wider than a list is read well.
+ */
 export const Main = styled('main')(({ theme }) => ({
-  maxWidth: '72rem',
-  margin: '0 auto',
-  padding: 16,
+  margin: 0,
+  padding: '20px 16px',
   [theme.breakpoints.down('sm')]: { padding: 12 },
-}));
-
-/** The same for a product's page, which uses the whole window. */
-export const WideMain = styled(Main)(({ theme }) => ({
   ...wideEdges(theme),
-  [theme.breakpoints.up('sm')]: { paddingBlock: 20 },
+  maxWidth: '76rem', // `Readable` between the edges
 }));
 
-/** A list or a form on a wide page, no wider than its lines are read well. */
-export const Readable = styled('div')({ maxWidth: '70rem' });
+export const WideMain = styled(Main)({ maxWidth: 'none' });
+
+/**
+ * A list or a form on a wide page, no wider than its lines are read well. In a window of 1440 px that is all the room
+ * beside the side bar, so it ends where the title's buttons and the other pages do.
+ */
+export const Readable = styled('div')({ maxWidth: '71rem' });
 
 /** One question at a time: a narrow card on the side bar's ground, its button as wide as its fields. */
 const CardMain = styled(Main)(({ theme }) => ({
   width: 'calc(100% - 24px)',
   maxWidth: 416,
-  marginBlock: 34,
+  margin: '34px auto',
   padding: 32,
   border: '1px solid var(--mui-palette-divider)',
   borderRadius: 14,

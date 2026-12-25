@@ -4,7 +4,7 @@
  * refused, the form shows what is stored now, with the refusal. Turning "Needs approval" off leaves the type's waiting
  * requests waiting: the form says how many, and so does "Saved.".
  */
-import AddRounded from '@mui/icons-material/AddRounded';
+import AddOutlined from '@mui/icons-material/AddOutlined';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import type { ApiClient, Booking, Problem } from '@open-scheduler/core';
@@ -334,7 +334,7 @@ export function TypesSection(props: SectionProps) {
             <Switches type={null} counts={quota ? false : null} />
           </Form>
         ) : (
-          <Button startIcon={<AddRounded />} onClick={() => start('new')}>
+          <Button startIcon={<AddOutlined />} onClick={() => start('new')}>
             {t('app.leave.settings.add')}
           </Button>
         )}

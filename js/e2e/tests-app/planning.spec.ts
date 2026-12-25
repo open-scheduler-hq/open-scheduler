@@ -672,6 +672,9 @@ for (const run of RUNS) {
       // Two products now: the header's product switcher (on a phone too) names Planning and offers Leave.
       const switcher = productSwitcher(page.getByRole('banner'), t);
       await expect(switcher).toHaveAccessibleName(t('app.nav.switchProduct', { product: words.product }));
+      // All of its name is seen: on a phone "Ressourcenplanung" was cut by a few pixels.
+      const itsName = switcher.getByText(words.product, { exact: true });
+      expect(await itsName.evaluate((name) => name.scrollWidth - name.clientWidth)).toBe(0);
       await switcher.click();
       const offered = page.getByRole('menu', { name: t('app.nav.switchProduct', { product: words.product }) });
       await expect(offered.getByRole('menuitem', { name: words.product, exact: true })).toHaveAttribute(

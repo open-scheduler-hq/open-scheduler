@@ -23,22 +23,9 @@ import { Link } from 'react-router';
 import { useI18n } from '../i18n/provider';
 import { useSignedIn } from '../session/session';
 import { MenuButton } from '../ui/menu-button';
+import { initials } from '../ui/person-avatar';
 import { ModeItems } from './mode-switch';
 import { OrganizationItems } from './organization-switcher';
-
-/** "AM" for Alex Morgan; the first letter of an email or of a single name. */
-export function initials(name: string): string {
-  const words = name
-    .replace(/@.*/, '')
-    .split(/[\s._-]+/)
-    .filter(Boolean);
-  const [first, last] = [words[0], words.length > 1 ? words.at(-1) : undefined];
-  // By characters, not by code units: a name may begin with one that takes two.
-  return [first, last]
-    .map((word) => [...(word ?? '')][0] ?? '')
-    .join('')
-    .toUpperCase();
-}
 
 export function UserMenu(props: { organization: string | null; admin?: boolean; narrow?: boolean }) {
   const { session } = useSignedIn();

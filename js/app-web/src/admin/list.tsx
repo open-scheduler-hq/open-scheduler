@@ -59,7 +59,12 @@ export function AdminList<T>(props: {
   const { t } = useI18n();
   if (props.rows.length === 0) {
     // While the first one is being made, nothing says there are none.
-    return props.start === false ? null : <Empty title={props.empty} action={props.start} />;
+    if (props.start === false) return null;
+    return (
+      <Box sx={{ my: 2 }}>
+        <Empty title={props.empty} action={props.start} />
+      </Box>
+    );
   }
   const actions = t('app.admin.actions');
   const columns = [
@@ -214,7 +219,13 @@ export function RowActions(props: { name?: string; children: ReactNode }) {
   const items = Children.toArray(props.children);
   if (items.length <= 2) {
     return (
-      <Stack component="span" direction="row" useFlexGap sx={{ display: 'inline-flex', flexWrap: 'wrap', gap: 1 }}>
+      <Stack
+        component="span"
+        direction="row"
+        useFlexGap
+        // Where the table has the room, one line: a wrapped pair makes each row twice as high.
+        sx={{ display: 'inline-flex', flexWrap: { xs: 'wrap', lg: 'nowrap' }, gap: 1 }}
+      >
         {items}
       </Stack>
     );

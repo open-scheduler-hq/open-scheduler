@@ -195,8 +195,14 @@ function ProductsStep(props: { onDone(): void }) {
           </ProductCards>
         )}
         <Actions>
-          {/* The main button once there is a product to go on with; before, adding one is what the page is for. */}
-          <Button {...(some ? { variant: 'contained', color: 'primary' } : {})} onClick={props.onDone}>
+          {/*
+           * The main button once there is a product to go on with; before, adding one is what the page is for, and
+           * while one is being added, the main button is its form's.
+           */}
+          <Button
+            {...(some && adding === null ? { variant: 'contained', color: 'primary' } : {})}
+            onClick={props.onDone}
+          >
             {some ? t('app.start.continue') : t('app.start.later')}
           </Button>
         </Actions>

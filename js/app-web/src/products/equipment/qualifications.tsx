@@ -561,11 +561,7 @@ function GiveDialog(props: {
     props.onGiven(made, person);
   };
 
-  const cancel = (
-    <Button variant="text" onClick={props.onClose}>
-      {t('app.cancel')}
-    </Button>
-  );
+  const cancel = <Button onClick={props.onClose}>{t('app.cancel')}</Button>;
   return (
     <Dialog title={t('app.equipment.qualifications.give')} onClose={props.onClose}>
       <Form
@@ -631,11 +627,7 @@ function ChangeDialog(props: {
     props.onSaved(row, changed.future_bookings);
   };
 
-  const cancel = (
-    <Button variant="text" onClick={props.onClose}>
-      {t('app.cancel')}
-    </Button>
-  );
+  const cancel = <Button onClick={props.onClose}>{t('app.cancel')}</Button>;
   return (
     <Dialog title={t('app.equipment.qualifications.change')} onClose={props.onClose}>
       <Typography sx={{ mb: 2 }}>

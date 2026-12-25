@@ -51,6 +51,23 @@ describe('the administration on a wide window', () => {
       expect(getComputedStyle(at).marginLeft).not.toBe('auto');
     }
   });
+
+  it('marks its entry in the side bar on each of its pages, and Advanced on those of Advanced', async () => {
+    const app = renderApp('/o/a/admin/members', adminApi({ tenantAdmin: true }));
+    const nav = within(await screen.findByRole('navigation', { name: 'Navigation' }));
+    const marks = () =>
+      ['Products', 'Advanced', 'Organization admin'].map((name) =>
+        nav.getByRole('link', { name }).getAttribute('aria-current'),
+      );
+    await nav.findByRole('link', { name: 'Organization admin' });
+    expect(marks()).toEqual([null, null, 'true']);
+    app.go('/o/a/admin/organization');
+    await waitFor(() => expect(marks()).toEqual([null, null, 'page']));
+    app.go('/o/a/admin/products');
+    await waitFor(() => expect(marks()).toEqual(['page', null, null]));
+    app.go('/o/a/admin/advanced/resources');
+    await waitFor(() => expect(marks()).toEqual([null, 'true', null]));
+  });
 });
 
 describe('the user menu', () => {
@@ -118,6 +135,8 @@ describe("the organization's administration", () => {
     ).toBeTruthy();
     expect(screen.queryByRole('navigation', { name: 'Administration' })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Members' })).toBeNull();
+    // The way on, as where there's no such page.
+    expect(screen.getByRole('link', { name: 'Go to the start page' }).getAttribute('href')).toBe('/');
   });
 });
 

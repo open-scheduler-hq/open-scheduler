@@ -1,9 +1,15 @@
 /** A person's initials before their name. */
 import Avatar from '@mui/material/Avatar';
 
-/** "Felix Wagner" → "FW": the first and the last name's first letters. */
+/**
+ * "FW" for Felix Wagner, and for felix.wagner@example.com: the first and the last name's first letters. A double name
+ * ("Müller-Lüdenscheidt") is one name.
+ */
 export function initials(name: string): string {
-  const parts = name.split(/\s+/).filter(Boolean);
+  const parts = name
+    .replace(/@.*/, '')
+    .split(/[\s._]+/)
+    .filter(Boolean);
   const ends = parts.length > 1 ? [parts[0], parts.at(-1)] : parts;
   // By code points: a letter outside the basic plane stays whole.
   return ends

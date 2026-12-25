@@ -148,11 +148,7 @@ function GroupForm(props: {
         await props.onSubmit(label);
       }}
       submit={props.submit}
-      actions={
-        <Button variant="text" onClick={props.onCancel}>
-          {t('app.cancel')}
-        </Button>
-      }
+      actions={<Button onClick={props.onCancel}>{t('app.cancel')}</Button>}
     >
       <Field
         name="label"

@@ -407,7 +407,7 @@ function People(props: { found: Hours; rows: readonly PlanRow[]; zone: string })
           key: 'name',
           label: t('app.planning.project.who'),
           cell: (person) => (
-            <>
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 1 }}>
               {person.name}
               {person.role && (
                 <>
@@ -415,7 +415,7 @@ function People(props: { found: Hours; rows: readonly PlanRow[]; zone: string })
                   <Tag>{t('app.planning.shared.openRole')}</Tag>
                 </>
               )}
-            </>
+            </Box>
           ),
         },
         {

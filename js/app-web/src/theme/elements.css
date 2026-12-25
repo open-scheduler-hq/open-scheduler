@@ -35,6 +35,9 @@ os-balances {
   --os-bar-edge: 3px;
   --os-bar-reach: 24px;
   --os-bar-name-position: sticky;
+  --os-private-color: color-mix(in srgb, var(--mui-palette-text-secondary) 28%, var(--mui-palette-background-paper));
+  --os-private-border-color: var(--mui-palette-control-quiet);
+  --os-private-text-color: var(--mui-palette-text-primary);
   --os-other-opacity: 1;
   --os-other-tint: 12%;
   --os-day-step: 1;

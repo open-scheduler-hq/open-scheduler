@@ -4,7 +4,7 @@
  * person in People (`resource_id`), so leave HR recorded for them is in it, and leave they recorded for others isn't.
  * What changes elsewhere (an approval) shows without a reload.
  */
-import AddRounded from '@mui/icons-material/AddRounded';
+import AddOutlined from '@mui/icons-material/AddOutlined';
 import EventNoteOutlined from '@mui/icons-material/EventNoteOutlined';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -147,7 +147,7 @@ export function HomePage(props: BuiltinPageProps) {
       title={props.title}
       actions={
         mayAsk && (
-          <Button variant="contained" color="primary" startIcon={<AddRounded />} onClick={() => setAsking({})}>
+          <Button variant="contained" color="primary" startIcon={<AddOutlined />} onClick={() => setAsking({})}>
             {askLabel}
           </Button>
         )

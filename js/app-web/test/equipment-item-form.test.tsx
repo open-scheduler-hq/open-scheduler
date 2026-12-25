@@ -423,6 +423,13 @@ describe('a saved item', () => {
 });
 
 describe('retiring and deleting an item', () => {
+  it('leaves the page its one main button, “Save”', async () => {
+    await open('?item=r-laptop');
+    await screen.findByRole('button', { name: 'No longer offer it after this day' });
+    const main = screen.getAllByRole('button').filter((button) => button.className.includes('MuiButton-contained'));
+    expect(main.map((button) => button.textContent)).toEqual(['Save']);
+  });
+
   it('is no longer offered after a day, and offered again', async () => {
     const api = world();
     await open('?item=r-laptop', api);

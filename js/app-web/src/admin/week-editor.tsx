@@ -229,6 +229,7 @@ export function WeekEditor(props: { name: string; defaultValue: readonly WeekPat
             </DayList>
             <Actions>
               <Button
+                sx={{ whiteSpace: 'normal' }} // its German words are wider than the narrowest phone
                 onClick={() =>
                   change(pattern.id, (item) => {
                     const days = { ...item.days };
@@ -250,7 +251,10 @@ export function WeekEditor(props: { name: string; defaultValue: readonly WeekPat
           </PatternFrame>
         );
       })}
-      <Button onClick={() => setPatterns((current) => [...current, patternOf({ from: null, days: OFFICE_WEEK.days })])}>
+      <Button
+        sx={{ whiteSpace: 'normal' }} // as above
+        onClick={() => setPatterns((current) => [...current, patternOf({ from: null, days: OFFICE_WEEK.days })])}
+      >
         {t('app.calendars.addPattern')}
       </Button>
     </div>

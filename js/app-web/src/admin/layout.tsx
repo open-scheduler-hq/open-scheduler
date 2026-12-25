@@ -5,8 +5,10 @@
  * page, as the server's 403 would. Admins of only some workspaces open the organization's area too, and see only its
  * Workspaces.
  */
+import Button from '@mui/material/Button';
+import Typography from '@mui/material/Typography';
 import { createContext, type ReactNode, useContext } from 'react';
-import { Navigate, Outlet, useParams } from 'react-router';
+import { Link, Navigate, Outlet, useParams } from 'react-router';
 import { useI18n } from '../i18n/provider';
 import { NotFound } from '../pages/not-found';
 import { useSignedIn } from '../session/session';
@@ -83,9 +85,18 @@ export function TenantOnly(props: { children: ReactNode }) {
   const { t } = useI18n();
   const { scope } = useAdminAccess();
   if (scope.tenant) return <>{props.children}</>;
+  return <Refused text={t('app.admin.onlyAdmins')} />;
+}
+
+/** Who may open it, and the way on, as where there's no such page. */
+function Refused(props: { text: string }) {
+  const { t } = useI18n();
   return (
     <Page title={t('app.admin.title')}>
-      <p>{t('app.admin.onlyAdmins')}</p>
+      <Typography sx={{ mb: 2 }}>{props.text}</Typography>
+      <Button component={Link} to="/">
+        {t('app.notFound.home')}
+      </Button>
     </Page>
   );
 }
@@ -112,11 +123,7 @@ export function OrganizationAdminLayout() {
     );
   }
   if (!scope.tenant && scope.workspaces.length === 0) {
-    return (
-      <Page title={t('app.admin.title')}>
-        <p>{t('app.admin.onlyAnyAdmins')}</p>
-      </Page>
-    );
+    return <Refused text={t('app.admin.onlyAnyAdmins')} />;
   }
   const base = `/o/${encodeURIComponent(org)}/admin`;
   const groups = GROUPS.map((group) => ({

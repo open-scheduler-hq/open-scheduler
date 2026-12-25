@@ -248,6 +248,31 @@ describe('the start page', () => {
     expect(patched).toEqual([{ country: 'AT', region: '9', time_zone: 'Europe/Vienna', language: 'de' }]);
   });
 
+  it('has one main button: going on, once there is a product, but not while another one is being added', async () => {
+    const products = [DESKS, productOut('shelf.rooms', 'Rooms', { added: false, enabled: null, workspace_id: null })];
+    renderApp(
+      '/o/a/start?step=products',
+      world({
+        tenantAdmin: true,
+        products,
+        more: {
+          'GET /api/app/v1/organization': () => json({ ...organizationOut(), time_zone: 'Europe/Berlin' }),
+          'GET /api/app/v1/products/{product_id}/wizard': () => json([]),
+        },
+      }),
+    );
+    const main = () =>
+      screen
+        .getAllByRole('button')
+        .filter((button) => button.className.includes('MuiButton-contained'))
+        .map((button) => button.textContent);
+    const add = await screen.findByRole('button', { name: 'Add' });
+    expect(main()).toEqual(['Continue']);
+    fireEvent.click(add);
+    await screen.findByRole('form', { name: 'Rooms' });
+    expect(main()).toEqual(['Add']);
+  });
+
   it('names the products once their plugins’ texts are read, never by their codes', async () => {
     const texts = lateTexts({ 'shelf.name': 'Desks', 'shelf.about': 'Desks for everyone' });
     const products = [

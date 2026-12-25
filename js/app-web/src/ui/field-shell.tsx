@@ -6,6 +6,7 @@ import FormControl, { type FormControlProps } from '@mui/material/FormControl';
 import FormHelperText from '@mui/material/FormHelperText';
 import InputLabel from '@mui/material/InputLabel';
 import { type FocusEventHandler, type KeyboardEventHandler, type ReactNode, type Ref, useId } from 'react';
+import { TOUCH } from '../theme/theme';
 import { useFormState } from './form';
 
 export interface FieldParts {
@@ -34,10 +35,13 @@ export function useFieldParts(name: string, hint: string | undefined, own?: stri
   return { id, labelId: `${id}-label`, hint, error, errorId: ofError, described: described || undefined };
 }
 
+/** Where a checkbox's label begins: 20 px of box and its room, 11 px of which MUI lets hang out at the left. */
+const UNDER_LABEL = { ml: '23px', [TOUCH]: { ml: '33px' } };
+
 /** The refusal and the hint, which stays readable beside it. */
 export function FieldTexts(props: { parts: FieldParts; indent?: boolean; group?: boolean }) {
   const { id, error, errorId, hint } = props.parts;
-  const sx = { ...(props.indent ? { ml: 4 } : {}), ...(props.group ? { mt: 0, mb: 1 } : {}) };
+  const sx = { ...(props.indent ? UNDER_LABEL : {}), ...(props.group ? { mt: 0, mb: 1 } : {}) };
   return (
     <>
       {error && (

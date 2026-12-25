@@ -10,7 +10,6 @@ import FileDownloadOutlined from '@mui/icons-material/FileDownloadOutlined';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import MuiLink from '@mui/material/Link';
-import { styled } from '@mui/material/styles';
 import type { Schemas } from '@open-scheduler/core';
 import { csvQuery, saveDownload } from '@open-scheduler/elements/plugins';
 import { useState } from 'react';
@@ -24,11 +23,14 @@ import { useApi } from '../../api/use-api';
 import { useI18n } from '../../i18n/provider';
 import { useWorkspaceToday } from '../../pages/workspace-today';
 import { guardCell, writeCsv } from '../../people/csv';
+import { canWritePeople, useDirectory } from '../../people/directory';
 import { readAll } from '../../reads/pages';
 import { useClients } from '../../session/session';
 import { CONTROL_TOUCH, TOUCH } from '../../theme/theme';
+import { AddButton } from '../../ui/add-button';
 import { Empty } from '../../ui/empty';
 import { SelectField } from '../../ui/field';
+import { Filters } from '../../ui/filters';
 import { Hint } from '../../ui/hint';
 import { Loaded } from '../../ui/loaded';
 import { Page } from '../../ui/page';
@@ -152,20 +154,6 @@ export function ReportsPage(props: BuiltinPageProps) {
 const OFFSETS = [-1, 0, 1] as const;
 const NO_TEAM = 'none';
 
-/** What the table shows, and the file of it at the far end; on a phone under each other. */
-const Filters = styled('div')(({ theme }) => ({
-  display: 'flex',
-  flexWrap: 'wrap',
-  alignItems: 'flex-end',
-  gap: '12px 16px',
-  '& > .field': { flex: '0 1 14rem', minWidth: 0 },
-  '& > button': { marginInlineStart: 'auto' },
-  [theme.breakpoints.down('sm')]: {
-    '& > .field': { flexBasis: '100%' },
-    '& > button': { marginInlineStart: 0 },
-  },
-}));
-
 function Report(props: BuiltinPageProps & { data: LeaveData }) {
   const { t, tag } = useI18n();
   const { library, products } = useClients();
@@ -276,6 +264,9 @@ function Report(props: BuiltinPageProps & { data: LeaveData }) {
   };
   // The numbers of another year never stand under this one's name.
   const loading = !people.data || balances.data?.offset !== offset;
+  // Where the leave plan has nobody at all, the next step is in People.
+  const nobody = people.data?.listed.length === 0;
+  const mayAdd = canWritePeople(useDirectory());
 
   return (
     <>
@@ -326,6 +317,13 @@ function Report(props: BuiltinPageProps & { data: LeaveData }) {
             rowKey={(row) => `${row.personId} ${row.quota}`}
             caption={t('app.leave.reports.caption')}
             empty={t('app.leave.reports.empty')}
+            start={
+              nobody && mayAdd ? (
+                <AddButton to={`/o/${encodeURIComponent(props.organization)}/people/new`}>
+                  {t('app.people.add')}
+                </AddButton>
+              ) : undefined
+            }
           />
           {unusable && <Hint>{t('app.leave.reports.unusableHint')}</Hint>}
         </Loaded>

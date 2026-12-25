@@ -66,12 +66,29 @@ export function HandoverState(props: { booking: Booking; who(id: string | null |
   );
 }
 
+/**
+ * The comment beside the button, both at the line's right edge; on a phone, under the line's words. Folded, the comment
+ * is as wide as its name: its field would keep its width there, unseen, and push both away from the edge.
+ */
+const ASIDE = {
+  display: { xs: 'grid', sm: 'flex' },
+  width: { xs: '100%', sm: 'auto' },
+  gap: 1,
+  alignItems: 'flex-start',
+  justifyContent: { sm: 'flex-end' },
+  flexWrap: 'wrap',
+  '& .MuiCollapse-root': { width: { sm: '20rem' } },
+  '& .MuiCollapse-hidden': { width: 0 },
+};
+
 export function HandoverActions(props: {
   library: ApiClient;
   booking: Booking;
   allowed: readonly string[] | null;
   onDone(result: Booking): void;
   onStale(): void;
+  /** In a list's line: at its right edge, where the other lines' buttons stand. */
+  aside?: boolean;
 }) {
   const { t, translator } = useI18n();
   const [comment, setComment] = useState('');
@@ -104,7 +121,7 @@ export function HandoverActions(props: {
     }
   };
   return (
-    <Box sx={{ display: 'grid', gap: 1, mt: 0.5 }}>
+    <Box sx={props.aside ? ASIDE : { display: 'grid', gap: 1, mt: 0.5 }}>
       <Comment value={comment} onChange={setComment} />
       {releasable && (
         <ChoiceLine kind="checkbox" label={t('app.handover.release')} checked={release} onChange={setRelease} />

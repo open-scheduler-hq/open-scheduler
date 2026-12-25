@@ -329,7 +329,11 @@ export function ImportPage() {
   return (
     <Page title={t('app.people.import.title')} wide>
       <Loaded loading={type.loading} problem={type.problem} reload={type.reload}>
-        <ImportSteps step={step} />
+        <Steps
+          label={t('app.people.import.title')}
+          steps={STEPS.map((step) => t(`app.people.import.${step}Step`))}
+          current={STEPS.indexOf(step)}
+        />
         {step === 'file' && (
           <StepPart key="file" step="file" drawn={drawn}>
             <Hint>{t('app.people.import.fileHint', { max: MAX_ROWS })}</Hint>
@@ -426,29 +430,6 @@ export function ImportPage() {
         )}
       </Loaded>
     </Page>
-  );
-}
-
-/** Where the import is: four words, on a phone each under its number, so they fit beside each other. */
-function ImportSteps(props: { step: Step }) {
-  const { t } = useI18n();
-  return (
-    <Box
-      sx={{
-        '@media (max-width: 479.98px)': {
-          '& .MuiStepper-root': { alignItems: 'flex-start' },
-          '& .MuiStep-root': { flex: '1 1 0', px: 0 },
-          '& .MuiStepLabel-root': { flexDirection: 'column', gap: 0.5, textAlign: 'center' },
-          '& .MuiStepLabel-iconContainer': { pr: 0 },
-        },
-      }}
-    >
-      <Steps
-        label={t('app.people.import.title')}
-        steps={STEPS.map((step) => t(`app.people.import.${step}Step`))}
-        current={STEPS.indexOf(props.step)}
-      />
-    </Box>
   );
 }
 

@@ -460,7 +460,11 @@ describe('the timeline', () => {
         }),
       );
     });
-    expect((await screen.findByRole('alert')).textContent).toBe('Turing is already booked.');
+    const said = await screen.findByRole('alert');
+    expect(said.textContent).toBe('Turing is already booked.');
+    // Over the rows, as in Leave and Planning: under them it could be out of sight.
+    const rows = screen.getByTestId('timeline');
+    expect(said.compareDocumentPosition(rows) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
 

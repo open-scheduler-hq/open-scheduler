@@ -6,6 +6,7 @@ import { VIEWS } from '../../elements/src/options';
 import { CALENDAR_SCALES, TIMELINE_SCALES } from '../src/pages/workspace-url';
 import { json, refused } from './fake-api';
 import { apiFor, renderApp, sessionOut } from './render';
+import { productOut, world } from './shelf';
 
 /** The last props each mocked view got. */
 const seen = vi.hoisted(() => ({
@@ -91,6 +92,22 @@ describe('the workspaces page', () => {
       apiFor(sessionOut(), undefined, { 'GET /api/v1/workspaces': () => json({ items: [], next_cursor: null }) }),
     );
     expect(await screen.findByText(/No workspaces yet/)).toBeTruthy();
+  });
+
+  it('leads who runs an organization without products to them', async () => {
+    const none = {
+      products: [productOut('shelf.desks', 'Desks', { added: false, workspace_id: null })],
+      workspaces: [],
+    };
+    const other = renderApp('/o/a', world(none));
+    expect(await screen.findByText(/No workspaces yet/)).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Choose a product' })).toBeNull();
+    other.unmount();
+    renderApp('/o/a', world({ ...none, tenantAdmin: true }));
+    expect((await screen.findByRole('link', { name: 'Choose a product' })).getAttribute('href')).toBe(
+      '/o/a/admin/products',
+    );
+    expect(screen.queryByText(/An administrator of the organization creates them/)).toBeNull();
   });
 });
 

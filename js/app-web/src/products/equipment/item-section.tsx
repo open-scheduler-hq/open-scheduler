@@ -550,6 +550,7 @@ function AtTheDesk(props: {
                 read={found}
               >
                 <HandoverActions
+                  aside
                   library={library}
                   booking={booking}
                   allowed={found.allowed[booking.id] ?? []}

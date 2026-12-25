@@ -13,16 +13,19 @@ import { productBase } from '../products/addresses';
 import type { Shell, ShownProduct } from '../products/shell-data';
 import { MenuButton } from '../ui/menu-button';
 import { NavIcon, productIcon } from './icons';
+import { useNarrow } from './narrow';
 import { SwitcherName } from './switcher-name';
 
 export function ProductSwitcher(props: { shell: Shell; current: ShownProduct }) {
   const { t } = useI18n();
   const { shell, current } = props;
   const name = keyOrText(t, current.product.name);
+  const narrow = useNarrow();
   return (
     <MenuButton
       look="quiet"
-      icon={<NavIcon name={productIcon(current)} />}
+      // On a phone the name needs the room: "Ressourcenplanung" beside approvals, the bell and the person.
+      icon={!narrow && <NavIcon name={productIcon(current)} />}
       ariaLabel={t('app.nav.switchProduct', { product: name })}
       label={<SwitcherName sx={{ fontWeight: 600 }}>{name}</SwitcherName>}
     >

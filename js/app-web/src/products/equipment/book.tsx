@@ -424,11 +424,7 @@ function BookForm(props: Parameters<typeof BookDialog>[0]) {
     setTimes(next);
   };
 
-  const cancel = (
-    <Button variant="text" onClick={props.onClose}>
-      {t('app.cancel')}
-    </Button>
-  );
+  const cancel = <Button onClick={props.onClose}>{t('app.cancel')}</Button>;
   return (
     <Dialog title={t('app.equipment.book.title', { name: item.name })} onClose={props.onClose}>
       {!category ? (

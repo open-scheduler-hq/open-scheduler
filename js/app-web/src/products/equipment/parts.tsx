@@ -3,7 +3,7 @@
  * its category's icon on that tint, a line with an icon before it, and how many of an item, with one fewer and one
  * more.
  */
-import AddRounded from '@mui/icons-material/AddRounded';
+import AddOutlined from '@mui/icons-material/AddOutlined';
 import BiotechOutlined from '@mui/icons-material/BiotechOutlined';
 import DirectionsCarOutlined from '@mui/icons-material/DirectionsCarOutlined';
 import HandymanOutlined from '@mui/icons-material/HandymanOutlined';
@@ -191,7 +191,7 @@ export function CountField(props: {
         value={props.value}
         onChange={(event) => props.onChange(event.target.value)}
         startAdornment={step(t('app.equipment.book.fewer'), -1, now <= 1, RemoveRounded)}
-        endAdornment={step(t('app.equipment.book.more'), 1, now >= props.max, AddRounded)}
+        endAdornment={step(t('app.equipment.book.more'), 1, now >= props.max, AddOutlined)}
         sx={{
           maxWidth: 240,
           px: 0,

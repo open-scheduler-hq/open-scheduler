@@ -15,7 +15,8 @@ export function LinkEnded(props: {
   return (
     <>
       <Notice kind="warning">{props.problem ?? t('app.emailed.ended')}</Notice>
-      <p>{t('app.emailed.endedHint')}</p>
+      {/* A refusal's own text says it already. */}
+      {!props.problem && <p>{t('app.emailed.endedHint')}</p>}
       <PageLinks links={[...(props.again ? [props.again] : []), { to: '/', text: t('app.notFound.home') }]} />
     </>
   );

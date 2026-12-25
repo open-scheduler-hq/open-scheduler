@@ -65,7 +65,10 @@ export function FoundList(props: {
   items: FoundItem[];
   organization: string;
   bookable(item: FoundItem): boolean;
-  /** Whether a filter beside the time is set, which `onClear` takes back. */
+  /**
+   * Whether a filter beside the time is set, which `onClear` takes back. Without one, no items means there are none at
+   * all: what isn't free then is listed too.
+   */
   filtered: boolean;
   onClear(): void;
   onBook(item: FoundItem): void;
@@ -81,14 +84,23 @@ export function FoundList(props: {
   const next = props.filtered ? (
     <Button onClick={props.onClear}>{t('app.equipment.find.clear')}</Button>
   ) : data.can.admin ? (
-    <Button component={Link} to={`${productBase(props.organization, 'products.equipment')}/catalogue`}>
+    <Button
+      component={Link}
+      to={`${productBase(props.organization, 'products.equipment')}/catalogue`}
+      variant="contained"
+      color="primary"
+    >
       {t('app.equipment.find.toCatalogue')}
     </Button>
   ) : undefined;
   return (
     <section aria-label={t('app.equipment.find.items')}>
       {props.items.length === 0 && (
-        <Empty title={t('app.equipment.find.nothing')} text={t('app.equipment.find.none')} action={next} />
+        <Empty
+          title={t(props.filtered ? 'app.equipment.find.nothing' : 'app.equipment.find.noItems')}
+          text={t(props.filtered ? 'app.equipment.find.none' : 'app.equipment.find.noItemsText')}
+          action={next}
+        />
       )}
       <Cards>
         {groups.map((group) => (

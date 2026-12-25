@@ -79,6 +79,14 @@ function peopleFile(kind: Kind, language: Language, tag: string): string[] {
   return lines;
 }
 
+/** Nothing of the page is wider than the narrowest phone, 320 px: the three steps' names beside each other were. */
+async function fitsNarrowest(page: Page): Promise<void> {
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 320, height: 640 });
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  if (size) await page.setViewportSize(size);
+}
+
 /** People's import from its first step: the file, its columns as guessed, the check, the missing teams, the import. */
 async function importPeople(page: Page, t: T, kind: Kind, language: Language, tag: string): Promise<void> {
   const lines = peopleFile(kind, language, tag);
@@ -129,6 +137,7 @@ for (const run of RUNS) {
         await page.goto(`${base}/start`);
         await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('app.start.title'));
         await expect(step).toHaveText(t('app.start.step.company'));
+        await fitsNarrowest(page);
         await choose(page.getByLabel(t('app.start.country'), { exact: true }), { value: 'DE' });
         await choose(page.getByLabel(t('app.start.region'), { exact: true }), { value: 'BY' });
         await choose(page.getByLabel(t('app.start.timeZone'), { exact: true }), { value: ZONE });
@@ -137,6 +146,7 @@ for (const run of RUNS) {
 
         // The products: each one an "Add" button; this one is added through its wizard.
         await expect(step).toHaveText(t('app.start.step.products'));
+        await fitsNarrowest(page);
         const card = (named: string) =>
           page
             .getByRole('main')

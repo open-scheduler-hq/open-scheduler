@@ -590,7 +590,9 @@ describe('the list', () => {
       '',
       world(() => foundPage([]), { held: ADMIN }),
     );
-    expect(await screen.findByText('No item matches.')).toBeTruthy();
+    // Nothing was looked for: the words of a search that found nothing would be wrong.
+    expect(await screen.findByText('Nothing to book yet')).toBeTruthy();
+    expect(screen.queryByText('No item matches.')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
     const main = within(screen.getByRole('main'));
     expect(main.getByRole('link', { name: 'Open the catalogue' }).getAttribute('href')).toBe(
@@ -601,7 +603,7 @@ describe('the list', () => {
       '',
       world(() => foundPage([])),
     );
-    expect(await screen.findByText('No item matches.')).toBeTruthy();
+    expect(await screen.findByText('Nothing to book yet')).toBeTruthy();
     expect(within(screen.getByRole('main')).queryByRole('link', { name: 'Open the catalogue' })).toBeNull();
   });
 

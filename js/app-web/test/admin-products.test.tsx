@@ -5,7 +5,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pluginOut } from './admin';
-import { type Handler, json } from './fake-api';
+import { type Handler, json, refused } from './fake-api';
 import { renderApp, sessionOut } from './render';
 import { DESKS, world } from './shelf';
 
@@ -48,6 +48,27 @@ describe('Admin → Products', () => {
     fireEvent.change(within(dialog).getByLabelText('Type the product’s name: Desks'), { target: { value: 'Desks' } });
     fireEvent.click(remove);
     await waitFor(() => expect(sent.at(-1)).toEqual({ method: 'DELETE', body: null }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('says in the dialog why the data can’t be deleted, and lets the person try again', async () => {
+    let denied = true;
+    const api = world({
+      tenantAdmin: true,
+      more: {
+        'DELETE /api/app/v1/products/{product_id}': () =>
+          denied ? refused(403, 'forbidden') : new Response(null, { status: 204 }),
+      },
+    });
+    renderApp('/o/a/admin/products', api);
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete the product’s data' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    fireEvent.change(dialog.getByLabelText('Type the product’s name: Desks'), { target: { value: 'Desks' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Delete' }));
+    expect((await dialog.findByRole('alert')).textContent).toContain('You don’t have permission to do that.');
+    denied = false;
+    fireEvent.click(dialog.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
   it('names a product once its plugin’s texts are read, and never by its message’s code', async () => {

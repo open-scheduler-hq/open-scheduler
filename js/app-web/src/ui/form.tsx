@@ -111,6 +111,8 @@ export function Form(props: {
   /** `submitter`: the button that sent the form, for a form with more than one (the event's `submitter`). */
   onSubmit(data: FormData, submitter: HTMLElement | null): Promise<void>;
   submit: string;
+  /** A form beside the page's main one: its submit button is as quiet as the others. */
+  quiet?: boolean;
   children: ReactNode;
   className?: string;
   /** More buttons beside the submit button. */
@@ -209,8 +211,7 @@ export function Form(props: {
         <Actions className="form-actions">
           <Button
             type="submit"
-            variant="contained"
-            color="primary"
+            {...(props.quiet ? {} : { variant: 'contained', color: 'primary' })}
             disabled={props.disabled ?? false}
             loading={busy}
             // Seen, not read out: `aria-busy` says it, and the button keeps its name.

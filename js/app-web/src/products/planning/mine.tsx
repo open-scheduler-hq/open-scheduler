@@ -8,23 +8,20 @@
  * nobody in People is told so.
  */
 import Box from '@mui/material/Box';
-import MuiLink from '@mui/material/Link';
 import Typography from '@mui/material/Typography';
 import { type Booking, type UtilizationValue, utilizationLevel } from '@open-scheduler/core';
 import { useId } from 'react';
-import { Link } from 'react-router';
 import { dayIn, dayStart, todayIn } from '../../admin/zoned';
 import { unwrap } from '../../api/problems';
 import { useApi } from '../../api/use-api';
 import { useI18n } from '../../i18n/provider';
-import { canWritePeople, useDirectory } from '../../people/directory';
+import { NotInPeople } from '../../people/not-in-people';
 import { readAll } from '../../reads/pages';
 import { Rows, StatusChip } from '../../reads/rows';
 import { useClients } from '../../session/session';
 import { Coloured } from '../../ui/coloured';
 import { Empty } from '../../ui/empty';
 import { Loaded } from '../../ui/loaded';
-import { Notice } from '../../ui/notice';
 import { Page, Readable } from '../../ui/page';
 import { Tag } from '../../ui/tag';
 import type { BuiltinPageProps } from '../builtin';
@@ -52,13 +49,18 @@ function hoursOn(
 }
 
 export function MySchedulePage(props: BuiltinPageProps) {
+  const { t } = useI18n();
   const plan = usePlanning(props.organization, props.workspace);
   return (
     <Page wide title={props.title}>
       <Loaded loading={plan.loading && !plan.data} problem={plan.problem} reload={plan.reload}>
         {plan.data &&
           (plan.data.ownPerson === null ? (
-            <NotInPeople organization={props.organization} />
+            <NotInPeople
+              organization={props.organization}
+              text={t('app.planning.mine.notInPeople')}
+              link={t('app.planning.mine.openPeople')}
+            />
           ) : (
             <Readable>
               <Weeks workspace={props.workspace} data={plan.data} own={plan.data.ownPerson} />
@@ -66,24 +68,6 @@ export function MySchedulePage(props: BuiltinPageProps) {
           ))}
       </Loaded>
     </Page>
-  );
-}
-
-function NotInPeople(props: { organization: string }) {
-  const { t } = useI18n();
-  const mayLink = canWritePeople(useDirectory());
-  return (
-    <Notice kind="info">
-      {t('app.planning.mine.notInPeople')}
-      {mayLink && (
-        <>
-          {' '}
-          <MuiLink component={Link} to={`/o/${encodeURIComponent(props.organization)}/people`}>
-            {t('app.planning.mine.openPeople')}
-          </MuiLink>
-        </>
-      )}
-    </Notice>
   );
 }
 

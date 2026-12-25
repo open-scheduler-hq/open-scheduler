@@ -116,8 +116,15 @@ export function NotificationsPage() {
 const WideForm = styled('div')({ '& > form': { maxWidth: '44rem' } });
 
 /** A table on a phone too: a line per kind with its boxes beside it is shorter than a card for each. */
-const Boxes = styled(Table)({
+const Boxes = styled(Table)(({ theme }) => ({
   '& th': { overflowWrap: 'break-word' },
   '& tbody th': { fontWeight: 'inherit' },
   '& tbody tr:last-of-type > *': { borderBottom: 0 },
-});
+  // The last column would stand out of sight on the narrowest phone.
+  [theme.breakpoints.down('sm')]: {
+    '& th': { paddingInline: 8 },
+    '& th:first-of-type': { paddingInlineStart: 14 },
+    // Its longest word ("Geräteadministratoren") is wider than what the two others leave.
+    '& tbody th': { hyphens: 'auto', overflowWrap: 'anywhere' },
+  },
+}));

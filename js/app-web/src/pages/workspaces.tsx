@@ -1,5 +1,6 @@
 /** The organization's other workspaces (`/o/:org/workspaces`, and `/o/:org` without products) as cards, each linking to its page. */
 
+import Button from '@mui/material/Button';
 import MuiLink from '@mui/material/Link';
 import { styled } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
@@ -57,11 +58,29 @@ export function WorkspacesPage() {
   );
   // A product's workspace is the product's pages' (M10 spec §2.4): this list holds the others.
   const items = (paged.items ?? []).filter((workspace) => !workspace.product);
-  const products = useShell()?.products.some((product) => product.added) === true;
+  const shell = useShell();
+  const products = shell?.products.some((product) => product.added) === true;
+  // Where nothing is set up yet, whoever runs the organization is the one to do it.
+  const start = !products && shell?.tenantAdmin === true && shell.products.length > 0;
   return (
     <Page title={products ? t('app.workspaces.others') : t('app.workspaces.title')}>
       <Loaded loading={paged.loading && !paged.items} problem={paged.problem} reload={paged.reload}>
-        {items.length === 0 ? (
+        {items.length === 0 && start ? (
+          <Empty
+            title={t('app.workspaces.noProducts')}
+            text={t('app.workspaces.noProductsText')}
+            action={
+              <Button
+                component={Link}
+                to={`/o/${encodeURIComponent(org)}/admin/products`}
+                variant="contained"
+                color="primary"
+              >
+                {t('app.workspaces.chooseProduct')}
+              </Button>
+            }
+          />
+        ) : items.length === 0 ? (
           <Empty title={t('app.workspaces.none')} />
         ) : (
           <Cards>

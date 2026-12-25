@@ -65,6 +65,8 @@ const Scrolling = styled('div')(({ theme }) => {
       insetInlineStart: 0,
       zIndex: 1,
       maxWidth: '10rem',
+      // Beside a side bar there is room for a whole long name.
+      [theme.breakpoints.up('md')]: { maxWidth: '22rem' },
       paddingInlineStart: 0,
       overflow: 'hidden',
       textOverflow: 'ellipsis',

@@ -37,7 +37,8 @@ const Said = styled('div')(({ theme }) => {
     minHeight: 66,
     padding: '10px 14px',
     borderRadius: 10,
-    backgroundColor: palette.background.side,
+    // As leave's own answer in its form.
+    backgroundColor: palette.action.hover,
     overflowWrap: 'anywhere',
     '& > p': { display: 'flex', alignItems: 'flex-start', gap: 8, margin: 0 },
     '& > p > svg': { flex: 'none', fontSize: 18, marginTop: 2 },

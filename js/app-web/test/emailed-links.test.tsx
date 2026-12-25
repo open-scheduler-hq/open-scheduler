@@ -343,6 +343,8 @@ describe('the invitation page', () => {
     });
     const first = renderApp('/invitation', ended);
     expect(await screen.findByText("This invitation isn't valid any more. Ask for a new one.")).toBeTruthy();
+    // What to do is said once.
+    expect(screen.getAllByText(/ask for a new one/i)).toHaveLength(1);
     first.unmount();
     const reloaded = apiFor(null);
     renderApp('/invitation', reloaded);

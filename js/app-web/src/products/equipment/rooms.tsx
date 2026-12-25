@@ -225,7 +225,7 @@ function RoomsRead(props: BuiltinPageProps & { data: EquipmentData }) {
             title={t('app.equipment.rooms.none')}
             action={
               data.can.admin && (
-                <Button component={Link} to={catalogueHref(props.organization)}>
+                <Button component={Link} to={catalogueHref(props.organization)} variant="contained" color="primary">
                   {t('app.equipment.rooms.addInCatalogue')}
                 </Button>
               )
@@ -375,6 +375,7 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; t
       <Typography variant="body2" sx={{ color: 'text.secondary' }}>
         {t(show === 'timeline' ? 'app.equipment.rooms.hintTimeline' : 'app.equipment.rooms.hint')}
       </Typography>
+      {refusal && <Notice kind="error">{refusal}</Notice>}
       <Card variant="outlined" sx={{ overflow: 'hidden' }}>
         <Box
           sx={{
@@ -459,7 +460,6 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; t
           )}
         </Box>
       </Card>
-      {refusal && <Notice kind="error">{refusal}</Notice>}
       {booking && (
         <BookDialog
           data={data}
