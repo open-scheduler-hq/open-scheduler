@@ -103,12 +103,21 @@ export function HomePage(props: BuiltinPageProps) {
     [library, props.workspace, data?.zone, own?.id],
   );
 
+  // The list as it was when the person changed something themselves: it may still have what they just withdrew.
+  const [outdated, setOutdated] = useState<readonly Mine[] | undefined>(undefined);
+  // Not read, or not again since then: nothing is told of it. After a change elsewhere the last list stays.
+  const unknown = mine.problem !== null && mine.data === outdated;
+
   const refresh = () => {
     mine.reload();
     setRound((value) => value + 1);
     off.read.reload();
   };
   useChanges(props.workspace, data !== undefined, refresh);
+  const changed = () => {
+    setOutdated(mine.data);
+    refresh();
+  };
 
   const drafted = ({ draft, labels }: AiProposeOut) => {
     if (!data || !draft) return;
@@ -127,7 +136,7 @@ export function HomePage(props: BuiltinPageProps) {
   const saved = (booking: Booking, person: LeavePerson) => {
     setAsking(null);
     setNote(savedText(t, booking, person, own));
-    refresh();
+    changed();
   };
   const mayAsk = data !== undefined && (own !== null || data.can.bookOthers);
   const askLabel = t(data?.can.bookOthers ? 'app.leave.home.record' : 'app.leave.home.request');
@@ -156,8 +165,8 @@ export function HomePage(props: BuiltinPageProps) {
                 data={data}
                 person={own.id}
                 today={off.today}
-                mine={mine.data}
-                failed={mine.problem !== null}
+                mine={unknown ? undefined : mine.data}
+                failed={unknown}
                 round={round}
                 onTake={(days) => setAsking({ days })}
               />
@@ -169,7 +178,16 @@ export function HomePage(props: BuiltinPageProps) {
                     {t('app.leave.home.upcoming')}
                   </Typography>
                   <Box sx={{ '& > .read-loading, & > .read-problem': { mx: 2.5, mb: 2 } }}>
-                    <Loaded loading={!mine.data && !mine.problem} problem={mine.problem} reload={mine.reload}>
+                    {!unknown && (
+                      <Loaded loading={false} problem={mine.problem} reload={mine.reload}>
+                        {null}
+                      </Loaded>
+                    )}
+                    <Loaded
+                      loading={!mine.data && !mine.problem}
+                      problem={unknown ? mine.problem : null}
+                      reload={mine.reload}
+                    >
                       <Upcoming
                         rows={mine.data ?? []}
                         data={data}
@@ -178,7 +196,7 @@ export function HomePage(props: BuiltinPageProps) {
                         ask={<Button onClick={() => setAsking({})}>{askLabel}</Button>}
                         onChanged={(text) => {
                           setNote(text);
-                          refresh();
+                          changed();
                         }}
                         onLost={() => status.current?.focus()}
                       />
@@ -262,7 +280,7 @@ function MyCards(props: {
               cards.map((card) => <BalanceCard key={`${card.quota.id} ${card.balance.period_start}`} {...card} />),
             )
           : allowances.loading && <CardComing />}
-        {mine && today && !props.failed ? (
+        {mine && today ? (
           <NextCard
             booking={mine.find(({ booking }) => Date.parse(booking.end) > Date.now())?.booking}
             data={data}

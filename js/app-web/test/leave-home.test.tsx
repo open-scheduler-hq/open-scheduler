@@ -249,6 +249,34 @@ describe('the allowances', () => {
     expect(reads() - before).toBeLessThanOrEqual(2); // this leave year's and the next one's
   });
 
+  it('keep what they show, and the list too, when a change elsewhere can’t be read: it says so above it', async () => {
+    const stream = liveStream();
+    let fails = false;
+    const api = world({
+      more: {
+        'GET /api/v1/workspaces/{workspace_id}/stream': stream.handler,
+        'GET /api/v1/bookings': () =>
+          fails
+            ? refused(500, 'internal')
+            : json({ items: [JAN], next_cursor: null, allowed: { 'b-jan': ['cancel'] }, users: [] }),
+      },
+    });
+    renderApp('/o/a/leave', api);
+    const withdraw = within((await rows())[0] as HTMLElement).getByRole('button', { name: 'Withdraw' });
+    await waitFor(() => expect(stream.followers()).toBe(1));
+    withdraw.focus();
+    fails = true;
+    act(() => stream.change());
+    const again = await screen.findByRole('button', { name: 'Try again' });
+    expect(await rows()).toHaveLength(1);
+    expect(document.activeElement).toBe(withdraw);
+    expect(said(await card('Next time off'))).toMatch(/Jan 18/);
+    fails = false;
+    fireEvent.click(again);
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull());
+    expect(await rows()).toHaveLength(1);
+  });
+
   it('let the stream go while the tab is hidden, and read once when it shows again', async () => {
     const stream = liveStream();
     const api = world({ more: { 'GET /api/v1/workspaces/{workspace_id}/stream': stream.handler } });
@@ -465,6 +493,29 @@ describe('days worth taking', () => {
     fireEvent.click(others[0] as HTMLElement);
     const dialog = within(await screen.findByRole('dialog'));
     expect((dialog.getByLabelText('First day') as HTMLInputElement).value).toBe('2027-05-28');
+  });
+
+  it('aren’t suggested once more when the leave can’t be read again after a change: they may be booked', async () => {
+    let read = 0;
+    const api = world({
+      bridges: [MAY],
+      more: {
+        'GET /api/v1/bookings': () => {
+          read += 1;
+          return read === 1
+            ? json({ items: [JAN], next_cursor: null, allowed: { 'b-jan': ['cancel'] }, users: [] })
+            : refused(500, 'internal');
+        },
+        'POST /api/v1/bookings/{booking_id}/cancel': () => json({ ...JAN, status: 'cancelled', version: 5 }),
+      },
+    });
+    renderApp('/o/a/leave', api);
+    await card('Long weekend');
+    const waiting = (await rows())[0] as HTMLElement;
+    fireEvent.click(within(waiting).getByRole('button', { name: 'Withdraw' }));
+    fireEvent.click(within(waiting).getByRole('button', { name: 'Yes, withdraw it' }));
+    await screen.findByText('Request withdrawn.');
+    await waitFor(() => expect(screen.queryByRole('heading', { level: 3, name: 'Long weekend' })).toBeNull());
   });
 
   it('open the form filled in with them', async () => {
