@@ -5,7 +5,6 @@
  */
 @layer old;
 @import "./old/base.css" layer(old);
-@import "./old/shell.css" layer(old);
 @import "./old/shared.css" layer(old);
 @import "./old/account.css" layer(old);
 @import "./old/admin.css" layer(old);

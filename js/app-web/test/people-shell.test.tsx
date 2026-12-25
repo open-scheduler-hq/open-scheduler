@@ -57,9 +57,7 @@ describe('the organization’s People entries', () => {
     renderApp('/o/a/my', world({ ready: true, can: [] }));
     const bar = await screen.findByRole('navigation', { name: 'Navigation' });
     fireEvent.click(await within(bar).findByRole('button', { name: 'More' }));
-    const sheet = document.getElementById(
-      within(bar).getByRole('button', { name: 'More' }).getAttribute('aria-controls') ?? '',
-    ) as HTMLElement;
+    const sheet = await screen.findByRole('dialog', { name: 'More' });
     expect(within(sheet).getByRole('link', { name: 'People' })).toBeTruthy();
   });
 

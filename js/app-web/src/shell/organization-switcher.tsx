@@ -1,47 +1,61 @@
 /**
- * The organization: a list to switch to another when the session has several, its name otherwise (decision 13).
- * Choosing in the list switches nothing until "Switch": on some platforms an arrow key on the closed list changes it
- * at once (WCAG 3.2.2).
+ * The organization: a menu to switch to another when the session has several, its name otherwise (decision 13). Moving
+ * through the menu switches nothing until an entry is pressed (WCAG 3.2.2). A phone's header has no room for it: there
+ * the person's menu lists the organizations.
  */
-import { type FormEvent, useState } from 'react';
-import { useNavigate } from 'react-router';
+import CheckOutlined from '@mui/icons-material/CheckOutlined';
+import ListItemText from '@mui/material/ListItemText';
+import MenuItem from '@mui/material/MenuItem';
+import Typography from '@mui/material/Typography';
+import { Link } from 'react-router';
 import { useI18n } from '../i18n/provider';
 import { useSignedIn } from '../session/session';
+import { MenuButton } from '../ui/menu-button';
+import { SwitcherName } from './switcher-name';
+
+/** A long name breaks rather than widen the menu past a phone's window. */
+const BREAKS = { overflowWrap: 'anywhere', whiteSpace: 'normal' } as const;
+
+/** The session's organizations as a menu's entries, the one the person is in marked. */
+export function OrganizationItems(props: { organization: string; onChosen(): void }) {
+  const { session } = useSignedIn();
+  return session.organizations.map((organization) => {
+    const here = organization.id === props.organization;
+    return (
+      <MenuItem
+        key={organization.id}
+        component={Link}
+        to={`/o/${encodeURIComponent(organization.id)}`}
+        selected={here}
+        aria-current={here ? 'true' : undefined}
+        onClick={props.onChosen}
+      >
+        <ListItemText primary={organization.name} slotProps={{ primary: { sx: BREAKS } }} />
+        {here && <CheckOutlined fontSize="small" color="primary" />}
+      </MenuItem>
+    );
+  });
+}
 
 export function OrganizationSwitcher(props: { organization: string }) {
   const { t } = useI18n();
   const { session } = useSignedIn();
-  const navigate = useNavigate();
-  const [chosen, setChosen] = useState(props.organization);
-  // In another organization the list starts there. Set while drawing: an effect would undo a choice made before it runs.
-  const [within, setWithin] = useState(props.organization);
-  if (within !== props.organization) {
-    setWithin(props.organization);
-    setChosen(props.organization);
-  }
   const { organizations } = session;
   if (organizations.length < 2) {
-    return <span className="organization-name">{organizations[0]?.name}</span>;
+    return (
+      <Typography component="span" noWrap sx={{ px: 1.25, fontWeight: 550, minWidth: 0 }}>
+        {organizations[0]?.name}
+      </Typography>
+    );
   }
-  const go = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (chosen !== props.organization) navigate(`/o/${encodeURIComponent(chosen)}`);
-  };
+  const name = organizations.find((organization) => organization.id === props.organization)?.name ?? '';
   return (
-    <form className="organization-switcher" onSubmit={go}>
-      <label>
-        <span className="visually-hidden">{t('app.shell.organization')}</span>
-        <select value={chosen} onChange={(event) => setChosen(event.currentTarget.value)}>
-          {organizations.map((organization) => (
-            <option key={organization.id} value={organization.id}>
-              {organization.name}
-            </option>
-          ))}
-        </select>
-      </label>
-      <button type="submit" className="button" aria-label={t('app.shell.switchOrganization')}>
-        {t('app.shell.switch')}
-      </button>
-    </form>
+    <MenuButton
+      look="quiet"
+      ariaLabel={t('app.shell.switchOrganization', { organization: name })}
+      label={<SwitcherName>{name}</SwitcherName>}
+    >
+      {(close) => <OrganizationItems organization={props.organization} onChosen={close} />}
+    </MenuButton>
   );
 }

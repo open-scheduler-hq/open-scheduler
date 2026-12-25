@@ -1,12 +1,11 @@
 /**
- * The header on a phone (M10 spec §2.4): one line at 360 px, in light and dark alike (the rules below use no colour).
- * Approvals shows as an icon with its count and is named in words, as the bell is; the instance's name takes the room
- * left and ends in an ellipsis. The end-to-end run measures the height; here, the markup, the names and the rules.
+ * The header on a phone (M10 spec §2.4, M11 spec §3): one line at 320 px. Approvals shows as an icon with its count and
+ * is named in words, as the bell is; the instance's name takes the room left and ends in an ellipsis. The end-to-end
+ * run measures it (phone-header.spec.ts); here, the parts, their names and what gives way.
  */
-import { screen, within } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NARROW_PX } from '../src/shell/narrow';
-import { addSheet, removeSheets } from './css';
 import { json } from './fake-api';
 import { mediaOf } from './pointer';
 import { apiFor, renderApp, sessionOut, statusOut } from './render';
@@ -21,7 +20,6 @@ function narrowScreen(narrow: boolean) {
 
 afterEach(() => {
   vi.restoreAllMocks();
-  removeSheets();
 });
 
 const WORKSPACES = {
@@ -57,14 +55,12 @@ function approverApi(waiting: number, unread: number, language: 'en' | 'de' = 'e
 }
 
 const NAMES = {
-  en: { approvals: 'Approvals, 3 waiting', bell: 'Notifications, 5 unread', menu: 'Menu', word: 'Approvals' },
-  de: {
-    approvals: 'Genehmigungen, 3 offen',
-    bell: 'Benachrichtigungen, 5 ungelesen',
-    menu: 'Menü',
-    word: 'Genehmigungen',
-  },
+  en: { approvals: 'Approvals, 3 waiting', bell: 'Notifications, 5 unread' },
+  de: { approvals: 'Genehmigungen, 3 offen', bell: 'Benachrichtigungen, 5 ungelesen' },
 } as const;
+
+/** The name a screen reader says for a link or a button of the header. */
+const named = (part: HTMLElement) => part.getAttribute('aria-label') ?? part.textContent;
 
 describe('the header on a phone', () => {
   it.each(['en', 'de'] as const)(
@@ -73,23 +69,18 @@ describe('the header on a phone', () => {
       narrowScreen(true);
       renderApp('/o/a', approverApi(3, 5, language));
       const names = NAMES[language];
-      const header = await screen.findByRole('banner');
-      const approvals = await within(header).findByRole('link', { name: names.approvals });
+      const header = within(await screen.findByRole('banner'));
+      const approvals = await header.findByRole('link', { name: names.approvals });
       expect(approvals.getAttribute('href')).toBe('/o/a/approvals');
-      expect(approvals.classList.contains('header-icon-link')).toBe(true);
       // Only the count is written: the word would not fit beside the bell on one line.
       expect(approvals.textContent).toBe('3');
-      expect(approvals.textContent).not.toContain(names.word);
       expect(approvals.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
-      const bell = await within(header).findByRole('link', { name: names.bell });
+      const bell = await header.findByRole('link', { name: names.bell });
       expect(bell.textContent).toBe('5');
       expect(bell.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
-      const menu = within(header).getByRole('button', { name: names.menu });
-      // The one line: the name, Menu, approvals, the bell; the menu's own list (closed) under it.
-      const brand = header.querySelector('.brand');
-      expect(brand?.textContent).toBe(LONG_NAME);
-      const line = [...header.children].filter((child) => !(child as HTMLElement).hidden);
-      expect(line).toEqual([brand, menu, approvals, bell]);
+      // The one line: the name, approvals, the bell, the person's menu, and nothing else.
+      const parts = [...screen.getByRole('banner').querySelectorAll<HTMLElement>('a, button')];
+      expect(parts.map(named)).toEqual([LONG_NAME, names.approvals, names.bell, 'Alice']);
     },
   );
 
@@ -109,62 +100,42 @@ describe('the header on a phone', () => {
       name: 'Approvals, 3 waiting',
     });
     expect(approvals.textContent).toBe('Approvals3');
-    expect(approvals.classList.contains('header-icon-link')).toBe(false);
-    expect(approvals.querySelector('svg')).toBeNull();
+    expect(approvals.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
   });
 });
 
-/** The style sheet's rules under the narrow breakpoint, as the browser reads them. */
-function narrowRules(): CSSStyleRule[] {
-  const style = addSheet();
-  const media = [...(style.sheet?.cssRules ?? [])].filter(
-    (rule): rule is CSSMediaRule => rule instanceof CSSMediaRule && rule.media.mediaText.includes('599.98px'),
-  );
-  return media.flatMap((rule) => [...rule.cssRules]).filter((rule) => rule instanceof CSSStyleRule);
-}
-
-/** The values `property` gets in `rules` whose selector list holds `selector` as one of its parts. */
-function declared(rules: readonly CSSStyleRule[], selector: string, property: string): string[] {
-  return rules
-    .filter((rule) => rule.selectorText.split(',').some((part) => part.trim() === selector))
-    .map((rule) => rule.style.getPropertyValue(property))
-    .filter((value) => value !== '');
-}
-
-describe('the header’s rules on a phone', () => {
-  it('lets the instance’s name give way and end in an ellipsis, and nothing else shrink', () => {
-    const rules = narrowRules();
-    expect(declared(rules, '.app-menu', 'order')).toEqual(['3']); // the menu's list opens on a line of its own
-    expect(declared(rules, '.brand', 'min-width').join(' ')).toMatch(/^0(px)?$/);
-    expect(declared(rules, '.brand', 'overflow')).toContain('hidden');
-    expect(declared(rules, '.brand', 'text-overflow')).toContain('ellipsis');
-    expect(declared(rules, '.brand', 'white-space')).toContain('nowrap');
-    // A basis of 0: the name never pushes the buttons to a second line, it only takes what they leave.
-    expect(
-      declared(rules, '.brand', 'flex-basis')
-        .concat(declared(rules, '.brand', 'flex'))
-        .join(' '),
-    ).toMatch(/(^|\s)0(px|%)?(\s|$)/);
-    for (const selector of ['.menu-button', '.header-link', '.bell']) {
-      expect(
-        declared(rules, selector, 'flex-shrink')
-          .concat(declared(rules, selector, 'flex'))
-          .join(' '),
-      ).toMatch(/none|(^|\s)0(\s|$)/);
+describe('what gives way in the header on a phone', () => {
+  it('is the instance’s name, which ends in an ellipsis, and nothing else', async () => {
+    narrowScreen(true);
+    renderApp('/o/a', approverApi(3, 5));
+    const header = within(await screen.findByRole('banner'));
+    const approvals = await header.findByRole('link', { name: NAMES.en.approvals });
+    const name = getComputedStyle(header.getByText(LONG_NAME));
+    expect([name.overflow, name.textOverflow, name.whiteSpace]).toEqual(['hidden', 'ellipsis', 'nowrap']);
+    expect(getComputedStyle(header.getByRole('link', { name: LONG_NAME })).minWidth).toMatch(/^0(px)?$/);
+    const bell = header.getByRole('link', { name: NAMES.en.bell });
+    for (const part of [approvals, bell, header.getByRole('button', { name: 'Alice' })]) {
+      expect(getComputedStyle(part).flexShrink, named(part) ?? '').toBe('0');
     }
   });
 
-  it('lets a long organization’s name break, and its list narrow, in the open menu', () => {
-    const rules = narrowRules();
-    expect(declared(rules, '.organization-name', 'overflow-wrap')).toContain('anywhere');
-    expect(declared(rules, '.organization-switcher label', 'min-width').join(' ')).toMatch(/^0(px)?$/);
-    expect(declared(rules, '.organization-switcher select', 'width')).toContain('100%');
+  it('lets a long organization’s name break in the person’s menu', async () => {
+    narrowScreen(true);
+    renderApp('/o/a', approverApi(0, 0));
+    fireEvent.click(await screen.findByRole('button', { name: 'Alice' }));
+    expect(getComputedStyle(within(await screen.findByRole('menu')).getByText('Acme')).overflowWrap).toBe('anywhere');
   });
 
-  it('gives an icon link a touch target as wide as it is tall', () => {
-    const style = addSheet();
-    const rules = [...(style.sheet?.cssRules ?? [])].filter((rule) => rule instanceof CSSStyleRule);
-    expect(declared(rules, '.app-header .header-icon-link', 'min-width')).toContain('var(--os-app-touch)');
-    expect(declared(rules, '.app-header .bell', 'min-width')).toContain('var(--os-app-touch)');
+  it('gives each icon a touch target as wide as it is tall', async () => {
+    narrowScreen(true);
+    renderApp('/o/a', approverApi(3, 5));
+    const header = within(await screen.findByRole('banner'));
+    const approvals = await header.findByRole('link', { name: NAMES.en.approvals });
+    const bell = header.getByRole('link', { name: NAMES.en.bell });
+    for (const part of [approvals, bell, header.getByRole('button', { name: 'Alice' })]) {
+      const { width, height, minHeight } = getComputedStyle(part);
+      expect(width, named(part) ?? '').toBe(height === 'auto' || height === '' ? minHeight : height);
+      expect(width, named(part) ?? '').toMatch(/^\d+px$/);
+    }
   });
 });

@@ -6,53 +6,13 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { act, fireEvent, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { MODE_KEY, useMode } from '../src/theme/mode';
-import { pointerIs } from './pointer';
 import { apiFor, renderTree, sessionOut } from './render';
+import { endSystem, lightSystem, refuseStorage, shown, systemTurns } from './scheme';
 
-const root = document.documentElement;
-let dark = false;
-let listeners: ((event: { matches: boolean }) => void)[] = [];
-
-/** The system's own choice, changed while the app runs. */
-function systemTurns(to: boolean): void {
-  dark = to;
-  act(() => {
-    for (const listener of [...listeners]) listener({ matches: to });
-  });
-}
-
-beforeEach(() => {
-  dark = false;
-  listeners = [];
-  window.localStorage.clear();
-  delete root.dataset.scheme;
-  vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => {
-    const add = (listener: (event: { matches: boolean }) => void) => {
-      if (query.includes('prefers-color-scheme')) listeners.push(listener);
-    };
-    const remove = (listener: unknown) => {
-      listeners = listeners.filter((each) => each !== listener);
-    };
-    return {
-      get matches() {
-        return pointerIs(query) ?? (query === '(prefers-color-scheme: dark)' && dark);
-      },
-      media: query,
-      addListener: add,
-      removeListener: remove,
-      addEventListener: (_: string, listener: (event: { matches: boolean }) => void) => add(listener),
-      removeEventListener: (_: string, listener: unknown) => remove(listener),
-    } as unknown as MediaQueryList;
-  });
-});
-
-afterEach(() => {
-  vi.restoreAllMocks();
-  window.localStorage.clear();
-  delete root.dataset.scheme;
-});
+beforeEach(() => lightSystem());
+afterEach(endSystem);
 
 describe('scheme.js', () => {
   const source = readFileSync(join(import.meta.dirname, '..', 'public', 'scheme.js'), 'utf8');
@@ -70,20 +30,18 @@ describe('scheme.js', () => {
     [null, true, 'dark'],
     ['purple', false, 'light'],
     ['purple', true, 'dark'],
-  ])('with %s chosen and the system dark: %s, shows %s', (chosen, system, shown) => {
-    dark = system;
+  ])('with %s chosen and the system dark: %s, shows %s', (chosen, system, scheme) => {
+    if (system) systemTurns('dark');
     if (chosen) window.localStorage.setItem(MODE_KEY, chosen);
     run();
-    expect(root.dataset.scheme).toBe(shown);
+    expect(shown()).toBe(scheme);
   });
 
   it('shows the system’s where the browser refuses its storage', () => {
-    dark = true;
-    vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
-      throw new DOMException('denied', 'SecurityError');
-    });
+    systemTurns('dark');
+    refuseStorage();
     run();
-    expect(root.dataset.scheme).toBe('dark');
+    expect(shown()).toBe('dark');
   });
 
   it('is small, and names nothing of a version: the browser keeps it for an hour, after an upgrade too', () => {
@@ -115,35 +73,39 @@ describe('useMode', () => {
 
   it('starts with the system’s, and follows it', async () => {
     const mode = await open();
-    expect([mode.textContent, root.dataset.scheme]).toEqual(['system', 'light']);
-    systemTurns(true);
-    expect([mode.textContent, root.dataset.scheme]).toEqual(['system', 'dark']);
+    expect([mode.textContent, shown()]).toEqual(['system', 'light']);
+    systemTurns('dark');
+    expect([mode.textContent, shown()]).toEqual(['system', 'dark']);
   });
 
   it('keeps what is chosen, whatever the system does', async () => {
     const mode = await open();
     choose('dark');
-    expect([mode.textContent, root.dataset.scheme]).toEqual(['dark', 'dark']);
+    expect([mode.textContent, shown()]).toEqual(['dark', 'dark']);
     expect(window.localStorage.getItem(MODE_KEY)).toBe('dark');
-    systemTurns(true);
-    systemTurns(false);
-    expect(root.dataset.scheme).toBe('dark');
+    systemTurns('dark');
+    systemTurns('light');
+    expect(shown()).toBe('dark');
     choose('system');
-    expect([mode.textContent, root.dataset.scheme]).toEqual(['system', 'light']);
+    expect([mode.textContent, shown()]).toEqual(['system', 'light']);
   });
 
   it('starts with what was chosen before, from its first render', async () => {
     window.localStorage.setItem(MODE_KEY, 'dark');
     const mode = await open();
-    expect([mode.textContent, root.dataset.scheme]).toEqual(['dark', 'dark']);
+    expect([mode.textContent, shown()]).toEqual(['dark', 'dark']);
   });
 
   it('reads anything it doesn’t know as the system’s', async () => {
     window.localStorage.setItem(MODE_KEY, 'purple');
     const mode = await open();
-    expect(mode.textContent).toBe('system');
+    expect([mode.textContent, shown()]).toEqual(['system', 'light']);
+    systemTurns('dark');
+    expect([mode.textContent, shown()]).toEqual(['system', 'dark']);
+    systemTurns('light');
+    expect(shown()).toBe('light');
     choose('dark');
-    expect(root.dataset.scheme).toBe('dark');
+    expect(shown()).toBe('dark');
   });
 
   it('follows a choice made in another tab', async () => {
@@ -151,15 +113,35 @@ describe('useMode', () => {
     act(() => {
       window.dispatchEvent(new StorageEvent('storage', { key: MODE_KEY, newValue: 'dark' }));
     });
-    expect([mode.textContent, root.dataset.scheme]).toEqual(['dark', 'dark']);
+    expect([mode.textContent, shown()]).toEqual(['dark', 'dark']);
+  });
+
+  it('reads what it doesn’t know from another tab as the system’s, and leaves that tab’s choice in the storage', async () => {
+    window.localStorage.setItem(MODE_KEY, 'dark');
+    const mode = await open();
+    // A newer version of the app in the other tab, say.
+    window.localStorage.setItem(MODE_KEY, 'purple');
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: MODE_KEY, newValue: 'purple' }));
+    });
+    expect([mode.textContent, shown()]).toEqual(['system', 'light']);
+    expect(window.localStorage.getItem(MODE_KEY)).toBe('purple');
+  });
+
+  it('starts with the system’s again once the storage is emptied in another tab', async () => {
+    window.localStorage.setItem(MODE_KEY, 'dark');
+    const mode = await open();
+    window.localStorage.clear();
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: MODE_KEY, newValue: null }));
+    });
+    expect([mode.textContent, shown()]).toEqual(['system', 'light']);
   });
 
   it('changes for this visit where the browser refuses its storage', async () => {
-    vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
-      throw new DOMException('denied', 'SecurityError');
-    });
+    refuseStorage();
     const mode = await open();
     choose('dark');
-    expect([mode.textContent, root.dataset.scheme]).toEqual(['dark', 'dark']);
+    expect([mode.textContent, shown()]).toEqual(['dark', 'dark']);
   });
 });

@@ -2,7 +2,7 @@
 import MenuItem from '@mui/material/MenuItem';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, Route, Routes } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { ConfirmButton } from '../src/ui/confirm-button';
@@ -129,7 +129,42 @@ describe('Empty', () => {
   });
 });
 
+/** A menu's button, and a page that is there once `loading` is over. */
+function LoadsLate(props: { loading: Promise<void> }) {
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    props.loading.then(() => setLoaded(true));
+  }, [props.loading]);
+  return (
+    <>
+      <MenuButton label="Acme">
+        {() => [<MenuItem key="b">Beta</MenuItem>, <MenuItem key="c">Gamma</MenuItem>]}
+      </MenuButton>
+      {loaded && <Page title="Approvals" />}
+    </>
+  );
+}
+
 describe('Page', () => {
+  it('leaves the focus in a menu that was opened while the page was loading', async () => {
+    let load = () => {};
+    const loading = new Promise<void>((resolve) => {
+      load = resolve;
+    });
+    renderTree('/x', apiFor(null), <LoadsLate loading={loading} />);
+    const user = userEvent.setup();
+    const button = await screen.findByRole('button', { name: 'Acme' });
+    button.focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Beta' })));
+    load();
+    expect(await screen.findByText('Approvals')).toBeTruthy();
+    await user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Gamma' }));
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(document.activeElement).toBe(button));
+  });
+
   it('has its heading with the focus, what stands under it, and its buttons beside it', async () => {
     renderTree(
       '/x',

@@ -2,24 +2,15 @@
 import type { Locator, Page } from '@playwright/test';
 import type { Person } from './api';
 import { expect } from './fixtures';
-import { navigation } from './session';
+import { personMenu } from './session';
 import type { textsOf } from './texts';
 
 type Texts = ReturnType<typeof textsOf>;
 
 /** Opens the user menu's `link` (`app.shell.administration` or `app.shell.instanceAdministration`). */
 export async function openFromMenu(page: Page, who: Person, link: string, t: Texts): Promise<void> {
-  // The approvals link joins the header once the workspaces are read, and moves this button: a press it moves under is
-  // no click, so press again, as a person would. A phone's Menu closes as the page changes, after a sign-in too: open it
-  // again then.
-  let nav = await navigation(page, t);
-  await expect(async () => {
-    nav = await navigation(page, t);
-    const menu = nav.getByRole('button', { name: who.name, exact: true });
-    if ((await menu.getAttribute('aria-expanded', { timeout: 500 })) !== 'true') await menu.click({ timeout: 1_000 });
-    await expect(menu).toHaveAttribute('aria-expanded', 'true', { timeout: 500 });
-  }).toPass({ timeout: 15_000 });
-  await nav.getByRole('link', { name: t(link), exact: true }).click();
+  const entry = (await personMenu(page, who.name)).getByRole('menuitem', { name: t(link), exact: true });
+  await entry.click();
 }
 
 /** Opens the admin area's section `label` (a text's key) from its side navigation (`area`: its name's key). */

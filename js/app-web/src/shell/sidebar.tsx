@@ -1,11 +1,23 @@
 /**
- * The organization's navigation (M10 spec §2.4). On a desktop, a sidebar: the current product's pages, a divider, then
- * the organization's pages the person may open (People, Locations, Products, Advanced, Organization admin) and the other
- * workspaces. On a
- * phone, a bar at the bottom with the product's first four pages, or three and "More", which opens the rest and the
- * organization's pages. The current product is the address's, else the one used last, else the first.
+ * The organization's navigation (M10 spec §2.4). On a desktop, a sidebar: the current product's pages, then the
+ * organization's pages the person may open (People, Locations, Products, Advanced, Organization admin) and the other
+ * workspaces. On a phone, a bar at the bottom with the product's first four pages, or three and "More", which opens the
+ * rest and the organization's pages. The current product is the address's, else the one used last, else the first.
  */
-import { useEffect, useId, useRef, useState } from 'react';
+import MoreHorizOutlined from '@mui/icons-material/MoreHorizOutlined';
+import BottomNavigation from '@mui/material/BottomNavigation';
+import BottomNavigationAction from '@mui/material/BottomNavigationAction';
+import Box from '@mui/material/Box';
+import Drawer from '@mui/material/Drawer';
+import MuiLink from '@mui/material/Link';
+import List from '@mui/material/List';
+import ListItem from '@mui/material/ListItem';
+import ListItemButton from '@mui/material/ListItemButton';
+import ListItemIcon from '@mui/material/ListItemIcon';
+import ListItemText from '@mui/material/ListItemText';
+import { styled } from '@mui/material/styles';
+import Typography from '@mui/material/Typography';
+import { type MouseEvent, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router';
 import { useI18n } from '../i18n/provider';
 import { canWriteLocations } from '../people/directory';
@@ -15,6 +27,9 @@ import { browserStorage, readRememberedProduct } from '../products/remembered';
 import { type Shell, type ShownProduct, useShell } from '../products/shell-data';
 import { useOnNavigation } from '../routing/on-navigation';
 import { useSignedIn } from '../session/session';
+import { FLOATING } from '../ui/floating';
+import { NavIcon } from './icons';
+import { NOT_ON_THE_SHEET } from './paper';
 
 /** The product the address is in, else the one used last, else the first shown; null without one. */
 export function useCurrentProduct(shell: Shell | null): ShownProduct | null {
@@ -35,6 +50,8 @@ interface Entry {
   key: string;
   to: string;
   label: string;
+  /** Its icon's name (icons.tsx). */
+  icon: string;
   /** Whether only the exact address marks it current (a product's home, at its base). */
   end?: boolean;
 }
@@ -44,6 +61,7 @@ function productEntries(organization: string, current: ShownProduct, t: (key: st
     key: `page:${page.id}`,
     to: productPagePath(organization, current.product, page.id),
     label: keyOrText(t, page.label),
+    icon: page.icon,
     end: page.id === current.product.home,
   }));
 }
@@ -51,56 +69,123 @@ function productEntries(organization: string, current: ShownProduct, t: (key: st
 function organizationEntries(shell: Shell, t: (key: string) => string): Entry[] {
   const base = `/o/${encodeURIComponent(shell.organization)}`;
   const entries: Entry[] = [];
+  const add = (key: string, to: string, label: string) => entries.push({ key, to: `${base}/${to}`, label, icon: key });
   if (shell.directory?.ready) {
-    entries.push({ key: 'people', to: `${base}/people`, label: t('app.nav.people') });
-    if (canWriteLocations(shell.directory)) {
-      entries.push({ key: 'locations', to: `${base}/locations`, label: t('app.nav.locations') });
-    }
+    add('people', 'people', t('app.nav.people'));
+    if (canWriteLocations(shell.directory)) add('locations', 'locations', t('app.nav.locations'));
   }
-  if (shell.tenantAdmin) entries.push({ key: 'products', to: `${base}/admin/products`, label: t('app.nav.products') });
-  if (shell.tenantAdmin || shell.workspaceAdmin) {
-    entries.push({ key: 'advanced', to: `${base}/admin/advanced/workspaces`, label: t('app.nav.advanced') });
-  }
-  if (shell.tenantAdmin) {
-    entries.push({ key: 'admin', to: `${base}/admin/organization`, label: t('app.nav.organizationAdmin') });
-  }
+  if (shell.tenantAdmin) add('products', 'admin/products', t('app.nav.products'));
+  if (shell.tenantAdmin || shell.workspaceAdmin) add('advanced', 'admin/advanced/workspaces', t('app.nav.advanced'));
+  if (shell.tenantAdmin) add('admin', 'admin/organization', t('app.nav.organizationAdmin'));
   return entries;
 }
 
-function Entries(props: { entries: readonly Entry[] }) {
+function workspaceEntries(shell: Shell): Entry[] {
+  const base = `/o/${encodeURIComponent(shell.organization)}`;
+  return shell.others.map((workspace) => ({
+    key: `workspace:${workspace.id}`,
+    to: `${base}/w/${encodeURIComponent(workspace.id)}`,
+    label: workspace.name,
+    icon: 'workspace',
+  }));
+}
+
+/** Whether the address is an entry's page or one below it, as `NavLink` marks it. */
+function isHere(entry: Entry, pathname: string): boolean {
+  const { pathname: to } = new URL(entry.to, 'http://app'); // as the address has it: `ü` is `%C3%BC` there
+  return pathname === to || (!entry.end && pathname.startsWith(`${to}/`));
+}
+
+const EntryButton = styled(ListItemButton)(({ theme }) => ({
+  gap: 10,
+  marginBottom: 2,
+  padding: '2px 10px',
+  fontSize: '0.875rem',
+  color: theme.vars?.palette.text.primary,
+  '&[aria-current="page"]': {
+    backgroundColor: theme.vars?.palette.action.selected,
+    color: theme.vars?.palette.primary.main,
+    fontWeight: 550,
+    '& svg': { color: theme.vars?.palette.primary.main },
+  },
+})) as typeof ListItemButton;
+
+function Entries(props: { entries: readonly Entry[]; labelledBy?: string; onChosen?(): void }) {
   return (
-    <ul className="sidebar-list">
+    <List disablePadding aria-labelledby={props.labelledBy}>
       {props.entries.map((entry) => (
-        <li key={entry.key}>
-          <NavLink to={entry.to} end={entry.end}>
-            {entry.label}
-          </NavLink>
-        </li>
+        <ListItem key={entry.key} disablePadding>
+          <EntryButton component={NavLink} to={entry.to} end={entry.end ?? false} onClick={props.onChosen}>
+            <ListItemIcon>
+              <NavIcon name={entry.icon} sx={{ fontSize: 19 }} />
+            </ListItemIcon>
+            <ListItemText disableTypography primary={entry.label} sx={{ my: 0.5, overflowWrap: 'anywhere' }} />
+          </EntryButton>
+        </ListItem>
       ))}
-    </ul>
+    </List>
   );
 }
 
-function OtherWorkspaces(props: { shell: Shell }) {
+const HEADING = { px: 1.25, mb: 0.75, fontSize: '0.75rem', fontWeight: 550, color: 'text.secondary' } as const;
+
+/** The organization's own pages and the workspaces without a product: the navigation's second and third groups. */
+function OrganizationGroups(props: { shell: Shell; onChosen?(): void }) {
   const { t } = useI18n();
-  const base = `/o/${encodeURIComponent(props.shell.organization)}`;
-  if (props.shell.others.length === 0) return null;
-  const heading = props.shell.shown.length > 0 ? t('app.nav.otherWorkspaces') : t('app.nav.workspaces');
+  const { shell, onChosen } = props;
+  const organization = organizationEntries(shell, t);
+  const others = workspaceEntries(shell);
+  const heading = shell.shown.length > 0 ? t('app.nav.otherWorkspaces') : t('app.nav.workspaces');
   return (
-    <div className="sidebar-group">
-      <h2 id="sidebar-others" className="sidebar-heading">
-        <Link to={`${base}/workspaces`}>{heading}</Link>
-      </h2>
-      <ul className="sidebar-list" aria-labelledby="sidebar-others">
-        {props.shell.others.map((workspace) => (
-          <li key={workspace.id}>
-            <NavLink to={`${base}/w/${encodeURIComponent(workspace.id)}`}>{workspace.name}</NavLink>
-          </li>
-        ))}
-      </ul>
-    </div>
+    <>
+      {organization.length > 0 && (
+        <div>
+          <Typography component="h2" sx={HEADING}>
+            {t('app.shell.organization')}
+          </Typography>
+          <Entries entries={organization} onChosen={onChosen} />
+        </div>
+      )}
+      {others.length > 0 && (
+        <div>
+          <Typography component="h2" id="sidebar-others" sx={HEADING}>
+            <MuiLink
+              component={Link}
+              to={`/o/${encodeURIComponent(shell.organization)}/workspaces`}
+              underline="hover"
+              color="inherit"
+              onClick={onChosen}
+            >
+              {heading}
+            </MuiLink>
+          </Typography>
+          <Entries entries={others} labelledBy="sidebar-others" onChosen={onChosen} />
+        </div>
+      )}
+    </>
   );
 }
+
+/** The header's height with its line, in pixels: the sidebar stands under it. */
+export const HEADER_HEIGHT = 57;
+
+const Side = styled('div')(({ theme }) => ({
+  position: 'sticky',
+  top: HEADER_HEIGHT,
+  flex: 'none',
+  width: '15rem',
+  height: `calc(100dvh - ${HEADER_HEIGHT}px)`,
+  overflowY: 'auto',
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 20,
+  padding: '16px 12px 12px',
+  borderRight: `1px solid ${theme.vars?.palette.divider}`,
+  backgroundColor: theme.vars?.palette.background.side,
+  // A tablet held upright: the page needs the room more.
+  [theme.breakpoints.down('md')]: { width: '13rem', paddingInline: 8 },
+  ...NOT_ON_THE_SHEET,
+}));
 
 export function Sidebar() {
   const { t } = useI18n();
@@ -108,82 +193,146 @@ export function Sidebar() {
   const current = useCurrentProduct(shell);
   if (!shell) return null;
   const pages = current ? productEntries(shell.organization, current, t) : [];
-  const organization = organizationEntries(shell, t);
-  if (pages.length === 0 && organization.length === 0 && shell.others.length === 0) return null;
+  const empty = pages.length === 0 && organizationEntries(shell, t).length === 0 && shell.others.length === 0;
+  // Its column is there before its entries are, or the page would jump aside when they come; all of them wait for the
+  // product's names, which stand above the others.
+  if (empty || (current && !shell.named)) return shell.settled ? null : <Side aria-hidden="true" />;
   return (
-    <nav className="sidebar" aria-label={t('app.nav.label')}>
+    <Side as="nav" aria-label={t('app.nav.label')}>
       {current && (
-        <div className="sidebar-group">
-          <h2 className="sidebar-heading">{keyOrText(t, current.product.name)}</h2>
+        <div>
+          <Typography component="h2" sx={HEADING}>
+            {keyOrText(t, current.product.name)}
+          </Typography>
           <Entries entries={pages} />
         </div>
       )}
-      {current && (organization.length > 0 || shell.others.length > 0) && <hr className="sidebar-divider" />}
-      {organization.length > 0 && <Entries entries={organization} />}
-      <OtherWorkspaces shell={shell} />
-    </nav>
+      <OrganizationGroups shell={shell} />
+    </Side>
   );
 }
 
 /** How many of a product's pages the bar shows itself: four, or three and "More" when there are more. */
 export const PHONE_PAGES = 4;
+/** The bar's height in pixels, with each name on one line and without the room for a phone's own bar below it. */
+export const PHONE_BAR_HEIGHT = 61;
+
+/**
+ * At the window's bottom edge from its first paint, however short the page is: it's the last part of a column at least
+ * as high as the window (frame.tsx), so it comes after the page's last line and never over it. A phone's own bar (the
+ * line one swipes home with) stands in the room `safe-area-inset-bottom` leaves.
+ */
+const Bar = styled('div')(({ theme }) => ({
+  position: 'sticky',
+  bottom: 0,
+  zIndex: theme.zIndex.appBar,
+  minHeight: PHONE_BAR_HEIGHT,
+  boxSizing: 'content-box',
+  paddingBottom: 'env(safe-area-inset-bottom, 0px)',
+  borderTop: `1px solid ${theme.vars?.palette.divider}`,
+  backgroundColor: theme.vars?.palette.background.paper,
+  ...NOT_ON_THE_SHEET,
+}));
+
+const BarAction = styled(BottomNavigationAction)({
+  minWidth: 0,
+  maxWidth: 'none',
+  // The icons in one line, also where one name takes two.
+  justifyContent: 'flex-start',
+  gap: 3,
+  padding: '9px 4px 6px',
+  '& .MuiBottomNavigationAction-label': {
+    maxWidth: '100%',
+    fontWeight: 550,
+    lineHeight: 1.2,
+    textAlign: 'center',
+    // A name that is too long for its part of the bar goes on, hyphenated, on a second line.
+    hyphens: 'auto',
+    overflowWrap: 'anywhere',
+    '&, &.Mui-selected': { fontSize: '0.6875rem' },
+  },
+}) as typeof BottomNavigationAction;
 
 export function PhoneBar() {
   const { t } = useI18n();
   const shell = useShell();
   const current = useCurrentProduct(shell);
+  const { pathname } = useLocation();
   const [open, setOpen] = useState(false);
-  const sheet = useId();
-  const more = useRef<HTMLButtonElement>(null);
-  useOnNavigation(() => setOpen(false));
-  useEffect(() => {
-    if (!open) return;
-    const key = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      setOpen(false);
-      more.current?.focus();
-    };
-    document.addEventListener('keydown', key);
-    return () => document.removeEventListener('keydown', key);
-  }, [open]);
+  const close = () => setOpen(false);
+  useOnNavigation(close);
   if (!shell) return null;
+  // Empty until all of it is known: an entry coming late would push "More" away from under a finger.
+  if (!shell.settled) return <Bar aria-hidden="true" />;
   const pages = current ? productEntries(shell.organization, current, t) : [];
-  const organization = organizationEntries(shell, t);
   const fits = pages.length <= PHONE_PAGES;
   const inBar = fits ? pages : pages.slice(0, PHONE_PAGES - 1);
   const rest = fits ? [] : pages.slice(PHONE_PAGES - 1);
-  const hasMore = rest.length > 0 || organization.length > 0 || shell.others.length > 0;
-  if (inBar.length === 0 && !hasMore) return null;
+  const under = [...rest, ...organizationEntries(shell, t), ...workspaceEntries(shell)];
+  if (inBar.length === 0 && under.length === 0) return null;
+  const here = inBar.find((entry) => isHere(entry, pathname))?.key;
+  const more = under.some((entry) => isHere(entry, pathname)) ? 'more' : null;
   return (
-    <nav className="phone-bar" aria-label={t('app.nav.label')}>
-      <ul className="phone-bar-list">
-        {inBar.map((entry) => (
-          <li key={entry.key}>
-            <NavLink to={entry.to} end={entry.end}>
-              {entry.label}
-            </NavLink>
-          </li>
-        ))}
-        {hasMore && (
-          <li>
-            <button
-              ref={more}
-              type="button"
-              className="phone-bar-more"
+    <>
+      <Bar as="nav" aria-label={t('app.nav.label')}>
+        <BottomNavigation
+          showLabels
+          value={here ?? more}
+          sx={{ bgcolor: 'transparent', height: 'auto', minHeight: PHONE_BAR_HEIGHT }}
+        >
+          {inBar.map((entry) => (
+            <BarAction
+              key={entry.key}
+              value={entry.key}
+              component={NavLink}
+              to={entry.to}
+              end={entry.end ?? false}
+              label={entry.label}
+              icon={<NavIcon name={entry.icon} />}
+            />
+          ))}
+          {under.length > 0 && (
+            <BarAction
+              value="more"
+              label={t('app.nav.more')}
+              icon={<MoreHorizOutlined />}
+              aria-haspopup="dialog"
               aria-expanded={open}
-              aria-controls={sheet}
-              onClick={() => setOpen((value) => !value)}
-            >
-              {t('app.nav.more')}
-            </button>
-          </li>
-        )}
-      </ul>
-      <div id={sheet} className="phone-sheet" hidden={!open}>
-        {rest.length > 0 && <Entries entries={rest} />}
-        {organization.length > 0 && <Entries entries={organization} />}
-        <OtherWorkspaces shell={shell} />
-      </div>
-    </nav>
+              onClick={(event: MouseEvent<HTMLElement>) => {
+                // The sheet gives the focus back to what had it: in Safari a pressed button has none by itself.
+                event.currentTarget.focus();
+                setOpen(true);
+              }}
+            />
+          )}
+        </BottomNavigation>
+      </Bar>
+      <Drawer
+        {...FLOATING}
+        anchor="bottom"
+        open={open}
+        onClose={close}
+        slotProps={{
+          paper: {
+            'aria-label': t('app.nav.more'),
+            sx: {
+              p: 2,
+              pb: 'calc(24px + env(safe-area-inset-bottom, 0px))',
+              maxHeight: '80dvh',
+              borderRadius: '16px 16px 0 0',
+            },
+          },
+        }}
+      >
+        <Box
+          aria-hidden="true"
+          sx={{ flex: 'none', width: 36, height: 4, mx: 'auto', mb: 2, borderRadius: 2, bgcolor: 'divider' }}
+        />
+        <Box component="nav" aria-label={t('app.nav.label')} sx={{ display: 'grid', gap: 2 }}>
+          {rest.length > 0 && <Entries entries={rest} onChosen={close} />}
+          <OrganizationGroups shell={shell} onChosen={close} />
+        </Box>
+      </Drawer>
+    </>
   );
 }

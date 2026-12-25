@@ -170,7 +170,7 @@ describe("the organization's settings", () => {
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Acme Labs' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findByText('Saved.');
-    const switcher = await screen.findByRole('combobox', { name: 'Organization' });
-    await waitFor(() => expect(within(switcher).getAllByRole('option')[0]?.textContent).toBe('Acme Labs'));
+    const switcher = await screen.findByRole('button', { name: 'Organization: Acme Labs. Switch organization' });
+    expect(switcher.textContent).toBe('Acme Labs');
   });
 });

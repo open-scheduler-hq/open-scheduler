@@ -4,7 +4,7 @@
  */
 import { invite, linkIn, mails, PEOPLE, readSeed, signedIn } from './api';
 import { expect, test } from './fixtures';
-import { navigation, signIn } from './session';
+import { personMenu, signIn } from './session';
 import { textsOf } from './texts';
 
 const t = textsOf('en');
@@ -37,9 +37,8 @@ test('Grace resets her password through the emailed link and signs in with the n
   await expect(page).toHaveURL(new RegExp(`/o/${seed.organization}$`));
 
   // She signs out and in with the new password.
-  const nav = await navigation(page, t);
-  await nav.getByRole('button', { name: PEOPLE.grace.name, exact: true }).click();
-  await nav.getByRole('button', { name: t('app.shell.signOut'), exact: true }).click();
+  const menu = await personMenu(page, PEOPLE.grace.name);
+  await menu.getByRole('menuitem', { name: t('app.shell.signOut'), exact: true }).click();
   await expect(page).toHaveURL(/\/sign-in/);
   await signIn(page, renewed, t);
   await expect(page).toHaveURL(new RegExp(`/o/${seed.organization}$`));

@@ -84,6 +84,10 @@ A page's `delivery` says how it's shown:
 - `{"kind": "element", "tag": "x-lane-board"}`: a web component from the plugin's UI module
 - `{"kind": "builtin", "page": "…"}`: a page the app ships
 
+A page's `icon` is a name the app draws in its navigation: `badge`, `box`, `calendar`, `chart`, `check`, `door`,
+`folder`, `gear`, `grid`, `home`, `search` or `user`. Don't count on any other name: one the app doesn't know shows a
+plain circle.
+
 A generic page shows its times in the product's workspace's zone, whatever the person's own. On a phone a timeline
 page shows as the calendar, as the workspace page does, and the calendar opens in its agenda, as it does anywhere under
 600 px ([M5 spec §11.1](../specs/2026-12-05-m5-ui-depth.md)); a page can't ask otherwise. The calendar's toolbar

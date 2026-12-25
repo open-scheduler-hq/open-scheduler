@@ -944,12 +944,8 @@
 }
 
 @media print {
-  body:has(.qr-sheet) .app-header,
-  body:has(.qr-sheet) .app-menu,
   body:has(.qr-sheet) .workspace-nav,
   body:has(.qr-sheet) .settings-nav,
-  body:has(.qr-sheet) .sidebar,
-  body:has(.qr-sheet) .phone-bar,
   body:has(.qr-sheet) .back-link,
   body:has(.qr-sheet) .qr-controls,
   body:has(.qr-sheet) .page h1 {

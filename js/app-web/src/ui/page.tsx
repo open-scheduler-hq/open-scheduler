@@ -7,6 +7,7 @@ import { styled } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
 import { type ReactNode, useEffect, useRef } from 'react';
 import { useSession } from '../session/session';
+import { inFloating } from './floating';
 
 const Head = styled('div')(({ theme }) => ({
   display: 'flex',
@@ -38,6 +39,8 @@ export function Page(props: {
     document.title = `${tab} · ${status.instance_name}`;
   }, [tab, status.instance_name]);
   useEffect(() => {
+    // A menu or dialog opened while the page was still loading keeps the focus.
+    if (document.activeElement && inFloating(document.activeElement)) return;
     heading.current?.focus();
   }, []);
   return (

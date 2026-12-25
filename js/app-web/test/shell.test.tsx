@@ -1,4 +1,5 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NARROW_PX as ELEMENTS_NARROW_PX } from '../../elements/src/narrow';
@@ -6,25 +7,21 @@ import { useSessionLoading } from '../src/session/session';
 import { Disclosure } from '../src/shell/disclosure';
 import { NARROW_PX } from '../src/shell/narrow';
 import { OrganizationSwitcher } from '../src/shell/organization-switcher';
+import { mouse } from './controls';
 import { appCss } from './css';
 import { json } from './fake-api';
 import { mediaOf } from './pointer';
 import { apiFor, renderApp, renderTree, sessionOut } from './render';
 
-/** The organizations' list, with the other one chosen before React runs the effects of its first drawing. */
-function ChosenAtOnce() {
+/** The organizations' menu, opened before React runs the effects of its first drawing (a click that quick). */
+function OrganizationsAtOnce() {
   const { session } = useSessionLoading();
-  return session ? <ChosenList /> : null;
+  return session ? <PressedAtOnce /> : null;
 }
 
-function ChosenList() {
+function PressedAtOnce() {
   const root = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const list = root.current?.querySelector('select');
-    if (!list) return;
-    list.value = 'b';
-    list.dispatchEvent(new Event('change', { bubbles: true }));
-  }, []);
+  useLayoutEffect(() => root.current?.querySelector('button')?.click(), []);
   return (
     <div ref={root}>
       <OrganizationSwitcher organization="a" />
@@ -32,8 +29,8 @@ function ChosenList() {
   );
 }
 
-/** The organizations' list on pages of one organization, then of another. */
-function MovedList() {
+/** The organizations' menu on pages of one organization, then of another. */
+function MovedSwitcher() {
   const { session } = useSessionLoading();
   const [organization, setOrganization] = useState('a');
   if (!session) return null;
@@ -96,46 +93,63 @@ describe('the narrow breakpoint', () => {
 });
 
 describe('the header', () => {
+  const organizations = () =>
+    screen
+      .getAllByRole('menuitem')
+      .map((item) => `${item.textContent}${item.getAttribute('aria-current') === 'true' ? ' (here)' : ''}`);
+
   it("lists the session's organizations and switches to another", async () => {
     const app = renderApp('/o/a', shellApi());
-    const switcher = await screen.findByRole('combobox', { name: 'Organization' });
-    expect(
-      within(switcher)
-        .getAllByRole('option')
-        .map((option) => option.textContent),
-    ).toEqual(['Acme', 'Beta']);
-    // Choosing alone doesn't switch (WCAG 3.2.2: an arrow key on a closed list changes it on some platforms).
-    fireEvent.change(switcher, { target: { value: 'b' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Organization: Acme. Switch organization' }));
+    await screen.findByRole('menu', { name: 'Organization: Acme. Switch organization' });
+    expect(organizations()).toEqual(['Acme (here)', 'Beta']);
+    // Moving through the list alone doesn't switch (WCAG 3.2.2).
+    const user = userEvent.setup();
+    await user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Beta' }));
     await new Promise((resolve) => setTimeout(resolve, 50));
-    await waitFor(() => expect(app.location()).toBe('/o/a'));
-    fireEvent.click(screen.getByRole('button', { name: 'Switch organization' }));
+    expect(app.location()).toBe('/o/a');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Beta' }));
     await waitFor(() => expect(app.location()).toBe('/o/b'), { timeout: 5000 }); // a request first: slow under load
-    await waitFor(() =>
-      expect((screen.getByRole('combobox', { name: 'Organization' }) as HTMLSelectElement).value).toBe('b'),
-    );
+    expect(await screen.findByRole('button', { name: 'Organization: Beta. Switch organization' })).toBeTruthy();
   });
 
-  it('starts the list at the organization it is in, also back in one where another was chosen', async () => {
-    renderTree('/', apiFor(sessionOut()), <MovedList />);
-    const list = (await screen.findByRole('combobox', { name: 'Organization' })) as HTMLSelectElement;
-    fireEvent.change(list, { target: { value: 'b' } });
-    fireEvent.click(screen.getByRole('button', { name: 'To b' }));
-    expect(list.value).toBe('b');
-    fireEvent.click(screen.getByRole('button', { name: 'To a' }));
-    expect(list.value).toBe('a');
+  it('switches the organization, and opens the person’s pages, with a mouse', async () => {
+    mouse();
+    const app = renderApp('/o/a', shellApi());
+    await screen.findByRole('heading', { level: 1 });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Organization: Acme. Switch organization' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Beta' }));
+    await waitFor(() => expect(app.location()).toBe('/o/b'), { timeout: 5000 });
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    await user.click(await screen.findByRole('button', { name: 'Alice' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'My bookings' }));
+    await waitFor(() => expect(app.location()).toBe('/o/b/my'));
   });
 
-  it('keeps an organization chosen as soon as the list is drawn', async () => {
-    // The suite's flaky switch above: a choice between the list's drawing and its effects was undone.
-    renderTree('/', apiFor(sessionOut()), <ChosenAtOnce />);
-    const switcher = await screen.findByRole('combobox', { name: 'Organization' });
-    expect((switcher as HTMLSelectElement).value).toBe('b');
+  it('names the organization it is in, also back in one that was left', async () => {
+    renderTree('/', apiFor(sessionOut()), <MovedSwitcher />);
+    const switcher = await screen.findByRole('button', { name: /^Organization: / });
+    const moved: (string | null)[] = [switcher.textContent];
+    for (const to of ['To b', 'To a']) {
+      fireEvent.click(screen.getByRole('button', { name: to }));
+      moved.push(switcher.textContent);
+    }
+    expect(moved).toEqual(['Acme', 'Beta', 'Acme']);
+  });
+
+  it('keeps its menu open when it was pressed as soon as it was drawn', async () => {
+    // The suite's flaky switch above: what was done between the drawing and its effects was undone.
+    renderTree('/', apiFor(sessionOut()), <OrganizationsAtOnce />);
+    await screen.findByRole('menu');
+    expect(organizations()).toEqual(['Acme (here)', 'Beta']);
   });
 
   it('names a single organization without a switcher', async () => {
     renderApp('/o/a', shellApi({}, sessionOut({ organizations: [{ id: 'a', name: 'Acme' }] })));
-    expect(await screen.findByText('Acme', { selector: '.organization-name' })).toBeTruthy();
-    expect(screen.queryByRole('combobox', { name: 'Organization' })).toBeNull();
+    expect(await within(await screen.findByRole('banner')).findByText('Acme')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Organization: / })).toBeNull();
   });
 
   it('shows the unread count on the bell', async () => {
@@ -165,7 +179,8 @@ describe('the header', () => {
     const api = shellApi({}, sessionOut({ current_organization: 'b' }));
     renderApp('/settings/profile', api);
     fireEvent.click(await screen.findByRole('button', { name: 'Alice' })); // the user menu holds them (M10 spec §2.4)
-    expect((await screen.findByRole('link', { name: 'My bookings' })).getAttribute('href')).toBe('/o/b/my');
+    expect((await screen.findByRole('menuitem', { name: 'My bookings' })).getAttribute('href')).toBe('/o/b/my');
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
     // Another tab may have moved the server's current organization: the requests name the one this header shows.
     await waitFor(() => expect(api.requests.some((request) => request.path === '/api/v1/notices/count')).toBe(true));
     for (const request of api.requests.filter((request) => request.path.startsWith('/api/v1/'))) {
@@ -187,33 +202,68 @@ describe('the header', () => {
     expect(screen.queryByRole('link', { name: /^Notifications/ })).toBeNull();
   });
 
-  it('folds behind a menu button on a narrow screen, which Escape closes', async () => {
+  it('folds the organizations into the person’s menu on a narrow screen, which Escape closes', async () => {
     narrowScreen(true);
-    renderApp('/o/a', shellApi());
-    const button = await screen.findByRole('button', { name: 'Menu' });
-    const menu = document.getElementById(button.getAttribute('aria-controls') ?? '');
+    const app = renderApp('/o/a', shellApi());
+    await screen.findByRole('heading', { level: 1 }); // it takes the focus once drawn
+    const button = screen.getByRole('button', { name: 'Alice' });
+    expect(screen.queryByRole('button', { name: /^Organization: / })).toBeNull();
     expect(button.getAttribute('aria-expanded')).toBe('false');
-    expect(menu?.hidden).toBe(true);
+    expect(screen.queryByRole('menu')).toBeNull();
     fireEvent.click(button);
+    await screen.findByRole('menu', { name: 'Alice' });
     expect(button.getAttribute('aria-expanded')).toBe('true');
-    expect(menu?.hidden).toBe(false);
-    fireEvent.keyDown(document, { key: 'Escape' });
+    const group = within(screen.getByRole('group', { name: 'Organization' }));
+    expect(group.getByRole('menuitem', { name: 'Acme' }).getAttribute('aria-current')).toBe('true');
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
     expect(button.getAttribute('aria-expanded')).toBe('false');
     await waitFor(() => expect(document.activeElement).toBe(button));
+    fireEvent.click(button);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Beta' }));
+    await waitFor(() => expect(app.location()).toBe('/o/b'), { timeout: 5000 });
   });
 
-  it('has no menu button on a wide screen', async () => {
+  it('names a single organization in the person’s menu on a narrow screen', async () => {
+    narrowScreen(true);
+    renderApp('/o/a', shellApi({}, sessionOut({ organizations: [{ id: 'a', name: 'Acme' }] })));
+    fireEvent.click(await screen.findByRole('button', { name: 'Alice' }));
+    expect(within(await screen.findByRole('menu')).getByText('Acme')).toBeTruthy();
+  });
+
+  it('keeps the organizations in the header on a wide screen, not in the person’s menu', async () => {
     narrowScreen(false);
     renderApp('/o/a', shellApi());
-    await screen.findByRole('button', { name: 'Alice' });
-    expect(screen.queryByRole('button', { name: 'Menu' })).toBeNull();
+    await screen.findByRole('button', { name: /^Organization: Acme/ });
+    fireEvent.click(await screen.findByRole('button', { name: 'Alice' }));
+    await screen.findByRole('menu', { name: 'Alice' });
+    expect(screen.queryByRole('menuitem', { name: 'Beta' })).toBeNull();
+  });
+
+  it('gives the page a choice in the person’s menu opens the focus', async () => {
+    const app = renderApp('/o/a', shellApi());
+    fireEvent.click(await screen.findByRole('button', { name: 'Alice' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'My bookings' }));
+    await waitFor(() => expect(app.location()).toBe('/o/a/my'));
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: 'My bookings' }));
+  });
+
+  it('shows the person’s initials, their name and their email', async () => {
+    renderApp('/o/a', shellApi({}, sessionOut({ user: { ...sessionOut().user, display_name: 'Alice van Dyck' } })));
+    const button = await screen.findByRole('button', { name: 'Alice van Dyck' });
+    expect(button.textContent).toBe('AD');
+    fireEvent.click(button);
+    const menu = within(await screen.findByRole('menu'));
+    expect(menu.getByText('Alice van Dyck')).toBeTruthy();
+    expect(menu.getByText('alice@x.example')).toBeTruthy();
   });
 
   it('signs out from the user menu', async () => {
     const api = shellApi();
     const app = renderApp('/o/a', api);
     fireEvent.click(await screen.findByRole('button', { name: 'Alice' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
     await waitFor(() => expect(app.location()).toBe('/sign-in'));
     expect(api.requests.some((request) => request.path === '/api/app/v1/auth/logout')).toBe(true);
   });
@@ -223,7 +273,7 @@ describe('the header', () => {
     const nav = await screen.findByRole('navigation', { name: 'Navigation' });
     expect((await within(nav).findByRole('link', { name: 'Team' })).getAttribute('href')).toBe('/o/a/w/w-1');
     fireEvent.click(screen.getByRole('button', { name: 'Alice' }));
-    expect(screen.getByRole('link', { name: 'My bookings' }).getAttribute('href')).toBe('/o/a/my');
+    expect((await screen.findByRole('menuitem', { name: 'My bookings' })).getAttribute('href')).toBe('/o/a/my');
   });
 });
 
@@ -241,12 +291,13 @@ describe('signing out', () => {
     it(`stays signed in, and says so, when ${name}`, async () => {
       const app = renderApp('/o/a', shellApi({ 'POST /api/app/v1/auth/logout': answer }));
       fireEvent.click(await screen.findByRole('button', { name: 'Alice' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
       expect((await screen.findByRole('alert')).textContent).toBe(
         "Couldn't sign out. Check your connection and try again.",
       );
       await waitFor(() => expect(app.location()).toBe('/o/a'));
-      expect(screen.getByRole('button', { name: 'Alice' })).toBeTruthy();
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+      expect(await screen.findByRole('button', { name: 'Alice' })).toBeTruthy();
     });
   }
 
@@ -256,7 +307,7 @@ describe('signing out', () => {
       shellApi({ 'POST /api/app/v1/auth/logout': () => new Response(null, { status: 401 }) }),
     );
     fireEvent.click(await screen.findByRole('button', { name: 'Alice' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
     await waitFor(() => expect(app.location()).toMatch(/^\/sign-in/));
   });
 });

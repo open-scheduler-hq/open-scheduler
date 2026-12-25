@@ -7,7 +7,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { type Handler, json, refused } from './fake-api';
 import { BERLIN, LOCATIONS, locationOut, peopleWorld } from './people';
-import { renderApp } from './render';
+import { pageHeadings, renderApp } from './render';
 
 const LOCATIONS_PATH = '/api/v1/plugins/products/locations';
 const WRITER = ['products.location_write'];
@@ -50,7 +50,7 @@ const sent = (api: ReturnType<typeof world>, method: string) =>
 describe('locations', () => {
   it('lists the locations in their order, with how many people work there', async () => {
     renderApp('/o/a/locations', world(WRITER));
-    const headings = await screen.findAllByRole('heading', { level: 2 });
+    const headings = await pageHeadings();
     expect(headings.map((heading) => heading.textContent)).toEqual(['Berlin', 'Munich']);
     expect(within(rowOf('Berlin')).getByText('3 people')).toBeTruthy();
     expect(within(rowOf('Berlin')).getByText(/Europe\/Berlin/)).toBeTruthy();
@@ -86,7 +86,7 @@ describe('locations', () => {
       'PATCH /api/v1/plugins/products/locations/{location_id}': () => json(LOCATIONS[0]),
     });
     renderApp('/o/a/locations', api);
-    await screen.findAllByRole('heading', { level: 2 });
+    await pageHeadings();
     fireEvent.click(await within(rowOf('Berlin')).findByRole('button', { name: 'Edit' }));
     const form = screen.getByRole('form', { name: 'Edit Berlin' });
     expect(((await within(form).findByRole('combobox', { name: 'Region' })) as HTMLSelectElement).value).toBe('BY');
@@ -104,7 +104,7 @@ describe('locations', () => {
       'PATCH /api/v1/plugins/products/locations/{location_id}': () => json(LOCATIONS[0]),
     });
     renderApp('/o/a/locations', api);
-    await screen.findAllByRole('heading', { level: 2 });
+    await pageHeadings();
     fireEvent.click(await within(rowOf('Berlin')).findByRole('button', { name: 'Edit' }));
     const form = screen.getByRole('form', { name: 'Edit Berlin' });
     fireEvent.change(within(form).getByRole('textbox', { name: 'Name' }), { target: { value: 'Berlin HQ' } });
@@ -127,7 +127,7 @@ describe('locations', () => {
       'PATCH /api/v1/plugins/products/locations/{location_id}': () => json(LOCATIONS[0]),
     });
     renderApp('/o/a/locations', api);
-    await screen.findAllByRole('heading', { level: 2 });
+    await pageHeadings();
     fireEvent.click(await within(rowOf('Berlin')).findByRole('button', { name: 'Edit' }));
     const form = screen.getByRole('form', { name: 'Edit Berlin' });
     const region = () => within(form).queryByRole<HTMLSelectElement>('combobox', { name: 'Region' });
@@ -150,7 +150,7 @@ describe('locations', () => {
       'PATCH /api/v1/plugins/products/locations/{location_id}': () => json(LOCATIONS[0]),
     });
     renderApp('/o/a/locations', api);
-    await screen.findAllByRole('heading', { level: 2 });
+    await pageHeadings();
     expect(
       ((await within(rowOf('Munich')).findByRole('button', { name: 'Move Munich down' })) as HTMLButtonElement)
         .disabled,
@@ -166,7 +166,7 @@ describe('locations', () => {
         'DELETE /api/v1/plugins/products/locations/{location_id}': () => refused(409, 'products.location_in_use'),
       }),
     );
-    await screen.findAllByRole('heading', { level: 2 });
+    await pageHeadings();
     fireEvent.click(await within(rowOf('Berlin')).findByRole('button', { name: 'Delete' }));
     fireEvent.click(within(rowOf('Berlin')).getByRole('button', { name: 'Delete Berlin' }));
     expect(
@@ -176,7 +176,7 @@ describe('locations', () => {
 
   it('shows others the list only', async () => {
     renderApp('/o/a/locations', world([]));
-    await screen.findAllByRole('heading', { level: 2 });
+    await pageHeadings();
     expect(screen.queryByRole('button', { name: 'Add a location' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();

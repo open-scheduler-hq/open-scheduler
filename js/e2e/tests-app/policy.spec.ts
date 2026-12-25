@@ -6,9 +6,9 @@
  * Every page of `fixtures.ts` also fails its test on a refusal of the policy.
  */
 import type { Page } from '@playwright/test';
-import { type Api, PEOPLE, signedIn } from './api';
+import { PEOPLE } from './api';
 import { expect, problems, test } from './fixtures';
-import { germanOrganization } from './products';
+import { leaveOrganization } from './products';
 import { signIn } from './session';
 import { textsOf } from './texts';
 
@@ -23,19 +23,7 @@ const MODE_KEY = 'os-mode';
 let made: Promise<string> | undefined;
 /** An organization with Leave, in which Alice is a person: one for the file. */
 function withLeave(tag: string): Promise<string> {
-  made ??= (async () => {
-    const alice: Api = await signedIn(PEOPLE.alice);
-    const organization = await germanOrganization(alice, `Policy ${tag}`, 'en', 'Europe/Berlin');
-    await alice.app('POST', '/products/products.leave', { answers: {} }, organization);
-    const person = await alice.library<{ id: string }>(
-      'POST',
-      '/plugins/products/people',
-      { name: 'Alice', fields: { joined: '2020-01-01' } },
-      organization,
-    );
-    await alice.library('POST', `/plugins/products/people/${person.id}/link`, { user_id: alice.userId }, organization);
-    return organization;
-  })();
+  made ??= leaveOrganization(`Policy ${tag}`);
   return made;
 }
 

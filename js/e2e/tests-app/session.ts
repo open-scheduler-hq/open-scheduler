@@ -1,5 +1,5 @@
 /** Signing in through the app's own pages. */
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import type { Person } from './api';
 import type { textsOf } from './texts';
 
@@ -13,9 +13,14 @@ export async function signIn(page: Page, who: Person, t: ReturnType<typeof texts
   await expect(page).not.toHaveURL(/\/sign-in/);
 }
 
-/** The header's navigation: on a narrow screen behind "Menu", opened first. */
-export async function navigation(page: Page, t: ReturnType<typeof textsOf>) {
-  const menu = page.getByRole('button', { name: t('app.shell.menu'), exact: true });
-  if ((await menu.count()) > 0 && (await menu.getAttribute('aria-expanded')) !== 'true') await menu.click();
-  return page.getByRole('navigation', { name: t('app.shell.navigation') });
+/** The person's menu in the header, opened: its entries are `menuitem`s, the choices of light and dark among them. */
+export async function personMenu(page: Page, name: string): Promise<Locator> {
+  const button = page.getByRole('banner').getByRole('button', { name, exact: true });
+  const menu = page.getByRole('menu', { name, exact: true });
+  // It closes as the page changes, after a sign-in too: opened again then, as a person would.
+  await expect(async () => {
+    if (!(await menu.isVisible())) await button.click({ timeout: 1_000 });
+    await expect(menu).toBeVisible({ timeout: 500 });
+  }).toPass({ timeout: 15_000 });
+  return menu;
 }

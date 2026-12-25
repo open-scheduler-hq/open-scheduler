@@ -22,7 +22,7 @@ import {
 } from './equipment';
 import { ADMIN_NODES, ADMIN_RESOURCES, adminWorld, pageText, resourcesAnswer } from './equipment-admin';
 import { json, refused } from './fake-api';
-import { renderApp } from './render';
+import { pageHeadings, renderApp } from './render';
 
 vi.mock('@open-scheduler/react', () => {
   const view = (name: string) => () => <div data-testid={name} />;
@@ -130,7 +130,7 @@ const loaded = () => waitFor(() => expect(document.querySelector('[aria-busy="tr
 
 async function open(search: string, api = world()) {
   const view = renderApp(`${CATALOGUE}${search}`, api);
-  await screen.findByRole('heading', { level: 2 });
+  await pageHeadings();
   await loaded();
   return view;
 }

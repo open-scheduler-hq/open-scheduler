@@ -154,8 +154,12 @@ export function Form(props: {
   useEffect(() => {
     if (round === 0) return;
     const invalid = form.current?.querySelector<HTMLElement>(INVALID);
-    // Enter in the field that is refused: the person goes on where they are.
-    if (invalid?.contains(document.activeElement)) return;
+    // Enter in the field that is refused: the person goes on where they are. Where a pressed button takes no focus (a
+    // phone, Safari), they may have scrolled away from it meanwhile.
+    if (invalid?.contains(document.activeElement)) {
+      document.activeElement?.scrollIntoView({ block: 'nearest' });
+      return;
+    }
     // An editor of several controls (a day's parts, a required yes or no, a choice list) takes no focus itself: its
     // first control does.
     const control = invalid?.matches('div:not([tabindex])') ? firstControl(invalid) : null;

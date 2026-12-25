@@ -9,7 +9,7 @@ import type { Browser, Page } from '@playwright/test';
 import { type Api, addDays, asPerson, invite, mondayIn, PEOPLE, type Person, person } from './api';
 import { choose, expectNoWords, setDay } from './controls';
 import { expect, test, watch } from './fixtures';
-import { workingMonday } from './products';
+import { cutNames, workingMonday } from './products';
 import { signIn } from './session';
 import { type Language, textsOf } from './texts';
 
@@ -155,8 +155,9 @@ test('Leave: asked for, approved by the manager and HR, reported; sick leave a c
   await expect(request.getByRole('list', { name: t('app.leave.approvals.also') })).toContainText('Nils');
   await speaksLeave(max);
   // On a phone, the bar's names are read whole.
-  for (const link of await max.locator('.phone-bar a').all()) {
-    expect(await link.evaluate((item) => item.scrollWidth <= item.clientWidth)).toBe(true);
+  if ((max.viewportSize()?.width ?? 1400) < 600) {
+    const bar = max.getByRole('navigation', { name: t('app.nav.label') });
+    expect(await cutNames(bar)).toEqual([]);
   }
   await request.getByRole('button', { name: t('app.approvals.approve'), exact: true }).click();
   await expect(status(max, vacationFor('Emma'))).toBeVisible();

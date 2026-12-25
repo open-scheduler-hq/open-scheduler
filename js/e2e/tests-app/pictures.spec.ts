@@ -146,6 +146,22 @@ test('a picture is uploaded on the admin form, shows in the tooltip and on the p
   await expect(codes).toHaveCount(2);
   await expect(codes.locator('.qr-name')).toHaveText([microscope, `${microscope} B`]);
   await expect(codes.first().locator('.qr-link')).toHaveText(new RegExp(`/o/${org}/r/${id}$`));
+  // On paper the codes stand alone: the header, the sidebar and, at a phone's width, the bar stay off it.
+  const own = page.viewportSize();
+  for (const width of [390, own?.width ?? 1400]) {
+    await page.setViewportSize({ width, height: 800 });
+    const frame = [
+      page
+        .locator('header')
+        .filter({ has: page.getByRole('button', { name: 'Alice', exact: true, includeHidden: true }) }),
+      page.getByRole('navigation', { name: t('app.nav.label'), includeHidden: true }),
+    ];
+    for (const part of frame) await expect(part).toBeVisible();
+    await page.emulateMedia({ media: 'print' });
+    for (const part of frame) await expect(part).toBeHidden();
+    await expect(codes.first()).toBeVisible();
+    await page.emulateMedia({ media: 'screen' });
+  }
 
   // A permalink opened signed out: sign in, then back on the resource's page.
   const fresh = await browser.newContext({ baseURL, locale, viewport });

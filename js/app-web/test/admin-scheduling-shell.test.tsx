@@ -1,7 +1,7 @@
 /** The admin area's navigation in four groups (M10 spec §2.5: Advanced holds the scheduling screens) and its sections. */
 import { screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { adminApi } from './admin';
+import { adminApi, organizationOut } from './admin';
 import { json } from './fake-api';
 import { apiFor, renderApp, sessionOut } from './render';
 
@@ -24,7 +24,7 @@ const SECTIONS: [string, string][] = [
 
 describe('the organization’s administration', () => {
   it('groups its sections under four headings, in order', async () => {
-    renderApp('/o/a/admin/organization', adminApi({ 'GET /api/app/v1/organization': () => json({}) }));
+    renderApp('/o/a/admin/organization', adminApi({ 'GET /api/app/v1/organization': () => json(organizationOut()) }));
     const nav = await screen.findByRole('navigation', { name: 'Administration' });
     expect(
       within(nav)

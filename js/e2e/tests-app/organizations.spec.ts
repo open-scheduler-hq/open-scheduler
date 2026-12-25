@@ -6,9 +6,8 @@
 
 import { invite, PEOPLE, readSeed, seedWorkspace, signedIn } from './api';
 import { bookToday, ORGANIZATION_HEADER } from './booking';
-import { expectChosen } from './controls';
 import { expect, problems, test, watch } from './fixtures';
-import { navigation, signIn } from './session';
+import { personMenu, signIn } from './session';
 import { textsOf } from './texts';
 
 const t = textsOf('en');
@@ -44,12 +43,18 @@ test('two tabs on two organizations each book in their own', async ({ page }) =>
   expect((await read(acme, other.booking.id)).status()).toBe(404);
 
   // Both header menus still name the organization of their own tab.
-  await expectChosen((await navigation(page, t)).getByRole('combobox', { name: t('app.shell.organization') }), {
-    value: acme,
-  });
-  await expectChosen((await navigation(second, t)).getByRole('combobox', { name: t('app.shell.organization') }), {
-    value: beta,
-  });
+  for (const [tab, organization, id] of [
+    [page, 'Acme', acme],
+    [second, 'Beta', beta],
+  ] as const) {
+    const name = t('app.shell.switchOrganization', { organization });
+    await tab.bringToFront();
+    await tab.getByRole('banner').getByRole('button', { name, exact: true }).click();
+    const here = tab.getByRole('menu', { name }).locator('[aria-current="true"]');
+    await expect(here).toHaveAttribute('href', `/o/${id}`);
+    await tab.keyboard.press('Escape');
+    await expect(tab.getByRole('menu')).toHaveCount(0);
+  }
 
   // The first tab's account page, reached inside it, still reads the first tab's organization: the server's
   // current one is the second tab's now.
@@ -58,9 +63,8 @@ test('two tabs on two organizations each book in their own', async ({ page }) =>
     const path = new URL(request.url()).pathname;
     if (path.startsWith('/api/v1/')) sent.push({ path, organization: request.headers()[ORGANIZATION_HEADER] });
   });
-  const menus = await navigation(page, t);
-  await menus.getByRole('button', { name: 'Alice', exact: true }).click();
-  await menus.getByRole('link', { name: t('app.shell.account') }).click();
+  const menu = await personMenu(page, 'Alice');
+  await menu.getByRole('menuitem', { name: t('app.shell.account') }).click();
   await expect(page).toHaveURL(/\/settings\/profile$/);
   // The header reads the workspaces there (whether Alice approves in any): in the tab's organization.
   await expect.poll(() => sent.map((request) => request.path)).toContain('/api/v1/workspaces');
@@ -80,9 +84,8 @@ test('a member removed while her page is open lands on the welcome page at her n
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('app.workspaces.title'));
 
   await alice.app('DELETE', `/organization/members/${erin}`, undefined, acme);
-  const menus = await navigation(page, t);
-  await menus.getByRole('button', { name: PEOPLE.erin.name, exact: true }).click(); // the user menu (M10 spec §2.4)
-  await menus.getByRole('link', { name: t('app.shell.myBookings'), exact: true }).click();
+  const menu = await personMenu(page, PEOPLE.erin.name); // the user menu (M10 spec §2.4)
+  await menu.getByRole('menuitem', { name: t('app.shell.myBookings'), exact: true }).click();
   await expect(page).toHaveURL(/\/welcome$/);
   await expect(page.getByText(t('app.welcome.none'))).toBeVisible();
 });

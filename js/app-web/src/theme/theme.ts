@@ -46,6 +46,8 @@ const look: ThemeOptions = {
   spacing: 8,
   // The ring around what the keyboard reached, on every part of MUI's; without it they show none, or a faint tint.
   focusVisible: true,
+  // Nothing slides, grows or fades in for a person whose system asks for less motion.
+  motion: { reducedMotion: 'system' },
   colorSchemes: {
     light: {
       // How a day is written, in an empty field: 4.5:1.

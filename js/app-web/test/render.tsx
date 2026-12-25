@@ -1,6 +1,6 @@
 /** Rendering the app, or a tree of its parts, in a memory router over the fake API. */
 import { createRegistry } from '@open-scheduler/core';
-import { act, render } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { type ReactNode, StrictMode } from 'react';
 import {
   type Location,
@@ -163,3 +163,9 @@ export function renderTree(
     go: where.go,
   };
 }
+
+/**
+ * The page's own second headings, once it has one: the sidebar has some too, its groups' (`screen` alone would find
+ * those first).
+ */
+export const pageHeadings = () => waitFor(() => within(screen.getByRole('main')).getAllByRole('heading', { level: 2 }));

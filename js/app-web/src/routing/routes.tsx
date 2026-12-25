@@ -73,6 +73,7 @@ import { SignInMethodsPage } from '../settings/sign-in';
 import { SubstitutesPage } from '../settings/substitutes';
 import { TokensPage } from '../settings/tokens';
 import { StartPage } from '../setup/start';
+import { OutsideFrame } from '../shell/frame';
 import { AccountLayout, Home, OrganizationLayout, RequireSession, RequireStatus, SignedOutOnly } from './guards';
 
 /** An organization section, for the organization's admins only. */
@@ -93,18 +94,21 @@ export function AppRoutes() {
   return (
     <Routes>
       <Route element={<RequireStatus />}>
-        <Route path="/setup" element={<Setup />} />
-        <Route element={<SignedOutOnly />}>
-          <Route path="/sign-in" element={<SignIn />} />
-          <Route path="/sign-in/second-factor" element={<SecondFactor />} />
-          <Route path="/sign-in/link" element={<LinkAccount />} />
-          <Route path="/sign-up" element={<SignUp />} />
-          <Route path="/sign-up/check-email" element={<CheckEmail />} />
-          <Route path="/forgot-password" element={<ForgotPassword />} />
+        <Route element={<OutsideFrame />}>
+          <Route path="/setup" element={<Setup />} />
+          <Route element={<SignedOutOnly />}>
+            <Route path="/sign-in" element={<SignIn />} />
+            <Route path="/sign-in/second-factor" element={<SecondFactor />} />
+            <Route path="/sign-in/link" element={<LinkAccount />} />
+            <Route path="/sign-up" element={<SignUp />} />
+            <Route path="/sign-up/check-email" element={<CheckEmail />} />
+            <Route path="/forgot-password" element={<ForgotPassword />} />
+          </Route>
+          <Route path="/reset-password" element={<ResetPassword />} />
+          <Route path="/verify-email" element={<VerifyEmail />} />
+          <Route path="/invitation" element={<Invitation />} />
+          <Route path="*" element={<NotFound />} />
         </Route>
-        <Route path="/reset-password" element={<ResetPassword />} />
-        <Route path="/verify-email" element={<VerifyEmail />} />
-        <Route path="/invitation" element={<Invitation />} />
         <Route element={<RequireSession />}>
           <Route index element={<Home />} />
           <Route element={<AccountLayout />}>
@@ -228,7 +232,6 @@ export function AppRoutes() {
             <Route path="*" element={<NotFound />} />
           </Route>
         </Route>
-        <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>
   );

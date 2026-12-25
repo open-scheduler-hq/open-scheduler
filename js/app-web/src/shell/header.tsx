@@ -1,25 +1,36 @@
 /**
- * The header (M10 spec §2.4): the instance's name, the organization switcher, the product switcher (in an
- * organization's pages, when the person sees more than one product), approvals with their count (for approvers,
- * beside the bell), the bell and the person's menu. On an account page it names the session's current organization;
- * without one only the person's menu shows, and nothing is polled. Under 600 px all but the name, approvals and the
- * bell fold behind "Menu", and the header keeps one line: approvals become an icon with the count, as the bell is,
- * and the instance's name ends in an ellipsis (styles/old/shell.css).
+ * The header (M10 spec §2.4, M11 spec §3): the mark and the instance's name, the organization switcher, the product
+ * switcher (in an organization's pages, when the person sees more than one product), approvals with their count (for
+ * approvers), the bell, the switch between light and dark, and the person's menu. On an account page it names the
+ * session's current organization; without one only the switch and the person's menu show, and nothing is polled.
+ *
+ * It keeps one line at any width: names end in an ellipsis. Under 900 px, beside the switchers, the instance's name and
+ * the word "Approvals" give way: where the person is matters more. Under 600 px the organizations and light or dark are in the
+ * person's menu, approvals become an icon with the count, as the bell is, and one name stands beside the mark: the
+ * product's, else the instance's.
  */
-import { useEffect, useRef, useState } from 'react';
+import AppBar from '@mui/material/AppBar';
+import Box from '@mui/material/Box';
+import Toolbar from '@mui/material/Toolbar';
+import Typography from '@mui/material/Typography';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { useTenantAdmin } from '../admin/use-me';
 import { problemOf, unwrap } from '../api/problems';
 import { useI18n } from '../i18n/provider';
+import { keyOrText } from '../plugins/load';
 import { useShell } from '../products/shell-data';
-import { useOnNavigation } from '../routing/on-navigation';
 import { useClients, useSession } from '../session/session';
 import { ApprovalsLink, readApprovalsCount, useApprovalsChanged } from './approvals-count';
 import { Bell, useNoticesRead } from './bell';
+import { Mark } from './icons';
+import { ModeSwitch } from './mode-switch';
 import { useNarrow } from './narrow';
 import { OrganizationSwitcher } from './organization-switcher';
+import { NOT_ON_THE_SHEET } from './paper';
 import { usePoll } from './poll';
 import { ProductSwitcher } from './product-switcher';
+import { useCurrentProduct } from './sidebar';
 import { UserMenu } from './user-menu';
 
 export const POLL_EVERY = 60_000;
@@ -27,12 +38,9 @@ export const POLL_EVERY = 60_000;
 /** `organization`: the one the header names (null: none); `products`: whether its product switcher shows. */
 export function Header(props: { organization: string | null; products?: boolean }) {
   const { t } = useI18n();
-  const { status } = useSession();
   const { library } = useClients();
   const organization = props.organization;
   const narrow = useNarrow();
-  const [open, setOpen] = useState(false);
-  const menuButton = useRef<HTMLButtonElement>(null);
   const shell = useShell();
   const [own, setOwn] = useState({ approver: false, workspaceAdmin: false });
   // In an organization's pages the shell read the workspaces; on an account page the header reads them itself.
@@ -46,19 +54,6 @@ export function Header(props: { organization: string | null; products?: boolean 
   // Its own read: when it fails, only the link to the administration is missing. A
   // workspace's admins get the link too, from the first page of workspaces below.
   const admin = useTenantAdmin(organization).admin === true || workspaceAdmin;
-
-  useOnNavigation(() => setOpen(false));
-
-  useEffect(() => {
-    if (!open) return;
-    const key = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      setOpen(false);
-      menuButton.current?.focus();
-    };
-    document.addEventListener('keydown', key);
-    return () => document.removeEventListener('keydown', key);
-  }, [open]);
 
   useEffect(() => {
     if (!organization || shell) return;
@@ -96,34 +91,88 @@ export function Header(props: { organization: string | null; products?: boolean 
     { every: POLL_EVERY, enabled: organization !== null, key: `${organization}:${approver}:${nudge}` },
   );
 
+  const current = useCurrentProduct(shell);
+  const inProducts = props.products && shell?.named && current !== null;
+  const several = inProducts && shell.shown.length > 1;
+  // On a phone the product takes the instance's place; until it's known, neither is written.
+  const productHere = narrow && props.products && (inProducts || !shell?.settled);
+  const switchers = organization !== null && (!narrow || several);
   return (
-    <header className="app-header">
-      <Link to="/" className="brand">
-        {status.instance_name}
-      </Link>
-      {narrow && (
-        <button
-          ref={menuButton}
-          type="button"
-          className="menu-button"
-          aria-expanded={open}
-          aria-controls="app-menu"
-          onClick={() => setOpen((value) => !value)}
+    <AppBar
+      position="sticky"
+      elevation={0}
+      color="transparent"
+      sx={{ bgcolor: 'background.default', borderBottom: 1, borderColor: 'divider', ...NOT_ON_THE_SHEET }}
+    >
+      <Toolbar disableGutters sx={{ px: { xs: 1, sm: 2 }, gap: { xs: 0.25, sm: 0.5 }, '&&': { minHeight: 56 } }}>
+        <Brand named={!productHere} besideOthers={organization !== null} />
+        <Box
+          {...(switchers ? { component: 'nav', 'aria-label': t('app.shell.navigation') } : {})}
+          sx={{ display: 'flex', alignItems: 'center', gap: 0.25, minWidth: 0, flex: '1 1 0' }}
         >
-          {t('app.shell.menu')}
-        </button>
-      )}
-      <nav id="app-menu" className="app-menu" aria-label={t('app.shell.navigation')} hidden={narrow && !open}>
-        {organization && (
-          <>
-            <OrganizationSwitcher organization={organization} />
-            {props.products && <ProductSwitcher />}
-          </>
+          {organization !== null && !narrow && <OrganizationSwitcher organization={organization} />}
+          {several && !narrow && (
+            <Box component="span" aria-hidden="true" sx={{ opacity: 0.3, px: 0.25 }}>
+              /
+            </Box>
+          )}
+          {several && <ProductSwitcher shell={shell} current={current} />}
+          {inProducts && !several && narrow && (
+            <Typography component="span" variant="subtitle1" noWrap sx={{ px: 0.5 }}>
+              {keyOrText(t, current.product.name)}
+            </Typography>
+          )}
+        </Box>
+        {organization !== null && approver && (
+          <ApprovalsLink organization={organization} count={approvals} narrow={narrow} />
         )}
-        <UserMenu organization={organization} admin={admin} />
-      </nav>
-      {organization && approver && <ApprovalsLink organization={organization} count={approvals} narrow={narrow} />}
-      {organization && <Bell organization={organization} unread={unread} />}
-    </header>
+        {organization !== null && <Bell organization={organization} unread={unread} />}
+        {!narrow && <ModeSwitch />}
+        <UserMenu organization={organization} admin={admin} narrow={narrow} />
+      </Toolbar>
+    </AppBar>
+  );
+}
+
+/** The mark, which leads home, with the instance's name; `besideOthers`: as wide as the sidebar below it. */
+function Brand(props: { named: boolean; besideOthers: boolean }) {
+  const { status } = useSession();
+  return (
+    <Box
+      component={Link}
+      to="/"
+      aria-label={status.instance_name}
+      sx={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 1.25,
+        minWidth: 0,
+        minHeight: 'var(--os-app-touch)',
+        // Beside the switchers the names share the line; without them this one has it.
+        flex: props.named ? '0 1 auto' : 'none',
+        width: props.besideOthers ? { md: 216 } : 'auto',
+        px: { xs: 0.75, sm: 0 },
+        color: 'inherit',
+        textDecoration: 'none',
+      }}
+    >
+      <Box component="span" sx={{ display: 'flex', flex: 'none' }}>
+        <Mark />
+      </Box>
+      {props.named && (
+        <Typography
+          component="span"
+          noWrap
+          sx={{
+            display: props.besideOthers ? { xs: 'block', sm: 'none', md: 'block' } : 'block',
+            fontSize: '0.9375rem',
+            fontWeight: 650,
+            letterSpacing: '-0.015em',
+          }}
+        >
+          {status.instance_name}
+        </Typography>
+      )}
+    </Box>
   );
 }

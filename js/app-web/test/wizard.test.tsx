@@ -1,0 +1,183 @@
+/**
+ * A product's wizard and the start page (M10 spec §2.3, §8): the questions and the answers sent, and the first run's
+ * steps with the checklist after it.
+ */
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ProductStateOut, WizardQuestionOut } from '../src/api/types';
+import { readAnswers } from '../src/products/wizard';
+import { organizationOut } from './admin';
+import { json } from './fake-api';
+import { renderApp } from './render';
+import { DESKS, world } from './shelf';
+
+vi.mock('@open-scheduler/react', () => {
+  const view = (name: string) => () => <div data-testid={name} />;
+  return { Timeline: view('timeline'), BookingList: view('list'), BookingForm: view('form'), Balances: view('b') };
+});
+vi.mock('@open-scheduler/react/calendar', () => ({ Calendar: () => <div data-testid="calendar" /> }));
+
+beforeEach(() => window.localStorage.clear());
+afterEach(() => vi.restoreAllMocks());
+
+describe('the wizard', () => {
+  const WIZARD: WizardQuestionOut[] = [
+    { key: 'name', kind: 'text', label: 'Board name', help: null, default: 'Board', required: true, options: [] },
+    { key: 'rows', kind: 'list', label: 'Rows', help: null, default: ['North'], required: false, options: [] },
+    { key: 'start', kind: 'month', label: 'Year starts', help: null, default: 1, required: false, options: [] },
+  ];
+
+  it('adds a product through its wizard, then opens it', async () => {
+    const added: unknown[] = [];
+    const state: { products: ProductStateOut[] } = {
+      products: [{ ...DESKS, added: false, enabled: null, workspace_id: null }],
+    };
+    const api = world({
+      tenantAdmin: true,
+      more: {
+        'GET /api/app/v1/products': () => json(state.products),
+        'GET /api/app/v1/products/{product_id}/wizard': () => json(WIZARD),
+        'POST /api/app/v1/products/{product_id}': (request) => {
+          added.push(request.body);
+          state.products = [DESKS];
+          return json(DESKS, 201);
+        },
+      },
+    });
+    const app = renderApp('/o/a/admin/products', api);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add' }));
+    fireEvent.change(await screen.findByLabelText('Rows'), { target: { value: 'East\n\n West ' } });
+    fireEvent.change(screen.getByLabelText('Year starts'), { target: { value: '4' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add' }).at(-1) as HTMLElement);
+    await waitFor(() => expect(app.location()).toBe('/o/a/p/shelf.desks'));
+    expect(added).toEqual([{ answers: { name: 'Board', rows: ['East', 'West'], start: 4 } }]);
+  });
+
+  it('reads a list answer line by line, and leaves out an empty field', () => {
+    const data = new FormData();
+    data.set('answers.name', '  ');
+    data.set('answers.rows', 'a\n\n b \n');
+    data.set('answers.start', '12');
+    expect(readAnswers(WIZARD, data)).toEqual({ rows: ['a', 'b'], start: 12 });
+  });
+});
+
+describe('the start page', () => {
+  it('asks for the company, then the products, then people, and resumes after a reload', async () => {
+    const patched: unknown[] = [];
+    const organization = { current: organizationOut() };
+    const api = world({
+      tenantAdmin: true,
+      products: [{ ...DESKS, added: false, enabled: null, workspace_id: null }],
+      more: {
+        'GET /api/app/v1/organization': () => json(organization.current),
+        'PATCH /api/app/v1/organization': (request) => {
+          patched.push(request.body);
+          organization.current = { ...organization.current, time_zone: 'Europe/Berlin', country: 'DE' };
+          return json(organization.current);
+        },
+        'GET /api/v1/holidays/countries': () => json([{ code: 'DE' }, { code: 'AT' }]),
+        'GET /api/v1/holidays/countries/{code}': () =>
+          json({ code: 'DE', categories: [], languages: [], regions: [{ code: 'BY', name: 'Bayern' }] }),
+      },
+    });
+    const app = renderApp('/o/a/start', api);
+    expect(await screen.findByRole('heading', { level: 2, name: 'Your company' })).toBeTruthy();
+    fireEvent.change(await screen.findByLabelText('Country (public holidays)'), { target: { value: 'DE' } });
+    fireEvent.change(await screen.findByLabelText('Region'), { target: { value: 'BY' } });
+    fireEvent.change(screen.getByLabelText('Time zone'), { target: { value: 'Europe/Berlin' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await waitFor(() => expect(app.location()).toBe('/o/a/start?step=products'));
+    expect(patched).toEqual([{ country: 'DE', region: 'BY', time_zone: 'Europe/Berlin', language: 'en' }]);
+    expect(await screen.findByRole('heading', { level: 2, name: 'Products' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Add' })).toBeTruthy();
+    app.go('/o/a/start?step=products'); // a reload resumes here: the company has its time zone
+    fireEvent.click(await screen.findByRole('button', { name: 'Later' }));
+    expect(await screen.findByRole('heading', { level: 2, name: 'People' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Invite people' }).getAttribute('href')).toBe('/o/a/admin/members');
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(app.location()).toBe('/o/a'));
+  });
+
+  it('offers importing and adding people right after the company step set People up', async () => {
+    let ready = false;
+    const organization = { current: organizationOut() };
+    const api = world({
+      tenantAdmin: true,
+      products: [],
+      more: {
+        'GET /api/app/v1/organization': () => json(organization.current),
+        'PATCH /api/app/v1/organization': () => {
+          organization.current = { ...organization.current, time_zone: 'Europe/Berlin' };
+          ready = true;
+          return json(organization.current);
+        },
+        'GET /api/v1/plugins/products/directory': () => json({ ready, can: ['products.people_write'] }),
+        'GET /api/v1/holidays/countries': () => json([{ code: 'DE' }]),
+      },
+    });
+    const app = renderApp('/o/a/start', api);
+    fireEvent.change(await screen.findByLabelText('Time zone'), { target: { value: 'Europe/Berlin' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await waitFor(() => expect(app.location()).toBe('/o/a/start?step=products'));
+    app.go('/o/a/start?step=people');
+    expect(await screen.findByRole('link', { name: 'Import a list' })).toBeTruthy();
+  });
+
+  it('offers importing, adding and inviting people once People is set up', async () => {
+    const api = world({
+      tenantAdmin: true,
+      products: [],
+      more: {
+        'GET /api/app/v1/organization': () => json({ ...organizationOut(), time_zone: 'Europe/Berlin' }),
+        'GET /api/v1/plugins/products/directory': () => json({ ready: true, can: ['products.people_write'] }),
+      },
+    });
+    renderApp('/o/a/start?step=people', api);
+    expect(await screen.findByRole('heading', { level: 2, name: 'People' })).toBeTruthy();
+    const href = (name: string) => screen.getByRole('link', { name }).getAttribute('href');
+    await waitFor(() => expect(href('Import a list')).toBe('/o/a/people/import'));
+    expect(href('Add people by hand')).toBe('/o/a/people/new');
+    expect(href('Invite people')).toBe('/o/a/people');
+  });
+
+  it('waits for whether the person is an organization admin before sending them away', async () => {
+    let answer: (() => void) | undefined;
+    const late = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const api = world({
+      tenantAdmin: true,
+      more: {
+        'GET /api/v1/me': async (request) => {
+          const workspace = request.query.get('workspace_id');
+          if (workspace === null) await late; // the admin question answers last
+          return json({
+            user: { id: 'u-alice', display_name: 'Alice', groups: [] },
+            tenant_admin: true,
+            permissions: workspace === null ? null : [],
+          });
+        },
+        'GET /api/app/v1/organization': () => json(organizationOut()),
+        'GET /api/v1/holidays/countries': () => json([]),
+      },
+    });
+    const app = renderApp('/o/a/start', api);
+    await waitFor(() => expect(api.requests.some((request) => request.path === '/api/app/v1/products')).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(app.location()).toBe('/o/a/start');
+    answer?.();
+    expect(await screen.findByRole('heading', { level: 2, name: 'Your company' })).toBeTruthy();
+    expect(app.location()).toBe('/o/a/start');
+  });
+
+  it('shows the checklist on the home page to the organization’s admins until they hide it', async () => {
+    renderApp('/o/a/p/shelf.desks', world({ tenantAdmin: true }));
+    const list = await screen.findByRole('region', { name: 'Getting started' });
+    expect(within(list).getByRole('link', { name: 'Invite people' }).getAttribute('href')).toBe('/o/a/admin/members');
+    expect(within(list).getByRole('link', { name: 'Try it with sample data' })).toBeTruthy();
+    fireEvent.click(within(list).getByRole('button', { name: 'Hide this list' }));
+    expect(screen.queryByRole('region', { name: 'Getting started' })).toBeNull();
+    expect(window.localStorage.getItem('os.checklist.u-alice.a')).toBe('dismissed');
+  });
+});

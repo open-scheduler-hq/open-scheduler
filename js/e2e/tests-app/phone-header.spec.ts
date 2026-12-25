@@ -1,16 +1,16 @@
 /**
- * A phone in German, 360 px wide (M10 spec §2.4; every page works at 360 px), light and dark. Hanna, Leave's HR, has
- * both counts in the header: a request waiting for her (Lena's, whose manager has no account, so it goes to HR) and
- * the notice of it, unread. On Leave's home page the header keeps one line: it is as high as its tallest part and its
- * padding, every part shares one row, nothing runs past the screen's edge, and the approvals and the bell keep their
- * names with their counts. On Planning's Schedule a long German name takes two lines in the names' column instead of
+ * A phone in German, 360 px wide and the narrowest, 320 px (M10 spec §2.4, M11 spec §3), light and dark. Hanna, Leave's
+ * HR, has both counts in the header: a request waiting for her (Lena's, whose manager has no account, so it goes to HR)
+ * and the notice of it, unread. On Leave's home page the header keeps one line: it is as high as one, every part shares
+ * one row, none lies over another, nothing runs past the screen's edge, and the approvals and the bell keep their names
+ * with their counts. On Planning's Schedule a long German name takes two lines in the names' column instead of
  * one cut after a few letters.
  */
 import type { Locator, Page } from '@playwright/test';
 import { addDays, approvable, asPerson, every, invite, PEOPLE, person, signedIn, unread } from './api';
 import { expect, test } from './fixtures';
-import { giveRole, pageOf, productWorkspace, startOfDay, workingMonday } from './products';
-import { signIn } from './session';
+import { cutNames, giveRole, pageOf, productWorkspace, startOfDay, workingMonday } from './products';
+import { personMenu, signIn } from './session';
 import { textsOf } from './texts';
 import { treeRows } from './timeline';
 
@@ -23,22 +23,21 @@ const PHONE = { locale: 'de-DE', viewport: { width: 360, height: 740 }, hasTouch
 
 test.use(PHONE);
 
-/** The header's height against one line's: the tallest part and the padding; whether the parts share a row. */
+/** The header's height, and its parts from left to right: on one row, and where each begins and ends. */
 async function headerLine(page: Page) {
-  return page.locator('header.app-header').evaluate((header) => {
-    const style = getComputedStyle(header);
-    const parts = [...header.children]
-      .map((child) => child.getBoundingClientRect())
-      .filter((box) => box.width > 0 && box.height > 0);
-    const px = (value: string) => Number.parseFloat(value) || 0;
-    const frame =
-      px(style.paddingTop) + px(style.paddingBottom) + px(style.borderTopWidth) + px(style.borderBottomWidth);
+  return page.getByRole('banner').evaluate((header) => {
+    const parts = [...(header.firstElementChild?.children ?? [])]
+      .map((child) => ({
+        name: child.getAttribute('aria-label') ?? child.textContent,
+        box: child.getBoundingClientRect(),
+      }))
+      .filter(({ box }) => box.width > 0 && box.height > 0);
     return {
       height: header.getBoundingClientRect().height,
-      single: Math.max(...parts.map((box) => box.height)) + frame,
-      oneRow: Math.max(...parts.map((box) => box.top)) < Math.min(...parts.map((box) => box.bottom)),
-      parts: parts.length,
-      right: Math.max(...parts.map((box) => box.right)),
+      oneRow: Math.max(...parts.map(({ box }) => box.top)) < Math.min(...parts.map(({ box }) => box.bottom)),
+      names: parts.map(({ name }) => name),
+      over: parts.filter(({ box }, at) => at > 0 && box.left < (parts[at - 1]?.box.right ?? 0) - 0.5).length,
+      right: Math.max(...parts.map(({ box }) => box.right)),
       page: document.documentElement.scrollWidth,
     };
   });
@@ -57,6 +56,23 @@ async function shownLines(cell: Locator) {
     return { lines: tops.size, height: box.height, lineHeight: Number.parseFloat(style.lineHeight) || 0 };
   });
 }
+
+test('the person’s menu stays inside the narrowest phone, however long an organization’s name is', async ({
+  page,
+}, info) => {
+  const tag = `${info.project.name}${info.retry}-${info.repeatEachIndex}`;
+  const long = `Interkommunaler Zweckverband für Wasserversorgung ${tag}`;
+  await signIn(page, PEOPLE.alice, t);
+  const alice = await asPerson(page);
+  const organization = (await alice.app<{ id: string }>('POST', '/organizations', { name: long })).id;
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto(`/o/${organization}`);
+  const menu = await personMenu(page, 'Alice');
+  await expect(menu.getByRole('menuitem', { name: long })).toBeVisible();
+  const box = await menu.locator('xpath=..').boundingBox();
+  expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
+  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(320);
+});
 
 test('a phone in German: the header on one line with both counts, light and dark; a long name on two lines', async ({
   page,
@@ -117,21 +133,38 @@ test('a phone in German: the header on one line with both counts, light and dark
   await expect.poll(() => approvable(hrApi, organization), { timeout: 20_000 }).toBeGreaterThan(0);
   await expect.poll(() => unread(hrApi, organization), { timeout: 20_000 }).toBeGreaterThan(0);
 
-  for (const scheme of ['light', 'dark'] as const) {
-    await hanna.emulateMedia({ colorScheme: scheme });
-    await hanna.goto(`/o/${organization}/leave`);
-    await expect(hanna.getByRole('heading', { level: 1 })).toHaveText('Mein Urlaub');
-    const header = hanna.getByRole('banner');
-    // Both counts, each in the name of its link.
-    await expect(header.getByRole('link', { name: /^Genehmigungen, \d+ offen$/ })).toBeVisible();
-    await expect(header.getByRole('link', { name: /^Benachrichtigungen, \d+ ungelesen$/ })).toBeVisible();
-    await expect(header.getByRole('button', { name: t('app.shell.menu'), exact: true })).toBeVisible();
-    const measured = await headerLine(hanna);
-    expect(measured.parts, 'the name, Menu, approvals, the bell').toBe(4);
-    expect(measured.oneRow, JSON.stringify(measured)).toBe(true);
-    expect(measured.height, JSON.stringify(measured)).toBeLessThanOrEqual(measured.single + 1);
-    expect(measured.right, JSON.stringify(measured)).toBeLessThanOrEqual(360);
-    expect(measured.page, JSON.stringify(measured)).toBeLessThanOrEqual(360);
+  const { instance_name: instance } = await hrApi.app<{ instance_name: string }>('GET', '/status');
+  for (const width of [360, 320]) {
+    await hanna.setViewportSize({ width, height: 740 });
+    for (const scheme of ['light', 'dark'] as const) {
+      await hanna.emulateMedia({ colorScheme: scheme });
+      await hanna.goto(`/o/${organization}/leave`);
+      await expect(hanna.getByRole('heading', { level: 1 })).toHaveText('Mein Urlaub');
+      const header = hanna.getByRole('banner');
+      // Both counts, each in the name of its link.
+      await expect(header.getByRole('link', { name: /^Genehmigungen, \d+ offen$/ })).toBeVisible();
+      await expect(header.getByRole('link', { name: /^Benachrichtigungen, \d+ ungelesen$/ })).toBeVisible();
+      await expect(header.getByRole('button', { name: hr.name, exact: true })).toBeVisible();
+      const measured = await headerLine(hanna);
+      const said = `${width} px, ${scheme}: ${JSON.stringify(measured)}`;
+      // The mark, the product, approvals, the bell, the person.
+      expect(measured.names, said).toEqual([
+        instance,
+        'Urlaub',
+        expect.stringMatching(/^Genehmigungen/),
+        expect.stringMatching(/^Benachrichtigungen/),
+        hr.name,
+      ]);
+      expect(measured.oneRow, said).toBe(true);
+      expect(measured.over, said).toBe(0);
+      expect(measured.height, said).toBeLessThanOrEqual(57);
+      expect(measured.right, said).toBeLessThanOrEqual(width);
+      expect(measured.page, said).toBeLessThanOrEqual(width);
+      // The bar's names are read whole.
+      const bar = hanna.getByRole('navigation', { name: t('app.nav.label') });
+      await expect(bar.getByRole('link', { name: 'Mein Urlaub', exact: true })).toBeVisible();
+      expect(await cutNames(bar), said).toEqual([]);
+    }
   }
   await hanna.context().close();
 

@@ -1,35 +1,52 @@
-/** The product switcher in the header (M10 spec §2.4): shown when the person sees more than one product. */
+/**
+ * The product the person is in, in the header (M10 spec §2.4): a menu to switch when they see more than one; on a phone
+ * its name otherwise, since there no sidebar says it.
+ */
+import CheckOutlined from '@mui/icons-material/CheckOutlined';
+import ListItemIcon from '@mui/material/ListItemIcon';
+import ListItemText from '@mui/material/ListItemText';
+import MenuItem from '@mui/material/MenuItem';
 import { Link } from 'react-router';
 import { useI18n } from '../i18n/provider';
 import { keyOrText } from '../plugins/load';
 import { productBase } from '../products/addresses';
-import { useShell } from '../products/shell-data';
-import { Disclosure } from './disclosure';
-import { useCurrentProduct } from './sidebar';
+import type { Shell, ShownProduct } from '../products/shell-data';
+import { MenuButton } from '../ui/menu-button';
+import { NavIcon, productIcon } from './icons';
+import { SwitcherName } from './switcher-name';
 
-export function ProductSwitcher() {
+export function ProductSwitcher(props: { shell: Shell; current: ShownProduct }) {
   const { t } = useI18n();
-  const shell = useShell();
-  const current = useCurrentProduct(shell);
-  if (!shell || shell.shown.length < 2 || !current) return null;
+  const { shell, current } = props;
+  const name = keyOrText(t, current.product.name);
   return (
-    <Disclosure
-      label={keyOrText(t, current.product.name)}
-      ariaLabel={t('app.nav.switchProduct', { product: keyOrText(t, current.product.name) })}
-      className="product-switcher"
+    <MenuButton
+      look="quiet"
+      icon={<NavIcon name={productIcon(current)} />}
+      ariaLabel={t('app.nav.switchProduct', { product: name })}
+      label={<SwitcherName sx={{ fontWeight: 600 }}>{name}</SwitcherName>}
     >
-      <ul className="menu-list">
-        {shell.shown.map((item) => (
-          <li key={item.product.id}>
-            <Link
+      {(close) =>
+        shell.shown.map((item) => {
+          const here = item.product.id === current.product.id;
+          return (
+            <MenuItem
+              key={item.product.id}
+              component={Link}
               to={productBase(shell.organization, item.product.id)}
-              aria-current={item.product.id === current.product.id ? 'true' : undefined}
+              selected={here}
+              aria-current={here ? 'true' : undefined}
+              onClick={close}
             >
-              {keyOrText(t, item.product.name)}
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </Disclosure>
+              <ListItemIcon>
+                <NavIcon name={productIcon(item)} fontSize="small" />
+              </ListItemIcon>
+              <ListItemText primary={keyOrText(t, item.product.name)} />
+              {here && <CheckOutlined fontSize="small" color="primary" />}
+            </MenuItem>
+          );
+        })
+      }
+    </MenuButton>
   );
 }

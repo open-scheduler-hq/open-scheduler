@@ -20,7 +20,7 @@ import {
   planningWorld,
   projectOut,
 } from './planning';
-import { renderApp } from './render';
+import { pageHeadings, renderApp } from './render';
 
 vi.mock('@open-scheduler/react', () => {
   const view = (name: string) => () => <div data-testid={name} />;
@@ -334,7 +334,7 @@ describe('New project', () => {
 
   it.each(['en', 'de'] as const)('says none of the engine’s words (%s)', async (language) => {
     renderApp(`${PROJECTS}?project=new`, world({ language }));
-    await screen.findByRole('heading', { level: 2 });
+    await pageHeadings();
     expectPlanningWords(document.body, language);
   });
 });

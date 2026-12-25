@@ -78,7 +78,7 @@ describe('admins of only some workspaces (decision 3)', () => {
   it('gives them "Administration" in the user menu', async () => {
     renderApp('/o/a', only());
     fireEvent.click(await screen.findByRole('button', { name: 'Alice' }));
-    expect((await screen.findByRole('link', { name: 'Administration' })).getAttribute('href')).toBe('/o/a/admin');
+    expect((await screen.findByRole('menuitem', { name: 'Administration' })).getAttribute('href')).toBe('/o/a/admin');
   });
 
   it('opens their workspace’s sections', async () => {

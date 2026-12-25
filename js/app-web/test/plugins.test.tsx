@@ -187,8 +187,8 @@ describe('the plugins’ settings panels', () => {
     fireEvent.click(await screen.findByRole('link', { name: 'Demo settings' }));
     await screen.findByText('Demo panel body');
     expect(listed()).toHaveLength(once);
-    fireEvent.change(screen.getByRole('combobox', { name: 'Organization' }), { target: { value: 'b' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Switch organization' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Organization: Acme. Switch organization' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Beta' }));
     await waitFor(() => expect(listed().length).toBe(2 * once));
     expect(listed().at(-1)?.headers.get('X-Open-Scheduler-Organization')).toBe('b');
   });

@@ -1,21 +1,22 @@
 /**
  * The products in the shell (M10 spec §2.4, §2.5, §8): the sidebar, the switcher, the phone bar, the product pages and
- * their refusals, the landing, the workspace addresses, Admin → Products and the wizard, and the start page.
+ * their refusals, the landing and the workspace addresses. The wizard and the start page are in wizard.test.tsx,
+ * Admin → Products in admin-products.test.tsx.
  */
 
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ProductStateOut, WizardQuestionOut } from '../src/api/types';
 import { productBase, productPagePath } from '../src/products/addresses';
 import { visiblePages } from '../src/products/shell-data';
-import { readAnswers } from '../src/products/wizard';
 import { NARROW_PX } from '../src/shell/narrow';
-import { organizationOut } from './admin';
+import { mouse } from './controls';
 import { type Handler, json } from './fake-api';
 import { mediaOf } from './pointer';
-import { apiFor, renderApp, sessionOut } from './render';
+import { renderApp, sessionOut } from './render';
+import { DESKS, page, productOut, ROOMS, workspaceOut, world } from './shelf';
 
 /** The last props each mocked view got. */
 const seen = vi.hoisted(() => ({ props: {} as Record<string, Record<string, unknown>> }));
@@ -33,94 +34,6 @@ vi.mock('@open-scheduler/react/calendar', () => ({
     return <div data-testid="calendar" />;
   },
 }));
-
-function workspaceOut(id: string, name: string, product: string | null = null) {
-  return {
-    id,
-    name,
-    time_zone: 'Europe/Berlin',
-    description: null,
-    metadata: {},
-    external_id: null,
-    product,
-    created_at: '2026-01-01T00:00:00Z',
-    updated_at: '2026-01-01T00:00:00Z',
-  };
-}
-
-type Page = ProductStateOut['pages'][number];
-
-function page(id: string, label: string, permissions: string[] = [], delivery: Record<string, string> = {}): Page {
-  return { id, label, icon: 'grid', delivery: { kind: 'generic', view: 'list', ...delivery }, permissions };
-}
-
-function productOut(id: string, name: string, overrides: Partial<ProductStateOut> = {}): ProductStateOut {
-  return {
-    id,
-    plugin: 'shelf',
-    name,
-    description: `${name} for everyone`,
-    pages: [page('home', `${name} home`)],
-    home: 'home',
-    added: true,
-    enabled: true,
-    workspace_id: `w-${id}`,
-    ...overrides,
-  };
-}
-
-const DESKS = productOut('shelf.desks', 'Desks', {
-  pages: [page('home', 'Desk board'), page('book', 'Book a desk'), page('manage', 'Manage desks', ['workspace.admin'])],
-});
-const ROOMS = productOut('shelf.rooms', 'Rooms');
-
-interface World {
-  products?: ProductStateOut[];
-  workspaces?: ReturnType<typeof workspaceOut>[];
-  /** The person's permissions in each workspace. */
-  held?: Record<string, string[]>;
-  tenantAdmin?: boolean;
-  workspaceAdmin?: boolean;
-  more?: Record<string, Handler>;
-  session?: ReturnType<typeof sessionOut>;
-}
-
-function world(options: World = {}) {
-  const products = options.products ?? [DESKS];
-  const workspaces = options.workspaces ?? [
-    ...products
-      .filter((item) => item.workspace_id)
-      .map((item) => workspaceOut(item.workspace_id ?? '', item.id, item.id)),
-    workspaceOut('w-team', 'Team'),
-  ];
-  const held = options.held ?? {};
-  return apiFor(options.session ?? sessionOut(), undefined, {
-    'GET /api/app/v1/products': () => json(products),
-    'GET /api/v1/workspaces': () =>
-      json({
-        items: workspaces,
-        next_cursor: null,
-        actions: Object.fromEntries(
-          workspaces.map((item) => [item.id, options.workspaceAdmin ? ['book', 'admin'] : ['book']]),
-        ),
-      }),
-    'GET /api/v1/workspaces/{workspace_id}': (request) =>
-      json(workspaces.find((item) => item.id === request.params.workspace_id) ?? workspaces[0]),
-    'GET /api/v1/me': (request) => {
-      const workspace = request.query.get('workspace_id');
-      return json({
-        user: { id: 'u-alice', display_name: 'Alice', groups: [] },
-        tenant_admin: options.tenantAdmin === true,
-        permissions: workspace === null ? null : (held[workspace] ?? []),
-      });
-    },
-    'GET /api/v1/notices/count': () => json({ unread: 0 }),
-    'GET /api/app/v1/sample-organization': () =>
-      json({ id: null, member: false, admins: [], may_create: true, offered: true, incomplete: false }),
-    'GET /api/app/v1/organization/members': () => json({ items: [{ id: 'u-alice' }], next_cursor: null }),
-    ...(options.more ?? {}),
-  });
-}
 
 function narrowScreen(narrow: boolean) {
   vi.spyOn(window, 'matchMedia').mockImplementation(
@@ -231,6 +144,64 @@ describe('the sidebar', () => {
   });
 });
 
+describe('a product’s names', () => {
+  const WORDS = { 'shelf.name': 'Desks', 'shelf.board': 'Desk board', 'shelf.other': 'Rooms' };
+  const products = [
+    productOut('shelf.desks', 'shelf.name', { pages: [page('home', 'shelf.board')] }),
+    productOut('shelf.rooms', 'shelf.other'),
+  ];
+
+  it.each([
+    ['a wide screen', false],
+    ['a phone', true],
+  ])('are not shown as their messages’ codes while the texts are read, on %s', async (_, narrow) => {
+    narrowScreen(narrow);
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const plugin = {
+      name: 'shelf',
+      version: '1.0.0',
+      builtin: false,
+      routes: false,
+      permissions: [],
+      field_types: [],
+      rule_kinds: [],
+      templates: [],
+      messages: WORDS,
+      notice_kinds: [],
+      channels: [],
+      ui: null,
+    };
+    renderApp(
+      '/o/a/w/w-team',
+      world({
+        products,
+        more: {
+          'GET /api/v1/plugins': async () => {
+            await held;
+            return json([plugin]);
+          },
+        },
+      }),
+    );
+    await screen.findByRole('heading', { level: 1, name: 'Team' });
+    await new Promise((resolve) => setTimeout(resolve, 150)); // every other read has answered
+    expect(document.body.textContent).not.toContain('shelf.');
+    release();
+    const bar = await sidebar();
+    expect(await within(bar).findByRole('link', { name: 'Desk board' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Product: Desks. Switch product' })).toBeTruthy();
+    expect(document.body.textContent).not.toContain('shelf.');
+  });
+
+  it('are shown as the server wrote them when the texts can’t be read', async () => {
+    renderApp('/o/a/w/w-team', world({ products, more: { 'GET /api/v1/plugins': () => json({}, 500) } }));
+    expect(await within(await sidebar()).findByRole('link', { name: 'shelf.board' })).toBeTruthy();
+  });
+});
+
 describe('the product switcher', () => {
   it('shows only with more than one product, and switches', async () => {
     const first = renderApp('/o/a/p/shelf.desks', world());
@@ -240,38 +211,118 @@ describe('the product switcher', () => {
     first.unmount();
     const app = renderApp('/o/a/p/shelf.desks', world({ products: [DESKS, ROOMS] }));
     fireEvent.click(await screen.findByRole('button', { name: 'Product: Desks. Switch product' }));
-    fireEvent.click(screen.getByRole('link', { name: 'Rooms' }));
+    const menu = within(await screen.findByRole('menu', { name: 'Product: Desks. Switch product' }));
+    expect(menu.getByRole('menuitem', { name: 'Desks' }).getAttribute('aria-current')).toBe('true');
+    expect(menu.getByRole('menuitem', { name: 'Rooms' }).getAttribute('aria-current')).toBeNull();
+    fireEvent.click(menu.getByRole('menuitem', { name: 'Rooms' }));
     await waitFor(() => expect(app.location()).toBe('/o/a/p/shelf.rooms'));
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    // The new page's heading has the focus, not the button the menu came from.
+    const heading = await screen.findByRole('heading', { level: 1, name: 'Rooms home' });
+    expect(document.activeElement).toBe(heading);
+  });
+
+  it('switches with a mouse, and closes on a press beside it', async () => {
+    mouse();
+    const app = renderApp('/o/a/p/shelf.desks', world({ products: [DESKS, ROOMS] }));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Product: Desks. Switch product' }));
+    const menu = await screen.findByRole('menu');
+    const beside = menu.closest('[data-floating]')?.firstElementChild;
+    if (!beside) throw new Error('no ground beside the menu');
+    await user.click(beside);
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    expect(app.location()).toBe('/o/a/p/shelf.desks');
+    await user.click(screen.getByRole('button', { name: 'Product: Desks. Switch product' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Rooms' }));
+    await waitFor(() => expect(app.location()).toBe('/o/a/p/shelf.rooms'));
+  });
+
+  it('is in a phone’s header too', async () => {
+    narrowScreen(true);
+    renderApp('/o/a/p/shelf.desks', world({ products: [DESKS, ROOMS] }));
+    const header = within(await screen.findByRole('banner'));
+    expect(await header.findByRole('button', { name: 'Product: Desks. Switch product' })).toBeTruthy();
+  });
+
+  it('gives way to the product’s name on a phone with one product', async () => {
+    narrowScreen(true);
+    renderApp('/o/a/p/shelf.desks', world());
+    const header = within(await screen.findByRole('banner'));
+    expect(await header.findByText('Desks')).toBeTruthy();
+    expect(header.queryByRole('button', { name: /Switch product/ })).toBeNull();
   });
 });
 
 describe('the phone bar', () => {
+  const MANY = productOut('shelf.desks', 'Desks', {
+    pages: ['one', 'two', 'three', 'four', 'five'].map((id) => page(id, `Page ${id}`)),
+    home: 'one',
+  });
+  const navigation = () => screen.findByRole('navigation', { name: 'Navigation' });
+
   it('shows four pages, or three and More, which opens the rest and closes with Escape', async () => {
     narrowScreen(true);
-    const many = productOut('shelf.desks', 'Desks', {
-      pages: ['one', 'two', 'three', 'four', 'five'].map((id) => page(id, `Page ${id}`)),
-      home: 'one',
-    });
-    renderApp('/o/a/p/shelf.desks', world({ products: [many] }));
-    const bar = await screen.findByRole('navigation', { name: 'Navigation' });
+    renderApp('/o/a/p/shelf.desks', world({ products: [MANY] }));
+    const bar = await navigation();
     await waitFor(() =>
       expect(
         within(bar)
           .getAllByRole('link')
-          .map((link) => link.textContent)
-          .slice(0, 3),
+          .map((link) => link.textContent),
       ).toEqual(['Page one', 'Page two', 'Page three']),
     );
+    await screen.findByRole('heading', { level: 1 }); // it takes the focus once drawn
     const more = within(bar).getByRole('button', { name: 'More' });
     expect(more.getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(more);
-    const sheet = document.getElementById(more.getAttribute('aria-controls') ?? '') as HTMLElement;
-    expect(sheet.hidden).toBe(false);
+    const sheet = await screen.findByRole('dialog', { name: 'More' });
+    expect(more.getAttribute('aria-expanded')).toBe('true');
     expect(within(sheet).getByRole('link', { name: 'Page four' })).toBeTruthy();
     expect(within(sheet).getByRole('link', { name: 'Page five' })).toBeTruthy();
-    fireEvent.keyDown(document, { key: 'Escape' });
-    expect(sheet.hidden).toBe(true);
+    // The rest of the navigation, for a screen reader: the bar is out of reach meanwhile.
+    expect(await navigation()).toBe(within(sheet).getByRole('navigation'));
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(more));
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('closes More on a choice, whose page takes the focus', async () => {
+    narrowScreen(true);
+    const app = renderApp('/o/a/p/shelf.desks', world({ products: [MANY] }));
+    fireEvent.click(await within(await navigation()).findByRole('button', { name: 'More' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('link', { name: 'Page five' }));
+    await waitFor(() => expect(app.location()).toBe('/o/a/p/shelf.desks/five'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.activeElement).toBe(await screen.findByRole('heading', { level: 1, name: 'Page five' }));
+  });
+
+  it('names its pages only once it knows them all: a finger on its way to More would meet another page', async () => {
+    narrowScreen(true);
+    let answer: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const api = world({
+      products: [MANY],
+      more: {
+        'GET /api/v1/me': async (request) => {
+          const workspace = request.query.get('workspace_id');
+          if (workspace !== null) await held; // what the person may do in the product
+          const user = { id: 'u-alice', display_name: 'Alice', groups: [] };
+          return json({ user, tenant_admin: false, permissions: workspace === null ? null : [] });
+        },
+      },
+    });
+    renderApp('/o/a/p/shelf.desks', api);
+    await waitFor(() => expect(api.requests.some((request) => request.query.get('workspace_id') !== null)).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(screen.queryByRole('button', { name: 'More' })).toBeNull();
+    answer();
+    const bar = await navigation();
+    expect(within(bar).getAllByRole('link')).toHaveLength(3);
+    expect(within(bar).getByRole('button', { name: 'More' })).toBeTruthy();
   });
 
   it('shows four pages without More when that is all', async () => {
@@ -574,316 +625,5 @@ describe("a product's workspace address", () => {
     const app = renderApp('/o/a/w/w-shelf.desks', world({ products: [{ ...DESKS, enabled: false }] }));
     await screen.findByRole('heading', { level: 1, name: 'shelf.desks' });
     expect(app.location()).toBe('/o/a/w/w-shelf.desks');
-  });
-});
-
-describe('Admin → Products', () => {
-  const WIZARD: WizardQuestionOut[] = [
-    { key: 'name', kind: 'text', label: 'Board name', help: null, default: 'Board', required: true, options: [] },
-    { key: 'rows', kind: 'list', label: 'Rows', help: null, default: ['North'], required: false, options: [] },
-    { key: 'start', kind: 'month', label: 'Year starts', help: null, default: 1, required: false, options: [] },
-  ];
-
-  it('adds a product through its wizard, then opens it', async () => {
-    const added: unknown[] = [];
-    const state: { products: ProductStateOut[] } = {
-      products: [{ ...DESKS, added: false, enabled: null, workspace_id: null }],
-    };
-    const api = world({
-      tenantAdmin: true,
-      more: {
-        'GET /api/app/v1/products': () => json(state.products),
-        'GET /api/app/v1/products/{product_id}/wizard': () => json(WIZARD),
-        'POST /api/app/v1/products/{product_id}': (request) => {
-          added.push(request.body);
-          state.products = [DESKS];
-          return json(DESKS, 201);
-        },
-      },
-    });
-    const app = renderApp('/o/a/admin/products', api);
-    fireEvent.click(await screen.findByRole('button', { name: 'Add' }));
-    fireEvent.change(await screen.findByLabelText('Rows'), { target: { value: 'East\n\n West ' } });
-    fireEvent.change(screen.getByLabelText('Year starts'), { target: { value: '4' } });
-    fireEvent.click(screen.getAllByRole('button', { name: 'Add' }).at(-1) as HTMLElement);
-    await waitFor(() => expect(app.location()).toBe('/o/a/p/shelf.desks'));
-    expect(added).toEqual([{ answers: { name: 'Board', rows: ['East', 'West'], start: 4 } }]);
-  });
-
-  it('switches a product off after asking, and deletes its data once its name is typed', async () => {
-    const sent: { method: string; body: unknown }[] = [];
-    const api = world({
-      tenantAdmin: true,
-      more: {
-        'PATCH /api/app/v1/products/{product_id}': (request) => {
-          sent.push({ method: 'PATCH', body: request.body });
-          return json({ ...DESKS, enabled: false });
-        },
-        'DELETE /api/app/v1/products/{product_id}': () => {
-          sent.push({ method: 'DELETE', body: null });
-          return new Response(null, { status: 204 });
-        },
-      },
-    });
-    renderApp('/o/a/admin/products', api);
-    fireEvent.click(await screen.findByRole('button', { name: 'Switch off' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Yes, switch off' }));
-    await waitFor(() => expect(sent).toEqual([{ method: 'PATCH', body: { enabled: false } }]));
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete the product’s data' })); // once the answer shows
-    const dialog = await screen.findByRole('dialog');
-    const remove = within(dialog).getByRole('button', { name: 'Delete' }) as HTMLButtonElement;
-    expect(remove.disabled).toBe(true);
-    fireEvent.change(within(dialog).getByLabelText('Type the product’s name: Desks'), { target: { value: 'Desks' } });
-    fireEvent.click(remove);
-    await waitFor(() => expect(sent.at(-1)).toEqual({ method: 'DELETE', body: null }));
-  });
-
-  it('is for the organization’s administrators only', async () => {
-    renderApp('/o/a/admin/products', world({ workspaceAdmin: true }));
-    expect(await screen.findByText("Only the organization's administrators can open this.")).toBeTruthy();
-  });
-
-  it('reads a list answer line by line, and leaves out an empty field', () => {
-    const data = new FormData();
-    data.set('answers.name', '  ');
-    data.set('answers.rows', 'a\n\n b \n');
-    data.set('answers.start', '12');
-    expect(readAnswers(WIZARD, data)).toEqual({ rows: ['a', 'b'], start: 12 });
-  });
-});
-
-describe('the sample company (M10 spec §8.2)', () => {
-  type Sample = {
-    id: string | null;
-    member: boolean;
-    admins: string[];
-    may_create: boolean;
-    offered: boolean;
-    incomplete?: boolean;
-  };
-  const sampleApi = (sample: Sample, more: Record<string, Handler> = {}) =>
-    world({
-      tenantAdmin: true,
-      more: { 'GET /api/app/v1/sample-organization': () => json({ incomplete: false, ...sample }), ...more },
-    });
-
-  it('makes it, reads the session again and opens it', async () => {
-    const made = { id: 'o-sample', member: true, admins: [], may_create: true, offered: true, incomplete: false };
-    let sessions = 0;
-    const api = sampleApi(
-      { id: null, member: false, admins: [], may_create: true, offered: true },
-      {
-        'POST /api/app/v1/sample-organization': () => json(made, 201),
-        'GET /api/app/v1/session': () => {
-          sessions += 1;
-          return json(sessionOut());
-        },
-      },
-    );
-    const app = renderApp('/o/a/admin/products', api);
-    const panel = await screen.findByRole('region', { name: 'Try it with sample data' });
-    await waitFor(() => expect(sessions).toBeGreaterThan(0));
-    const before = sessions;
-    fireEvent.click(within(panel).getByRole('button', { name: 'Try it with sample data' }));
-    await waitFor(() => expect(app.location()).toBe('/o/o-sample'));
-    // It opens on Resource planning's Schedule: the product it starts with, while it shows (else the first by id).
-    expect(window.localStorage.getItem('os.product.u-alice.o-sample')).toBe('products.planning');
-    expect(sessions).toBeGreaterThan(before);
-    expect(
-      api.requests.find((request) => request.path === '/api/app/v1/sample-organization' && request.method === 'POST')
-        ?.body,
-    ).toEqual({ language: 'en' });
-  });
-
-  it('says when not all of it could be made, and finishes it when asked', async () => {
-    const answers = [
-      { id: 'o-sample', member: true, admins: [], may_create: true, offered: true, incomplete: true },
-      { id: 'o-sample', member: true, admins: [], may_create: true, offered: true, incomplete: false },
-    ];
-    let posts = 0;
-    const api = sampleApi(
-      { id: null, member: false, admins: [], may_create: true, offered: true },
-      { 'POST /api/app/v1/sample-organization': () => json(answers[posts++], posts === 1 ? 201 : 200) },
-    );
-    const app = renderApp('/o/a/admin/products', api);
-    const panel = await screen.findByRole('region', { name: 'Try it with sample data' });
-    fireEvent.click(within(panel).getByRole('button', { name: 'Try it with sample data' }));
-    expect(
-      await within(panel).findByText('The sample company is there, but not everything in it could be made.'),
-    ).toBeTruthy();
-    expect(app.location()).toBe('/o/a/admin/products');
-    expect(window.localStorage.getItem('os.product.u-alice.o-sample')).toBeNull(); // not opened: nothing to start on
-    expect(within(panel).getByRole('link', { name: 'Open the sample company' }).getAttribute('href')).toBe(
-      '/o/o-sample',
-    );
-    fireEvent.click(within(panel).getByRole('button', { name: 'Finish setting it up' }));
-    await waitFor(() => expect(app.location()).toBe('/o/o-sample'));
-    expect(window.localStorage.getItem('os.product.u-alice.o-sample')).toBe('products.planning');
-    expect(posts).toBe(2);
-  });
-
-  it('offers its member to finish a sample left incomplete', async () => {
-    renderApp(
-      '/o/a/admin/products',
-      sampleApi({ id: 'o-s', member: true, admins: [], may_create: true, offered: true, incomplete: true }),
-    );
-    const panel = await screen.findByRole('region', { name: 'Try it with sample data' });
-    expect(await within(panel).findByRole('button', { name: 'Finish setting it up' })).toBeTruthy();
-    expect(within(panel).getByRole('link', { name: 'Open the sample company' })).toBeTruthy();
-  });
-
-  it('links a member to it, and names its admins to anyone else', async () => {
-    const first = renderApp(
-      '/o/a/admin/products',
-      sampleApi({ id: 'o-s', member: true, admins: [], may_create: true, offered: true }),
-    );
-    expect((await screen.findByRole('link', { name: 'Open the sample company' })).getAttribute('href')).toBe('/o/o-s');
-    first.unmount();
-    renderApp(
-      '/o/a/admin/products',
-      sampleApi({ id: null, member: false, admins: ['Bob', 'Carol'], may_create: true, offered: true }),
-    );
-    expect(await screen.findByText('The sample company is there already. Ask Bob, Carol to add you.')).toBeTruthy();
-  });
-
-  it('is not offered without products, nor to someone who may not create organizations', async () => {
-    for (const sample of [
-      { id: null, member: false, admins: [], may_create: true, offered: false },
-      { id: null, member: false, admins: [], may_create: false, offered: true },
-    ]) {
-      let answered = false;
-      const api = sampleApi(sample, {
-        'GET /api/app/v1/sample-organization': () => {
-          answered = true;
-          return json({ incomplete: false, ...sample });
-        },
-      });
-      const shown = renderApp('/o/a/admin/products', api);
-      await screen.findByRole('heading', { level: 1, name: 'Products' });
-      await waitFor(() => expect(answered).toBe(true));
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      expect(screen.queryByRole('region', { name: 'Try it with sample data' })).toBeNull();
-      shown.unmount();
-    }
-  });
-});
-
-describe('the start page', () => {
-  it('asks for the company, then the products, then people, and resumes after a reload', async () => {
-    const patched: unknown[] = [];
-    const organization = { current: organizationOut() };
-    const api = world({
-      tenantAdmin: true,
-      products: [{ ...DESKS, added: false, enabled: null, workspace_id: null }],
-      more: {
-        'GET /api/app/v1/organization': () => json(organization.current),
-        'PATCH /api/app/v1/organization': (request) => {
-          patched.push(request.body);
-          organization.current = { ...organization.current, time_zone: 'Europe/Berlin', country: 'DE' };
-          return json(organization.current);
-        },
-        'GET /api/v1/holidays/countries': () => json([{ code: 'DE' }, { code: 'AT' }]),
-        'GET /api/v1/holidays/countries/{code}': () =>
-          json({ code: 'DE', categories: [], languages: [], regions: [{ code: 'BY', name: 'Bayern' }] }),
-      },
-    });
-    const app = renderApp('/o/a/start', api);
-    expect(await screen.findByRole('heading', { level: 2, name: 'Your company' })).toBeTruthy();
-    fireEvent.change(await screen.findByLabelText('Country (public holidays)'), { target: { value: 'DE' } });
-    fireEvent.change(await screen.findByLabelText('Region'), { target: { value: 'BY' } });
-    fireEvent.change(screen.getByLabelText('Time zone'), { target: { value: 'Europe/Berlin' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    await waitFor(() => expect(app.location()).toBe('/o/a/start?step=products'));
-    expect(patched).toEqual([{ country: 'DE', region: 'BY', time_zone: 'Europe/Berlin', language: 'en' }]);
-    expect(await screen.findByRole('heading', { level: 2, name: 'Products' })).toBeTruthy();
-    expect(await screen.findByRole('button', { name: 'Add' })).toBeTruthy();
-    app.go('/o/a/start?step=products'); // a reload resumes here: the company has its time zone
-    fireEvent.click(await screen.findByRole('button', { name: 'Later' }));
-    expect(await screen.findByRole('heading', { level: 2, name: 'People' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Invite people' }).getAttribute('href')).toBe('/o/a/admin/members');
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-    await waitFor(() => expect(app.location()).toBe('/o/a'));
-  });
-
-  it('offers importing and adding people right after the company step set People up', async () => {
-    let ready = false;
-    const organization = { current: organizationOut() };
-    const api = world({
-      tenantAdmin: true,
-      products: [],
-      more: {
-        'GET /api/app/v1/organization': () => json(organization.current),
-        'PATCH /api/app/v1/organization': () => {
-          organization.current = { ...organization.current, time_zone: 'Europe/Berlin' };
-          ready = true;
-          return json(organization.current);
-        },
-        'GET /api/v1/plugins/products/directory': () => json({ ready, can: ['products.people_write'] }),
-        'GET /api/v1/holidays/countries': () => json([{ code: 'DE' }]),
-      },
-    });
-    const app = renderApp('/o/a/start', api);
-    fireEvent.change(await screen.findByLabelText('Time zone'), { target: { value: 'Europe/Berlin' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    await waitFor(() => expect(app.location()).toBe('/o/a/start?step=products'));
-    app.go('/o/a/start?step=people');
-    expect(await screen.findByRole('link', { name: 'Import a list' })).toBeTruthy();
-  });
-
-  it('offers importing, adding and inviting people once People is set up', async () => {
-    const api = world({
-      tenantAdmin: true,
-      products: [],
-      more: {
-        'GET /api/app/v1/organization': () => json({ ...organizationOut(), time_zone: 'Europe/Berlin' }),
-        'GET /api/v1/plugins/products/directory': () => json({ ready: true, can: ['products.people_write'] }),
-      },
-    });
-    renderApp('/o/a/start?step=people', api);
-    expect(await screen.findByRole('heading', { level: 2, name: 'People' })).toBeTruthy();
-    const href = (name: string) => screen.getByRole('link', { name }).getAttribute('href');
-    await waitFor(() => expect(href('Import a list')).toBe('/o/a/people/import'));
-    expect(href('Add people by hand')).toBe('/o/a/people/new');
-    expect(href('Invite people')).toBe('/o/a/people');
-  });
-
-  it('waits for whether the person is an organization admin before sending them away', async () => {
-    let answer: (() => void) | undefined;
-    const late = new Promise<void>((resolve) => {
-      answer = resolve;
-    });
-    const api = world({
-      tenantAdmin: true,
-      more: {
-        'GET /api/v1/me': async (request) => {
-          const workspace = request.query.get('workspace_id');
-          if (workspace === null) await late; // the admin question answers last
-          return json({
-            user: { id: 'u-alice', display_name: 'Alice', groups: [] },
-            tenant_admin: true,
-            permissions: workspace === null ? null : [],
-          });
-        },
-        'GET /api/app/v1/organization': () => json(organizationOut()),
-        'GET /api/v1/holidays/countries': () => json([]),
-      },
-    });
-    const app = renderApp('/o/a/start', api);
-    await waitFor(() => expect(api.requests.some((request) => request.path === '/api/app/v1/products')).toBe(true));
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    expect(app.location()).toBe('/o/a/start');
-    answer?.();
-    expect(await screen.findByRole('heading', { level: 2, name: 'Your company' })).toBeTruthy();
-    expect(app.location()).toBe('/o/a/start');
-  });
-
-  it('shows the checklist on the home page to the organization’s admins until they hide it', async () => {
-    renderApp('/o/a/p/shelf.desks', world({ tenantAdmin: true }));
-    const list = await screen.findByRole('region', { name: 'Getting started' });
-    expect(within(list).getByRole('link', { name: 'Invite people' }).getAttribute('href')).toBe('/o/a/admin/members');
-    expect(within(list).getByRole('link', { name: 'Try it with sample data' })).toBeTruthy();
-    fireEvent.click(within(list).getByRole('button', { name: 'Hide this list' }));
-    expect(screen.queryByRole('region', { name: 'Getting started' })).toBeNull();
-    expect(window.localStorage.getItem('os.checklist.u-alice.a')).toBe('dismissed');
   });
 });

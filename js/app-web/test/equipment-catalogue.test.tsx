@@ -26,7 +26,7 @@ import {
 import { ADMIN_NODES, adminWorld, pageText } from './equipment-admin';
 import { type FakeRequest, json, refused } from './fake-api';
 import { mediaOf } from './pointer';
-import { renderApp } from './render';
+import { pageHeadings, renderApp } from './render';
 
 vi.mock('@open-scheduler/react', () => {
   const view = (name: string) => () => <div data-testid={name} />;
@@ -110,7 +110,7 @@ const names = (root: HTMLElement) =>
 
 async function openCatalogue(api = world()) {
   const view = renderApp(CATALOGUE, api);
-  await screen.findAllByRole('heading', { level: 2 });
+  await pageHeadings();
   await loaded();
   await waitFor(() => expect(document.querySelector('.catalogue-entry')).not.toBeNull());
   return view;

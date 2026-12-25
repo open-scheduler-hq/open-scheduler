@@ -126,7 +126,8 @@ test('Alice asks for vacation, Bob approves it, and Alice sees it confirmed', as
   // Alice's open page shows it confirmed without a reload.
   await expect(shown).not.toHaveClass(/os-pending/);
   // Her bell (read again when she comes back to the tab) went up by one; her inbox opens the booking's page.
-  const bell = page.locator('header .bell');
+  const said = t('app.shell.notifications');
+  const bell = page.getByRole('banner').getByRole('link', { name: new RegExp(`^${said}`) });
   const more = t('app.shell.notificationsUnread', { count: unreadBefore + 1 });
   await expect(async () => {
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));

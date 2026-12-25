@@ -28,16 +28,17 @@ test('Alice sets the installation up through its screen, and Bob joins her organ
   // The start page: the company, then the products (the e2e plugin's, left for later), then people.
   await expect(page).toHaveURL(/\/o\/[^/]+\/start$/);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Set up your organization');
-  await expect(page.getByRole('heading', { level: 2 })).toHaveText('Your company');
+  const step = page.getByRole('main').getByRole('heading', { level: 2 });
+  await expect(step).toHaveText('Your company');
   await choose(page.getByLabel('Country (public holidays)'), { value: 'US' });
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
-  await expect(page.getByRole('heading', { level: 2 })).toHaveText('Products');
+  await expect(step).toHaveText('Products');
   // The test plugin's desk and board, Leave, Equipment & rooms, and Resource planning.
   await expect(page.getByRole('button', { name: 'Add', exact: true })).toHaveCount(5);
   await page.reload(); // resumes at the products: the company has its time zone
-  await expect(page.getByRole('heading', { level: 2 })).toHaveText('Products');
+  await expect(step).toHaveText('Products');
   await page.getByRole('button', { name: 'Later', exact: true }).click();
-  await expect(page.getByRole('heading', { level: 2 })).toHaveText('People');
+  await expect(step).toHaveText('People');
   await page.getByRole('button', { name: 'Done', exact: true }).click();
   await expect(page).toHaveURL(/\/o\/[^/]+$/);
   // Without products, the organization's page is its workspaces.

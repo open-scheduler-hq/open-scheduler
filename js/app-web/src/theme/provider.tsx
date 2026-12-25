@@ -8,7 +8,7 @@ import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
 import { type ReactNode, useMemo } from 'react';
 import { useI18n } from '../i18n/provider';
 import { fieldLocale, pickerLocale } from '../ui/day-format';
-import { MODE_KEY } from './mode';
+import { MODE_KEY, modeStorage } from './mode';
 import { appTheme } from './theme';
 
 /**
@@ -26,7 +26,7 @@ export function AppTheme(props: { children: ReactNode }) {
     <CacheProvider value={cache}>
       {/* `noSsr`: the mode is known in the first render. Turning transitions off for a change of the mode, MUI's
           `disableTransitionOnChange`, stays off: it adds a `<style>` with text. */}
-      <ThemeProvider theme={theme} defaultMode="system" modeStorageKey={MODE_KEY} noSsr>
+      <ThemeProvider theme={theme} defaultMode="system" modeStorageKey={MODE_KEY} storageManager={modeStorage} noSsr>
         <CssBaseline />
         <LocalizationProvider
           dateAdapter={AdapterDayjs}

@@ -118,6 +118,17 @@ describe('Field', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('is brought into view when it has the focus already: the person may have scrolled away to the button', async () => {
+    const form = renderForm(<Field name="email" label="Email" />, { refuse: () => refusal('email') });
+    const field = screen.getByLabelText('Email');
+    field.focus();
+    const shown = vi.spyOn(field, 'scrollIntoView');
+    form.save();
+    await waitFor(() => expect(described(field)).toContain(REFUSED));
+    expect(document.activeElement).toBe(field);
+    expect(shown.mock.calls).toEqual([[{ block: 'nearest' }]]);
+  });
+
   it('keeps its name red while a refusal has put the focus into it', async () => {
     const form = renderForm(<Field name="email" label="Email" />, { refuse: () => refusal('email') });
     const plain = getComputedStyle(screen.getByText('Email')).color;

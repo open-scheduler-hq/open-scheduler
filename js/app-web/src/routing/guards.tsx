@@ -2,6 +2,7 @@
  * Who may see which pages: the setup screen until the installation is set up, the
  * sign-in pages for the signed out, everything else for the signed in; an organization's pages for its members.
  */
+import Alert from '@mui/material/Alert';
 import { Fragment, useEffect, useRef } from 'react';
 import { Navigate, Outlet, useLocation, useParams, useSearchParams } from 'react-router';
 import { unwrap } from '../api/problems';
@@ -17,9 +18,7 @@ import {
   useSessionLoading,
   useSignedIn,
 } from '../session/session';
-import { Header } from '../shell/header';
-import { useNarrow } from '../shell/narrow';
-import { PhoneBar, Sidebar } from '../shell/sidebar';
+import { AccountFrame, OrganizationFrame, OutsideFrame } from '../shell/frame';
 import { safeNext, signInPath } from './next';
 
 /** Until the installation is set up, every page is the setup screen. */
@@ -72,33 +71,22 @@ export function OrganizationLayout() {
     unwrap(app.PUT('/v1/session/organization', { body: { organization_id: org } })).then(adopt, () => undefined);
   }, [app, adopt, member, org, session.current_organization]);
 
-  if (!member) return <NotFound />;
+  if (!member) {
+    return (
+      <OutsideFrame>
+        <NotFound />
+      </OutsideFrame>
+    );
+  }
   if (session.second_factor_required) {
     return <Navigate to="/settings/second-factor" replace state={{ notice: NOTICE_SECOND_FACTOR }} />;
   }
   return (
     <Fragment key={org}>
       <ShellProvider organization={org}>
-        <OrganizationShell organization={org} />
+        <OrganizationFrame organization={org} />
       </ShellProvider>
     </Fragment>
-  );
-}
-
-/** The header, the navigation (a sidebar, or on a phone a bar at the bottom) and the page (M10 spec §2.4). */
-function OrganizationShell(props: { organization: string }) {
-  const narrow = useNarrow();
-  return (
-    <>
-      <Header organization={props.organization} products />
-      <div className="shell">
-        {!narrow && <Sidebar />}
-        <div className="shell-main">
-          <Outlet />
-        </div>
-      </div>
-      {narrow && <PhoneBar />}
-    </>
   );
 }
 
@@ -113,14 +101,13 @@ export function AccountLayout() {
   const notice = (state as { notice?: unknown } | null)?.notice;
   const organization = accountOrganization(session);
   return (
-    <>
-      <Header organization={organization} />
+    <AccountFrame organization={organization}>
       {typeof notice === 'string' && NOTICES.has(notice) && (
-        <div className="notice" role="status">
+        <Alert severity="info" role="status" sx={{ borderRadius: 0 }}>
           {t(notice)}
-        </div>
+        </Alert>
       )}
       <Outlet />
-    </>
+    </AccountFrame>
   );
 }

@@ -1,7 +1,7 @@
 /**
  * The products in the shell (M10 spec §2.4, §2.5, §8.2), on the e2e plugin's two products (tests/e2e_products.py):
  * Alice tries the sample company from Admin → Products, which adds both; its pages are in the sidebar (on a phone, the
- * bar at the bottom), the switcher (on a phone, in the header's Menu) goes to the board, whose page is the plugin's own
+ * bar at the bottom), the header's switcher goes to the board, whose page is the plugin's own
  * element; a member sees neither Products, Advanced nor the page for the workspace's administrators, which is the
  * not-found page at its address. The sample company is the installation's one: the browser that comes second opens it
  * instead.
@@ -14,7 +14,7 @@ import type { Page } from '@playwright/test';
 import { invite, PEOPLE, person, readSeed, signedIn } from './api';
 import { expect, test } from './fixtures';
 import { germanOrganization, productWorkspace, startOfDay, todayIn } from './products';
-import { navigation, signIn } from './session';
+import { signIn } from './session';
 import { textsOf } from './texts';
 import { treeRows } from './timeline';
 
@@ -61,13 +61,31 @@ test('the sample company’s products: their pages, the switcher, an element pag
   await expect(page).toHaveURL(new RegExp(`/o/${sample}/p/shelf\\.desk/book$`));
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Book a desk');
 
-  // The board, through the product switcher (on a phone, in the header's Menu): the plugin's own element draws its page.
-  const header = await navigation(page, t);
-  await header.getByRole('button', { name: t('app.nav.switchProduct', { product: 'Desks' }) }).click();
-  await header.getByRole('link', { name: 'Board', exact: true }).click();
+  // The board, through the product switcher in the header: the plugin's own element draws its page.
+  const switcher = t('app.nav.switchProduct', { product: 'Desks' });
+  await page.getByRole('banner').getByRole('button', { name: switcher }).click();
+  await page.getByRole('menu', { name: switcher }).getByRole('menuitem', { name: 'Board', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/o/${sample}/p/shelf\\.board$`));
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Board');
   await expect(page.getByText('The board, drawn by the plugin.')).toBeVisible();
+
+  // A tablet held upright: the header keeps one line, and says where the person is.
+  if (!narrow) {
+    const wide = page.viewportSize();
+    const header = page.getByRole('banner');
+    for (const width of [600, 768, 900]) {
+      await page.setViewportSize({ width, height: 800 });
+      for (const name of ['Sample company', 'Board']) {
+        const shown = header.getByText(name, { exact: true });
+        await expect(shown).toBeVisible();
+        const cut = await shown.evaluate((label) => label.scrollWidth > label.clientWidth);
+        expect(cut, `${name} at ${width} px`).toBe(false);
+      }
+      expect((await header.boundingBox())?.height, `at ${width} px`).toBe(57);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth), `at ${width} px`).toBe(width);
+    }
+    if (wide) await page.setViewportSize(wide);
+  }
 
   // The product's workspace address goes to its page; the organization's page to the product used last.
   await page.goto(`/o/${sample}`);

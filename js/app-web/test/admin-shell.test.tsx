@@ -47,15 +47,16 @@ describe('the user menu', () => {
   it("links to the organization's administration for its admins", async () => {
     renderApp('/o/a', adminApi({ tenantAdmin: true }));
     await openUserMenu();
-    const link = await screen.findByRole('link', { name: 'Administration' });
+    const link = await screen.findByRole('menuitem', { name: 'Administration' });
     expect(link.getAttribute('href')).toBe('/o/a/admin');
   });
 
   it('has no such link for anyone else, and the workspaces still show when the question fails', async () => {
     renderApp('/o/a', adminApi({ tenantAdmin: 'fails' }));
     await openUserMenu();
-    await screen.findByRole('link', { name: 'Account settings' });
-    expect(screen.queryByRole('link', { name: 'Administration' })).toBeNull();
+    await screen.findByRole('menuitem', { name: 'Account settings' });
+    expect(screen.queryByRole('menuitem', { name: 'Administration' })).toBeNull();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
     const nav = await screen.findByRole('navigation', { name: 'Navigation' }); // the sidebar lists them (M10 spec §2.4)
     expect(await within(nav).findByRole('link', { name: 'Team' })).toBeTruthy();
   });
@@ -63,12 +64,14 @@ describe('the user menu', () => {
   it("links to the instance's administration only for instance admins", async () => {
     const first = renderApp('/o/a', adminApi({ instanceAdmin: true }));
     await openUserMenu();
-    expect((await screen.findByRole('link', { name: 'Instance administration' })).getAttribute('href')).toBe('/admin');
+    expect((await screen.findByRole('menuitem', { name: 'Instance administration' })).getAttribute('href')).toBe(
+      '/admin',
+    );
     first.unmount();
     renderApp('/o/a', adminApi());
     await openUserMenu();
-    await screen.findByRole('link', { name: 'Account settings' });
-    expect(screen.queryByRole('link', { name: 'Instance administration' })).toBeNull();
+    await screen.findByRole('menuitem', { name: 'Account settings' });
+    expect(screen.queryByRole('menuitem', { name: 'Instance administration' })).toBeNull();
   });
 });
 

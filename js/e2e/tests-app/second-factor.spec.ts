@@ -5,7 +5,7 @@
  */
 import { invite, linkIn, mails, PEOPLE, readSeed, signedIn } from './api';
 import { expect, test } from './fixtures';
-import { navigation } from './session';
+import { personMenu } from './session';
 import { textsOf } from './texts';
 import { codeAt, stepAt } from './totp';
 
@@ -53,9 +53,8 @@ test('Frank turns the second factor on, and signs in with his password and a cod
   await expect(page.getByText(t('app.totp.onText'))).toBeVisible();
 
   // He signs out, then in: his password, then a code from his app.
-  const nav = await navigation(page, t);
-  await nav.getByRole('button', { name: PEOPLE.frank.name, exact: true }).click();
-  await nav.getByRole('button', { name: t('app.shell.signOut'), exact: true }).click();
+  const menu = await personMenu(page, PEOPLE.frank.name);
+  await menu.getByRole('menuitem', { name: t('app.shell.signOut'), exact: true }).click();
   await expect(page).toHaveURL(/\/sign-in/);
   await page.getByLabel(t('app.signIn.email')).fill(PEOPLE.frank.email);
   await page.getByLabel(t('app.signIn.password'), { exact: true }).fill(PEOPLE.frank.password);

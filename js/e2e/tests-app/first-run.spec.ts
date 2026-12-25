@@ -12,7 +12,7 @@ import { type Api, PEOPLE, signedIn } from './api';
 import { choose, expectChosen } from './controls';
 import { expect, test } from './fixtures';
 import { csvFile, productSwitcher, RUNS, said, type T, tagOf } from './products';
-import { navigation, signIn } from './session';
+import { personMenu, signIn } from './session';
 import { type Language, textsOf } from './texts';
 import { treeRows } from './timeline';
 
@@ -206,14 +206,17 @@ for (const run of RUNS) {
             await expect(page.getByRole('button', { name: t('ui.utilization.button'), exact: true })).toBeVisible();
           }
         }
-        // One product: the header (on a phone, its Menu) has the organization's list and no product switcher (§1.4
-        // item 1).
-        const header = await navigation(page, t);
-        await expectChosen(header.getByRole('combobox', { name: t('app.shell.organization') }), {
-          value: organization,
-        });
+        // One product: no product switcher in the header (§1.4 item 1), which has the organization's menu; on a phone
+        // the product's name, and the organizations in the person's menu.
+        const header = page.getByRole('banner');
         await expect(productSwitcher(header, t)).toHaveCount(0);
-        await expect(header.locator('.product-switcher')).toHaveCount(0);
+        if (language === 'de') await expect(header.getByText(name, { exact: true })).toBeVisible();
+        const called = t('app.shell.switchOrganization', { organization: `First run ${tag}` });
+        const switcher = header.getByRole('button', { name: called, exact: true });
+        if (language === 'en') await switcher.click();
+        else await expect(switcher).toHaveCount(0);
+        const menu = language === 'en' ? page.getByRole('menu', { name: called }) : await personMenu(page, 'Alice');
+        await expect(menu.locator('[aria-current="true"]')).toHaveAttribute('href', `/o/${organization}`);
         await alice.request.dispose();
       });
     }

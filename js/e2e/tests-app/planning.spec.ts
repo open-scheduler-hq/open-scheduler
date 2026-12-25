@@ -23,7 +23,7 @@ import { type Api, addDays, every, invite, mondayIn, PEOPLE, type Person, person
 import { choose, expectDay, expectNoWords, setDay } from './controls';
 import { expect, test } from './fixtures';
 import { productSwitcher } from './products';
-import { navigation, signIn } from './session';
+import { signIn } from './session';
 import { type Language, textsOf } from './texts';
 import { dayCell, drawDays, row, treeRows } from './timeline';
 
@@ -210,8 +210,9 @@ async function drawAllocation(page: Page, t: T, who: string, first: string, last
   const dialog = page.getByRole('dialog', { name: t('app.planning.allocate.title') });
   await expect(async () => {
     if (!(await dialog.isVisible())) {
-      // The row on screen: on a phone the open roles and the teams above it push it below the fold.
-      await (await row(page, who)).scrollIntoViewIfNeeded();
+      // The row in the middle of the window: on a phone the open roles and the teams above it push it below the fold,
+      // and one that is on screen already may stand under the header or the bar.
+      await (await row(page, who)).evaluate((element) => element.scrollIntoView({ block: 'center' }));
       await drawDays(page, who, first, phone ? first : last);
     }
     await expect(dialog).toBeVisible({ timeout: 2_000 });
@@ -647,16 +648,16 @@ for (const run of RUNS) {
       expect([of(emma.id)?.present, of(max.id)?.present]).toEqual([16, 40]);
       expect((of(emma.id)?.available ?? 0) * 5).toBeCloseTo((of(max.id)?.available ?? 0) * 2);
 
-      // Two products now: the header's product switcher (on a phone, in its Menu) names Planning and offers Leave.
-      const header = await navigation(page, t);
-      const switcher = productSwitcher(header, t);
+      // Two products now: the header's product switcher (on a phone too) names Planning and offers Leave.
+      const switcher = productSwitcher(page.getByRole('banner'), t);
       await expect(switcher).toHaveAccessibleName(t('app.nav.switchProduct', { product: words.product }));
       await switcher.click();
-      await expect(header.getByRole('link', { name: words.product, exact: true })).toHaveAttribute(
+      const offered = page.getByRole('menu', { name: t('app.nav.switchProduct', { product: words.product }) });
+      await expect(offered.getByRole('menuitem', { name: words.product, exact: true })).toHaveAttribute(
         'aria-current',
         'true',
       );
-      await header.getByRole('link', { name: words.leave, exact: true }).click();
+      await offered.getByRole('menuitem', { name: words.leave, exact: true }).click();
       await expect(page).toHaveURL(new RegExp(`/o/${organization}/leave$`));
       await alice.request.dispose();
     });

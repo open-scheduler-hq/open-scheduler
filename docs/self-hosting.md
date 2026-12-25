@@ -421,6 +421,10 @@ its admins, and the organization's other workspaces. On a phone the sidebar is a
 or three and "More". `/o/<organization>` opens the product used last, else the first; without products it lists the
 workspaces. Beside the bell, approvers find "Approvals" with its count; the user menu has "My bookings".
 
+Every page has a switch at its top right for light, dark or, as at first, whatever the system is set to; on a phone,
+once signed in, it's in the user menu, and so is the list of the person's organizations. The browser remembers the
+choice.
+
 Each page names its organization in its address (`/o/<organization>/…`), and its requests say so too, so two tabs can
 show two organizations at once. A page reads the session when it opens and the counts in the header (notifications,
 approvals) every minute and when its tab comes back to the front; a workspace's views follow its changes live.

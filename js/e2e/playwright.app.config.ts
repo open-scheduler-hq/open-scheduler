@@ -12,10 +12,11 @@
  * rooms (M10). Equipment's admin pages (equipment-admin.spec.ts), Resource planning (planning.spec.ts) and the
  * products' other runs (M10 spec §12: the first run with each product, HR's part of Leave, an overdue loan, Describe it
  * on Find & book) set their own screen and language: `chromium` runs them in English on a desktop and in German on a
- * phone, `mobile-safari` the phone; phone-header.spec.ts is a German phone in both. `firefox` runs two files
- * (M11): policy.spec.ts, as the theme's styles are inserted by script and each browser reads the security policy its own
- * way, and controls.spec.ts, the app's lists, days and times. The support servers' AI stub stands for an
- * OpenAI-compatible provider (M9 part A).
+ * phone, `mobile-safari` the phone; phone-header.spec.ts and phone-bar.spec.ts are a German phone in both. `firefox`
+ * runs three files (M11): policy.spec.ts, as the theme's styles are inserted by script and each browser reads the
+ * security policy its own way, controls.spec.ts, the app's lists, days and times, and mode.spec.ts, the switch between
+ * light and dark, which `mobile-safari` runs too. The support servers' AI stub stands for an OpenAI-compatible provider
+ * (M9 part A).
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -115,14 +116,16 @@ export default defineConfig({
         /shell\.spec\.ts/,
         /\/controls\.spec\.ts$/,
         /\/(people|leave|equipment|equipment-admin|planning)\.spec\.ts$/,
-        /\/(first-run|leave-hr|equipment-overdue|equipment-describe|phone-header)\.spec\.ts$/,
+        /\/(first-run|leave-hr|equipment-overdue|equipment-describe|phone-header|phone-bar|mode)\.spec\.ts$/,
       ],
-      use: { ...devices['iPhone 15'], locale: 'en-US' },
+      // Less motion: Playwright's WebKit takes a sheet still sliding in for one that stands still, and taps beside its
+      // entry. The other projects keep the motion.
+      use: { ...devices['iPhone 15'], locale: 'en-US', contextOptions: { reducedMotion: 'reduce' } },
     },
     {
       name: 'firefox',
       dependencies: ['setup'],
-      testMatch: /\/(policy|controls)\.spec\.ts$/,
+      testMatch: /\/(policy|controls|mode)\.spec\.ts$/,
       use: { ...devices['Desktop Firefox'], viewport: { width: 1400, height: 800 }, locale: 'en-US' },
     },
   ],

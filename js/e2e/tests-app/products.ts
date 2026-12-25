@@ -3,7 +3,7 @@
  * another person's browser, a new organization in Germany, the products' roles, and the texts `textsOf` doesn't fill.
  */
 import type { Browser, BrowserContextOptions, Locator, Page } from '@playwright/test';
-import { type Api, addDays, every, mondayIn, type Person } from './api';
+import { type Api, addDays, every, mondayIn, PEOPLE, type Person, signedIn } from './api';
 import { watch } from './fixtures';
 import { signIn } from './session';
 import type { Language, textsOf } from './texts';
@@ -43,6 +43,22 @@ export async function germanOrganization(alice: Api, name: string, language: Lan
   const { id } = await alice.app<{ id: string }>('POST', '/organizations', { name });
   await alice.app('PATCH', '/organization', { country: 'DE', region: 'BY', time_zone: zone, language }, id);
   return id;
+}
+
+/** A new organization called `name` with Leave, in `language`, in which Alice is a person. */
+export async function leaveOrganization(name: string, language: Language = 'en'): Promise<string> {
+  const alice: Api = await signedIn(PEOPLE.alice);
+  const organization = await germanOrganization(alice, name, language, 'Europe/Berlin');
+  await alice.app('POST', '/products/products.leave', { answers: {} }, organization);
+  const person = await alice.library<{ id: string }>(
+    'POST',
+    '/plugins/products/people',
+    { name: 'Alice', fields: { joined: '2020-01-01' } },
+    organization,
+  );
+  await alice.library('POST', `/plugins/products/people/${person.id}/link`, { user_id: alice.userId }, organization);
+  await alice.request.dispose();
+  return organization;
 }
 
 /** Gives `userId` a product's role (`key`: `hr`, `desk`, …) in its workspace and, when it has one, in the organization. */
@@ -97,12 +113,25 @@ export function filled(message: string, values: Record<string, string | number>)
 export const lead = (t: T, key: string) => t(key).split('{')[0]?.trim() ?? '';
 
 /**
- * The header's product switcher (M10 spec §2.4), whichever product it names, in the header's navigation (`navigation`
- * in session.ts, which opens the Menu on a phone): there only when the person sees more than one product.
+ * The header's product switcher (M10 spec §2.4), whichever product it names: there only when the person sees more than
+ * one product.
  */
 export function productSwitcher(header: Locator, t: T): Locator {
   const [, ending = ''] = t('app.nav.switchProduct').split('{product}');
   return header.getByRole('button', { name: new RegExp(`${ending.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) });
+}
+
+/** The names in the phone's bar that don't show whole: cut, or running into the next one. */
+export function cutNames(bar: Locator): Promise<string[]> {
+  return bar.evaluate((nav) =>
+    [...nav.querySelectorAll<HTMLElement>('a, button')]
+      .filter((entry) =>
+        [entry, ...entry.querySelectorAll<HTMLElement>('span')].some(
+          (part) => part.scrollWidth > part.clientWidth || part.scrollHeight > part.clientHeight,
+        ),
+      )
+      .map((entry) => entry.textContent),
+  );
 }
 
 /** A status line that says `text`. */

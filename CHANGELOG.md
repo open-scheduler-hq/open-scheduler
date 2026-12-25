@@ -19,6 +19,12 @@ packages, the npm packages, the container images and the Helm chart share one ve
 
 - **The app has a new look**, step by step: new colors, a new typeface (Inter, served by the app itself) and more even
   controls on every page, in light and dark. The pages are rebuilt with MUI next (M11).
+- **The app has a new header and navigation, and a switch between light and dark.** The switch, Light, Dark or Auto,
+  is at the top right of every page, the sign-in page too; on a phone, once signed in, it's in the menu under your
+  initial. Auto, the default, follows your system, and the browser remembers your choice. The header stays in view and
+  holds the organization, the product, approvals, notifications and your own menu; the side menu's entries have icons.
+  On a phone the bar at the bottom has icons too and no longer jumps while a page loads.
+- The app's menus, sheets and dialogs don't slide or fade for a person whose system asks for less motion.
 - **The app's forms have new fields, lists and dialogs.** With a mouse: a calendar, a list of times, and days typed in
   the order the person's language and region have; on a phone, the system's own pickers. A day that is half typed or
   doesn't exist is refused at its field, which says how to write it. Dialogs fill a phone's screen and have a button
@@ -33,6 +39,8 @@ packages, the npm packages, the container images and the Helm chart share one ve
 
 ### Fixed
 
+- The app's navigation no longer shows a product's internal names (`products.leave.page.home`) for a moment while a page
+  loads.
 - **The timeline's week and month show today** where they're wider than the screen. A month always opened on its 1st, so
   late in a month today was off screen, and Today didn't bring it back; on a phone that was so for most of a week too.
   They now open far enough on for today, or the day in the address, to be on screen, and keep it there as the

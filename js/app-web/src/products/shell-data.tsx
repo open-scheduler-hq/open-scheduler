@@ -9,13 +9,13 @@
  */
 
 import type { Workspace } from '@open-scheduler/core';
-import { createContext, type ReactNode, useContext, useMemo } from 'react';
+import { createContext, type ReactNode, useContext, useMemo, useState } from 'react';
 import { useTenantAdmin } from '../admin/use-me';
 import { unwrap } from '../api/problems';
 import type { ProductPageOut, ProductStateOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { type Directory, readDirectory } from '../people/directory';
-import { keyOrText } from '../plugins/load';
+import { keyOrText, usePlugins } from '../plugins/load';
 import { useClients } from '../session/session';
 
 export interface ShownProduct {
@@ -30,6 +30,13 @@ export interface Shell {
   readonly organization: string;
   /** Whether the first reads are still running. */
   readonly loading: boolean;
+  /** Whether the products' names are read (or can't be): until then they are their messages' codes, for nobody to see. */
+  readonly named: boolean;
+  /**
+   * Whether each read has answered once, the directory's and the names' too: the navigation is known. A later read
+   * changes nothing.
+   */
+  readonly settled: boolean;
   /** Every product the installation offers, and whether the organization added it. */
   readonly products: readonly ProductStateOut[];
   /** The products the person sees, with at least one page. */
@@ -112,6 +119,14 @@ function useShellData(organization: string): Shell {
     },
     [library, candidates],
   );
+  // Until every product's permissions are in: the pages a product shows decide where a page goes.
+  const loading =
+    asking || listed.loading || workspaces.loading || candidates.some((product) => held.data?.has(product.id) !== true);
+  const texts = usePlugins(organization);
+  const [named, setNamed] = useState(false);
+  if (!named && (texts.ready || texts.failed)) setNamed(true);
+  const [settled, setSettled] = useState(false);
+  if (!settled && named && !loading && !directory.loading) setSettled(true);
   return useMemo<Shell>(() => {
     const permissions = held.data ?? new Map<string, ReadonlySet<string>>();
     const shown = candidates
@@ -124,12 +139,9 @@ function useShellData(organization: string): Shell {
     const allowed = Object.values(workspaces.data?.actions ?? {});
     return {
       organization,
-      // Until every product's permissions are in: the pages a product shows decide where a page goes.
-      loading:
-        asking ||
-        listed.loading ||
-        workspaces.loading ||
-        candidates.some((product) => held.data?.has(product.id) !== true),
+      loading,
+      named,
+      settled,
       products: listed.data ?? [],
       shown,
       others: (workspaces.data?.items ?? []).filter((workspace) => !workspace.product),
@@ -143,5 +155,5 @@ function useShellData(organization: string): Shell {
         directory.reload();
       },
     };
-  }, [organization, candidates, held, listed, workspaces, tenantAdmin, asking, directory]);
+  }, [organization, candidates, held, listed, workspaces, tenantAdmin, loading, named, settled, directory]);
 }

@@ -6,6 +6,7 @@ import { type PluginHost, PluginsProvider } from './plugins/load';
 import { AppRoutes } from './routing/routes';
 import { SessionProvider, useSessionLoading } from './session/session';
 import { ConfirmProvider } from './settings/confirm';
+import { OutsideFrame } from './shell/frame';
 import { NewVersion } from './shell/new-version';
 import { AppTheme } from './theme/provider';
 
@@ -61,12 +62,14 @@ function Started(props: { children: ReactNode }) {
   if (status) return <>{props.children}</>;
   if (problem) {
     return (
-      <main className="page start-problem">
-        <p role="alert">{translator.formatProblem(problem)}</p>
-        <button type="button" className="button" onClick={() => void reload()}>
-          {t('app.retry')}
-        </button>
-      </main>
+      <OutsideFrame>
+        <main className="page start-problem">
+          <p role="alert">{translator.formatProblem(problem)}</p>
+          <button type="button" className="button" onClick={() => void reload()}>
+            {t('app.retry')}
+          </button>
+        </main>
+      </OutsideFrame>
     );
   }
   return (

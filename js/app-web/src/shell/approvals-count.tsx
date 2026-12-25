@@ -2,6 +2,13 @@
  * The approvals' count: one page of 100 requested bookings and one of 100 series the
  * person may approve; past 99 it shows as `99+`.
  */
+import FactCheckOutlined from '@mui/icons-material/FactCheckOutlined';
+import Badge from '@mui/material/Badge';
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Chip from '@mui/material/Chip';
+import IconButton from '@mui/material/IconButton';
+import Tooltip from '@mui/material/Tooltip';
 import type { ApiClient } from '@open-scheduler/core';
 import { useEffect, useRef } from 'react';
 import { Link } from 'react-router';
@@ -51,30 +58,31 @@ export function ApprovalsLink(props: { organization: string; count: string | nul
   const waiting = props.count && props.count !== '0' ? props.count : null;
   const named = waiting ? t('app.shell.approvalsWaiting', { count: waiting }) : t('app.shell.approvals');
   const to = `/o/${encodeURIComponent(props.organization)}/approvals`;
-  const badge = waiting && (
-    <span className="badge" aria-hidden="true">
-      {waiting}
-    </span>
-  );
   if (props.narrow) {
     return (
-      <Link to={to} className="header-link header-icon-link" aria-label={named} title={named}>
-        {/* A clipboard with a tick. */}
-        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
-          <g fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M9 4H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2" />
-            <path d="M10 2.5h4a1 1 0 0 1 1 1v1a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-1a1 1 0 0 1 1-1Z" />
-            <path d="m8.5 13.5 2.5 2.5 4.5-4.5" />
-          </g>
-        </svg>
-        {badge}
-      </Link>
+      <Tooltip title={named}>
+        <IconButton component={Link} to={to} aria-label={named} color="inherit" sx={{ flexShrink: 0 }}>
+          <Badge badgeContent={waiting} color="primary">
+            <FactCheckOutlined fontSize="small" />
+          </Badge>
+        </IconButton>
+      </Tooltip>
     );
   }
   return (
-    <Link to={to} className="header-link" aria-label={waiting ? named : undefined}>
-      {t('app.shell.approvals')}
-      {badge}
-    </Link>
+    <Button
+      component={Link}
+      to={to}
+      variant="text"
+      startIcon={<FactCheckOutlined />}
+      aria-label={named}
+      sx={{ flexShrink: 0, minWidth: 0, '& .MuiButton-startIcon': { mr: { xs: 0, md: 0.875 } } }}
+    >
+      {/* Between a phone and a desktop the icon and the count say it: the names beside it need the room. */}
+      <Box component="span" sx={{ display: { xs: 'none', md: 'inline' } }}>
+        {t('app.shell.approvals')}
+      </Box>
+      {waiting && <Chip size="small" color="primary" label={waiting} sx={{ ml: 1 }} />}
+    </Button>
   );
 }

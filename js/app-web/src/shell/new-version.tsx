@@ -3,6 +3,8 @@
  * with `vite:preloadError` on the window. Instead of an empty page and an error in the console, a notice offers to
  * load the new version.
  */
+import Alert from '@mui/material/Alert';
+import Button from '@mui/material/Button';
 import { useEffect, useState } from 'react';
 import { useI18n } from '../i18n/provider';
 
@@ -21,11 +23,17 @@ export function NewVersion() {
   }, []);
   if (!stale) return null;
   return (
-    <div className="notice new-version" role="alert">
-      <p>{t('app.newVersion.text')}</p>
-      <button type="button" className="button primary" onClick={() => window.location.reload()}>
-        {t('app.newVersion.reload')}
-      </button>
-    </div>
+    <Alert
+      severity="info"
+      variant="filled"
+      sx={{ borderRadius: 0 }}
+      action={
+        <Button color="inherit" variant="text" onClick={() => window.location.reload()}>
+          {t('app.newVersion.reload')}
+        </Button>
+      }
+    >
+      {t('app.newVersion.text')}
+    </Alert>
   );
 }

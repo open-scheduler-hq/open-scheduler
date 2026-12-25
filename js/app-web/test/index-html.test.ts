@@ -19,6 +19,12 @@ describe('index.html', () => {
     expect(scripts[0]?.[1]).not.toMatch(/\b(async|defer|type)\b/);
   });
 
+  it('lets the page know where a phone’s own bar is: without `cover`, `safe-area-inset-bottom` is always 0', () => {
+    expect(/<meta name="viewport" content="([^"]*)"/.exec(html)?.[1]).toBe(
+      'width=device-width, initial-scale=1, viewport-fit=cover',
+    );
+  });
+
   it('has no style element and no style attribute', () => {
     expect(html).not.toMatch(/<style\b/i);
     expect(html).not.toMatch(/\sstyle=/i);
