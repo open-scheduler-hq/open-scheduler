@@ -1,6 +1,7 @@
 /**
- * Rooms (M10 spec §6.3): a meeting room's day or week on the calendar, picked in the page's own bar and kept in the
- * address; a drawn time, or "Book", opens Equipment's booking dialog at the room category's step, in Equipment's zone.
+ * Rooms (M10 spec §6.3): a meeting room's day or week on the calendar, or all rooms' on the timeline, picked in the
+ * page's own bar and kept in the address; a drawn time, or "Book", opens Equipment's booking dialog at the room
+ * category's step, in Equipment's zone.
  */
 import { type BookingContext, createRegistry, type Schemas } from '@open-scheduler/core';
 import { csvUi } from '@open-scheduler/elements/plugins';
@@ -14,11 +15,22 @@ import { ADMIN_NODES, ADMIN_RESOURCES, adminWorld, pageText, resourcesAnswer } f
 import { csvMessages, type Handler, json, productsMessages, refused } from './fake-api';
 import { renderApp } from './render';
 
+/** What the page gave the calendar or the timeline last, and how often it asked the one shown to read again. */
 const seen = vi.hoisted(() => ({ props: {} as Record<string, unknown>, reloads: 0 }));
 
-vi.mock('@open-scheduler/react', () => {
+vi.mock('@open-scheduler/react', async () => {
+  const { forwardRef, useImperativeHandle } = await import('react');
   const view = (name: string) => () => <div data-testid={name} />;
-  return { Timeline: view('timeline'), BookingList: view('list'), BookingForm: view('form'), Balances: view('b') };
+  const Timeline = forwardRef<unknown, Record<string, unknown>>(function Timeline(props, ref) {
+    seen.props = props;
+    useImperativeHandle(ref, () => ({
+      reload: async () => {
+        seen.reloads += 1;
+      },
+    }));
+    return <div data-testid="timeline" />;
+  });
+  return { Timeline, BookingList: view('list'), BookingForm: view('form'), Balances: view('b') };
 });
 vi.mock('@open-scheduler/react/calendar', async () => {
   const { forwardRef, useImperativeHandle } = await import('react');
@@ -99,9 +111,11 @@ function roomBooking(body: unknown) {
 }
 
 const calendar = () => screen.findByTestId('calendar');
+const timeline = () => screen.findByTestId('timeline');
+const pressed = (name: string) => screen.getByRole('button', { name }).getAttribute('aria-pressed');
 const roomSelect = () => screen.getByLabelText('Room') as HTMLSelectElement;
 
-/** What the calendar does when someone draws on it, or double-clicks (end = start). */
+/** What the calendar and the timeline do when someone draws on them, or double-clicks (end = start). */
 function draw(start: string, end: string, resources = ['r-ada']) {
   const event = new CustomEvent('os-new-booking', {
     cancelable: true,
@@ -258,6 +272,195 @@ describe('the page’s bar', () => {
       );
     });
     expect((await screen.findByRole('alert')).textContent).toBe('Room Ada is already booked.');
+  });
+});
+
+describe('the timeline', () => {
+  const ALL_ROOMS = ['r-ada', 'r-lovelace', 'r-turing', 'r-zuse', 'r-babbage'];
+
+  /** What the timeline says when it moves: the period around `date`, its first day on screen, and what is on screen. */
+  const moved = (view: string, date: string, period: [string, string], visible: [string, string]) =>
+    act(() =>
+      (seen.props.onViewChange as (event: unknown) => void)(
+        new CustomEvent('os-view-change', {
+          detail: {
+            view,
+            date,
+            start: new Date(period[0]),
+            end: new Date(period[1]),
+            visibleStart: new Date(visible[0]),
+            visibleEnd: new Date(visible[1]),
+          },
+        }),
+      ),
+    );
+
+  it('shows every offered room as a row, and nothing else, with the bar the calendar has', async () => {
+    const view = renderApp('/o/a/equipment/calendar', world());
+    await calendar();
+    expect([pressed('Calendar'), pressed('Timeline')]).toEqual(['true', 'false']);
+    const [zone, headers] = [seen.props.timeZone, seen.props.getHeaders];
+    fireEvent.click(screen.getByRole('button', { name: 'Timeline' }));
+    await timeline();
+    expect(screen.queryByTestId('calendar')).toBeNull();
+    expect([pressed('Calendar'), pressed('Timeline')]).toEqual(['false', 'true']);
+    expect(view.location()).toBe('/o/a/equipment/calendar?show=timeline');
+    expect(seen.props).toMatchObject({
+      workspace: EQUIPMENT_WORKSPACE,
+      resources: ALL_ROOMS,
+      controls: 'off',
+      utilization: 'none',
+      view: 'week',
+      date: '2027-03-15',
+      timeZone: zone,
+      getHeaders: headers,
+    });
+    const registry = seen.props.registry as ReturnType<typeof equipmentRegistry>;
+    expect(registry.list('toolbarActions', new Set(['csv', 'ics']))).toEqual([]);
+    expect(registry.list('barName', new Set(['open-scheduler-products']))).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Calendar' }));
+    await calendar();
+    expect(view.location()).toBe('/o/a/equipment/calendar?show=calendar');
+  });
+
+  it('is never drawn without a room to show: naming none would show everything', async () => {
+    const none = ADMIN_RESOURCES.filter((resource) => resource.resource_type_id !== 'rt-room');
+    renderApp('/o/a/equipment/calendar?show=timeline', world({ resources: none }));
+    expect(await screen.findByText('There are no meeting rooms yet.')).toBeTruthy();
+    expect(screen.queryByTestId('timeline')).toBeNull();
+  });
+
+  it('is remembered for the person in this browser; the address wins', async () => {
+    const first = renderApp('/o/a/equipment/calendar', world());
+    await calendar();
+    fireEvent.click(screen.getByRole('button', { name: 'Timeline' }));
+    await timeline();
+    first.unmount();
+    const again = renderApp('/o/a/equipment/calendar', world());
+    await timeline();
+    again.unmount();
+    const linked = renderApp('/o/a/equipment/calendar?show=calendar', world());
+    await calendar();
+    linked.unmount();
+    // A link that says which is a choice too, as it is for a workspace's views.
+    renderApp('/o/a/equipment/calendar', world());
+    await calendar();
+    // The workspace's own page remembers another choice, by another name.
+    expect(Object.keys(window.localStorage).filter((key) => key.startsWith('os.view.'))).toEqual([]);
+  });
+
+  it('drops a view the address can’t mean', async () => {
+    renderApp('/o/a/equipment/calendar?show=gantt', world());
+    await calendar();
+    expect(pressed('Calendar')).toBe('true');
+  });
+
+  it('moves with the page’s bar', async () => {
+    renderApp('/o/a/equipment/calendar?show=timeline&view=week&date=2027-03-17', world());
+    await timeline();
+    fireEvent.click(screen.getByRole('button', { name: 'Forward' }));
+    await waitFor(() => expect(seen.props.date).toBe('2027-03-24'));
+    expect(screen.getByRole('heading', { level: 2, name: /^Mar 21\s*–\s*27, 2027$/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Day' }));
+    await waitFor(() => expect(seen.props.view).toBe('day'));
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await waitFor(() => expect(seen.props.date).toBe('2027-03-23'));
+    fireEvent.click(screen.getByRole('button', { name: 'Today' }));
+    await waitFor(() => expect(seen.props.date).toBe('2027-03-15'));
+    expect(screen.getByTestId('timeline')).toBeTruthy();
+  });
+
+  it('keeps both of two choices made before the page has drawn the first', async () => {
+    const view = renderApp('/o/a/equipment/calendar?view=week&date=2027-03-17', world());
+    await calendar();
+    act(() => {
+      screen.getByRole('button', { name: 'Forward' }).click();
+      screen.getByRole('button', { name: 'Timeline' }).click();
+    });
+    await timeline();
+    expect(view.location()).toBe('/o/a/equipment/calendar?view=week&date=2027-03-24&show=timeline');
+  });
+
+  it('keeps the day asked for while it’s on screen in the period shown, and follows a scroll from it', async () => {
+    const view = renderApp('/o/a/equipment/calendar?show=timeline&view=week&date=2027-03-17', world());
+    await timeline();
+    const at = '/o/a/equipment/calendar?show=timeline&view=week&date=';
+    const WEEK: [string, string] = ['2027-03-13T23:00:00Z', '2027-03-20T23:00:00Z'];
+    // The week opened on its Sunday: the Wednesday asked for is on screen, so Day would still open it.
+    moved('week', '2027-03-14', WEEK, ['2027-03-13T23:00:00Z', '2027-03-22T23:00:00Z']);
+    expect(view.location()).toBe(`${at}2027-03-17`);
+    // Scrolled past it, in the same week: the first day on screen, which moves nothing, and lets Today come back.
+    moved('week', '2027-03-18', WEEK, ['2027-03-17T23:00:00Z', '2027-03-26T23:00:00Z']);
+    await waitFor(() => expect(view.location()).toBe(`${at}2027-03-18`));
+    // Scrolled back into the week before, the day still on screen: the title names the week the scroll is in.
+    moved('week', '2027-03-12', ['2027-03-06T23:00:00Z', WEEK[0]], ['2027-03-11T23:00:00Z', '2027-03-20T23:00:00Z']);
+    await waitFor(() => expect(view.location()).toBe(`${at}2027-03-12`));
+    expect(screen.getByRole('heading', { level: 2, name: /^Mar 7\s*–\s*13, 2027$/ })).toBeTruthy();
+  });
+
+  it('books the room whose row was drawn on, rounded as on the calendar, and reads the timeline again', async () => {
+    const api = world();
+    renderApp('/o/a/equipment/calendar?show=timeline', api);
+    await timeline();
+    expect(draw('2027-03-22T09:10:00Z', '2027-03-22T09:50:00Z', ['r-turing']).defaultPrevented).toBe(true);
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByRole('heading', { name: 'Book Turing' })).toBeTruthy();
+    fireEvent.click(dialog.getByRole('button', { name: 'Book' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(bookings(api).at(-1)?.body).toMatchObject({
+      start: '2027-03-22T09:00:00.000Z',
+      end: '2027-03-22T10:00:00.000Z',
+      resources: [{ resource_id: 'r-turing' }],
+    });
+    expect(seen.reloads).toBe(1);
+    expect(screen.getByText(/^Booked: Turing\./)).toBeTruthy();
+  });
+
+  it('gives a double click on a row an hour from its step', async () => {
+    const api = world();
+    renderApp('/o/a/equipment/calendar?show=timeline', api);
+    await timeline();
+    draw('2027-03-22T09:10:00Z', '2027-03-22T09:10:00Z', ['r-zuse']);
+    expect(within(await screen.findByRole('dialog')).getByRole('heading', { name: 'Book Zuse' })).toBeTruthy();
+    await waitFor(() => expect(bookings(api)).toHaveLength(1));
+    expect(bookings(api)[0]?.body).toMatchObject({
+      start: '2027-03-22T09:00:00.000Z',
+      end: '2027-03-22T10:00:00.000Z',
+    });
+  });
+
+  it('keeps the list of rooms and “Book”, for whoever can’t draw', async () => {
+    renderApp('/o/a/equipment/calendar?show=timeline', world());
+    await timeline();
+    fireEvent.change(roomSelect(), { target: { value: 'r-babbage' } });
+    await waitFor(() => expect(roomSelect().value).toBe('r-babbage'));
+    // The rows stay: the list only says which room “Book” means.
+    expect(seen.props.resources).toEqual(ALL_ROOMS);
+    fireEvent.click(screen.getByRole('button', { name: 'Book' }));
+    expect(within(await screen.findByRole('dialog')).getByRole('heading', { name: 'Book Babbage' })).toBeTruthy();
+  });
+
+  it('says what one draws on in each view', async () => {
+    renderApp('/o/a/equipment/calendar', world());
+    await calendar();
+    expect(screen.getByText(/^Draw a time on the calendar to book the room/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Timeline' }));
+    await timeline();
+    expect(screen.queryByText(/^Draw a time on the calendar/)).toBeNull();
+    expect(screen.getByText(/^Draw a time on a room’s row to book it then/)).toBeTruthy();
+  });
+
+  it('says a refusal of the timeline’s as a sentence', async () => {
+    renderApp('/o/a/equipment/calendar?show=timeline', world());
+    await timeline();
+    await act(async () => {
+      await (seen.props.onBookingRejected as (event: unknown) => Promise<void>)(
+        new CustomEvent('os-booking-rejected', {
+          detail: { problem: { status: 409, code: 'booking.conflict' }, message: 'Turing is already booked.' },
+        }),
+      );
+    });
+    expect((await screen.findByRole('alert')).textContent).toBe('Turing is already booked.');
   });
 });
 
@@ -463,6 +666,12 @@ describe('the words', () => {
     expect(forbiddenIn(pageText(document.body), language)).toEqual([]);
     fireEvent.click(screen.getByRole('button', { name: language === 'en' ? 'Book' : 'Buchen' }));
     await screen.findByRole('dialog');
+    expect(forbiddenIn(pageText(document.body), language)).toEqual([]);
+  });
+
+  it.each(['en', 'de'] as const)('never says them over the timeline either (%s)', async (language) => {
+    renderApp('/o/a/equipment/calendar?show=timeline', world({ language }));
+    await timeline();
     expect(forbiddenIn(pageText(document.body), language)).toEqual([]);
   });
 

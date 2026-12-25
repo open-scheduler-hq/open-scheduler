@@ -115,14 +115,15 @@ categories and items.
    borrower's My bookings, and both the borrower and the desk get a notice.
 
 A **meeting room** is booked on Rooms: pick the room and draw a time on its day or week, or press "Book" and give
-the times.
+the times. "Timeline" beside "Calendar" shows all rooms under each other, so you see which is free: draw a time on a
+room's row to book it. The browser remembers which of the two you used last.
 
 ## Pages
 
 | Page | Who sees it | What it's for |
 |---|---|---|
 | Find & book | everyone | the items free at a time, by category, and "Book"; "Describe what you need" when AI is on |
-| Rooms | everyone | a meeting room's day or week; drawing on it books the room |
+| Rooms | everyone | a meeting room's day or week on a calendar, or all rooms' on a timeline; drawing on either books the room |
 | My bookings | everyone | their loans out (due back, or overdue since), their bookings to come, their qualifications |
 | Today at the desk | desk staff | loans overdue, to hand over, due back today and (folded) due back later; items out of service now with the bookings in the way, and (folded) those planned to go out of service later |
 | Catalogue | equipment admins | sites, groups and items; categories and their fields; CSV files; QR codes |
@@ -261,7 +262,7 @@ microscope next Monday from 10 to 12" and presses "Go".
 - Booking limits are in minutes, hours, days, weeks or months. A limit stored in years (from Advanced or an imported
   setup) shows as "As saved" and is kept as it is.
 - An item's own limits need at least a minimum or a maximum: an item can't drop a limit of its category altogether.
-- A few texts that come with the Rooms calendar itself weren't reviewed for Equipment's words.
+- A few texts that come with the Rooms calendar and timeline themselves weren't reviewed for Equipment's words.
 - Outside an item's form, a message about a required field left empty names the field by its key, such as
   "serial_number".
 - Not in this version: billing, kiosk check-in, instrument interlocks, sync with room booking systems.

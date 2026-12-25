@@ -7,16 +7,16 @@
  * part in every sign-in through it. The `setup` project sets the installation up through its screen and seeds the
  * people (Alice, the owner; Bob); `chromium` runs every spec, `german` the main flow, the fields and rules across
  * resources (M8 part A), approval in stages (part B), quotas over time (part C), handover (part D) and the template
- * packs (part G, on their German workspaces), `phone` the main flow and the vacation pack, `mobile-safari` the main flow
- * and the phone-sized screens in WebKit, as an iPhone; all three also run People, Leave management and Equipment &
- * rooms (M10). Equipment's admin pages (equipment-admin.spec.ts), Resource planning (planning.spec.ts) and the
- * products' other runs (M10 spec §12: the first run with each product, HR's part of Leave, an overdue loan, Describe it
- * on Find & book) set their own screen and language: `chromium` runs them in English on a desktop and in German on a
- * phone, `mobile-safari` the phone; phone-header.spec.ts and phone-bar.spec.ts are a German phone in both. `firefox`
- * runs three files (M11): policy.spec.ts, as the theme's styles are inserted by script and each browser reads the
- * security policy its own way, controls.spec.ts, the app's lists, days and times, and mode.spec.ts, the switch between
- * light and dark, which `mobile-safari` runs too. The support servers' AI stub stands for an OpenAI-compatible provider
- * (M9 part A).
+ * packs (part G, on their German workspaces), `phone` the main flow and the vacation pack, `mobile-safari` the main
+ * flow and the phone-sized screens in WebKit, as an iPhone; all three also run People, Leave management and Equipment &
+ * rooms (M10). Equipment's admin pages (equipment-admin.spec.ts), the rooms' timeline (equipment-rooms.spec.ts),
+ * Resource planning (planning.spec.ts) and the products' other runs (M10 spec §12: the first run with each product,
+ * HR's part of Leave, an overdue loan, Describe it on Find & book) set their own screen and language: `chromium` runs
+ * them in English on a desktop and in German on a phone, `mobile-safari` the phone; phone-header.spec.ts and
+ * phone-bar.spec.ts are a German phone in both. `firefox` runs three files (M11): policy.spec.ts, as the theme's styles
+ * are inserted by script and each browser reads the security policy its own way, controls.spec.ts, the app's lists,
+ * days and times, and mode.spec.ts, the switch between light and dark, which `mobile-safari` runs too. The support
+ * servers' AI stub stands for an OpenAI-compatible provider (M9 part A).
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -115,7 +115,7 @@ export default defineConfig({
         /feeds-panel\.spec\.ts/,
         /shell\.spec\.ts/,
         /\/controls\.spec\.ts$/,
-        /\/(people|leave|equipment|equipment-admin|planning)\.spec\.ts$/,
+        /\/(people|leave|equipment|equipment-admin|equipment-rooms|planning)\.spec\.ts$/,
         /\/(first-run|leave-hr|equipment-overdue|equipment-describe|phone-header|phone-bar|mode)\.spec\.ts$/,
       ],
       // Less motion: Playwright's WebKit takes a sheet still sliding in for one that stands still, and taps beside its

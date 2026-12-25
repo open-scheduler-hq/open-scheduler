@@ -16,6 +16,9 @@ packages, the npm packages, the container images and the Helm chart share one ve
   sees no change. The table is in the guide, under [Themes](docs/getting-started.md#themes).
 - **`<os-timeline>` can show some of a workspace's resources**: its `resources` attribute, and `<Timeline>`'s prop, name
   the rows to show. The reader's own filter works among them and doesn't count it.
+- **Equipment & rooms: Rooms has a timeline.** "Timeline" beside "Calendar" shows all meeting rooms under each other, by
+  day or week, so it's easy to see which is free; drawing on a room's row books it. The browser remembers which of the
+  two you used last.
 - **Equipment & rooms: Find & book has a search** by a part of an item's name or place, also in the API: `q` of
   `GET /equipment/find`.
 

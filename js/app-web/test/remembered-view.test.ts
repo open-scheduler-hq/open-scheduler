@@ -1,6 +1,6 @@
 /** Remembered views (M8 spec §8.4): each person's last view per workspace. */
 import { describe, expect, it } from 'vitest';
-import { readRememberedView, rememberView } from '../src/pages/remembered-view';
+import { readRemembered, readRememberedView, remember, rememberView } from '../src/pages/remembered-view';
 import { WORKSPACE_VIEWS, type WorkspaceView } from '../src/pages/workspace-url';
 
 function memory(): Pick<Storage, 'getItem' | 'setItem'> & { items: Map<string, string> } {
@@ -31,6 +31,18 @@ describe('a remembered view', () => {
     );
     storage.items.set('os.view.u-alice.w-1', 'gantt');
     expect(readRememberedView(storage, 'u-alice', 'w-1', WORKSPACE_VIEWS)).toBeNull();
+  });
+
+  it('of another page of the workspace is another choice (Rooms’ calendar or timeline)', () => {
+    const storage = memory();
+    const rooms = { page: 'rooms', user: 'u-alice', workspace: 'w-1' };
+    rememberView(storage, 'u-alice', 'w-1', 'list');
+    remember(storage, rooms, 'timeline');
+    expect(storage.items.get('os.rooms.u-alice.w-1')).toBe('timeline');
+    expect(readRemembered(storage, rooms, ['calendar', 'timeline'])).toBe('timeline');
+    expect(readRemembered(storage, rooms, ['calendar'])).toBeNull();
+    expect(readRemembered(storage, { ...rooms, user: 'u-bob' }, ['calendar', 'timeline'])).toBeNull();
+    expect(readRememberedView(storage, 'u-alice', 'w-1', WORKSPACE_VIEWS)).toBe('list');
   });
 
   it('gives up quietly when the storage throws or there is none', () => {

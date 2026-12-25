@@ -1,0 +1,204 @@
+/**
+ * The rooms' timeline (M10 spec §6.3): "Timeline" beside "Calendar" on Rooms shows every meeting room as a row and no
+ * other item. In an organization of its own, open all week, once in English on a desktop, where drawing on the second
+ * room's row books that room, and once in German on a phone, where "Book" does. The bookings are a day or more ahead,
+ * so the test doesn't depend on the day or the hour it runs. The week also opens at today in a tab that was in the
+ * background while it was drawn.
+ */
+import type { Page } from '@playwright/test';
+import { inBackground } from '../background';
+import { type Api, addDays, every, PEOPLE, signedIn } from './api';
+import { choose, expectChosen } from './controls';
+import { expect, test } from './fixtures';
+import { germanOrganization, RUNS, tagOf } from './products';
+import { signIn } from './session';
+import { textsOf } from './texts';
+import { barOf, dayCell, row, treeRows } from './timeline';
+
+const ZONE = 'Europe/Berlin';
+const PLUGIN = '/plugins/products/equipment';
+const ALL_DAY = [{ start: '00:00', end: '24:00' }];
+const WEEK = Object.fromEntries(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map((day) => [day, ALL_DAY]));
+const ROOMS = ['Ada', 'Turing'] as const;
+const INSTRUMENT = 'Microscope';
+
+const todayHere = () => new Intl.DateTimeFormat('en-CA', { timeZone: ZONE }).format(new Date());
+
+/** Equipment with two meeting rooms and an instrument at its site, open day and night. */
+async function shop(alice: Api, name: string, language: 'en' | 'de') {
+  const organization = await germanOrganization(alice, name, language, ZONE);
+  await alice.app('POST', '/products/products.equipment', { answers: {} }, organization);
+  const library = <R>(method: string, path: string, body?: unknown) =>
+    alice.library<R>(method, path, body, organization);
+  const equipment = await library<{
+    workspace_id: string;
+    categories: { resource_type_id: string; preset: string }[];
+  }>('GET', PLUGIN);
+  const { calendar_id } = await library<{ calendar_id: string }>('PUT', `${PLUGIN}/hours`, { weeks: [{ days: WEEK }] });
+  await library('PATCH', `/calendars/${calendar_id}`, { holidays: [] });
+  const nodes = await library<{ id: string; parent_id: string | null; resource_id: string | null; label: string }[]>(
+    'GET',
+    `/workspaces/${equipment.workspace_id}/nodes`,
+  );
+  const site = nodes.find((node) => node.parent_id === null && node.resource_id === null);
+  if (!site) throw new Error('Equipment has no site');
+  const add = async (item: string, preset: string) => {
+    const category = equipment.categories.find((found) => found.preset === preset)?.resource_type_id;
+    const body = { category_id: category, name: item, parent_id: site.id };
+    return (await library<{ id: string }>('POST', `${PLUGIN}/items`, body)).id;
+  };
+  const rooms = [await add(ROOMS[0], 'room'), await add(ROOMS[1], 'room')] as const;
+  await add(INSTRUMENT, 'instrument');
+  return { organization, workspace: equipment.workspace_id, site: site.label, rooms };
+}
+
+/** What stands on the page is no wider than the screen, so nothing scrolls sideways but the timeline itself. */
+async function fits(page: Page): Promise<void> {
+  const width = page.viewportSize()?.width ?? 0;
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+}
+
+/** Today's cell of the week, on screen and as wide as a day of a week is. */
+async function showsToday(page: Page): Promise<void> {
+  const today = await dayCell(page, todayHere());
+  const axis = await page.locator('os-timeline .b-grid-sub-grid-normal').boundingBox();
+  if (!axis) throw new Error('no time axis');
+  expect(today.width).toBeGreaterThan(80);
+  expect(today.width).toBeLessThan(200);
+  expect(today.x).toBeGreaterThanOrEqual(axis.x - 1);
+  expect(today.x + today.width).toBeLessThanOrEqual(axis.x + axis.width + 1);
+}
+
+/**
+ * Draws on `room`'s row in the day view, from `from` to `to`, hours of the morning (8.1 is six minutes past eight),
+ * once the timeline stands still: the same place three times in a row, as another day scrolls in.
+ */
+async function drawHours(page: Page, room: string, from: number, to: number): Promise<void> {
+  const hour = page
+    .locator('os-timeline .b-sch-header-time-axis-cell')
+    .filter({ hasText: new RegExp(`^\\s*${Math.floor(from)} AM\\s*$`) })
+    .first();
+  let [last, same] = ['', 0];
+  let at = { from: 0, to: 0, y: 0 };
+  await expect(async () => {
+    const [cell, line] = [await hour.boundingBox(), await (await row(page, room)).boundingBox()];
+    if (!cell || !line) throw new Error(`no ${room} at ${from} on screen`);
+    const x = (time: number) => cell.x + (time - Math.floor(from)) * cell.width;
+    at = { from: x(from), to: x(to), y: line.y + line.height / 2 };
+    const now = Object.values(at).map(Math.round).join();
+    same = now === last ? same + 1 : 1;
+    last = now;
+    expect(same, 'the timeline still moves').toBeGreaterThanOrEqual(3);
+  }).toPass({ intervals: [100], timeout: 10_000 });
+  await page.mouse.move(at.from, at.y);
+  await page.mouse.down();
+  await page.mouse.move(at.to, at.y, { steps: 8 });
+  await page.mouse.up();
+}
+
+for (const run of RUNS) {
+  test.describe(run.title, () => {
+    test.use(run.use);
+
+    test('Rooms: the timeline shows every room and books the one whose row it is', async ({ page }, info) => {
+      const desktop = run.language === 'en';
+      test.skip(desktop && info.project.name !== 'chromium', 'the desktop runs in Chromium');
+      test.slow();
+      const t = textsOf(run.language);
+      const alice = await signedIn(PEOPLE.alice);
+      const { organization, workspace, site, rooms } = await shop(
+        alice,
+        `Rooms ${tagOf(run.language, info)}`,
+        run.language,
+      );
+      const button = (key: string) => page.getByRole('main').getByRole('button', { name: t(key), exact: true });
+      const timeline = button('app.equipment.rooms.timeline');
+      await signIn(page, PEOPLE.alice, t);
+      await page.goto(`/o/${organization}/equipment/calendar`);
+
+      // The calendar at first; the timeline has a row for each room, under its site, and none for the instrument.
+      await expect(page.locator('os-calendar')).toBeVisible();
+      await expect(timeline).toHaveAttribute('aria-pressed', 'false');
+      await timeline.click();
+      await expect(page).toHaveURL(/[?&]show=timeline(&|$)/);
+      await expect(page.locator('os-calendar')).toHaveCount(0);
+      await expect(treeRows(page)).toHaveText([site, ...ROOMS]);
+      await fits(page);
+
+      // A week, named by no address: today is on screen, and the address keeps no other day.
+      if (!desktop) await button('app.equipment.rooms.week').click();
+      await expect(async () => showsToday(page)).toPass({ timeout: 10_000 });
+      await page.waitForTimeout(500); // as long as the timeline takes to say that it moved
+      expect(new URL(page.url()).searchParams.get('date') ?? todayHere()).toBe(todayHere());
+
+      const day = addDays(todayHere(), 1);
+      await button('app.equipment.rooms.day').click();
+      await button('app.equipment.rooms.forward').click();
+      await expect(page).toHaveURL(new RegExp(`date=${day}`));
+      const dialog = page.getByRole('dialog', { name: t('app.equipment.book.title', { name: ROOMS[1] }) });
+      if (desktop) {
+        // 08:18–08:42 on the second room's row, in the category's 15-minute steps: 08:15–08:45.
+        await expect(async () => {
+          await drawHours(page, ROOMS[1], 8.3, 8.7);
+          await expect(dialog).toBeVisible({ timeout: 1_000 });
+        }).toPass({ timeout: 15_000 });
+      } else {
+        const room = page.getByLabel(t('app.equipment.rooms.room'), { exact: true });
+        await choose(room, { value: rooms[1] });
+        await expectChosen(room, { value: rooms[1] });
+        await button('app.equipment.rooms.book').click();
+      }
+      await dialog.getByRole('button', { name: t('app.equipment.book.submit'), exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+      const from = todayHere();
+      const [made] = await every<{ id: string; start: string; resources: { resource_id: string }[] }>(
+        alice,
+        `/bookings?limit=100&workspace_id=${workspace}&from=${from}T00:00:00Z&to=${addDays(from, 7)}T00:00:00Z`,
+        organization,
+      );
+      expect(made?.resources.map((item) => item.resource_id)).toEqual([rooms[1]]);
+      const time = new Intl.DateTimeFormat('en-GB', { timeZone: ZONE, timeStyle: 'short' });
+      expect(time.format(new Date(made?.start ?? ''))).toBe(desktop ? '08:15' : '09:00');
+      if (desktop) await expect(barOf(page, made?.id ?? '')).toBeVisible();
+
+      // The page opens the way it was left: by its address, and without one by what the browser remembers.
+      await page.reload();
+      await expect(treeRows(page)).toHaveText([site, ...ROOMS]);
+      await page.goto(`/o/${organization}/equipment/calendar`);
+      await expect(treeRows(page)).toHaveText([site, ...ROOMS]);
+      await expect(timeline).toHaveAttribute('aria-pressed', 'true');
+      await fits(page);
+    });
+  });
+}
+
+/** The window a tab in the background is drawn in; without a size, the one it's shown in. */
+const TABS: { title: string; size?: { width: number; height: number } }[] = [
+  { title: 'in a tab in the background' },
+  { title: 'in a tab in the background, in a smaller window', size: { width: 1100, height: 700 } },
+];
+
+for (const tab of TABS) {
+  test.describe(tab.title, () => {
+    test.use({ locale: 'en-US', viewport: { width: 1400, height: 800 } });
+
+    test('Rooms: the week shows today once the tab is in front', async ({ page }, info) => {
+      test.skip(info.project.name !== 'chromium', 'the desktop runs in Chromium');
+      const alice = await signedIn(PEOPLE.alice);
+      const { organization } = await shop(alice, `Background ${TABS.indexOf(tab)} ${tagOf('en', info)}`, 'en');
+      await signIn(page, PEOPLE.alice, textsOf('en'));
+      const toFront = await inBackground(page, tab.size);
+      await page.goto(`/o/${organization}/equipment/calendar?show=timeline&view=week`);
+      // By the clock: a page in the background gets no frames. The rows are Bryntum's, in the element's shadow root.
+      await expect.poll(() => treeRows(page).count()).toBeGreaterThan(0);
+      await page.waitForTimeout(1_000);
+      await toFront();
+      await expect(async () => showsToday(page)).toPass({ timeout: 10_000 });
+      await page.waitForTimeout(500);
+      await showsToday(page);
+      // The address may name the day the week opens at, never one of another week.
+      const named = new URL(page.url()).searchParams.get('date') ?? todayHere();
+      expect(Math.abs(Date.parse(named) - Date.parse(todayHere())) / 86_400_000, named).toBeLessThan(7);
+    });
+  });
+}

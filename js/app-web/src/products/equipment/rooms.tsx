@@ -1,17 +1,21 @@
 /**
- * Rooms (M10 spec §6.3), for everyone: a meeting room's day or week on the calendar, where a drawn time is booked.
+ * Rooms (M10 spec §6.3), for everyone: a meeting room's day or week on the calendar, or every room's on the timeline, a
+ * row each. A time drawn on either is booked.
  *
  * - The rooms are the items of the categories whose preset is a room, by site (the tree's top groups, in its order;
  *   a room in no site first), then name. A room retired before Equipment's today isn't offered (§3.15). The address
- *   keeps the room, the view and the day (`?room=&view=&date=`); without them: the first room, a week (a day on a
- *   phone), Equipment's today.
- * - The calendar's own controls are off: the page's bar has the room, Today, Back, Forward, Day and Week, and names the
- *   period, a week from the locale's first day as the calendar's weeks start. The plugins' toolbar buttons (Export
- *   CSV, Subscribe) don't show either. A booking on it is named by its note, else by its person, else its category.
+ *   keeps the room, the view, the day and which of the two shows (`?room=&view=&date=&show=`); without them: the first
+ *   room, a week (a day on a phone), Equipment's today, and the one this person had last in this browser, at first the
+ *   calendar.
+ * - Their own controls are off: the page's bar has the room, Today, Back, Forward, Day and Week, and names the
+ *   period, a week from the locale's first day as their weeks start. The plugins' toolbar buttons (Export
+ *   CSV, Subscribe) don't show either. A booking is named by its note, else by its person, else its category.
+ * - The timeline's rows are the rooms the list offers, under their sites. The list then says which room "Book" means:
+ *   the way in for the keyboard and for phones, in both.
  * - Drawing opens Equipment's booking dialog for the room, the times rounded to its category's step in Equipment's zone
  *   (the start down, the end up); a double click is an hour. "Book" (the phone's way) opens it with the day and the
  *   times to pick: from the next step for an hour, or at 09:00 on the day shown when that is later than today. A
- *   booking made, or a time someone else took meanwhile, reads the calendar again.
+ *   booking made, or a time someone else took meanwhile, reads the one shown again.
  */
 import ChevronLeftOutlined from '@mui/icons-material/ChevronLeftOutlined';
 import ChevronRightOutlined from '@mui/icons-material/ChevronRightOutlined';
@@ -30,15 +34,17 @@ import {
   type Registry,
   weekStartDay,
 } from '@open-scheduler/core';
+import { Timeline } from '@open-scheduler/react';
 import { Calendar } from '@open-scheduler/react/calendar';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { nextDay } from '../../admin/zoned';
 import { useI18n } from '../../i18n/provider';
+import { browserStorage, readRemembered, remember } from '../../pages/remembered-view';
 import { API_BASE } from '../../pages/workspace';
 import { useWorkspaceToday } from '../../pages/workspace-today';
 import { usePlugins } from '../../plugins/load';
-import { useClients } from '../../session/session';
+import { useClients, useSession } from '../../session/session';
 import { useNarrow } from '../../shell/narrow';
 import { Empty } from '../../ui/empty';
 import { SelectField } from '../../ui/field';
@@ -57,6 +63,10 @@ import { equipmentRegistry } from './words';
 
 const VIEWS = ['day', 'week'] as const;
 type RoomsView = (typeof VIEWS)[number];
+
+/** What the rooms show on: one room's calendar, or the timeline with a row for each. */
+const SHOWS = ['calendar', 'timeline'] as const;
+type RoomsShow = (typeof SHOWS)[number];
 
 const HOUR_MS = 3_600_000;
 const MINUTE_MS = 60_000;
@@ -166,10 +176,30 @@ export function periodTitle(view: RoomsView, day: string, tag: string): string {
   );
 }
 
+/** What the calendar and the timeline say when they move (`os-view-change`), as instants of Equipment's days. */
+interface Moved {
+  view: string;
+  /** The calendar's day; the timeline's first day on screen, which in a week needn't be the day it was opened for. */
+  date: string;
+  start: Date;
+  end: Date;
+  visibleStart: Date;
+  visibleEnd: Date;
+}
+
+/** Whether all of `day` is on screen, in the period that `moved` names. */
+function stillShown(day: string, moved: Moved, zone: string): boolean {
+  const [from, to] = [day, nextDay(day)].map((at) => Date.parse(instantOf(at, '00:00', zone))) as [number, number];
+  return (
+    from >= Math.max(moved.start.getTime(), moved.visibleStart.getTime() - MINUTE_MS) &&
+    to <= Math.min(moved.end.getTime(), moved.visibleEnd.getTime() + MINUTE_MS)
+  );
+}
+
 export function RoomsPage(props: BuiltinPageProps) {
   const equipment = useEquipment(props.workspace);
   return (
-    <Page title={props.title} className="workspace-page">
+    <Page wide title={props.title}>
       <Loaded loading={equipment.loading && !equipment.data} problem={equipment.problem} reload={equipment.reload}>
         {equipment.data && (
           <InEquipmentZone zone={equipment.data.zone}>
@@ -221,6 +251,7 @@ interface Asked {
 function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; today: string }) {
   const { t, tag } = useI18n();
   const { connection } = useClients();
+  const { session } = useSession();
   const { registry } = usePlugins(props.organization);
   const narrow = useNarrow();
   const { data, rooms, today } = props;
@@ -229,19 +260,35 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; t
   const asked = search.get('view');
   const view: RoomsView = VIEWS.find((item) => item === asked) ?? (narrow ? 'day' : 'week');
   const date = linkedDay(`?${search.toString()}`) ?? today;
+  const user = session?.user.id ?? '';
+  const place = { page: 'rooms', user, workspace: props.workspace };
+  const askedShow = SHOWS.find((item) => item === search.get('show'));
+  const show: RoomsShow = askedShow ?? readRemembered(browserStorage(), place, SHOWS) ?? 'calendar';
   const [booking, setBooking] = useState<Asked | null>(null);
   const [done, setDone] = useState<{ booking: Booking; name: string } | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
-  const calendar = useRef<HTMLElement & { reload?(): Promise<void> }>(null);
+  /** The calendar or the timeline, whichever shows. */
+  const shown = useRef<HTMLElement & { reload?(): Promise<void> }>(null);
 
-  const go = (next: { room?: string; view?: RoomsView; date?: string }) => {
-    const moved = new URLSearchParams(search);
+  // What the address names is the choice made last, as on a workspace's page.
+  useEffect(() => {
+    if (askedShow) remember(browserStorage(), { page: 'rooms', user, workspace: props.workspace }, askedShow);
+  }, [askedShow, user, props.workspace]);
+
+  // The address as last set: the router draws a new one a moment later, and a choice made until then adds to it.
+  const latest = useRef(search);
+  useEffect(() => {
+    latest.current = search;
+  }, [search]);
+  const go = (next: { room?: string; view?: RoomsView; date?: string; show?: RoomsShow }) => {
+    const moved = new URLSearchParams(latest.current);
     for (const [name, value] of Object.entries(next)) if (value !== undefined) moved.set(name, value);
+    latest.current = moved;
     setSearch(moved, { replace: true });
   };
   const step = (room: Room) => data.categories.find((item) => item.id === room.category)?.minuteStep ?? 1;
   const reload = () => {
-    calendar.current?.reload?.().catch(() => undefined);
+    shown.current?.reload?.().catch(() => undefined);
   };
 
   const getHeaders = useCallback(() => connection.headers(), [connection]);
@@ -272,12 +319,33 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; t
         : instantOf(nextDay(opening.startDay), '00:00', data.zone);
     setBooking({ room, start, end, editTimes: true });
   };
-  const viewChanged = (event: CustomEvent<{ view: string; date: string }>) => {
-    const shown = VIEWS.find((item) => item === event.detail.view);
-    if (!shown || (shown === view && event.detail.date === date)) return;
-    go({ view: shown, date: event.detail.date });
+  const viewChanged = (event: CustomEvent<Moved>) => {
+    const next = VIEWS.find((item) => item === event.detail.view);
+    if (!next || (next === view && event.detail.date === date)) return;
+    // The day asked for stays the day while the timeline has it on screen: Day opens it, and Forward counts from it.
+    // Once scrolled away from, the first day on screen is: the timeline stands there, so naming it moves nothing.
+    if (show === 'timeline' && next === view && stillShown(date, event.detail, data.zone)) return;
+    go({ view: next, date: event.detail.date });
   };
   const changed = () => setRefusal(null);
+  const common = {
+    workspace: props.workspace,
+    apiBase: API_BASE,
+    locale: tag,
+    theme: 'auto',
+    timeZone: data.zone,
+    controls: 'off',
+    registry: roomsRegistry(registry),
+    getHeaders,
+    view,
+    date,
+    onNewBooking: drawn,
+    onViewChange: viewChanged,
+    onBookingSaved: changed,
+    onBookingDeleted: changed,
+    onBookingRejected: refused,
+    onError: refused,
+  } as const;
   const shift = view === 'day' ? 1 : 7;
   const siteName = (site: string | null) =>
     site === null ? undefined : (data.sites.find((item) => item.id === site)?.label ?? '');
@@ -305,7 +373,7 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; t
       </Box>
       {done && <Booked organization={props.organization} booking={done.booking} name={done.name} />}
       <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-        {t('app.equipment.rooms.hint')}
+        {t(show === 'timeline' ? 'app.equipment.rooms.hintTimeline' : 'app.equipment.rooms.hint')}
       </Typography>
       <Card variant="outlined" sx={{ overflow: 'hidden' }}>
         <Box
@@ -319,7 +387,11 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; t
             borderColor: 'divider',
           }}
         >
-          <Box role="group" aria-label={t('app.equipment.rooms.period')} sx={{ display: 'flex', gap: 0.5 }}>
+          <Box
+            role="group"
+            aria-label={t('app.equipment.rooms.period')}
+            sx={{ display: 'flex', gap: 0.5, mr: { xs: 'auto', sm: 0 } }}
+          >
             <Button onClick={() => go({ date: today })}>{t('app.equipment.rooms.today')}</Button>
             <IconButton
               aria-label={t('app.equipment.rooms.back')}
@@ -336,7 +408,13 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; t
               <ChevronRightOutlined fontSize="small" />
             </IconButton>
           </Box>
-          <Typography variant="h3" component="h2" aria-live="polite" sx={{ flex: '1 1 12rem', minWidth: 0 }}>
+          {/* On a phone the title goes under the moves, with Calendar and Timeline: two lines of controls, not 3. */}
+          <Typography
+            variant="h3"
+            component="h2"
+            aria-live="polite"
+            sx={{ flex: { xs: '1 1 9rem', sm: '1 1 12rem' }, minWidth: 0, order: { xs: 1, sm: 0 } }}
+          >
             {periodTitle(view, date, tag)}
           </Typography>
           <ToggleButtonGroup
@@ -352,34 +430,33 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; t
               </ToggleButton>
             ))}
           </ToggleButtonGroup>
+          <ToggleButtonGroup
+            exclusive
+            aria-label={t('app.equipment.rooms.show')}
+            value={show}
+            sx={{ order: { xs: 2, sm: 0 } }}
+            onChange={(_, chosen: RoomsShow | null) => go({ show: chosen ?? show })}
+          >
+            {SHOWS.map((item) => (
+              <ToggleButton key={item} value={item}>
+                {t(`app.equipment.rooms.${item}`)}
+              </ToggleButton>
+            ))}
+          </ToggleButtonGroup>
         </Box>
         <Box
           sx={{
             height: { xs: 'calc(100dvh - 21rem)', sm: 'calc(100dvh - 20rem)' },
             minHeight: '24rem',
-            '& > os-calendar': { display: 'block', height: '100%' },
+            '& > os-calendar, & > os-timeline': { display: 'block', height: '100%' },
           }}
         >
-          <Calendar
-            ref={calendar}
-            workspace={props.workspace}
-            apiBase={API_BASE}
-            locale={tag}
-            theme="auto"
-            timeZone={data.zone}
-            controls="off"
-            registry={roomsRegistry(registry)}
-            getHeaders={getHeaders}
-            resources={room.id}
-            view={view}
-            date={date}
-            onNewBooking={drawn}
-            onViewChange={viewChanged}
-            onBookingSaved={changed}
-            onBookingDeleted={changed}
-            onBookingRejected={refused}
-            onError={refused}
-          />
+          {show === 'timeline' ? (
+            // Naming no resource would show them all, the instruments too: the page has no timeline without a room.
+            <Timeline ref={shown} {...common} utilization="none" resources={rooms.map((item) => item.id)} />
+          ) : (
+            <Calendar ref={shown} {...common} resources={room.id} />
+          )}
         </Box>
       </Card>
       {refusal && <Notice kind="error">{refusal}</Notice>}
