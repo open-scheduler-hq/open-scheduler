@@ -877,6 +877,9 @@ export class OsTimeline extends HTMLElement {
       detectCSSCompatibilityIssues: false,
       // A year shows its twelve months and moves by Back and Forward; the rest scroll on (M5 spec §10).
       infiniteScroll: view !== 'year',
+      // Only a year's days fit the width. Bryntum's fitting also gives the finest snap a pixel: in a workspace that
+      // books by the minute, a week's days got 1440 px as soon as the axis was laid out again.
+      suppressFit: view !== 'year',
       // Drags and resizes snap while they move, to the booking type's grid (M2 spec §10.4).
       snap: true,
       ...(this.#utilization !== 'off' ? { resourceMargin: STRIP_MARGIN } : {}),
@@ -1368,6 +1371,7 @@ export class OsTimeline extends HTMLElement {
     this.#view = view;
     const yearly = view === 'year';
     if (scheduler.infiniteScroll === yearly) scheduler.infiniteScroll = !yearly;
+    if (scheduler.suppressFit === yearly) scheduler.suppressFit = !yearly;
     if (changed) scheduler.viewPreset = { ...viewPreset(view), options: {} };
     this.#move++; // an earlier move's second scroll is off
     this.#moving = false;

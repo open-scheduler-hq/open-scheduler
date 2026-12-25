@@ -57,6 +57,9 @@ packages, the npm packages, the container images and the Helm chart share one ve
   late in a month today was off screen, and Today didn't bring it back; on a phone that was so for most of a week too.
   They now open far enough on for today, or the day in the address, to be on screen, and keep it there as the
   element's width changes, until you scroll. Back and Forward open on the period's first day, as before.
+- **A timeline's week or month stays where it is when its width changes**, in a workspace that has a type booked by the
+  minute, as Equipment & rooms does. A single day filled the screen, months away from the one asked for, and Today
+  didn't bring the width back.
 - Another view picked in the toolbar opens for the day the one before was opened for, until you scroll: Week, picked in
   a month opened late in it, went to the month's first week.
 - A timeline first drawn, or moved to another period, while the page hides it (in a tab, for example) is drawn right

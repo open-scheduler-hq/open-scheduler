@@ -525,6 +525,43 @@ test('hidden and shown again, every view keeps the place the user scrolled to', 
   }
 });
 
+/** The workspace's bookings may start at any minute, as in Equipment & rooms ("Out of service" does). */
+async function bookedByTheMinute(page: Page): Promise<void> {
+  await page.route('**/timeline?*', async (route) => {
+    const response = await route.fetch();
+    const read: { booking_types: Record<string, unknown>[] } = await response.json();
+    for (const type of read.booking_types) Object.assign(type, { granularity: 'minute', minute_step: 1 });
+    await route.fulfill({ response, json: read });
+  });
+}
+
+/** The week's days are as wide as a week's days are, and all of `day` is on screen. */
+async function aWeekWith(page: Page, day: string): Promise<void> {
+  await showsAllOf(page, day);
+  const [from, to] = await onScreen(page);
+  expect((Date.parse(to) - Date.parse(from)) / DAY_MS, `the days from ${from} to ${to}`).toBeGreaterThan(5);
+}
+
+test('a week booked by the minute keeps its days’ width when the window’s changes', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-25T10:00:00Z')); // a Friday
+  await bookedByTheMinute(page);
+  await open(page, 'locale=en&view=week');
+  await aWeekWith(page, '2026-12-25');
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await aWeekWith(page, '2026-12-25');
+  await expect(page).not.toHaveURL(/date=2026-(0|10|11)/);
+});
+
+test('a week booked by the minute keeps its days’ width weeks on, and back at today', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-25T10:00:00Z'));
+  await bookedByTheMinute(page);
+  await open(page, 'locale=en&view=week');
+  for (let week = 1; week <= 10; week++) await control(page, 'forward').click();
+  await aWeekWith(page, '2027-03-05'); // ten weeks from the Friday
+  await control(page, 'today').click();
+  await aWeekWith(page, '2026-12-25');
+});
+
 test('a week and a month in a narrow element show today, though only a few days fit', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.clock.setFixedTime(new Date('2026-12-17T10:00:00Z')); // a Thursday
