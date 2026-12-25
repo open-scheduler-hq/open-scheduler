@@ -8,11 +8,15 @@ import { expect, test } from '@playwright/test';
 import {
   type Booking,
   bar,
+  center,
   create,
+  DAY,
+  drag,
   formField,
   open,
   openForm,
   PROJECTS_ROWS,
+  row,
   saveForm,
   sheet,
   sheetForm,
@@ -189,4 +193,40 @@ test('Enter on a focused bar opens its form', async ({ page }) => {
   await expect(formField(form, 'description')).toHaveValue('Opened from the keyboard');
   await page.keyboard.press('Escape');
   await expect(sheet(page)).toHaveCount(0);
+});
+
+test('a booking drawn where the first type is for a few only starts with the next, in the form and on the bar', async ({
+  page,
+}) => {
+  let types: { id: string; name: string }[] = [];
+  await page.route('**/timeline?*', async (route) => {
+    const response = await route.fetch();
+    const read: { booking_types: { id: string; name: string; rules: object[] }[] } = await response.json();
+    const rule = { kind: 'allowed_users', field: 'staff', if_empty: 'nobody', on_violation: 'reject' };
+    for (const type of read.booking_types.slice(0, 1)) type.rules = [rule];
+    types = read.booking_types;
+    await route.fulfill({ response, json: read });
+  });
+  await page.route('**/allowed-resources?*', async (route) => {
+    const response = await page.request.get(
+      route
+        .request()
+        .url()
+        .replace(/allowed-resources.*/, 'nodes'),
+    );
+    const nodes: { resource_id: string | null }[] = await response.json();
+    const refused = nodes
+      .filter((node) => node.resource_id)
+      .map((node) => ({ resource_id: node.resource_id, rule_index: 0, reject: true, overridable: true }));
+    await route.fulfill({ json: { refused } });
+  });
+  await open(page, 'locale=en&view=week&date=2027-01-25');
+  const at = await center(await row(page, 'Microscope 2'));
+  await drag(page, at, { x: at.x + DAY, y: at.y });
+  const form = sheetForm(page);
+  const second = types[1]?.name ?? '';
+  expect(second).not.toBe('');
+  await expect(form.locator('select[name="type"] option:checked')).toHaveText(second);
+  await expect(form.getByText('not allowed for this person')).toHaveCount(0);
+  await expect(page.locator('os-timeline .b-sch-event-wrap[data-event-id^="_generated"]')).toContainText(second);
 });

@@ -345,6 +345,24 @@ describe('ViewSession: live', () => {
     expect(host.told).toEqual([['put', B1, 4]]);
   });
 
+  it('tells a view that wants to know of each message, and of a resync, not of a stream it left', async () => {
+    const { host, session, stream } = await setUp();
+    const streamed = vi.fn();
+    Object.assign(host, { streamed });
+    session.startLive(true, true);
+    const handlers = stream.runs[0]?.handlers;
+    handlers?.ops(8, []);
+    handlers?.ops(9, [{ op: 'booking_removed', id: B1 }]);
+    expect(streamed).toHaveBeenCalledTimes(2);
+    await handlers?.resync();
+    expect(streamed).toHaveBeenCalledTimes(3);
+    host.loads = false;
+    await expect(handlers?.resync()).rejects.toThrow();
+    session.stopLive();
+    handlers?.ops(10, []);
+    expect(streamed).toHaveBeenCalledTimes(3);
+  });
+
   it('reloads for a reload op at most once a second', async () => {
     vi.useFakeTimers();
     const { host, session, stream } = await setUp();

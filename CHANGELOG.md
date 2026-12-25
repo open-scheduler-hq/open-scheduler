@@ -10,10 +10,17 @@ packages, the npm packages, the container images and the Helm chart share one ve
 ### Added
 
 - **The elements' look can follow your page's**: optional CSS properties on an element's tag set its corners, the
-  height, lines and ground of its controls, the text on its primary buttons, the height of its rows, and its bars'
-  corners, tint and edge (`--os-radius`, `--os-control-height`, `--os-control-border`, `--os-field`,
-  `--os-accent-text`, `--os-row-height`, `--os-bar-radius`, `--os-bar-tint` and `--os-bar-edge`). A page that sets none
-  sees no change. The table is in the guide, under [Themes](docs/getting-started.md#themes).
+  height, lines and ground of its controls, its accent and the text on its primary buttons, the ground and the height of
+  its rows, the names over the form's fields, and its bars' corners, tint and edge, another workspace's too
+  (`--os-radius`, `--os-control-height`, `--os-control-border`, `--os-field`, `--os-ground`, `--os-accent`,
+  `--os-accent-text`, `--os-label-size`, `--os-label-weight`, `--os-row-height`, `--os-bar-radius`, `--os-bar-tint`,
+  `--os-bar-tint-hover`, `--os-bar-edge` and `--os-other-tint`). Four more change how a part works: a bar's name that stays in view when the bar's start is
+  scrolled away (`--os-bar-name-position`), a wider reach for the pointer around a bar of a few pixels
+  (`--os-bar-reach`), off-time drawn in whole days in a month and a year (`--os-day-step`), and a booking form without
+  its title (`--os-form-head`). A page that sets none sees no change. The table is in the guide, under
+  [Themes](docs/getting-started.md#themes).
+- **`os-live-change`**: `<os-timeline>`, `<os-list>` and `<os-calendar>` say when a change has arrived on their
+  stream, so a page that shows more beside them reads again without a stream of its own.
 - **`<os-timeline>` can show some of a workspace's resources**: its `resources` attribute, and `<Timeline>`'s prop, name
   the rows to show. The reader's own filter works among them and doesn't count it.
 - **Equipment & rooms: Rooms has a timeline.** "Timeline" beside "Calendar" shows all meeting rooms under each other, by
@@ -55,6 +62,9 @@ packages, the npm packages, the container images and the Helm chart share one ve
 - **The administration is rebuilt with the new parts**, the organization's and the instance's: workspaces, booking
   types, quotas, resources and calendars; members, groups, roles and assignments; webhooks, plugins, AI and data. Its
   pages load when they are first opened, so everybody else's pages have less to load.
+- **The timeline and the calendar match the app's new look**, and are clearer in the dark, where bars were dim: more of
+  a type's color in its bars, and an edge at their start. A short booking in a week is drawn in full color and easy to
+  point at, a long one keeps its name in view as you scroll, and a month's weekends are whole days.
 - The products' pages use the whole window, and "Getting started" is one line over them.
 - What the app prints is dark on white, also while the page is dark.
 - A booking form that `<os-timeline>`, `<os-list>` or `<os-calendar>` opens takes the colors your page set on that
@@ -77,6 +87,21 @@ packages, the npm packages, the container images and the Helm chart share one ve
   didn't bring the width back.
 - Another view picked in the toolbar opens for the day the one before was opened for, until you scroll: Week, picked in
   a month opened late in it, went to the month's first week.
+- **A day opens on the hour that matters** where it's wider than the screen, as on a phone, which showed only the
+  night: on now for today, else on the first opening or working hour of the rows, else on 8:00. It keeps to it as the
+  element's width changes, until you scroll.
+- **A new booking starts with a type that you can book there**, where there is one: the first type that takes the
+  resource and whose rules accept the person. In Equipment & rooms it started with "Maintenance", which only the desk
+  plans, and a refusal. A type that the page names stays. The app's dialog no longer says "New booking" twice.
+- The timeline's filter offers only what the rows of its `resources` attribute have; it listed those left out too.
+- **The calendar marks today, and today only, with a filled circle.** The day it's on, as the first of a week after
+  Forward, had the same one; it has a thin ring now.
+- Leave's Team calendar holds one stream of changes open instead of two; a browser allows six for each server.
+- A year keeps its days' width while a bar booked by the minute is held and the element's width changes.
+- A week or month first drawn in a window of no size (a tab in the background) shows the right days once it's in front.
+- **A booking form opened for a resource on a workspace's page keeps it.** Now and then the resource was gone again a
+  moment later, as the timeline behind the form finished loading.
+- In larger text on a phone, a time in the booking form shows both its arrows; the later one was cut off.
 - A timeline first drawn, or moved to another period, while the page hides it (in a tab, for example) is drawn right
   once it's shown. It could show a single day across its whole width, or an empty header.
 - **A bar held while the timeline's width changes** (a window made narrower, a phone turned, a panel that opens) no

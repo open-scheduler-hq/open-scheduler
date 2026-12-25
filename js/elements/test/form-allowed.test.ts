@@ -3,10 +3,12 @@
  * booking's user (M8 spec §2.5): it reads `allowed-resources` for the chosen type and user, again when either changes,
  * never disables a resource, and marks nothing when the read fails.
  */
+
+import type { Timeline } from '@open-scheduler/core';
 import { describe, expect, it } from 'vitest';
-import { FormModel } from '../src/form/model';
+import { type FormInit, FormModel } from '../src/form/model';
 import { refusalText } from '../src/form/resources';
-import { ANA, fakeController, formRead, json, LAB, LEAVE, SCOPE, WS } from './form-fixtures';
+import { ANA, BEN, fakeController, formRead, json, LAB, LASER, LEAVE, SCOPE, WS } from './form-fixtures';
 
 const NOW = () => new Date('2027-01-18T07:12:00Z');
 const flush = async () => {
@@ -130,5 +132,95 @@ describe('the form’s allowed resources', () => {
     expect(refusalText(true)).toBe('ui.form.refused_reject');
     expect(refusalText(false)).toBe('ui.form.refused_warn');
     expect(refusalText(undefined)).toBeUndefined();
+  });
+
+  describe('the type a new booking starts with', () => {
+    const askedTypes = (requests: Request[]) =>
+      requests
+        .map((r) => new URL(r.url))
+        .filter((u) => u.pathname.endsWith('/allowed-resources'))
+        .map((u) => u.searchParams.get('booking_type_id'));
+    const started = async (served: ReturnType<typeof serving>, init: FormInit, timeline: Timeline = read()) => {
+      const model = new FormModel({ controller: served.controller, timeline, init, now: NOW });
+      await model.load();
+      await flush();
+      return model;
+    };
+
+    it('is the first one the user may book the resource with, and is asked about once', async () => {
+      const served = serving(refusing(true));
+      const model = await started(served, { resources: [{ resourceId: SCOPE }] });
+      expect(model.draft).toMatchObject({ bookingTypeId: LEAVE, resources: [{ resourceId: SCOPE, amount: 100 }] });
+      expect(model.refused.size).toBe(0);
+      expect(askedTypes(served.requests)).toEqual([LAB]);
+    });
+
+    it('is the first type when its rules refuse other resources, only warn, or the read fails', async () => {
+      const laser = serving(refusing(true));
+      expect((await started(laser, { resources: [{ resourceId: LASER }] })).draft.bookingTypeId).toBe(LAB);
+      expect(askedTypes(laser.requests)).toEqual([LAB]);
+      const warned = await started(serving(refusing(false)), { resources: [{ resourceId: SCOPE }] });
+      expect(warned.draft.bookingTypeId).toBe(LAB);
+      expect([...warned.refused]).toEqual([[SCOPE, false]]);
+      const failed = await started(serving(refusing(true), true), { resources: [{ resourceId: SCOPE }] });
+      expect(failed.draft.bookingTypeId).toBe(LAB);
+    });
+
+    it('is the one the host names, refused or not', async () => {
+      const model = await started(serving(refusing(true)), {
+        bookingTypeId: LAB,
+        resources: [{ resourceId: SCOPE }],
+      });
+      expect(model.draft.bookingTypeId).toBe(LAB);
+      expect([...model.refused]).toEqual([[SCOPE, true]]);
+    });
+
+    it('is one that leaves something to book when no resource is given', async () => {
+      const everything = () => ({
+        refused: [SCOPE, LASER, ANA, BEN].map((id) => ({
+          resource_id: id,
+          rule_index: 0,
+          reject: true,
+          overridable: true,
+        })),
+      });
+      expect((await started(serving(everything), {})).draft.bookingTypeId).toBe(LEAVE);
+      expect((await started(serving(refusing(true)), {})).draft.bookingTypeId).toBe(LAB);
+    });
+
+    it('is one that takes the resource’s type', async () => {
+      const base = formRead();
+      const types = base.booking_types.map((type) =>
+        type.id === LAB ? { ...type, resource_type_ids: ['person'] } : type,
+      );
+      const timeline = { ...base, booking_types: types };
+      const scope = await started(serving(refusing(true)), { resources: [{ resourceId: SCOPE }] }, timeline);
+      expect(scope.draft.bookingTypeId).toBe(LEAVE);
+      const ana = await started(serving(refusing(true)), { resources: [{ resourceId: ANA }] }, timeline);
+      expect(ana.draft.bookingTypeId).toBe(LAB);
+    });
+
+    it('stays the first when none can be booked', async () => {
+      const base = read();
+      const timeline = { ...base, booking_types: base.booking_types.filter((type) => type.id === LAB) };
+      const model = await started(serving(refusing(true)), { resources: [{ resourceId: SCOPE }] }, timeline);
+      expect(model.draft.bookingTypeId).toBe(LAB);
+      expect([...model.refused]).toEqual([[SCOPE, true]]);
+    });
+
+    it('is asked about once each when none can be booked, and the first one’s answer is kept', async () => {
+      const base = read();
+      const rules = base.booking_types.find((type) => type.id === LAB)?.rules ?? [];
+      const timeline = { ...base, booking_types: base.booking_types.map((type) => ({ ...type, rules })) };
+      const served = serving(() => ({
+        refused: [{ resource_id: SCOPE, rule_index: 0, reject: true, overridable: true }],
+      }));
+      const model = await started(served, { resources: [{ resourceId: SCOPE }] }, timeline);
+      expect(model.draft.bookingTypeId).toBe(LAB);
+      expect([...model.refused]).toEqual([[SCOPE, true]]);
+      const asked = askedTypes(served.requests);
+      expect(asked).toEqual([...new Set(asked)]);
+      expect(asked.length).toBeGreaterThan(1);
+    });
   });
 });

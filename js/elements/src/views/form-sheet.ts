@@ -23,6 +23,8 @@ export interface Drawn {
   readonly id: string;
   /** Takes the drawn booking off the view. */
   discard(): void;
+  /** The form's type, at first and as the user picks another: the drawn booking shows as one of it. */
+  typed?(typeId: string): void;
 }
 
 /** What the sheet needs of its view. */
@@ -107,6 +109,9 @@ export class FormSheet {
         emit(host.element, 'os-series-deleted', detail);
       },
       failed: (detail) => emit(host.element, 'os-error', detail),
+      drafted: ({ bookingType }) => {
+        if (bookingType !== null) drawn?.typed?.(bookingType);
+      },
     });
     this.#sheet = sheet;
     void sheet.closed.then(() => {

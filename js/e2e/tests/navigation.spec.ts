@@ -4,7 +4,8 @@
  * follows in its address.
  */
 import { expect, type Locator, type Page, test } from '@playwright/test';
-import { onScreen, open, requestsTo, showsAllOf, showWorkspace, VACATION_ROWS } from './helpers';
+import { inBackground } from '../background';
+import { bookedByTheMinute, onScreen, open, requestsTo, showsAllOf, showWorkspace, VACATION_ROWS } from './helpers';
 
 const DAY_MS = 86_400_000;
 
@@ -525,16 +526,6 @@ test('hidden and shown again, every view keeps the place the user scrolled to', 
   }
 });
 
-/** The workspace's bookings may start at any minute, as in Equipment & rooms ("Out of service" does). */
-async function bookedByTheMinute(page: Page): Promise<void> {
-  await page.route('**/timeline?*', async (route) => {
-    const response = await route.fetch();
-    const read: { booking_types: Record<string, unknown>[] } = await response.json();
-    for (const type of read.booking_types) Object.assign(type, { granularity: 'minute', minute_step: 1 });
-    await route.fulfill({ response, json: read });
-  });
-}
-
 /** The week's days are as wide as a week's days are, and all of `day` is on screen. */
 async function aWeekWith(page: Page, day: string): Promise<void> {
   await showsAllOf(page, day);
@@ -560,6 +551,92 @@ test('a week booked by the minute keeps its days’ width weeks on, and back at 
   await aWeekWith(page, '2027-03-05'); // ten weeks from the Friday
   await control(page, 'today').click();
   await aWeekWith(page, '2026-12-25');
+});
+
+test('a week drawn in a tab in the background shows today once the tab is in front', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-25T10:00:00Z'));
+  await bookedByTheMinute(page);
+  await open(page, 'locale=en&view=week');
+  const toFront = await inBackground(page, { width: 1, height: 1 });
+  const read = page.waitForResponse((response) => response.url().includes('/timeline?'));
+  await page.goto('/?locale=en&view=week');
+  await read;
+  await page.waitForTimeout(500);
+  await toFront();
+  await aWeekWith(page, '2026-12-25');
+  await expect(page).not.toHaveURL(/date=2026-(0|10|11)/);
+});
+
+/** Every row keeps one calendar in the read, shut on `day` before `opens` and from `closes` on (Berlin, UTC+1). */
+async function openFrom(page: Page, day: string, opens: number, closes: number): Promise<void> {
+  const at = (hour: number) => new Date(Date.parse(`${day}T00:00:00Z`) + (hour - 1) * 3_600_000).toISOString();
+  const shut = (from: number, to: number) => ({
+    calendar_id: 'hours',
+    start: at(from),
+    end: at(to),
+    kind: 'off',
+    name: 'Closed',
+  });
+  await page.route('**/timeline?*', async (route) => {
+    const response = await route.fetch();
+    const read: { non_working: unknown[]; blocked_periods: unknown[]; resources: object[] } = await response.json();
+    read.non_working = [shut(0, opens), shut(closes, 24)];
+    read.blocked_periods = [];
+    for (const resource of read.resources) Object.assign(resource, { calendar_id: 'hours' });
+    await route.fulfill({ response, json: read });
+  });
+}
+
+/** The first hour on screen, once the view stands still. */
+async function firstHour(page: Page): Promise<string> {
+  await page.waitForTimeout(600);
+  return (await onScreen(page))[0];
+}
+
+test('a day in a narrow element opens on the hour that matters: now, else opening time, else eight', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.setFixedTime(new Date('2026-12-17T14:20:00Z')); // 15:20 in Berlin
+  await openFrom(page, '2026-12-18', 10, 18);
+  await open(page, 'locale=en&view=day');
+  const shows = async (hour: number) => {
+    const [from, to] = [await firstHour(page), (await onScreen(page))[1]].map((text) => Number(text?.slice(11, 13)));
+    expect(from, `${hour} within ${from} to ${to}`).toBeLessThanOrEqual(hour);
+    expect((to || 24) - 1, `${hour} within ${from} to ${to}`).toBeGreaterThanOrEqual(hour);
+  };
+  const go = async (name: string) => {
+    if (!(await control(page, name).isVisible())) await page.locator('os-timeline .os-toolbar-more').click();
+    await control(page, name).click();
+  };
+  await shows(15);
+  await go('forward');
+  await shows(10); // Friday's rows open at ten
+  await go('forward');
+  await expect(title(page)).toHaveText(/19/);
+  await shows(8); // Saturday's rows have no hours in the read
+  await go('back');
+  await shows(10);
+});
+
+test('a day keeps the hour it opened for as the width changes, until the user scrolls on', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.setFixedTime(new Date('2026-12-17T14:20:00Z'));
+  await open(page, 'locale=en&view=day');
+  const narrow = await firstHour(page);
+  expect(narrow).toMatch(/^2026-12-17 1[2-5]:00$/);
+  // A whole day's working hours fit at 1400 px: the day opens where those after now do.
+  await page.setViewportSize({ width: 1400, height: 800 });
+  expect(await firstHour(page)).toMatch(/^2026-12-17 0[0-9]:00$/);
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await firstHour(page)).toBe(narrow);
+  await page.locator('os-timeline .b-grid-sub-grid-normal').evaluate((node) => {
+    node.scrollLeft -= 350; // five hours back
+  });
+  const scrolled = await firstHour(page);
+  expect(scrolled < narrow).toBe(true);
+  await page.setViewportSize({ width: 420, height: 844 });
+  expect(await firstHour(page)).toBe(scrolled);
 });
 
 test('a week and a month in a narrow element show today, though only a few days fit', async ({ page }) => {

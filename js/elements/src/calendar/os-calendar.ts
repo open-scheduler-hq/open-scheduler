@@ -234,6 +234,7 @@ export class OsCalendar extends HTMLElement {
       deleted: (id) => emit(this, 'os-booking-deleted', { id }),
       warned: (warnings) => this.#messages.warned(warnings),
       failed: (problem) => this.#messages.failed(problem),
+      streamed: () => emit(this, 'os-live-change', {}),
       settled: () => this.#refilterIfPending(),
     };
   }
@@ -1170,7 +1171,6 @@ export class OsCalendar extends HTMLElement {
     const controller = this.#controller;
     const [only] = this.#picked.length === 1 ? this.#picked : [];
     return drawnDraft({
-      typeId: this.#drawnType()?.id,
       resourceId: only,
       start,
       end,

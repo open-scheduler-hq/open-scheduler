@@ -240,8 +240,14 @@ test('the resources attribute limits the rows, under the reader’s own filter, 
   await expect(filterButton(page)).toHaveText('Filter');
   expect(await heard(page, 'os-filter-change')).toEqual([]);
 
-  // The reader's search looks among the rows left, and clearing it brings back those only.
+  // The reader's search looks among the rows left, and clearing it brings back those only. The panel offers what
+  // those rows have: no department of someone who isn't there.
   await filterButton(page).click();
+  const departments = () =>
+    control(page, 'filter-field-department').evaluateAll((boxes) =>
+      boxes.map((box) => (box as HTMLInputElement).value),
+    );
+  expect(await departments()).toEqual(['engineering', '']);
   await control(page, 'filter-text').fill('Bob');
   await expect(treeRows(page)).toHaveCount(0);
   await limit([alice, bob]);
@@ -263,6 +269,8 @@ test('the resources attribute limits the rows, under the reader’s own filter, 
   // Without the attribute, everything.
   await limit(null);
   await expect(treeRows(page)).toHaveText(PROJECTS_ROWS);
+  await filterButton(page).click();
+  expect(await departments()).toEqual(expect.arrayContaining(['engineering', 'design', '']));
 });
 
 test('done-when 9: grouping by department, with "No Department", collapsing on either grouping', async ({ page }) => {

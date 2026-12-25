@@ -1,6 +1,7 @@
 /**
  * End-to-end tests: <os-timeline> in the FastAPI demo host (examples/fastapi), in Chromium (spec §8), and its touch and
- * phone tests also in WebKit as an iPhone (the `mobile-safari` project).
+ * phone tests also in WebKit as an iPhone (the `mobile-safari` project). What the elements look like is checked in
+ * WebKit and Firefox too.
  *
  * The web server loads the sample data into a fresh SQLite file, around a fixed day, and serves it on a free port.
  * The sample's workspaces keep Berlin time, which the timeline shows; server and browser run in UTC (one test runs the
@@ -43,7 +44,9 @@ const reactPort = process.env.OS_E2E_REACT_PORT;
 const restartDb = join(dirname(db), 'restart.db');
 /** Seconds the `restart` project's streams run (tests/restart.spec.ts). */
 const RESTART_MAX_AGE = 2;
-const browser = { ...devices['Desktop Chrome'], viewport: { width: 1400, height: 800 } };
+const viewport = { width: 1400, height: 800 };
+const browser = { ...devices['Desktop Chrome'], viewport };
+const LOOK = /look\.spec\.ts$/;
 
 function demoHost(database: string, onPort: string, options = '') {
   const inbox = `http://127.0.0.1:${onPort}/demo/inbox`; // the host's own, which its sample's webhook delivers to
@@ -71,6 +74,9 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   projects: [
+    // What the elements look like, in each browser: first, on the sample data as it came.
+    { name: 'webkit', testMatch: LOOK, use: { ...devices['Desktop Safari'], deviceScaleFactor: 1, viewport } },
+    { name: 'firefox', testMatch: LOOK, use: { ...devices['Desktop Firefox'], viewport } },
     { name: 'chromium', testIgnore: /restart\.spec\.ts$/, use: browser },
     {
       name: 'restart',

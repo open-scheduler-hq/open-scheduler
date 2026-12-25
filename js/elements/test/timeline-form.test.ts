@@ -48,6 +48,7 @@ describe('openBookingForm', () => {
       seriesSaved: vi.fn(),
       seriesDeleted: vi.fn(),
       failed: vi.fn(),
+      drafted: vi.fn(),
     };
     const opened = openBookingForm({
       host: root,
@@ -135,6 +136,14 @@ describe('openBookingForm', () => {
     await opened.closed;
     expect(heard).toEqual([]);
     expect(handlers.saved).not.toHaveBeenCalled();
+  });
+
+  it('hands the form’s type and resources to the view as they change, and lets the page hear them too', () => {
+    const { opened, handlers } = open({ draft: { resources: [SCOPE] } });
+    const detail = { bookingType: 't', resources: [SCOPE] };
+    fire(opened.form, 'os-draft-change', detail);
+    expect(handlers.drafted).toHaveBeenCalledWith(detail);
+    expect(root.querySelector('dialog')?.open).toBe(true);
   });
 
   it('passes a load failure on, and stays open so the form can say what happened', () => {

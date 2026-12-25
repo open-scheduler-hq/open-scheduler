@@ -238,6 +238,7 @@ export class OsList extends HTMLElement {
       deleted: (id) => emit(this, 'os-booking-deleted', { id }),
       warned: (warnings) => this.#messages.warned(warnings),
       failed: (problem) => this.#messages.failed(problem),
+      streamed: () => emit(this, 'os-live-change', {}),
       settled: () => undefined,
     };
   }

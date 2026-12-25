@@ -209,7 +209,7 @@ jobs:
         run: |
           (cd js && pnpm install --frozen-lockfile)
           (cd examples/fastapi && uv sync)
-          (cd js/e2e && pnpm exec playwright install --with-deps chromium webkit)
+          (cd js/e2e && pnpm exec playwright install --with-deps chromium firefox webkit)
       - name: Build <os-timeline>
         working-directory: js
         run: pnpm build

@@ -40,17 +40,29 @@ const LOOK = [
   '--os-control-height',
   '--os-control-border',
   '--os-field',
+  '--os-ground',
+  '--os-accent',
   '--os-accent-text',
+  '--os-label-size',
+  '--os-label-weight',
   '--os-row-height',
   '--os-bar-radius',
   '--os-bar-tint',
+  '--os-bar-tint-hover',
   '--os-bar-edge',
+  '--os-bar-reach',
+  '--os-bar-name-position',
+  '--os-day-step',
+  '--os-form-head',
 ];
+/** The shading is drawn in pixels, so the timeline reads this one itself. */
+const READ = ['--os-day-step'];
 
 describe('the look’s properties', () => {
   it('are never set by an element, so each part keeps its own default until the page says otherwise', () => {
     for (const name of LOOK) {
-      expect(SHEETS, name).toContain(`var(${name}`);
+      if (READ.includes(name)) expect(own('os-timeline.ts'), name).toContain(`'${name}'`);
+      else expect(SHEETS, name).toContain(`var(${name}`);
       expect(SHEETS, name).not.toMatch(new RegExp(`[\\s{;]${name}\\s*:`));
     }
   });
@@ -60,7 +72,7 @@ describe('the look’s properties', () => {
     const same = (ours: string, theirs: string) => expect(ours.replace(/^0\./, '.')).toBe(theirs.replace(/^0\./, '.'));
     const fallback = (value: string) => /^var\(--[\w-]+, (.+)\)$/.exec(value)?.[1] ?? value;
     for (const theme of THEMES) {
-      for (const name of ['--b-widget-border-radius', '--b-widget-border-radius-large'])
+      for (const name of ['--b-primary', '--b-widget-border-radius', '--b-widget-border-radius-large'])
         same(fallback(declared(name, VIEWS)), declared(name, theme));
       // The fields' text stands as far from their sides as before, and in the middle of the height.
       same(declared('--flat', VIEWS).split(' ').at(-1) ?? '', declared('--b-text-field-outlined-input-padding', theme));

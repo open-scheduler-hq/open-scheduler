@@ -467,6 +467,13 @@ removal; it isn't in the TypeScript types), remove the stale rows, add the serve
 - **Ticks narrower than the view stretch** to fill it (3 px asked, 3.09 px drawn on a 1,145 px axis); wider ones
   scroll (`tickSize = 10` gave a 3,710 px scroll width). Bryntum fits them again when the element's width changes, so
   the year asks for 3 px and lets Bryntum widen them: a width computed when the view opens doesn't follow a resize.
+- **Fitting also gives each step of `timeResolution` a pixel** (`TimeAxisViewModel.calculateTickSize`): with a
+  resolution of a minute, a day is 1,440 px at the next layout. `suppressFit` switches all fitting off, which a week and
+  a month want; the year needs its days fitted, so the timeline replaces the model's `calculateTickSize` for it. A drag
+  sets the resolution to its type's: with a type booked by the minute, a year of 1,205 px was 525,600 px wide for a
+  moment when the window's width changed while the bar was held.
+- **`infiniteScroll` builds its span from the width** (about five screens around the date): made 1 px wide, as in a tab
+  in the background, it holds a few days, and the axis stands somewhere else once the element gets its width.
 - **A scheduler made while its element is hidden** (`display: none`) has one tick, stretched to the axis's width once
   it's shown (`tickSize` 1,105 px where the preset asks for 40), until the first `scrollToDate`.
 - **Hidden in the middle of a `scrollToDate`** and shown again, the axis has its scroll position back, but Bryntum
@@ -540,6 +547,9 @@ What we use of Calendar Community, and what building the two elements found beyo
 - **All-day:** an event's `allDay` field puts it in the all-day row. We set it when an entry runs from midnight to
   midnight in the workspace's zone (always for a `day` type), since Calendar shows a timed entry of whole days as a
   tall block in each day.
+- **A day's head:** the filled circle is `.b-selected-date`'s, the day the calendar is on; `.b-today` has a thin ring.
+  After Forward that is the new week's first day, which looks like today, so `calendar.css` gives today the circle and
+  the other the ring.
 - **The tooltip:** `features.eventTooltip` takes `renderer` (not `template`, as the Scheduler's does) and
   `titleRenderer`. Its tip has an Edit and a **Delete** tool; Delete removes the record from the store without asking
   anyone, so we turn both off with `tooltip: { tools: { edit: false, delete: false } }`.
@@ -693,6 +703,13 @@ tree row would change the tree that drops and filters work on). It uses only wha
   The dark files set their variables on `:root:not(.b-nothing), :host(:not(.b-nothing))`; ours sit on a plain
   `:host`, so they never compete. In the dark theme an element paints its own background (`--os-background`), since a
   page's text color and background would otherwise show through; a page's own rule on the element still wins.
+- **What a bar can't do, and what we do instead** (`styles.css`). A bar is at least 6 px wide
+  (`--b-sch-event-min-size`). `EventTooltip` looks for `.b-sch-event`, not its wrap, so ground that belongs to a narrow
+  bar (`--os-bar-reach`) is a pseudo-element of the bar itself, whose `overflow: clip` is lifted for it; Bryntum draws
+  its resize handles on the same `::before` and `::after` while the bar is hovered. A name that stays in view is plain
+  `position: sticky`: neither the bar nor its content is a scroll container (`overflow: clip`), so the time axis is the
+  one it sticks to. Two of our bars side by side can't cover each other's ground by `z-index`, as each wrap is a
+  stacking context (`contain: layout`), so `reach.ts` works out how much is free.
 - **A page's own look.** The optional properties (`--os-radius`, `--os-bar-tint`, …; M11 spec §4) reach Bryntum's parts
   through its own properties, without copying its defaults: `--b-text-field-input-height: var(--os-control-height,
   inherit)`, on an element inside the one the theme sets it on, is the theme's value until the page gives one. A row's

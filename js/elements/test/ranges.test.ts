@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import type { Grid, RangeRow } from '@open-scheduler/core';
 import { describe, expect, it } from 'vitest';
-import { rangeAt, rangesHtml, resolutionFor, tailsHtml } from '../src/ranges';
+import { inWholeDays, opensOn, rangeAt, rangesHtml, resolutionFor, tailsHtml } from '../src/ranges';
 
 const HOUR = 3_600_000;
 const AXIS = { start: new Date(2026, 11, 14), end: new Date(2026, 11, 15) };
@@ -18,6 +18,67 @@ function drawn(ranges: readonly RangeRow[], now?: Date, place = x, nowLabel?: st
     title: child.getAttribute('title'),
   }));
 }
+
+describe('inWholeDays', () => {
+  const range = (start: Date, end: Date, kind: RangeRow['kind'] = 'off', name = ''): RangeRow => ({
+    start,
+    end,
+    kind,
+    name,
+  });
+
+  it('keeps the days a row is closed all of: a weekend, not the nights before and after it', () => {
+    // Monday to Friday, eight to five; the 12th is a Saturday.
+    const week = [
+      range(at(10, 17), at(11, 8)),
+      range(at(11, 17), at(14, 8)),
+      range(at(14, 17), at(15, 8)),
+      range(at(15, 0), at(15, 8)),
+    ];
+    expect(inWholeDays(week)).toEqual([range(at(12, 0), at(14, 0))]);
+  });
+
+  it('adds up what closes a day, each part keeping its kind and name', () => {
+    const parts = [
+      range(at(14, 12), at(15, 0), 'exception', 'Stocktaking'),
+      range(at(13, 17), at(14, 12)),
+      range(at(16, 0), at(17, 0), 'holiday', 'Founding day'),
+    ];
+    expect(inWholeDays(parts)).toEqual([
+      range(at(14, 12), at(15, 0), 'exception', 'Stocktaking'),
+      range(at(14, 0), at(14, 12)),
+      range(at(16, 0), at(17, 0), 'holiday', 'Founding day'),
+    ]);
+  });
+
+  it('leaves a blocked period its times, and an open afternoon unshaded', () => {
+    const blocked = range(at(14, 9), at(14, 13), 'blocked', 'Inventory');
+    expect(inWholeDays([blocked, range(at(13, 17), at(14, 12)), range(at(14, 20), at(15, 12))])).toEqual([blocked]);
+  });
+});
+
+describe('opensOn', () => {
+  const off = (from: Date, to: Date, kind: RangeRow['kind'] = 'off'): RangeRow => ({
+    start: from,
+    end: to,
+    kind,
+    name: '',
+  });
+
+  it('is when the first row opens that day', () => {
+    const rows = [[off(at(13, 17), at(14, 9)), off(at(14, 17), at(15, 9))], [off(at(13, 20), at(14, 7, 30))]];
+    expect(opensOn(rows, AXIS)).toEqual(at(14, 7, 30));
+  });
+
+  it('is after a blocked morning or a holiday that ends that day, whatever order they come in', () => {
+    const rows = [[off(at(14, 7), at(14, 10), 'blocked'), off(at(13, 17), at(14, 8)), off(at(14, 12), at(14, 13))]];
+    expect(opensOn(rows, AXIS)).toEqual(at(14, 10));
+  });
+
+  it('leaves out rows that are open at midnight, that are closed all day, and that say nothing', () => {
+    expect(opensOn([[off(at(14, 17), at(15, 9))], [off(at(12, 0), at(16, 0), 'holiday')], []], AXIS)).toBeUndefined();
+  });
+});
 
 describe('rangesHtml', () => {
   it('draws each range clipped to the time axis, and nothing for ranges outside it', () => {

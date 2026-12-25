@@ -40,6 +40,7 @@ import type {
   EventModel,
   ProjectModelCommunity,
   ResourceModel,
+  SchedulerConfig,
   ViewPreset,
 } from '@bryntum/scheduler-community';
 import { Scheduler } from '@bryntum/scheduler-community';
@@ -121,6 +122,7 @@ import { Controls, timelineParts } from './controls';
 import { lastDay } from './days';
 import { openDialog } from './dialog';
 import { emit, type OsTimelineEventMap } from './events';
+import { filterChoices } from './filter-choices';
 import { type FilterChoices, FilterPanel } from './filter-panel';
 import { drawnDraft, type FormRequest } from './form/open';
 import { gestureOn } from './gesture';
@@ -135,8 +137,20 @@ import {
   type View,
 } from './options';
 import { viewPreset } from './presets';
-import { afterYear, covers, isoDate, loadWindow, opensAt, periodTitle, type Range, step, visibleRange } from './range';
-import { type Resolution, rangeAt, rangesHtml, resolutionFor, tailsHtml } from './ranges';
+import {
+  afterYear,
+  covers,
+  dayOpensAt,
+  isoDate,
+  loadWindow,
+  opensAt,
+  periodTitle,
+  type Range,
+  step,
+  visibleRange,
+} from './range';
+import { inWholeDays, opensOn, type Resolution, rangeAt, rangesHtml, resolutionFor, tailsHtml } from './ranges';
+import { type Ground, nearer, pixels, type Span } from './reach';
 import { RowHeight, TIMELINE_ROW } from './row-height';
 import { allowedOf, dialogTexts, ITEM_RIGHTS, isHandover } from './status';
 import { storeEvent } from './store';
@@ -170,6 +184,8 @@ const FILTER_ID = 'os-filter';
 const YEAR_RESOLUTION: Resolution = { unit: 'day', increment: 1 };
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
+/** The hour a day opens for that isn't today and whose rows have no opening hours. */
+const MORNING = 8;
 /** How often a move to a period scrolls before it leaves the view where it is (`#scrollTo`). */
 const SCROLL_TRIES = 8;
 
@@ -199,12 +215,31 @@ interface AxisColumn {
   updateHeaderAriaLabel: () => void;
 }
 
-/** The period a view opened on or moved to last, the day it was taken around, and the day it put first. */
+/** A bar as Bryntum is about to draw it. */
+type BarRender = Parameters<NonNullable<SchedulerConfig['eventRenderer']>>[0];
+
+/** A booking's time, as `reach.ts` reads it. */
+const spanOf = (event: Pick<EventModel, 'startDate' | 'endDate'>): Span => ({
+  start: Number(event.startDate ?? Number.NaN),
+  end: Number(event.endDate ?? Number.NaN),
+});
+
+/** What we use of Bryntum's time axis model that its typings leave out. */
+interface AxisModel {
+  availableSpace: number;
+  timeAxis: { visibleTickTimeSpan: number };
+  /** How wide a tick is, for the preset's width. */
+  calculateTickSize(size: number): number;
+}
+
+/** The period a view opened on or moved to last, the day it was taken around, and the day (or hour) it put first. */
 interface Opened {
   range: Range;
   around: Date | undefined;
   start: Date;
-  /** Whether the element has shown since: a scroll while it's hidden lands anywhere. */
+  /** Whether a read said when a day's rows open (`#hourOf`): it moves the day there once, not with each read after. */
+  read?: boolean;
+  /** Whether the element has shown since (`#roomy`): a scroll while it's hidden lands anywhere. */
   placed: boolean;
 }
 
@@ -285,6 +320,10 @@ export class OsTimeline extends HTMLElement {
   #narrow: Narrow | undefined;
   /** The height the page sets for a row, watched while the element is on a page (M11 spec §4). */
   #pageRow: RowHeight | undefined;
+  /** The page's properties read here rather than in the stylesheet, while the rows are drawn (`#pageValue`). */
+  readonly #pageValues = new Map<string, string>();
+  /** For each row drawn just now, what ground is beside its bars (`#groundOf`). */
+  readonly #grounds = new Map<string, (bar: Span) => Ground>();
   /** The UI plugins: the registry, the server's plugins and the translator with their texts (M4 spec §10). */
   readonly #plugins: ViewPlugins = new ViewPlugins(this.#pluginsHost());
   /** The edit path the views share (M5 spec §2.2): loads, edits, holds and the stream. */
@@ -458,6 +497,7 @@ export class OsTimeline extends HTMLElement {
       deleted: (id) => emit(this, 'os-booking-deleted', { id }),
       warned: (warnings) => this.#messages.warned(warnings),
       failed: (problem) => this.#messages.failed(problem),
+      streamed: () => emit(this, 'os-live-change', {}),
       settled: () => this.#refilterIfPending(),
     };
   }
@@ -732,7 +772,7 @@ export class OsTimeline extends HTMLElement {
       this.#scheduler = this.#createScheduler(options.view, visible);
       this.#resourceTip = this.#createResourceTip(this.#scheduler);
       this.#visible = visible;
-      const placed = this.#axisWidth(this.#scheduler) > 0;
+      const placed = this.#roomy(this.#scheduler);
       this.#opened = { range: visible, around: options.date, start: visible.start, placed };
       this.#refit();
       this.#axis = new ResizeObserver(() => this.#axisChanged());
@@ -907,14 +947,17 @@ export class OsTimeline extends HTMLElement {
           editable: false,
         },
       ],
-      eventRenderer: ({ eventRecord }: { eventRecord: EventModel }) =>
-        barHtml(
+      eventRenderer: (bar: BarRender) => {
+        const { eventRecord } = bar;
+        this.#reach(bar);
+        return barHtml(
           this.#plugins.barName(() => this.#bookingContext(eventRecord)) || (eventRecord.name ?? ''),
           eventRecord.get('seriesId'),
           StringHelper.encodeHtml,
           this.#barExtra(eventRecord),
           true,
-        ),
+        );
+      },
       features: {
         tree: true,
         cellEdit: false,
@@ -975,6 +1018,14 @@ export class OsTimeline extends HTMLElement {
     });
     scheduler.on('afterEventDrop', this.#snapToFinest);
     (scheduler.timeAxisColumn as unknown as AxisColumn).updateHeaderAriaLabel = this.#nameAxis;
+    // A year's days share its width. Bryntum gives them at least a pixel for each step of what a drag snaps to: 1440 px
+    // for a day while a bar booked by the minute is held, as soon as the element gets another width, and from then on.
+    const model = scheduler.timeAxisViewModel as unknown as AxisModel;
+    const tickSize = model.calculateTickSize.bind(model);
+    model.calculateTickSize = (size) =>
+      this.#view === 'year'
+        ? Math.max(size, model.availableSpace / model.timeAxis.visibleTickTimeSpan || 0) // nothing to share out yet
+        : tickSize(size);
     // Live changes to a bar wait while the user drags or resizes it (M3 spec §6.6). A drag that started ends in a drop
     // (valid or not, after its finalize), an abort or a reset; every resize ends in `eventResizeEnd` (docs/bryntum.md).
     scheduler.on({
@@ -993,6 +1044,9 @@ export class OsTimeline extends HTMLElement {
     // What a row shows depends on the bars it holds: a change to them applies the filter again (M5 spec §8.1).
     scheduler.eventStore.on('change', this.#refilterSoon);
     scheduler.assignmentStore.on('change', this.#refilterSoon);
+    // Before Bryntum draws what changed: it does on the same event, which comes before `change`.
+    scheduler.eventStore.on({ changePreCommit: this.#forgetGrounds, prio: 100 });
+    scheduler.assignmentStore.on({ changePreCommit: this.#forgetGrounds, prio: 100 });
     // An edit, a snap-back or a live change may change utilization: the strip reads again once they settle (§14).
     scheduler.eventStore.on('change', this.#utilizationChanged);
     scheduler.eventStore.on('change', this.#tailsChanged);
@@ -1175,6 +1229,7 @@ export class OsTimeline extends HTMLElement {
       this.#snapToFinest();
       this.#refreshTails(false);
       this.#repaintRanges();
+      this.#openedRead();
       this.#syncUtilization(true);
       this.#startLive();
       this.#renderToolbar();
@@ -1258,22 +1313,53 @@ export class OsTimeline extends HTMLElement {
 
   /**
    * Where a week or a month opens: on its first day, or as far on as it takes for `around`, the day it was taken
-   * around, to be on screen, and today where both fit (M5 spec §10). A day opens on its first hour.
+   * around, to be on screen, and today where both fit (M5 spec §10). A day opens on its first hour, or as far on as it
+   * takes for the hour that matters (`#hourOf`) and what follows it.
    */
   #opensAt(range: Range, around: Date | undefined): Date {
     const scheduler = this.#scheduler;
-    if (!scheduler || !around || (this.#view !== 'week' && this.#view !== 'month')) return range.start;
+    if (!scheduler || this.#view === 'year' || (!around && this.#view !== 'day')) return range.start;
     // Made while the element was hidden, the scheduler has one day as wide as the axis until its first move.
-    const day = Math.min(scheduler.tickSize, (scheduler.viewPreset as ViewPreset).tickWidth);
-    const fits = Math.floor(this.#axisWidth(scheduler) / day);
-    return opensAt(range, [this.#now(), around], fits);
+    const tick = Math.min(scheduler.tickSize, (scheduler.viewPreset as ViewPreset).tickWidth);
+    const fits = Math.floor(this.#axisWidth(scheduler) / tick);
+    if (this.#view === 'day') return dayOpensAt(range, this.#hourOf(range), fits);
+    return around ? opensAt(range, [this.#now(), around], fits) : range.start;
+  }
+
+  /** The hour of `day` to have on screen: now, when it's today; else when the first row opens; else the morning. */
+  #hourOf(day: Range): Date {
+    const now = this.#now();
+    if (day.start <= now && now < day.end) return now;
+    const shown = new Set(this.#options?.resources);
+    const rows = Object.entries(this.#ranges).filter(([id]) => shown.size === 0 || shown.has(id));
+    const opens = opensOn(
+      rows.map(([, ranges]) => ranges),
+      day,
+    );
+    return opens ?? new Date(day.start.getFullYear(), day.start.getMonth(), day.start.getDate(), MORNING);
+  }
+
+  /**
+   * After a read: a day opened before it goes to the hour the read gave it, its rows' opening hours or now in the
+   * workspace's zone, unless the user scrolled on. Once: a later read leaves the view where it is.
+   */
+  #openedRead(): void {
+    if (this.#view !== 'day' || !this.#opened || this.#opened.read) return;
+    this.#opened = { ...this.#opened, read: true };
+    this.#refit();
   }
 
   /** The period the view opened, while it's still where it opened, or on its way there: not once the user scrolled on. */
   #unmoved(): Opened | undefined {
     const [opened, anchor] = [this.#opened, this.#anchor()];
     if (!opened || !anchor) return undefined;
-    return this.#moving || !opened.placed || isoDate(anchor) === isoDate(opened.start) ? opened : undefined;
+    if (this.#moving || !opened.placed) return opened;
+    // A day's place is its hour. The anchor is half a tick on.
+    const stays =
+      this.#view === 'day'
+        ? Math.abs(anchor.getTime() - HOUR_MS / 2 - opened.start.getTime()) < HOUR_MS / 2
+        : isoDate(anchor) === isoDate(opened.start);
+    return stays ? opened : undefined;
   }
 
   /**
@@ -1287,6 +1373,15 @@ export class OsTimeline extends HTMLElement {
     if (beside > 0) this.#scrollbar = beside;
     // Bryntum measures its width in the page, whose own styles for scrollbars don't reach in here.
     return axis === 0 || beside > 0 ? axis : axis - (this.#scrollbar ?? DomHelper.scrollBarWidth);
+  }
+
+  /**
+   * Whether the axis has room for a day (a day view: an hour), so a period can be placed on it. A tab opened in the
+   * background may be drawn in a window of a pixel or two. Bryntum lays out no more than a few days around that, shows
+   * others of them once the window has its size, and that isn't the user scrolling on.
+   */
+  #roomy(scheduler: Scheduler): boolean {
+    return this.#axisWidth(scheduler) >= Math.min(scheduler.tickSize, (scheduler.viewPreset as ViewPreset).tickWidth);
   }
 
   /**
@@ -1350,7 +1445,7 @@ export class OsTimeline extends HTMLElement {
   /** Opens the period again for the axis's width now, unless the user scrolled on, or holds a bar over its days. */
   #refit(): void {
     const opened = this.#unmoved();
-    if (!opened || !this.#scheduler || this.#axisWidth(this.#scheduler) === 0) return;
+    if (!opened || !this.#scheduler || !this.#roomy(this.#scheduler)) return;
     if (gestureOn(this.#scheduler)) return;
     const start = this.#opensAt(opened.range, opened.around);
     if (opened.placed && start.getTime() === opened.start.getTime()) return;
@@ -1380,7 +1475,8 @@ export class OsTimeline extends HTMLElement {
     else void this.#scrollTo(start);
     this.#visible = { start, end: range.end };
     const inside = around && around >= range.start && around < range.end; // not after another first day of the week
-    this.#opened = { range, around: inside ? around : undefined, start, placed: this.#axisWidth(scheduler) > 0 };
+    const read = covers(this.#loaded, range); // its opening hours are known already
+    this.#opened = { range, around: inside ? around : undefined, start, read, placed: this.#roomy(scheduler) };
     this.#viewMoved = true;
     this.#snapToFinest();
     this.#dropOtherKind();
@@ -1399,9 +1495,10 @@ export class OsTimeline extends HTMLElement {
     const scheduler = this.#scheduler;
     const move = ++this.#move;
     const current = () => move === this.#move && this.#scheduler === scheduler; // not moved on, nor torn down
+    const near = (this.#view === 'day' ? HOUR_MS : DAY_MS) / 2;
     const there = () => {
       const shown = scheduler?.visibleDateRange as { startDate: Date } | undefined;
-      return !shown || Math.abs(shown.startDate.getTime() - start.getTime()) < DAY_MS / 2;
+      return !shown || Math.abs(shown.startDate.getTime() - start.getTime()) < near;
     };
     this.#moving = true;
     for (let tries = 0; tries < SCROLL_TRIES && scheduler && current(); tries++) {
@@ -1588,10 +1685,9 @@ export class OsTimeline extends HTMLElement {
     this.#viewSoon();
   }
 
-  /** The filter's choices: the fields of the tree's resource types, and the workspace's booking types. */
+  /** The filter's choices: the fields of the shown rows' resource types, and the workspace's booking types. */
   #filterChoices(): FilterChoices {
-    const read = this.#controller?.timeline;
-    return read ? { fields: filterFields(read), types: read.booking_types } : { fields: [], types: [] };
+    return filterChoices(this.#controller?.timeline, this.#options?.resources, this.#filter);
   }
 
   /** The user changed the filter in the panel. */
@@ -1850,9 +1946,8 @@ export class OsTimeline extends HTMLElement {
     this.#markDrawn(eventRecord);
   };
 
-  /** A drawn bar shows as the workspace's first type open to new bookings (M8 spec §7.3) until the form says otherwise. */
-  #markDrawn(record: EventModel): void {
-    const [type] = openTypes(this.#controller?.bookingTypes ?? []);
+  /** A drawn bar shows as the workspace's first type open to new bookings (M8 spec §7.3), then as the form's. */
+  #markDrawn(record: EventModel, type = openTypes(this.#controller?.bookingTypes ?? [])[0]): void {
     if (type) record.set({ bookingTypeId: type.id, name: type.name, eventColor: type.color });
   }
 
@@ -1896,7 +1991,6 @@ export class OsTimeline extends HTMLElement {
     }
     this.#markDrawn(eventRecord);
     const draft = drawnDraft({
-      typeId: controller.bookingTypes[0]?.id,
       resourceId: String(resourceRecord.id),
       start,
       end: doubleClicked ? start : end,
@@ -1919,6 +2013,7 @@ export class OsTimeline extends HTMLElement {
     const bar: Drawn | undefined = drawn && {
       id: String(drawn.id),
       discard: () => this.#removeBooking(String(drawn.id)),
+      typed: (typeId) => this.#markDrawn(drawn, this.#typeOf(typeId)),
     };
     this.#sheet.open(request, bar);
   }
@@ -2062,13 +2157,62 @@ export class OsTimeline extends HTMLElement {
     const axis = { start: startDate, end: endDate };
     const x = (date: Date) => scheduler.getCoordinateFromDate(date, true);
     const row = layer.dataset.row ?? '';
+    const ranges = this.#ranges[row] ?? [];
     // The strip lies over the shading (whose nights would stripe it), under the current-time line.
     layer.innerHTML =
-      rangesHtml(this.#ranges[row] ?? [], axis, x, undefined) +
+      rangesHtml(this.#wholeDays() ? inWholeDays(ranges) : ranges, axis, x, undefined) +
       this.#tailsHtml(scheduler, row, axis, x) +
       this.#stripHtml(scheduler, row, axis, x) +
       rangesHtml([], axis, x, this.#controller?.toDisplay(new Date()), this.#t('ui.now'));
   }
+
+  /**
+   * Whether the page wants a month and a year shaded by the day (`--os-day-step: 1`); a day and a week have room for
+   * the hours.
+   */
+  #wholeDays(): boolean {
+    return (this.#view === 'month' || this.#view === 'year') && this.#pageValue('--os-day-step') === '1';
+  }
+
+  /** What the page sets `property` to, `''` for nothing: read once for all rows and bars drawn together. */
+  #pageValue(property: string): string {
+    if (this.#pageValues.size === 0) queueMicrotask(() => this.#pageValues.clear());
+    let value = this.#pageValues.get(property);
+    if (value === undefined) {
+      value = getComputedStyle(this.#container).getPropertyValue(property).trim();
+      this.#pageValues.set(property, value);
+    }
+    return value;
+  }
+
+  /** With `--os-bar-reach`, a bar narrower than it is marked, with how much of the ground beside it is its own. */
+  #reach({ eventRecord, resourceRecord, renderData }: BarRender): void {
+    const reach = pixels(this.#pageValue('--os-bar-reach'));
+    const { width, wrapperCls, wrapperStyle } = renderData;
+    // Bryntum hands on a list of classes and a text of styles; its types also name what a renderer may put instead.
+    if (width >= reach || typeof wrapperCls === 'string' || typeof wrapperStyle !== 'string') return;
+    const bar = spanOf(eventRecord);
+    if (!(bar.end > bar.start)) return;
+    const beside = this.#groundOf(resourceRecord)(bar);
+    const free = (time: number) => Math.min(width * (time / (bar.end - bar.start)), reach);
+    const [before, after] = [free(beside.before), free(beside.after)];
+    wrapperCls.add('os-slim');
+    renderData.wrapperStyle = `${wrapperStyle};--free-before:${before}px;--free-after:${after}px`;
+  }
+
+  /** The ground beside a row's bars: worked out once for all of them drawn together, and again after a change. */
+  #groundOf(row: BarRender['resourceRecord']): (bar: Span) => Ground {
+    if (this.#grounds.size === 0) queueMicrotask(this.#forgetGrounds);
+    const key = String(row.id);
+    let ground = this.#grounds.get(key);
+    if (!ground) {
+      ground = nearer(row.events.map(spanOf));
+      this.#grounds.set(key, ground);
+    }
+    return ground;
+  }
+
+  readonly #forgetGrounds = (): void => this.#grounds.clear();
 
   /** Every row's layer again: after a load, and every minute for the current-time line. Bryntum's rows stay as they are. */
   #repaintRanges = (): void => {

@@ -26,15 +26,19 @@
 }
 
 /* The look's own properties (M11 spec §4) are not set here: `--os-radius`, `--os-control-height`,
-   `--os-control-border`, `--os-field`, `--os-accent-text`, `--os-row-height`, `--os-bar-radius`, `--os-bar-tint` and
-   `--os-bar-edge`. Each has its default where it's used, as the parts differ, so a page that sets none sees no change
-   (js/e2e/tests/look.spec.ts holds the values from before). Where Bryntum or the browser has the default, a rule
-   falls back to theirs: `inherit` takes the value from the element around it, `revert` the browser's own look, and a
-   helper such as `--bar-fill`, made from an unset property, is no value at all, so its `var()` takes the second. */
+   `--os-control-border`, `--os-field`, `--os-ground`, `--os-accent`, `--os-accent-text`, `--os-label-size`,
+   `--os-label-weight`, `--os-row-height`, `--os-bar-radius`, `--os-bar-tint`, `--os-bar-tint-hover`, `--os-bar-edge`,
+   `--os-bar-reach`, `--os-bar-name-position`, `--os-day-step` (os-timeline.ts reads that one) and `--os-form-head`.
+   Each has its default where it's used, as the parts differ, so a page that sets none sees no change
+   (js/e2e/tests/look.spec.ts holds the values from before). Where Bryntum or the browser has the default, a rule falls
+   back to theirs: `inherit` takes the value from the element around it, `revert` the browser's own look, and a helper
+   such as `--bar-fill`, made from an unset property, is no value at all, so its `var()` takes the second. */
 
-/* Bryntum's menus, tooltips, pickers and fields: their corners are Svalbard's until the page sets its own. They stand
-   here since Bryntum works out other properties from them on the host (test/look.test.ts compares the defaults). */
+/* Bryntum's menus, tooltips, pickers and fields: their color and corners are Svalbard's until the page sets its own.
+   A bar's color is its type's, which Bryntum sets on the bar. They stand here since Bryntum works out other properties
+   from them on the host (test/look.test.ts compares the defaults). */
 :host(:not(.b-nothing)) {
+  --b-primary: var(--os-accent, var(--b-color-blue));
   --b-widget-border-radius: var(--os-radius, 0.6em);
   --b-widget-border-radius-large: var(--os-radius, 1.2em);
 }
@@ -50,6 +54,28 @@
   --b-text-field-outlined-background: var(--os-field, inherit);
   --b-text-field-outlined-hover-background: var(--os-field, inherit);
   --b-text-field-outlined-focus-background: var(--os-field, inherit);
+}
+
+/* What the rows, the days and their heads lie on; every other row of a list and a month's weekends a shade off it. */
+.os-root {
+  --shade: color-mix(in srgb, var(--os-ground), var(--os-text) 3%);
+  --b-panel-background: var(--os-ground, inherit);
+  --b-grid-background: var(--os-ground, inherit);
+  --b-grid-cell-background: var(--os-ground, inherit);
+  --b-grid-header-background: var(--os-ground, inherit);
+  --b-day-view-background: var(--os-ground, inherit);
+  --b-stripe-even-color: var(--os-ground, inherit);
+  --b-stripe-odd-color: var(--shade, inherit);
+  --b-month-view-non-working-day-background: var(--shade, inherit);
+}
+
+/* The browser's boxes to tick, and the line around the control in use, in the page's color. */
+:host {
+  accent-color: var(--os-accent, inherit);
+}
+
+:is(.os-toolbar, .os-dialog, .os-comment, .osf) :is(button, input, select, textarea, a):focus-visible:not(.b-widget *) {
+  outline-color: var(--os-accent, revert);
 }
 
 :host([hidden]) {
@@ -92,6 +118,13 @@
 
 .b-scheduler .b-sch-event-content {
   container-type: inline-size;
+}
+
+/* With `--os-bar-name-position: sticky`, a name stays at the view's start while its bar runs on, and goes with the
+   bar's end. */
+.b-scheduler .b-sch-event-content > :is(.os-bar-name, .os-bar-lines) {
+  position: var(--os-bar-name-position, static);
+  inset-inline-start: 0.35em;
 }
 
 /* A bar too narrow for a letter and an ellipsis shows its color alone, as in a year; its tooltip names it. */
@@ -153,22 +186,25 @@
 }
 
 /* A bar's fill, as strong as the page says (`--os-bar-tint`), and 16% stronger under the pointer, as Bryntum's in
-   light mode. On Bryntum's own class, so its rules for a hovered and a selected bar still win. */
+   light mode, or as strong as `--os-bar-tint-hover` says. On Bryntum's own class, so its rules for a hovered and a
+   selected bar still win. */
 .b-style-tonal {
   --bar-fill: color-mix(in srgb, var(--b-primary) var(--os-bar-tint), var(--b-mix));
-  --bar-fill-hover: color-mix(in srgb, var(--b-primary) calc(var(--os-bar-tint) + 16%), var(--b-mix));
+  --bar-hover: calc(var(--os-bar-tint) + 16%);
+  --bar-fill-hover: color-mix(in srgb, var(--b-primary) var(--os-bar-tint-hover, var(--bar-hover)), var(--b-mix));
   --b-sch-event-background: var(--bar-fill, var(--b-sch-event-tonal-background));
   --b-sch-event-hover-background: var(--bar-fill-hover, var(--b-sch-event-tonal-hover-background));
 }
 
-/* The edge at a bar's start, in its type's color, which the name makes room for: a shadow, so a request keeps its
-   dashed line around, and a bar of a few pixels in a year stays as wide as its days. Not on a block whose
-   type is hidden, nor on another workspace's booking, which stays secondary, nor on a loan that's out, which has an
-   edge of its own. */
+/* The edge at a bar's start, in its type's color, which the name makes room for: a little darker, or lighter in dark
+   mode, so it stands out from the ground at 3:1 or more for a yellow as for a violet (test/other-bars.test.ts measures
+   it). A shadow, so a request keeps its dashed line around, and a bar of a few pixels in a year stays as wide as its
+   days. Not on a block whose type is hidden, nor on another workspace's booking, which stays secondary, nor on a loan
+   that's out, which has an edge of its own. */
 .b-scheduler
   :where(.b-sch-event-wrap:not(.os-busy, .os-private, .os-other, .os-checked-out))
   .b-sch-event:where(:not(.os-busy, .os-private, .os-other, .os-checked-out)) {
-  --bar-edge: inset var(--os-bar-edge) 0 0 color-mix(in srgb, var(--b-primary) 80%, transparent);
+  --bar-edge: inset var(--os-bar-edge) 0 0 color-mix(in srgb, var(--b-primary) 75%, var(--b-opposite));
   --bar-room: calc(0.35em + var(--os-bar-edge)) 0.35em;
   --b-sch-event-padding-inline: var(--bar-room, 0.35em);
   box-shadow: var(--bar-edge, var(--b-sch-event-box-shadow));
@@ -198,14 +234,16 @@
 }
 
 /* Another workspace's booking the user may view: its type's color, faded; the tooltip names the workspace. Only the
-   fill fades (`--os-other-opacity`): faded with it, its text read at about 3:1. The text is the type's color mixed
-   into the element's (`--os-other-text-color`), at least 4.5:1 on the fill in light and dark, and in normal weight,
-   so the bar stays secondary to the workspace's own (test/other-bars.test.ts measures it). */
+   fill fades (`--os-other-opacity`; `--os-other-tint` is its color's share): faded with it, its text read at about 3:1.
+   The text is the type's color mixed into the element's (`--os-other-text-color`), at least 4.5:1 on the fill in light
+   and dark, and in normal weight, so the bar stays secondary to the workspace's own (test/other-bars.test.ts measures
+   it). */
 .b-sch-event-wrap.os-other .b-sch-event,
 .b-sch-event.os-other {
   background-color: color-mix(
     in srgb,
-    color-mix(in srgb, var(--b-primary) 14%, var(--b-mix)) calc(var(--os-other-opacity, 0.6) * 100%),
+    color-mix(in srgb, var(--b-primary) var(--os-other-tint, 14%), var(--b-mix))
+      calc(var(--os-other-opacity, 0.6) * 100%),
     transparent
   );
   color: var(--os-other-text-color, color-mix(in srgb, var(--b-primary) 30%, var(--os-text)));
@@ -262,6 +300,41 @@
       var(--os-tentative-stripe, light-dark(rgb(255 255 255 / 45%), rgb(0 0 0 / 35%))) 0 6px,
       transparent 6px 12px
     );
+}
+
+/* An hour is 4 px of a week. With `--os-bar-reach`, a bar narrower than that answers the pointer over so much of its
+   row, itself in the middle, as far as the ground is nearer to it than to the next bar (reach.ts). What is drawn stays
+   as wide as its time, in its type's full color, as there is no name to read on it. The ground is the bar's `::before`,
+   which Bryntum's handle would take: they have no room on such a bar, whose ends still are dragged. */
+.b-scheduler .b-sch-event-wrap.os-slim > .b-sch-event {
+  overflow: visible;
+}
+
+.b-scheduler .b-sch-event-wrap.os-slim > .b-sch-event::before {
+  --reach: calc((var(--os-bar-reach) - 100%) / 2);
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline: calc(-1 * clamp(0px, var(--reach), var(--free-before)))
+    calc(-1 * clamp(0px, var(--reach), var(--free-after)));
+  width: auto;
+  height: auto;
+  background: none;
+  opacity: 1;
+  translate: none;
+  transition: none;
+}
+
+.b-scheduler .b-sch-event-wrap.os-slim > .b-sch-event::after {
+  content: none;
+}
+
+.b-sch-event-wrap.b-style-tonal.os-slim {
+  --b-sch-event-background: color-mix(in srgb, var(--b-primary) 75%, var(--b-opposite));
+}
+
+.b-sch-event-wrap.b-style-tonal.os-slim:is(:hover, .b-hover, .b-selected) {
+  --b-sch-event-background: color-mix(in srgb, var(--b-primary) 45%, var(--b-opposite));
 }
 
 /* The list's row of a tentative booking, and its mark beside the status. */
@@ -671,8 +744,10 @@
 }
 
 .os-controls select {
+  --wide: calc(var(--os-control-height) * 0 + 0.9em - 1px);
+  --side: var(--wide, 6px);
   min-height: var(--os-control-height, 32px);
-  padding: 2px 6px;
+  padding: 2px var(--side);
   background-color: var(--os-field, var(--os-surface));
 }
 
@@ -683,7 +758,8 @@
 .os-dialog-body :is(input:not([type="checkbox"], [type="radio"]), select, textarea),
 .os-filter-panel input[type="search"] {
   --field-border: 1px solid var(--os-control-border);
-  --field-padding: calc(var(--os-radius) * 0 + 4px) calc(var(--os-radius) * 0 + 8px);
+  --side: calc(var(--os-radius) * 0 + 0.9em - 1px);
+  --field-padding: calc(var(--os-radius) * 0 + 4px) var(--side);
   --field-text: color-mix(in srgb, var(--os-text) 100%, var(--os-field));
   min-height: var(--os-control-height, revert);
   padding: var(--field-padding, revert);
@@ -702,11 +778,44 @@
   background-color: var(--os-surface-hover);
 }
 
+/* A list of choices, once the page sets the controls' height: Safari on a Mac draws one of its own height and corners
+   until it has no look of its own, and the arrow goes with that, so ours stands in its place, in every browser alike.
+   `appearance` takes no length: with one it falls back to `none`, its first value. In the system's own colors, which
+   leave no gradient, the browser's look stays. */
+:is(.os-controls, .os-dialog-body, .osf) select:not([multiple]):not([size]):not(.b-widget *) {
+  --half: calc(var(--os-control-height) * 0 + 50%);
+  --arrow:
+    linear-gradient(45deg, transparent var(--half), var(--os-text-muted) var(--half)),
+    linear-gradient(135deg, var(--os-text-muted) var(--half), transparent var(--half));
+  --arrow-room: calc(var(--os-control-height) * 0 + 28px);
+  appearance: var(--os-control-height, revert);
+  padding-inline-end: var(--arrow-room, var(--side, revert));
+  background-image: var(--arrow, none);
+  background-position:
+    right 13px center,
+    right 9px center;
+  background-repeat: no-repeat;
+  background-size: 4px 4px;
+}
+
+:is(.os-controls, .os-dialog-body, .osf) select:not([multiple]):not([size]):not(.b-widget *):dir(rtl) {
+  background-position:
+    left 9px center,
+    left 13px center;
+}
+
+@media (forced-colors: active) {
+  :is(.os-controls, .os-dialog-body, .osf) select:not([multiple]):not([size]):not(.b-widget *) {
+    appearance: revert;
+  }
+}
+
 /* A toggle that is on (Utilization). */
 .os-toolbar-button[aria-pressed="true"] {
-  border-color: var(--os-text-muted);
+  --on: var(--os-accent, var(--os-text-muted));
+  border-color: var(--on);
   background-color: var(--os-surface-hover);
-  box-shadow: inset 0 0 0 1px var(--os-text-muted);
+  box-shadow: inset 0 0 0 1px var(--on);
 }
 
 /* The system's colors drop the shadow: a wider border says it there. */
@@ -762,6 +871,7 @@
 
 .os-nav .os-toolbar-button[name="back"],
 .os-nav .os-toolbar-button[name="forward"] {
+  min-width: var(--os-control-height, auto); /* square, once the page sets the height */
   padding: 2px 8px;
 }
 

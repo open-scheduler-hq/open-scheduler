@@ -6,6 +6,7 @@ import { expect, type Locator, type Page, type Response, test } from '@playwrigh
 import {
   type Booking,
   bar,
+  bookedByTheMinute,
   box,
   create,
   nextWrite,
@@ -316,6 +317,36 @@ test('a year too narrow for its days scrolls, and a new width leaves a drag in i
   await page.mouse.move(at.x + 21, at.y, { steps: 4 }); // a week, of 3 px a day
   const moved = await drop(page);
   expect(moved.start.slice(0, 10)).toBe('2026-11-08'); // midnight on the 9th in Berlin
+});
+
+test('a year keeps its days’ width while a bar booked by the minute is held, and after', async ({ page }) => {
+  await bookedByTheMinute(page);
+  const target = await openWith(page, 'year', WEEKS);
+  const drawn = () => axis(page).evaluate((node) => [node.scrollWidth, node.clientWidth]);
+  const [before] = await drawn();
+  const at = await stillCenter(page, target);
+  await axis(page).evaluate((node) => {
+    const widths: number[] = [];
+    Object.assign(window, { widths });
+    const look = () => {
+      widths.push(node.scrollWidth);
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  const widest = () => page.evaluate(() => Math.max(...(window as unknown as { widths: number[] }).widths));
+  await hold(page, at, { x: at.x + 10, y: at.y });
+  await page.setViewportSize({ width: 1400, height: HEIGHT + 100 });
+  await page.waitForTimeout(600);
+  expect((await drawn())[0]).toBe(before);
+  await setWidth(page, 1500);
+  const [wide, shown] = await drawn();
+  expect(wide).toBe(shown); // the year fits, as it does without a bar held
+  await page.mouse.up();
+  await page.waitForTimeout(600);
+  expect(writes).toEqual([]);
+  expect(await drawn()).toEqual([wide, shown]);
+  expect(await widest()).toBeLessThanOrEqual(wide ?? 0); // nor for a moment
 });
 
 test('a page scrolled sideways leaves a drag alone', async ({ page }) => {

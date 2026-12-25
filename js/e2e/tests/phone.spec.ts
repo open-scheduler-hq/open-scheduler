@@ -45,8 +45,60 @@ async function viewChoices(page: Page): Promise<string[]> {
     .evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value));
 }
 
+const two = (value: number) => String(value).padStart(2, '0');
+/** Every day of a year as the form writes it in English. */
+const DATES = Array.from({ length: 365 }, (_, at) => {
+  const day = new Date(Date.UTC(2026, 0, 1 + at));
+  return `${two(day.getUTCMonth() + 1)}/${two(day.getUTCDate())}/2026`;
+});
+
 test.describe('a phone-sized page', () => {
   test.use({ viewport: PHONE });
+
+  test('in 16 px text, which Safari on an iPhone doesn’t zoom into, the form’s date and time show whole', async ({
+    page,
+  }) => {
+    await open(page, THIS_WEEK);
+    await page.goto('/demo/form?locale=en');
+    await page.locator('#new').click();
+    const form = page.locator('os-booking-form');
+    await expect(form.locator('.osf-clock').first()).toBeVisible();
+    const [date, clock] = [
+      form.locator('.osf-date .b-field-inner').first(),
+      form.locator('.osf-clock .b-field-inner').first(),
+    ];
+    // As wide as a dialog leaves the form on a phone of 390 px, where the two share a row, and on one of 320 px.
+    for (const [width, rows] of [
+      [342, 1],
+      [272, 2],
+    ] as const) {
+      await form.evaluate((element, px) => Object.assign(element.style, { fontSize: '16px', width: `${px}px` }), width);
+      for (const field of [date, clock]) {
+        const [outer, last] = [await box(field), await box(field.locator('.b-field-trigger:visible').last())];
+        expect(last.x + last.width, `${width}`).toBeLessThanOrEqual(outer.x + outer.width);
+      }
+      // Whatever the day: some are wider than others. Both widths are whole pixels, rounded.
+      const cut = await date
+        .locator('input')
+        .first()
+        .evaluate((element, texts) => {
+          const input = element as HTMLInputElement;
+          const was = input.value;
+          const over = texts.map((text) => {
+            input.value = text;
+            return input.scrollWidth - input.clientWidth;
+          });
+          input.value = was;
+          return Math.max(...over);
+        }, DATES);
+      expect(cut, `${width}`).toBeLessThanOrEqual(1);
+      // The time is Bryntum's own element: a box for the hour, one for the minutes, and AM or PM.
+      const [time, last] = [await box(clock.locator('bry-time')), await box(clock.locator('bry-time button').last())];
+      expect(last.x + last.width, `${width}`).toBeLessThanOrEqual(time.x + time.width);
+      const [first, second] = [await box(date), await box(clock)];
+      expect(second.y < first.y + first.height, `${width}`).toBe(rows === 1);
+    }
+  });
 
   test('done-when 17: the timeline’s toolbar is one ⋯ menu with every control and plugin button', async ({ page }) => {
     await open(page, THIS_WEEK);

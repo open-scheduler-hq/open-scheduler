@@ -29,6 +29,7 @@ import {
   networkProblem,
   newDraft,
   type OnConflict,
+  openTypes,
   type PickerValue,
   type Problem,
   ProblemError,
@@ -88,6 +89,11 @@ function plainSeries(series: Series | SeriesWrite): Series {
 export type FormAction = StatusAction | HandoverAction | 'delete';
 /** A series' button (spec §7.3). */
 export type FormSeriesAction = StatusAction | 'delete';
+
+/** Whether a type has rules about who may book: `allowed_users`, and a plugin's, whose kind may say so (M10 §3.8). */
+function refusesUsers(type: BookingType): boolean {
+  return type.rules.some((rule) => rule.kind === 'allowed_users' || rule.kind === 'plugin');
+}
 
 /** A write's answer as stored: without the write's `warnings` and `usage`. */
 function storedOf(write: BookingWrite): Booking {
@@ -226,10 +232,8 @@ export class FormModel {
   #readRefused(): void {
     if (this.state !== 'ready' || this.#draft === undefined) return;
     const type = this.type;
-    // `allowed_users` rules, and plugin rules, whose kinds may answer which resources they refuse (M10 spec §3.8)
-    const ruled = type?.rules.some((rule) => rule.kind === 'allowed_users' || rule.kind === 'plugin') ?? false;
-    const user = this.bookedFor ?? this.timeline.user.id;
-    const key = ruled && type ? `${type.id}|${user}` : '';
+    const user = this.#checkedUser;
+    const key = type && refusesUsers(type) ? `${type.id}|${user}` : '';
     if (key === this.#refusedKey) return;
     this.#refusedKey = key;
     const had = this.refused.size > 0;
@@ -238,23 +242,64 @@ export class FormModel {
       if (had) queueMicrotask(() => this.#changed());
       return;
     }
-    const asked = key;
+    void this.#refusedBy(type.id, user).then((refused) => {
+      if (key !== this.#refusedKey || !refused) return; // a failed read marks nothing
+      this.refused = refused;
+      this.#changed();
+    });
+  }
+
+  /** Whom the type's user rules are asked about: whom the booking is for, else the user. */
+  get #checkedUser(): string {
+    return this.bookedFor ?? this.timeline.user.id;
+  }
+
+  /** The tree's resources the type's rules refuse `user`, as `refused` keeps them; undefined when the read fails. */
+  async #refusedBy(typeId: string, user: string): Promise<Map<string, boolean> | undefined> {
     const params = {
       path: { workspace_id: this.timeline.workspace.id },
-      query: { booking_type_id: type.id, user },
+      query: { booking_type_id: typeId, user },
     };
-    this.controller.client.GET('/v1/workspaces/{workspace_id}/allowed-resources', { params }).then(
-      (answer) => {
-        if (asked !== this.#refusedKey || !answer.data) return;
-        // One entry per rule: a resource any rule rejects is refused, whichever comes last.
-        const refused = new Map<string, boolean>();
-        for (const r of answer.data.refused)
-          refused.set(r.resource_id, r.reject || refused.get(r.resource_id) === true);
-        this.refused = refused;
-        this.#changed();
-      },
-      () => undefined, // a failed read marks nothing
-    );
+    const answer = await this.controller.client
+      .GET('/v1/workspaces/{workspace_id}/allowed-resources', { params })
+      .catch(() => undefined);
+    if (!answer?.data) return undefined;
+    // One entry per rule: a resource any rule rejects is refused, whichever comes last.
+    const refused = new Map<string, boolean>();
+    for (const r of answer.data.refused) refused.set(r.resource_id, r.reject || refused.get(r.resource_id) === true);
+    return refused;
+  }
+
+  /**
+   * A new booking whose type the host didn't name starts with the first type its user can book its resources with: one
+   * that takes them and whose rules refuse none of them (without resources: not every one it takes). The first type of
+   * all may be one only a few may book, and the form then opened on a refusal though the next would do. With no such
+   * type the draft keeps the first.
+   */
+  async #startType(read: Timeline): Promise<void> {
+    const open = openTypes(read.booking_types);
+    if (open.some((type) => type.id === this.#options.init.bookingTypeId)) return;
+    const wanted = new Set(this.draft.resources.map((allocation) => allocation.resourceId));
+    const inTree = new Set(read.nodes.map((node) => node.resource_id));
+    const user = this.#checkedUser;
+    for (const type of open) {
+      const kinds = type.resource_type_ids ?? [];
+      const takes = read.resources.filter(
+        (resource) => inTree.has(resource.id) && (kinds.length === 0 || kinds.includes(resource.resource_type_id)),
+      );
+      const picked = wanted.size === 0 ? takes : takes.filter((resource) => wanted.has(resource.id));
+      if (picked.length < wanted.size) continue;
+      const refused = refusesUsers(type) ? await this.#refusedBy(type.id, user) : undefined;
+      const free = picked.filter((resource) => refused?.get(resource.id) !== true);
+      const fits = !refused || free.length >= (wanted.size || 1);
+      if (fits && type.id !== this.draft.bookingTypeId) this.#draft = this.#fresh(read, type.id);
+      if (type.id === this.draft.bookingTypeId) {
+        // Asked already, also when the draft stays with it because no other fits.
+        this.refused = refused ?? new Map();
+        this.#refusedKey = refused ? `${type.id}|${user}` : '';
+      }
+      if (fits) return;
+    }
   }
 
   /**
@@ -283,6 +328,7 @@ export class FormModel {
       this.stored = inRead ?? fetched;
       this.allowed = inRead ? (read.allowed[inRead.id] ?? []) : [];
       this.#draft = this.stored ? storedDraft(this.stored) : this.#fresh(read);
+      if (!this.stored) await this.#startType(read);
       // A new booking's repeat from its draft, once the draft's start is placed (M9 spec §4.5).
       if (!this.stored && init.rule) this.repeat = repeatOf(init.rule, this.#draft.start, read.workspace.time_zone);
       this.state = 'ready';
@@ -386,12 +432,12 @@ export class FormModel {
    * A new booking: the attributes' values, its times on the type's grid (an hour from now when none are given, from the
    * minute: the pickers show no seconds, and a type with any times has no grid to round them off).
    */
-  #fresh(read: Timeline): Draft {
+  #fresh(read: Timeline, typeId: string | undefined = this.#options.init.bookingTypeId): Draft {
     const { init } = this.#options;
     const start = init.start ?? new Date(Math.floor(this.#now().getTime() / 60_000) * 60_000);
     const end = init.end ?? new Date(start.getTime() + HOUR_MS);
     const draft = newDraft(read.booking_types, {
-      ...(init.bookingTypeId === undefined ? {} : { bookingTypeId: init.bookingTypeId }),
+      ...(typeId === undefined ? {} : { bookingTypeId: typeId }),
       resources: init.resources ?? [],
       start,
       end,

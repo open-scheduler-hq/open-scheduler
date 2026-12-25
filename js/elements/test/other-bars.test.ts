@@ -164,17 +164,25 @@ const COLORS = [
 ];
 
 /** The fill and text of an entry `rule` draws for a type of `primary`, over `ground`, as the stylesheet says them. */
-function bar(rule: Map<string, string>, primary: Rgb, ground: Rgb, scheme: Scheme): { fill: Rgb; text: Rgb } {
+function bar(
+  rule: Map<string, string>,
+  primary: Rgb,
+  ground: Rgb,
+  scheme: Scheme,
+  set: { tint?: number; opacity?: number } = {},
+): { fill: Rgb; text: Rgb } {
   const background = rule.get('background-color') ?? '';
-  const tint = /color-mix\(in srgb, var\(--b-primary\) (\d+)%, var\(--b-mix\)\)/.exec(background);
+  const tint = /color-mix\(in srgb, var\(--b-primary\) var\(--os-other-tint, (\d+)%\), var\(--b-mix\)\)/.exec(
+    background,
+  );
   const fade = /var\(--os-other-opacity, ([\d.]+)\)/.exec(background);
   const themeMix = /--b-mix\s*:\s*(light-dark\([^;]*\));/.exec(THEME)?.[1] ?? '';
   if (!tint || !fade || !themeMix) throw new Error(`the fill isn't a faded tint: ${background}`);
-  const tinted = mix(primary, Number(tint[1]) / 100, color(side(themeMix, scheme)));
+  const tinted = mix(primary, (set.tint ?? Number(tint[1])) / 100, color(side(themeMix, scheme)));
   const text = /color-mix\(in srgb, var\(--b-primary\) (\d+)%, var\(--os-text\)\)/.exec(rule.get('color') ?? '');
   if (!text) throw new Error(`the text isn't the type's color in the element's: ${rule.get('color')}`);
   return {
-    fill: over(tinted, Number(fade[1]), ground),
+    fill: over(tinted, set.opacity ?? Number(fade[1]), ground),
     text: mix(primary, Number(text[1]) / 100, color(side(hostToken('--os-text'), scheme))),
   };
 }
@@ -206,6 +214,22 @@ describe('another workspace’s bars', () => {
       expect(worst?.ratio, JSON.stringify(worst)).toBeGreaterThanOrEqual(4.5);
     });
   }
+
+  it('read as well where a page fades them less and tints them more, up to the 22% the guide names', () => {
+    for (const scheme of ['light', 'dark'] as const) {
+      const worst = worstOf(
+        COLORS.flatMap((primary) =>
+          grounds(scheme).flatMap((ground) =>
+            [0.6, 1].map((opacity) => {
+              const { fill, text } = bar(OTHER, hex(primary), ground, scheme, { tint: 22, opacity });
+              return { primary, ground, under: scheme, ratio: contrast(text, fill) };
+            }),
+          ),
+        ),
+      );
+      expect(worst?.ratio, JSON.stringify(worst)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
 
   it('stay secondary: a fainter fill than the workspace’s own bars, and text in normal weight', () => {
     const fade = /var\(--os-other-opacity, ([\d.]+)\)/.exec(OTHER.get('background-color') ?? '');
@@ -456,11 +480,41 @@ describe('the workspace’s own entries', () => {
     const fills = (rule: Map<string, string>) => ['--bar-fill', '--bar-fill-hover'].map((name) => rule.get(name));
     expect(fills(declarations('.b-style-tonal'))).toEqual([
       'color-mix(in srgb, var(--b-primary) var(--os-bar-tint), var(--b-mix))',
-      'color-mix(in srgb, var(--b-primary) calc(var(--os-bar-tint) + 16%), var(--b-mix))',
+      'color-mix(in srgb, var(--b-primary) var(--os-bar-tint-hover, var(--bar-hover)), var(--b-mix))',
     ]);
+    expect(declarations('.b-style-tonal').get('--bar-hover')).toBe('calc(var(--os-bar-tint) + 16%)');
     const entry = ':where(.b-cal-event-wrap).b-colorize, :where(.b-cal-event-wrap) .b-colorize';
     expect(fills(declarations(entry, CALENDAR))).toEqual(fills(declarations('.b-style-tonal')));
+    expect(declarations(entry, CALENDAR).get('--bar-hover')).toBe(declarations('.b-style-tonal').get('--bar-hover'));
   });
+
+  // The strongest a page may name in `--os-bar-tint` and `--os-bar-tint-hover` for names that read.
+  for (const scheme of ['light', 'dark'] as const) {
+    it(`read at 4.5:1 or more in ${scheme} mode on 38% of the type’s color, at rest and under the pointer`, () => {
+      const share = ownShare(ownBar().get('--b-sch-event-color'));
+      const worst = worstOf(
+        COLORS.map((primary) => {
+          const ground = tint(hex(primary), 0.38, scheme);
+          return { primary, ground, ratio: contrast(mix(hex(primary), share, opposite(scheme)), ground) };
+        }),
+      );
+      expect(worst?.ratio, JSON.stringify(worst)).toBeGreaterThanOrEqual(4.5);
+    });
+
+    it(`stand out from the ground in ${scheme} mode by the edge at their start, and a narrow bar by all of it`, () => {
+      const slim = declarations('.b-sch-event-wrap.b-style-tonal.os-slim').get('--b-sch-event-background');
+      const edge = /color-mix\(.+\)$/.exec(/--bar-edge: ([^;]+);/.exec(CSS.replace(/\s+/g, ' '))?.[1] ?? '')?.[0];
+      expect(edge).toBe(slim);
+      // An admin's black or white type is less than 3:1 from a black or white page; its name still reads.
+      const worst = worstOf(
+        COLORS.slice(0, 17).map((primary) => {
+          const ground = neutral(100, scheme);
+          return { primary, ground, ratio: contrast(mix(hex(primary), ownShare(edge), opposite(scheme)), ground) };
+        }),
+      );
+      expect(worst?.ratio, JSON.stringify(worst)).toBeGreaterThanOrEqual(3);
+    });
+  }
 
   for (const scheme of ['light', 'dark'] as const) {
     it(`read at 4.5:1 or more in ${scheme} mode with the page’s own tint, up to the 22% the guide names`, () => {

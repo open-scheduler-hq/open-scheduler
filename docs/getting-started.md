@@ -1288,6 +1288,7 @@ It dispatches DOM events that bubble out of its shadow root:
 | `os-view-change` | `{ view, date, start, end, visibleStart, visibleEnd, groupBy, utilization }`: the user (or the page) moved or scrolled the view, grouped the rows another way, or turned the utilization strip on or off; `utilization` is `off`, `percent` or `left` (section 16) |
 | `os-filter-change` | `{ filter }`: the user changed the filter, or another workspace dropped parts it doesn't have (section 16) |
 | `os-new-booking` | `{ resources, start, end }` (`Date`s; the same twice for a double click): the user drew a new booking and the form is about to open. A page with a form of its own calls `event.preventDefault()`: the element then opens nothing and takes the drawn bar off. `<os-calendar>` sends it too |
+| `os-live-change` | `{}`: a change arrived on the element's stream (the user's own come back on it too), or the element caught up after the stream was down. For what your page shows beside it, so that it needs no stream of its own; several may follow each other quickly. `<os-list>` and `<os-calendar>` send it too |
 
 ```js
 document.querySelector('os-timeline').addEventListener('os-booking-saved', (event) => {
@@ -1589,7 +1590,8 @@ Plugins receive everything, since they run inside your app.
 `<os-timeline>` and `<os-calendar>` draw a private block as a read-only grey bar with its label, and another
 workspace's booking as a read-only, faded bar whose tooltip names its workspace. Neither opens the editor or the menu.
 Their colours come from `--os-private-color`, `--os-private-border-color`, `--os-private-text-color`,
-`--os-other-opacity` (the faded bar's fill; its text doesn't fade, and reads at 4.5:1 or more in light and dark) and
+`--os-other-opacity` (the faded bar's fill; its text doesn't fade, and reads at 4.5:1 or more in light and dark),
+`--os-other-tint` (how much of its type's color that fill carries: `14%`; up to `22%` its text keeps 4.5:1) and
 `--os-other-text-color`.
 
 ## 11. Events and live updates
@@ -3433,14 +3435,23 @@ leaves its parts as they are.
 | Property | Without it | What it sets |
 |---|---|---|
 | `--os-radius` | 4 to 8 px, by part; Bryntum's own in its parts | The corners of buttons, fields, the form's lists, menus, tooltips, panels, dialogs, messages and `<os-balances>`' cards. A length with its unit: `0px`, not `0` |
-| `--os-control-height` | 32 px (28 px for the filter panel's search); Bryntum's own in its date, time and filter fields | The height of buttons, pickers and fields. A length with its unit. Safari on a Mac draws a list of choices in a height and with corners of its own |
+| `--os-control-height` | 32 px (28 px for the filter panel's search); Bryntum's own in its date, time and filter fields | The height of buttons, pickers and fields. A length with its unit. With it, a list of choices has the elements' own arrow in place of the browser's, so Safari on a Mac gives it this height and these corners too |
 | `--os-control-border` | `--os-line`; Bryntum's own in its fields | The color of the lines around buttons, pickers, fields and the form's lists |
 | `--os-field` | `--os-surface`; Bryntum's own in its fields, none in the form's lists | The ground of fields, of the toolbar's pickers and of the form's lists |
+| `--os-ground` | white; `#1a1a1a` in the dark | What the rows, the days and their heads lie on, in the timeline, the calendar and the list, where every other row is a shade off it, as a month's weekends are |
+| `--os-accent` | Bryntum's blue, `#1e88e5`, in its parts; the browser's in ours | The color of what is chosen or in use: today in the calendar, the day picked in a date field, a ticked box, a button that is on, the line around the field you're in |
 | `--os-accent-text` | `#fff` | The text on the primary buttons, which `--os-form-accent` paints |
+| `--os-label-size` | the form's own size | The size of the names over the booking form's fields |
+| `--os-label-weight` | 600 | Their weight |
 | `--os-row-height` | 60 px on the timeline, 45 px in the list | The height of a row, and of the bars with it. A length with its unit. Names on a narrow screen take two lines, which need 40 px; so does a bar with a project under its name, which needs 52 px, or 60 px with the utilization strip |
 | `--os-bar-radius` | 0.5em on the timeline, 5 px in the calendar | The corners of a booking's bar |
-| `--os-bar-tint` | 14 % (dark: 20 %) on the timeline; the calendar's own shades | How much of its type's color a bar carries, as a percentage with its sign (`16%`); under the pointer it carries 16 points more. Up to 22 %, names read at 4.5:1 or more, in both themes. Selected bars, and those of other workspaces, keep their own |
+| `--os-bar-tint` | 14 % (dark: 20 %) on the timeline; the calendar's own shades | How much of its type's color a bar carries, as a percentage with its sign (`16%`); under the pointer it carries 16 points more. Up to 38 %, names read at 4.5:1 or more, in both themes: from 22 % on, set the next one too. Selected bars, and those of other workspaces, keep their own |
+| `--os-bar-tint-hover` | 16 points more than `--os-bar-tint` | How much of its type's color a bar carries under the pointer; with `--os-bar-tint` |
 | `--os-bar-edge` | none; 4 px on the calendar's day and week blocks | The width of an edge in the type's color at a bar's start. Not on a private or busy bar, one from another workspace, or a loan that's out, which has its own |
+| `--os-bar-reach` | none | On the timeline, the least width a bar answers the pointer over, in pixels (`24px`): an hour is 4 px of a week. The ground beside a narrower bar is then the bar's too, up to half way to the next one; the bar itself stays as wide as its time, and is drawn in its type's full color, so keep it to `24px` or less: wider bars have room for a name |
+| `--os-bar-name-position` | `static` | `sticky` keeps a bar's name in view on the timeline when the bar's start is scrolled away |
+| `--os-day-step` | off-time at its hours | `1` draws the timeline's off-time in whole days in a month and a year, where an hour is a pixel or two: weekends, holidays and other days without a working hour, from line to line. Blocked periods keep their times |
+| `--os-form-head` | `flex` | `none` leaves out the title in `<os-booking-form>`, for a dialog of yours that has one |
 
 ```css
 os-timeline,
@@ -3451,6 +3462,8 @@ os-list {
   --os-row-height: 48px;
   --os-bar-tint: 16%;
   --os-bar-edge: 3px;
+  --os-bar-reach: 24px;
+  --os-bar-name-position: sticky;
 }
 ```
 

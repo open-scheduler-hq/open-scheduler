@@ -30,6 +30,12 @@ export interface OsTimelineEventMap {
   /** Something else failed, e.g. loading the timeline. */
   'os-error': { problem: Problem; message: string };
   /**
+   * The stream of changes brought something (one's own changes come back on it too), or was away and the element read
+   * again: a page that shows more of the workspace beside the element reads that again, instead of holding a stream of
+   * its own. It comes for each message, so a page waits for a burst to end.
+   */
+  'os-live-change': Record<string, never>;
+  /**
    * The view, its visible range, the grouping or the utilization strip changed (M5 spec §2.1, §14), not at the first
    * render. `date` is the day the view's period is taken from, as the `date` attribute takes it; `start` and `end` are
    * that whole period (the day, week, month or year the title names), after a move and after a scroll alike;
@@ -98,6 +104,7 @@ export interface OsListEventMap {
   'os-series-deleted': OsTimelineEventMap['os-series-deleted'];
   'os-booking-rejected': OsTimelineEventMap['os-booking-rejected'];
   'os-error': OsTimelineEventMap['os-error'];
+  'os-live-change': OsTimelineEventMap['os-live-change'];
   /**
    * The window moved (Back, Forward, Today, or `from` and `to`), not at the first render (Decision 12): `date` is its
    * first day, `start` and `end` the instants its first day starts and its last day ends (in the display zone),
@@ -117,6 +124,7 @@ export interface OsCalendarEventMap {
   'os-series-deleted': OsTimelineEventMap['os-series-deleted'];
   'os-booking-rejected': OsTimelineEventMap['os-booking-rejected'];
   'os-error': OsTimelineEventMap['os-error'];
+  'os-live-change': OsTimelineEventMap['os-live-change'];
   /**
    * The view or its range changed (Decision 12), not at the first render: `date` is the calendar's day, as the `date`
    * attribute takes it; `start` and `end` the whole period the title names, as the timeline's are; `visibleStart` and
@@ -170,6 +178,7 @@ declare global {
     'os-series-saved': CustomEvent<OsTimelineEventMap['os-series-saved']>;
     'os-series-deleted': CustomEvent<OsTimelineEventMap['os-series-deleted']>;
     'os-error': CustomEvent<OsTimelineEventMap['os-error']>;
+    'os-live-change': CustomEvent<OsTimelineEventMap['os-live-change']>;
     'os-view-change': CustomEvent<
       OsTimelineEventMap['os-view-change'] | OsListEventMap['os-view-change'] | OsCalendarEventMap['os-view-change']
     >;

@@ -363,6 +363,41 @@ test('a drawn entry shows the name and colour of the type its form starts with, 
   }
 });
 
+test('the filled circle in a day’s head is today’s; the day the calendar is on a week later looks different', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date('2027-04-21T10:00:00Z')); // a Wednesday
+  await openPage(page, CALENDAR, 'locale=en&view=week', 'Bob', 'os-calendar');
+  const head = (date: string) =>
+    page.locator(`os-calendar .b-day-view .b-cal-cell-header[data-header-date="${date}"] .b-day-name-date`);
+  // Still: the circle fades in and out.
+  const look = (date: string) =>
+    head(date).evaluate((node) => {
+      for (const animation of node.getAnimations()) animation.finish();
+      const { backgroundColor, borderTopWidth } = getComputedStyle(node);
+      return { filled: !/^(transparent|rgba\(.*, 0\))$/.test(backgroundColor), ring: borderTopWidth !== '0px' };
+    });
+  await expect(head('2027-04-21')).toBeVisible();
+  expect(await look('2027-04-21')).toEqual({ filled: true, ring: true });
+  expect(await look('2027-04-22')).toEqual({ filled: false, ring: false });
+  await control(page, 'forward').click();
+  await expect(head('2027-04-28')).toBeVisible();
+  // The calendar is on the week's first day now.
+  const week = ['04-25', '04-26', '04-27', '04-28', '04-29', '04-30', '05-01'].map((day) => `2027-${day}`);
+  const looks = await Promise.all(week.map(look));
+  expect(looks.filter(({ filled }) => filled)).toEqual([]);
+  expect(looks.filter(({ ring }) => ring)).toHaveLength(1);
+  // Today keeps its own when the calendar is on another day of its week.
+  await page.goto(`${CALENDAR}?locale=en&view=week&date=2027-04-22`);
+  await expect(head('2027-04-22')).toBeVisible();
+  expect(await look('2027-04-21')).toEqual({ filled: true, ring: true });
+  expect(await look('2027-04-22')).toEqual({ filled: false, ring: true });
+  // In the system's own colors nothing is filled: the two rings differ.
+  await page.emulateMedia({ forcedColors: 'active' });
+  const line = (date: string) => head(date).evaluate((node) => getComputedStyle(node).borderTopStyle);
+  expect([await line('2027-04-21'), await line('2027-04-22')]).toEqual(['solid', 'dotted']);
+});
+
 test('os-view-change names the whole month, and the weeks around it that show', async ({ page }) => {
   await openPage(page, CALENDAR, LAB_WEEK, 'Alice', 'os-calendar');
   await listen(page, 'os-view-change');

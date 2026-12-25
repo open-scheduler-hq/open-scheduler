@@ -20,8 +20,9 @@
   min-width: 0;
 }
 
+/* The form's own title. A page whose dialog around the form has one sets `--os-form-head: none`. */
 .osf-head {
-  display: flex;
+  display: var(--os-form-head, flex);
   align-items: center;
   gap: 8px;
 }
@@ -47,7 +48,14 @@
 
 .osf-field > span,
 .osf fieldset > legend {
-  font-weight: 600;
+  font-size: var(--os-label-size, inherit);
+  font-weight: var(--os-label-weight, 600);
+}
+
+/* The browser sets a group's name in by 2 px, beside the fields' names above and below it. */
+.osf fieldset > legend {
+  --flush: calc(var(--os-control-height) * 0);
+  padding-inline: var(--flush, revert);
 }
 
 .osf fieldset {
@@ -62,8 +70,10 @@
 .osf :is(input:not([type="checkbox"], [type="radio"]), select, textarea):not(.b-widget *) {
   box-sizing: border-box;
   width: 100%;
+  --wide: calc(var(--os-control-height) * 0 + 0.9em - 1px); /* as far in as Bryntum's: they draw their line on top */
+  --side: var(--wide, 8px);
   min-height: var(--os-control-height, 32px);
-  padding: 4px 8px;
+  padding: 4px var(--side);
   border: 1px solid var(--os-control-border, var(--os-line));
   border-radius: var(--os-radius, 4px);
   font: inherit;
@@ -312,13 +322,28 @@
 }
 
 /* A form under 600 px of its own width, on a phone or in a narrow column (M5 spec §16.1): one column, each time's
-   caption on a row of its own above its date and time. */
+   caption on a row of its own above its date and time. The two share a row half and half. In 16 px text on a phone
+   "04:30 PM" and its arrows need more than half, and on the smallest phone each needs a row. */
 .osf.os-narrow .osf-time {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  display: flex;
+  flex-wrap: wrap;
 }
 
 .osf.os-narrow .osf-time > span {
-  grid-column: 1 / -1;
+  flex: none;
+  width: 100%;
+}
+
+.osf.os-narrow .osf-time > .osf-cell {
+  flex: 1 1 0;
+}
+
+.osf.os-narrow .osf-cell:has(> .osf-date) {
+  min-width: 9.2em;
+}
+
+.osf.os-narrow .osf-cell:has(> .osf-clock) {
+  min-width: 11.6em;
 }
 
 /* Whatever the form hides (rows the search leaves out, controls the user may not use): last, and more specific than

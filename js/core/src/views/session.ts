@@ -59,6 +59,11 @@ export interface SessionHost {
   failed(problem: Problem): void;
   /** An edit was answered or a hold ended: a filter that waited may apply. */
   settled(): void;
+  /**
+   * The stream brought changes, or lost its place and the view read again: `os-live-change`, for a page that shows more
+   * of the workspace than the view does.
+   */
+  streamed?(): void;
 }
 
 /** How the session follows the stream: core's `subscribe`, or a test's. */
@@ -301,7 +306,9 @@ export class ViewSession {
       controller.workspaceId,
       {
         ops: (seq, ops) => {
-          if (current()) this.#applyChange(controller, controller.apply(seq, ops));
+          if (!current()) return;
+          this.#applyChange(controller, controller.apply(seq, ops));
+          this.#host.streamed?.();
         },
         status: (online) => {
           if (current()) this.#host.offline(!online);
@@ -367,6 +374,7 @@ export class ViewSession {
     if (!(await this.#host.load('reload'))) throw new Error('the view did not load');
     const seq = controller.lastSeq;
     if (seq === undefined) throw new Error('the view did not load');
+    this.#host.streamed?.();
     return seq;
   }
 

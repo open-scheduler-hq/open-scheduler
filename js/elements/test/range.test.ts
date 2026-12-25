@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   afterYear,
   covers,
+  dayOpensAt,
   isoDate,
   loadWindow,
   MAX_WINDOW_DAYS,
@@ -61,6 +62,35 @@ describe('opensAt', () => {
   it('counts calendar days across a clock change', () => {
     const march = { start: day(2026, 3, 1), end: day(2026, 4, 1) }; // Berlin and New York both change in March
     expect(opensAt(march, [day(2026, 3, 31, 12)], 25)).toEqual(day(2026, 3, 7));
+  });
+});
+
+describe('dayOpensAt', () => {
+  const wednesday = { start: day(2026, 12, 16), end: day(2026, 12, 17) };
+
+  it('is midnight while the hour and a working day after it fit on screen', () => {
+    expect(dayOpensAt(wednesday, day(2026, 12, 16, 8), 16)).toEqual(day(2026, 12, 16));
+    expect(dayOpensAt(wednesday, day(2026, 12, 16, 14), 24)).toEqual(day(2026, 12, 16));
+  });
+
+  it('is as far on as the hour and the ones after it need', () => {
+    expect(dayOpensAt(wednesday, day(2026, 12, 16, 8), 11)).toEqual(day(2026, 12, 16, 5));
+    expect(dayOpensAt(wednesday, day(2026, 12, 16, 10), 16)).toEqual(day(2026, 12, 16, 2));
+  });
+
+  it('puts the hour first where fewer than that fit, by the whole hour', () => {
+    expect(dayOpensAt(wednesday, day(2026, 12, 16, 8), 3)).toEqual(day(2026, 12, 16, 8));
+    expect(dayOpensAt(wednesday, new Date(2026, 11, 16, 14, 55), 3)).toEqual(day(2026, 12, 16, 14));
+  });
+
+  it('never shows the next day for it', () => {
+    expect(dayOpensAt(wednesday, day(2026, 12, 16, 23), 3)).toEqual(day(2026, 12, 16, 21));
+    expect(dayOpensAt(wednesday, day(2026, 12, 16, 20), 16)).toEqual(day(2026, 12, 16, 8));
+    expect(dayOpensAt(wednesday, day(2026, 12, 16, 20), 30)).toEqual(day(2026, 12, 16));
+  });
+
+  it('is midnight while the width isn’t known yet', () => {
+    expect(dayOpensAt(wednesday, day(2026, 12, 16, 8), 0)).toEqual(day(2026, 12, 16));
   });
 });
 

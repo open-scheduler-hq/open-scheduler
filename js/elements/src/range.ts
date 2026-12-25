@@ -66,6 +66,20 @@ export function opensAt(period: Range, days: readonly Date[], fits: number): Dat
   return start;
 }
 
+/** The hours after the one that matters that a day shows with it, where they fit: about a working day. */
+const HOURS_ON = 8;
+
+/**
+ * The first hour to show of `day` where only `fits` whole hours are on screen: midnight, or as far on as it takes for
+ * `matters` and the working day after it to be on screen; where fewer fit, `matters` comes first. Never past midnight.
+ */
+export function dayOpensAt(day: Range, matters: Date, fits: number): Date {
+  const { start } = day;
+  if (fits < 1) return start; // not laid out
+  const hour = Math.min(matters.getHours() + Math.min(HOURS_ON, fits), 24) - fits;
+  return new Date(start.getFullYear(), start.getMonth(), start.getDate(), Math.max(hour, 0));
+}
+
 /** The visible range in whole days plus a margin on each side, at most `MAX_WINDOW_DAYS` long. */
 export function loadWindow(view: View, visible: Range): Range {
   const margin = MARGIN_DAYS[view];

@@ -35,6 +35,8 @@ export interface OpenFormOptions {
   readonly seriesDeleted: (detail: OsBookingFormEventMap['os-series-deleted']) => void;
   /** The form couldn't load; it says so itself, and stays until the user closes it. */
   readonly failed: (detail: OsBookingFormEventMap['os-error']) => void;
+  /** The form's type or resources, at first and as the user changes them; the page hears of it too. */
+  readonly drafted?: (detail: OsBookingFormEventMap['os-draft-change']) => void;
 }
 
 export interface OpenForm {
@@ -89,12 +91,16 @@ export function openBookingForm(options: OpenFormOptions): OpenForm {
   });
   on('os-close', () => sheet.close());
   on('os-error', (detail) => options.failed(detail));
+  form.addEventListener('os-draft-change', (event) => {
+    options.drafted?.((event as CustomEvent<OsBookingFormEventMap['os-draft-change']>).detail);
+  });
   return { form, closed: sheet.closed, close: sheet.close };
 }
 
 /**
- * A drawn bar's booking (spec §6): the workspace's first type, the bar's row, and the instants of the times the bar
- * shows (`toUtc`: from the view's display zone). The form puts the times on the type's grid.
+ * A drawn bar's booking (spec §6): the bar's row, and the instants of the times the bar shows (`toUtc`: from the
+ * view's display zone). The form picks the type, the first the user can book the row with, unless `typeId` names one,
+ * and puts the times on the type's grid.
  */
 export function drawnDraft(bar: {
   readonly typeId?: string | undefined;

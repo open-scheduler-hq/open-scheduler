@@ -439,6 +439,16 @@ export async function onScreen(page: Page): Promise<[string, string]> {
   });
 }
 
+/** The workspace's bookings may start at any minute, as in Equipment & rooms ("Out of service" does). */
+export async function bookedByTheMinute(page: Page): Promise<void> {
+  await page.route('**/timeline?*', async (route) => {
+    const response = await route.fetch();
+    const read: { booking_types: Record<string, unknown>[] } = await response.json();
+    for (const type of read.booking_types) Object.assign(type, { granularity: 'minute', minute_step: 1 });
+    await route.fulfill({ response, json: read });
+  });
+}
+
 /** Whether all of `day` is on screen, once the view stands still. */
 export async function showsAllOf(page: Page, day: string): Promise<void> {
   const next = new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
