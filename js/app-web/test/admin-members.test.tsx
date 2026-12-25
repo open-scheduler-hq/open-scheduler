@@ -2,7 +2,8 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MemberOut } from '../src/api/types';
-import { adminApi, invitationOut, memberOut, namesRoutes, sent } from './admin';
+import { adminApi, invitationOut, keptBeyondThePage, memberOut, namesRoutes, sent } from './admin';
+import { choose, chosen, mouse } from './controls';
 import { type FakeRequest, type Handler, json, problem, refused } from './fake-api';
 import { renderApp, sessionOut, statusOut } from './render';
 
@@ -301,6 +302,26 @@ describe('the invitations', () => {
     expect(invitationRow(await invitationsTable(), 'judy@x.example')).toBeTruthy();
   });
 
+  it('invite with a mouse, the role and where it holds picked from their lists', async () => {
+    mouse();
+    const app = api({
+      'POST /api/app/v1/organization/invitations': (request) =>
+        json(invitationOut({ id: 'i-new', ...(request.body as { email: string }) }), 201),
+    });
+    renderApp('/o/a/admin/members', app);
+    fireEvent.change(await openInvite(), { target: { value: 'judy@x.example' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add a role' }));
+    const row = screen.getByRole('group', { name: 'Role 1' });
+    expect(chosen(within(row).getByLabelText('Role'))).toBe('Choose a role');
+    await choose(within(row).getByLabelText('Role'), 'Lab lead');
+    await choose(within(row).getByLabelText('Where'), 'Lab');
+    fireEvent.click(screen.getByRole('button', { name: 'Invite' }));
+    expect(await screen.findByText('Invitation emailed to judy@x.example.')).toBeTruthy();
+    expect(sent(app.requests, 'POST', '/api/app/v1/organization/invitations').map((request) => request.body)).toEqual([
+      { email: 'judy@x.example', groups: [], roles: [{ role_id: 'r-lab', workspace_id: 'w-lab' }] },
+    ]);
+  });
+
   it("make the link at once when email isn't set up, and show it only until the page is left", async () => {
     const app = api(
       {
@@ -319,8 +340,7 @@ describe('the invitations', () => {
     expect(link.value).toBe('https://x.example/invitation#code=abc');
     expect(sent(app.requests, 'POST', '/api/app/v1/organization/invitations/i-new/link')).toHaveLength(1);
     await waitFor(() => expect(rendered.location()).toBe('/o/a/admin/members'));
-    expect(JSON.stringify(window.history.state ?? null)).not.toContain('code=abc');
-    expect(JSON.stringify({ ...sessionStorage }) + JSON.stringify({ ...localStorage })).not.toContain('code=abc');
+    expect(keptBeyondThePage(rendered.location())).not.toContain('code=abc');
     fireEvent.click(screen.getByRole('link', { name: 'Groups' }));
     await screen.findByRole('heading', { name: 'Groups', level: 1 });
     fireEvent.click(screen.getByRole('link', { name: 'Members' }));
@@ -382,12 +402,14 @@ describe('the invitations', () => {
       'POST /api/app/v1/organization/invitations/{invitation_id}/link': () =>
         json({ link: 'https://x.example/invitation#code=new' }),
     });
-    renderApp('/o/a/admin/members', app);
+    const rendered = renderApp('/o/a/admin/members', app);
     fireEvent.click(
       within(invitationRow(await invitationsTable(), 'ivy@x.example')).getByRole('button', { name: 'New link' }),
     );
     const link = (await screen.findByLabelText('Invitation link for ivy@x.example')) as HTMLInputElement;
     expect(link.value).toBe('https://x.example/invitation#code=new');
+    expect(link.readOnly && !link.disabled).toBe(true); // it can be selected by hand where it can't be copied
+    expect(keptBeyondThePage(rendered.location())).not.toContain('code=new');
   });
 
   it('show a refused new link in its row', async () => {

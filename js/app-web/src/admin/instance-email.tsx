@@ -4,21 +4,27 @@
  * write-only; "Send a test email" sends one to the admin, whatever the source. Every write goes through the
  * confirmation the server may ask for; a save or removal rereads the status (the invitations' text depends on it).
  */
+import Button from '@mui/material/Button';
 import type { Problem } from '@open-scheduler/core';
-import { useRef, useState } from 'react';
+import { Fragment, useRef, useState } from 'react';
 import { problemOf, unwrap } from '../api/problems';
 import type { SmtpOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
+import { Facts } from '../reads/describe';
 import { useClients, useSession } from '../session/session';
 import { useConfirm } from '../settings/confirm';
+import { Actions } from '../ui/actions';
 import { ConfirmButton } from '../ui/confirm-button';
 import { Field, SelectField } from '../ui/field';
 import { Form } from '../ui/form';
 import { Loaded } from '../ui/loaded';
+import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
-import { useFocusLater } from './list';
+import { AfterForm } from './after-form';
+import { Lead, useFocusLater } from './list';
 import { refusalText } from './refusal';
+import { StatusLine } from './status-line';
 
 export const SECURITIES = ['starttls', 'tls', 'none'] as const;
 
@@ -113,13 +119,11 @@ export function InstanceEmailPage() {
 
   return (
     <Page title={t('app.instance.email')}>
-      <p className="list-note" role="status" tabIndex={-1} ref={statusLine}>
-        {note}
-      </p>
+      <StatusLine ref={statusLine}>{note}</StatusLine>
       {refusal && (
-        <p className="notice problem" role="alert">
-          {refusalText(translator, refusal)}
-        </p>
+        <Lead>
+          <Notice kind="error">{refusalText(translator, refusal)}</Notice>
+        </Lead>
       )}
       <Loaded loading={state.loading && !state.data} problem={state.problem} reload={state.reload}>
         {smtp && (
@@ -173,18 +177,18 @@ export function InstanceEmailPage() {
                 />
               </Form>
             )}
-            <div className="admin-toolbar">
-              <button type="button" className="button" onClick={() => void test()}>
-                {t('app.email.test')}
-              </button>
-              {smtp.source === 'saved' && (
-                <ConfirmButton
-                  label={t('app.email.remove')}
-                  confirm={t('app.email.removeConfirm')}
-                  onConfirm={() => void remove()}
-                />
-              )}
-            </div>
+            <AfterForm>
+              <Actions>
+                <Button onClick={() => void test()}>{t('app.email.test')}</Button>
+                {smtp.source === 'saved' && (
+                  <ConfirmButton
+                    label={t('app.email.remove')}
+                    confirm={t('app.email.removeConfirm')}
+                    onConfirm={() => void remove()}
+                  />
+                )}
+              </Actions>
+            </AfterForm>
           </>
         )}
       </Loaded>
@@ -206,15 +210,17 @@ function EnvironmentSmtp(props: { smtp: SmtpOut }) {
   ];
   return (
     <>
-      <p className="notice">{t('app.email.environment')}</p>
-      <dl className="facts">
+      <Lead>
+        <Notice kind="info">{t('app.email.environment')}</Notice>
+      </Lead>
+      <Facts>
         {rows.map(([label, value]) => (
-          <div key={label}>
+          <Fragment key={label}>
             <dt>{label}</dt>
             <dd>{value}</dd>
-          </div>
+          </Fragment>
         ))}
-      </dl>
+      </Facts>
     </>
   );
 }

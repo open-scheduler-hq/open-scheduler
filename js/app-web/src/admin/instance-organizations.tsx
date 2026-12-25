@@ -5,6 +5,7 @@
  * (how an organization whose admins are gone gets one back). Every write goes through the confirmation; one the admin
  * now owns rereads the session (it joins the switcher).
  */
+import Button from '@mui/material/Button';
 import { useState } from 'react';
 import { unwrap } from '../api/problems';
 import type { InstanceOrganizationOut } from '../api/types';
@@ -17,10 +18,12 @@ import { Field, TextAreaField } from '../ui/field';
 import { Form } from '../ui/form';
 import { Loaded, ShowMore } from '../ui/loaded';
 import { Page } from '../ui/page';
-import { ShownOnce } from '../ui/shown-once';
-import { AdminList, RowActions } from './list';
+import { AdminList, Lead, RowActions } from './list';
+import { NewCard } from './new-card';
+import { NewSecret } from './new-secret';
 import { type OwnerChoice, OwnerFields, ownerOf, useOwnerChoice } from './owner-fields';
 import { SearchBox } from './search';
+import { StatusLine } from './status-line';
 
 export const ORGANIZATIONS_PAGE = 50;
 
@@ -82,37 +85,31 @@ export function InstanceOrganizationsPage() {
 
   return (
     <Page title={t('app.instance.organizations')}>
-      <p className="list-note" role="status">
-        {note}
-      </p>
+      <StatusLine>{note}</StatusLine>
       {made && (
-        <ShownOnce
+        <NewSecret
           label={t('app.organizations.ownerLink', { email: made.email })}
           value={made.link}
           note={t('app.organizations.ownerLinkNote')}
         />
       )}
       {making ? (
-        <section className="admin-section">
+        <NewCard>
           <Form
             label={t('app.organizations.new')}
             onSubmit={create}
             submit={t('app.organizations.create')}
-            actions={
-              <button type="button" className="button" onClick={() => setMaking(false)}>
-                {t('app.cancel')}
-              </button>
-            }
+            actions={<Button onClick={() => setMaking(false)}>{t('app.cancel')}</Button>}
           >
             <Field name="name" label={t('app.organizations.name')} required maxLength={200} autoComplete="off" />
             <OwnerFields choice={choice} />
           </Form>
-        </section>
+        </NewCard>
       ) : (
-        <div className="admin-toolbar">
-          <button
-            type="button"
-            className="button primary"
+        <Lead>
+          <Button
+            variant="contained"
+            color="primary"
             onClick={() => {
               choice.setKind('user');
               choice.setPerson(null);
@@ -120,8 +117,8 @@ export function InstanceOrganizationsPage() {
             }}
           >
             {t('app.organizations.new')}
-          </button>
-        </div>
+          </Button>
+        </Lead>
       )}
       <SearchBox label={t('app.organizations.search')} onSearch={setQuery} />
       <Loaded loading={paged.loading && !paged.items} problem={paged.problem} reload={paged.reload}>
@@ -155,10 +152,8 @@ export function InstanceOrganizationsPage() {
           actions={(organization) => (
             <RowActions name={organization.name}>
               {(['rename', 'domains', 'owner'] as const).map((what) => (
-                <button
+                <Button
                   key={what}
-                  type="button"
-                  className="button"
                   onClick={() => {
                     setNote(null);
                     choice.setKind('user');
@@ -167,7 +162,7 @@ export function InstanceOrganizationsPage() {
                   }}
                 >
                   {t(`app.organizations.${what}`)}
-                </button>
+                </Button>
               ))}
             </RowActions>
           )}
@@ -214,11 +209,7 @@ function OrganizationDialog(props: {
       await confirm(() => unwrap(app.PATCH('/v1/instance/organizations/{organization_id}', { ...path, body }))),
     );
 
-  const cancel = (
-    <button type="button" className="button" onClick={props.onClose}>
-      {t('app.cancel')}
-    </button>
-  );
+  const cancel = <Button onClick={props.onClose}>{t('app.cancel')}</Button>;
 
   if (what === 'rename') {
     return (

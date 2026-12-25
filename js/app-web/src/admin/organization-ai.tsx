@@ -5,18 +5,22 @@
  * assistants then see, and a lower daily ceiling; "Test"; this month's and last month's use. Two sentences say what is
  * sent, with a link to the docs.
  */
+import Button from '@mui/material/Button';
 import { useRef, useState } from 'react';
 import { problemOf, unwrap } from '../api/problems';
 import type { AiProviderKind, AiSettingsIn, AiSettingsOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
+import { Actions } from '../ui/actions';
 import { CheckboxField, Field, SelectField } from '../ui/field';
 import { Form } from '../ui/form';
 import { Loaded } from '../ui/loaded';
+import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
+import { AfterForm } from './after-form';
 import {
-  AI_DOCS,
+  AiIntro,
   numberOf,
   PROVIDER_KINDS,
   providerLabel,
@@ -26,7 +30,9 @@ import {
   UseTable,
 } from './ai-parts';
 import { KeyFields } from './instance-ai';
-import { useFocusLater } from './list';
+import { Lead, useFocusLater } from './list';
+import { Part } from './part';
+import { StatusLine } from './status-line';
 
 type Mode = NonNullable<AiSettingsOut['mode']>;
 
@@ -103,37 +109,33 @@ export function OrganizationAiPage() {
 
   return (
     <Page title={t('app.admin.ai')}>
-      <p className="field-hint">
-        {t('app.ai.whatIsSent')}{' '}
-        <a href={AI_DOCS} target="_blank" rel="noreferrer">
-          {t('app.ai.docs')}
-        </a>
-      </p>
-      <p className="list-note" role="status" tabIndex={-1} ref={statusLine}>
-        {note}
-      </p>
+      <AiIntro>{t('app.ai.whatIsSent')}</AiIntro>
+      <StatusLine ref={statusLine}>{note}</StatusLine>
       <Loaded loading={state.loading && !state.data} problem={state.problem} reload={state.reload}>
         {settings && (
           <>
-            <EffectiveLine settings={settings} />
+            <Lead>
+              <EffectiveLine settings={settings} />
+            </Lead>
             <Form key={round} onSubmit={save} submit={t('app.save')}>
               <OrganizationFields settings={settings} />
             </Form>
-            <div className="admin-toolbar">
-              <button type="button" className="button" onClick={() => void test()}>
-                {t('app.ai.test')}
-              </button>
-            </div>
-            <TestOutcome tested={tested} />
+            <AfterForm>
+              <Actions>
+                <Button onClick={() => void test()}>{t('app.ai.test')}</Button>
+              </Actions>
+              <TestOutcome tested={tested} />
+            </AfterForm>
           </>
         )}
       </Loaded>
-      <h2>{t('app.ai.use')}</h2>
-      <Loaded loading={usage.loading && !usage.data} problem={usage.problem} reload={usage.reload}>
-        {usage.data && (
-          <UseTable rows={usage.data.months.map((item) => ({ ...item, key: `${item.month}-${item.feature}` }))} />
-        )}
-      </Loaded>
+      <Part title={t('app.ai.use')}>
+        <Loaded loading={usage.loading && !usage.data} problem={usage.problem} reload={usage.reload}>
+          {usage.data && (
+            <UseTable rows={usage.data.months.map((item) => ({ ...item, key: `${item.month}-${item.feature}` }))} />
+          )}
+        </Loaded>
+      </Part>
     </Page>
   );
 }
@@ -150,7 +152,7 @@ function EffectiveLine(props: { settings: AiSettingsOut }) {
           model: effective.model ?? '',
           source: t(`app.ai.source.${effective.mode}`),
         });
-  return <p className="notice">{text}</p>;
+  return <Notice kind="info">{text}</Notice>;
 }
 
 function OrganizationFields(props: { settings: AiSettingsOut }) {

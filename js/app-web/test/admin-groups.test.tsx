@@ -129,7 +129,8 @@ describe("a group's page", () => {
     renderApp('/o/a/admin/groups/g-crew', app);
     const list = await membersList();
     fireEvent.click(within(list).getByRole('button', { name: 'Remove Bob' }));
-    await waitFor(() => expect(names(screen.getByRole('list', { name: 'Members of the group' }))).toEqual([]));
+    expect(await screen.findByText('The group has no members.')).toBeTruthy();
+    expect(screen.queryByRole('list', { name: 'Members of the group' })).toBeNull();
     expect(sent(app.requests, 'PUT', '/api/app/v1/organization/groups/g-crew/members').map((r) => r.body)).toEqual([
       { user_ids: [] },
     ]);

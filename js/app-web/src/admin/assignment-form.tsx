@@ -3,14 +3,19 @@
  * whole organization or a workspace); either of the last two fixed by the page it's on. A refusal, `forbidden` with
  * the line on what an admin may give, shows in the form.
  */
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { unwrap } from '../api/problems';
 import type { PersonOut } from '../api/types';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
 import { SelectField } from '../ui/field';
-import { Form, useFormState } from '../ui/form';
+import { FieldTexts, useFieldParts } from '../ui/field-shell';
+import { Form } from '../ui/form';
 import { type AdminNames, memberName, type PrincipalOut, type RoleAssignmentOut, roleName } from './names';
+import { NewCard } from './new-card';
 import { PersonPicker } from './person-picker';
 import { adminNotes, formProblem } from './refusal';
 
@@ -68,86 +73,84 @@ export function AssignmentForm(props: {
   };
 
   return (
-    <Form
-      label={props.label ?? t('app.assignments.add')}
-      onSubmit={assign}
-      submit={t('app.assignments.submit')}
-      notes={adminNotes(t)}
-      codeFields={{ 'role_assignment.exists': 'role_id' }}
-      actions={
-        <button type="button" className="button" onClick={props.onCancel}>
-          {t('app.cancel')}
-        </button>
-      }
-    >
-      <SelectField
-        name="role_id"
-        label={t('app.assignments.role')}
-        options={[
-          { value: '', label: t('app.roles.choose') },
-          ...names.roles.map((item) => ({ value: item.id, label: roleName(t, item, names.roles) })),
-        ]}
-      />
-      {!props.principal && (
-        <>
-          <SelectField
-            name="kind"
-            label={t('app.assignments.who')}
-            value={kind}
-            onChange={(value) => {
-              setKind(value as Kind);
-              setPerson(null);
-            }}
-            options={[
-              ...(groups ? [{ value: 'group', label: t('app.assignments.kindGroup') }] : []),
-              { value: 'user', label: t('app.assignments.kindUser') },
-              { value: 'everyone', label: t('app.names.everyone') },
-            ]}
-          />
-          {kind === 'user' && <MemberField person={person} onPick={setPerson} />}
-          {kind === 'group' && (
-            <SelectField
-              name="group"
-              label={t('app.assignments.group')}
-              options={names.groups.map((group) => ({ value: group.id, label: group.name }))}
-            />
-          )}
-        </>
-      )}
-      {props.workspace === undefined && (
+    <NewCard>
+      <Form
+        label={props.label ?? t('app.assignments.add')}
+        onSubmit={assign}
+        submit={t('app.assignments.submit')}
+        notes={adminNotes(t)}
+        codeFields={{ 'role_assignment.exists': 'role_id' }}
+        actions={<Button onClick={props.onCancel}>{t('app.cancel')}</Button>}
+      >
         <SelectField
-          name="workspace_id"
-          label={t('app.assignments.where')}
+          name="role_id"
+          label={t('app.assignments.role')}
           options={[
-            { value: '', label: t('app.names.wholeOrganization') },
-            ...names.workspaces.map((workspace) => ({ value: workspace.id, label: workspace.name })),
+            { value: '', label: t('app.roles.choose') },
+            ...names.roles.map((item) => ({ value: item.id, label: roleName(t, item, names.roles) })),
           ]}
         />
-      )}
-    </Form>
+        {!props.principal && (
+          <>
+            <SelectField
+              name="kind"
+              label={t('app.assignments.who')}
+              value={kind}
+              onChange={(value) => {
+                setKind(value as Kind);
+                setPerson(null);
+              }}
+              options={[
+                ...(groups ? [{ value: 'group', label: t('app.assignments.kindGroup') }] : []),
+                { value: 'user', label: t('app.assignments.kindUser') },
+                { value: 'everyone', label: t('app.names.everyone') },
+              ]}
+            />
+            {kind === 'user' && <MemberField person={person} onPick={setPerson} />}
+            {kind === 'group' && (
+              <SelectField
+                name="group"
+                label={t('app.assignments.group')}
+                options={names.groups.map((group) => ({ value: group.id, label: group.name }))}
+              />
+            )}
+          </>
+        )}
+        {props.workspace === undefined && (
+          <SelectField
+            name="workspace_id"
+            label={t('app.assignments.where')}
+            options={[
+              { value: '', label: t('app.names.wholeOrganization') },
+              ...names.workspaces.map((workspace) => ({ value: workspace.id, label: workspace.name })),
+            ]}
+          />
+        )}
+      </Form>
+    </NewCard>
   );
 }
 
 /** The member picked, a field of the form (`person`), so "Pick a member." shows at it. */
 function MemberField(props: { person: PersonOut | null; onPick(person: PersonOut): void }) {
   const { t } = useI18n();
-  const { errors } = useFormState();
-  const error = props.person ? undefined : errors.person;
+  const refused = useFieldParts('person', undefined);
+  const parts = props.person ? { ...refused, error: undefined } : refused;
   return (
-    <div
-      className="field"
+    <Box
       data-field="person"
-      tabIndex={error ? -1 : undefined}
-      aria-invalid={error ? true : undefined}
+      tabIndex={parts.error ? -1 : undefined}
+      aria-invalid={parts.error ? true : undefined}
+      sx={{ '&:focus': { outline: 'none' } }}
     >
       <PersonPicker label={t('app.assignments.member')} onPick={props.onPick} />
       {props.person && (
-        <p className="picked">
+        <Typography variant="body2" sx={{ mt: 0.75, overflowWrap: 'anywhere' }}>
           {t('app.assignments.picked')}{' '}
           <strong>{memberName({ display_name: props.person.display_name, email: '' })}</strong>
-        </p>
+        </Typography>
       )}
-      {error && <p className="field-error">{error}</p>}
-    </div>
+      <FieldTexts parts={parts} />
+    </Box>
   );
 }

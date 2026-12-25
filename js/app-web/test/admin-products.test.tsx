@@ -4,6 +4,7 @@
  */
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { pluginOut } from './admin';
 import { type Handler, json } from './fake-api';
 import { renderApp, sessionOut } from './render';
 import { DESKS, world } from './shelf';
@@ -34,7 +35,10 @@ describe('Admin → Products', () => {
       },
     });
     renderApp('/o/a/admin/products', api);
-    fireEvent.click(await screen.findByRole('button', { name: 'Switch off' }));
+    const off = await screen.findByRole('button', { name: 'Switch off' });
+    const card = within(off.closest('li') as HTMLElement);
+    expect(card.getByRole('heading', { level: 2, name: 'Desks' })).toBeTruthy(); // under the page's own
+    fireEvent.click(off);
     fireEvent.click(screen.getByRole('button', { name: 'Yes, switch off' }));
     await waitFor(() => expect(sent).toEqual([{ method: 'PATCH', body: { enabled: false } }]));
     fireEvent.click(await screen.findByRole('button', { name: 'Delete the product’s data' })); // once the answer shows
@@ -44,6 +48,26 @@ describe('Admin → Products', () => {
     fireEvent.change(within(dialog).getByLabelText('Type the product’s name: Desks'), { target: { value: 'Desks' } });
     fireEvent.click(remove);
     await waitFor(() => expect(sent.at(-1)).toEqual({ method: 'DELETE', body: null }));
+  });
+
+  it('names a product once its plugin’s texts are read, and never by its message’s code', async () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const messages = { 'shelf.desks.name': 'Desks', 'shelf.desks.text': 'Who sits where.' };
+    const texts = () => held.then(() => json([pluginOut('shelf', { messages })]));
+    const named = { ...DESKS, name: 'shelf.desks.name', description: 'shelf.desks.text' };
+    const api = world({ tenantAdmin: true, products: [named], more: { 'GET /api/v1/plugins': texts } });
+    renderApp('/o/a/admin/products', api);
+    await screen.findByRole('heading', { level: 1, name: 'Products' });
+    await waitFor(() => expect(api.requests.some((request) => request.path === '/api/app/v1/products')).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 50)); // the products are there, their texts not
+    expect(screen.queryByText(/shelf\.desks/)).toBeNull();
+    release();
+    const card = within((await screen.findByText('Who sits where.')).closest('li') as HTMLElement);
+    expect(card.getByRole('heading', { level: 2, name: 'Desks' })).toBeTruthy();
+    expect(screen.queryByText(/shelf\.desks/)).toBeNull();
   });
 
   it('is for the organization’s administrators only', async () => {

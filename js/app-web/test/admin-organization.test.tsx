@@ -2,6 +2,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { adminApi, organizationOut, sent } from './admin';
+import { choose, chosen, mouse } from './controls';
 import { type FakeRequest, json, problem, refused } from './fake-api';
 import { renderApp, sessionOut } from './render';
 
@@ -66,6 +67,24 @@ describe("the organization's settings", () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Saved.')).toBeTruthy();
     expect(sent(app.requests, 'PATCH', PATH).map((request) => request.body)).toEqual([{ name: 'Acme Labs' }]);
+  });
+
+  it('are set with a mouse: the language and the second factor picked from their lists', async () => {
+    mouse();
+    const app = api();
+    renderApp('/o/a/admin/organization', app);
+    await form();
+    const language = screen.getByLabelText('Language');
+    expect(chosen(language)).toBe('Deutsch');
+    await choose(language, 'English');
+    await choose(screen.getByLabelText('Second factor'), 'Required for administrators');
+    expect(screen.getByText(/^You'll be asked to set up a second factor/)).toBeTruthy(); // before it is saved
+    fireEvent.change(screen.getByLabelText('Days an invitation lasts'), { target: { value: '14' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Saved.');
+    expect(sent(app.requests, 'PATCH', PATH).map((request) => request.body)).toEqual([
+      { language: 'en', require_2fa: 'admins', invitation_days: 14 },
+    ]);
   });
 
   it('reread what the organization offers after a save: the basics may have set People up', async () => {

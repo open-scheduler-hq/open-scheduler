@@ -20,11 +20,10 @@ import { ConfirmButton } from '../ui/confirm-button';
 import { Field, FieldGroup, SelectField, TextAreaField } from '../ui/field';
 import { Form } from '../ui/form';
 import { Loaded } from '../ui/loaded';
-import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
 import { readCatalog } from './catalog';
 import { FieldDefsEditor, type FieldTypeOption, fieldDefsOf, sameFieldDefs, useFieldTypes } from './field-defs';
-import { AdminList, focusAfterRow, Lead, RowRefusal, rowIn, useFocusLater } from './list';
+import { AdminList, CutNotice, focusAfterRow, Lead, RowRefusal, rowIn, useFocusLater } from './list';
 import { useRereadOnForbidden } from './refusal';
 import { StatusLine } from './status-line';
 
@@ -227,7 +226,7 @@ export function ResourceTypesPage() {
             {t('app.resourceTypes.new')}
           </Button>
         </Actions>
-        {catalog.data?.cut && <Notice kind="warning">{t('app.admin.catalogCut')}</Notice>}
+        <CutNotice cut={catalog.data?.cut} problem={catalog.problem} />
       </Lead>
       <Loaded loading={catalog.loading && !catalog.data} problem={catalog.problem} reload={catalog.reload}>
         <div ref={listArea}>

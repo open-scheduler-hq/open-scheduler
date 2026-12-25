@@ -14,6 +14,11 @@ import { App, AppProviders } from '../src/App';
 import type { SessionOut, StatusOut } from '../src/api/types';
 import type { PluginHost } from '../src/plugins/load';
 import { fakeApi, type Handler, json, refused } from './fake-api';
+// The administration's pages come when they are opened (admin/pages.ts): read here already, so the first test that
+// opens one waits for its script as long as any other does.
+import '../src/admin/areas/instance';
+import '../src/admin/areas/organization';
+import '../src/admin/areas/scheduling';
 
 export function statusOut(overrides: Partial<StatusOut> = {}): StatusOut {
   return {

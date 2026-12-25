@@ -6,6 +6,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { adminApi, pluginOut, sent, workspaceOut } from './admin';
+import { choose, chosen, dayOf, mouse, setDay } from './controls';
 import { type Handler, json, refused } from './fake-api';
 import { renderApp, sessionOut } from './render';
 
@@ -106,6 +107,26 @@ describe('the bookings export', () => {
     });
   });
 
+  it('sends the workspace, the days and the statuses picked with a mouse', async () => {
+    mouse();
+    const fake = api();
+    renderApp('/o/a/admin/data', fake);
+    await screen.findByRole('form', { name: 'Bookings' });
+    await choose(form('Bookings').getByLabelText('Workspace'), 'New York');
+    await setDay(form('Bookings').getByLabelText('First day'), '2026-02-02');
+    await setDay(form('Bookings').getByLabelText('Last day'), '2026-02-28');
+    fireEvent.click(form('Bookings').getByLabelText('Declined'));
+    fireEvent.click(form('Bookings').getByRole('button', { name: 'Download bookings' }));
+    await waitFor(() => expect(downloads).toEqual(['bookings-team.csv']));
+    expect(query(fake, '/api/v1/plugins/csv/bookings')).toEqual({
+      workspace_id: 'w-ny',
+      from: '2026-02-02T05:00:00.000Z',
+      to: '2026-03-01T05:00:00.000Z',
+      status: 'declined',
+      locale: 'en',
+    });
+  });
+
   it('asks in German with semicolons under German', async () => {
     const fake = api({}, sessionOut({ user: { ...sessionOut().user, locale: 'de-DE' } }));
     renderApp('/o/a/admin/data', fake);
@@ -149,6 +170,36 @@ describe('the resources and balances exports', () => {
     fireEvent.click(form('Resources').getByRole('button', { name: 'Download resources' }));
     await waitFor(() => expect(downloads).toEqual(['resources.csv']));
     expect(query(fake, '/api/v1/plugins/csv/resources')).toEqual({ locale: 'en' });
+  });
+
+  it('sends one workspace’s resources once it is chosen', async () => {
+    mouse();
+    const fake = api();
+    renderApp('/o/a/admin/data', fake);
+    await screen.findByRole('form', { name: 'Resources' });
+    const every = form('Resources').getByLabelText('Every workspace’s resources') as HTMLInputElement;
+    fireEvent.click(form('Resources').getByLabelText('One workspace’s resources'));
+    expect(every.checked).toBe(false);
+    await choose(form('Resources').getByLabelText('Workspace'), 'New York');
+    fireEvent.click(form('Resources').getByRole('button', { name: 'Download resources' }));
+    await waitFor(() => expect(downloads).toEqual(['resources.csv']));
+    expect(query(fake, '/api/v1/plugins/csv/resources')).toEqual({ workspace_id: 'w-ny', locale: 'en' });
+  });
+
+  it('sends the quota and the day picked with a mouse', async () => {
+    mouse();
+    const fake = api();
+    renderApp('/o/a/admin/data', fake);
+    await screen.findByRole('form', { name: 'Balances' });
+    await choose(form('Balances').getByLabelText('Workspace'), 'New York');
+    const quota = await form('Balances').findByLabelText('Quota');
+    await waitFor(() => expect(chosen(quota)).toBe('Vacation NY'));
+    const day = form('Balances').getByLabelText('On');
+    expect(dayOf(day)).toBe('2026-03-15');
+    await setDay(day, '2026-12-31');
+    fireEvent.click(form('Balances').getByRole('button', { name: 'Download balances' }));
+    await waitFor(() => expect(downloads).toEqual(['balances.csv']));
+    expect(query(fake, '/api/v1/plugins/csv/balances')).toEqual({ quota_id: 'q-ny', date: '2026-12-31', locale: 'en' });
   });
 
   it('reads the chosen workspace’s quotas and sends the quota and the day', async () => {

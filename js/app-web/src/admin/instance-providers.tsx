@@ -5,22 +5,33 @@
  * server may ask for; each change rereads the status, whose providers the sign-in page and the groups show. While a
  * provider's form is open, the other providers can't be edited or deleted.
  */
+import Button from '@mui/material/Button';
+import Card from '@mui/material/Card';
+import { styled } from '@mui/material/styles';
+import Typography from '@mui/material/Typography';
 import type { Problem } from '@open-scheduler/core';
 import { useRef, useState } from 'react';
 import { problemOf, unwrap } from '../api/problems';
 import type { InstanceOrganizationOut, OidcProviderOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
+import { Facts } from '../reads/describe';
 import { useClients, useSession } from '../session/session';
 import { useConfirm } from '../settings/confirm';
+import { Actions } from '../ui/actions';
 import { ConfirmButton } from '../ui/confirm-button';
 import { Loaded } from '../ui/loaded';
 import { Page } from '../ui/page';
 import { CopyField } from '../ui/shown-once';
-import { useFocusLater } from './list';
+import { Tag } from '../ui/tag';
+import { AddTo } from './add-to';
+import { Named } from './entry';
+import { RowRefusal, useFocusLater } from './list';
 import { everyPage, PAGE } from './names';
+import { NewCard } from './new-card';
 import { ProviderForm } from './provider-form';
 import { refusalText } from './refusal';
+import { StatusLine } from './status-line';
 
 export function InstanceProvidersPage() {
   const { t, translator } = useI18n();
@@ -70,9 +81,7 @@ export function InstanceProvidersPage() {
 
   return (
     <Page title={t('app.instance.signIn')}>
-      <p className="list-note" role="status" tabIndex={-1} ref={statusLine}>
-        {note}
-      </p>
+      <StatusLine ref={statusLine}>{note}</StatusLine>
       <Loaded
         loading={(providers.loading && !providers.data) || (organizations.loading && !organizations.data)}
         problem={providers.problem ?? organizations.problem}
@@ -81,11 +90,10 @@ export function InstanceProvidersPage() {
           organizations.reload();
         }}
       >
-        {editing ? (
-          <section className="admin-section" aria-labelledby="provider-form-title">
-            <h2 id="provider-form-title">
-              {editing === 'new' ? t('app.providers.newForm') : t('app.providers.editForm', { name: editing.name })}
-            </h2>
+        {editing && (
+          <NewCard
+            title={editing === 'new' ? t('app.providers.newForm') : t('app.providers.editForm', { name: editing.name })}
+          >
             <ProviderForm
               // One form per provider: its fields' values are the provider's, never another's.
               key={editing === 'new' ? 'new' : editing.id}
@@ -99,81 +107,86 @@ export function InstanceProvidersPage() {
                 void reload();
               }}
             />
-          </section>
-        ) : (
-          <div className="admin-toolbar">
-            <button
-              type="button"
-              className="button primary"
-              onClick={() => {
-                setNote(null);
-                setEditing('new');
-              }}
-            >
-              {t('app.providers.add')}
-            </button>
-          </div>
+          </NewCard>
         )}
-        {items.length === 0 && <p>{t('app.providers.none')}</p>}
-        <div className="provider-cards">
-          {items.map((provider) => (
-            <article key={provider.id} className="provider-card" aria-labelledby={`provider-${provider.id}`}>
-              <h2 id={`provider-${provider.id}`}>{provider.name}</h2>
-              <p>
-                <span className="tag">{t(provider.enabled ? 'app.providers.on' : 'app.providers.off')}</span>
-                {provider.source === 'environment' && <span className="tag">{t('app.providers.fromEnvironment')}</span>}
-                {provider.shadowed && <span className="tag">{t('app.providers.shadowed')}</span>}
-              </p>
-              <dl className="facts">
-                <div>
+        <AddTo
+          none={items.length === 0}
+          nothing={t('app.providers.none')}
+          start={
+            !editing && (
+              <Button
+                variant="contained"
+                color="primary"
+                onClick={() => {
+                  setNote(null);
+                  setEditing('new');
+                }}
+              >
+                {t('app.providers.add')}
+              </Button>
+            )
+          }
+        >
+          <Providers>
+            {items.map((provider) => (
+              <ProviderCard key={provider.id} component="article" aria-labelledby={`provider-${provider.id}`}>
+                <Named as="div">
+                  <Typography variant="h2" id={`provider-${provider.id}`}>
+                    {provider.name}
+                  </Typography>
+                  <Tag tone={provider.enabled ? 'success' : undefined}>
+                    {t(provider.enabled ? 'app.providers.on' : 'app.providers.off')}
+                  </Tag>
+                  {provider.source === 'environment' && <Tag>{t('app.providers.fromEnvironment')}</Tag>}
+                  {provider.shadowed && <Tag tone="warning">{t('app.providers.shadowed')}</Tag>}
+                </Named>
+                <Facts>
                   <dt>{t('app.providers.slug')}</dt>
                   <dd>{provider.slug}</dd>
-                </div>
-                <div>
                   <dt>{t('app.providers.issuer')}</dt>
                   <dd>{provider.issuer}</dd>
+                  {provider.organization_id && (
+                    <>
+                      <dt>{t('app.providers.organization')}</dt>
+                      <dd>
+                        {known.find((organization) => organization.id === provider.organization_id)?.name ??
+                          provider.organization_id}
+                      </dd>
+                    </>
+                  )}
+                </Facts>
+                <div>
+                  <CopyField label={t('app.providers.redirectUri')} value={provider.redirect_uri} />
                 </div>
-                {provider.organization_id && (
-                  <div>
-                    <dt>{t('app.providers.organization')}</dt>
-                    <dd>
-                      {known.find((organization) => organization.id === provider.organization_id)?.name ??
-                        provider.organization_id}
-                    </dd>
-                  </div>
+                {provider.source !== 'environment' && (
+                  <Actions>
+                    <Button
+                      disabled={editing !== null}
+                      onClick={() => {
+                        setNote(null);
+                        setEditing(provider);
+                      }}
+                    >
+                      {t('app.providers.edit')}
+                    </Button>
+                    <ConfirmButton
+                      label={t('app.providers.delete')}
+                      disabled={editing !== null}
+                      confirm={t('app.providers.deleteConfirm', { name: provider.name })}
+                      onConfirm={() => void remove(provider)}
+                    />
+                  </Actions>
                 )}
-              </dl>
-              <CopyField label={t('app.providers.redirectUri')} value={provider.redirect_uri} />
-              {provider.source !== 'environment' && (
-                <div className="admin-toolbar">
-                  <button
-                    type="button"
-                    className="button"
-                    disabled={editing !== null}
-                    onClick={() => {
-                      setNote(null);
-                      setEditing(provider);
-                    }}
-                  >
-                    {t('app.providers.edit')}
-                  </button>
-                  <ConfirmButton
-                    label={t('app.providers.delete')}
-                    disabled={editing !== null}
-                    confirm={t('app.providers.deleteConfirm', { name: provider.name })}
-                    onConfirm={() => void remove(provider)}
-                  />
-                </div>
-              )}
-              {refusal?.id === provider.id && (
-                <p className="field-error" role="alert">
-                  {refusalText(translator, refusal.problem)}
-                </p>
-              )}
-            </article>
-          ))}
-        </div>
+                {refusal?.id === provider.id && <RowRefusal>{refusalText(translator, refusal.problem)}</RowRefusal>}
+              </ProviderCard>
+            ))}
+          </Providers>
+        </AddTo>
       </Loaded>
     </Page>
   );
 }
+
+const Providers = styled('div')({ display: 'grid', gap: 16 });
+
+const ProviderCard = styled(Card)({ display: 'grid', gap: 14, padding: '16px 18px' }) as typeof Card;

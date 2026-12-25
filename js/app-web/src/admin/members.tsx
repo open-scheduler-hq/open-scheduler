@@ -3,6 +3,7 @@
  * factor, last sign-in and state; "Groups" changes a member's groups (a synced group stays as it is, as the server
  * takes the whole list), "Remove" takes them out of the organization after asking. The invitations follow.
  */
+import Button from '@mui/material/Button';
 import type { Problem } from '@open-scheduler/core';
 import { useEffect, useRef, useState } from 'react';
 import { problemOf, unwrap } from '../api/problems';
@@ -15,15 +16,19 @@ import { ConfirmButton } from '../ui/confirm-button';
 import { Dialog } from '../ui/dialog';
 import { Form } from '../ui/form';
 import { Loaded, ShowMore } from '../ui/loaded';
+import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
+import { Tag } from '../ui/tag';
 import { timeAgo } from '../ui/when';
 import { Checkboxes, checked } from './checkboxes';
+import { Email, Named } from './entry';
 import { groupProvider, groupSourceText } from './groups-text';
 import { Invitations } from './invitations';
-import { AdminList, focusAfterRow, RowActions } from './list';
+import { AdminList, focusAfterRow, RowActions, RowRefusal } from './list';
 import { type AdminNames, memberName, readAdminNames } from './names';
 import { adminNotes, refusalText, useRereadOnForbidden } from './refusal';
 import { SearchBox } from './search';
+import { StatusLine } from './status-line';
 
 export const MEMBERS_PAGE = 50;
 
@@ -106,9 +111,7 @@ export function MembersPage() {
 
   return (
     <Page title={t('app.admin.members')}>
-      <p className="list-note" role="status" tabIndex={-1} ref={statusLine}>
-        {note}
-      </p>
+      <StatusLine ref={statusLine}>{note}</StatusLine>
       <SearchBox label={t('app.members.search')} onSearch={setQuery} />
       <Loaded loading={paged.loading && !paged.items} problem={paged.problem} reload={paged.reload}>
         <div ref={list}>
@@ -122,14 +125,14 @@ export function MembersPage() {
                 key: 'name',
                 label: t('app.members.name'),
                 cell: (member) => (
-                  <>
+                  <Named>
                     <strong>{memberName(member)}</strong>
-                    {member.id === session.user.id && <span className="tag">{t('app.members.you')}</span>}
-                    {member.disabled && <span className="tag">{t('app.members.disabled')}</span>}
-                  </>
+                    {member.id === session.user.id && <Tag>{t('app.members.you')}</Tag>}
+                    {member.disabled && <Tag tone="warning">{t('app.members.disabled')}</Tag>}
+                  </Named>
                 ),
               },
-              { key: 'email', label: t('app.members.email'), cell: (member) => member.email },
+              { key: 'email', label: t('app.members.email'), cell: (member) => <Email>{member.email}</Email> },
               { key: 'groups', label: t('app.members.groups'), cell: groupNames },
               {
                 key: 'totp',
@@ -151,9 +154,7 @@ export function MembersPage() {
             actions={(member) => (
               <>
                 <RowActions name={memberName(member)}>
-                  <button
-                    type="button"
-                    className="button"
+                  <Button
                     disabled={!names.data}
                     onClick={() => {
                       setRefusal(null);
@@ -161,25 +162,21 @@ export function MembersPage() {
                     }}
                   >
                     {t('app.members.groups')}
-                  </button>
+                  </Button>
                   <ConfirmButton
                     label={t('app.members.remove')}
                     confirm={t('app.members.removeConfirm', { name: memberName(member) })}
                     onConfirm={() => void remove(member)}
                   />
                 </RowActions>
-                {refusal?.id === member.id && (
-                  <p className="field-error" role="alert">
-                    {refusalText(translator, refusal.problem)}
-                  </p>
-                )}
+                {refusal?.id === member.id && <RowRefusal>{refusalText(translator, refusal.problem)}</RowRefusal>}
               </>
             )}
           />
         </div>
         <ShowMore more={paged.more} loading={paged.loading} onMore={paged.showMore} />
       </Loaded>
-      {names.data?.cut && <p className="notice">{t('app.admin.namesCut')}</p>}
+      {names.data?.cut && <Notice kind="warning">{t('app.admin.namesCut')}</Notice>}
       {editing && names.data && (
         <MemberGroups
           member={editing}
@@ -232,11 +229,7 @@ function MemberGroups(props: {
         onSubmit={save}
         submit={t('app.save')}
         notes={adminNotes(t)}
-        actions={
-          <button type="button" className="button" onClick={props.onClose}>
-            {t('app.cancel')}
-          </button>
-        }
+        actions={<Button onClick={props.onClose}>{t('app.cancel')}</Button>}
       >
         <Checkboxes
           name="groups"

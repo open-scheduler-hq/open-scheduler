@@ -1,0 +1,14 @@
+/** A secret or a link made just now, over the page's list or form: wide enough to read most of it, with room below. */
+import { styled } from '@mui/material/styles';
+import type { ComponentProps } from 'react';
+import { ShownOnce } from '../ui/shown-once';
+
+const Over = styled('div')({ maxWidth: '44rem', marginBottom: 16 });
+
+export function NewSecret(props: ComponentProps<typeof ShownOnce>) {
+  return (
+    <Over>
+      <ShownOnce {...props} />
+    </Over>
+  );
+}

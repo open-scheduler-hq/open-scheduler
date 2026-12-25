@@ -2,40 +2,57 @@
 
 import { Fragment, type ReactNode } from 'react';
 import { Navigate, Route, Routes, useParams } from 'react-router';
-import { AssignmentsPage } from '../admin/assignments';
-import { BlockedPeriodPage, BlockedPeriodsPage, NewBlockedPeriodPage } from '../admin/blocked-periods';
-import { BookingTypePage, BookingTypesPage, NewBookingTypePage } from '../admin/booking-types';
-import { CalendarPage, CalendarsPage, NewCalendarPage } from '../admin/calendars';
-import { DataPage } from '../admin/data';
-import { GroupPage } from '../admin/group';
-import { GroupsPage } from '../admin/groups';
-import { InstanceAiPage } from '../admin/instance-ai';
-import { InstanceEmailPage } from '../admin/instance-email';
-import { InstanceOrganizationsPage } from '../admin/instance-organizations';
-import { InstanceProvidersPage } from '../admin/instance-providers';
-import { InstanceSettingsPage } from '../admin/instance-settings';
-import { InstanceUsersPage } from '../admin/instance-users';
 import { AdminIndex, InstanceAdminLayout, OrganizationAdminLayout, TenantOnly } from '../admin/layout';
-import { MembersPage } from '../admin/members';
-import { NewWorkspacePage } from '../admin/new-workspace';
-import { OrganizationPage } from '../admin/organization';
-import { OrganizationAiPage } from '../admin/organization-ai';
-import { AdminPluginsPage, TenantPanelPage } from '../admin/plugins';
-import { AdminProductsPage } from '../admin/products';
-import { QrSheetPage } from '../admin/qr-sheet';
-import { NewQuotaPage, QuotaPage, QuotasPage } from '../admin/quotas';
-import { NewResourceTypePage, ResourceTypePage, ResourceTypesPage } from '../admin/resource-types';
-import { NewResourcePage, ResourcePage, ResourcesPage } from '../admin/resources';
-import { RolePage } from '../admin/role';
-import { RolesPage } from '../admin/roles';
-import { TreePage } from '../admin/tree';
-import { NewWebhookPage, WebhookPage, WebhooksPage } from '../admin/webhooks';
-import { WorkspaceAssignmentsPage } from '../admin/workspace-assignments';
-import { WorkspaceDataPage } from '../admin/workspace-data';
-import { WorkspaceAdminLayout } from '../admin/workspace-layout';
-import { WorkspacePanelPage } from '../admin/workspace-panel';
-import { WorkspaceSettingsPage } from '../admin/workspace-settings';
-import { AdminWorkspacesPage } from '../admin/workspaces';
+import {
+  AdminPluginsPage,
+  AdminProductsPage,
+  AdminWorkspacesPage,
+  AssignmentsPage,
+  BlockedPeriodPage,
+  BlockedPeriodsPage,
+  BookingTypePage,
+  BookingTypesPage,
+  CalendarPage,
+  CalendarsPage,
+  DataPage,
+  GroupPage,
+  GroupsPage,
+  InstanceAiPage,
+  InstanceEmailPage,
+  InstanceOrganizationsPage,
+  InstanceProvidersPage,
+  InstanceSettingsPage,
+  InstanceUsersPage,
+  MembersPage,
+  NewBlockedPeriodPage,
+  NewBookingTypePage,
+  NewCalendarPage,
+  NewQuotaPage,
+  NewResourcePage,
+  NewResourceTypePage,
+  NewWebhookPage,
+  NewWorkspacePage,
+  OrganizationAiPage,
+  OrganizationPage,
+  QrSheetPage,
+  QuotaPage,
+  QuotasPage,
+  ResourcePage,
+  ResourcesPage,
+  ResourceTypePage,
+  ResourceTypesPage,
+  RolePage,
+  RolesPage,
+  TenantPanelPage,
+  TreePage,
+  WebhookPage,
+  WebhooksPage,
+  WorkspaceAdminLayout,
+  WorkspaceAssignmentsPage,
+  WorkspaceDataPage,
+  WorkspacePanelPage,
+  WorkspaceSettingsPage,
+} from '../admin/pages';
 import { ApprovalsPage } from '../pages/approvals';
 import { BookingPage } from '../pages/booking';
 import { ForgotPassword } from '../pages/forgot-password';

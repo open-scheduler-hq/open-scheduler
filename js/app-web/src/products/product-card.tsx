@@ -21,11 +21,19 @@ export function ProductCards(props: { uneven?: boolean; children: ReactNode }) {
   return <List sx={props.uneven ? { alignItems: 'start' } : {}}>{props.children}</List>;
 }
 
-export function ProductCard(props: { name: string; description: string; children?: ReactNode }) {
+export function ProductCard(props: {
+  name: string;
+  description: string;
+  /** The name's level, for a page that has no step's or part's heading over the cards. */
+  heading?: 'h2';
+  children?: ReactNode;
+}) {
   return (
     <Card component="li" sx={{ display: 'flex', flexDirection: 'column', gap: 2, p: 2.25 }}>
       <div>
-        <Typography variant="h3">{props.name}</Typography>
+        <Typography variant="h3" component={props.heading ?? 'h3'}>
+          {props.name}
+        </Typography>
         <Typography sx={{ color: 'text.secondary', mt: 0.5 }}>{props.description}</Typography>
       </div>
       <ProductFoot>{props.children}</ProductFoot>

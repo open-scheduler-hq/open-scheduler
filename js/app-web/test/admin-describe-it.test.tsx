@@ -185,8 +185,7 @@ describe('Describe it', () => {
     const fake = api({ 'GET /api/v1/plugins/ai/setup/{setup_id}': polled([setup('writing'), DONE]) });
     await describeIt(fake);
     const statusLine = () => screen.getByRole('status');
-    const status = statusLine() as HTMLElement;
-    expect(status.getAttribute('role')).toBe('status');
+    const status = statusLine();
     await started();
     expect(statusLine()).toBe(status); // the same live region, there from the start
     await waitFor(() => expect(document.activeElement).toBe(status));

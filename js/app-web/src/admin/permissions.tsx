@@ -7,6 +7,8 @@ import type { Schemas } from '@open-scheduler/core';
 import { useI18n } from '../i18n/provider';
 import { keyOrText } from '../plugins/load';
 import { FieldGroup } from '../ui/field';
+import { ChoiceLine, ChoiceList } from './choices';
+import { RowFrame } from './editor-row';
 
 export type PermissionOut = Schemas['PermissionOut'];
 
@@ -66,28 +68,27 @@ export function permissionText(
 export function PermissionBoxes(props: { permissions: readonly PermissionOut[]; defaultValues: readonly string[] }) {
   const { t } = useI18n();
   return (
-    <FieldGroup name="permissions" legend={t('app.roles.permissions')} className="permission-groups">
+    <FieldGroup name="permissions" legend={t('app.roles.permissions')}>
       {permissionGroups(props.permissions).map((group) => (
-        <fieldset key={group.plugin ?? ''} className="permission-group">
+        <RowFrame key={group.plugin ?? ''}>
           <legend>{group.plugin ?? t('app.roles.corePermissions')}</legend>
-          {group.permissions.map((permission) => {
-            const text = permissionText(t, permission);
-            return (
-              <label key={permission.name} className="checkbox permission">
-                <input
-                  type="checkbox"
+          <ChoiceList>
+            {group.permissions.map((permission) => {
+              const text = permissionText(t, permission);
+              return (
+                <ChoiceLine
+                  key={permission.name}
+                  kind="checkbox"
                   name="permissions"
                   value={permission.name}
+                  label={text.label}
+                  hint={text.hint ?? undefined}
                   defaultChecked={props.defaultValues.includes(permission.name)}
-                />{' '}
-                <span>
-                  {text.label}
-                  {text.hint && <span className="field-hint"> {text.hint}</span>}
-                </span>
-              </label>
-            );
-          })}
-        </fieldset>
+                />
+              );
+            })}
+          </ChoiceList>
+        </RowFrame>
       ))}
     </FieldGroup>
   );

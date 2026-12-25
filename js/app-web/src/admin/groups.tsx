@@ -2,6 +2,7 @@
  * The groups (`/o/<id>/admin/groups`): each with its description, how many members it has
  * and where its members come from (set here, or a provider); "New group" makes an empty one and opens it.
  */
+import Button from '@mui/material/Button';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { unwrap } from '../api/problems';
@@ -13,8 +14,10 @@ import { Field, TextAreaField } from '../ui/field';
 import { Form } from '../ui/form';
 import { Loaded } from '../ui/loaded';
 import { Page } from '../ui/page';
+import { AddTo } from './add-to';
 import { groupSourceText } from './groups-text';
 import { AdminList } from './list';
+import { NewCard } from './new-card';
 import { adminNotes, useRereadOnForbidden } from './refusal';
 
 export const GROUP_FIELDS = { 'group.name_taken': 'name' } as const;
@@ -41,52 +44,53 @@ export function GroupsPage() {
 
   return (
     <Page title={t('app.admin.groups')}>
-      {making ? (
-        <section className="admin-section" aria-labelledby="new-group-heading">
-          <h2 id="new-group-heading">{t('app.groups.new')}</h2>
+      {making && (
+        <NewCard title={t('app.groups.new')}>
           <Form
             onSubmit={create}
             submit={t('app.groups.create')}
             codeFields={GROUP_FIELDS}
             notes={adminNotes(t)}
-            actions={
-              <button type="button" className="button" onClick={() => setMaking(false)}>
-                {t('app.cancel')}
-              </button>
-            }
+            actions={<Button onClick={() => setMaking(false)}>{t('app.cancel')}</Button>}
           >
             <Field name="name" label={t('app.groups.name')} required autoComplete="off" />
             <TextAreaField name="description" label={t('app.groups.description')} rows={2} />
           </Form>
-        </section>
-      ) : (
-        <div className="admin-toolbar">
-          <button type="button" className="button primary" onClick={() => setMaking(true)}>
-            {t('app.groups.new')}
-          </button>
-        </div>
+        </NewCard>
       )}
       <Loaded loading={groups.loading && !groups.data} problem={groups.problem} reload={groups.reload}>
-        <AdminList<GroupOut>
-          caption={t('app.admin.groups')}
-          empty={t('app.groups.none')}
-          rows={groups.data?.items ?? []}
-          rowKey={(group) => group.id}
-          columns={[
-            {
-              key: 'name',
-              label: t('app.groups.name'),
-              cell: (group) => <Link to={`/o/${org}/admin/groups/${group.id}`}>{group.name}</Link>,
-            },
-            { key: 'description', label: t('app.groups.description'), cell: (group) => group.description },
-            {
-              key: 'members',
-              label: t('app.groups.members'),
-              cell: (group) => t('app.groups.count', { count: group.member_ids.length }),
-            },
-            { key: 'source', label: t('app.groups.source'), cell: (group) => groupSourceText(t, group, status) },
-          ]}
-        />
+        <AddTo
+          none={groups.data?.items.length === 0}
+          nothing={t('app.groups.none')}
+          start={
+            !making && (
+              <Button variant="contained" color="primary" onClick={() => setMaking(true)}>
+                {t('app.groups.new')}
+              </Button>
+            )
+          }
+        >
+          <AdminList<GroupOut>
+            caption={t('app.admin.groups')}
+            empty={t('app.groups.none')}
+            rows={groups.data?.items ?? []}
+            rowKey={(group) => group.id}
+            columns={[
+              {
+                key: 'name',
+                label: t('app.groups.name'),
+                cell: (group) => <Link to={`/o/${org}/admin/groups/${group.id}`}>{group.name}</Link>,
+              },
+              { key: 'description', label: t('app.groups.description'), cell: (group) => group.description },
+              {
+                key: 'members',
+                label: t('app.groups.members'),
+                cell: (group) => t('app.groups.count', { count: group.member_ids.length }),
+              },
+              { key: 'source', label: t('app.groups.source'), cell: (group) => groupSourceText(t, group, status) },
+            ]}
+          />
+        </AddTo>
       </Loaded>
     </Page>
   );

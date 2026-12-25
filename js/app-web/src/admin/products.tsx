@@ -5,6 +5,7 @@
  * name is typed. Below, "Try it with sample data".
  */
 import Button from '@mui/material/Button';
+import { styled } from '@mui/material/styles';
 import type { Problem } from '@open-scheduler/core';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
@@ -14,6 +15,7 @@ import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { keyOrText } from '../plugins/load';
 import { productBase } from '../products/addresses';
+import { ProductCard, ProductCards } from '../products/product-card';
 import { SamplePanel } from '../products/sample-panel';
 import { useShell } from '../products/shell-data';
 import { ProductWizard } from '../products/wizard';
@@ -21,9 +23,12 @@ import { useClients } from '../session/session';
 import { Actions } from '../ui/actions';
 import { ConfirmButton } from '../ui/confirm-button';
 import { Dialog } from '../ui/dialog';
+import { Empty } from '../ui/empty';
 import { Field } from '../ui/field';
 import { Loaded } from '../ui/loaded';
+import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
+import { Tag } from '../ui/tag';
 
 export function AdminProductsPage() {
   const { t } = useI18n();
@@ -31,18 +36,32 @@ export function AdminProductsPage() {
   const { org = '' } = useParams();
   const listed = useApi((signal) => unwrap(app.GET('/v1/products', { signal })), [app, org]);
   const products = listed.data ?? [];
+  // A product's name and description are its plugin's texts: until those are read there would only be their codes.
+  const unnamed = useShell()?.named === false;
+  const [adding, setAdding] = useState<ReadonlySet<string>>(new Set());
   return (
     <Page title={t('app.products.title')}>
       <p>{t('app.products.text')}</p>
-      <Loaded loading={listed.loading} problem={listed.problem} reload={listed.reload}>
+      <Loaded
+        loading={listed.loading || (unnamed && listed.problem === null)}
+        problem={listed.problem}
+        reload={listed.reload}
+      >
         {products.length === 0 ? (
-          <p>{t('app.products.none')}</p>
+          <Empty title={t('app.products.none')} />
         ) : (
-          <ul className="cards product-cards">
+          <ProductCards uneven={products.some((product) => adding.has(product.id) && !product.added)}>
             {products.map((product) => (
-              <ProductCard key={product.id} organization={org} product={product} changed={listed.reload} />
+              <Offer
+                key={product.id}
+                organization={org}
+                product={product}
+                adding={adding.has(product.id)}
+                onAdd={() => setAdding((before) => new Set([...before, product.id]))}
+                changed={listed.reload}
+              />
             ))}
-          </ul>
+          </ProductCards>
         )}
       </Loaded>
       <SamplePanel />
@@ -50,13 +69,20 @@ export function AdminProductsPage() {
   );
 }
 
-function ProductCard(props: { organization: string; product: ProductStateOut; changed(): void }) {
+/** One product: its state, and what can be done with it. */
+function Offer(props: {
+  organization: string;
+  product: ProductStateOut;
+  /** Whether its wizard is open. */
+  adding: boolean;
+  onAdd(): void;
+  changed(): void;
+}) {
   const { t, translator } = useI18n();
   const { app } = useClients();
   const shell = useShell();
   const navigate = useNavigate();
-  const { product, organization } = props;
-  const [adding, setAdding] = useState(false);
+  const { product, organization, adding } = props;
   const [refusal, setRefusal] = useState<Problem | null>(null);
   const name = keyOrText(t, product.name);
   const path = { params: { path: { product_id: product.id } } };
@@ -80,62 +106,62 @@ function ProductCard(props: { organization: string; product: ProductStateOut; ch
     : product.enabled
       ? t('app.products.on')
       : t('app.products.off');
+  const send = (enabled: boolean) => () =>
+    void run(() => unwrap(app.PATCH('/v1/products/{product_id}', { ...path, body: { enabled } })));
   return (
-    <li className="card">
-      <h2>{name}</h2>
-      <p>{keyOrText(t, product.description)}</p>
-      <p className="product-status">{status}</p>
-      {!product.added && !adding && (
-        <button type="button" className="button primary" onClick={() => setAdding(true)}>
-          {t('app.products.add')}
-        </button>
-      )}
-      {!product.added && adding && (
-        <ProductWizard
-          product={product}
-          onAdded={() => {
-            changed();
-            navigate(productBase(organization, product.id));
-          }}
-        />
-      )}
-      {product.added && (
-        <div className="form-actions">
-          {product.enabled && <Link to={productBase(organization, product.id)}>{t('app.products.open')}</Link>}
-          {product.enabled ? (
-            <ConfirmButton
-              label={t('app.products.switchOff')}
-              confirm={t('app.products.switchOffConfirm')}
-              question={t('app.products.switchOffQuestion', { name })}
-              onConfirm={() =>
-                void run(() => unwrap(app.PATCH('/v1/products/{product_id}', { ...path, body: { enabled: false } })))
-              }
-            />
-          ) : (
-            <button
-              type="button"
-              className="button"
-              onClick={() =>
-                void run(() => unwrap(app.PATCH('/v1/products/{product_id}', { ...path, body: { enabled: true } })))
-              }
-            >
-              {t('app.products.switchOn')}
-            </button>
-          )}
-          <DeleteProduct
-            name={name}
-            onDelete={() => run(() => unwrap(app.DELETE('/v1/products/{product_id}', path)))}
+    <ProductCard name={name} description={keyOrText(t, product.description)} heading="h2">
+      <Foot>
+        <Tag tone={product.added && product.enabled ? 'success' : undefined}>{status}</Tag>
+        {!product.added && !adding && (
+          <Button variant="contained" color="primary" onClick={props.onAdd}>
+            {t('app.products.add')}
+          </Button>
+        )}
+        {!product.added && adding && (
+          <ProductWizard
+            product={product}
+            onAdded={() => {
+              changed();
+              navigate(productBase(organization, product.id));
+            }}
           />
-        </div>
-      )}
-      {refusal && (
-        <p className="notice problem" role="alert">
-          {translator.formatProblem(refusal)}
-        </p>
-      )}
-    </li>
+        )}
+        {product.added && (
+          <Actions>
+            {product.enabled && (
+              <Button component={Link} to={productBase(organization, product.id)}>
+                {t('app.products.open')}
+              </Button>
+            )}
+            {product.enabled ? (
+              <ConfirmButton
+                label={t('app.products.switchOff')}
+                confirm={t('app.products.switchOffConfirm')}
+                question={t('app.products.switchOffQuestion', { name })}
+                onConfirm={send(false)}
+              />
+            ) : (
+              <Button onClick={send(true)}>{t('app.products.switchOn')}</Button>
+            )}
+            <DeleteProduct
+              name={name}
+              onDelete={() => run(() => unwrap(app.DELETE('/v1/products/{product_id}', path)))}
+            />
+          </Actions>
+        )}
+        {refusal && <Notice kind="error">{translator.formatProblem(refusal)}</Notice>}
+      </Foot>
+    </ProductCard>
   );
 }
+
+/** Under a product's text: its state, then its buttons or its wizard. */
+const Foot = styled('div')({
+  display: 'grid',
+  justifyItems: 'start',
+  gap: 12,
+  '& > form, & > .MuiAlert-root': { justifySelf: 'stretch' },
+});
 
 /** "Delete the product's data": a dialog saying what goes, its button enabled once the product's name is typed. */
 function DeleteProduct(props: { name: string; onDelete(): Promise<void> }) {
@@ -151,16 +177,15 @@ function DeleteProduct(props: { name: string; onDelete(): Promise<void> }) {
   };
   return (
     <>
-      <button
-        type="button"
-        className="button danger"
+      <Button
+        color="error"
         onClick={() => {
           setTyped('');
           setOpen(true);
         }}
       >
         {t('app.products.delete')}
-      </button>
+      </Button>
       {open && (
         <Dialog title={t('app.products.deleteTitle', { name: props.name })} onClose={() => setOpen(false)}>
           <p>{t('app.products.deleteGoes')}</p>

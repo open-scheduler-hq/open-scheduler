@@ -29,7 +29,7 @@ import { ApprovalStagesEditor, sameStages, stagesOf } from './approval-stages';
 import { BudgetSection, deleteBudgets } from './budget';
 import { ChoiceLine, ChoiceList } from './choices';
 import { FieldDefsEditor, fieldDefsOf, sameFieldDefs, useFieldTypes } from './field-defs';
-import { AdminList, focusAfterRow, Lead, RowRefusal, rowIn, useFocusLater } from './list';
+import { AdminList, CutNotice, focusAfterRow, Lead, RowRefusal, rowIn, useFocusLater } from './list';
 import { everyPage, PAGE } from './names';
 import { RulesEditor, rulesOf, rulesTouched, sameRules, useResourceFields, useRuleKinds } from './rules-editor';
 import { StatusLine } from './status-line';
@@ -443,7 +443,7 @@ export function BookingTypesPage() {
         ) : (
           <Notice kind="info">{t('app.adminWorkspaces.onlyAdmins')}</Notice>
         )}
-        {read.data?.cut && <Notice kind="warning">{t('app.admin.catalogCut')}</Notice>}
+        <CutNotice cut={read.data?.cut} problem={read.problem} />
       </Lead>
       <Loaded loading={read.loading && !read.data} problem={read.problem} reload={read.reload}>
         <div ref={listArea}>

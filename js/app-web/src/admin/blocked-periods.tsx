@@ -32,7 +32,7 @@ import { ChoiceLine, ChoiceList } from './choices';
 import { Folded } from './folded';
 import { GoneNote } from './gone-ids';
 import { Hint } from './hint';
-import { AdminList, focusAfterRow, Lead, RowRefusal, rowIn, useFocusLater } from './list';
+import { AdminList, CutNotice, focusAfterRow, Lead, RowRefusal, rowIn, useFocusLater } from './list';
 import { everyPage, PAGE } from './names';
 import { formProblem } from './refusal';
 import { readResourceNames } from './resource-names';
@@ -476,7 +476,7 @@ export function BlockedPeriodsPage() {
           <Notice kind="info">{t('app.adminWorkspaces.onlyAdmins')}</Notice>
         )}
         <Hint>{t('app.blocked.inZone', { zone: workspace.time_zone })}</Hint>
-        {read.data?.periods.cut && <Notice kind="warning">{t('app.admin.catalogCut')}</Notice>}
+        <CutNotice cut={read.data?.periods.cut} problem={read.problem} />
       </Lead>
       <Loaded loading={read.loading && !read.data} problem={read.problem} reload={read.reload}>
         <div ref={listArea}>

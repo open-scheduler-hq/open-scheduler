@@ -1,7 +1,7 @@
 import Chip from '@mui/material/Chip';
 
 /** A word on a tint of its colour, as the bookings' own states are (`StatusChip`); without a tone, on grey. */
-export function Tag(props: { tone?: 'success' | 'warning' | 'primary'; children: string }) {
+export function Tag(props: { tone?: 'success' | 'warning' | 'error' | 'primary'; children: string }) {
   const { tone } = props;
   return (
     <Chip

@@ -14,13 +14,12 @@ import { productName, useShell } from '../products/shell-data';
 import { useClients } from '../session/session';
 import { Actions } from '../ui/actions';
 import { Loaded } from '../ui/loaded';
-import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
 import { Tag } from '../ui/tag';
 import { readCatalog } from './catalog';
 import type { DeletedState } from './delete-workspace';
 import { useAdminAccess } from './layout';
-import { AdminList, Lead } from './list';
+import { AdminList, CutNotice, Lead } from './list';
 import { useRereadOnForbidden } from './refusal';
 import { StatusLine } from './status-line';
 
@@ -67,7 +66,7 @@ export function AdminWorkspacesPage() {
               </Button>
             </Actions>
           )}
-          {catalog.data?.cut && <Notice kind="warning">{t('app.admin.catalogCut')}</Notice>}
+          <CutNotice cut={catalog.data?.cut} problem={catalog.problem} />
         </Lead>
       )}
       <Loaded loading={catalog.loading && !catalog.data} problem={catalog.problem} reload={catalog.reload}>

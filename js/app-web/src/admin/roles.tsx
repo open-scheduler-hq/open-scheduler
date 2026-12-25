@@ -3,6 +3,7 @@
  * "Add missing preset roles" creates and catches up the six presets and says what changed; "New role" makes one from
  * core's and plugins' permissions and opens it.
  */
+import Button from '@mui/material/Button';
 import type { Problem } from '@open-scheduler/core';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
@@ -10,15 +11,22 @@ import { problemOf, unwrap } from '../api/problems';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
+import { Actions } from '../ui/actions';
 import { Field, TextAreaField } from '../ui/field';
 import { Form } from '../ui/form';
 import { Loaded } from '../ui/loaded';
+import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
+import { Tag } from '../ui/tag';
+import { AddTo } from './add-to';
 import { checked } from './checkboxes';
-import { AdminList } from './list';
+import { Named } from './entry';
+import { AdminList, Lead } from './list';
 import { type RoleOut, readAdminNames, roleName } from './names';
+import { NewCard } from './new-card';
 import { PermissionBoxes } from './permissions';
 import { adminNotes, refusalText, useRereadOnForbidden } from './refusal';
+import { StatusLine } from './status-line';
 
 export const ROLE_FIELDS = { 'role.name_taken': 'name' } as const;
 
@@ -88,73 +96,69 @@ export function RolesPage() {
 
   return (
     <Page title={t('app.admin.roles')}>
-      <p className="list-note" role="status">
-        {note}
-      </p>
+      <StatusLine>{note}</StatusLine>
       {refusal && (
-        <p className="notice problem" role="alert">
-          {refusalText(translator, refusal)}
-        </p>
+        <Lead>
+          <Notice kind="error">{refusalText(translator, refusal)}</Notice>
+        </Lead>
       )}
-      <div className="admin-toolbar">
-        <button type="button" className="button" onClick={() => void addPresets()}>
-          {t('app.roles.presets')}
-        </button>
-        {!making && (
-          <button type="button" className="button primary" onClick={() => setMaking(true)}>
-            {t('app.roles.new')}
-          </button>
-        )}
-      </div>
       {making && (
-        <section className="admin-section" aria-labelledby="new-role-heading">
-          <h2 id="new-role-heading">{t('app.roles.new')}</h2>
+        <NewCard title={t('app.roles.new')}>
           <Loaded loading={permissions.loading} problem={permissions.problem} reload={permissions.reload}>
             <Form
               onSubmit={create}
               submit={t('app.roles.create')}
               codeFields={ROLE_FIELDS}
               notes={adminNotes(t)}
-              actions={
-                <button type="button" className="button" onClick={() => setMaking(false)}>
-                  {t('app.cancel')}
-                </button>
-              }
+              actions={<Button onClick={() => setMaking(false)}>{t('app.cancel')}</Button>}
             >
               <Field name="name" label={t('app.roles.name')} required autoComplete="off" />
               <TextAreaField name="description" label={t('app.roles.description')} rows={2} />
               <PermissionBoxes permissions={permissions.data ?? []} defaultValues={[]} />
             </Form>
           </Loaded>
-        </section>
+        </NewCard>
       )}
       <Loaded loading={names.loading && !names.data} problem={names.problem} reload={names.reload}>
-        <AdminList<RoleOut>
-          caption={t('app.admin.roles')}
-          empty={t('app.roles.none')}
-          rows={names.data?.roles ?? []}
-          rowKey={(role) => role.id}
-          columns={[
-            {
-              key: 'name',
-              label: t('app.roles.name'),
-              cell: (role) => (
-                <>
-                  <Link to={`/o/${org}/admin/roles/${role.id}`}>{roleName(t, role, names.data?.roles ?? [])}</Link>
-                  {role.preset && (
-                    <span className="tag">{t('app.roles.preset', { preset: presetName(t, role.preset) })}</span>
-                  )}
-                </>
-              ),
-            },
-            { key: 'description', label: t('app.roles.description'), cell: (role) => role.description ?? '' },
-            {
-              key: 'permissions',
-              label: t('app.roles.permissions'),
-              cell: (role) => t('app.roles.count', { count: role.permissions.length }),
-            },
-          ]}
-        />
+        <AddTo
+          none={names.data?.roles.length === 0}
+          nothing={t('app.roles.none')}
+          start={
+            <Actions>
+              {!making && (
+                <Button variant="contained" color="primary" onClick={() => setMaking(true)}>
+                  {t('app.roles.new')}
+                </Button>
+              )}
+              <Button onClick={() => void addPresets()}>{t('app.roles.presets')}</Button>
+            </Actions>
+          }
+        >
+          <AdminList<RoleOut>
+            caption={t('app.admin.roles')}
+            empty={t('app.roles.none')}
+            rows={names.data?.roles ?? []}
+            rowKey={(role) => role.id}
+            columns={[
+              {
+                key: 'name',
+                label: t('app.roles.name'),
+                cell: (role) => (
+                  <Named>
+                    <Link to={`/o/${org}/admin/roles/${role.id}`}>{roleName(t, role, names.data?.roles ?? [])}</Link>
+                    {role.preset && <Tag>{t('app.roles.preset', { preset: presetName(t, role.preset) })}</Tag>}
+                  </Named>
+                ),
+              },
+              { key: 'description', label: t('app.roles.description'), cell: (role) => role.description ?? '' },
+              {
+                key: 'permissions',
+                label: t('app.roles.permissions'),
+                cell: (role) => t('app.roles.count', { count: role.permissions.length }),
+              },
+            ]}
+          />
+        </AddTo>
       </Loaded>
     </Page>
   );

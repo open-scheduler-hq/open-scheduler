@@ -4,8 +4,10 @@
  * once and is held only by the page; a webhook's page that sends only what changed (never a secret), sends a ping,
  * rotates the secret once asked, and lists the recent attempts.
  */
+import Button from '@mui/material/Button';
+import { styled } from '@mui/material/styles';
 import type { Problem } from '@open-scheduler/core';
-import { type FormEvent, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { ApiProblem, problemOf, unwrap } from '../api/problems';
 import type { EventTypeOut, WebhookOut } from '../api/types';
@@ -13,16 +15,24 @@ import { useApi } from '../api/use-api';
 import { usePaged } from '../api/use-paged';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
+import { Actions } from '../ui/actions';
 import { ConfirmButton } from '../ui/confirm-button';
+import { Empty } from '../ui/empty';
 import { CheckboxField, Field, TextAreaField } from '../ui/field';
 import { Form } from '../ui/form';
 import { Loaded, ShowMore } from '../ui/loaded';
+import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
-import { ShownOnce } from '../ui/shown-once';
+import { ListCell, ListRow, ListTable } from '../ui/table';
+import { Tag } from '../ui/tag';
+import { AddTo } from './add-to';
 import { readCatalog } from './catalog';
 import { EventPicker, patternsOf, useEventNames } from './event-picker';
-import { AdminList, focusAfterRow, rowIn, useFocusLater } from './list';
+import { AdminList, focusAfterRow, Lead, RowRefusal, rowIn, useFocusLater } from './list';
+import { NewSecret } from './new-secret';
+import { Part } from './part';
 import { formProblem, useRereadOnForbidden } from './refusal';
+import { StatusLine } from './status-line';
 import { WorkspacePicker, workspaceIdsOf } from './workspace-picker';
 
 const WEBHOOKS_PAGE = 50;
@@ -184,64 +194,63 @@ export function WebhooksPage() {
   return (
     <Page title={t('app.admin.webhooks')}>
       <p>{t('app.webhooks.intro')}</p>
-      <p className="list-note" role="status" tabIndex={-1} ref={statusLine}>
-        {note}
-      </p>
-      <div className="admin-toolbar">
-        <Link className="button primary" to={`/o/${org}/admin/webhooks/new`}>
-          {t('app.webhooks.new')}
-        </Link>
-      </div>
+      <StatusLine ref={statusLine}>{note}</StatusLine>
       <Loaded loading={paged.loading && !paged.items} problem={paged.problem} reload={paged.reload}>
-        <div ref={listArea}>
-          <AdminList<WebhookOut>
-            caption={t('app.admin.webhooks')}
-            empty={t('app.webhooks.none')}
-            rows={paged.items ?? []}
-            rowKey={(webhook) => webhook.id}
-            columns={[
-              {
-                key: 'url',
-                label: t('app.webhooks.url'),
-                cell: (webhook) => <Link to={`/o/${org}/admin/webhooks/${webhook.id}`}>{webhook.url}</Link>,
-              },
-              { key: 'events', label: t('app.webhooks.events'), cell: events },
-              {
-                key: 'workspaces',
-                label: t('app.webhooks.workspaces'),
-                cell: (webhook) =>
-                  webhook.workspace_ids.length === 0
-                    ? t('app.webhooks.workspaceMode.all')
-                    : t('app.webhooks.workspaceCount', { count: webhook.workspace_ids.length }),
-              },
-              {
-                key: 'private',
-                label: t('app.webhooks.privateColumn'),
-                cell: (webhook) => t(webhook.include_private ? 'app.yes' : 'app.no'),
-              },
-              {
-                key: 'active',
-                label: t('app.webhooks.active'),
-                cell: (webhook) => t(webhook.active ? 'app.yes' : 'app.no'),
-              },
-            ]}
-            actions={(webhook) => (
-              <>
-                <ConfirmButton
-                  label={t('app.delete')}
-                  confirm={t('app.webhooks.deleteConfirm')}
-                  onConfirm={() => void remove(webhook)}
-                />
-                {refusal?.id === webhook.id && (
-                  <p className="field-error" role="alert">
-                    {translator.formatProblem(refusal.problem)}
-                  </p>
-                )}
-              </>
-            )}
-          />
-        </div>
-        <ShowMore more={paged.more} loading={paged.loading} onMore={paged.showMore} />
+        <AddTo
+          none={paged.items?.length === 0}
+          nothing={t('app.webhooks.none')}
+          start={
+            <Button variant="contained" color="primary" component={Link} to={`/o/${org}/admin/webhooks/new`}>
+              {t('app.webhooks.new')}
+            </Button>
+          }
+        >
+          <div ref={listArea}>
+            <AdminList<WebhookOut>
+              caption={t('app.admin.webhooks')}
+              empty={t('app.webhooks.none')}
+              rows={paged.items ?? []}
+              rowKey={(webhook) => webhook.id}
+              columns={[
+                {
+                  key: 'url',
+                  label: t('app.webhooks.url'),
+                  cell: (webhook) => <Link to={`/o/${org}/admin/webhooks/${webhook.id}`}>{webhook.url}</Link>,
+                },
+                { key: 'events', label: t('app.webhooks.events'), cell: events },
+                {
+                  key: 'workspaces',
+                  label: t('app.webhooks.workspaces'),
+                  cell: (webhook) =>
+                    webhook.workspace_ids.length === 0
+                      ? t('app.webhooks.workspaceMode.all')
+                      : t('app.webhooks.workspaceCount', { count: webhook.workspace_ids.length }),
+                },
+                {
+                  key: 'private',
+                  label: t('app.webhooks.privateColumn'),
+                  cell: (webhook) => t(webhook.include_private ? 'app.yes' : 'app.no'),
+                },
+                {
+                  key: 'active',
+                  label: t('app.webhooks.active'),
+                  cell: (webhook) => t(webhook.active ? 'app.yes' : 'app.no'),
+                },
+              ]}
+              actions={(webhook) => (
+                <>
+                  <ConfirmButton
+                    label={t('app.delete')}
+                    confirm={t('app.webhooks.deleteConfirm')}
+                    onConfirm={() => void remove(webhook)}
+                  />
+                  {refusal?.id === webhook.id && <RowRefusal>{translator.formatProblem(refusal.problem)}</RowRefusal>}
+                </>
+              )}
+            />
+          </div>
+          <ShowMore more={paged.more} loading={paged.loading} onMore={paged.showMore} />
+        </AddTo>
       </Loaded>
     </Page>
   );
@@ -267,8 +276,10 @@ export function NewWebhookPage() {
       </p>
       {made ? (
         <>
-          <p className="notice">{t('app.webhooks.created')}</p>
-          <ShownOnce label={t('app.webhooks.secret')} value={made.secret} note={t('app.webhooks.shownOnce')} />
+          <Lead>
+            <Notice kind="success">{t('app.webhooks.created')}</Notice>
+          </Lead>
+          <NewSecret label={t('app.webhooks.secret')} value={made.secret} note={t('app.webhooks.shownOnce')} />
           <p>
             <Link to={`/o/${org}/admin/webhooks/${made.id}`}>{t('app.webhooks.open')}</Link>
           </p>
@@ -310,104 +321,61 @@ function Attempts(props: { webhookId: string; revision: number }) {
   const when = new Intl.DateTimeFormat(tag, { dateStyle: 'medium', timeStyle: 'medium', timeZone: zone });
 
   return (
-    <section className="admin-section" aria-labelledby="webhook-attempts-heading">
-      <h2 id="webhook-attempts-heading">{t('app.webhooks.attempts')}</h2>
-      <div className="admin-toolbar">
-        <button type="button" className="button" onClick={paged.reload} disabled={paged.loading}>
+    <Part title={t('app.webhooks.attempts')}>
+      <Lead>
+        <Button onClick={paged.reload} disabled={paged.loading}>
           {t('app.webhooks.reload')}
-        </button>
-      </div>
+        </Button>
+      </Lead>
       <Loaded loading={paged.loading && !paged.items} problem={paged.problem} reload={paged.reload}>
         {paged.items?.length === 0 ? (
-          <p>{t('app.webhooks.noAttempts')}</p>
+          <Empty title={t('app.webhooks.noAttempts')} />
         ) : (
-          <div className="admin-list">
-            <table>
-              <caption className="visually-hidden">{t('app.webhooks.attempts')}</caption>
-              <thead>
-                <tr>
-                  {(['when', 'event', 'attempt', 'result', 'duration', 'outcome', 'response'] as const).map((key) => (
-                    <th key={key} scope="col">
-                      {t(`app.webhooks.column.${key}`)}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {(paged.items ?? []).map((row) => (
-                  <tr key={row.id}>
-                    <td data-label={t('app.webhooks.column.when')}>{when.format(new Date(row.attempted_at))}</td>
-                    <td data-label={t('app.webhooks.column.event')}>{row.type}</td>
-                    <td data-label={t('app.webhooks.column.attempt')}>{row.attempt}</td>
-                    <td data-label={t('app.webhooks.column.result')}>{row.status_code ?? row.error ?? ''}</td>
-                    <td data-label={t('app.webhooks.column.duration')}>
-                      {t('app.webhooks.duration', { ms: row.duration_ms })}
-                    </td>
-                    <td data-label={t('app.webhooks.column.outcome')}>
-                      <span className={row.succeeded ? 'tag' : 'tag problem'}>
-                        {t(row.succeeded ? 'app.webhooks.succeeded' : 'app.webhooks.failed')}
-                      </span>
-                    </td>
-                    <td data-label={t('app.webhooks.column.response')}>
-                      {row.response
-                        ? (row.response.split('\n')[0] ?? '')
-                        : row.private
-                          ? t('app.webhooks.hiddenPrivate')
-                          : ''}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <AttemptTable
+            label={t('app.webhooks.attempts')}
+            columns={ATTEMPT_COLUMNS.map((key) => ({
+              label: t(`app.webhooks.column.${key}`),
+              number: NUMBERS.has(key),
+            }))}
+          >
+            {(paged.items ?? []).map((row) => (
+              <ListRow key={row.id}>
+                <ListCell label={t('app.webhooks.column.when')}>{when.format(new Date(row.attempted_at))}</ListCell>
+                <ListCell label={t('app.webhooks.column.event')}>{row.type}</ListCell>
+                <ListCell label={t('app.webhooks.column.attempt')} number>
+                  {row.attempt}
+                </ListCell>
+                <ListCell label={t('app.webhooks.column.result')}>{row.status_code ?? row.error ?? ''}</ListCell>
+                <ListCell label={t('app.webhooks.column.duration')} number>
+                  {t('app.webhooks.duration', { ms: row.duration_ms })}
+                </ListCell>
+                <ListCell label={t('app.webhooks.column.outcome')}>
+                  <Tag tone={row.succeeded ? 'success' : 'error'}>
+                    {t(row.succeeded ? 'app.webhooks.succeeded' : 'app.webhooks.failed')}
+                  </Tag>
+                </ListCell>
+                <ListCell label={t('app.webhooks.column.response')}>
+                  {row.response
+                    ? (row.response.split('\n')[0] ?? '')
+                    : row.private
+                      ? t('app.webhooks.hiddenPrivate')
+                      : ''}
+                </ListCell>
+              </ListRow>
+            ))}
+          </AttemptTable>
         )}
         <ShowMore more={paged.more} loading={paged.loading} onMore={paged.showMore} />
       </Loaded>
-    </section>
+    </Part>
   );
 }
 
-/** "Rotate the secret": asks first, as the old secret stops working at once. */
-function RotateSecret(props: { onRotate(): Promise<void> }) {
-  const { t } = useI18n();
-  const [asking, setAsking] = useState(false);
-  const [busy, setBusy] = useState(false);
-  if (!asking) {
-    return (
-      <button type="button" className="button" onClick={() => setAsking(true)}>
-        {t('app.webhooks.rotate')}
-      </button>
-    );
-  }
-  const rotate = async (event: FormEvent) => {
-    event.preventDefault();
-    setBusy(true);
-    try {
-      await props.onRotate();
-    } finally {
-      setBusy(false);
-      setAsking(false);
-    }
-  };
-  return (
-    <div className="confirm-inline">
-      <p>{t('app.webhooks.rotateWarning')}</p>
-      <button
-        type="button"
-        className="button danger"
-        disabled={busy}
-        // biome-ignore lint/a11y/noAutofocus: the question replaces the button that had the focus.
-        autoFocus
-        onClick={(event) => void rotate(event)}
-      >
-        {t('app.webhooks.rotateConfirm')}
-      </button>{' '}
-      <button type="button" className="button" onClick={() => setAsking(false)}>
-        {t('app.keep')}
-      </button>
-    </div>
-  );
-}
+const ATTEMPT_COLUMNS = ['when', 'event', 'attempt', 'result', 'duration', 'outcome', 'response'] as const;
+const NUMBERS: ReadonlySet<string> = new Set(['attempt', 'duration']);
+
+/** What a receiver answered may be one long word. */
+const AttemptTable = styled(ListTable)({ '& td': { overflowWrap: 'anywhere' }, '& th': { hyphens: 'auto' } });
 
 export function WebhookPage() {
   const { t, translator } = useI18n();
@@ -425,6 +393,7 @@ export function WebhookPage() {
   const [secret, setSecret] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
   const statusLine = useRef<HTMLParagraphElement>(null);
+  const rotating = useRef(false);
   const later = useFocusLater();
   const webhook = saved?.id === id ? saved : read.data;
   const all = (
@@ -436,7 +405,9 @@ export function WebhookPage() {
   if (gone || read.problem?.status === 404) {
     return (
       <Page title={t('app.admin.webhooks')}>
-        <p>{t('app.webhooks.gone')}</p>
+        <Lead>
+          <Notice kind="info">{t('app.webhooks.gone')}</Notice>
+        </Lead>
         {all}
       </Page>
     );
@@ -493,7 +464,9 @@ export function WebhookPage() {
   };
 
   const rotate = async () => {
-    if (!webhook) return;
+    // One at a time: of two answers, the one that comes last needn't hold the secret that counts.
+    if (!webhook || rotating.current) return;
+    rotating.current = true;
     try {
       const { secret: fresh, ...rest } = await unwrap(
         library.POST('/v1/webhooks/{webhook_id}/rotate-secret', { params: { path: { webhook_id: webhook.id } } }),
@@ -503,6 +476,8 @@ export function WebhookPage() {
       setSecret(fresh);
     } catch (error) {
       refuse(error);
+    } finally {
+      rotating.current = false;
     }
   };
 
@@ -518,15 +493,13 @@ export function WebhookPage() {
   return (
     <Page title={webhook?.url ?? t('app.admin.webhooks')}>
       {all}
-      <p className="list-note" role="status" tabIndex={-1} ref={statusLine}>
-        {note}
-      </p>
+      <StatusLine ref={statusLine}>{note}</StatusLine>
       {problem && (
-        <p className="notice problem" role="alert">
-          {translator.formatProblem(problem)}
-        </p>
+        <Lead>
+          <Notice kind="error">{translator.formatProblem(problem)}</Notice>
+        </Lead>
       )}
-      {secret && <ShownOnce label={t('app.webhooks.secret')} value={secret} note={t('app.webhooks.shownOnce')} />}
+      {secret && <NewSecret label={t('app.webhooks.secret')} value={secret} note={t('app.webhooks.shownOnce')} />}
       <Loaded
         loading={(read.loading && !webhook) || form.loading}
         problem={read.problem ?? form.problem}
@@ -545,15 +518,18 @@ export function WebhookPage() {
             >
               <WebhookFields webhook={webhook} types={form.types} workspaces={form.workspaces} />
             </Form>
-            <section className="admin-section" aria-labelledby="webhook-test-heading">
-              <h2 id="webhook-test-heading">{t('app.webhooks.testAndSecret')}</h2>
-              <div className="admin-toolbar">
-                <button type="button" className="button" onClick={() => void ping()}>
-                  {t('app.webhooks.ping')}
-                </button>
-                <RotateSecret onRotate={rotate} />
-              </div>
-            </section>
+            <Part title={t('app.webhooks.testAndSecret')}>
+              <Actions>
+                <Button onClick={() => void ping()}>{t('app.webhooks.ping')}</Button>
+                {/* Asks first: the old secret stops working at once. */}
+                <ConfirmButton
+                  label={t('app.webhooks.rotate')}
+                  question={t('app.webhooks.rotateWarning')}
+                  confirm={t('app.webhooks.rotateConfirm')}
+                  onConfirm={() => void rotate()}
+                />
+              </Actions>
+            </Part>
             <Attempts webhookId={webhook.id} revision={revision} />
           </>
         )}

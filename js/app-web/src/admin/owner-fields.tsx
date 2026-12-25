@@ -3,13 +3,15 @@
  * the instance's users, or an email address (an owner invitation, whose link comes back). `ownerOf` reads the choice,
  * and refuses at the picker when no user is picked.
  */
+import Box from '@mui/material/Box';
+import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { unwrap } from '../api/problems';
 import type { PersonOut } from '../api/types';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
 import { Field, SelectField } from '../ui/field';
-import { useFormState } from '../ui/form';
+import { FieldTexts, useFieldParts } from '../ui/field-shell';
 import { type PeopleFound, PersonPicker, PICKER_PAGE } from './person-picker';
 import { formProblem } from './refusal';
 
@@ -38,9 +40,9 @@ export function ownerOf(choice: OwnerChoice, data: FormData): { user_id: string 
 export function OwnerFields(props: { choice: OwnerChoice }) {
   const { t } = useI18n();
   const { app } = useClients();
-  const { errors } = useFormState();
   const { choice } = props;
-  const error = choice.person ? undefined : errors['owner.user_id'];
+  const refused = useFieldParts('owner.user_id', undefined);
+  const parts = choice.person ? { ...refused, error: undefined } : refused;
   const search = async (query: string, signal: AbortSignal): Promise<PeopleFound> => {
     const page = await unwrap(
       app.GET('/v1/instance/users', { params: { query: { q: query, limit: PICKER_PAGE } }, signal }),
@@ -70,20 +72,20 @@ export function OwnerFields(props: { choice: OwnerChoice }) {
         ]}
       />
       {choice.kind === 'user' ? (
-        <div
-          className="field"
+        <Box
           data-field="owner.user_id"
-          tabIndex={error ? -1 : undefined}
-          aria-invalid={error ? true : undefined}
+          tabIndex={parts.error ? -1 : undefined}
+          aria-invalid={parts.error ? true : undefined}
+          sx={{ '&:focus': { outline: 'none' } }}
         >
           <PersonPicker label={t('app.owner.userLabel')} search={search} onPick={choice.setPerson} />
           {choice.person && (
-            <p className="picked">
+            <Typography variant="body2" sx={{ mt: 0.75, overflowWrap: 'anywhere' }}>
               {t('app.assignments.picked')} <strong>{choice.person.display_name}</strong>
-            </p>
+            </Typography>
           )}
-          {error && <p className="field-error">{error}</p>}
-        </div>
+          <FieldTexts parts={parts} />
+        </Box>
       ) : (
         <Field name="owner.email" label={t('app.owner.emailLabel')} type="email" required autoComplete="off" />
       )}

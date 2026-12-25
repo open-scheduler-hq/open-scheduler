@@ -623,6 +623,8 @@
   "app.notFound.home": "Zur Startseite",
   "app.notFound.text": "Unter dieser Adresse gibt es nichts.",
   "app.notFound.title": "Seite nicht gefunden",
+  "app.notLoaded.text": "Vielleicht besteht keine Verbindung, oder die App wurde inzwischen aktualisiert.",
+  "app.notLoaded.title": "Diese Seite konnte nicht geladen werden",
   "app.not_ready": "Open Scheduler wird gerade aktualisiert. Versuchen Sie es in ein paar Minuten noch einmal.",
   "app.notifications.channel.email.email": "E-Mail",
   "app.notifications.channel.inbox": "Posteingang",

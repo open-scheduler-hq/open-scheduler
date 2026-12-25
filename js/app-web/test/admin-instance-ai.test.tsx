@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { InstanceAiOut } from '../src/api/types';
 import { me } from './account';
 import { confirmPassword, onceRefused, sent } from './admin';
+import { choose, mouse } from './controls';
 import { type FakeRequest, type Handler, json, problem } from './fake-api';
 import { apiFor, renderApp, sessionOut, statusOut } from './render';
 
@@ -133,6 +134,21 @@ describe("the instance's AI", () => {
       remove_key: false,
     });
     expect(bodies[2]).toMatchObject({ key: 'sk-ant-new-key', share: 'none' });
+  });
+
+  it('is set with a mouse, the provider and who may use the key picked from their lists', async () => {
+    mouse();
+    const app = api({ 'PUT /api/app/v1/instance/ai': () => json(aiOut()) });
+    renderApp('/admin/ai', app);
+    await form();
+    await choose(screen.getByLabelText('Provider'), 'OpenAI');
+    await choose(screen.getByLabelText("The instance's key"), 'Every organization may use it');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Booking from a sentence' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Saved.')).toBeTruthy();
+    expect(sent(app.requests, 'PUT', PATH).map((request) => request.body)).toMatchObject([
+      { provider: 'openai', share: 'all', features: ['setup', 'mcp'] },
+    ]);
   });
 
   it('shows what the environment sets read-only, and leaves it out of the save', async () => {

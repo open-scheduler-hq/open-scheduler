@@ -3,6 +3,7 @@ import type { Schemas } from '@open-scheduler/core';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { adminApi, memberOut, namesRoutes, ROLES, sent } from './admin';
+import { choose, mouse } from './controls';
 import { type Handler, json, refused } from './fake-api';
 import { renderApp, sessionOut } from './render';
 
@@ -113,6 +114,33 @@ describe('the assignments', () => {
     fireEvent.change(filter, { target: { value: '' } });
     expect(rows(await table())).toHaveLength(5);
     expect(app.requests.some((request) => request.query.has('workspace_id'))).toBe(false);
+  });
+
+  it('are filtered and added with a mouse, everything picked from its list', async () => {
+    mouse();
+    const app = api({
+      'POST /api/v1/role-assignments': (request) => {
+        const body = request.body as { role_id: string; principal: Assignment['principal']; workspace_id: string };
+        return json(assignment('a-new', body.role_id, body.principal, body.workspace_id), 201);
+      },
+    });
+    renderApp('/o/a/admin/assignments', app);
+    await waitFor(async () => expect(rows(await table())).toHaveLength(5));
+    const filter = screen.getByLabelText('Show');
+    await choose(filter, 'Lab');
+    expect(rows(await table()).map((row) => row[1])).toEqual(['Crew']);
+    await choose(filter, 'Everything');
+    fireEvent.click(screen.getByRole('button', { name: 'Add an assignment' }));
+    const form = await screen.findByRole('form', { name: 'Add an assignment' });
+    await choose(within(form).getByLabelText('Role'), 'Lab lead');
+    await choose(within(form).getByLabelText('Who'), 'A group');
+    await choose(within(form).getByLabelText('Group'), 'Crew');
+    await choose(within(form).getByLabelText('Where'), 'Team');
+    fireEvent.click(within(form).getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(screen.queryByRole('form', { name: 'Add an assignment' })).toBeNull());
+    expect(sent(app.requests, 'POST', '/api/v1/role-assignments').map((request) => request.body)).toEqual([
+      { role_id: 'r-lab', principal: { kind: 'group', id: 'g-crew' }, workspace_id: 'w-team' },
+    ]);
   });
 
   it.each([

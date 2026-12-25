@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { InstanceOut, SmtpOut } from '../src/api/types';
 import { me } from './account';
 import { cancelConfirmation, confirmPassword, onceRefused, sent } from './admin';
+import { choose, chosen, mouse } from './controls';
 import { type FakeRequest, type Handler, json, refused } from './fake-api';
 import { apiFor, renderApp, sessionOut, statusOut } from './render';
 
@@ -75,6 +76,19 @@ describe("the instance's settings", () => {
     renderApp('/admin/settings', app);
     fireEvent.change(await screen.findByLabelText('Sign-up'), { target: { value: 'open' } });
     fireEvent.change(screen.getByLabelText('Who creates organizations'), { target: { value: 'everyone' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Saved.')).toBeTruthy();
+    expect(sent(app.requests, 'PATCH', '/api/app/v1/instance').map((request) => request.body)).toEqual([
+      { sign_up: 'open', organization_creation: 'everyone' },
+    ]);
+  });
+
+  it('are set with a mouse, both picked from their lists', async () => {
+    mouse();
+    const app = api();
+    renderApp('/admin/settings', app);
+    await choose(await screen.findByLabelText('Sign-up'), 'Open: anyone can create an account');
+    await choose(screen.getByLabelText('Who creates organizations'), 'Everyone signed in');
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Saved.')).toBeTruthy();
     expect(sent(app.requests, 'PATCH', '/api/app/v1/instance').map((request) => request.body)).toEqual([
@@ -169,6 +183,21 @@ describe("the instance's email", () => {
     expect(second?.password).toBe('hunter2');
     await waitFor(() => expect((screen.getByLabelText('Password') as HTMLInputElement).value).toBe(''));
     expect(statusReads(app.requests)).toBeGreaterThan(before);
+  });
+
+  it('is set with a mouse, the security picked from its list', async () => {
+    mouse();
+    const app = api({ 'PUT /api/app/v1/instance/smtp': () => json(smtpOut({ security: 'tls', port: 465 })) });
+    renderApp('/admin/email', app);
+    const security = await screen.findByLabelText('Security');
+    expect(chosen(security)).toBe('STARTTLS');
+    await choose(security, 'TLS');
+    fireEvent.change(screen.getByLabelText('Port'), { target: { value: '465' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Saved.')).toBeTruthy();
+    expect(sent(app.requests, 'PUT', '/api/app/v1/instance/smtp').map((request) => request.body)).toMatchObject([
+      { security: 'tls', port: 465 },
+    ]);
   });
 
   it('shows a refused setting at its field', async () => {

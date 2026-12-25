@@ -5,6 +5,8 @@
  * its name and members as the provider sets them; its description and roles change here. A group that's gone says so.
  * After a change the focus goes on: to the next member, the picker, or the line saying it's saved.
  */
+import Button from '@mui/material/Button';
+import { styled } from '@mui/material/styles';
 import type { Problem } from '@open-scheduler/core';
 import { useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
@@ -13,19 +15,28 @@ import type { GroupOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { usePaged } from '../api/use-paged';
 import { useI18n } from '../i18n/provider';
+import { Rows } from '../reads/rows';
 import { useClients, useSession } from '../session/session';
-import { ConfirmButton } from '../ui/confirm-button';
+import { Empty } from '../ui/empty';
 import { Field, TextAreaField } from '../ui/field';
 import { Form } from '../ui/form';
 import { Loaded, ShowMore } from '../ui/loaded';
+import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
+import { Tag } from '../ui/tag';
+import { AddTo } from './add-to';
 import { AssignmentForm } from './assignment-form';
+import { DeleteZone } from './delete-zone';
+import { Named } from './entry';
 import { GROUP_FIELDS } from './groups';
 import { groupProvider } from './groups-text';
+import { Hint } from './hint';
 import { AdminList, useFocusLater } from './list';
 import { type AdminNames, memberName, type RoleAssignmentOut, readAdminNames, roleName, scopeName } from './names';
+import { Part } from './part';
 import { PersonPicker } from './person-picker';
 import { adminNotes, refusalText, useRereadOnForbidden } from './refusal';
+import { StatusLine } from './status-line';
 
 export const GROUP_ROLES_PAGE = 50;
 
@@ -86,7 +97,7 @@ function GroupBody(props: { group: GroupOut; names: AdminNames; onSaved(group: G
   // Those added here whom the page's names don't know yet (they joined after it read them).
   const [picked, setPicked] = useState<ReadonlyMap<string, string>>(new Map());
   const statusLine = useRef<HTMLParagraphElement>(null);
-  const membersSection = useRef<HTMLElement>(null);
+  const membersArea = useRef<HTMLDivElement>(null);
   const later = useFocusLater();
 
   const nameOf = (id: string) => {
@@ -141,7 +152,7 @@ function GroupBody(props: { group: GroupOut; names: AdminNames; onSaved(group: G
     const at = order.indexOf(member);
     const candidates = [...order.slice(at + 1), ...order.slice(0, at).reverse()];
     return () => {
-      const section = membersSection.current;
+      const section = membersArea.current;
       const button = candidates
         .map((id) => section?.querySelector<HTMLElement>(`li[data-member="${id}"] button`))
         .find((found) => found);
@@ -188,10 +199,12 @@ function GroupBody(props: { group: GroupOut; names: AdminNames; onSaved(group: G
 
   return (
     <>
-      <p className="list-note" role="status" tabIndex={-1} ref={statusLine}>
-        {note}
-      </p>
-      {synced && <p className="notice">{t('app.groups.syncedNote', { provider: provider ?? group.source })}</p>}
+      <StatusLine ref={statusLine}>{note}</StatusLine>
+      {synced && (
+        <Above>
+          <Notice kind="info">{t('app.groups.syncedNote', { provider: provider ?? group.source })}</Notice>
+        </Above>
+      )}
       <Form
         key={`${group.name}\n${group.description}`}
         onSubmit={rename}
@@ -214,63 +227,62 @@ function GroupBody(props: { group: GroupOut; names: AdminNames; onSaved(group: G
           defaultValue={group.description}
         />
       </Form>
-      <section className="admin-section" aria-labelledby="group-members-heading" ref={membersSection}>
-        <h2 id="group-members-heading">{t('app.groups.members')}</h2>
-        {!synced && disabled && <p className="field-hint">{t('app.groups.disabledNote')}</p>}
-        {membersRefusal && (
-          <p className="notice problem" role="alert">
-            {refusalText(translator, membersRefusal)}
-          </p>
-        )}
-        {group.member_ids.length === 0 ? <p>{t('app.groups.noMembers')}</p> : null}
-        <ul className="plain-list group-members" aria-label={t('app.groups.membersOf')}>
-          {group.member_ids.map((member) => {
-            const known = names.member(member);
-            const name = nameOf(member);
-            return (
-              <li key={member} data-member={member}>
-                <strong>{name}</strong>
-                {known?.disabled && <span className="tag">{t('app.members.disabled')}</span>}
-                {!synced && (
-                  <button
-                    type="button"
-                    className="button group-member-remove"
-                    onClick={() => void setMembers({ drop: member })}
-                  >
-                    {t('app.groups.removeMember', { name })}
-                  </button>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-        {!synced && (
-          <PersonPicker
-            label={t('app.groups.addMember')}
-            exclude={new Set(group.member_ids)}
-            onPick={(person) => void setMembers({ add: { id: person.id, name: person.display_name } })}
-          />
-        )}
-      </section>
+      <Part title={t('app.groups.members')}>
+        <Members ref={membersArea}>
+          {!synced && disabled && <Hint>{t('app.groups.disabledNote')}</Hint>}
+          {membersRefusal && <Notice kind="error">{refusalText(translator, membersRefusal)}</Notice>}
+          {!synced && (
+            <PersonPicker
+              label={t('app.groups.addMember')}
+              exclude={new Set(group.member_ids)}
+              onPick={(person) => void setMembers({ add: { id: person.id, name: person.display_name } })}
+            />
+          )}
+          {group.member_ids.length === 0 ? (
+            <Empty title={t('app.groups.noMembers')} />
+          ) : (
+            <Rows aria-label={t('app.groups.membersOf')}>
+              {group.member_ids.map((member) => {
+                const name = nameOf(member);
+                return (
+                  <li key={member} data-member={member}>
+                    <Named>
+                      <strong>{name}</strong>
+                      {names.member(member)?.disabled && <Tag tone="warning">{t('app.members.disabled')}</Tag>}
+                    </Named>
+                    {!synced && (
+                      <Button onClick={() => void setMembers({ drop: member })}>
+                        {t('app.groups.removeMember', { name })}
+                      </Button>
+                    )}
+                  </li>
+                );
+              })}
+            </Rows>
+          )}
+        </Members>
+      </Part>
       <GroupRoles group={group} names={names} />
-      <section className="admin-section danger-zone" aria-labelledby="delete-group-heading">
-        <h2 id="delete-group-heading" className="visually-hidden">
-          {t('app.groups.delete')}
-        </h2>
-        <ConfirmButton
-          label={t('app.groups.delete')}
-          confirm={t('app.groups.deleteConfirm', { name: group.name })}
-          onConfirm={() => void remove()}
-        />
-        {deleteRefusal && (
-          <p className="field-error" role="alert">
-            {refusalText(translator, deleteRefusal)}
-          </p>
-        )}
-      </section>
+      <DeleteZone
+        label={t('app.groups.delete')}
+        confirm={t('app.groups.deleteConfirm', { name: group.name })}
+        refusal={deleteRefusal && refusalText(translator, deleteRefusal)}
+        onDelete={() => void remove()}
+      />
     </>
   );
 }
+
+const Above = styled('div')({ marginBottom: 20 });
+
+/** The members: finding one more, then a line for each, its button at the right. */
+const Members = styled('div')({
+  display: 'grid',
+  gap: 14,
+  maxWidth: '44rem',
+  '& li': { justifyContent: 'space-between' },
+  '& li strong': { overflowWrap: 'anywhere' },
+});
 
 /** The roles given to a group, and giving one. */
 function GroupRoles(props: { group: GroupOut; names: AdminNames }) {
@@ -298,37 +310,13 @@ function GroupRoles(props: { group: GroupOut; names: AdminNames }) {
     [library, group.id],
     (assignment) => assignment.id,
   );
+  const given = [
+    ...(paged.items ?? []),
+    ...added.filter((item) => !paged.items?.some((other) => other.id === item.id)),
+  ];
   return (
-    <section className="admin-section" aria-labelledby="group-roles-heading">
-      <h2 id="group-roles-heading">{t('app.groups.roles')}</h2>
-      <Loaded loading={paged.loading && !paged.items} problem={paged.problem} reload={paged.reload}>
-        <AdminList<RoleAssignmentOut>
-          caption={t('app.groups.rolesOf')}
-          empty={t('app.groups.noRoles')}
-          rows={[
-            ...(paged.items ?? []),
-            ...added.filter((item) => !paged.items?.some((other) => other.id === item.id)),
-          ]}
-          rowKey={(assignment) => assignment.id}
-          columns={[
-            {
-              key: 'role',
-              label: t('app.assignments.role'),
-              cell: (assignment) => {
-                const role = names.role(assignment.role_id) ?? assignment.role;
-                return role ? roleName(t, role, names.roles) : t('app.names.formerRole');
-              },
-            },
-            {
-              key: 'where',
-              label: t('app.assignments.where'),
-              cell: (assignment) => scopeName(t, names, assignment.workspace_id),
-            },
-          ]}
-        />
-        <ShowMore more={paged.more} loading={paged.loading} onMore={paged.showMore} />
-      </Loaded>
-      {giving ? (
+    <Part title={t('app.groups.roles')}>
+      {giving && (
         <AssignmentForm
           label={t('app.groups.giveRole')}
           names={names}
@@ -339,14 +327,40 @@ function GroupRoles(props: { group: GroupOut; names: AdminNames }) {
             setGiving(false);
           }}
         />
-      ) : (
-        <div className="admin-toolbar">
-          <button type="button" className="button" onClick={() => setGiving(true)}>
-            {t('app.groups.giveRole')}
-          </button>
-          <Link to={`/o/${org}/admin/assignments`}>{t('app.roles.manage')}</Link>
-        </div>
       )}
-    </section>
+      <Loaded loading={paged.loading && !paged.items} problem={paged.problem} reload={paged.reload}>
+        <AddTo
+          none={given.length === 0}
+          nothing={t('app.groups.noRoles')}
+          start={!giving && <Button onClick={() => setGiving(true)}>{t('app.groups.giveRole')}</Button>}
+        >
+          <AdminList<RoleAssignmentOut>
+            caption={t('app.groups.rolesOf')}
+            empty={t('app.groups.noRoles')}
+            rows={given}
+            rowKey={(assignment) => assignment.id}
+            columns={[
+              {
+                key: 'role',
+                label: t('app.assignments.role'),
+                cell: (assignment) => {
+                  const role = names.role(assignment.role_id) ?? assignment.role;
+                  return role ? roleName(t, role, names.roles) : t('app.names.formerRole');
+                },
+              },
+              {
+                key: 'where',
+                label: t('app.assignments.where'),
+                cell: (assignment) => scopeName(t, names, assignment.workspace_id),
+              },
+            ]}
+          />
+          <ShowMore more={paged.more} loading={paged.loading} onMore={paged.showMore} />
+        </AddTo>
+      </Loaded>
+      <p>
+        <Link to={`/o/${org}/admin/assignments`}>{t('app.roles.manage')}</Link>
+      </p>
+    </Part>
   );
 }

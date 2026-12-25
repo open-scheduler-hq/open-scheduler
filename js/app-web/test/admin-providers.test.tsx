@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { OidcProviderOut } from '../src/api/types';
 import { me } from './account';
 import { cancelConfirmation, confirmPassword, onceRefused, sent } from './admin';
+import { choose, mouse } from './controls';
 import { type FakeRequest, type Handler, json, problem, refused } from './fake-api';
 import { apiFor, renderApp, sessionOut, statusOut } from './render';
 
@@ -159,6 +160,22 @@ describe("the instance's sign-in providers", () => {
     await waitFor(() => expect(within(form).getByLabelText('Groups claim').getAttribute('aria-invalid')).toBe('true'));
     expect(within(form).getByLabelText('Organization').getAttribute('aria-invalid')).toBe('true');
     expect(sent(app.requests, 'POST', '/api/app/v1/instance/oidc-providers')).toHaveLength(0);
+  });
+
+  it('change with a mouse, the organization picked from its list', async () => {
+    mouse();
+    const app = api({
+      'PATCH /api/app/v1/instance/oidc-providers/{provider_id}': (request) =>
+        json({ ...TEST_ID, ...(request.body as object) }),
+    });
+    renderApp('/admin/sign-in', app);
+    const form = await openForm(within(await card('Test ID')).getByRole('button', { name: 'Edit' }));
+    await choose(within(form).getByLabelText('Organization'), 'Beta');
+    fireEvent.click(within(form).getByRole('button', { name: 'Save provider' }));
+    await waitFor(() => expect(screen.queryByRole('form', { name: /provider/i })).toBeNull());
+    expect(sent(app.requests, 'PATCH', '/api/app/v1/instance/oidc-providers/p-test').map((r) => r.body)).toEqual([
+      { organization_id: 'o-beta' },
+    ]);
   });
 
   it('edit one: slug and issuer fixed, only what changed sent, no secret unless typed', async () => {

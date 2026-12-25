@@ -52,6 +52,9 @@ packages, the npm packages, the container images and the Helm chart share one ve
   the app has no words for is shown with its code.
 - **Sign-in and your own pages are rebuilt with the new parts**: the first setup, signing in with its second factor, a
   forgotten password, invitations, the start page, notifications, a booking's and an item's page, and your settings.
+- **The administration is rebuilt with the new parts**, the organization's and the instance's: workspaces, booking
+  types, quotas, resources and calendars; members, groups, roles and assignments; webhooks, plugins, AI and data. Its
+  pages load when they are first opened, so everybody else's pages have less to load.
 - The products' pages use the whole window, and "Getting started" is one line over them.
 - What the app prints is dark on white, also while the page is dark.
 - A booking form that `<os-timeline>`, `<os-list>` or `<os-calendar>` opens takes the colors your page set on that

@@ -14,6 +14,7 @@ import { Field, SelectField } from '../ui/field';
 import { Form } from '../ui/form';
 import { Loaded } from '../ui/loaded';
 import { Page } from '../ui/page';
+import { StatusLine } from './status-line';
 
 /** What changed between `stored` and the form. */
 export function instanceChanges(stored: InstanceOut, data: FormData): InstancePatchIn {
@@ -55,9 +56,7 @@ export function InstanceSettingsPage() {
 
   return (
     <Page title={t('app.instance.settings')}>
-      <p className="list-note" role="status">
-        {note}
-      </p>
+      <StatusLine>{note}</StatusLine>
       <Loaded loading={state.loading && !state.data} problem={state.problem} reload={state.reload}>
         {stored && (
           <Form onSubmit={save} submit={t('app.save')}>

@@ -13,10 +13,12 @@ import { useClients, useSignedIn } from '../session/session';
 import { Field, SelectField } from '../ui/field';
 import { Form } from '../ui/form';
 import { Loaded } from '../ui/loaded';
+import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
 import { Checkboxes, checked } from './checkboxes';
 import { groupProvider, groupSourceText, MANUAL } from './groups-text';
 import { adminNotes, useRereadOnForbidden } from './refusal';
+import { StatusLine } from './status-line';
 
 type OrganizationPatch = Partial<
   Pick<
@@ -101,9 +103,7 @@ export function OrganizationPage() {
   const requirement = required ?? stored?.require_2fa ?? 'off';
   return (
     <Page title={t('app.admin.organization')}>
-      <p className="list-note" role="status">
-        {note}
-      </p>
+      <StatusLine>{note}</StatusLine>
       <Loaded loading={state.loading && !stored} problem={state.problem} reload={state.reload}>
         {stored && state.data && (
           <Form onSubmit={save} submit={t('app.save')} notes={adminNotes(t)}>
@@ -132,7 +132,7 @@ export function OrganizationPage() {
               ]}
             />
             {requirement !== 'off' && !session.totp && (
-              <p className="notice">{t('app.organization.secondFactorYou')}</p>
+              <Notice kind="warning">{t('app.organization.secondFactorYou')}</Notice>
             )}
             <Checkboxes
               name="default_groups"

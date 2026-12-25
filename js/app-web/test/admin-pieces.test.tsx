@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Checkboxes, checked } from '../src/admin/checkboxes';
 import { EntryActions } from '../src/admin/entry-actions';
-import { AdminList, RowActions } from '../src/admin/list';
+import { AdminList, CutNotice, RowActions } from '../src/admin/list';
 import { PersonPicker } from '../src/admin/person-picker';
 import { ApiProblem } from '../src/api/problems';
 import type { PersonOut } from '../src/api/types';
@@ -15,7 +15,7 @@ import { Field, FieldGroup } from '../src/ui/field';
 import { Form } from '../src/ui/form';
 import { ShownOnce } from '../src/ui/shown-once';
 import { json, problem } from './fake-api';
-import { described } from './part';
+import { described, renderPart } from './part';
 import { apiFor, renderTree, sessionOut } from './render';
 
 interface Row {
@@ -36,6 +36,17 @@ function api(routes: Parameters<typeof apiFor>[2] = {}) {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.useRealTimers();
+});
+
+describe('CutNotice', () => {
+  it('says that some don’t show, but not beside a list that can’t be read', () => {
+    const { again } = renderPart(<CutNotice cut problem={null} />);
+    expect(screen.getByText(/too many to list here/)).toBeTruthy();
+    again(<CutNotice cut problem={problem(403, 'organization.not_member')} />);
+    expect(screen.queryByText(/too many to list here/)).toBeNull();
+    again(<CutNotice cut={undefined} problem={null} />);
+    expect(screen.queryByText(/too many to list here/)).toBeNull();
+  });
 });
 
 describe('AdminList', () => {

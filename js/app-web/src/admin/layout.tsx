@@ -6,12 +6,13 @@
  * Workspaces.
  */
 import { createContext, type ReactNode, useContext } from 'react';
-import { Navigate, NavLink, Outlet, useParams } from 'react-router';
+import { Navigate, Outlet, useParams } from 'react-router';
 import { useI18n } from '../i18n/provider';
 import { NotFound } from '../pages/not-found';
 import { useSignedIn } from '../session/session';
 import { Loaded } from '../ui/loaded';
 import { Page } from '../ui/page';
+import { Sections } from '../ui/sections';
 import { type AdminScope, useAdminScope } from './use-me';
 
 /** The navigation's groups, in order: twelve links in one list are hard to scan. */
@@ -118,34 +119,21 @@ export function OrganizationAdminLayout() {
     );
   }
   const base = `/o/${encodeURIComponent(org)}/admin`;
+  const groups = GROUPS.map((group) => ({
+    title: t(`app.admin.group.${group}`),
+    links: ORGANIZATION_SECTIONS.filter((section) => section.group === group && opens(scope, section)).map(
+      (section) => ({ to: `${base}/${section.path}`, label: t(section.label) }),
+    ),
+  })).filter((group) => group.links.length > 0);
   return (
     <AccessContext.Provider value={{ reread: access.reread, scope }}>
-      <div className="settings admin">
-        <nav className="settings-nav" aria-label={t('app.admin.title')}>
-          <h2>{session.organizations.find((item) => item.id === org)?.name}</h2>
-          {GROUPS.map((group) => {
-            const sections = ORGANIZATION_SECTIONS.filter(
-              (section) => section.group === group && opens(scope, section),
-            );
-            if (sections.length === 0) return null;
-            return (
-              <div key={group} className="settings-nav-group">
-                <h3 id={`admin-group-${group}`}>{t(`app.admin.group.${group}`)}</h3>
-                <ul aria-labelledby={`admin-group-${group}`}>
-                  {sections.map((section) => (
-                    <li key={section.path}>
-                      <NavLink to={`${base}/${section.path}`}>{t(section.label)}</NavLink>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            );
-          })}
-        </nav>
-        <div className="settings-body">
-          <Outlet />
-        </div>
-      </div>
+      <Sections
+        label={t('app.admin.title')}
+        title={session.organizations.find((item) => item.id === org)?.name ?? ''}
+        groups={groups}
+      >
+        <Outlet />
+      </Sections>
     </AccessContext.Provider>
   );
 }
@@ -154,21 +142,10 @@ export function InstanceAdminLayout() {
   const { t } = useI18n();
   const { session } = useSignedIn();
   if (!session.instance_admin) return <NotFound />;
+  const links = INSTANCE_SECTIONS.map((section) => ({ to: `/admin/${section.path}`, label: t(section.label) }));
   return (
-    <div className="settings admin">
-      <nav className="settings-nav" aria-label={t('app.instance.title')}>
-        <h2>{t('app.instance.title')}</h2>
-        <ul>
-          {INSTANCE_SECTIONS.map((section) => (
-            <li key={section.path}>
-              <NavLink to={`/admin/${section.path}`}>{t(section.label)}</NavLink>
-            </li>
-          ))}
-        </ul>
-      </nav>
-      <div className="settings-body">
-        <Outlet />
-      </div>
-    </div>
+    <Sections label={t('app.instance.title')} title={t('app.instance.title')} groups={[{ links }]}>
+      <Outlet />
+    </Sections>
   );
 }

@@ -5,6 +5,7 @@
  * disabled, demoted or deleted. Every write goes through the confirmation; a refusal shows in its row, and an
  * organization's last admin names the organization.
  */
+import Button from '@mui/material/Button';
 import type { Problem } from '@open-scheduler/core';
 import { useRef, useState } from 'react';
 import { problemOf, unwrap } from '../api/problems';
@@ -16,11 +17,14 @@ import { useConfirm } from '../settings/confirm';
 import { ConfirmButton } from '../ui/confirm-button';
 import { Loaded, ShowMore } from '../ui/loaded';
 import { Page } from '../ui/page';
-import { ShownOnce } from '../ui/shown-once';
+import { Tag } from '../ui/tag';
 import { timeAgo } from '../ui/when';
-import { AdminList, focusAfterRow, RowActions, rowIn, useFocusLater } from './list';
+import { Email, Named } from './entry';
+import { AdminList, focusAfterRow, RowActions, RowRefusal, rowIn, useFocusLater } from './list';
+import { NewSecret } from './new-secret';
 import { refusalText } from './refusal';
 import { SearchBox } from './search';
+import { StatusLine } from './status-line';
 
 export const USERS_PAGE = 50;
 
@@ -114,11 +118,9 @@ export function InstanceUsersPage() {
 
   return (
     <Page title={t('app.instance.users')}>
-      <p className="list-note" role="status" tabIndex={-1} ref={statusLine}>
-        {note}
-      </p>
+      <StatusLine ref={statusLine}>{note}</StatusLine>
       {made && (
-        <ShownOnce
+        <NewSecret
           label={t('app.users.resetLink', { email: made.email })}
           value={made.link}
           note={t('app.users.resetLinkNote')}
@@ -136,22 +138,22 @@ export function InstanceUsersPage() {
               key: 'name',
               label: t('app.users.name'),
               cell: (user) => (
-                <>
+                <Named>
                   <strong>{nameOf(user)}</strong>
-                  {user.id === session.user.id && <span className="tag">{t('app.members.you')}</span>}
-                  {user.instance_admin && <span className="tag">{t('app.users.instanceAdmin')}</span>}
-                  {user.disabled && <span className="tag">{t('app.members.disabled')}</span>}
-                </>
+                  {user.id === session.user.id && <Tag>{t('app.members.you')}</Tag>}
+                  {user.instance_admin && <Tag tone="primary">{t('app.users.instanceAdmin')}</Tag>}
+                  {user.disabled && <Tag tone="warning">{t('app.members.disabled')}</Tag>}
+                </Named>
               ),
             },
             {
               key: 'email',
               label: t('app.users.email'),
               cell: (user) => (
-                <>
-                  {user.email}
-                  {!user.email_verified && <span className="tag">{t('app.users.notVerified')}</span>}
-                </>
+                <Named>
+                  <Email>{user.email}</Email>
+                  {!user.email_verified && <Tag tone="warning">{t('app.users.notVerified')}</Tag>}
+                </Named>
               ),
             },
             {
@@ -177,37 +179,27 @@ export function InstanceUsersPage() {
               <>
                 <RowActions name={nameOf(user)}>
                   {!self && (
-                    <button
-                      type="button"
-                      className="button"
-                      onClick={() => void patch(user, { disabled: !user.disabled })}
-                    >
+                    <Button onClick={() => void patch(user, { disabled: !user.disabled })}>
                       {t(user.disabled ? 'app.users.enable' : 'app.users.disable')}
-                    </button>
+                    </Button>
                   )}
                   {!user.instance_admin && (
-                    <button type="button" className="button" onClick={() => void patch(user, { instance_admin: true })}>
+                    <Button onClick={() => void patch(user, { instance_admin: true })}>
                       {t('app.users.makeAdmin')}
-                    </button>
+                    </Button>
                   )}
                   {user.instance_admin && !self && (
-                    <button
-                      type="button"
-                      className="button"
-                      onClick={() => void patch(user, { instance_admin: false })}
-                    >
+                    <Button onClick={() => void patch(user, { instance_admin: false })}>
                       {t('app.users.removeAdmin')}
-                    </button>
+                    </Button>
                   )}
                   {!user.email_verified && (
-                    <button type="button" className="button" onClick={() => void patch(user, { email_verified: true })}>
+                    <Button onClick={() => void patch(user, { email_verified: true })}>
                       {t('app.users.markVerified')}
-                    </button>
+                    </Button>
                   )}
                   {!user.disabled && (
-                    <button type="button" className="button" onClick={() => void resetLink(user)}>
-                      {t('app.users.resetLinkButton')}
-                    </button>
+                    <Button onClick={() => void resetLink(user)}>{t('app.users.resetLinkButton')}</Button>
                   )}
                   {user.totp && (
                     <ConfirmButton
@@ -224,11 +216,7 @@ export function InstanceUsersPage() {
                     />
                   )}
                 </RowActions>
-                {refusal?.id === user.id && (
-                  <p className="field-error" role="alert">
-                    {textOf(user, refusal.problem)}
-                  </p>
-                )}
+                {refusal?.id === user.id && <RowRefusal>{textOf(user, refusal.problem)}</RowRefusal>}
               </>
             );
           }}

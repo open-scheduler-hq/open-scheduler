@@ -5,22 +5,30 @@
  * organization. What the environment sets shows read-only and wins; private networks show as the operator set them.
  * Every write goes through the confirmation the server may ask for, as the email section's do.
  */
+import Button from '@mui/material/Button';
 import type { Problem } from '@open-scheduler/core';
 import { useRef, useState } from 'react';
 import { problemOf, unwrap } from '../api/problems';
 import type { InstanceAiIn, InstanceAiOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
+import { Facts } from '../reads/describe';
 import { useClients } from '../session/session';
 import { useConfirm } from '../settings/confirm';
+import { Actions } from '../ui/actions';
 import { ConfirmButton } from '../ui/confirm-button';
 import { CheckboxField, Field, FieldGroup, SelectField, TextAreaField } from '../ui/field';
 import { Form } from '../ui/form';
 import { Loaded } from '../ui/loaded';
+import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
-import { AI_DOCS, FEATURES, numberOf, providerLabel, type Tested, TestOutcome, textOf, UseTable } from './ai-parts';
-import { useFocusLater } from './list';
+import { AfterForm } from './after-form';
+import { AiIntro, FEATURES, numberOf, providerLabel, type Tested, TestOutcome, textOf, UseTable } from './ai-parts';
+import { ChoiceLine, ChoiceList } from './choices';
+import { Lead, useFocusLater } from './list';
+import { Part } from './part';
 import { refusalText } from './refusal';
+import { StatusLine } from './status-line';
 
 /** The PUT's body from the form: what the environment sets is left out (it wins anyway), the key only when typed. */
 export function instanceAiBody(data: FormData, fromEnvironment: readonly string[]): InstanceAiIn {
@@ -110,57 +118,55 @@ export function InstanceAiPage() {
 
   return (
     <Page title={t('app.instance.ai')}>
-      <p className="field-hint">
-        {t('app.ai.instanceIntro')}{' '}
-        <a href={AI_DOCS} target="_blank" rel="noreferrer">
-          {t('app.ai.docs')}
-        </a>
-      </p>
-      <p className="list-note" role="status" tabIndex={-1} ref={statusLine}>
-        {note}
-      </p>
+      <AiIntro>{t('app.ai.instanceIntro')}</AiIntro>
+      <StatusLine ref={statusLine}>{note}</StatusLine>
       {refusal && (
-        <p className="notice problem" role="alert">
-          {refusalText(translator, refusal)}
-        </p>
+        <Lead>
+          <Notice kind="error">{refusalText(translator, refusal)}</Notice>
+        </Lead>
       )}
       <Loaded loading={state.loading && !state.data} problem={state.problem} reload={state.reload}>
         {ai && (
           <>
-            {ai.from_environment.length > 0 && <p className="notice">{t('app.ai.environment')}</p>}
+            {ai.from_environment.length > 0 && (
+              <Lead>
+                <Notice kind="info">{t('app.ai.environment')}</Notice>
+              </Lead>
+            )}
             <Form key={round} onSubmit={save} submit={t('app.save')}>
               <InstanceFields ai={ai} models={models.data?.models ?? []} />
             </Form>
-            <div className="admin-toolbar">
-              <button type="button" className="button" onClick={() => void test()}>
-                {t('app.ai.test')}
-              </button>
-              {(ai.provider !== null || ai.key_set) && (
-                <ConfirmButton
-                  label={t('app.ai.remove')}
-                  confirm={t('app.ai.removeConfirm')}
-                  question={t('app.ai.removeQuestion')}
-                  onConfirm={() => void remove()}
-                />
-              )}
-            </div>
-            <TestOutcome tested={tested} />
+            <AfterForm>
+              <Actions>
+                <Button onClick={() => void test()}>{t('app.ai.test')}</Button>
+                {(ai.provider !== null || ai.key_set) && (
+                  <ConfirmButton
+                    label={t('app.ai.remove')}
+                    confirm={t('app.ai.removeConfirm')}
+                    question={t('app.ai.removeQuestion')}
+                    onConfirm={() => void remove()}
+                  />
+                )}
+              </Actions>
+              <TestOutcome tested={tested} />
+            </AfterForm>
           </>
         )}
       </Loaded>
-      <h2>{t('app.ai.use')}</h2>
-      <Loaded loading={usage.loading && !usage.data} problem={usage.problem} reload={usage.reload}>
-        {usage.data && (
-          <UseTable
-            byOrganization
-            rows={usage.data.items.map((item, index) => ({
-              ...item,
-              key: `${item.organization_id ?? ''}-${item.month}-${item.feature}-${index}`,
-              organization: item.organization_name ?? undefined,
-            }))}
-          />
-        )}
-      </Loaded>
+      <Part title={t('app.ai.use')}>
+        <Loaded loading={usage.loading && !usage.data} problem={usage.problem} reload={usage.reload}>
+          {usage.data && (
+            <UseTable
+              byOrganization
+              rows={usage.data.items.map((item, index) => ({
+                ...item,
+                key: `${item.organization_id ?? ''}-${item.month}-${item.feature}-${index}`,
+                organization: item.organization_name ?? undefined,
+              }))}
+            />
+          )}
+        </Loaded>
+      </Part>
     </Page>
   );
 }
@@ -231,15 +237,18 @@ function InstanceFields(props: { ai: InstanceAiOut; models: readonly string[] })
         ]}
       />
       <FieldGroup name="features" legend={t('app.ai.features')} hint={fromEnvironment('features')}>
-        {FEATURES.map((feature) => (
-          <CheckboxField
-            key={feature}
-            name={`feature_${feature}`}
-            label={t(`app.ai.feature.${feature}`)}
-            defaultChecked={ai.features.includes(feature)}
-            disabled={fixed.has('features')}
-          />
-        ))}
+        <ChoiceList>
+          {FEATURES.map((feature) => (
+            <ChoiceLine
+              key={feature}
+              kind="checkbox"
+              name={`feature_${feature}`}
+              label={t(`app.ai.feature.${feature}`)}
+              defaultChecked={ai.features.includes(feature)}
+              disabled={fixed.has('features')}
+            />
+          ))}
+        </ChoiceList>
       </FieldGroup>
       <Field
         name="ceiling"
@@ -273,12 +282,10 @@ function InstanceFields(props: { ai: InstanceAiOut; models: readonly string[] })
         hint={t('app.ai.fallbackHint')}
         defaultChecked={ai.fallback}
       />
-      <dl className="facts">
-        <div>
-          <dt>{t('app.ai.privateNetworks')}</dt>
-          <dd>{t(ai.private_networks ? 'app.ai.privateNetworks.on' : 'app.ai.privateNetworks.off')}</dd>
-        </div>
-      </dl>
+      <Facts>
+        <dt>{t('app.ai.privateNetworks')}</dt>
+        <dd>{t(ai.private_networks ? 'app.ai.privateNetworks.on' : 'app.ai.privateNetworks.off')}</dd>
+      </Facts>
     </>
   );
 }
@@ -293,14 +300,12 @@ export function KeyFields(props: { keySet: boolean; hint: string | null; fixed?:
     : t('app.ai.keyNotSet');
   if (props.fixed) {
     return (
-      <dl className="facts">
-        <div>
-          <dt>{t('app.ai.key')}</dt>
-          <dd>
-            {state} {t('app.ai.fromEnvironment')}
-          </dd>
-        </div>
-      </dl>
+      <Facts>
+        <dt>{t('app.ai.key')}</dt>
+        <dd>
+          {state} {t('app.ai.fromEnvironment')}
+        </dd>
+      </Facts>
     );
   }
   return (

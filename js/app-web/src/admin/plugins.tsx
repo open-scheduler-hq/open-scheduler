@@ -4,6 +4,10 @@
  * each under the server plugin it requires (the others under "Other panels"), each on its own page
  * (`plugins/panels/:panel`), mounted with core's `mountSettingsPanel` without a workspace, as part F's user panels.
  */
+import Button from '@mui/material/Button';
+import Card from '@mui/material/Card';
+import { styled } from '@mui/material/styles';
+import Typography from '@mui/material/Typography';
 import { mountSettingsPanel } from '@open-scheduler/core';
 import { useEffect, useId, useRef } from 'react';
 import { Link, useParams } from 'react-router';
@@ -14,23 +18,41 @@ import { useI18n } from '../i18n/provider';
 import { NotFound } from '../pages/not-found';
 import { keyOrText, usePlugins } from '../plugins/load';
 import { useClients } from '../session/session';
+import { Empty } from '../ui/empty';
 import { Loaded } from '../ui/loaded';
+import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
+import { Tag } from '../ui/tag';
+import { Named } from './entry';
+import { Part } from './part';
 
 /** The lists a plugin adds to, in the order the card shows them. */
 const ADDITIONS = ['permissions', 'field_types', 'rule_kinds', 'templates', 'channels'] as const;
+
+/** One plugin: what it is, what it adds, its settings. */
+const PluginBox = styled(Card)({ display: 'grid', gap: 8, padding: '16px 18px', marginTop: 16 }) as typeof Card;
+
+/** What it adds, a line each; a long list of names breaks anywhere. */
+const Adds = styled('ul')({
+  margin: 0,
+  paddingInlineStart: 20,
+  overflowWrap: 'anywhere',
+  '& > li + li': { marginTop: 4 },
+});
+
+const Links = styled('ul')({ margin: 0, padding: 0, listStyle: 'none', '& > li + li': { marginTop: 6 } });
 
 function PanelLinks(props: { panels: readonly { id: string; title: string }[] }) {
   const { t } = useI18n();
   const { org = '' } = useParams();
   return (
-    <ul className="plugin-panels">
+    <Links>
       {props.panels.map((panel) => (
         <li key={panel.id}>
           <Link to={`/o/${org}/admin/plugins/panels/${encodeURIComponent(panel.id)}`}>{keyOrText(t, panel.title)}</Link>
         </li>
       ))}
-    </ul>
+    </Links>
   );
 }
 
@@ -40,19 +62,20 @@ function PluginCard(props: { plugin: PluginOut; panels: readonly { id: string; t
   const { plugin } = props;
   const adds = ADDITIONS.filter((key) => plugin[key].length > 0);
   return (
-    <section className="admin-section plugin-card" aria-labelledby={id}>
-      <h2 id={id}>{plugin.name}</h2>
-      <p>
-        {plugin.version && t('app.plugins.version', { version: plugin.version })}
-        {plugin.builtin && (
-          <>
-            {' '}
-            <span className="tag">{t('app.plugins.builtin')}</span>
-          </>
+    <PluginBox component="section" aria-labelledby={id}>
+      <Named as="div">
+        <Typography variant="h2" id={id}>
+          {plugin.name}
+        </Typography>
+        {plugin.builtin && <Tag>{t('app.plugins.builtin')}</Tag>}
+        {plugin.version && (
+          <Typography component="span" variant="body2" sx={{ color: 'text.secondary' }}>
+            {t('app.plugins.version', { version: plugin.version })}
+          </Typography>
         )}
-      </p>
+      </Named>
       {adds.length > 0 || plugin.routes || plugin.ui ? (
-        <ul className="plugin-adds">
+        <Adds>
           {adds.map((key) => (
             <li key={key}>
               {t(`app.plugins.adds.${key}`, { count: plugin[key].length, names: plugin[key].join(', ') })}
@@ -60,17 +83,19 @@ function PluginCard(props: { plugin: PluginOut; panels: readonly { id: string; t
           ))}
           {plugin.routes && <li>{t('app.plugins.adds.routes')}</li>}
           {plugin.ui && <li>{t('app.plugins.adds.ui')}</li>}
-        </ul>
+        </Adds>
       ) : (
-        <p>{t('app.plugins.addsNothing')}</p>
+        <Typography sx={{ color: 'text.secondary' }}>{t('app.plugins.addsNothing')}</Typography>
       )}
       {props.panels.length > 0 && (
         <>
-          <h3>{t('app.plugins.panels')}</h3>
+          <Typography variant="h3" sx={{ mt: 1 }}>
+            {t('app.plugins.panels')}
+          </Typography>
           <PanelLinks panels={props.panels} />
         </>
       )}
-    </section>
+    </PluginBox>
   );
 }
 
@@ -91,7 +116,7 @@ export function AdminPluginsPage() {
     <Page title={t('app.admin.plugins')}>
       <p>{t('app.plugins.intro')}</p>
       <Loaded loading={list.loading && !list.data} problem={list.problem} reload={list.reload}>
-        {list.data?.length === 0 && <p>{t('app.plugins.none')}</p>}
+        {list.data?.length === 0 && <Empty title={t('app.plugins.none')} />}
         {(list.data ?? []).map((plugin) => (
           <PluginCard
             key={plugin.name}
@@ -100,10 +125,9 @@ export function AdminPluginsPage() {
           />
         ))}
         {other.length > 0 && (
-          <section className="admin-section" aria-labelledby="other-panels-heading">
-            <h2 id="other-panels-heading">{t('app.plugins.otherPanels')}</h2>
+          <Part title={t('app.plugins.otherPanels')}>
             <PanelLinks panels={other} />
-          </section>
+          </Part>
         )}
       </Loaded>
     </Page>
@@ -134,19 +158,25 @@ export function TenantPanelPage() {
   if (!server && failed) {
     return (
       <Page title={t('app.admin.plugins')}>
-        <div className="notice problem">
-          <p role="alert">{t('app.plugins.failed')}</p>
-          <button type="button" className="button" onClick={retry}>
-            {t('app.retry')}
-          </button>
-        </div>
+        <Notice
+          kind="error"
+          action={
+            <Button size="small" variant="text" onClick={retry}>
+              {t('app.retry')}
+            </Button>
+          }
+        >
+          {t('app.plugins.failed')}
+        </Notice>
       </Page>
     );
   }
   if (!server || !panel || !ready) {
     return (
       <Page title={t('app.admin.plugins')}>
-        <p aria-busy="true">{t('app.loading')}</p>
+        <Loaded loading problem={null} reload={retry}>
+          {null}
+        </Loaded>
       </Page>
     );
   }

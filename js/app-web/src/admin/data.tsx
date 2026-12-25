@@ -2,9 +2,10 @@
  * The organization's data in the admin area (`/o/<id>/admin/data`): three CSV
  * exports through the `library` client, each saved under the server's file name, each asked in the UI's language
  * (`csvQuery`: German with semicolons). Bookings: a workspace, its days as that workspace's midnights, the statuses
- * checked (none: every status). Resources: every workspace's or one's. Balances: a workspace's quota on a day. A refusal
- * shows at its form. When the server's `csv` plugin is off, the page says so and shows no form.
+ * checked (none: every status). Resources: every workspace's or one's. Balances: a workspace's quota on a day. A
+ * refusal shows at its form. When the server's `csv` plugin is off, the page says so and shows no form.
  */
+import Button from '@mui/material/Button';
 import { attachmentName, csvQuery, saveDownload } from '@open-scheduler/elements/plugins';
 import { useState } from 'react';
 import { useParams } from 'react-router';
@@ -18,8 +19,13 @@ import { DayField } from '../ui/day-field';
 import { FieldGroup, SelectField } from '../ui/field';
 import { Form } from '../ui/form';
 import { Loaded } from '../ui/loaded';
+import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
 import { readCatalog } from './catalog';
+import { ChoiceLine, ChoiceList } from './choices';
+import { Hint } from './hint';
+import { Lead } from './list';
+import { Part } from './part';
 import { formProblem, useRereadOnForbidden } from './refusal';
 import { dayStart, nextDay, todayIn } from './zoned';
 
@@ -31,7 +37,7 @@ function dayOf(date: Date): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
-/** The start of `day` (`YYYY-MM-DD`, or the day after with `plus`) in `zone`, as an instant (never the browser's zone). */
+/** The start of `day` (`YYYY-MM-DD`, or the day after with `plus`) in `zone`, never the browser's, as an instant. */
 function midnight(day: string, zone: string, plus = 0): string {
   return dayStart(plus ? nextDay(day) : day, zone);
 }
@@ -99,9 +105,10 @@ export function BookingsExport(props: ExportProps) {
   };
 
   return (
-    <section className="admin-section" aria-labelledby="data-bookings-heading">
-      <h2 id="data-bookings-heading">{t('app.data.bookings')}</h2>
-      <p>{t('app.data.bookingsHint')}</p>
+    <Part title={t('app.data.bookings')}>
+      <Lead>
+        <Hint>{t('app.data.bookingsHint')}</Hint>
+      </Lead>
       <Form label={t('app.data.bookings')} onSubmit={submit} submit={t('app.data.downloadBookings')}>
         {!props.workspace && (
           <SelectField
@@ -113,14 +120,14 @@ export function BookingsExport(props: ExportProps) {
         <DayField name="from" label={t('app.data.firstDay')} required defaultValue={first} />
         <DayField name="to" label={t('app.data.lastDay')} required defaultValue={last} />
         <FieldGroup name="status" legend={t('app.data.statuses')} hint={t('app.data.statusesHint')}>
-          {STATUSES.map((status) => (
-            <label key={status} className="choice">
-              <input type="checkbox" name="status" value={status} /> {t(`app.status.${status}`)}
-            </label>
-          ))}
+          <ChoiceList>
+            {STATUSES.map((status) => (
+              <ChoiceLine key={status} kind="checkbox" name="status" value={status} label={t(`app.status.${status}`)} />
+            ))}
+          </ChoiceList>
         </FieldGroup>
       </Form>
-    </section>
+    </Part>
   );
 }
 
@@ -142,27 +149,26 @@ export function ResourcesExport(props: ExportProps) {
   };
 
   return (
-    <section className="admin-section" aria-labelledby="data-resources-heading">
-      <h2 id="data-resources-heading">{t('app.data.resources')}</h2>
+    <Part title={t('app.data.resources')}>
       <Form label={t('app.data.resources')} onSubmit={submit} submit={t('app.data.downloadResources')}>
         {props.workspace ? (
-          <p className="field-hint">{t('app.data.thisWorkspace', { name: props.workspace.name })}</p>
+          <Hint>{t('app.data.thisWorkspace', { name: props.workspace.name })}</Hint>
         ) : (
-          <fieldset className="field field-group">
-            <legend>{t('app.data.whichResources')}</legend>
-            {(['every', 'one'] as const).map((choice) => (
-              <label key={choice} className="choice">
-                <input
-                  type="radio"
+          <FieldGroup name="resources_scope" legend={t('app.data.whichResources')}>
+            <ChoiceList>
+              {(['every', 'one'] as const).map((choice) => (
+                <ChoiceLine
+                  key={choice}
+                  kind="radio"
                   name="resources_scope"
                   value={choice}
+                  label={t(`app.data.resourcesScope.${choice}`)}
                   checked={one === (choice === 'one')}
                   onChange={() => setOne(choice === 'one')}
-                />{' '}
-                {t(`app.data.resourcesScope.${choice}`)}
-              </label>
-            ))}
-          </fieldset>
+                />
+              ))}
+            </ChoiceList>
+          </FieldGroup>
         )}
         {one && !props.workspace && (
           <SelectField
@@ -172,7 +178,7 @@ export function ResourcesExport(props: ExportProps) {
           />
         )}
       </Form>
-    </section>
+    </Part>
   );
 }
 
@@ -212,8 +218,7 @@ export function BalancesExport(props: ExportProps) {
   };
 
   return (
-    <section className="admin-section" aria-labelledby="data-balances-heading">
-      <h2 id="data-balances-heading">{t('app.data.balances')}</h2>
+    <Part title={t('app.data.balances')}>
       <Form
         label={t('app.data.balances')}
         onSubmit={submit}
@@ -235,7 +240,7 @@ export function BalancesExport(props: ExportProps) {
           reload={quotas.reload}
         >
           {current?.length === 0 ? (
-            <p className="field-hint">{t('app.data.noQuotas')}</p>
+            <Hint>{t('app.data.noQuotas')}</Hint>
           ) : (
             <SelectField
               key={workspaceId}
@@ -252,7 +257,7 @@ export function BalancesExport(props: ExportProps) {
           defaultValue={zone ? todayIn(zone) : dayOf(new Date())}
         />
       </Form>
-    </section>
+    </Part>
   );
 }
 
@@ -270,21 +275,25 @@ export function DataPage() {
     <Page title={t('app.admin.data')}>
       <p>{t('app.data.intro')}</p>
       {plugins.failed && !plugins.server ? (
-        <div className="notice problem">
-          <p role="alert">{t('app.plugins.failed')}</p>
-          <button type="button" className="button" onClick={plugins.retry}>
-            {t('app.retry')}
-          </button>
-        </div>
+        <Notice
+          kind="error"
+          action={
+            <Button size="small" variant="text" onClick={plugins.retry}>
+              {t('app.retry')}
+            </Button>
+          }
+        >
+          {t('app.plugins.failed')}
+        </Notice>
       ) : off ? (
-        <p className="notice">{t('app.data.csvOff')}</p>
+        <Notice kind="info">{t('app.data.csvOff')}</Notice>
       ) : (
         <Loaded
           loading={!plugins.server || (catalog.loading && !catalog.data)}
           problem={catalog.problem}
           reload={catalog.reload}
         >
-          {catalog.data?.cut && <p className="notice">{t('app.admin.catalogCut')}</p>}
+          {catalog.data?.cut && <Notice kind="warning">{t('app.admin.catalogCut')}</Notice>}
           <BookingsExport workspaces={workspaces} />
           <ResourcesExport workspaces={workspaces} />
           <BalancesExport workspaces={workspaces} />

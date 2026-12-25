@@ -5,7 +5,7 @@
  */
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { adminApi, sent, workspaceOut } from './admin';
+import { adminApi, keptBeyondThePage, sent, workspaceOut } from './admin';
 import { type Handler, json, refused } from './fake-api';
 import { renderApp } from './render';
 
@@ -126,7 +126,10 @@ describe('the webhooks in the admin area', () => {
     fireEvent.click(await screen.findByLabelText('Every event'));
     fireEvent.click(screen.getByRole('button', { name: 'Create webhook' }));
     expect(await screen.findByText('Webhook created.')).toBeTruthy();
-    expect((screen.getByLabelText('Signing secret') as HTMLInputElement).value).toBe(SECRET);
+    const secret = screen.getByLabelText('Signing secret') as HTMLInputElement;
+    expect(secret.value).toBe(SECRET);
+    expect(secret.readOnly && !secret.disabled).toBe(true); // it can be selected by hand where it can't be copied
+    expect(screen.getByRole('button', { name: 'Copy' })).toBeTruthy();
     expect(screen.getByText('Copy it now: it isn’t shown again.')).toBeTruthy();
     expect(sent(fake.requests, 'POST', '/api/v1/webhooks')[0]?.body).toEqual({
       url: 'https://hooks.example/new',
@@ -136,14 +139,7 @@ describe('the webhooks in the admin area', () => {
       active: true,
       description: null,
     });
-    const kept = [
-      JSON.stringify({ ...sessionStorage }),
-      JSON.stringify({ ...localStorage }),
-      JSON.stringify(window.history.state),
-      window.location.href,
-      app.location(),
-    ];
-    expect(kept.some((text) => text.includes(SECRET))).toBe(false);
+    expect(keptBeyondThePage(app.location())).not.toContain(SECRET);
     fireEvent.click(screen.getByRole('link', { name: 'Open the webhook' }));
     await waitFor(() => expect(app.location()).toBe('/o/a/admin/webhooks/h-new'));
     await screen.findByLabelText('URL');
@@ -220,13 +216,14 @@ describe('the webhooks in the admin area', () => {
     const fake = api({
       'POST /api/v1/webhooks/{webhook_id}/rotate-secret': () => json({ ...ALL, secret: SECRET }),
     });
-    renderApp('/o/a/admin/webhooks/h-1', fake);
+    const app = renderApp('/o/a/admin/webhooks/h-1', fake);
     fireEvent.click(await screen.findByRole('button', { name: 'Rotate the secret' }));
     expect(screen.getByText('The old secret stops working at once.')).toBeTruthy();
     expect(sent(fake.requests, 'POST', '/api/v1/webhooks/h-1/rotate-secret')).toHaveLength(0);
     fireEvent.click(screen.getByRole('button', { name: 'Rotate it' }));
     await waitFor(() => expect((screen.getByLabelText('Signing secret') as HTMLInputElement).value).toBe(SECRET));
     expect(sent(fake.requests, 'POST', '/api/v1/webhooks/h-1/rotate-secret')).toHaveLength(1);
+    expect(keptBeyondThePage(app.location())).not.toContain(SECRET);
   });
 
   it('forgets a rotated secret when another webhook’s page opens in its place', async () => {

@@ -27,11 +27,10 @@ import { Field, FieldGroup, SelectField, TextAreaField } from '../ui/field';
 import { Filters } from '../ui/filters';
 import { Form } from '../ui/form';
 import { Loaded, ShowMore } from '../ui/loaded';
-import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
 import { readCatalog } from './catalog';
 import { CustomFields, type CustomFieldsHandle } from './custom-fields';
-import { AdminList, focusAfterRow, Lead, RowRefusal, rowIn, useFocusLater } from './list';
+import { AdminList, CutNotice, focusAfterRow, Lead, RowRefusal, rowIn, useFocusLater } from './list';
 import { type AdminNames, memberName, readAdminNames } from './names';
 import { PersonPicker } from './person-picker';
 import { formProblem, useRereadOnForbidden } from './refusal';
@@ -250,7 +249,7 @@ export function ResourcesPage() {
             {t('app.resources.new')}
           </Button>
         </Actions>
-        {catalog.data?.cut && <Notice kind="warning">{t('app.admin.catalogCut')}</Notice>}
+        <CutNotice cut={catalog.data?.cut} problem={catalog.problem} />
       </Lead>
       <Filters>
         <SearchBox label={t('app.resources.search')} onSearch={setQuery} />

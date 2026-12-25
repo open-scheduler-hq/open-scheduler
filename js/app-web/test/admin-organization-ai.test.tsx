@@ -3,6 +3,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AiSettingsOut } from '../src/api/types';
 import { adminApi, sent } from './admin';
+import { choose, chosen, mouse } from './controls';
 import { json, problem } from './fake-api';
 import { renderApp, sessionOut } from './render';
 
@@ -114,6 +115,29 @@ describe("the organization's AI", () => {
         mcp: true,
         ceiling: null,
         remove_key: false,
+      },
+    ]);
+  });
+
+  it('is set with a mouse, the key, the provider and its address picked from their lists', async () => {
+    mouse();
+    const app = api();
+    renderApp('/o/a/admin/ai', app);
+    await form();
+    const mode = screen.getByLabelText('AI for this organization');
+    expect(chosen(mode)).toBe("Use the instance's");
+    await choose(mode, 'Use our own key');
+    await choose(screen.getByLabelText('Provider'), 'OpenAI-compatible endpoint');
+    expect(chosen(screen.getByLabelText('Base URL'))).toBe('https://openrouter.ai/api/v1');
+    fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'meta-llama/llama-4' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Saved.')).toBeTruthy();
+    expect(sent(app.requests, 'PUT', PATH).map((request) => request.body)).toMatchObject([
+      {
+        mode: 'own',
+        provider: 'openai_compatible',
+        base_url: 'https://openrouter.ai/api/v1',
+        model: 'meta-llama/llama-4',
       },
     ]);
   });

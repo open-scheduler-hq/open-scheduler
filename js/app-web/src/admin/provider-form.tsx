@@ -5,6 +5,7 @@
  * groups claim and an organization, checked here since the server says so without a field. `default_groups` is the
  * API's: shown, never sent. Saving goes through the confirmation the server may ask for.
  */
+import Button from '@mui/material/Button';
 
 import { unwrap } from '../api/problems';
 import type { OidcProviderOut } from '../api/types';
@@ -13,6 +14,7 @@ import { useClients } from '../session/session';
 import { useConfirm } from '../settings/confirm';
 import { CheckboxField, Field, SelectField, TextAreaField } from '../ui/field';
 import { Form } from '../ui/form';
+import { Hint } from './hint';
 import { formProblem } from './refusal';
 
 export const PROVIDER_FIELDS = { 'oidc.slug_taken': 'slug', 'oidc.discovery_failed': 'issuer' } as const;
@@ -131,11 +133,7 @@ export function ProviderForm(props: {
       onSubmit={save}
       submit={provider ? t('app.providers.save') : t('app.providers.create')}
       codeFields={PROVIDER_FIELDS}
-      actions={
-        <button type="button" className="button" onClick={props.onCancel}>
-          {t('app.cancel')}
-        </button>
-      }
+      actions={<Button onClick={props.onCancel}>{t('app.cancel')}</Button>}
     >
       <Field name="name" label={t('app.providers.name')} required maxLength={200} defaultValue={provider?.name ?? ''} />
       <Field
@@ -225,9 +223,7 @@ export function ProviderForm(props: {
         rows={2}
         defaultValue={(provider?.email_domains ?? []).join('\n')}
       />
-      {provider && (
-        <p className="field-hint">{t('app.providers.defaultGroups', { count: provider.default_groups.length })}</p>
-      )}
+      {provider && <Hint>{t('app.providers.defaultGroups', { count: provider.default_groups.length })}</Hint>}
     </Form>
   );
 }

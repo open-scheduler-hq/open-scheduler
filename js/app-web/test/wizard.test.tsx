@@ -152,11 +152,13 @@ describe('the wizard', () => {
         },
       }),
     );
-    fireEvent.click(await screen.findByRole('button', { name: 'Add' }));
+    await screen.findByRole('heading', { level: 1, name: 'Products' });
     await others();
-    expect(screen.queryByRole('form')).toBeNull();
-    expect(document.body.textContent).not.toContain('shelf.board');
+    // Nothing to add yet, so no form can open with a question's code in it.
+    expect(screen.queryByRole('button', { name: 'Add' })).toBeNull();
+    expect(document.body.textContent).not.toContain('shelf.');
     texts.release();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add' }));
     const form = await screen.findByRole('form', { name: 'Desks' });
     expect(within(form).getByLabelText('Board name')).toBeTruthy();
   });

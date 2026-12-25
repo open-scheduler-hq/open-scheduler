@@ -27,7 +27,7 @@ import { readCatalog } from './catalog';
 import { ChoiceLine, ChoiceList } from './choices';
 import { GoneNote } from './gone-ids';
 import { useAdminAccess } from './layout';
-import { AdminList, focusAfterRow, Lead, RowRefusal, rowIn, useFocusLater } from './list';
+import { AdminList, CutNotice, focusAfterRow, Lead, RowRefusal, rowIn, useFocusLater } from './list';
 import { everyPage, PAGE } from './names';
 import { formatAmount } from './numbers';
 import { Part } from './part';
@@ -294,7 +294,7 @@ export function QuotasPage() {
         ) : (
           <Notice kind="info">{t('app.adminWorkspaces.onlyAdmins')}</Notice>
         )}
-        {read.data?.quotas.cut && <Notice kind="warning">{t('app.admin.catalogCut')}</Notice>}
+        <CutNotice cut={read.data?.quotas.cut} problem={read.problem} />
       </Lead>
       <Loaded loading={read.loading && !read.data} problem={read.problem} reload={read.reload}>
         <div ref={listArea}>

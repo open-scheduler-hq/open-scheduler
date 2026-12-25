@@ -11,16 +11,18 @@ import { useApi } from '../api/use-api';
 import { usePaged } from '../api/use-paged';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
-import { ConfirmButton } from '../ui/confirm-button';
 import { Field, TextAreaField } from '../ui/field';
 import { Form } from '../ui/form';
 import { Loaded, ShowMore } from '../ui/loaded';
 import { Page } from '../ui/page';
+import { DeleteZone } from './delete-zone';
 import { AdminList, useFocusLater } from './list';
 import { principalName, type RoleAssignmentOut, type RoleOut, readAdminNames, roleName, scopeName } from './names';
+import { Part } from './part';
 import { PermissionBoxes } from './permissions';
 import { adminNotes, refusalText, useRereadOnForbidden } from './refusal';
 import { permissionsOf, ROLE_FIELDS, useRolePermissions } from './roles';
+import { StatusLine } from './status-line';
 
 export const ASSIGNMENTS_PAGE = 50;
 
@@ -112,9 +114,7 @@ export function RolePage() {
       >
         {role.data && (
           <>
-            <p className="list-note" role="status" tabIndex={-1} ref={statusLine}>
-              {note}
-            </p>
+            <StatusLine ref={statusLine}>{note}</StatusLine>
             <Form
               key={role.data.updated_at}
               onSubmit={save}
@@ -138,21 +138,12 @@ export function RolePage() {
               <PermissionBoxes permissions={permissions.data ?? []} defaultValues={role.data.permissions} />
             </Form>
             <Assignments role={role.data} />
-            <section className="admin-section danger-zone" aria-labelledby="delete-role-heading">
-              <h2 id="delete-role-heading" className="visually-hidden">
-                {t('app.roles.delete')}
-              </h2>
-              <ConfirmButton
-                label={t('app.roles.delete')}
-                confirm={t('app.roles.deleteConfirm', { name: roleName(t, role.data, []) })}
-                onConfirm={() => void remove()}
-              />
-              {refusal && (
-                <p className="field-error" role="alert">
-                  {refusalText(translator, refusal)}
-                </p>
-              )}
-            </section>
+            <DeleteZone
+              label={t('app.roles.delete')}
+              confirm={t('app.roles.deleteConfirm', { name: roleName(t, role.data, []) })}
+              refusal={refusal && refusalText(translator, refusal)}
+              onDelete={() => void remove()}
+            />
           </>
         )}
       </Loaded>
@@ -183,8 +174,7 @@ function Assignments(props: { role: RoleOut }) {
   );
   const known = names.data;
   return (
-    <section className="admin-section" aria-labelledby="role-assignments-heading">
-      <h2 id="role-assignments-heading">{t('app.roles.assigned')}</h2>
+    <Part title={t('app.roles.assigned')}>
       <Loaded
         loading={(paged.loading && !paged.items) || (names.loading && !names.data)}
         problem={paged.problem ?? names.problem}
@@ -218,6 +208,6 @@ function Assignments(props: { role: RoleOut }) {
       <p>
         <Link to={`/o/${org}/admin/assignments`}>{t('app.roles.manage')}</Link>
       </p>
-    </section>
+    </Part>
   );
 }

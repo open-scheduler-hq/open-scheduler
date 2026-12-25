@@ -6,6 +6,7 @@ import MenuItem from '@mui/material/MenuItem';
 import Stack from '@mui/material/Stack';
 import { styled } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
+import type { Problem } from '@open-scheduler/core';
 import {
   Children,
   type ComponentProps,
@@ -22,6 +23,7 @@ import { useI18n } from '../i18n/provider';
 import { ConfirmButton } from '../ui/confirm-button';
 import { Empty } from '../ui/empty';
 import { MenuButton } from '../ui/menu-button';
+import { Notice } from '../ui/notice';
 import { ListCell, ListRow, ListTable } from '../ui/table';
 
 export interface Column<T> {
@@ -81,6 +83,13 @@ export function AdminList<T>(props: {
 
 /** What stands above a list or a form: its main button, a notice, what there is to know. */
 export const Lead = styled('div')({ display: 'grid', justifyItems: 'start', gap: 12, marginBottom: 16 });
+
+/** Over a list that was cut: some of its rows don't show. Not while the list can't be read: then none do. */
+export function CutNotice(props: { cut: boolean | undefined; problem: Problem | null }) {
+  const { t } = useI18n();
+  if (!props.cut || props.problem) return null;
+  return <Notice kind="warning">{t('app.admin.catalogCut')}</Notice>;
+}
 
 /** Why a row's action was refused, under its buttons. */
 export function RowRefusal(props: { children: ReactNode }) {

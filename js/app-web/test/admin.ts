@@ -309,3 +309,17 @@ export function balanceOut(subject: string, overrides: Partial<Schemas['BalanceO
     ...overrides,
   };
 }
+
+/**
+ * Everywhere but on the page that a secret shown once could have been left: the browser's storage, its history, the
+ * address, and the router's (`location`). A test looks for the secret in it.
+ */
+export function keptBeyondThePage(location: string): string {
+  return JSON.stringify([
+    { ...sessionStorage },
+    { ...localStorage },
+    window.history.state,
+    window.location.href,
+    location,
+  ]);
+}

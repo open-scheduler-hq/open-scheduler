@@ -3,8 +3,8 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { InstanceOrganizationOut, InstanceUserOut } from '../src/api/types';
 import { me } from './account';
-import { cancelConfirmation, confirmPassword, onceRefused, sent } from './admin';
-import { menuEntry, openRowMenu, pressInMenu } from './controls';
+import { cancelConfirmation, confirmPassword, keptBeyondThePage, onceRefused, sent } from './admin';
+import { choose, menuEntry, mouse, openRowMenu, pressInMenu } from './controls';
 import { type FakeRequest, type Handler, json, problem, refused } from './fake-api';
 import { apiFor, renderApp, sessionOut, statusOut } from './render';
 
@@ -141,6 +141,7 @@ describe("the instance's organizations", () => {
   });
 
   it('are made with an email as the owner, whose invitation link shows once', async () => {
+    mouse();
     const app = api({
       'POST /api/app/v1/instance/organizations': (request) =>
         json(
@@ -151,15 +152,16 @@ describe("the instance's organizations", () => {
           201,
         ),
     });
-    renderApp('/admin/organizations', app);
+    const rendered = renderApp('/admin/organizations', app);
     fireEvent.click(await screen.findByRole('button', { name: 'New organization' }));
     const form = await screen.findByRole('form', { name: 'New organization' });
     fireEvent.change(within(form).getByLabelText('Name'), { target: { value: 'Delta' } });
-    fireEvent.change(within(form).getByLabelText('Owner'), { target: { value: 'email' } });
+    await choose(within(form).getByLabelText('Owner'), 'An email address');
     fireEvent.change(within(form).getByLabelText('Email'), { target: { value: 'erin@x.example' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Create organization' }));
     const link = (await screen.findByLabelText('Owner invitation link for erin@x.example')) as HTMLInputElement;
     expect(link.value).toBe('https://x.example/invitation#code=own');
+    expect(keptBeyondThePage(rendered.location())).not.toContain('code=own');
     expect(sent(app.requests, 'POST', '/api/app/v1/instance/organizations').map((request) => request.body)).toEqual([
       { name: 'Delta', owner: { email: 'erin@x.example' } },
     ]);
@@ -367,7 +369,7 @@ describe("the instance's users", () => {
   });
 
   it('give a reset link shown once, but not for a disabled user', async () => {
-    renderApp(
+    const rendered = renderApp(
       '/admin/users',
       api({
         'POST /api/app/v1/instance/users/{user_id}/reset-link': () =>
@@ -384,6 +386,7 @@ describe("the instance's users", () => {
     await pressInMenu('Reset link');
     const link = (await screen.findByLabelText('Reset link for bob@x.example')) as HTMLInputElement;
     expect(link.value).toBe('https://x.example/reset-password#code=r');
+    expect(keptBeyondThePage(rendered.location())).not.toContain('code=r');
   });
 
   it('remove a second factor after asking, only when there is one', async () => {

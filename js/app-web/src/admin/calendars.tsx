@@ -15,12 +15,11 @@ import { useClients } from '../session/session';
 import { Actions } from '../ui/actions';
 import { ConfirmButton } from '../ui/confirm-button';
 import { Loaded } from '../ui/loaded';
-import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
 import { CalendarForm } from './calendar-form';
 import { CalendarPreview } from './calendar-preview';
 import { readCatalog } from './catalog';
-import { AdminList, focusAfterRow, Lead, RowRefusal, rowIn, useFocusLater } from './list';
+import { AdminList, CutNotice, focusAfterRow, Lead, RowRefusal, rowIn, useFocusLater } from './list';
 import { useRereadOnForbidden } from './refusal';
 import { calendarName } from './resource-types';
 import { StatusLine } from './status-line';
@@ -67,7 +66,7 @@ export function CalendarsPage() {
             {t('app.calendars.new')}
           </Button>
         </Actions>
-        {catalog.data?.cut && <Notice kind="warning">{t('app.admin.catalogCut')}</Notice>}
+        <CutNotice cut={catalog.data?.cut} problem={catalog.problem} />
       </Lead>
       <Loaded loading={catalog.loading && !catalog.data} problem={catalog.problem} reload={catalog.reload}>
         <div ref={listArea}>
