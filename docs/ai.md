@@ -46,10 +46,10 @@ URL alone. A saved key goes to the provider and base URL it was saved with: chan
 base URL counts only for an OpenAI-compatible endpoint (Anthropic and OpenAI have their own address).
 
 Stored keys are sealed with the host's secret key (the app's own; the engine's `OPEN_SCHEDULER_SECRET_KEY`) and never
-shown again: the screens say "set, ends in …" for a key of 20 characters or more. Without a secret key, the engine
-still takes a key from the environment and answers `ai.no_secret_key` to a key sent to it. Rotating the secret key
-with `rotate-secrets` (`open-scheduler app rotate-secrets` in the app, `open-scheduler rotate-secrets` for the engine)
-re-seals the AI keys too; the app's does so even while the plugin is switched off with
+shown again: the screens say "A key is set, ending in …" for a key of 20 characters or more. Without a secret key, the
+engine still takes a key from the environment and answers `ai.no_secret_key` to a key sent to it. Rotating the secret
+key with `rotate-secrets` (`open-scheduler app rotate-secrets` in the app, `open-scheduler rotate-secrets` for the
+engine) re-seals the AI keys too; the app's does so even while the plugin is switched off with
 `OPEN_SCHEDULER_DISABLED_PLUGINS`.
 
 ## AI workspace setup

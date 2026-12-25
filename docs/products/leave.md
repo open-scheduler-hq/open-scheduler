@@ -7,7 +7,7 @@ marked private, shows to colleagues only as "Away".
 This guide is for the admins who set Leave up and look after it. Developers who want to build a product of their own
 read [Writing a product plugin](../developers/products.md).
 
-![My leave: the person's allowances, their leave to come and waiting, and Request leave](../images/products/leave-my-leave.png)
+![My leave: the allowance, the next time off and a long weekend as cards, the leave to come and waiting, and who is off today](../images/products/leave-my-leave.png)
 
 - [Adding Leave](#adding-leave)
 - [People](#people)
@@ -54,8 +54,8 @@ Switzerland, all that is left carries over and never expires; elsewhere, up to 5
 Change it under Settings → Leave year.
 
 When you press "Add", Leave makes its pages, its two roles and the leave types, and everyone in the organization
-becomes an Employee in Leave. At the first run, the next step is People. Afterwards My leave shows the
-organization's admins a short "Getting started" list, until they press "Hide this list".
+becomes an Employee in Leave. At the first run, the next step is People. Afterwards the organization's admins see a
+"Getting started" line over My leave, with what is still to do, until they press "Hide this list".
 
 Under Admin → Products you can also switch Leave off ("Switch off" hides its pages from everyone and keeps its data;
 "Switch on" brings them back) or delete it ("Delete the product's data", after you type its name). Deleting removes
@@ -124,16 +124,21 @@ an organization admin. If your organization already had a role named HR, Leave's
 
 ## Everyday use
 
-1. **An employee requests leave.** On My leave they press "Request leave", choose the leave type and the first and
-   last day, and say how much of the first and last day they take. While they fill it in, the form shows how many
-   working days that is, what is left of their allowance afterwards, and any warning, such as too many of the team
-   away. They press "Request leave".
+1. **An employee requests leave.** On My leave or the Team calendar they press "Request leave", at the top right,
+   choose the leave type and the first and last day, and say how much of the first and last day they take. While they
+   fill it in, the form shows how many working days that is, what is left of their allowance afterwards, and any
+   warning, such as too many of the team away. They press "Request leave", or "Save" for a leave type that needs no
+   approval.
 2. **Their manager approves.** The manager gets a notice and finds the request under Approvals, with who else in the
-   team is away then. They approve or decline, with a comment if they like.
-3. **HR approves the second stage.** The request then waits for HR, who approve it the same way. When the leave counts
-   against the allowance, the balance on My leave goes down by the working days.
-4. **HR records leave for others.** HR's button reads "Record leave": it has a "For" field, so HR can enter sick leave
-   or leave for someone without an account.
+   team is away then. They press "Approve" or "Decline"; "Add a comment" opens a field for a few words with it.
+3. **HR approves the second stage.** The request then waits for HR, who approve it the same way. My leave says whom it
+   waits for.
+4. **HR records leave for others.** HR's button reads "Record leave": its form has a "For" field, so HR can enter sick
+   leave or leave for someone without an account.
+
+Leave that counts against the allowance is taken off what is left as soon as it's requested. The allowance's card on
+My leave shows its working days under "Waiting", then under "Planned" once it's approved, and under "Taken" when the
+days are over.
 
 A request can be withdrawn while it waits ("Withdraw"), and leave that hasn't started can be cancelled ("Cancel
 leave"). Leave that has started is HR's to change.
@@ -142,14 +147,17 @@ leave"). Leave that has started is HR's to change.
 
 | Page | Who sees it | What it's for |
 |---|---|---|
-| My leave | everyone | the person's allowances, their leave to come and waiting, "Request leave" (HR: "Record leave"), "Describe your leave" when AI is on |
-| Team calendar | everyone | "Off today", and everyone's leave on a timeline by team, a month at a time |
-| Approvals | everyone; it lists what the person may decide | requests waiting, each with its days, its note and who else in the team is away then; "Approve" and "Decline" |
+| My leave | everyone | the person's allowances, their next time off, a "Long weekend", their leave to come and waiting, "Off today"; "Request leave" (HR: "Record leave"), "Describe your leave" when AI is on |
+| Team calendar | everyone | "Off today", and everyone's leave on a timeline by team, a month at a time; "Request leave" (HR: "Record leave") |
+| Approvals | everyone; it lists what the person may decide | requests waiting, each with its days, its note and who else in the team is away then; "Approve", "Decline" and "Add a comment" |
 | Reports | HR | each person's allowance and balance for a leave year, by team, and its CSV file |
 | Settings | HR | leave types, approval, how many may be away, allowances, the leave year, blocked periods |
 
 ![The team calendar: who is off today, and everyone's leave by team on a month's timeline](../images/products/leave-team-calendar.png)
 
+- **My leave** starts with a card for each allowance: how many days are left, and how many are taken, planned and
+  waiting. "Long weekend" suggests days of leave beside a public holiday that make a long time off; "Book these
+  days" opens the request form with them.
 - **The request form** asks for the leave type, the first and last day and how much of each: the whole day, the
   morning or the afternoon on a single day; from the morning or from midday on the first day, to the evening or to
   midday on the last. A note is optional, and colleagues can read it. Working days follow the person's own week and
@@ -204,7 +212,7 @@ Leave's Settings are for HR and the organization's admins. Each section saves on
 ## Notices and emails
 
 Leave's notices appear in the bell, and by email when the server sends email. Each person chooses, kind by kind,
-whether email is wanted: Notification settings, in the account menu.
+whether email is wanted: Notification settings, in the menu behind their initials at the top right.
 
 | When | Who hears | What it says |
 |---|---|---|
@@ -223,7 +231,8 @@ zone; the server needs email set up ([Email (SMTP)](../self-hosting.md#email-smt
   another calendar app. Choose "Only my leave" or everyone's, and whether to "Show details": without them, each
   absence shows as "Busy". Copy the address at once: it's shown only once. Account settings → "Calendar feeds" lists
   your feeds, with "New address" and "Delete".
-- **"Export CSV"**, in the team calendar's toolbar, saves the leave of the period shown as a file.
+- **"Export CSV"**, in the team calendar's toolbar, saves the leave of the period shown as a file. On a phone the
+  toolbar, with both, is behind its "⋯" button.
 - **"Export CSV"** on Reports saves the report.
 
 ## Describe it

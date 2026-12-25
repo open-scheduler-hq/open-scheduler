@@ -191,14 +191,15 @@ Settings are for planners.
 A person with an account hears when someone else plans them. "You're planned on Website relaunch" goes to the bell and
 by email; "Anna’s allocation on Website relaunch changed" and "… was removed" go to the bell only, unless the person
 asks for email too. Who made the allocation hears of another planner's change too.
-Each person chooses under Notification settings, in the account menu.
+Each person chooses under Notification settings, in the menu behind their initials at the top right.
 
 ## Data out
 
 - **"Subscribe"**, in the Schedule's toolbar, makes a private calendar address for a calendar app: "Only my
   allocations" or everyone's, and whether to "Show details" (without them, each allocation shows as "Busy"). Copy the
   address at once: it's shown only once. Account settings → "Calendar feeds" lists your feeds.
-- **"Export CSV"**, in the Schedule's toolbar, saves the allocations of the period shown.
+- **"Export CSV"**, in the Schedule's toolbar, saves the allocations of the period shown. On a phone the toolbar, with
+  both, is behind its "⋯" button.
 - **Reports** save each table as a file: "Utilization as CSV", "Projects as CSV", "Clients as CSV".
 
 ## AI
@@ -208,8 +209,8 @@ reads the plan with the person's own permissions.
 
 ## Known limits
 
-- The account menu's "My bookings" uses a general word. It lists the person's allocations, with an assistant's
-  proposals when there are any; My schedule is the plan's own view of the same.
+- "My bookings", in the menu behind a person's initials, uses a general word. It lists their allocations, with an
+  assistant's proposals when there are any; My schedule is the plan's own view of the same.
 - A person's hours a day have no history. When they change, planned hours that are worked out as they're read use the
   new hours for every week, past ones too: a project without a budget, and a budgeted project's people's rows, for the
   weeks before the change. A budget's total keeps the hours as they were counted then, so for those weeks the two can

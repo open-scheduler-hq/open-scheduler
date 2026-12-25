@@ -390,7 +390,7 @@ its admins. Without products, it isn't offered.
 The app installs the `open-scheduler-products` package, whose templates are three ready-made workspaces, vacation and
 absence, equipment booking and project staffing, each with sample people, things and bookings
 ([docs/developers/templates.md](developers/templates.md)). An organization's admin makes one under Advanced →
-Workspaces → "New workspace", from a template (with "Include sample bookings") or empty.
+Workspaces → "New workspace", from a template (with "Add the template’s sample bookings") or empty.
 
 The engine image (service mode) has no templates. To offer them there, install the package in an image of your own; the
 engine finds its plugin by the package's entry point ([deploy/engine/README.md](../deploy/engine/README.md)):
@@ -416,10 +416,11 @@ person's choice, else the browser's languages) and works on a phone. It ships in
 after changing `js/`.
 
 An organization's pages are its products' (M10): the header's switcher picks the product, when there's more than one,
-and the sidebar lists its pages, those the person's roles show, then Products, Advanced and Organization admin for
-its admins, and the organization's other workspaces. On a phone the sidebar is a bar at the bottom with four pages,
-or three and "More". `/o/<organization>` opens the product used last, else the first; without products it lists the
-workspaces. Beside the bell, approvers find "Approvals" with its count; the user menu has "My bookings".
+and the sidebar lists its pages, those the person's roles show, then People and Locations for those who may open
+them, Products, Advanced and Organization admin for its admins, and the organization's other workspaces. On a phone
+the sidebar is a bar at the bottom with four pages, or three and "More". `/o/<organization>` opens the product used
+last, else the first; without products it lists the workspaces. Beside the bell, approvers find "Approvals" with its
+count; the user menu, behind the person's initials at the top right, has "My bookings".
 
 Every page has a switch at its top right for light, dark or, as at first, whatever the system is set to; on a phone,
 once signed in, it's in the user menu, and so is the list of the person's organizations. The browser remembers the
@@ -436,8 +437,9 @@ for changes to Python or to the other JS packages.
 
 `just e2e-app` runs the web app's end-to-end tests (`js/e2e/tests-app`): it builds the web app, serves it with
 `app serve` on a free port and a fresh SQLite database, with a test identity provider and SMTP server
-(`python/open-scheduler-app/tests/e2e_servers.py`), and drives Chromium on a desktop, in German and on a phone, and
-WebKit as an iPhone.
+(`python/open-scheduler-app/tests/e2e_servers.py`), and drives Chromium on a desktop, in German and on a phone, WebKit
+as an iPhone, and Firefox. How the web app's look is built and checked is in
+[the web app's look](developers/web-app.md).
 
 ## Several processes
 
@@ -473,7 +475,8 @@ Call `bookings.overdue` the same way, as often as you want an overdue loan notic
 
 An admin can give a resource type a picture field and upload a PNG, JPEG or WebP picture for each resource, at most
 `OPEN_SCHEDULER_MAX_FILE_BYTES` (5 MiB). The server tells a picture by its bytes: an SVG, or anything else renamed
-`.png`, is refused. Pictures show in the timeline's tooltip, the booking form's resource list and the resource's page.
+`.png`, is refused. Pictures show in the timeline's tooltip, the booking form's resource list and the resource's page,
+and in Equipment & rooms on the cards of Find & book too.
 
 - **Where they're kept.** By default in `files` in the data folder, so the Docker volume and the backups of the data
   folder already hold them. `OPEN_SCHEDULER_FILES=s3` keeps them in any S3-compatible bucket instead (AWS S3, MinIO,
@@ -621,7 +624,7 @@ app's API only `GET /api/app/v1/me` and `GET /api/app/v1/organization/people`; a
 `GET /api/app/v1/me/tokens` lists someone's tokens by name and hint; `DELETE /api/app/v1/me/tokens/{id}` revokes one at
 once. A token is also revoked when its user is disabled, leaves the organization or resets their password. Disabling
 an account and resetting its password also end the addresses of its calendar feeds, for good: the feeds stay, and
-"Rotate" gives each a new address.
+"New address" gives each a new one.
 
 ## Administering an organization
 
@@ -692,9 +695,10 @@ its roles stay, and it can be added again. **People**:
   another from. Deleting a workspace takes everything in it, its bookings too, so it asks for typing its name first.
   The page of a product's workspace says it holds the product instead: it goes only with the product's data, under
   Admin → Products. Only the workspace's own admins change it. A workspace's page has its own sections, beside them:
-  - **Settings**: the name, time zone and description, the template download and the deletion above.
+  - **Settings**: the name, time zone and description, "Views" (the view its page opens in at first, the range, how
+    rows are grouped and what the utilization strip shows), the template download and the deletion above.
   - **Tree**: its entries, resources and groups, as the server keeps them (any entry can hold others: site → lab →
-    instrument). Each entry's actions rename a group, "Move up", "Move down", "Move into the entry above", "Move out"
+    instrument). Each entry's "Actions" rename a group, "Move up", "Move down", "Move into the entry above", "Move out"
     or "Remove" it (with everything under it; the resources themselves stay). Dragging an entry onto another puts it
     before that one, onto "Into …" last inside one, onto "At the end" last at the top. A resource is added by name,
     a group by its name, under the entry chosen in "Add under". The tree is read again after each change.
@@ -709,7 +713,8 @@ its roles stay, and it can be added again. **People**:
     types, every entry or the chosen entries, and refuses or warns about a booking that falls in it.
   - **Assignments**: the roles given in this workspace, and "Add an assignment" with the workspace fixed. Removing one
     asks first.
-  - **Data**: the three CSV exports above, for this workspace only.
+  - **Data**: the three CSV exports below, for this workspace only.
+  - **Print QR codes**: a code per resource of its tree ([Pictures and QR codes](#pictures-and-qr-codes)).
   - Then a workspace's settings panels that the server's plugins add.
 
   An admin of a workspace only (`workspace.admin` there, without `tenant.admin`) finds only **Workspaces** in
@@ -735,6 +740,8 @@ its roles stay, and it can be added again. **People**:
   chosen), private details or not, and whether it's on. Its "Signing secret" is shown once, when it's made, and again
   only when "Rotate the secret" makes a new one; the page keeps it nowhere. "Send a ping" tries the receiver out, and
   the recent attempts show below.
+- **AI**: whether the organization uses the instance's key, its own or none, what AI may do there, and its use (see
+  [AI](#ai)).
 - **Plugins**: each plugin the server runs, its version and what it adds (permissions, field types, rule kinds,
   templates, notification channels, API endpoints, a user interface), and their settings panels for the
   organization.
@@ -788,14 +795,15 @@ factor), then is sent again; cancelling leaves the form as it was.
   to you.
 - **AI**: the provider, key, model and limits (see [AI](#ai)); the environment's values read-only; "Test"; the use per
   organization.
-- **Sign-in**: each provider with its redirect URI to copy into the provider's settings. The environment's providers
+- **Sign-in providers**: each with its redirect URI to copy into the provider's settings. The environment's providers
   are read-only, and a saved one the environment replaces says "Replaced by the environment". The form's slug and
   issuer can't change once saved, and the client secret is write-only.
 - **Organizations**: searched and paged; "New organization" makes one with its owner (a user, or an email whose
-  invitation link is shown once); each can be renamed, get auto-join domains, one per line, and get another owner.
-- **Users**: searched and paged; disable or enable, make or remove instance admin, mark the email verified, a reset
-  link (shown once), remove the second factor, delete. Your own row can't be disabled, demoted or deleted, and the
-  last instance admin is kept (`instance.last_admin`).
+  invitation link is shown once). A row's "Actions" rename it, set its auto-join domains, one per line, and give it
+  another owner.
+- **Users**: searched and paged. A row's "Actions" disable or enable the account, make it an instance admin or not,
+  mark its email verified, make a reset link (shown once), remove its second factor and delete it. Your own row can't
+  be disabled, demoted or deleted, and the last instance admin is kept (`instance.last_admin`).
 
 ## Email (SMTP)
 

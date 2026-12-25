@@ -7,8 +7,21 @@ packages, the npm packages, the container images and the Helm chart share one ve
 
 ## [Unreleased]
 
+The app has a new look, in light and dark, on a desktop and on a phone. The pages do what they did, at the same
+addresses, and are easier to read and to use. The database and the settings stay as they are when you update from
+0.1.1. In a page of your own, the elements look as before, unless you set their new CSS properties. They work a little
+differently there too: see the end of Changed, and Fixed.
+
 ### Added
 
+- **A switch between light and dark**: Light, Dark or Auto, at the top right of every page, the sign-in page too; on a
+  phone, once signed in, it's in the menu under your initials. Auto, the default, follows your system, and the browser
+  remembers your choice.
+- **Equipment & rooms: Rooms has a timeline.** "Timeline" beside "Calendar" shows all meeting rooms under each other, by
+  day or week, so it's easy to see which is free; drawing on a room's row books it. The browser remembers which of the
+  two you used last.
+- **Equipment & rooms: Find & book has a search** by a part of an item's name or place, also in the API: `q` of
+  `GET /equipment/find`.
 - **The elements' look can follow your page's**: optional CSS properties on an element's tag set its corners, the
   height, lines and ground of its controls, its accent and the text on its primary buttons, the ground and the height of
   its rows, the names over the form's fields, and its bars' corners, tint and edge, another workspace's too
@@ -22,56 +35,39 @@ packages, the npm packages, the container images and the Helm chart share one ve
 - **`os-live-change`**: `<os-timeline>`, `<os-list>` and `<os-calendar>` say when a change has arrived on their
   stream, so a page that shows more beside them reads again without a stream of its own.
 - **`<os-timeline>` can show some of a workspace's resources**: its `resources` attribute, and `<Timeline>`'s prop, name
-  the rows to show. The reader's own filter works among them and doesn't count it.
-- **Equipment & rooms: Rooms has a timeline.** "Timeline" beside "Calendar" shows all meeting rooms under each other, by
-  day or week, so it's easy to see which is free; drawing on a room's row books it. The browser remembers which of the
-  two you used last.
-- **Equipment & rooms: Find & book has a search** by a part of an item's name or place, also in the API: `q` of
-  `GET /equipment/find`.
+  the rows to show. The reader's own filter works among them, offers only what they have, and doesn't count it.
 
 ### Changed
 
-- **The app has a new look**, step by step: new colors, a new typeface (Inter, served by the app itself) and more even
-  controls on every page, in light and dark. The pages are rebuilt with MUI next (M11).
-- **The app has a new header and navigation, and a switch between light and dark.** The switch, Light, Dark or Auto,
-  is at the top right of every page, the sign-in page too; on a phone, once signed in, it's in the menu under your
-  initial. Auto, the default, follows your system, and the browser remembers your choice. The header stays in view and
-  holds the organization, the product, approvals, notifications and your own menu; the side menu's entries have icons.
-  On a phone the bar at the bottom has icons too and no longer jumps while a page loads.
-- The app's menus, sheets and dialogs don't slide or fade for a person whose system asks for less motion.
-- **The app's forms have new fields, lists and dialogs.** With a mouse: a calendar, a list of times, and days typed in
-  the order the person's language and region have; on a phone, the system's own pickers. A day that is half typed or
-  doesn't exist is refused at its field, which says how to write it. Dialogs fill a phone's screen and have a button
-  that closes them.
-- **Workspaces, a workspace's page, My bookings and Approvals are rebuilt with the new parts**, and so are the lists,
-  trees, searches, custom fields and the editors for hours, holidays and blocked periods that the settings share. They
-  do what they did.
-- **Leave is rebuilt with the new parts.** My leave shows a card for each allowance, with what is taken, planned and
+- **Every page of the app is built anew**, with MUI's MIT-licensed components in a calm theme of our own: the three
+  products, People and Locations, approvals and bookings, sign-in and the first setup, your settings, and the
+  administration of an organization and of the instance. The typeface is Inter, served by the app itself. The libraries
+  for your own product stay free of MUI.
+- **For everyone, the header stays in view** and holds the organization, the product, approvals, notifications and your
+  own menu; the entries of the side menu and of the phone's bar have icons, and that bar no longer jumps while a page
+  loads. The products' pages use the whole window, and "Getting started" is one line over them.
+- **Forms are quicker to fill in.** With a mouse: a calendar, a list of times, and days typed in the order the person's
+  language and region have; on a phone, the system's own pickers. A day that is half typed or doesn't exist is refused
+  at its field, which says how to write it. Dialogs fill a phone's screen and have a button that closes them.
+- **For employees, My leave says more at a glance**: a card for each allowance, with what is taken, planned and
   waiting, your next time off, and days that make a long weekend; under them, what is coming up and who is off today.
-  In the request form, half days are buttons, and a box says how many working days it is and what is left. The cards
-  follow changes as they happen.
-- **Resource planning is rebuilt with the new parts**: the Schedule with New allocation, open roles and Swap in, the
-  projects, My schedule, Reports with the heatmap, and Settings.
-- **Equipment & rooms is rebuilt with the new parts**: Find & book with a picture for each item, the booking dialog,
-  Rooms, My bookings, Today at the desk, the catalogue with its import and QR codes, Qualifications, Reports and
-  Settings. While you pick another time or amount, the booking dialog no longer goes on saying it's free.
-- **People and Locations are rebuilt with the new parts**, the import of a file too. A reason for refusing a row that
-  the app has no words for is shown with its code.
-- **Sign-in and your own pages are rebuilt with the new parts**: the first setup, signing in with its second factor, a
-  forgotten password, invitations, the start page, notifications, a booking's and an item's page, and your settings.
-- **The administration is rebuilt with the new parts**, the organization's and the instance's: workspaces, booking
-  types, quotas, resources and calendars; members, groups, roles and assignments; webhooks, plugins, AI and data. Its
-  pages load when they are first opened, so everybody else's pages have less to load.
-- **The app has less to load**: only the texts of the person's language, and the pages of those who run a product, and
-  People, when they are first opened. Its first page's scripts take about 500 KB compressed, texts included, instead of
-  620 KB.
+  The cards follow changes as they happen. In the request form, half days are buttons, and a box says how many working
+  days it is and what is left.
+- **For borrowers, Find & book shows each item on a card with its picture.** While you pick another time or amount, the
+  booking dialog no longer goes on saying it's free.
+- **For those who run a product or the organization**, a row or an entry with more than two actions has them in one
+  "Actions" menu, as in the Catalogue, where a category's CSV files are there too. The import in People shows the code
+  of a refused row's reason that the app has no words for.
 - **The timeline and the calendar match the app's new look**, and are clearer in the dark, where bars were dim: more of
   a type's color in its bars, and an edge at their start. A short booking in a week is drawn in full color and easy to
   point at, a long one keeps its name in view as you scroll, and a month's weekends are whole days.
-- The products' pages use the whole window, and "Getting started" is one line over them.
-- What the app prints is dark on white, also while the page is dark.
 - **The edges of fields, checkboxes and switches are easier to see**, in light and dark: at least 3:1 against what they
   stand on.
+- The app's menus, sheets and dialogs don't slide or fade for a person whose system asks for less motion.
+- What the app prints is dark on white, also while the page is dark.
+- The app loads only the texts of the person's language, and the pages of admins, of those who run a product, and
+  People when they are first opened. Its first page's scripts take about 500 KB compressed, texts included; in 0.1.1
+  they took about 420 KB.
 - A booking form that `<os-timeline>`, `<os-list>` or `<os-calendar>` opens takes the colors your page set on that
   view (`--os-background`, `--os-surface`, `--os-text`, `--os-line` and the others), and its light or dark. It showed
   the defaults.
@@ -97,26 +93,24 @@ packages, the npm packages, the container images and the Helm chart share one ve
   element's width changes, until you scroll.
 - **A new booking starts with a type that you can book there**, where there is one: the first type that takes the
   resource and whose rules accept the person. In Equipment & rooms it started with "Maintenance", which only the desk
-  plans, and a refusal. A type that the page names stays. The app's dialog no longer says "New booking" twice.
-- The timeline's filter offers only what the rows of its `resources` attribute have; it listed those left out too.
+  plans, and a refusal. A type that the page names stays; without one, the form asks the server which types fit before
+  it shows. The app's dialog no longer says "New booking" twice.
 - **The calendar marks today, and today only, with a filled circle.** The day it's on, as the first of a week after
   Forward, had the same one; it has a thin ring now.
 - Leave's Team calendar holds one stream of changes open instead of two, and so does a workspace's page with balances;
   a browser allows six for each server.
-- **The entry drawn in the calendar follows the form**: another type picked there gives the entry behind it that type's
-  name and color. It kept those of the first type until the booking was saved.
+- **What is drawn in the calendar or the timeline follows the form**: another type picked there gives the entry or the
+  bar behind it that type's name and color. It kept those of the first type until the booking was saved.
 - `<os-calendar>`: the other months' days, the hours beside a day, "2 more" and the weekend's names are dark enough to
   read (4.5:1), a day's hours show a ring when Tab stops at them, and an entry's ring stands out from any color.
 - **`<os-timeline>` shows which booking has the focus**: a ring around the one that Tab or an arrow key went to.
 - Tab no longer stops at something unseen on a page with a timeline, calendar or list, and a booking or a section it
-  goes to isn't left behind the app's header or the phone's bar.
-- A year keeps its days' width while a bar booked by the minute is held and the element's width changes.
-- A week or month first drawn in a window of no size (a tab in the background) shows the right days once it's in front.
+  goes to isn't left behind the phone's bar.
 - **A booking form opened for a resource on a workspace's page keeps it.** Now and then the resource was gone again a
   moment later, as the timeline behind the form finished loading.
 - In larger text on a phone, a time in the booking form shows both its arrows; the later one was cut off.
-- A timeline first drawn, or moved to another period, while the page hides it (in a tab, for example) is drawn right
-  once it's shown. It could show a single day across its whole width, or an empty header.
+- A timeline first drawn, or moved to another period, while the page hides it (in a tab, or in a window behind others)
+  is drawn right once it's shown. It could show a single day across its whole width, or an empty header.
 - **A bar held while the timeline's width changes** (a window made narrower, a phone turned, a panel that opens) no
   longer lands on days nobody pointed at. A year fits its days to the width, so a bar dragged, resized or drawn there
   could end up months away, and be saved. Where other days come under the pointer, the bar now goes back to where it
@@ -128,11 +122,15 @@ packages, the npm packages, the container images and the Helm chart share one ve
   "For" list with nothing to choose. The dialog now also says when the people are still loading, and why when they
   can't be read, with "Try again".
 - Leave: the dialog that "Record leave" opens is called that too, no longer "Request leave".
+- **An item's page names the person whose loan it is.** Where the desk had handed the item over, it said "Out with" and
+  the name of whoever works at the desk.
 - A product's workspace opened by a link that books there or opens an assistant's proposal shows its own product in the
   header and the navigation. They named the product used last: "Leave" over Equipment & rooms.
 - **The mouse wheel no longer changes a number field** that has the focus: it scrolls. A number could change without
   being seen, in the app and in `<os-booking-form>`.
 - Buttons that are switched off can be read: their text was too faint.
+- **Screen readers hear what an import or an invitation did.** The message came into the page together with the part that
+  is read out, which many of them pass over.
 - A form in a dialog fills the dialog's width; there was an empty strip on its right.
 - Changing the language no longer raises an error in the browser's console.
 - A client that goes away in the middle of a request (a closed tab, a lost connection) is no longer logged as a server

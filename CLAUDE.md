@@ -1,6 +1,6 @@
 # Open Scheduler: project context
 
-> **Status: M1–M10 are done; 0.1.0 is the first release** ([`CHANGELOG.md`](CHANGELOG.md)). This file
+> **Status: M1–M11 are done; 0.1.0 is the first release** ([`CHANGELOG.md`](CHANGELOG.md)). This file
 > is the agreed technical design. v1 was built in milestones, each with its own spec; the milestones are in
 > [`docs/roadmap.md`](docs/roadmap.md), each milestone's spec in [`docs/specs/`](docs/specs/).
 
@@ -146,6 +146,7 @@ Templates: the **format and loader** are in the library; **template packs** are 
   `<os-booking-form>`). Bryntum's `<bryntum-scheduler>` tag is only a proof of concept, so we don't build on it.
 - `@open-scheduler/react`: a thin wrapper, shipping in v1. **No Angular or Vue wrappers** (owner, 2026-12-22, dropped):
   those apps use the web components of `@open-scheduler/elements` directly.
+- These three never depend on MUI (§4.10). The elements take a page's look through optional `--os-*` CSS properties.
 
 ### 4.5 Plugins
 
@@ -233,6 +234,8 @@ open-scheduler/
 | Tests | pytest (SQLite **and** PostgreSQL) | Vitest + Playwright |
 | Build / publish | uv build → PyPI | Vite → npm |
 
+- **MUI only in `js/app-web`** (M11, [spec](docs/specs/2026-12-24-m11-look.md)), and only its MIT-licensed packages:
+  [the web app's look](docs/developers/web-app.md).
 - Python and TS package versions **move together**.
 - **GitHub Actions CI:** tests on SQLite on every push and on PostgreSQL each night; a release (tag `v<version>`) needs
   both, pushes both images and the Helm chart (an OCI chart) to GHCR, publishes to PyPI and npm by trusted publishing

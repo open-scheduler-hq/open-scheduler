@@ -8,7 +8,7 @@ at the desk, with notices when they're overdue.
 This guide is for the admins who set Equipment & rooms up and look after it. Developers who want to build a product of
 their own read [Writing a product plugin](../developers/products.md).
 
-![Find & book: a time, a category and a site, and the items free then, by category](../images/products/equipment-find.png)
+![Find & book: a search, a time, a site and the categories, and a card for each item free then](../images/products/equipment-find.png)
 
 - [Adding Equipment & rooms](#adding-equipment--rooms)
 - [People and accounts](#people-and-accounts)
@@ -102,8 +102,10 @@ categories and items.
 ## Everyday use
 
 1. **A borrower books.** On Find & book they pick the day and times, and if they like a category, a site and how many.
-   "Only what is free" is on, so the list shows what they can book then; turned off, it shows the rest, with why. They
-   press "Book" on an item, add a note if they like, and press "Book", or "Request" when the category needs approval.
+   "Search" finds items by a part of their name or place. "Only what is free" is on, so the list shows what they can
+   book then; turned off, it shows the rest, with why. They press "Book" on an item, add a note if they like, and press
+   "Book", or "Request" when the category needs approval. On a phone, two buttons under the search open the time and the
+   other filters.
 2. **Approval.** The item's Responsible person, or the equipment admins, find the request under Approvals in the
    header and approve or decline it. If the item is out of service then, the request says so.
 3. **Check out.** On the day, the loan is under "To hand over" on Today at the desk. Desk staff press "Check out".
@@ -122,7 +124,7 @@ room's row to book it. The browser remembers which of the two you used last.
 
 | Page | Who sees it | What it's for |
 |---|---|---|
-| Find & book | everyone | the items free at a time, by category, and "Book"; "Describe what you need" when AI is on |
+| Find & book | everyone | the items free at a time, each with its picture and how many are left, a search, and "Book"; "Describe what you need" when AI is on |
 | Rooms | everyone | a meeting room's day or week on a calendar, or all rooms' on a timeline; drawing on either books the room |
 | My bookings | everyone | their loans out (due back, or overdue since), their bookings to come, their qualifications |
 | Today at the desk | desk staff | loans overdue, to hand over, due back today and (folded) due back later; items out of service now with the bookings in the way, and (folded) those planned to go out of service later |
@@ -132,9 +134,9 @@ room's row to book it. The browser remembers which of the two you used last.
 | Settings | equipment admins | opening hours, sites, each category's and item's rules and hours |
 
 **An item's page** opens from its name and from its QR code. It shows the picture and details, whether it's out of
-service, what someone needs to book it, and "Book". For desk staff it adds "At the desk": what of it is on loan, what
-to hand over today, and "Take out of service". Times on it, and on a booking's own page, are in Equipment's time zone
-(the company's); the item's page names it when yours differs.
+service, what someone needs to book it, and a day and times to "Book" it for. For desk staff it adds "At the desk":
+what of it is on loan, what to hand over today, and "Take out of service". Times on it, and on a booking's own page,
+are in Equipment's time zone (the company's); the item's page names it when yours differs.
 
 **Reports** show, per category and item, the open hours (open and in service), the booked unit hours (two of five
 laptops booked for an hour make 2), and the use: the share of the open hours that was booked, or "Out of service" or
@@ -160,10 +162,10 @@ The Catalogue holds what people book, in a tree: sites at the top, then groups s
   gives its first fields and rules. A category's page renames it and changes its fields; Picture and Responsible stay
   on every category. A category is deleted only when it has no items or bookings left; its rules, opening hours,
   qualifications and limit per person go with it.
-- **CSV files.** "Download CSV" on a category saves its items (ID, Name, Place, How many, Description, and the
-  category's text, number and choice fields). "Import CSV" reads such a file back: rows are matched by ID, a row
-  without one is a new item, and the check shows every row before anything is changed. All rows are imported, or none.
-  Pictures and Responsible aren't in the files.
+- **CSV files.** "Download CSV" in a category's "Actions" menu saves its items (ID, Name, Place, How many, Description,
+  and the category's text, number and choice fields). "Import CSV" there reads such a file back: rows are matched by ID,
+  a row without one is a new item, and the check shows every row before anything is changed. All rows are imported, or
+  none. Pictures and Responsible aren't in the files.
 - **QR codes.** "Print QR codes" prints a code for every item, or for a site's or group's. Scanning one opens the
   item's page, after signing in. Set the server's public address before printing
   ([Pictures and QR codes](../self-hosting.md#pictures-and-qr-codes)), or the codes won't open on a phone.
@@ -217,7 +219,7 @@ Settings are for equipment admins. Each section saves on its own.
 ## Notices and emails
 
 Notices appear in the bell, and by email when the server sends email. Each person chooses, kind by kind, whether email
-is wanted: Notification settings, in the account menu.
+is wanted: Notification settings, in the menu behind their initials at the top right.
 
 | When | Who hears | What it says |
 |---|---|---|
@@ -231,7 +233,7 @@ is wanted: Notification settings, in the account menu.
 ## Data out
 
 - **"Export CSV"** on Reports saves the use per item and category over the period.
-- **"Download CSV"** on a category in the Catalogue saves its items, and imports back.
+- **"Download CSV"**, in a category's "Actions" menu in the Catalogue, saves its items; "Import CSV" reads them back.
 - Equipment & rooms' pages offer no calendar feed.
 
 ## Describe it

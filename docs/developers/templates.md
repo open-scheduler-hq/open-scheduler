@@ -133,8 +133,8 @@ person already linked to someone else's account is left out, with the warning `t
 that member's booking, use their allowance and tell them so. To delete the samples, open the workspace's
 list, or `GET /v1/bookings?workspace_id=<id>&mine=true&from=…&to=…` (a window of at most 400 days), and delete
 them; cancelled bookings still hold the sample people, so only deleting them lets you delete the people. Or delete the
-workspace and apply the template again without "Include sample bookings" (`"samples": false`): the people, things and
-calendars are the organization's, so the new workspace uses them again.
+workspace and apply the template again without "Add the template’s sample bookings" (`"samples": false`): the people,
+things and calendars are the organization's, so the new workspace uses them again.
 
 The sample people and things are ordinary resources (`products.person.*`, `products.equipment.*`): remove the ones you
 don't need in the organization's admin, or keep them and link them to accounts.

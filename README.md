@@ -55,6 +55,8 @@ docker compose up -d --build
 docker compose logs app | grep "setup code"    # the address and your one-time setup code
 ```
 
+The pictures here show the next release's look, which `main` already has: for that, leave out `--branch v0.1.1`.
+
 Open <http://localhost:8080/setup>, enter the setup code and create your admin account. Then set up your organization:
 where it is, the products it uses (each asks a few questions) and its people. "Try it with sample data" makes a
 separate organization with all three products to look around in. [Self-hosting](docs/self-hosting.md) covers
@@ -72,11 +74,11 @@ written for the admins who set it up.
 <table>
   <tr>
     <td width="50%"><img src="docs/images/products/leave-team-calendar.png" alt="Leave's team calendar: who is off today, and everyone's leave by team on a month's timeline"></td>
-    <td width="50%"><img src="docs/images/products/equipment-find.png" alt="Equipment &amp; rooms' Find &amp; book: a time, a category and a site, and the items free then, by category"></td>
+    <td width="50%"><img src="docs/images/products/equipment-find.png" alt="Equipment &amp; rooms' Find &amp; book: a search, a time, a site and the categories, and a card for each item free then"></td>
   </tr>
   <tr>
     <td valign="top"><strong><a href="docs/products/leave.md">Leave</a>.</strong> Requests approved by the manager, then HR, with stand-ins while a manager is away; allowances per location with carry-over and pro-rating; half days; public holidays by country and region; a warning when too many of a team are away; sick leave that colleagues see only as "Away".</td>
-    <td valign="top"><strong><a href="docs/products/equipment.md">Equipment &amp; rooms</a>.</strong> Find what is free and book it; approval by the person responsible for an item; items only qualified people may book; loans by the piece ("3 of 5 free"), checked out and returned at the desk, with overdue notices; meeting rooms on a calendar; a QR code for each item.</td>
+    <td valign="top"><strong><a href="docs/products/equipment.md">Equipment &amp; rooms</a>.</strong> Find what is free and book it; approval by the person responsible for an item; items only qualified people may book; loans by the piece ("3 of 5 free"), checked out and returned at the desk, with overdue notices; meeting rooms on a calendar or a timeline; a QR code for each item.</td>
   </tr>
 </table>
 
@@ -170,6 +172,7 @@ To see it running first, run `just setup` in a checkout, then `just demo`, and o
 | [Self-hosting](docs/self-hosting.md) | Run the app: Docker, Helm, sign-in, email, storage and upgrades |
 | [Leave](docs/products/leave.md), [Equipment & rooms](docs/products/equipment.md), [Resource planning](docs/products/planning.md) | The three products, for the admins who set them up: roles, pages, settings and everyday use |
 | [Templates](docs/developers/templates.md) and [product plugins](docs/developers/products.md) | For developers: the templates under the products, and writing your own |
+| [The web app's look](docs/developers/web-app.md) | For contributors: its theme, its shared parts, and what checks them |
 | [AI](docs/ai.md) | Providers, workspace setup, booking from a sentence, MCP, and privacy |
 | [API reference](openapi.json) | The library's REST API as OpenAPI |
 | [Design](CLAUDE.md) and [roadmap](docs/roadmap.md) | How it's built, and what each milestone added |

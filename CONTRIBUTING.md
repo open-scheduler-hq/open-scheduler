@@ -35,6 +35,8 @@ After changing an API route, `just gen-client` regenerates the OpenAPI documents
   goes against them, say so in the issue first.
 - Tests come first for the rules engine; every endpoint has a test that one tenant can't reach another's data.
 - Every text a person reads is in English and German, in the ICU message files.
+- The web app's pages are made from its shared parts and its theme, in light and dark:
+  [the web app's look](docs/developers/web-app.md) says where they are and what checks them.
 - **Bryntum Community only:** the `@bryntum/*-community` packages, which are MIT. Never the `-core` or `-enterprise`
   packages, and never code copied from a paid tier ([docs/bryntum.md](docs/bryntum.md)).
 - A plugin runs with the app's rights, so the docs tell people to **install only plugins they trust**. Keep it that way

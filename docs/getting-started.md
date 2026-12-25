@@ -3446,7 +3446,7 @@ leaves its parts as they are.
 | `--os-label-weight` | 600 | Their weight |
 | `--os-row-height` | 60 px on the timeline, 45 px in the list | The height of a row, and of the bars with it. A length with its unit. Names on a narrow screen take two lines, which need 40 px; so does a bar with a project under its name, which needs 52 px, or 60 px with the utilization strip |
 | `--os-bar-radius` | 0.5em on the timeline, 5 px in the calendar | The corners of a booking's bar |
-| `--os-bar-tint` | 14 % (dark: 20 %) on the timeline; the calendar's own shades | How much of its type's color a bar carries, as a percentage with its sign (`16%`); under the pointer it carries 16 points more. Up to 38 %, names read at 4.5:1 or more, in both themes: from 22 % on, set the next one too. Selected bars, and those of other workspaces, keep their own |
+| `--os-bar-tint` | 14 % (dark: 20 %) on the timeline; the calendar's own shades | How much of its type's color a bar carries, as a percentage with its sign (`16%`); under the pointer it carries 16 points more. Up to 38 %, names read at 4.5:1 or more, in both themes: from 22 % on, set the next one too. Selected bars keep their own, and so do those of other workspaces (`--os-other-tint`, section 10) |
 | `--os-bar-tint-hover` | 16 points more than `--os-bar-tint` | How much of its type's color a bar carries under the pointer; with `--os-bar-tint` |
 | `--os-bar-edge` | none; 4 px on the calendar's day and week blocks | The width of an edge in the type's color at a bar's start. Not on a private or busy bar, one from another workspace, or a loan that's out, which has its own |
 | `--os-bar-reach` | none | On the timeline, the least width a bar answers the pointer over, in pixels (`24px`): an hour is 4 px of a week. The ground beside a narrower bar is then the bar's too, up to half way to the next one; the bar itself stays as wide as its time, and is drawn in its type's full color, so keep it to `24px` or less: wider bars have room for a name |
@@ -4461,3 +4461,7 @@ in [its spec](specs/2026-12-05-m6-service-mode.md), and M7's in [its spec](specs
 | `just dists` | build what a release publishes into `dist/` (sdists, wheels, npm tarballs, the chart) and check it |
 | `just demo` | the demo on <http://127.0.0.1:8000> |
 | `just react-demo` | the React example on <http://127.0.0.1:5173>, against `just demo` |
+| `just app` | the app on fresh data: open <http://localhost:5173>, which reloads on every change to `js/app-web` ([the web app](self-hosting.md#the-web-app)) |
+| `just e2e-app` | build the web app and run its end-to-end tests |
+
+What a change to the web app's pages needs is in [the web app's look](developers/web-app.md).
