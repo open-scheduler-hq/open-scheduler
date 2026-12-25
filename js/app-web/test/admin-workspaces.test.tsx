@@ -115,8 +115,7 @@ describe('the workspaces in the admin area', () => {
     fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Crew' } });
     fireEvent.change(screen.getByLabelText('Time zone'), { target: { value: 'UTC' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    const saved = await screen.findByText('Saved.');
-    await waitFor(() => expect(document.activeElement).toBe(saved));
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Saved.'));
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Team' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(sent(fake.requests, 'PATCH', '/api/v1/workspaces/w-team')).toHaveLength(2));
@@ -227,8 +226,7 @@ describe('the workspaces in the admin area', () => {
     fireEvent.change(again.getByLabelText('Type the workspace’s name: Team'), { target: { value: 'Team' } });
     fireEvent.click(again.getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(app.location()).toBe('/o/a/admin/advanced/workspaces'));
-    const status = await screen.findByText('Workspace Team deleted.');
-    await waitFor(() => expect(document.activeElement).toBe(status));
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Workspace Team deleted.'));
   });
 
   describe('a product’s workspace (M10 spec §2.5)', () => {

@@ -19,6 +19,7 @@ import {
   useSignedIn,
 } from '../session/session';
 import { AccountFrame, OrganizationFrame, OutsideFrame } from '../shell/frame';
+import { Spoken } from '../ui/spoken';
 import { safeNext, signInPath } from './next';
 
 /** Until the installation is set up, every page is the setup screen. */
@@ -104,7 +105,7 @@ export function AccountLayout() {
     <AccountFrame organization={organization}>
       {typeof notice === 'string' && NOTICES.has(notice) && (
         <Alert severity="info" role="status" sx={{ borderRadius: 0 }}>
-          {t(notice)}
+          <Spoken>{t(notice)}</Spoken>
         </Alert>
       )}
       <Outlet />

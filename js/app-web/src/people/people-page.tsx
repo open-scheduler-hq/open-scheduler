@@ -36,6 +36,7 @@ import { Loaded, ShowMore } from '../ui/loaded';
 import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
 import { PersonAvatar } from '../ui/person-avatar';
+import { Spoken } from '../ui/spoken';
 import { ListCell, ListRow, ListTable } from '../ui/table';
 import { Tag } from '../ui/tag';
 import { LastCheck } from './check';
@@ -424,19 +425,26 @@ function InviteSummary(props: {
   const others = result.skipped.filter((item) => (REASONS as readonly string[]).includes(item.reason));
   return (
     <Box sx={{ mb: 2 }}>
-      <Notice kind={result.problem || result.skipped.length > 0 ? 'warning' : 'success'} role="status">
-        <p>{t('app.people.invitedCount', { count: result.invited.length })}</p>
-        {result.invited.length > 0 && status.smtp === false && <p>{t('app.people.noEmail')}</p>}
-        {others.length > 0 && (
-          <Lines>
-            {others.map((item) => (
-              <li key={item.person_id}>{t(`app.people.skip.${item.reason}`, { name: name(item.person_id) })}</li>
-            ))}
-          </Lines>
-        )}
+      <Notice kind={result.problem || result.skipped.length > 0 ? 'warning' : 'success'}>
+        <div role="status">
+          <Spoken>
+            <p>{t('app.people.invitedCount', { count: result.invited.length })}</p>
+            {result.invited.length > 0 && status.smtp === false && <p>{t('app.people.noEmail')}</p>}
+            {others.length > 0 && (
+              <Lines>
+                {others.map((item) => (
+                  <li key={item.person_id}>{t(`app.people.skip.${item.reason}`, { name: name(item.person_id) })}</li>
+                ))}
+              </Lines>
+            )}
+          </Spoken>
+        </div>
         {limited.length > 0 && (
           <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 12px', mt: 0.5 }}>
-            <span>{t('app.people.limit', { count: limited.length })}</span>
+            <span role="status">
+              <Spoken>{t('app.people.limit', { count: limited.length })}</Spoken>
+            </span>
+            {/* Beside the message, not in it: it can be pressed from the first moment. */}
             <Button size="small" disabled={props.sending} onClick={() => props.onAgain(limited)}>
               {t('app.people.inviteAgain')}
             </Button>

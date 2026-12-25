@@ -76,8 +76,7 @@ describe('a person’s page', () => {
       fields: { team: 'sales', location: MUNICH, left: '2027-03-31' },
     });
     // The form is drawn anew with what was saved: the focus is where that is said.
-    const said = await screen.findByText('Saved.');
-    await waitFor(() => expect(document.activeElement).toBe(said));
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Saved.'));
   });
 
   it('shows “Manager” once, and still names both the group and the search in it', async () => {

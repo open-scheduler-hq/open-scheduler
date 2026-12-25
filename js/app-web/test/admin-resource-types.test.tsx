@@ -232,8 +232,7 @@ describe('the resource types', () => {
     fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'People' } });
     fireEvent.change(screen.getByLabelText('Calendar'), { target: { value: 'c-lab' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    const saved = await screen.findByText('Saved.');
-    await waitFor(() => expect(document.activeElement).toBe(saved));
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Saved.'));
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Person' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(sent(fake.requests, 'PATCH', '/api/v1/resource-types/rt-person')).toHaveLength(2));
@@ -357,8 +356,7 @@ describe('the resource types', () => {
     await deleteRow('Room');
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Person' })));
     await deleteRow('Person');
-    const status = await screen.findByText('Deleted.');
-    await waitFor(() => expect(document.activeElement).toBe(status));
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Deleted.'));
     expect(screen.getByText('No resource types yet.')).toBeTruthy();
   });
 

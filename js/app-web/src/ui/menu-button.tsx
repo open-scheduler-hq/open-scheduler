@@ -8,8 +8,9 @@ import UnfoldMoreOutlined from '@mui/icons-material/UnfoldMoreOutlined';
 import Button from '@mui/material/Button';
 import IconButton from '@mui/material/IconButton';
 import Menu from '@mui/material/Menu';
+import type { PopoverActions } from '@mui/material/Popover';
 import Tooltip from '@mui/material/Tooltip';
-import { type MouseEvent, type ReactNode, useId, useState } from 'react';
+import { type MouseEvent, type ReactNode, useCallback, useId, useRef, useState } from 'react';
 import { useOnNavigation } from '../routing/on-navigation';
 import { FLOATING } from './floating';
 
@@ -34,6 +35,14 @@ export function MenuButton(props: {
   const close = () => setAnchor(null);
   useOnNavigation(close);
   const open = anchor !== null;
+  const menu = useRef<PopoverActions>(null);
+  // An entry that asks first makes the menu larger: it finds its place anew, or the answers end up under the window.
+  const placed = useCallback((paper: HTMLElement | null) => {
+    if (!paper) return;
+    const sizes = new ResizeObserver(() => menu.current?.updatePosition());
+    sizes.observe(paper);
+    return () => sizes.disconnect();
+  }, []);
   // Up and down: one of several takes the place of what the button says. Down: what can be done, as in every list.
   const Sign = props.look === 'quiet' ? UnfoldMoreOutlined : ExpandMoreOutlined;
   const opens = {
@@ -71,12 +80,13 @@ export function MenuButton(props: {
       <Menu
         {...FLOATING}
         id={id}
+        action={menu}
         open={open}
         anchorEl={anchor}
         onClose={close}
         slotProps={{
           list: { 'aria-labelledby': `${id}-button` },
-          paper: { sx: { minWidth: 232, maxWidth: 'min(360px, 100% - 32px)' } },
+          paper: { ref: placed, sx: { minWidth: 232, maxWidth: 'min(360px, 100% - 32px)' } },
         }}
       >
         {props.children(close)}

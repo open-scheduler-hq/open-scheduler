@@ -107,8 +107,7 @@ describe('locations', () => {
       days_off: [{ start_date: '2027-05-07', end_date: '2027-05-07' }],
     });
     expect(body.weeks[0]?.days.fri).toEqual([{ start: '09:00', end: '14:30' }]);
-    const said = await screen.findByText('Hamburg wurde hinzugefügt.');
-    await waitFor(() => expect(document.activeElement).toBe(said));
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Hamburg wurde hinzugefügt.'));
   });
 
   it('sends only what an edit changed', async () => {

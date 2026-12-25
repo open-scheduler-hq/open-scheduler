@@ -5,6 +5,7 @@
  */
 import { styled } from '@mui/material/styles';
 import type { ReactNode, Ref } from 'react';
+import { Spoken } from '../ui/spoken';
 
 const Line = styled('p')(({ theme }) => ({
   margin: '0 0 12px',
@@ -19,7 +20,7 @@ const Line = styled('p')(({ theme }) => ({
 export function StatusLine(props: { ref?: Ref<HTMLParagraphElement>; className?: string; children: ReactNode }) {
   return (
     <Line role="status" tabIndex={-1} ref={props.ref} className={props.className}>
-      {props.children}
+      <Spoken>{props.children}</Spoken>
     </Line>
   );
 }

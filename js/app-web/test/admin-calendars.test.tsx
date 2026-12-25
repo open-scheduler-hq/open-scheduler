@@ -305,8 +305,7 @@ describe('the calendars', () => {
     renderApp('/o/a/admin/advanced/calendars/c-office', fake);
     fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Office hours' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    const saved = await screen.findByText('Saved.');
-    await waitFor(() => expect(document.activeElement).toBe(saved));
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Saved.'));
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Office' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(sent(fake.requests, 'PATCH', '/api/v1/calendars/c-office')).toHaveLength(2));

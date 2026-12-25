@@ -5,6 +5,7 @@
  */
 import Alert from '@mui/material/Alert';
 import type { ReactNode, Ref } from 'react';
+import { Spoken } from './spoken';
 
 export function Notice(props: {
   kind: 'info' | 'success' | 'warning' | 'error';
@@ -17,6 +18,9 @@ export function Notice(props: {
   tabIndex?: number;
   children: ReactNode;
 }) {
+  const role = props.role ?? (props.kind === 'error' ? 'alert' : undefined);
+  // An alert is read out as it comes, and a text the focus goes to is read then.
+  const spoken = role === 'status' && props.tabIndex === undefined;
   return (
     <Alert
       severity={props.kind}
@@ -31,12 +35,8 @@ export function Notice(props: {
         '& p': { margin: 0 },
       }}
     >
-      <div
-        ref={props.ref}
-        role={props.role ?? (props.kind === 'error' ? 'alert' : undefined)}
-        tabIndex={props.tabIndex}
-      >
-        {props.children}
+      <div ref={props.ref} role={role} tabIndex={props.tabIndex}>
+        {spoken ? <Spoken>{props.children}</Spoken> : props.children}
       </div>
     </Alert>
   );
