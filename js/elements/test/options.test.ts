@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseDate, parseLocale, readOptions } from '../src/options';
+import { ATTRIBUTES, parseDate, parseLocale, readOptions } from '../src/options';
 
 const TODAY = new Date(2026, 11, 2, 15, 30);
 
@@ -24,8 +24,17 @@ describe('readOptions', () => {
         utilization: null,
         utilizationToggle: true,
         viewGiven: false,
+        resources: [],
       },
     });
+  });
+
+  it('reads an empty resources attribute, or one of commas only, as naming none: all rows show', () => {
+    expect(ATTRIBUTES).toContain('resources');
+    for (const resources of ['', ' , ,']) {
+      const read = readOptions(reader({ 'api-base': '/s', workspace: 'w1', resources }), TODAY);
+      expect('options' in read && read.options.resources, resources).toEqual([]);
+    }
   });
 
   it('names the required attributes that are missing or blank', () => {
@@ -46,6 +55,7 @@ describe('readOptions', () => {
       live: 'false',
       controls: 'off',
       utilization: '',
+      resources: ' r1, r2 ,,r1 ',
     };
     expect(readOptions(reader(attributes), TODAY)).toEqual({
       options: {
@@ -62,6 +72,7 @@ describe('readOptions', () => {
         utilization: 'percent',
         utilizationToggle: true,
         viewGiven: true,
+        resources: ['r1', 'r2'],
       },
     });
   });

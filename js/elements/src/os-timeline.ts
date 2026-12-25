@@ -765,6 +765,7 @@ export class OsTimeline extends HTMLElement {
       }
     }
     if (options.viewGiven) this.#picked.view = true;
+    if (before && before.resources.join(',') !== options.resources.join(',')) this.#applyFilter();
     this.#setParts();
     this.#toolbar.showControls(options.controls);
     if (!options.controls) this.#panel.close();
@@ -1649,7 +1650,8 @@ export class OsTimeline extends HTMLElement {
   /**
    * The filter through the stores (M5 spec §8.1), not the paid EventFilter: bars by type and "Only mine", rows by their
    * names, fields and the bars they hold. Bryntum keeps a group row while a row inside it shows (docs/bryntum.md). A bar
-   * being drawn always shows; the form is open on it.
+   * being drawn always shows; the form is open on it. The page's `resources` limits the rows the same way, beside the
+   * reader's filter: it isn't counted on the button, and Clear leaves it.
    */
   #applyFilter(): void {
     const scheduler = this.#scheduler;
@@ -1673,22 +1675,26 @@ export class OsTimeline extends HTMLElement {
       events.removeFilter(FILTER_ID);
     }
     const rows = scheduler.resourceStore;
-    if (filter.rowsActive) {
+    const limit = new Set(this.#options?.resources);
+    if (filter.rowsActive || limit.size > 0) {
       rows.filter({
         id: FILTER_ID,
         // A group row shows while a row inside it does; it never matches by itself.
-        filterBy: (record: Model) =>
-          isBookable(record) &&
-          filter.rowShown(
+        filterBy: (record: Model) => {
+          if (!isBookable(record)) return false;
+          const resourceId = String(record.get('resourceId') ?? record.id);
+          if (limit.size > 0 && !limit.has(resourceId)) return false;
+          return filter.rowShown(
             { name: String(record.get('name') ?? ''), fields: record.get('fields') ?? {}, bookable: true },
-            bookings.byResource.get(String(record.get('resourceId') ?? record.id)) ?? [],
-          ),
+            bookings.byResource.get(resourceId) ?? [],
+          );
+        },
       });
-      this.#openMatches(scheduler);
-    } else {
-      this.#openedFor = '';
-      if (rows.filters.getBy('id', FILTER_ID)) rows.removeFilter(FILTER_ID);
+    } else if (rows.filters.getBy('id', FILTER_ID)) {
+      rows.removeFilter(FILTER_ID);
     }
+    if (filter.rowsActive) this.#openMatches(scheduler);
+    else this.#openedFor = '';
     // A group's strip counts the members the filter shows: it changes without a read (§14).
     if (this.#utilizationAnswer) this.#repaintRanges();
   }

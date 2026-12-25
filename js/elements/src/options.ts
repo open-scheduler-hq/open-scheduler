@@ -38,6 +38,8 @@ export interface TimelineOptions {
   utilizationToggle: boolean;
   /** Whether the page named a `view`: without one, the workspace's `views.range` picks it (decision 21). */
   viewGiven: boolean;
+  /** The resources whose rows show, in the attribute's order without repeats; none: all of the workspace's. */
+  resources: string[];
 }
 
 /** The `utilization` attribute's value as a mode (`none`: off); null when it's absent. */
@@ -67,6 +69,7 @@ export const ATTRIBUTES = [
   'live',
   'controls',
   'utilization',
+  'resources',
 ] as const;
 
 const REQUIRED = ['api-base', 'workspace'] as const;
@@ -77,6 +80,12 @@ export type ReadResult = { options: TimelineOptions } | { missing: string[] };
 /** The tag as a canonical one (`de-at` → `de-AT`, `en_GB` → `en-GB`); a missing or broken one is `en`. */
 export function parseLocale(value: string | null): string {
   return canonicalLocale(value);
+}
+
+/** Comma-separated ids: trimmed, without empty ones or repeats. */
+export function parseIds(value: string | null): string[] {
+  const ids = (value ?? '').split(',').map((id) => id.trim());
+  return [...new Set(ids.filter((id) => id !== ''))];
 }
 
 /** `YYYY-MM-DD` as local midnight; anything else (including impossible dates) means today. */
@@ -109,6 +118,7 @@ export function readOptions(read: (name: string) => string | null, today: Date =
       utilization: parseUtilization(read('utilization')),
       utilizationToggle: text('utilization').toLowerCase() !== 'none',
       viewGiven: VIEWS.some((view) => view === text('view').toLowerCase()),
+      resources: parseIds(read('resources')),
     },
   };
 }

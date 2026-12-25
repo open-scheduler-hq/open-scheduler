@@ -14,6 +14,8 @@ packages, the npm packages, the container images and the Helm chart share one ve
   corners, tint and edge (`--os-radius`, `--os-control-height`, `--os-control-border`, `--os-field`,
   `--os-accent-text`, `--os-row-height`, `--os-bar-radius`, `--os-bar-tint` and `--os-bar-edge`). A page that sets none
   sees no change. The table is in the guide, under [Themes](docs/getting-started.md#themes).
+- **`<os-timeline>` can show some of a workspace's resources**: its `resources` attribute, and `<Timeline>`'s prop, name
+  the rows to show. The reader's own filter works among them and doesn't count it.
 
 ### Changed
 

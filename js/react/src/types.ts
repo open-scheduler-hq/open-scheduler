@@ -70,6 +70,8 @@ export type TimelineProps = CommonProps &
     date?: string;
     /** `percent` or `left`; a flag still means percent or off; `none`: no strip and no toggle in the toolbar. */
     utilization?: Flag | 'percent' | 'left' | 'none';
+    /** The resources whose rows show: an array of ids, or comma-separated; none means all. */
+    resources?: string | readonly string[];
     groupBy?: GroupBy;
   };
 

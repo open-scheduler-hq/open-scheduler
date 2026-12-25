@@ -1261,6 +1261,7 @@ Calendar. The standalone bundle holds all four, with one copy of Bryntum.
 | `live` | follow the workspace's changes as they happen (section 11); `false` or `off` turns it off | on |
 | `controls` | the toolbar's navigation, grouping and filter (section 16); `false` or `off` hides them, for a page with its own | on |
 | `utilization` | a strip at the bottom of each row with the share of its capacity that's booked (section 16); present turns it on, unless it's `false` or `off`; `left` writes the units left ("3 of 5"); `none` keeps it off and leaves the toolbar's "Utilization" out, for a page where capacity means nothing, such as a leave calendar | the workspace's `views.utilization`, else off |
+| `resources` | the ids of the resources whose rows show, comma-separated, under the groups that hold them; the reader's own filter works among them. An empty value names none and shows them all: a page with no resource to show leaves the element out | all of the workspace's |
 
 The element calls the API with the browser's cookies, so your hooks see the user's own session. It never puts tokens
 in URLs or in `localStorage`. It's 600 px high unless your CSS says otherwise, e.g. `os-timeline { height: 80vh; }`.

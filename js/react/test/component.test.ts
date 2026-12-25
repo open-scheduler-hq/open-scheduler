@@ -55,6 +55,11 @@ describe('component() (M5 spec §17)', () => {
     expect(list.getAttribute('status')).toBe('overdue');
   });
 
+  it('passes the timeline’s resources as a comma list', () => {
+    const element = render(createElement(Timeline, { apiBase: '/s', workspace: 'w', resources: ['r1', 'r2'] }));
+    expect(element.getAttribute('resources')).toBe('r1,r2');
+  });
+
   it('passes the list’s sort as a comma list', () => {
     const list = render(createElement(BookingList, { apiBase: '/s', workspace: 'w', sort: ['typeName', 'resources'] }));
     expect(list.getAttribute('sort')).toBe('typeName,resources');

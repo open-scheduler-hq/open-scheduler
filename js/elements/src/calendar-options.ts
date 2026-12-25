@@ -1,5 +1,5 @@
 /** The attributes of `<os-calendar>` (M5 spec §11), read into typed options with the documented defaults. */
-import { parseDate, parseLocale } from './options';
+import { parseDate, parseIds, parseLocale } from './options';
 import { parseTheme, type Theme } from './theme';
 
 /** Bryntum Calendar Community's modes the calendar offers (spec §11.1). */
@@ -46,12 +46,6 @@ export const CALENDAR_ATTRIBUTES = [
 const REQUIRED = ['api-base', 'workspace'] as const;
 
 export type CalendarReadResult = { options: CalendarOptions } | { missing: string[] };
-
-/** Comma-separated ids: trimmed, without empty ones or repeats. */
-export function parseIds(value: string | null): string[] {
-  const ids = (value ?? '').split(',').map((id) => id.trim());
-  return [...new Set(ids.filter((id) => id !== ''))];
-}
 
 export function readCalendarOptions(
   read: (name: string) => string | null,

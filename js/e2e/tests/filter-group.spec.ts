@@ -220,6 +220,51 @@ test('live, the search follows a booking moved onto a hidden row, and a resource
   await expect(treeRows(page)).toHaveText(['Erlangen', 'Lab A', 'Microscope 1'], { timeout: SOON });
 });
 
+test('the resources attribute limits the rows, under the reader’s own filter, which it leaves alone', async ({
+  page,
+}) => {
+  await open(page, THIS_WEEK);
+  await showWorkspace(page, 'Projects', PROJECTS_ROWS);
+  await listen(page, 'os-filter-change');
+  const [alice, bob] = [await rowId(page, 'Alice'), await rowId(page, 'Bob')];
+  const limit = (ids: string[] | null) =>
+    page.locator('os-timeline').evaluate((element, value) => {
+      if (value === null) element.removeAttribute('resources');
+      else element.setAttribute('resources', value.join(','));
+    }, ids);
+
+  // One person, under their group; the other groups go with their rows.
+  await limit([alice]);
+  await expect(treeRows(page)).toHaveText(['Engineering', 'Alice']);
+  // It isn't the reader's filter: nothing counts on the button, and the page hears nothing.
+  await expect(filterButton(page)).toHaveText('Filter');
+  expect(await heard(page, 'os-filter-change')).toEqual([]);
+
+  // The reader's search looks among the rows left, and clearing it brings back those only.
+  await filterButton(page).click();
+  await control(page, 'filter-text').fill('Bob');
+  await expect(treeRows(page)).toHaveCount(0);
+  await limit([alice, bob]);
+  await expect(treeRows(page)).toHaveText(['Engineering', 'Bob']);
+  await control(page, 'filter-clear').click();
+  await expect(treeRows(page)).toHaveText(['Engineering', 'Alice', 'Bob']);
+  expect((await heard<{ filter: unknown }>(page, 'os-filter-change')).at(-1)?.filter).toEqual({});
+  await page.keyboard.press('Escape');
+
+  // Another reading and another grouping keep to it.
+  await page
+    .locator('os-timeline')
+    .evaluate((element) => (element as HTMLElement & { reload(): Promise<void> }).reload());
+  await expect(treeRows(page)).toHaveText(['Engineering', 'Alice', 'Bob']);
+  await control(page, 'group-by').selectOption('none');
+  await expect(treeRows(page)).toHaveText(['Alice', 'Bob']);
+  await control(page, 'group-by').selectOption('tree');
+
+  // Without the attribute, everything.
+  await limit(null);
+  await expect(treeRows(page)).toHaveText(PROJECTS_ROWS);
+});
+
 test('done-when 9: grouping by department, with "No Department", collapsing on either grouping', async ({ page }) => {
   await open(page, THIS_WEEK);
   await showWorkspace(page, 'Projects', PROJECTS_ROWS);
