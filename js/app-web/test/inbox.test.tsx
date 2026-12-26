@@ -56,6 +56,19 @@ describe('the inbox', () => {
     expect(Object.fromEntries(read?.query ?? [])).toEqual({ limit: '50', locale: 'de-DE', time_zone: 'Europe/Vienna' });
   });
 
+  it('says a comment once when the notice’s own lines hold it already', async () => {
+    renderApp(
+      '/o/a/inbox',
+      api({
+        'GET /api/v1/notices': () =>
+          json(
+            page([notice({ lines: ['Dec 21, 2026', 'Comment: Enjoy, and tell Ben'], comment: 'Enjoy, and tell Ben' })]),
+          ),
+      }),
+    );
+    expect(await screen.findAllByText(/Enjoy, and tell Ben/)).toHaveLength(1);
+  });
+
   it('shows a notice: its title, lines, who, the comment, how long ago, and that it is unread', async () => {
     renderApp('/o/a/inbox', api());
     await screen.findByText('Your vacation was approved');

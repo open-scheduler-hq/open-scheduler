@@ -144,6 +144,9 @@ const Dot = styled('span')({ width: 8, height: 8, marginTop: 7, borderRadius: '5
 function InboxLine(props: { notice: NoticeItem; unread: boolean }) {
   const { t, tag, zone } = useI18n();
   const { notice, unread } = props;
+  // Most texts have a line for the comment; it's quoted only where they have none.
+  const said = notice.comment !== null && notice.lines.some((line) => line.includes(notice.comment as string));
+  const comment = said ? null : notice.comment;
   return (
     <>
       <Dot sx={unread ? { backgroundColor: 'primary.main' } : {}} />
@@ -155,7 +158,7 @@ function InboxLine(props: { notice: NoticeItem; unread: boolean }) {
         {notice.lines.map((line) => (
           <span key={line}>{line}</span>
         ))}
-        {notice.comment && <Quote>{notice.comment}</Quote>}
+        {comment && <Quote>{comment}</Quote>}
         {notice.actor_name && (
           <Typography component="span" variant="body2" sx={{ color: 'text.secondary' }}>
             {notice.actor_name}
