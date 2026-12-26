@@ -1,7 +1,8 @@
 /**
- * An item's form in the Catalogue (M10 spec §6.3): a new item made and placed in one write; a saved one changed with
- * only what changed, its own mark through the plugin and its place through its node; retiring it, offering it again,
- * and deleting it, which an item with bookings turns into retiring it; and none of the engine's words.
+ * An item's dialog over the Catalogue (M10 spec §6.3): a new item made and placed in one write; a saved one changed
+ * with only what changed, its own mark through the plugin and its place through its node; its last day; deleting it,
+ * which an item with bookings turns into giving it a last day; the focus on its row afterwards, in a list that never
+ * went blank; a category added from it, in a dialog over it; and none of the engine's words.
  */
 
 import type { Schemas } from '@open-scheduler/core';
@@ -18,12 +19,13 @@ import {
   EQUIPMENT_WORKSPACE,
   type EquipmentWorld,
   INSTRUMENTS,
+  LOANS,
   OUTAGE,
   QUALIFICATIONS,
 } from './equipment';
 import { ADMIN_NODES, ADMIN_RESOURCES, adminWorld, pageText, resourcesAnswer } from './equipment-admin';
 import { json, refused } from './fake-api';
-import { pageHeadings, renderApp } from './render';
+import { renderApp } from './render';
 
 vi.mock('@open-scheduler/react', () => {
   const view = (name: string) => () => <div data-testid={name} />;
@@ -62,14 +64,23 @@ const TYPES = [
   resourceTypeOut({ id: 'type-person', name: 'Person' }),
 ];
 
-/** An admin's world whose items, tree and marked items the writes change, as the server would. */
-/** `laptop`: more of the laptop's field values. */
+/**
+ * An admin's world whose items, tree and marked items the writes change, as the server would. `laptop`: more of the
+ * laptop's field values.
+ */
 function world(options: EquipmentWorld = {}, laptop: Record<string, unknown> = {}) {
   const resources = ADMIN_RESOURCES.map((resource) =>
     resource.id === 'r-laptop' ? { ...resource, fields: { serial_number: 'L-5', ...laptop } } : resource,
   );
   const nodes = [...ADMIN_NODES];
   const required = [...EQUIPMENT_STATE.required_items];
+  const gone = (id: string | undefined) => {
+    resources.splice(
+      resources.findIndex((resource) => resource.id === id),
+      1,
+    );
+    return new Response(null, { status: 204 });
+  };
   return adminWorld({
     ...options,
     more: {
@@ -114,7 +125,7 @@ function world(options: EquipmentWorld = {}, laptop: Record<string, unknown> = {
       'DELETE /api/v1/resources/{resource_id}': (request) =>
         request.params.resource_id === 'r-microscope'
           ? refused(409, 'resource.in_use')
-          : new Response(null, { status: 204 }),
+          : gone(request.params.resource_id),
       'PATCH /api/v1/plugins/products/equipment/items/{resource_id}': (request) => json(request.body),
       'PATCH /api/v1/nodes/{node_id}': (request) =>
         json({ ...nodes.find((node) => node.id === request.params.node_id), ...(request.body as object) }),
@@ -130,12 +141,24 @@ function world(options: EquipmentWorld = {}, laptop: Record<string, unknown> = {
 
 const loaded = () => waitFor(() => expect(document.querySelector('[aria-busy="true"]')).toBeNull());
 
+const dialog = () => screen.getByRole('dialog');
+
 async function open(search: string, api = world()) {
   const view = renderApp(`${CATALOGUE}${search}`, api);
-  await pageHeadings();
+  await screen.findByRole('dialog');
   await loaded();
   return view;
 }
+
+/** The dialog has closed, on the Catalogue's own address, whose list says `said`. */
+async function closed(view: { location(): string }, said: string) {
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(view.location()).toBe(CATALOGUE);
+  const line = within(screen.getByRole('region', { name: 'Items' })).getByText(said);
+  expect(line.closest('[role="status"]')).toBeTruthy();
+}
+
+const itemLink = (name: string) => screen.getByRole('link', { name });
 
 const select = (label: string) => screen.getByLabelText(label) as HTMLSelectElement;
 const input = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
@@ -147,7 +170,7 @@ describe('a new item', () => {
   it('is made in its category, placed where it was asked for and marked, in one write', async () => {
     const api = world();
     const view = await open('?item=new&place=n-lab', api);
-    expect(screen.getByRole('heading', { level: 2, name: 'New item' })).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'New item' })).toBeTruthy();
     const category = select('Category');
     expect(optionsOf(category)).toEqual(['Instruments', 'Loan items', 'Meeting rooms']);
     expect(category.value).toBe('rt-instrument');
@@ -165,7 +188,7 @@ describe('a new item', () => {
     fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'With a strap' } });
     fireEvent.input(await screen.findByLabelText('Serial number'), { target: { value: 'C-1' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add the item' }));
-    await waitFor(() => expect(view.location()).toBe(`${CATALOGUE}?item=r-new`));
+    await closed(view, 'Added Camera.');
     expect(sent(api.requests, 'POST', '/api/v1/plugins/products/equipment/items').map((r) => r.body)).toEqual([
       {
         category_id: 'rt-loan',
@@ -178,28 +201,26 @@ describe('a new item', () => {
       },
     ]);
     expect(writes(api)).toEqual([['POST', '/api/v1/plugins/products/equipment/items']]);
-    expect(await screen.findByText('Added Camera.')).toBeTruthy();
-    expect(await screen.findByRole('heading', { level: 2, name: 'Item' })).toBeTruthy();
-    expect(((await screen.findByLabelText('Name')) as HTMLInputElement).value).toBe('Camera');
+    // Its row, once the tree is read with it, has the focus.
+    await waitFor(() => expect(document.activeElement).toBe(itemLink('Camera')));
   });
 
-  it('opens with its own mark ticked once made, and the catalogue’s row says it', async () => {
+  it('is in the list with its own mark once made, and its dialog shows it ticked', async () => {
     const api = world();
     const view = await open('?item=new&place=n-lab', api);
     fireEvent.change(select('Category'), { target: { value: 'rt-loan' } });
     fireEvent.click(input('Needs a qualification'));
     fireEvent.change(input('Name'), { target: { value: 'Camera' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add the item' }));
-    await waitFor(() => expect(view.location()).toBe(`${CATALOGUE}?item=r-new`));
-    await screen.findByRole('heading', { level: 2, name: 'Item' });
-    // The form, once it shows, shows the mark it was made with.
-    await screen.findByLabelText('Name');
+    await closed(view, 'Added Camera.');
+    const link = await screen.findByRole('link', { name: 'Camera' });
+    await waitFor(() => expect(link.closest('[data-entry]')?.textContent).toContain('Needs a qualification'));
+    fireEvent.click(itemLink('Camera'));
+    expect(await screen.findByRole('dialog', { name: 'Edit Camera' })).toBeTruthy();
+    expect(view.location()).toBe(`${CATALOGUE}?item=r-new`);
     expect(input('Name').value).toBe('Camera');
     expect(input('Needs a qualification').checked).toBe(true);
     expect(input('Needs a qualification').disabled).toBe(false);
-    fireEvent.click(screen.getByRole('link', { name: 'Back to Catalogue' }));
-    const row = (await screen.findByRole('link', { name: 'Camera' })).closest('[data-entry]');
-    expect(row?.textContent).toContain('Needs a qualification');
   });
 
   it('goes in the first category that takes items, and is offered only those', async () => {
@@ -210,7 +231,7 @@ describe('a new item', () => {
     expect(input('Needs a qualification').disabled).toBe(false);
   });
 
-  it('says to add a category first when there is none, and offers no Save', async () => {
+  it('says to add a category first when there is none, and can’t be saved', async () => {
     const api = world({
       more: {
         'GET /api/v1/plugins/products/equipment': () =>
@@ -219,9 +240,10 @@ describe('a new item', () => {
     });
     await open('?item=new', api);
     expect(screen.getByText('An item needs a category: add one first.')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Add a category' }).getAttribute('href')).toBe(`${CATALOGUE}?category=new`);
-    expect(screen.queryByRole('button', { name: 'Add the item' })).toBeNull();
+    expect((screen.getByRole('button', { name: 'Add the item' }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByLabelText('Name')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Add a category' }));
+    expect(screen.getByRole('dialog', { name: 'New category' })).toBeTruthy();
   });
 
   it('is placed in a group only, never in an item', async () => {
@@ -268,8 +290,7 @@ describe('a new item', () => {
 describe('a saved item', () => {
   it('shows what it is, where it is and its link to its rules', async () => {
     await open('?item=r-laptop');
-    expect(screen.getByRole('heading', { level: 2, name: 'Item' })).toBeTruthy();
-    expect(screen.getByText('Main / Laptop')).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Edit Laptop' })).toBeTruthy();
     expect(input('Name').value).toBe('Laptop');
     expect(input('How many').value).toBe('5');
     expect(select('Category').value).toBe('rt-loan');
@@ -282,18 +303,19 @@ describe('a saved item', () => {
     );
   });
 
-  it('sends only what changed', async () => {
+  it('sends only what changed, and its row has the focus then', async () => {
     const api = world();
-    await open('?item=r-laptop', api);
+    const view = await open('?item=r-laptop', api);
     fireEvent.change(input('Name'), { target: { value: 'Laptop 2' } });
     fireEvent.change(input('How many'), { target: { value: '6' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(await screen.findByText('Saved.')).toBeTruthy();
+    await closed(view, 'Saved.');
     expect(writes(api)).toEqual([['PATCH', '/api/v1/resources/r-laptop']]);
     expect(sent(api.requests, 'PATCH', '/api/v1/resources/r-laptop')[0]?.body).toEqual({
       name: 'Laptop 2',
       capacity: 6,
     });
+    await waitFor(() => expect(document.activeElement).toBe(itemLink('Laptop 2')));
   });
 
   it('says when nothing changed', async () => {
@@ -422,58 +444,210 @@ describe('a saved item', () => {
   });
 });
 
-describe('retiring and deleting an item', () => {
-  it('leaves the page its one main button, “Save”', async () => {
+describe('an item’s last day, and deleting it', () => {
+  it('leaves the dialog its one main button, “Save”', async () => {
     await open('?item=r-laptop');
-    await screen.findByRole('button', { name: 'No longer offer it after this day' });
     const main = screen.getAllByRole('button').filter((button) => button.className.includes('MuiButton-contained'));
     expect(main.map((button) => button.textContent)).toEqual(['Save']);
   });
 
+  it('asks a new one for no last day, and offers no Delete', async () => {
+    await open('?item=new');
+    expect(screen.queryByLabelText('Last day it’s offered')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Delete the item' })).toBeNull();
+  });
+
   it('is no longer offered after a day, and offered again', async () => {
     const api = world();
-    await open('?item=r-laptop', api);
+    const view = await open('?item=r-laptop', api);
+    expect(input('Last day it’s offered').value).toBe('');
     fireEvent.change(input('Last day it’s offered'), { target: { value: '2027-04-30' } });
-    fireEvent.click(screen.getByRole('button', { name: 'No longer offer it after this day' }));
-    expect(await screen.findByText('Saved.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await closed(view, 'Saved.');
     expect(sent(api.requests, 'PATCH', '/api/v1/resources/r-laptop').map((request) => request.body)).toEqual([
       { active_until: '2027-04-30' },
     ]);
     expect(await screen.findByText('No longer offered after Apr 30, 2027')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Offer it again' }));
+    fireEvent.click(itemLink('Laptop'));
+    await screen.findByRole('dialog');
+    expect(input('Last day it’s offered').value).toBe('2027-04-30');
+    fireEvent.change(input('Last day it’s offered'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(sent(api.requests, 'PATCH', '/api/v1/resources/r-laptop')).toHaveLength(2));
     expect(sent(api.requests, 'PATCH', '/api/v1/resources/r-laptop')[1]?.body).toEqual({ active_until: null });
-    await waitFor(() => expect(screen.queryByText(/No longer offered after/)).toBeNull());
+    await waitFor(() => expect(screen.queryByText('No longer offered after Apr 30, 2027')).toBeNull());
   });
 
   it('shows the last day of a retired item', async () => {
     await open('?item=r-old');
-    expect(screen.getByText('No longer offered after Jun 30, 2026')).toBeTruthy();
     expect(input('Last day it’s offered').value).toBe('2026-06-30');
   });
 
-  it('keeps an item with bookings and offers to retire it instead', async () => {
+  it('keeps an item with bookings, says so and goes to its last day', async () => {
     const api = world();
     await open('?item=r-microscope', api);
-    const area = screen.getByRole('region', { name: 'No longer offer it, or delete it' });
-    fireEvent.click(within(area).getByRole('button', { name: 'Delete the item' }));
-    fireEvent.click(within(area).getByRole('button', { name: 'Yes, delete it' }));
-    expect((await within(area).findByRole('alert')).textContent).toBe(
-      'It has bookings, so it is kept: retire it instead.',
+    fireEvent.click(screen.getByRole('button', { name: 'Delete the item' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, delete it' }));
+    expect((await within(dialog()).findByRole('alert')).textContent).toBe(
+      'It has bookings, so it can’t be deleted. Give it a last day instead.',
     );
     await waitFor(() => expect(document.activeElement).toBe(input('Last day it’s offered')));
     expect(sent(api.requests, 'DELETE', '/api/v1/resources/r-microscope')).toHaveLength(1);
     expect(forbiddenIn(pageText(document.body), 'en')).toEqual([]);
   });
 
-  it('deletes an item after one question, and goes back to the catalogue', async () => {
+  it('deletes an item after one question: the list says so, and has the focus', async () => {
     const api = world();
     const view = await open('?item=r-outside', api);
     fireEvent.click(screen.getByRole('button', { name: 'Delete the item' }));
     fireEvent.click(screen.getByRole('button', { name: 'Yes, delete it' }));
-    await waitFor(() => expect(view.location()).toBe(CATALOGUE));
-    expect(await screen.findByText('Deleted Spare cable.')).toBeTruthy();
+    await closed(view, 'Deleted Spare cable.');
     expect(sent(api.requests, 'DELETE', '/api/v1/resources/r-outside')).toHaveLength(1);
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Spare cable' })).toBeNull());
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Deleted Spare cable.'));
+  });
+
+  it('closes without a question once it is deleted, whatever was entered before', async () => {
+    const view = await open('?item=r-outside');
+    fireEvent.change(input('Name'), { target: { value: 'Another cable' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete the item' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, delete it' }));
+    await closed(view, 'Deleted Spare cable.');
+  });
+});
+
+describe('the Catalogue under the dialog', () => {
+  it('stays as it is while an item is opened, and while it is read again after saving', async () => {
+    let answer = () => {};
+    let waiting = Promise.resolve();
+    const api = world({
+      more: { 'GET /api/v1/workspaces/{workspace_id}/nodes': () => waiting.then(() => json(ADMIN_NODES)) },
+    });
+    const view = renderApp(CATALOGUE, api);
+    const link = await screen.findByRole('link', { name: 'Laptop' });
+    const entry = link.closest('[data-entry]') as HTMLElement;
+    fireEvent.click(link);
+    await screen.findByRole('dialog', { name: 'Edit Laptop' });
+    expect(view.location()).toBe(`${CATALOGUE}?item=r-laptop`);
+    expect(entry.isConnected).toBe(true);
+    // The tree's next answer waits.
+    const nodes = `/api/v1/workspaces/${EQUIPMENT_WORKSPACE}/nodes`;
+    const before = sent(api.requests, 'GET', nodes).length;
+    waiting = new Promise((resolve) => {
+      answer = resolve;
+    });
+    fireEvent.change(input('Name'), { target: { value: 'Laptop 2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await closed(view, 'Saved.');
+    await waitFor(() => expect(sent(api.requests, 'GET', nodes).length).toBeGreaterThan(before));
+    expect(entry.isConnected).toBe(true);
+    answer();
+    await waitFor(() => expect(document.activeElement).toBe(itemLink('Laptop 2')));
+    expect(entry.isConnected).toBe(true);
+  });
+
+  it('shows what was stored when the rest of a save is refused, and saving again sends the rest', async () => {
+    let refuse = true;
+    const api = world({
+      more: {
+        'PATCH /api/v1/plugins/products/equipment/items/{resource_id}': (request) =>
+          refuse ? refused(403, 'forbidden') : json(request.body),
+      },
+    });
+    const view = await open('?item=r-laptop', api);
+    fireEvent.change(input('Name'), { target: { value: 'Laptop 2' } });
+    fireEvent.click(input('Needs a qualification'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await within(dialog()).findByRole('alert');
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Laptop 2', hidden: true })).toBeTruthy());
+    expect(input('Name').value).toBe('Laptop 2');
+    expect(input('Needs a qualification').checked).toBe(false);
+    refuse = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await closed(view, 'Saved.');
+    expect(writes(api)).toEqual([
+      ['PATCH', '/api/v1/resources/r-laptop'],
+      ['PATCH', '/api/v1/plugins/products/equipment/items/r-laptop'],
+      ['PATCH', '/api/v1/plugins/products/equipment/items/r-laptop'],
+    ]);
+  });
+
+  it('gives the focus back to what opened the dialog, once it is cancelled', async () => {
+    const view = renderApp(CATALOGUE, world());
+    const link = await screen.findByRole('link', { name: 'Add an item inside Lab' });
+    link.focus();
+    fireEvent.click(link);
+    await screen.findByRole('dialog', { name: 'New item' });
+    expect(view.location()).toBe(`${CATALOGUE}?item=new&place=n-lab`);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(view.location()).toBe(CATALOGUE));
+    await waitFor(() => expect(document.activeElement).toBe(link));
+  });
+});
+
+describe('a category added from a new item’s dialog', () => {
+  it('is made in a dialog over it, and chosen in it, with all that was entered still there', async () => {
+    const types = [...TYPES];
+    const bookingTypes = [...BOOKING_TYPES];
+    const state = { ...EQUIPMENT_STATE, categories: [...EQUIPMENT_STATE.categories] };
+    const api = world({
+      more: {
+        'GET /api/v1/plugins/products/equipment': () =>
+          json({ ...state, can: [CATALOGUE_ACTION, QUALIFICATIONS, OUTAGE] }),
+        'GET /api/v1/resource-types': () => onePage(types),
+        'GET /api/v1/booking-types': () => onePage(bookingTypes),
+        'POST /api/v1/plugins/products/equipment/categories': (request) => {
+          const { name } = request.body as { name: string };
+          const made = {
+            resource_type_id: 'rt-camera',
+            booking_type_id: 'bt-camera',
+            preset: 'loan' as const,
+            qualification_required: false,
+            own_hours: false,
+          };
+          types.push(resourceTypeOut({ id: 'rt-camera', name, field_defs: [field('lens', 'Lens', 'text')] }));
+          bookingTypes.push({ ...LOANS, id: 'bt-camera', name });
+          state.categories.push(made);
+          return json({ ...made, name }, 201);
+        },
+      },
+    });
+    const view = await open('?item=new&place=n-lab', api);
+    fireEvent.change(input('Name'), { target: { value: 'Camera X1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add a category' }));
+    const over = screen.getByRole('dialog', { name: 'New category' });
+    fireEvent.change(within(over).getByLabelText('Name'), { target: { value: 'Cameras' } });
+    fireEvent.click(within(over).getByRole('button', { name: 'Add the category' }));
+    await waitFor(() => expect(screen.getByRole('dialog').textContent).toContain('New item'));
+    expect(view.location()).toBe(`${CATALOGUE}?item=new&place=n-lab`);
+    expect(input('Name').value).toBe('Camera X1');
+    expect(select('Category').value).toBe('rt-camera');
+    expect(document.activeElement).toBe(select('Category'));
+    // Its fields, once Equipment is read with it.
+    fireEvent.input(await screen.findByLabelText('Lens'), { target: { value: '50 mm' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add the item' }));
+    await closed(view, 'Added Camera X1.');
+    expect(sent(api.requests, 'POST', '/api/v1/plugins/products/equipment/items')[0]?.body).toMatchObject({
+      category_id: 'rt-camera',
+      name: 'Camera X1',
+      parent_id: 'n-lab',
+      fields: { lens: '50 mm' },
+    });
+  });
+
+  it('leaves the item’s dialog as it was when it is cancelled', async () => {
+    await open('?item=new');
+    fireEvent.change(input('Name'), { target: { value: 'Camera X1' } });
+    const add = screen.getByRole('button', { name: 'Add a category' });
+    add.focus();
+    fireEvent.click(add);
+    const over = screen.getByRole('dialog', { name: 'New category' });
+    fireEvent.click(within(over).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'New item' })).toBeTruthy());
+    expect(screen.queryByRole('dialog', { name: 'New category' })).toBeNull();
+    expect(input('Name').value).toBe('Camera X1');
+    expect(select('Category').value).toBe('rt-instrument');
+    await waitFor(() => expect(document.activeElement).toBe(add));
   });
 });
 
@@ -497,23 +671,27 @@ describe('with a mouse', () => {
     );
   });
 
-  it('retires it after a day typed key by key, and asks for one that was cleared', async () => {
+  it('gives it a last day typed key by key, and offers it on once that is cleared', async () => {
     mouse();
     const api = world();
-    await open('?item=r-laptop', api);
+    const view = await open('?item=r-laptop', api);
     const day = () => screen.getByLabelText('Last day it’s offered', { selector: '[role="group"]' });
-    const retire = () => fireEvent.click(screen.getByRole('button', { name: 'No longer offer it after this day' }));
+    await setDay(day(), '2027-04-30');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await closed(view, 'Saved.');
+    await screen.findByText('No longer offered after Apr 30, 2027');
+    fireEvent.click(itemLink('Laptop'));
+    await screen.findByRole('dialog');
+    expect(dayOf(day())).toBe('2027-04-30');
     fireEvent.click(within(day().parentElement as HTMLElement).getByTitle('Clear'));
     expect(dayOf(day())).toBe('');
-    retire();
-    expect(await screen.findByText('Pick a day.')).toBeTruthy();
-    expect(sent(api.requests, 'PATCH', '/api/v1/resources/r-laptop')).toEqual([]);
-    await setDay(day(), '2027-04-30');
-    retire();
-    expect(await screen.findByText('Saved.')).toBeTruthy();
-    expect(sent(api.requests, 'PATCH', '/api/v1/resources/r-laptop').map((request) => request.body)).toEqual([
-      { active_until: '2027-04-30' },
-    ]);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(sent(api.requests, 'PATCH', '/api/v1/resources/r-laptop').map((request) => request.body)).toEqual([
+        { active_until: '2027-04-30' },
+        { active_until: null },
+      ]),
+    );
   });
 });
 
@@ -527,24 +705,23 @@ describe('the engine’s words', () => {
   });
 });
 
-describe('the item’s details', () => {
+describe('its category’s fields', () => {
   afterEach(() => {
     removeSheets();
   });
 
-  it('label their fields, space them and style the picture’s Remove as the form above does', async () => {
+  it('are labelled, spaced and have the picture’s Remove as the rest of the form', async () => {
     await open('?item=r-laptop', world({}, { image: 'f-1' }));
     await screen.findByLabelText('Serial number');
     addSheet();
-    const details = screen.getByRole('group', { name: 'Details' });
-    const picture = within(details).getByText('Picture', { selector: 'legend' });
+    const fields = dialog().querySelector('.custom-fields') as HTMLElement;
+    const picture = within(fields).getByText('Picture', { selector: 'legend' });
     const name = document.querySelector(`label[for="${input('Name').id}"]`) as HTMLElement;
     expect(getComputedStyle(picture).fontWeight).toBe(getComputedStyle(name).fontWeight);
-    const fields = details.querySelector('.custom-fields') as HTMLElement;
-    const form = screen.getByRole('form', { name: 'The item’s details' });
+    const part = fields.parentElement as HTMLElement;
     expect(getComputedStyle(fields).display).toBe('grid');
-    expect(getComputedStyle(fields).rowGap).toBe(getComputedStyle(form).rowGap);
-    const remove = details.querySelector('.os-image-field button') as HTMLButtonElement;
+    expect(getComputedStyle(fields).rowGap).toBe(getComputedStyle(part).rowGap);
+    const remove = fields.querySelector('.os-image-field button') as HTMLButtonElement;
     expect(remove.textContent).toBe('Remove');
     const button = screen.getByRole('button', { name: 'Delete the item' });
     // The theme says its padding by `padding-block` and `padding-inline`, which happy-dom doesn't read as the sides'.

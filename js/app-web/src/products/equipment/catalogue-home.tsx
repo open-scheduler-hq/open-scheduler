@@ -1,8 +1,9 @@
 /**
  * The Catalogue's first view (M10 spec §6.3): the tree of sites, groups and items (`catalogue-tree.tsx`), and the
- * categories: each with its kind, how many items it has (retired ones and those in no place too), whether every item
- * needs a qualification (switched in Settings), its CSV download and import, and deleting it after one question, which
- * the server refuses while it has items or bookings and the row says so.
+ * categories, with an item's or a category's dialog over them. What a dialog did is said over the list it belongs to,
+ * and the focus goes to its row there. Each category has its kind, how many items it has (retired ones and those in no
+ * place too), whether every item needs a qualification (switched in Settings), its CSV download and import, and
+ * deleting it after one question, which the server refuses while it has items or bookings and the row says so.
  */
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -10,27 +11,54 @@ import MuiLink from '@mui/material/Link';
 import MenuItem from '@mui/material/MenuItem';
 import Typography from '@mui/material/Typography';
 import type { Problem } from '@open-scheduler/core';
-import { useId, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { type RefObject, useId, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router';
 import { AdminList, ConfirmEntry, RowRefusal, useFocusLater } from '../../admin/list';
 import { StatusLine } from '../../admin/status-line';
 import { problemOf, unwrap } from '../../api/problems';
 import { useI18n } from '../../i18n/provider';
+import { type DialogAddress, useQueryDialog } from '../../routing/dialog-address';
 import { useClients } from '../../session/session';
+import { useFocusRow } from '../../ui/focus-row';
 import { Loaded } from '../../ui/loaded';
 import { MenuButton } from '../../ui/menu-button';
 import type { CatalogueViewProps } from './catalogue';
 import { CatalogueTree } from './catalogue-tree';
+import { CategoryDialog, NewCategoryDialog } from './category-form';
 import type { EquipmentCategory } from './data';
+import { type AddedCategory, ItemDialog } from './item-form';
 import { DownloadItemsEntry } from './items-download';
 import { ItemTile } from './parts';
 import { type EquipmentTree, useEquipmentTree } from './tree';
 import { catalogueHref } from './view';
 
+/** What was done last, said over the list it was done to. */
+export interface Said {
+  text: string | null;
+  say(text: string | null): void;
+  line: RefObject<HTMLParagraphElement | null>;
+}
+
+function useSaid(): Said {
+  const [text, say] = useState<string | null>(null);
+  const line = useRef<HTMLParagraphElement>(null);
+  return { text, say, line };
+}
+
 export function CatalogueHome(props: CatalogueViewProps) {
   const { t } = useI18n();
   const tree = useEquipmentTree(props.workspace, props.data);
   const itemsId = useId();
+  const place = useSearchParams()[0].get('place');
+  const item = useQueryDialog('item', ['place']);
+  const category = useQueryDialog('category');
+  const items = useSaid();
+  const categories = useSaid();
+  const focusItem = useFocusRow(tree.data, items.line);
+  const focusCategory = useFocusRow(props.data, categories.line);
+  // A category added from an item's dialog: another dialog over it, and then the item's category.
+  const [adding, setAdding] = useState(false);
+  const [added, setAdded] = useState<AddedCategory | null>(null);
   const changed = (sites: boolean) => {
     // Equipment's data read again reads the tree again with it.
     if (sites && props.reload) props.reload();
@@ -42,30 +70,79 @@ export function CatalogueHome(props: CatalogueViewProps) {
         <Typography variant="h2" id={itemsId} sx={{ mb: 1.5 }}>
           {t('app.equipment.admin.items')}
         </Typography>
-        <Loaded loading={tree.loading && !tree.data} problem={tree.problem} reload={tree.reload}>
+        <Loaded loading={tree.loading} problem={tree.problem} reload={tree.reload} kept={tree.data !== undefined}>
           {tree.data && (
             <CatalogueTree
               organization={props.organization}
               workspace={props.workspace}
               data={props.data}
               tree={tree.data}
+              item={item}
+              said={items}
               changed={changed}
             />
           )}
         </Loaded>
       </section>
-      <Categories {...props} tree={tree.data} />
+      <Categories {...props} tree={tree.data} category={category} said={categories} />
+      {item.value !== null && (
+        <ItemDialog
+          key={item.value}
+          view={props}
+          tree={tree}
+          id={item.value}
+          place={place}
+          added={adding ? null : added}
+          onAddCategory={() => setAdding(true)}
+          onClose={() => {
+            item.close();
+            setAdded(null);
+          }}
+          onDone={(text, id, marked) => {
+            items.say(text);
+            focusItem(id);
+            // Its mark is in Equipment's data; the tree is read again with it.
+            changed(marked);
+          }}
+        />
+      )}
+      {(adding || category.value === 'new') && (
+        <NewCategoryDialog
+          onClose={adding ? () => setAdding(false) : category.close}
+          onMade={(made) => {
+            categories.say(t('app.equipment.catalogue.categoryAdded', { name: made.name }));
+            if (adding) setAdded(made);
+            else focusCategory(made.id);
+            props.reload?.();
+          }}
+        />
+      )}
+      {category.value !== null && category.value !== 'new' && (
+        <CategoryDialog
+          key={category.value}
+          view={props}
+          id={category.value}
+          onClose={category.close}
+          onDone={(text, changed) => {
+            categories.say(text);
+            if (!changed || !category.value) return;
+            focusCategory(category.value);
+            props.reload?.();
+          }}
+        />
+      )}
     </>
   );
 }
 
-function Categories(props: CatalogueViewProps & { tree: EquipmentTree | undefined }) {
+function Categories(
+  props: CatalogueViewProps & { tree: EquipmentTree | undefined; category: DialogAddress; said: Said },
+) {
   const { t, translator } = useI18n();
   const { products } = useClients();
   const id = useId();
-  const [note, setNote] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<{ id: string; problem: Problem } | null>(null);
-  const statusLine = useRef<HTMLParagraphElement>(null);
+  const { text, say, line } = props.said;
   const later = useFocusLater();
   const counts = new Map<string, number>();
   for (const item of props.tree?.items.values() ?? []) {
@@ -73,7 +150,7 @@ function Categories(props: CatalogueViewProps & { tree: EquipmentTree | undefine
   }
 
   const remove = async (category: EquipmentCategory) => {
-    setNote(null);
+    say(null);
     setRefusal(null);
     try {
       await unwrap(
@@ -89,8 +166,8 @@ function Categories(props: CatalogueViewProps & { tree: EquipmentTree | undefine
         return;
       }
     }
-    setNote(t('app.equipment.catalogue.categoryDeleted', { name: category.name }));
-    later(() => statusLine.current?.focus());
+    say(t('app.equipment.catalogue.categoryDeleted', { name: category.name }));
+    later(() => line.current?.focus());
     props.reload?.();
   };
 
@@ -99,8 +176,8 @@ function Categories(props: CatalogueViewProps & { tree: EquipmentTree | undefine
       <Typography variant="h2" id={id} sx={{ mb: 1.5 }}>
         {t('app.equipment.catalogue.categories')}
       </Typography>
-      <StatusLine ref={statusLine}>{note}</StatusLine>
-      <Button component={Link} to={catalogueHref(props.organization, '?category=new')}>
+      <StatusLine ref={line}>{text}</StatusLine>
+      <Button component={Link} {...props.category.link('new')}>
         {t('app.equipment.catalogue.addCategory')}
       </Button>
       <AdminList<EquipmentCategory>
@@ -118,7 +195,7 @@ function Categories(props: CatalogueViewProps & { tree: EquipmentTree | undefine
                 <span>
                   <MuiLink
                     component={Link}
-                    to={catalogueHref(props.organization, `?category=${encodeURIComponent(category.id)}`)}
+                    {...props.category.link(category.id)}
                     sx={{ color: 'text.primary', fontWeight: 550 }}
                   >
                     {category.name}

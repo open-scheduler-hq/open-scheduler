@@ -346,7 +346,8 @@ test('a category’s fields are defined in a line each, and on a phone in a few'
   expect(lines.length).toBeGreaterThanOrEqual(3);
   for (const { middles, height, outside } of lines) {
     expect(Math.max(...middles) - Math.min(...middles)).toBeLessThanOrEqual(1);
-    expect(height).toBeLessThan(230);
+    // One that every category has says so, and the hint beside "Private" takes two lines in the dialog.
+    expect(height).toBeLessThan(250);
     expect(outside).toBe(0);
   }
   const key = field.getByLabel(t('app.fieldDefs.key'), { exact: true });

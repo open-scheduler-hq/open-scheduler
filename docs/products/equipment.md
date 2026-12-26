@@ -165,21 +165,23 @@ offered. A report covers at most 400 days; "Export CSV" saves it.
 
 ## The catalogue
 
-The Catalogue holds what people book, in a tree: sites at the top, then groups such as rooms or labs, then items.
+The Catalogue holds what people book, in a tree: sites at the top, then groups such as rooms or labs, then items. What
+you add or edit opens in a dialog over it, and the tree stays as you left it.
 
 - **Items.** "Add an item" asks for its category, name, how many identical pieces it has, a description, the
   category's fields (Picture, Serial number, Location and Responsible; a meeting room has Seats instead of a serial
-  number) and its place in the tree. An item of several pieces is one entry, booked a piece at a time: Find & book
-  says "3 of 5 free". To rename an item or change its details later, press its name.
+  number) and its place in the tree. If its category isn't there yet, "Add a category" in the same dialog adds it. An
+  item of several pieces is one entry, booked a piece at a time: Find & book says "3 of 5 free". To rename an item or
+  change its details later, press its name.
 - **Moving and grouping.** Each entry's actions, in its "Actions" menu, move it up, down, into the entry above or out of
   its group. A group can get groups and items inside it ("Add a group inside" in the menu, "Add an item inside" beside
   it). Only an empty group can be removed.
-- **Retiring.** An item with bookings can't be deleted: "No longer offer it after this day" takes it out of Find & book
-  and Rooms from then on and keeps its history.
+- **Retiring.** An item with bookings can't be deleted. Press its name and give it a "Last day it's offered": after that
+  day it's no longer in Find & book and Rooms, and its history stays. Clear the day to offer it again.
 - **Categories.** "Add a category" asks for a name and a kind: Instruments, Loan items or Meeting rooms. The kind gives
-  its first fields and rules. Pressing its name opens its page, which renames it and changes its fields; Picture and
-  Responsible stay on every category. A category is deleted only when it has no items or bookings left; its rules,
-  opening hours, qualifications and limit per person go with it.
+  its first fields and rules. To rename it or change its fields, press its name; Picture and Responsible stay on every
+  category. A category is deleted only when it has no items or bookings left; its rules, opening hours, qualifications
+  and limit per person go with it.
 - **CSV files.** "Download CSV" in a category's "Actions" menu saves its items (ID, Name, Place, How many, Description,
   and the category's text, number and choice fields). "Import CSV" there reads such a file back: rows are matched by ID,
   a row without one is a new item, and the check shows every row before anything is changed. All rows are imported, or

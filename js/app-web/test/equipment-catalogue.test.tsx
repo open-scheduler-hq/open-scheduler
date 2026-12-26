@@ -1,9 +1,9 @@
 /**
- * The Catalogue's first view and a category's form (M10 spec §6.3): Equipment's tree in its order with each item's
+ * The Catalogue's first view and a category's dialog (M10 spec §6.3): Equipment's tree in its order with each item's
  * notes, then the items in no place of it; each row's actions in a menu, a group's "Add an item inside" in view, at any
- * width and by keyboard; a group removed only when empty;
- * the categories with their kinds, counts, CSV and deletion; adding and renaming a category and changing its fields;
- * and none of the engine's words, in English and German.
+ * width and by keyboard; a site or a group added and renamed in a dialog; a group removed only when empty; the
+ * categories with their kinds, counts, CSV and deletion; adding and renaming a category and changing its fields; and
+ * none of the engine's words, in English and German.
  */
 import type { Schemas } from '@open-scheduler/core';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
@@ -203,17 +203,32 @@ describe('the tree', () => {
     expect(into('North')).toBe(false); // Main
   });
 
-  it('adds a site, and a group inside another', async () => {
-    const api = world();
+  it('adds a site, and a group inside another, each in a dialog; its row has the focus then', async () => {
+    const nodes = [...ADMIN_NODES];
+    const api = world({
+      nodes,
+      more: {
+        'POST /api/v1/workspaces/{workspace_id}/nodes': (request) => {
+          const made = { ...SHELF, id: `n-made-${nodes.length}`, position: 9, ...(request.body as object) };
+          nodes.push(made);
+          return json(made, 201);
+        },
+      },
+    });
     await openCatalogue(api);
     fireEvent.click(screen.getByRole('button', { name: 'Add a site' }));
-    fireEvent.change(screen.getByLabelText('Name of the new site'), { target: { value: ' South ' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    const site = screen.getByRole('dialog', { name: 'New site' });
+    fireEvent.change(within(site).getByLabelText('Name of the new site'), { target: { value: ' South ' } });
+    fireEvent.click(within(site).getByRole('button', { name: 'Add' }));
     expect(await screen.findByText('Added South.')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(entry('South').contains(document.activeElement)).toBe(true));
     fireEvent.click(actions('Lab').getByRole('button', { name: 'Add a group inside' }));
-    fireEvent.change(screen.getByLabelText('Name of the new group in Lab'), { target: { value: 'Shelf 2' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    const group = screen.getByRole('dialog', { name: 'New group' });
+    fireEvent.change(within(group).getByLabelText('Name of the new group in Lab'), { target: { value: 'Shelf 2' } });
+    fireEvent.click(within(group).getByRole('button', { name: 'Add' }));
     expect(await screen.findByText('Added Shelf 2.')).toBeTruthy();
+    await waitFor(() => expect(entry('Shelf 2').contains(document.activeElement)).toBe(true));
     expect(
       sent(api.requests, 'POST', `/api/v1/workspaces/${EQUIPMENT_WORKSPACE}/nodes`).map((request) => request.body),
     ).toEqual([
@@ -389,7 +404,7 @@ describe('the tree', () => {
     ['Rename', 'New name of Lab'],
     ['Add a group inside', 'Name of the new group in Lab'],
   ])(
-    'closes the menu when %s opens its form, though the click gave the entry no focus (Safari)',
+    'closes the menu when %s opens its dialog, though the click gave the entry no focus (Safari)',
     async (name, field) => {
       await openCatalogue();
       const menu = within(entry('Lab')).getByRole('button', { name: 'Actions for Lab' });
@@ -403,7 +418,7 @@ describe('the tree', () => {
     },
   );
 
-  it('works by keyboard: Escape and leaving the menu close it, a form opened from it takes the focus', async () => {
+  it('works by keyboard: Escape and leaving the menu close it, a dialog opened from it takes the focus', async () => {
     const user = userEvent.setup();
     await openCatalogue();
     const menu = within(entry('Lab')).getByRole('button', { name: 'Actions for Lab' });
@@ -604,8 +619,12 @@ async function openCategory(search: string, api = categoryWorld()) {
   return view;
 }
 
+/** The fields' part of a category's dialog. */
+const fieldsOf = () => screen.findByRole('group', { name: 'Its fields' });
+const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
 describe('a new category', () => {
-  it('is added with its name, its kind and the page’s language, then opens', async () => {
+  it('is added with its name, its kind and the page’s language; its row has the focus then', async () => {
     const api = categoryWorld({ language: 'de' });
     const view = await openCategory('?category=new', api);
     fireEvent.change(await screen.findByLabelText('Name'), { target: { value: ' Kameras ' } });
@@ -617,14 +636,16 @@ describe('a new category', () => {
     ]);
     fireEvent.change(kind, { target: { value: 'room' } });
     fireEvent.click(screen.getByRole('button', { name: 'Kategorie hinzufügen' }));
-    await waitFor(() => expect(view.location()).toBe(`${CATALOGUE}?category=rt-camera`));
+    await waitFor(() => expect(view.location()).toBe(CATALOGUE));
     expect(
       sent(api.requests, 'POST', '/api/v1/plugins/products/equipment/categories').map((request) => request.body),
     ).toEqual([{ name: 'Kameras', preset: 'room', language: 'de' }]);
-    expect(await screen.findByText('Kategorie Kameras hinzugefügt.')).toBeTruthy();
-    // Its form, once Equipment is read again with it.
-    await waitFor(() => expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Kameras'));
-    expect(screen.queryByText('Diese Kategorie gibt es nicht.')).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const said = 'Kategorie Kameras hinzugefügt. Öffnen Sie sie, um ihre Felder zu ändern.';
+    expect(within(section('Kategorien')).getByText(said).closest('[role="status"]')).toBeTruthy();
+    const made = await screen.findByRole('link', { name: 'Kameras' });
+    await waitFor(() => expect(document.activeElement).toBe(made));
+    expect(made.getAttribute('href')).toBe(`${CATALOGUE}?category=rt-camera`);
   });
 
   it('says at its field that another category has the name', async () => {
@@ -653,17 +674,23 @@ describe('with a mouse', () => {
   });
 });
 
-describe('a category’s form', () => {
+describe('a category’s dialog', () => {
   it('renames it and reads Equipment again', async () => {
     const api = categoryWorld();
     await openCategory('?category=rt-loan', api);
     const reads = sent(api.requests, 'GET', '/api/v1/plugins/products/equipment').length;
     const name = (await screen.findByLabelText('Name')) as HTMLInputElement;
+    expect(screen.getByRole('dialog', { name: 'Edit Loan items' })).toBeTruthy();
     expect(name.value).toBe('Loan items');
+    // Its name first, not the link to its rules.
+    await waitFor(() => expect(document.activeElement).toBe(name));
     expect(screen.getByText('Kind: Loan items')).toBeTruthy();
     fireEvent.change(name, { target: { value: 'Lending' } });
-    fireEvent.click(within(screen.getByRole('form', { name: 'The category’s name' })).getByRole('button'));
+    save();
     expect(await screen.findByText('Saved.')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // Its fields, which nobody changed, aren't sent.
+    expect(sent(api.requests, 'PATCH', '/api/v1/resource-types/rt-loan')).toEqual([]);
     expect(
       sent(api.requests, 'PATCH', '/api/v1/plugins/products/equipment/categories/rt-loan').map(
         (request) => request.body,
@@ -679,7 +706,7 @@ describe('a category’s form', () => {
     await openCategory('?category=rt-loan', api);
     const name = await screen.findByLabelText('Name');
     fireEvent.change(name, { target: { value: 'Instruments' } });
-    fireEvent.click(within(screen.getByRole('form', { name: 'The category’s name' })).getByRole('button'));
+    save();
     await waitFor(() => expect(name.getAttribute('aria-invalid')).toBe('true'));
     expect(screen.getByText('The name “Instruments” is in use already. Choose another name.')).toBeTruthy();
   });
@@ -687,15 +714,39 @@ describe('a category’s form', () => {
   it('saves its fields through its type, only the definitions', async () => {
     const api = categoryWorld();
     await openCategory('?category=rt-loan', api);
-    const fields = await screen.findByRole('form', { name: 'The category’s fields' });
+    const fields = await fieldsOf();
     fireEvent.click(
       within(within(fields).getByRole('group', { name: 'Field 2' })).getByRole('button', { name: 'Remove field' }),
     );
-    fireEvent.click(within(fields).getByRole('button', { name: 'Save' }));
+    save();
     expect(await screen.findByText('Saved.')).toBeTruthy();
     expect(sent(api.requests, 'PATCH', '/api/v1/resource-types/rt-loan').map((request) => request.body)).toEqual([
       { field_defs: [LOAN_FIELDS[0], LOAN_FIELDS[2]] },
     ]);
+  });
+
+  it('keeps the new name when its fields are refused after it, and sends it once', async () => {
+    let refuse = true;
+    const api = categoryWorld({
+      more: {
+        'PATCH /api/v1/resource-types/{resource_type_id}': (request) =>
+          refuse ? refused(403, 'forbidden') : json({ ...LOAN_TYPE, ...(request.body as object) }),
+      },
+    });
+    await openCategory('?category=rt-loan', api);
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Lending' } });
+    const fields = await fieldsOf();
+    fireEvent.click(
+      within(within(fields).getByRole('group', { name: 'Field 2' })).getByRole('button', { name: 'Remove field' }),
+    );
+    save();
+    expect(await screen.findByText('This change needs the organization’s administrators.')).toBeTruthy();
+    expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Lending');
+    refuse = false;
+    save();
+    expect(await screen.findByText('Saved.')).toBeTruthy();
+    expect(sent(api.requests, 'PATCH', '/api/v1/plugins/products/equipment/categories/rt-loan')).toHaveLength(1);
+    expect(sent(api.requests, 'PATCH', '/api/v1/resource-types/rt-loan')).toHaveLength(2);
   });
 
   it('says that a refused change of its fields needs the organization’s administrators', async () => {
@@ -703,11 +754,11 @@ describe('a category’s form', () => {
       more: { 'PATCH /api/v1/resource-types/{resource_type_id}': () => refused(403, 'forbidden') },
     });
     await openCategory('?category=rt-loan', api);
-    const fields = await screen.findByRole('form', { name: 'The category’s fields' });
+    const fields = await fieldsOf();
     fireEvent.click(
       within(within(fields).getByRole('group', { name: 'Field 2' })).getByRole('button', { name: 'Remove field' }),
     );
-    fireEvent.click(within(fields).getByRole('button', { name: 'Save' }));
+    save();
     expect(await within(fields).findByText('This change needs the organization’s administrators.')).toBeTruthy();
   });
 
@@ -723,13 +774,13 @@ describe('a category’s form', () => {
     await openCategory(`?category=${id}`, api);
     expect(await screen.findByText('There’s no such category.')).toBeTruthy();
     expect(screen.queryByLabelText('Name')).toBeNull();
-    expect(screen.queryByRole('form')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
   });
 
   it('keeps the picture’s and Responsible’s key and type, and offers no Remove for them; the rest stays editable', async () => {
     const api = categoryWorld();
     await openCategory('?category=rt-loan', api);
-    const fields = await screen.findByRole('form', { name: 'The category’s fields' });
+    const fields = await fieldsOf();
     const row = (n: number) => within(within(fields).getByRole('group', { name: `Field ${n}` }));
     const kept = 'Every category has this field: it can’t be removed, and its key and type stay.';
     for (const n of [1, 3]) {
@@ -752,7 +803,7 @@ describe('a category’s form', () => {
     fireEvent.change(row(1).getByLabelText('Label'), { target: { value: 'Photo' } });
     fireEvent.input(row(1).getByLabelText('Label'), { target: { value: 'Photo' } });
     fireEvent.click(row(3).getByRole('button', { name: 'Move up' }));
-    fireEvent.click(within(fields).getByRole('button', { name: 'Save' }));
+    save();
     expect(await screen.findByText('Saved.')).toBeTruthy();
     expect(sent(api.requests, 'PATCH', '/api/v1/resource-types/rt-loan').map((request) => request.body)).toEqual([
       {
@@ -774,7 +825,7 @@ describe('a category’s form', () => {
       },
     });
     await openCategory('?category=rt-loan', api);
-    const fields = await screen.findByRole('form', { name: 'The category’s fields' });
+    const fields = await fieldsOf();
     const row = within(within(fields).getByRole('group', { name: `Field ${LOAN_FIELDS.length + 1}` }));
     expect((row.getByRole('button', { name: 'Remove field' }) as HTMLButtonElement).disabled).toBe(false);
     expect((row.getByLabelText('Key') as HTMLInputElement).disabled).toBe(false);
@@ -788,7 +839,7 @@ describe('a category’s form', () => {
       },
     });
     await openCategory('?category=rt-loan', api);
-    const fields = await screen.findByRole('form', { name: 'The category’s fields' });
+    const fields = await fieldsOf();
     const row = within(within(fields).getByRole('group', { name: 'Field 3' }));
     expect((row.getByLabelText('Type') as HTMLSelectElement).disabled).toBe(false);
     expect((row.getByRole('button', { name: 'Remove field' }) as HTMLButtonElement).disabled).toBe(true);
@@ -803,12 +854,12 @@ describe('a category’s form', () => {
       },
     });
     await openCategory('?category=rt-loan', api);
-    const fields = await screen.findByRole('form', { name: 'The category’s fields' });
+    const fields = await fieldsOf();
     // Another administrator's change in between, say: the server has the last word.
     fireEvent.click(
       within(within(fields).getByRole('group', { name: 'Field 2' })).getByRole('button', { name: 'Remove field' }),
     );
-    fireEvent.click(within(fields).getByRole('button', { name: 'Save' }));
+    save();
     expect(
       await within(fields).findByText(
         'The picture and the Responsible field belong to every category: they can’t be removed or given another type.',

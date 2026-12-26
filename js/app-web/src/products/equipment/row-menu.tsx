@@ -2,8 +2,8 @@
  * An entry's actions in the Catalogue's tree, at any width: `primary` in view, the rest behind a button named for the
  * entry ("Actions for Lab"), which shows and hides them. Not a menu: a move leaves them open for the next one
  * (`open`, for an entry the tree drew anew after its move). Escape, a click elsewhere, a navigation, the focus going on
- * to the next entry and an action that opens a form (`close`) hide them. (Side by side, a group's nine wrapped onto
- * lines of their own.)
+ * to the next entry and an action that opens a dialog (`close`) hide them; `close` gives the focus back to the button,
+ * where the dialog finds it for its own end. (Side by side, a group's nine wrapped onto lines of their own.)
  */
 import ExpandMoreOutlined from '@mui/icons-material/ExpandMoreOutlined';
 import Button from '@mui/material/Button';
@@ -74,8 +74,11 @@ export function RowMenu(props: {
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
-  const close = () => setOpen(false);
-  useOnNavigation(close);
+  useOnNavigation(() => setOpen(false));
+  const close = () => {
+    setOpen(false);
+    button.current?.focus();
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -101,7 +104,9 @@ export function RowMenu(props: {
       ref={root}
       onBlur={(event) => {
         // Only when the focus goes somewhere else: Safari gives a pressed button none.
-        if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) close();
+        if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) {
+          setOpen(false);
+        }
       }}
     >
       {props.primary}

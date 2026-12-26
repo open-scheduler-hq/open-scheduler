@@ -2,7 +2,7 @@
  * What Equipment & rooms' pages read together (M10 spec §6.2, §6.3): its zone, its categories with their booking rules'
  * grid, its sites, its Maintenance and what the person may do there; and the day a link (`?date=`) opens.
  */
-import type { ApiClient } from '@open-scheduler/core';
+import type { ApiClient, FieldDef } from '@open-scheduler/core';
 import type { ProductsClient } from '../../api/clients';
 import { unwrap } from '../../api/problems';
 import type { EquipmentOut } from '../../api/types';
@@ -35,6 +35,8 @@ export interface EquipmentCategory {
    * and those of single items, which count for them instead.
    */
   ahead: readonly { max: string | null; items: readonly string[] }[];
+  /** What its items' forms ask for beside the name: its resource type's fields. */
+  fieldDefs: readonly FieldDef[];
   /** The calendar of its opening hours (its resource type's), or null: open at any time. */
   calendarId: string | null;
 }
@@ -106,6 +108,7 @@ export async function readEquipment(
             ? [{ max: rule.on_violation === 'warn' ? null : (rule.max ?? null), items: rule.resource_ids ?? [] }]
             : [],
         ),
+        fieldDefs: type.field_defs,
         calendarId: type.calendar_id ?? null,
       },
     ];

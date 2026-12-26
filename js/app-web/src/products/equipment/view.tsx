@@ -1,10 +1,8 @@
 /**
- * What the Catalogue's views share (M10 spec §6.3): their addresses, what the view before said it did, and a view's
- * top, the way back over its title.
+ * What the Catalogue's views share (M10 spec §6.3): their addresses, and a view's top, the way back over its title.
  */
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
-import { useLocation } from 'react-router';
 import { BackLink } from '../../ui/back-link';
 import { productBase } from '../addresses';
 
@@ -16,12 +14,6 @@ export function catalogueHref(organization: string, query = ''): string {
 /** Another page of Equipment's (`settings`) with `query`. */
 export function equipmentHref(organization: string, page: string, query = ''): string {
   return `${productBase(organization, 'products.equipment')}/${page}${query}`;
-}
-
-/** What the view before this one said it did (a deletion), passed along as the navigation's state. */
-export function useSaid(): string | null {
-  const state: unknown = useLocation().state;
-  return state && typeof state === 'object' && 'said' in state && typeof state.said === 'string' ? state.said : null;
 }
 
 /** The way back, over a view. */

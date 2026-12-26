@@ -237,6 +237,7 @@ describe('useEquipment', () => {
         approval: true,
         archived: false,
         ahead: [],
+        fieldDefs: [],
         calendarId: null,
       },
       {
@@ -250,6 +251,7 @@ describe('useEquipment', () => {
         approval: false,
         archived: false,
         ahead: [],
+        fieldDefs: [],
         calendarId: null,
       },
       {
@@ -263,6 +265,7 @@ describe('useEquipment', () => {
         approval: false,
         archived: false,
         ahead: [],
+        fieldDefs: [],
         calendarId: null,
       },
     ];

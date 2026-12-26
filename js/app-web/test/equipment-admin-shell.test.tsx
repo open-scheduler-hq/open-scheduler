@@ -137,10 +137,6 @@ describe('the admin’s pages and Rooms', () => {
 describe('the Catalogue’s views', () => {
   it.each([
     ['', 'Items', 'Gegenstände'],
-    ['?item=new&place=n-lab', 'New item', 'Neuer Gegenstand'],
-    ['?item=r-microscope', 'Item', 'Gegenstand'],
-    ['?category=new', 'New category', 'Neue Kategorie'],
-    ['?category=rt-loan', 'Category', 'Kategorie'],
     ['?import=rt-loan', 'Import a CSV file', 'CSV-Datei importieren'],
     ['?qr=all', 'QR codes', 'QR-Codes'],
     ['?qr=n-lab', 'QR codes', 'QR-Codes'],
@@ -151,6 +147,24 @@ describe('the Catalogue’s views', () => {
     renderApp(`/o/a/equipment/catalogue${search}`, adminWorld({ language: 'de' }));
     expect(await screen.findByRole('heading', { level: 2, name: german })).toBeTruthy();
     expect(forbiddenIn(pageText(document.body), 'de')).toEqual([]);
+  });
+
+  it.each([
+    ['?item=new&place=n-lab', 'New item', 'Neuer Gegenstand'],
+    ['?item=r-microscope', 'Edit Microscope', 'Microscope bearbeiten'],
+    ['?category=new', 'New category', 'Neue Kategorie'],
+    ['?category=rt-loan', 'Edit Loan items', 'Loan items bearbeiten'],
+  ])('draws the dialog of %j over the first view', async (search, english, german) => {
+    for (const [language, name] of [
+      ['en', english],
+      ['de', german],
+    ] as const) {
+      const view = renderApp(`/o/a/equipment/catalogue${search}`, adminWorld({ language }));
+      expect(await screen.findByRole('dialog', { name })).toBeTruthy();
+      await waitFor(() => expect(document.querySelectorAll('main [data-entry]').length).toBeGreaterThan(5));
+      expect(forbiddenIn(pageText(document.body), language)).toEqual([]);
+      view.unmount();
+    }
   });
 });
 

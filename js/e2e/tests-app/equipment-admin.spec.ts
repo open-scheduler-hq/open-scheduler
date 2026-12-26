@@ -1,7 +1,8 @@
 /**
  * Equipment & rooms' admin pages and the rooms' calendar (M10 spec §6.3), in an organization of its own in Germany,
  * once in English on a desktop and once in German on a phone. An equipment admin (the product's admin role, not the
- * organization's) adds a category and an item with a picture in the Catalogue, downloads the category's CSV file and
+ * organization's) adds a category and an item with a picture in the Catalogue, each in a dialog over it, which the
+ * browser's Back closes, though not before it has asked about what was entered; downloads the category's CSV file and
  * imports it back with three more items, which a Place puts in a new group of the site (a dry run first: the
  * downloaded item unchanged, three new); opens that group's QR codes; gives a borrower a qualification for the
  * category; and sets a closed day in Settings' opening hours. A borrower then books a meeting room on Rooms: on the
@@ -290,33 +291,51 @@ for (const run of RUNS) {
       await expect(treeEntry(page, made.site)).toBeVisible();
       await speaksEquipment(page);
       await page.getByRole('link', { name: t('app.equipment.catalogue.addCategory'), exact: true }).click();
-      await expect(viewHeading(page)).toHaveText(t('app.equipment.admin.newCategory'));
-      await page.getByLabel(t('app.equipment.catalogue.name'), { exact: true }).fill(words.category);
+      const newCategory = page.getByRole('dialog', { name: t('app.equipment.admin.newCategory'), exact: true });
+      await newCategory.getByLabel(t('app.equipment.catalogue.name'), { exact: true }).fill(words.category);
       await choose(
-        page.getByLabel(t('app.equipment.catalogue.kind'), { exact: true }),
+        newCategory.getByLabel(t('app.equipment.catalogue.kind'), { exact: true }),
         t('app.equipment.catalogue.kind.loan'),
       );
-      await page.getByRole('button', { name: t('app.equipment.catalogue.createCategory'), exact: true }).click();
-      await expect(said(page, t('app.equipment.catalogue.categoryAdded', { name: words.category }))).toBeVisible();
-      await expect(viewHeading(page)).toHaveText(t('app.equipment.admin.category'));
       await speaksEquipment(page);
+      await newCategory.getByRole('button', { name: t('app.equipment.catalogue.createCategory'), exact: true }).click();
+      await expect(newCategory).toHaveCount(0);
+      await expect(page).toHaveURL(`${base}/catalogue`);
+      await expect(said(page, t('app.equipment.catalogue.categoryAdded', { name: words.category }))).toBeVisible();
+      await expect(page.getByRole('link', { name: words.category, exact: true })).toBeFocused();
 
       // An item of it with a picture, at the site.
-      await page.getByRole('link', { name: t('app.equipment.catalogue.back'), exact: true }).click();
       await page.getByRole('link', { name: t('app.equipment.catalogue.addItem'), exact: true }).click();
-      await expect(viewHeading(page)).toHaveText(t('app.equipment.admin.newItem'));
-      await choose(page.getByLabel(t('app.equipment.catalogue.category'), { exact: true }), words.category);
-      await page.getByLabel(t('app.equipment.catalogue.name'), { exact: true }).fill(words.item);
-      await choose(page.getByLabel(t('app.equipment.catalogue.place'), { exact: true }), made.site);
-      const picker = page.locator('.custom-fields .os-image-field');
+      const newItem = page.getByRole('dialog', { name: t('app.equipment.admin.newItem'), exact: true });
+      const create = newItem.getByRole('button', { name: t('app.equipment.catalogue.createItem'), exact: true });
+      await expect(create).toBeInViewport({ ratio: 1 });
+      await newItem.getByLabel(t('app.equipment.catalogue.name'), { exact: true }).fill(words.item);
+      // Back would close it, and asks first.
+      await page.goBack();
+      await expect(newItem).toContainText(t('app.discard.question'));
+      await newItem.getByRole('button', { name: t('app.discard.no'), exact: true }).click();
+      await expect(page).toHaveURL(`${base}/catalogue?item=new`);
+      await page.goBack();
+      await newItem.getByRole('button', { name: t('app.discard.yes'), exact: true }).click();
+      await expect(newItem).toHaveCount(0);
+      await expect(page).toHaveURL(`${base}/catalogue`);
+      await page.goForward();
+      await expect(newItem.getByLabel(t('app.equipment.catalogue.name'), { exact: true })).toHaveValue('');
+      await choose(newItem.getByLabel(t('app.equipment.catalogue.category'), { exact: true }), words.category);
+      await newItem.getByLabel(t('app.equipment.catalogue.name'), { exact: true }).fill(words.item);
+      await choose(newItem.getByLabel(t('app.equipment.catalogue.place'), { exact: true }), made.site);
+      const picker = newItem.locator('.custom-fields .os-image-field');
       await picker
         .getByLabel(t('ui.form.image_choose'), { exact: true })
         .setInputFiles({ name: 'camera.png', mimeType: 'image/png', buffer: PNG });
       await expect(picker.locator('img')).toHaveAttribute('src', /^blob:/);
       await speaksEquipment(page);
-      await page.getByRole('button', { name: t('app.equipment.catalogue.createItem'), exact: true }).click();
+      // The buttons stay in view, however far down the form is.
+      await expect(create).toBeInViewport({ ratio: 1 });
+      await create.click();
+      await expect(newItem).toHaveCount(0);
       await expect(said(page, t('app.equipment.catalogue.added', { name: words.item }))).toBeVisible();
-      await expect(viewHeading(page)).toHaveText(t('app.equipment.admin.item'));
+      await expect(page.getByRole('link', { name: words.item, exact: true })).toBeFocused();
       const items = await every<{ id: string; name: string; external_id: string | null; fields: { image?: unknown } }>(
         alice,
         '/resources?limit=100',
@@ -327,7 +346,6 @@ for (const run of RUNS) {
       expect(camera?.external_id).toMatch(/^eq-[0-9a-f]{10}$/);
 
       // The tree shows it at the site with its picture.
-      await page.getByRole('link', { name: t('app.equipment.catalogue.back'), exact: true }).click();
       const cameraEntry = page.locator('[data-entry]').filter({
         has: page.getByRole('link', { name: words.item, exact: true }),
       });
@@ -408,18 +426,18 @@ for (const run of RUNS) {
         expect(panel.x, JSON.stringify(panel)).toBeGreaterThanOrEqual(0);
         expect(panel.x + panel.width, JSON.stringify(panel)).toBeLessThanOrEqual(page.viewportSize()?.width ?? 0);
       }
-      // Rename closes the menu, its field takes the focus (Safari gives a clicked button none, so the menu never had
-      // it to lose); Cancel gives the focus back to the menu.
+      // Rename opens a dialog, whose field takes the focus (Safari gives a clicked button none, so the menu never had
+      // it to lose); Cancel gives the focus back to the menu, which has closed.
       await group.getByRole('button', { name: t('app.equipment.catalogue.rename'), exact: true }).click();
-      await expect(groupMenu).toHaveAttribute('aria-expanded', 'false');
       const newName = page.getByLabel(t('app.equipment.catalogue.newName', { name: words.group }), { exact: true });
       await expect(newName).toBeVisible();
       await expect(newName).toBeFocused();
       await page
-        .getByRole('form', { name: t('app.equipment.catalogue.rename'), exact: true })
+        .getByRole('dialog', { name: t('app.equipment.catalogue.rename'), exact: true })
         .getByRole('button', { name: t('app.cancel'), exact: true })
         .click();
       await expect(groupMenu).toBeFocused();
+      await expect(groupMenu).toHaveAttribute('aria-expanded', 'false');
       await openRowActions(group);
       await group.getByRole('link', { name: t('app.equipment.catalogue.qr'), exact: true }).click();
       await expect(viewHeading(page)).toHaveText(t('app.equipment.admin.qr'));
