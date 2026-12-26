@@ -9,6 +9,7 @@ import { adminApi, calendarOut, page, sent } from './admin';
 import { wayBack } from './back';
 import { choose, mouse, setDay, setTime } from './controls';
 import { type Handler, json, problem, refused } from './fake-api';
+import { mediaOf } from './pointer';
 import { renderApp, sessionOut } from './render';
 
 const NINE_TO_FIVE = [{ start: '09:00', end: '17:00' }];
@@ -169,12 +170,48 @@ describe('the calendars', () => {
     ]);
   });
 
-  it('keeps a day’s hours and what removes them in one line, however narrow the phone', async () => {
+  it('names each time in its day, though nobody sees "Start" and "End" over it', async () => {
     await newCalendar(creating());
-    const remove = screen.getAllByRole('button', { name: 'Remove hours' })[0] as HTMLElement;
-    const { display, flexWrap } = getComputedStyle(remove.parentElement as HTMLElement);
-    expect(display).toBe('flex');
-    expect(flexWrap || 'nowrap').toBe('nowrap');
+    const monday = day(pattern('Always'), 'Monday');
+    for (const name of ['Start', 'End']) {
+      const field = monday.getByLabelText(name).closest('.field') as HTMLElement;
+      const { position, width } = getComputedStyle(within(field).getByText(name));
+      expect([name, position, width]).toEqual([name, 'absolute', '1px']);
+    }
+  });
+
+  it('adds hours with one button a day, which keeps the focus and shows its words on a day off alone', async () => {
+    await newCalendar(creating());
+    const saturday = day(pattern('Always'), 'Saturday');
+    const add = saturday.getByRole('button', { name: 'Add hours' });
+    const words = () => getComputedStyle(within(add).getByText('Add hours')).position;
+    expect(words()).not.toBe('absolute');
+    expect(saturday.getByText('Day off.')).toBeTruthy();
+    add.focus();
+    fireEvent.click(add);
+    expect(saturday.queryByText('Day off.')).toBeNull();
+    expect(saturday.getAllByLabelText('Start')).toHaveLength(1);
+    expect(words()).toBe('absolute');
+    expect(add.title).toBe('Add hours');
+    fireEvent.click(add);
+    expect(saturday.getAllByLabelText('Start')).toHaveLength(2);
+    expect(document.activeElement).toBe(add);
+    fireEvent.click(saturday.getAllByRole('button', { name: 'Remove hours' })[0] as HTMLElement);
+    expect(saturday.getByRole('button', { name: 'Add hours' })).toBe(add);
+  });
+
+  it('is gone through as it is read: the button after a day’s hours, on a phone after its name', async () => {
+    const order = () =>
+      [...screen.getByRole('group', { name: 'Monday' }).querySelectorAll('input:not([type="hidden"]), button')].map(
+        (control) => control.getAttribute('name') ?? control.getAttribute('aria-label') ?? control.textContent,
+      );
+    const times = ['weeks.0.days.mon.0.start', 'weeks.0.days.mon.0.end', 'Remove hours'];
+    const { unmount } = await newCalendar(creating());
+    expect(order()).toEqual([...times, 'Add hours']);
+    unmount();
+    vi.spyOn(window, 'matchMedia').mockImplementation(mediaOf((query) => query.includes('max-width')));
+    await newCalendar(creating());
+    expect(order()).toEqual(['Add hours', ...times]);
   });
 
   it('takes a pattern’s first day and hours, and an exception’s days and hours, typed with a mouse', async () => {

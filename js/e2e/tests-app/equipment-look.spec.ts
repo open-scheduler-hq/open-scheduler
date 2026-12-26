@@ -1,11 +1,13 @@
 /**
  * How three of Equipment & rooms' pages look where a unit test can't measure them, in Chromium: the QR codes' sheet,
  * printed while the page is dark, is black on white as ever, with nothing of the app around it; "Take out of service",
- * with a planned start, an end and a number asked for, shows all of itself on a small laptop's screen; and a closed day
- * in Settings has its fields inside its frame, on a laptop and on the narrowest phone.
+ * with a planned start, an end and a number asked for, shows all of itself on a small laptop's screen; and in Settings
+ * a week of opening hours fits a laptop's window, a day a line and on a phone two, a refused time stays in its line,
+ * and a closed day has its fields inside its frame, on a laptop and on the narrowest phone.
  */
 import type { Locator, Page } from '@playwright/test';
 import { type Api, asPerson, PEOPLE } from './api';
+import { setTime } from './controls';
 import { expect, test } from './fixtures';
 import { germanOrganization, tagOf } from './products';
 import { signIn } from './session';
@@ -92,6 +94,59 @@ test('“Take out of service” with everything it asks needs no scrolling at 14
   await expect(dialog.getByRole('button', { name: t('app.equipment.item.takeOut'), exact: true })).toBeInViewport({
     ratio: 1,
   });
+});
+
+/** Where the controls of the week's days stand, a day after the other: the top and the height of each line of them. */
+const weekLines = (page: Page) =>
+  page.locator('.week-editor fieldset fieldset:has(> div)').evaluateAll((days) =>
+    days.map((day) => {
+      const boxes = [...day.querySelectorAll('.MuiInputBase-root, .MuiPickersOutlinedInput-root, button')]
+        .filter((part) => !part.parentElement?.closest('.MuiPickersOutlinedInput-root'))
+        .map((part) => part.getBoundingClientRect());
+      const lines = new Set(boxes.map(({ top, height }) => Math.round(top + height / 2)));
+      return { controls: boxes.length, lines: lines.size, bottom: day.getBoundingClientRect().bottom };
+    }),
+  );
+
+test('a week of opening hours fits a laptop’s window, a day a line, and a refused time stays in it', async ({
+  page,
+}, info) => {
+  await signIn(page, PEOPLE.alice, t);
+  const { organization } = await shop(await asPerson(page), `Week ${tagOf('en', info)}`);
+  const settings = `/o/${organization}/equipment/settings`;
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(settings);
+  const hours = page.getByRole('form', { name: t('app.equipment.settings.hours') });
+  const tuesday = hours.getByRole('group', { name: 'Tuesday' });
+  await expect(tuesday).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toBeInViewport({ ratio: 1 });
+  const week = await weekLines(page);
+  expect(week.map(({ controls }) => controls)).toEqual([4, 4, 4, 4, 4, 1, 1]);
+  expect(week.map(({ lines }) => lines)).toEqual([1, 1, 1, 1, 1, 1, 1]);
+  expect(week.at(-1)?.bottom).toBeLessThan(900);
+
+  await tuesday.getByRole('button', { name: t('app.calendars.addHours') }).click();
+  expect((await weekLines(page))[1]).toMatchObject({ controls: 7, lines: 2 });
+  await setTime(tuesday.getByLabel(t('app.calendars.end'), { exact: true }).first(), '07:00');
+  await hours.getByRole('button', { name: t('app.save'), exact: true }).click();
+  const refusal = tuesday.getByText(t('app.equipment.settings.closesBeforeOpens'));
+  await expect(refusal).toBeVisible();
+  expect((await weekLines(page))[1]).toMatchObject({ controls: 7, lines: 2 });
+  // Under the line it is about, as wide as that.
+  expect((await refusal.boundingBox())?.height).toBeLessThan(24);
+
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(settings);
+    await expect(tuesday).toBeVisible();
+    const phone = await weekLines(page);
+    expect(phone.map(({ lines }) => lines)).toEqual([2, 2, 2, 2, 2, 1, 1]);
+    const off = hours.getByRole('group', { name: 'Sunday' });
+    const said = await off.getByText(t('app.calendars.dayOff')).boundingBox();
+    const add = await off.getByRole('button').boundingBox();
+    expect((said?.x ?? 0) + (said?.width ?? Number.NaN)).toBeLessThanOrEqual(add?.x ?? 0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+  }
 });
 
 test('a closed day’s fields stand inside its frame, on a laptop and on the narrowest phone', async ({ page }, info) => {

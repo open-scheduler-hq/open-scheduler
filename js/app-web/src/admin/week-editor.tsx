@@ -7,15 +7,16 @@
  */
 import Button from '@mui/material/Button';
 import { styled } from '@mui/material/styles';
-import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import type { WeekPatternIn } from '../api/types';
 import { useI18n } from '../i18n/provider';
+import { CONTROL, CONTROL_TOUCH, TOUCH } from '../theme/theme';
 import { Actions } from '../ui/actions';
-import { DayField, TimeField } from '../ui/day-field';
+import { DayField } from '../ui/day-field';
 import { FieldGroup } from '../ui/field';
+import { HoursLines, type Interval, intervalOf, NINE_TO_FIVE } from './hours-lines';
 import { formProblem } from './refusal';
-import { FRAMED, Line, RemoveHours } from './rows';
+import { FRAMED } from './rows';
 
 export const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
 export type Day = (typeof DAYS)[number];
@@ -29,8 +30,6 @@ export function hoursIn(end: string): string {
 export function hoursOut(end: string): string {
   return end === '24:00' ? '00:00' : end;
 }
-
-const NINE_TO_FIVE = { start: '09:00', end: '17:00' };
 
 /** The working week a new calendar starts with: Monday to Friday, 9 to 5. */
 export const OFFICE_WEEK: WeekPatternIn = {
@@ -92,12 +91,6 @@ export function weeksOf(data: FormData, name: string): WeekPatternIn[] {
   return weeks;
 }
 
-interface Interval {
-  id: number;
-  start: string;
-  end: string;
-}
-
 interface Pattern {
   id: number;
   from: string;
@@ -114,7 +107,7 @@ function patternOf(week: WeekPatternIn): Pattern {
   const days = Object.fromEntries(
     DAYS.map((day) => [
       day,
-      (week.days?.[day] ?? []).map((item) => ({ id: fresh(), start: item.start, end: hoursOut(item.end) })),
+      (week.days?.[day] ?? []).map((item) => intervalOf({ start: item.start, end: hoursOut(item.end) })),
     ]),
   ) as Record<Day, Interval[]>;
   return { id: fresh(), from: week.from ?? '', days };
@@ -129,24 +122,25 @@ const PatternFrame = styled('fieldset')(({ theme }) => ({
   '& > legend ~ *': { clear: 'both' },
 }));
 
-/** The days under each other, a hairline between two; where there is room, a day's name stands beside its hours. */
+/** What a day's name takes where its hours stand beside it. */
+const NAME = '5.5rem';
+
+/** The days under each other, a hairline between two: its hours beside each day's name, on a phone under it. */
 const DayList = styled('div')(({ theme }) => ({
-  containerType: 'inline-size',
-  marginBlock: 12,
-  '& > fieldset': { paddingBlock: 10, borderTop: `1px solid ${(theme.vars ?? theme).palette.divider}` },
-  // Below the line, not in it, as a fieldset draws it.
-  '& > fieldset > legend': { float: 'left', width: '100%', marginBottom: 6 },
-  '& > fieldset > legend + *': { clear: 'both' },
-  '& > fieldset > button': { marginTop: 8 },
-  '& > fieldset > p': { margin: 0 },
-  '@container (min-width: 410px)': {
-    '& > fieldset > legend': { width: '6.25rem', marginBottom: 0 },
-    '& > fieldset > legend + *': { clear: 'none' },
-    '& > fieldset > :not(legend)': { marginInlineStart: '6.25rem' },
-    // A day off: its line and "Add hours" side by side, the name in line with them.
-    '& > fieldset:has(> p) > legend': { paddingTop: 8 },
-    '& > fieldset > p': { float: 'left', marginInline: '0 12px', paddingTop: 7 },
-    '& > fieldset > p + button': { marginTop: 0, marginInlineStart: 0 },
+  container: 'days / inline-size',
+  marginBlock: 8,
+  '--hours-top': '6px',
+  '& > fieldset': { paddingBlock: 6, borderTop: `1px solid ${(theme.vars ?? theme).palette.divider}` },
+  // Below the line, not in it, as a fieldset draws it; as high as the fields and buttons in line with it.
+  '& > fieldset > legend': { float: 'left', width: NAME, margin: 0, lineHeight: `${CONTROL}px` },
+  '& > fieldset > div': { marginInlineStart: NAME, minHeight: CONTROL },
+  '& > fieldset > .field-error': { clear: 'both', marginInlineStart: NAME },
+  [TOUCH]: {
+    '& > fieldset > legend': { lineHeight: `${CONTROL_TOUCH}px` },
+    '& > fieldset > div': { minHeight: CONTROL_TOUCH },
+  },
+  [theme.breakpoints.down('sm')]: {
+    '& > fieldset > :is(div:has(> div), .field-error)': { clear: 'both', marginInlineStart: 0 },
   },
 }));
 
@@ -183,47 +177,12 @@ export function WeekEditor(props: { name: string; defaultValue: readonly WeekPat
             <DayList>
               {DAYS.map((day, dayIndex) => (
                 <FieldGroup key={day} name={`${at}.days.${day}`} legend={dayName(tag, dayIndex)}>
-                  {pattern.days[day].length === 0 && (
-                    <Typography component="p" variant="body2" sx={{ color: 'text.secondary' }}>
-                      {t('app.calendars.dayOff')}
-                    </Typography>
-                  )}
-                  {pattern.days[day].map((interval, position) => (
-                    <Line key={interval.id}>
-                      <TimeField
-                        name={`${at}.days.${day}.${position}.start`}
-                        label={t('app.calendars.start')}
-                        required
-                        value={interval.start}
-                        onChange={(value) => {
-                          changeDay(pattern.id, day, (hours) =>
-                            hours.map((item) => (item.id === interval.id ? { ...item, start: value } : item)),
-                          );
-                        }}
-                      />
-                      <TimeField
-                        name={`${at}.days.${day}.${position}.end`}
-                        label={t('app.calendars.end')}
-                        required
-                        value={interval.end}
-                        onChange={(value) => {
-                          changeDay(pattern.id, day, (hours) =>
-                            hours.map((item) => (item.id === interval.id ? { ...item, end: value } : item)),
-                          );
-                        }}
-                      />
-                      <RemoveHours
-                        onClick={() =>
-                          changeDay(pattern.id, day, (hours) => hours.filter((item) => item.id !== interval.id))
-                        }
-                      />
-                    </Line>
-                  ))}
-                  <Button
-                    onClick={() => changeDay(pattern.id, day, (hours) => [...hours, { id: fresh(), ...NINE_TO_FIVE }])}
-                  >
-                    {t('app.calendars.addHours')}
-                  </Button>
+                  <HoursLines
+                    name={`${at}.days.${day}`}
+                    hours={pattern.days[day]}
+                    none={t('app.calendars.dayOff')}
+                    onChange={(update) => changeDay(pattern.id, day, update)}
+                  />
                 </FieldGroup>
               ))}
             </DayList>
@@ -234,7 +193,7 @@ export function WeekEditor(props: { name: string; defaultValue: readonly WeekPat
                   change(pattern.id, (item) => {
                     const days = { ...item.days };
                     for (const day of ['tue', 'wed', 'thu', 'fri'] as const) {
-                      days[day] = item.days.mon.map((interval) => ({ ...interval, id: fresh() }));
+                      days[day] = item.days.mon.map(intervalOf);
                     }
                     return { ...item, days };
                   })

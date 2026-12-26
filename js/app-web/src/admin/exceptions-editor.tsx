@@ -7,10 +7,12 @@ import Button from '@mui/material/Button';
 import { useState } from 'react';
 import type { CalendarExceptionIn } from '../api/types';
 import { useI18n } from '../i18n/provider';
-import { DayField, TimeField } from '../ui/day-field';
+import { CONTROL, CONTROL_TOUCH, TOUCH } from '../theme/theme';
+import { DayField } from '../ui/day-field';
 import { Field, FieldGroup } from '../ui/field';
 import { ChoiceLine, ChoiceList } from './choices';
-import { FRAMED, Line, RemoveHours } from './rows';
+import { HoursLines, type Interval, intervalOf, NINE_TO_FIVE } from './hours-lines';
+import { FRAMED } from './rows';
 import { hoursIn, hoursOut } from './week-editor';
 
 function text(data: FormData, name: string): string {
@@ -55,12 +57,6 @@ export function normalExceptions(exceptions: readonly CalendarExceptionIn[]) {
   }));
 }
 
-interface Interval {
-  id: number;
-  start: string;
-  end: string;
-}
-
 interface Row {
   id: number;
   start: string;
@@ -77,6 +73,20 @@ function fresh(): number {
   return next;
 }
 
+/**
+ * On a phone the button that adds hours stands in the name's line, which is as high as that. The name floats there:
+ * what is placed in a fieldset is placed under its legend, unless that floats.
+ */
+const NAME_LINE = {
+  '& > legend': {
+    float: { xs: 'left', sm: 'none' },
+    lineHeight: { xs: `${CONTROL}px`, sm: 'inherit' },
+    mb: { xs: 0, sm: 0.75 },
+  },
+  '& > legend ~ *': { clear: { xs: 'both', sm: 'none' } },
+  [TOUCH]: { '& > legend': { lineHeight: { xs: `${CONTROL_TOUCH}px`, sm: 'inherit' } } },
+};
+
 export function ExceptionsEditor(props: { defaultValue: readonly CalendarExceptionIn[] }) {
   const { t } = useI18n();
   const [rows, setRows] = useState<Row[]>(() =>
@@ -86,7 +96,7 @@ export function ExceptionsEditor(props: { defaultValue: readonly CalendarExcepti
       end: item.end_date,
       name: item.name ?? '',
       open: (item.hours ?? []).length > 0,
-      hours: (item.hours ?? []).map((hours) => ({ id: fresh(), start: hours.start, end: hoursOut(hours.end) })),
+      hours: (item.hours ?? []).map((hours) => intervalOf({ start: hours.start, end: hoursOut(hours.end) })),
       dayValue: String(item.day_value ?? 1),
     })),
   );
@@ -140,56 +150,19 @@ export function ExceptionsEditor(props: { defaultValue: readonly CalendarExcepti
                     change(row.id, (item) => ({
                       ...item,
                       open: mode === 'hours',
-                      hours:
-                        mode === 'hours' && item.hours.length === 0
-                          ? [{ id: fresh(), start: '09:00', end: '17:00' }]
-                          : item.hours,
+                      hours: mode === 'hours' && item.hours.length === 0 ? [intervalOf(NINE_TO_FIVE)] : item.hours,
                     }))
                   }
                 />
               ))}
             </ChoiceList>
             {row.open && (
-              <FieldGroup name={`${at}.hours`} legend={t('app.calendars.hours')}>
-                {row.hours.map((interval, position) => (
-                  <Line key={interval.id}>
-                    {(['start', 'end'] as const).map((side) => (
-                      <TimeField
-                        key={side}
-                        name={`${at}.hours.${position}.${side}`}
-                        label={t(`app.calendars.${side}`)}
-                        required
-                        value={interval[side]}
-                        onChange={(value) => {
-                          change(row.id, (item) => ({
-                            ...item,
-                            hours: item.hours.map((hours) =>
-                              hours.id === interval.id ? { ...hours, [side]: value } : hours,
-                            ),
-                          }));
-                        }}
-                      />
-                    ))}
-                    <RemoveHours
-                      onClick={() =>
-                        change(row.id, (item) => ({
-                          ...item,
-                          hours: item.hours.filter((hours) => hours.id !== interval.id),
-                        }))
-                      }
-                    />
-                  </Line>
-                ))}
-                <Button
-                  onClick={() =>
-                    change(row.id, (item) => ({
-                      ...item,
-                      hours: [...item.hours, { id: fresh(), start: '09:00', end: '17:00' }],
-                    }))
-                  }
-                >
-                  {t('app.calendars.addHours')}
-                </Button>
+              <FieldGroup name={`${at}.hours`} legend={t('app.calendars.hours')} sx={NAME_LINE}>
+                <HoursLines
+                  name={`${at}.hours`}
+                  hours={row.hours}
+                  onChange={(update) => change(row.id, (item) => ({ ...item, hours: update(item.hours) }))}
+                />
               </FieldGroup>
             )}
             <Field

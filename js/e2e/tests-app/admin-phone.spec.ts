@@ -289,6 +289,19 @@ for (const viewport of [
         expect(line.every((part, at) => at === 0 || part.left >= (line[at - 1]?.right ?? 0))).toBe(true);
         await stillFits(page, 'the hours', narrow);
       }
+      // An exception's hours: on a phone what adds some stands in the name's line, over what removes them.
+      const hours = page
+        .getByRole('group', { name: t('app.calendars.exceptionRow', { n: 1 }) })
+        .getByRole('group', { name: t('app.calendars.hours'), exact: true });
+      for (const narrow of width < 600 ? [width, 320] : [width]) {
+        await page.setViewportSize({ width: narrow, height: viewport.height });
+        const add = await hours.getByRole('button', { name: t('app.calendars.addHours') }).boundingBox();
+        const cross = await hours.getByRole('button', { name: t('app.calendars.removeHours') }).boundingBox();
+        if (!add || !cross) throw new Error('a button is missing');
+        const over = add.y + add.height <= cross.y;
+        const beside = cross.x + cross.width <= add.x;
+        expect(narrow < 600 ? over : beside, `the exception's buttons are apart at ${narrow}px`).toBe(true);
+      }
       await page.setViewportSize(viewport);
       await page.goto(`/o/${organization}/admin/advanced/calendars/${calendar.id}`);
       await fits(page, calendar.name, width);
