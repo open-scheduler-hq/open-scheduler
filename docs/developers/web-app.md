@@ -95,6 +95,7 @@ const focusRow = useFocusRow(webhooks.data, statusLine);
 | `js/app-web/test/small-labels.test.tsx` | A `Chip` in a file that isn't on the test's short list, with the reason why it's no `Tag` | `just test` |
 | `js/app-web/test/theme.test.tsx`, `elements-css.test.ts` | Text and edges that are too faint, in light or dark; a property the guide doesn't name | `just test` |
 | `js/app-web/check-size.ts` | A first page of more than 560 KB, compressed | `just app-web`, at the end of the build |
+| `js/e2e/tests-app/dialogs.spec.ts` | Back dropping what was entered in a dialog without asking, in Chromium, WebKit and Firefox | `just e2e-app` |
 | `js/e2e/tests-app/every-page.spec.ts` | On every page, in light and dark, on a desktop and 320 px wide: faint text, a control without a name, a page wider than the screen, Tab in the wrong order | `just e2e-app` |
 
 A new page needs an entry in `every-page.spec.ts`: its list is held against the app's routes and the products' pages, so
