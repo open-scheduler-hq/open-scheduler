@@ -4,11 +4,12 @@
  * its own). Planners, and those who arrange People's teams, add, rename and remove them; the server refuses to remove
  * one with allocations to come and says how many, and closes one with past allocations only, which keeps them.
  * Planners also swap a person in (`SwapDialog`). Only open ones are listed; nobody else sees this part of the page.
+ * The rest of the page leads here too: to the form that adds one (`nameField`), and to swapping a person in.
  */
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
-import { useState } from 'react';
+import { type Ref, useState } from 'react';
 import { formProblem } from '../../admin/refusal';
 import { unwrap } from '../../api/problems';
 import { useI18n } from '../../i18n/provider';
@@ -30,20 +31,34 @@ export function roleOf(form: FormData): { name: string } {
   return { name };
 }
 
-function RoleFields(props: { role?: PlanningRole }) {
+function RoleFields(props: { role?: PlanningRole; nameField?: Ref<HTMLInputElement> }) {
   const { t } = useI18n();
   return (
-    <Field name="name" label={t('app.planning.roles.name')} defaultValue={props.role?.name} maxLength={200} required />
+    <Field
+      ref={props.nameField}
+      name="name"
+      label={t('app.planning.roles.name')}
+      defaultValue={props.role?.name}
+      maxLength={200}
+      required
+    />
   );
 }
 
-export function OpenRoles(props: { data: PlanningData; reload(): void }) {
-  const { data, reload } = props;
+export function OpenRoles(props: {
+  data: PlanningData;
+  reload(): void;
+  /** The name's field of the form that adds a role. */
+  nameField?: Ref<HTMLInputElement>;
+  /** The role a person is being swapped into; null while none is. */
+  swapping: string | null;
+  onSwapping(role: string | null): void;
+}) {
+  const { data, reload, swapping, onSwapping } = props;
   const { t } = useI18n();
   const { products } = useClients();
   const status = useStatus();
   const [editing, setEditing] = useState<string | null>(null);
-  const [swapping, setSwapping] = useState<string | null>(null);
   const [added, setAdded] = useState(0);
   if (!data.can.roles) return null;
   const open = data.roles.filter((role) => role.activeUntil === null);
@@ -108,9 +123,7 @@ export function OpenRoles(props: { data: PlanningData; reload(): void }) {
                   )}
                 </Box>
                 <Actions>
-                  {data.can.plan && (
-                    <Button onClick={() => setSwapping(role.id)}>{t('app.planning.roles.swap')}</Button>
-                  )}
+                  {data.can.plan && <Button onClick={() => onSwapping(role.id)}>{t('app.planning.roles.swap')}</Button>}
                   <Button onClick={() => setEditing(role.id)}>{t('app.planning.roles.edit')}</Button>
                   <ConfirmButton
                     label={t('app.planning.roles.remove')}
@@ -137,15 +150,15 @@ export function OpenRoles(props: { data: PlanningData; reload(): void }) {
         )}
       </Box>
       <Form key={added} label={t('app.planning.roles.add')} submit={t('app.planning.roles.add')} onSubmit={add}>
-        <RoleFields />
+        <RoleFields nameField={props.nameField} />
       </Form>
       {swapped && (
         <SwapDialog
           data={data}
           role={swapped}
-          onClose={() => setSwapping(null)}
+          onClose={() => onSwapping(null)}
           onSwapped={(answer, name) => {
-            setSwapping(null);
+            onSwapping(null);
             status.say(swappedText(answer, name, swapped.name, t));
             reload();
           }}

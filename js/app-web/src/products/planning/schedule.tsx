@@ -30,7 +30,7 @@ import {
   toPicker,
 } from '@open-scheduler/core';
 import { Timeline, type TimelineProps } from '@open-scheduler/react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { StatusLine } from '../../admin/status-line';
 import { unwrap } from '../../api/problems';
@@ -123,18 +123,27 @@ export function SchedulePage(props: BuiltinPageProps) {
   const [asked, setAsked] = useState<Asked | null>(null);
   // While the plan has nobody to plan, adding people is the one thing to do. Null until the plan below says so.
   const [nobody, setNobody] = useState<boolean | null>(null);
-  const plans = plan.data?.can.plan === true && !(nobody ?? isBare(plan.data));
+  const roleName = useRef<HTMLInputElement>(null);
+  const someone = plan.data !== undefined && !(nobody ?? isBare(plan.data));
+  const plans = someone && plan.data?.can.plan === true;
+  const addRole = () => {
+    roleName.current?.scrollIntoView?.({ block: 'center' });
+    roleName.current?.focus({ preventScroll: true });
+  };
   return (
     <Page
       wide
       title={props.title}
       subtitle={plans && t('app.planning.schedule.hint')}
       actions={
-        plans && (
-          <AddButton onClick={() => setAsked({ resource: null, start: '', end: '' })}>
-            {t('app.planning.allocate.title')}
-          </AddButton>
-        )
+        <>
+          {plans && (
+            <AddButton onClick={() => setAsked({ resource: null, start: '', end: '' })}>
+              {t('app.planning.allocate.title')}
+            </AddButton>
+          )}
+          {someone && plan.data?.can.roles && <Button onClick={addRole}>{t('app.planning.roles.add')}</Button>}
+        </>
       }
     >
       <Loaded loading={plan.loading && !plan.data} problem={plan.problem} reload={plan.reload}>
@@ -146,6 +155,7 @@ export function SchedulePage(props: BuiltinPageProps) {
             asked={asked}
             onAsked={setAsked}
             onNobody={setNobody}
+            roleName={roleName}
           />
         )}
       </Loaded>
@@ -193,6 +203,8 @@ function Schedule(
     onAsked(asked: Asked | null): void;
     /** Whether the plan has nobody to plan. */
     onNobody(nobody: boolean): void;
+    /** The name's field of the form that adds an open role. */
+    roleName: RefObject<HTMLInputElement | null>;
   },
 ) {
   const { t, tag, translator } = useI18n();
@@ -211,6 +223,7 @@ function Schedule(
   const [refusal, setRefusal] = useState<string | null>(null);
   /** Whether the people could not be read the last time that ended. */
   const [unread, setUnread] = useState(false);
+  const [swapping, setSwapping] = useState<string | null>(null);
   const timeline = useRef<TimelineElement>(null);
   const change = asked && 'booking' in asked ? asked : null;
   const added = asked && !('booking' in asked) ? asked : null;
@@ -408,7 +421,15 @@ function Schedule(
   return (
     <>
       {plan}
-      {(data.can.plan || data.can.roles) && <OpenRoles data={data} reload={readAgain} />}
+      {(data.can.plan || data.can.roles) && (
+        <OpenRoles
+          data={data}
+          reload={readAgain}
+          nameField={props.roleName}
+          swapping={swapping}
+          onSwapping={setSwapping}
+        />
+      )}
       {ready && added && (
         <AllocateDialog
           data={data}
@@ -427,6 +448,14 @@ function Schedule(
             people={people.data ?? []}
             booking={change.booking}
             removable={change.removable}
+            {...(data.can.roles
+              ? {
+                  onSwap: (role: string) => {
+                    onAsked(null);
+                    setSwapping(role);
+                  },
+                }
+              : {})}
             onDone={done}
             onClose={() => onAsked(null)}
           />

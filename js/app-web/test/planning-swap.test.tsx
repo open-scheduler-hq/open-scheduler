@@ -5,6 +5,7 @@
  * refusal shows as a sentence.
  */
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { components } from '../src/api/products-schema';
 import { usePlugins } from '../src/plugins/load';
@@ -76,12 +77,13 @@ const FAY = resourceOut({
 
 function Roles() {
   const plan = usePlanning('a', PLANNING_WORKSPACE);
+  const [swapping, setSwapping] = useState<string | null>(null);
   // The plugins' texts: the server's refusals say their sentences.
   const plugins = usePlugins('a');
   if (!plan.data || !plugins.ready) return <p>reading</p>;
   return (
     <PlanningWords>
-      <OpenRoles data={plan.data} reload={plan.reload} />
+      <OpenRoles data={plan.data} reload={plan.reload} swapping={swapping} onSwapping={setSwapping} />
     </PlanningWords>
   );
 }

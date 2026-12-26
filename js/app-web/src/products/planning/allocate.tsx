@@ -61,7 +61,7 @@ export interface AllocateProps {
   start: string;
   end: string;
   /** The allocation the form changes; without it, it makes a new one. */
-  change?: Pick<ChangeProps, 'booking' | 'removable'>;
+  change?: Pick<ChangeProps, 'booking' | 'removable' | 'onSwap'>;
   /** Done: what the page says of it, once it has read the plan again. */
   onDone(said: string): void;
   onClose(): void;
@@ -72,6 +72,8 @@ export interface ChangeProps extends Pick<AllocateProps, 'data' | 'people' | 'on
   booking: Booking;
   /** Whether it may be removed. */
   removable: boolean;
+  /** Leads from an open role's allocation to swapping a person into that role, for all of its allocations. */
+  onSwap?(role: string): void;
 }
 
 /** `value` to `digits` decimals, without a float's tail. */
@@ -157,9 +159,9 @@ function daysOf(booking: Booking, zone: string): { first: string; last: string }
 }
 
 export function ChangeDialog(props: ChangeProps) {
-  const { booking, removable, ...rest } = props;
+  const { booking, removable, onSwap, ...rest } = props;
   const { first, last } = daysOf(booking, props.data.zone);
-  return <AllocateDialog {...rest} start={first} end={last} change={{ booking, removable }} />;
+  return <AllocateDialog {...rest} start={first} end={last} change={{ booking, removable, onSwap }} />;
 }
 
 function AllocateForm(props: AllocateProps) {
@@ -287,6 +289,7 @@ function AllocateForm(props: AllocateProps) {
   };
 
   const holder = people.find((row) => row.id === held?.resource_id);
+  const swap = holder?.kind === 'role' && data.can.plan ? props.change?.onSwap : undefined;
   /** Whom and what the allocation is, whatever the form holds by now. */
   const kept = {
     name: holder?.name ?? '',
@@ -365,6 +368,11 @@ function AllocateForm(props: AllocateProps) {
                 ...choices(people, today, t('app.planning.shared.openRoles'), held?.resource_id),
               ]}
             />
+          )}
+          {swap && holder && (
+            <Button size="small" sx={{ justifySelf: 'start' }} onClick={() => swap(holder.id)}>
+              {t('app.planning.roles.swap')}
+            </Button>
           )}
           <Box sx={{ display: 'grid', gridTemplateColumns: { sm: '1fr 1fr' }, alignItems: 'start', gap: '18px 12px' }}>
             <SelectField
