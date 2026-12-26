@@ -386,25 +386,28 @@ function Picture({ def, name, hint, disabled, value, onChange, files }: OwnField
             }}
           />
         )}
-        <FileButton
-          label={t('ui.form.image_choose')}
-          accept={PICTURES}
-          disabled={off}
-          input={{ ref: input }}
-          onChoose={(picked) => void upload(picked)}
-        />
-        {file !== null && (
-          <Button
+        {/* Beside the picture both, under each other where they don't fit side by side. */}
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', flex: '1 1 9rem', gap: 1 }}>
+          <FileButton
+            label={t('ui.form.image_choose')}
+            accept={PICTURES}
             disabled={off}
-            onClick={() => {
-              setRefusal(null);
-              onChange(null);
-              input.current?.focus(); // the button goes with the picture
-            }}
-          >
-            {t('ui.form.image_remove')}
-          </Button>
-        )}
+            input={{ ref: input }}
+            onChoose={(picked) => void upload(picked)}
+          />
+          {file !== null && (
+            <Button
+              disabled={off}
+              onClick={() => {
+                setRefusal(null);
+                onChange(null);
+                input.current?.focus(); // the button goes with the picture
+              }}
+            >
+              {t('ui.form.image_remove')}
+            </Button>
+          )}
+        </Box>
       </Box>
       {refusal && (
         <FormHelperText error role="alert" className="os-image-error">
