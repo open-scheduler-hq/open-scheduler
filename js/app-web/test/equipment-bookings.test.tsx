@@ -5,9 +5,10 @@
  */
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { pluginOut } from './admin';
 import { booking, page } from './bookings';
 import { BOOKING_TYPES, ENGINE_WORDS, EQUIPMENT_WORKSPACE, equipmentWorld } from './equipment';
-import { type FakeRequest, json, refused } from './fake-api';
+import { type FakeRequest, json, productsMessages, refused } from './fake-api';
 import { renderApp } from './render';
 
 vi.mock('@open-scheduler/react', () => {
@@ -269,6 +270,80 @@ describe('My bookings', () => {
     const out = await sectionNamed('Ausgeliehen');
     await waitFor(() => expect(rowsOf(out)[0]).toContain('Rückgabe bis'));
     expect(ENGINE_WORDS.test(document.body.textContent ?? '')).toBe(false);
+  });
+});
+
+describe('My bookings’ Subscribe', () => {
+  const PATH = `/v1/plugins/ics/f/${'B'.repeat(43)}.ics`;
+  const FEEDS = 'POST /api/v1/plugins/ics/feeds';
+  const plugins = () =>
+    json([
+      pluginOut('ics', { builtin: true }),
+      pluginOut('open-scheduler-products', { builtin: true, routes: true, messages: productsMessages() }),
+    ]);
+
+  /** The page with the feeds' plugin on: `answer` makes the feed, `sent` is what it was asked for. */
+  function subscribing(answer: () => Response, language?: 'de') {
+    const sent: unknown[] = [];
+    const make = (request: FakeRequest) => {
+      sent.push(request.body);
+      return answer();
+    };
+    const more = { 'GET /api/v1/plugins': plugins, [FEEDS]: make };
+    renderApp('/o/a/equipment/bookings', world({ more: { ...(language ? { language } : {}), more } }));
+    return sent;
+  }
+  // The server's own idea of its address: behind a proxy, not the one the person reaches it at.
+  const made = () => json({ id: 'f-1', name: 'My bookings', url: `http://inner:8000${PATH}`, path: PATH }, 201);
+
+  it('makes a feed of the person’s own bookings in Equipment, and shows its address once', async () => {
+    const sent = subscribing(made);
+    fireEvent.click(await screen.findByRole('button', { name: 'Subscribe' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Subscribe in a calendar app' }));
+    expect(dialog.getByText(/bookings you made and those made for you/)).toBeTruthy();
+    const name = dialog.getByRole('textbox', { name: 'Name' }) as HTMLInputElement;
+    expect(name.value).toBe('My bookings');
+    fireEvent.change(name, { target: { value: ' Lab loans ' } });
+    fireEvent.click(dialog.getByRole('checkbox', { name: 'Show details' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Create' }));
+
+    const shown = within(await screen.findByRole('dialog', { name: 'Your calendar address' }));
+    const address = `${window.location.origin}/api${PATH}`;
+    expect((shown.getByRole('textbox', { name: 'Calendar address' }) as HTMLInputElement).value).toBe(address);
+    expect(shown.getByText(/shown only once/)).toBeTruthy();
+    expect(shown.getByRole('link', { name: 'Open in a calendar app' }).getAttribute('href')).toBe(
+      address.replace(/^http/, 'webcal'),
+    );
+    expect(sent).toEqual([
+      { name: 'Lab loans', workspace_ids: [EQUIPMENT_WORKSPACE], mine: true, details: true, locale: 'en' },
+    ]);
+    fireEvent.click(shown.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('says a refusal in the dialog, with what was typed still there', async () => {
+    subscribing(() => refused(403, 'forbidden'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Subscribe' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Subscribe in a calendar app' }));
+    fireEvent.change(dialog.getByRole('textbox', { name: 'Name' }), { target: { value: 'Lab loans' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Create' }));
+    expect(await dialog.findByRole('alert')).toBeTruthy();
+    expect((dialog.getByRole('textbox', { name: 'Name' }) as HTMLInputElement).value).toBe('Lab loans');
+  });
+
+  it('is in German for whoever reads German, and so is the feed', async () => {
+    const sent = subscribing(made, 'de');
+    fireEvent.click(await screen.findByRole('button', { name: 'Abonnieren' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText(/die für Sie gemacht wurden/)).toBeTruthy();
+    fireEvent.click(dialog.getByRole('button', { name: 'Anlegen' }));
+    await waitFor(() => expect(sent).toMatchObject([{ mine: true, details: false, locale: 'de' }]));
+  });
+
+  it('isn’t there without the feeds’ plugin', async () => {
+    renderApp('/o/a/equipment/bookings', world());
+    await sectionNamed('Coming up');
+    expect(screen.queryByRole('button', { name: 'Subscribe' })).toBeNull();
   });
 });
 

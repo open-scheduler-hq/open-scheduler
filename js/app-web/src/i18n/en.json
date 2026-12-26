@@ -2283,6 +2283,7 @@
   "app.equipment.bookings.coming": "Coming up",
   "app.equipment.bookings.none": "You have no bookings coming up.",
   "app.equipment.bookings.toFind": "Find & book",
+  "app.equipment.bookings.feed": "Calendar apps can show the bookings you made and those made for you through a private address. Without details, each booking shows as “Busy”.",
   "app.equipment.bookings.qualifications": "Your qualifications",
   "app.equipment.bookings.until": "Until {day}",
   "app.equipment.bookings.noEnd": "No end date",

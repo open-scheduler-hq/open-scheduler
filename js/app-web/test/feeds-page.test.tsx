@@ -61,7 +61,7 @@ describe('the calendar feeds’ page', () => {
     ]);
   });
 
-  it('leads to Rooms where Equipment & rooms is all there is', async () => {
+  it('leads to Rooms and to My bookings where Equipment & rooms is all there is', async () => {
     const page = (id: string) => ({
       id,
       label: `products.equipment.page.${id}`,
@@ -74,7 +74,10 @@ describe('the calendar feeds’ page', () => {
       home: 'home',
     });
     renderApp(FEEDS, world([], {}, { 'GET /api/app/v1/products': () => json([equipment]) }));
-    expect(await places()).toEqual([['Equipment & rooms: Rooms', '/o/a/equipment/calendar']]);
+    expect(await places()).toEqual([
+      ['Equipment & rooms: Rooms', '/o/a/equipment/calendar'],
+      ['Equipment & rooms: My bookings', '/o/a/equipment/bookings'],
+    ]);
   });
 
   it('names no place where there is none', async () => {

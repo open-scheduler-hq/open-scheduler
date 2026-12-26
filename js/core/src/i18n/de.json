@@ -209,7 +209,7 @@
   "ui.ics.copy_failed": "Kopieren nicht möglich. Die Adresse ist markiert: Kopieren Sie sie mit der Tastatur.",
   "ui.ics.open": "In einer Kalender-App öffnen",
   "ui.ics.feeds_title": "Kalender-Feeds",
-  "ui.ics.feeds_none": "Noch keine Kalender-Feeds. Legen Sie einen mit „Abonnieren“ in der Werkzeugleiste einer Zeitleiste oder eines Kalenders an; auf dem Smartphone steht es dort im Menü „…“.",
+  "ui.ics.feeds_none": "Noch keine Kalender-Feeds. Legen Sie einen mit „Abonnieren“ an, zum Beispiel in der Werkzeugleiste einer Zeitleiste oder eines Kalenders; auf dem Smartphone steht es dort im Menü „…“.",
   "ui.ics.feeds_all": "Die Buchungen aller",
   "ui.ics.feeds_every_workspace": "Alle Arbeitsbereiche, die Sie sehen",
   "ui.ics.feeds_only": "Nur {names}",

@@ -3,7 +3,7 @@
  * category that are for the person (`booked_for`, else who made it): not what the desk entered for others, nor an
  * item out of service. The loans out come first, with when they are due back or since when they are overdue (a second
  * read brings those whose end is past); then what comes, with its status and Cancel; then the person's
- * qualifications with their last day, when they have any. Times are Equipment's, in its zone.
+ * qualifications with their last day, when they have any. "Subscribe" makes a calendar feed of them. Times are Equipment's, in its zone.
  */
 import WorkspacePremiumOutlined from '@mui/icons-material/WorkspacePremiumOutlined';
 import Box from '@mui/material/Box';
@@ -31,6 +31,7 @@ import { productBase } from '../addresses';
 import type { BuiltinPageProps } from '../builtin';
 import { type EquipmentData, useEquipment } from './data';
 import { ItemTile, tint } from './parts';
+import { Subscribe } from './subscribe';
 
 type Qualification = components['schemas']['QualificationOut'];
 
@@ -107,7 +108,11 @@ export function MyBookingsPage(props: BuiltinPageProps) {
     reload: () => (equipment.problem ? equipment.reload() : mine.reload()),
   };
   return (
-    <Page wide title={props.title}>
+    <Page
+      wide
+      title={props.title}
+      actions={<Subscribe organization={props.organization} workspace={props.workspace} name={props.title} />}
+    >
       <Readable>
         <Loaded loading={state.loading && !state.data} problem={state.problem} reload={state.reload}>
           {data && state.data && (

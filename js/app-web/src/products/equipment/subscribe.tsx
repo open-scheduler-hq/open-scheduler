@@ -1,0 +1,93 @@
+/**
+ * "Subscribe" on My bookings: a calendar feed of the person's own bookings in Equipment & rooms, loans and rooms alike.
+ * On a calendar or timeline the `ics` plugin's own button makes a feed; a list has no toolbar, so this is a button of
+ * the page, there while the organization has the plugin. The address is shown once and kept nowhere.
+ */
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Typography from '@mui/material/Typography';
+import { useState } from 'react';
+import { unwrap } from '../../api/problems';
+import { useI18n } from '../../i18n/provider';
+import { API_BASE } from '../../pages/workspace';
+import { usePlugins } from '../../plugins/load';
+import { useClients } from '../../session/session';
+import { Actions } from '../../ui/actions';
+import { Dialog } from '../../ui/dialog';
+import { CheckboxField, Field } from '../../ui/field';
+import { Form } from '../../ui/form';
+import { ShownOnce } from '../../ui/shown-once';
+
+/** As long as a feed's name may be (the server's `FeedName`). */
+const MAX_NAME = 200;
+
+interface SubscribeProps {
+  organization: string;
+  workspace: string;
+  /** The name its dialog starts with. */
+  name: string;
+}
+
+export function Subscribe(props: SubscribeProps) {
+  const { t } = useI18n();
+  const { server } = usePlugins(props.organization);
+  const [open, setOpen] = useState(false);
+  if (!server?.names.has('ics')) return null;
+  return (
+    <>
+      <Button onClick={() => setOpen(true)}>{t('ui.ics.subscribe')}</Button>
+      {open && <SubscribeDialog {...props} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+function SubscribeDialog(props: SubscribeProps & { onClose(): void }) {
+  const { t, language } = useI18n();
+  const { library } = useClients();
+  const [address, setAddress] = useState<string | null>(null);
+
+  const make = async (form: FormData) => {
+    const made = await unwrap(
+      library.POST('/v1/plugins/ics/feeds', {
+        body: {
+          name: String(form.get('name') ?? '').trim() || props.name,
+          workspace_ids: [props.workspace],
+          mine: true,
+          details: form.get('details') === 'on',
+          locale: language,
+        },
+      }),
+    );
+    // Where this browser reaches the API: `made.url` is the server's own idea of it, behind a proxy another.
+    setAddress(new URL(`${API_BASE}${made.path}`, window.location.href).href);
+  };
+
+  if (address !== null) {
+    return (
+      <Dialog title={t('ui.ics.created_title')} onClose={props.onClose}>
+        <Box sx={{ mb: 2 }}>
+          <ShownOnce label={t('ui.ics.address')} value={address} note={t('ui.ics.shown_once')} />
+        </Box>
+        <Actions>
+          {/* `webcals:` for `https:`, so that no app fetches the secret in the open. */}
+          <Button component="a" href={address.replace(/^http/, 'webcal')}>
+            {t('ui.ics.open')}
+          </Button>
+        </Actions>
+      </Dialog>
+    );
+  }
+  return (
+    <Dialog title={t('ui.ics.title')} onClose={props.onClose}>
+      <Typography sx={{ mb: 2 }}>{t('app.equipment.bookings.feed')}</Typography>
+      <Form
+        onSubmit={make}
+        submit={t('ui.ics.create')}
+        actions={<Button onClick={props.onClose}>{t('app.cancel')}</Button>}
+      >
+        <Field name="name" label={t('ui.name')} defaultValue={props.name} maxLength={MAX_NAME} autoComplete="off" />
+        <CheckboxField name="details" label={t('ui.ics.details')} />
+      </Form>
+    </Dialog>
+  );
+}

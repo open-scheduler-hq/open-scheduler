@@ -1,6 +1,6 @@
 /**
- * Beside the list of calendar feeds (the `ics` plugin's panel, settings/panel.tsx): the calendars and timelines that
- * have "Subscribe" in their toolbar, of the products the person sees and of the workspaces without one.
+ * Beside the list of calendar feeds (the `ics` plugin's panel, settings/panel.tsx): the pages that have "Subscribe",
+ * of the products the person sees and of the workspaces without one.
  */
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -17,7 +17,12 @@ import { useShell } from '../products/shell-data';
 export const FEEDS_PANEL = 'ics.feeds';
 
 /** The products' own pages with "Subscribe"; of the generic ones, each timeline and calendar has it. */
-const PAGES: ReadonlySet<unknown> = new Set(['leave.calendar', 'equipment.calendar', 'planning.home']);
+const PAGES: ReadonlySet<unknown> = new Set([
+  'leave.calendar',
+  'equipment.calendar',
+  'equipment.bookings',
+  'planning.home',
+]);
 const VIEWS: ReadonlySet<unknown> = new Set(['timeline', 'calendar']);
 
 const Places = styled('ul')({

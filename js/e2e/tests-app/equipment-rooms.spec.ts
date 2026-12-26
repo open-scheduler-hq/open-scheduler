@@ -111,13 +111,16 @@ for (const run of RUNS) {
         const body = { booking_type_id: item.type, start, end, resources: [{ resource_id: item.id }] };
         await alice.library('POST', '/bookings', body, organization);
       }
-      // The feeds' page leads to Rooms, the one place of an organization with this product alone.
+      // The feeds' page leads to the pages of this product that make one: Rooms, and My bookings.
       await signIn(page, PEOPLE.alice, t);
       await page.goto(`/o/${organization}/settings/panels/ics.feeds`);
       const places = page.getByRole('list', { name: t('app.settings.feeds.make') }).getByRole('link');
-      const [product, rows] = [t('products.equipment.name'), t('products.equipment.page.calendar')];
-      await expect(places).toHaveText([t('app.settings.feeds.place', { product, page: rows })]);
-      await places.click();
+      const product = t('products.equipment.name');
+      const [rows, own] = [t('products.equipment.page.calendar'), t('products.equipment.page.bookings')];
+      await expect(places).toHaveText(
+        [rows, own].map((name) => t('app.settings.feeds.place', { product, page: name })),
+      );
+      await places.first().click();
 
       /** Makes a feed on `view` with what the dialog offers: its name, and when its calendar has bookings. */
       const made = async (view: 'os-calendar' | 'os-timeline', says: string) => {
@@ -148,8 +151,31 @@ for (const run of RUNS) {
       });
       await page.getByRole('button', { name: t('app.equipment.rooms.timeline'), exact: true }).click();
       expect(await made('os-timeline', t('app.equipment.rooms.feedRooms'))).toEqual({ name: rows, bookings: 2 });
+
+      // My bookings has one of the person's own, whatever they book: the instrument's too, which is in no room's feed.
+      await page.goto(`/o/${organization}/equipment/bookings`);
+      await page
+        .getByRole('main')
+        .getByRole('button', { name: t('ui.ics.subscribe'), exact: true })
+        .click();
+      const asked = page.getByRole('dialog', { name: t('ui.ics.title') });
+      await expect(asked.getByText(t('app.equipment.bookings.feed'))).toBeVisible();
+      await fits(page);
+      await asked.getByRole('button', { name: t('ui.ics.create'), exact: true }).click();
+      const address = page.getByRole('textbox', { name: t('ui.ics.address') });
+      await expect(address).toBeFocused();
+      await fits(page);
+      const calendar = await (await page.request.get(await address.inputValue())).text();
+      expect(calendar.match(/^BEGIN:VEVENT/gm)).toHaveLength(3);
+
+      // The list says which feeds have certain rooms only.
       await page.goto(`/o/${organization}/settings/panels/ics.feeds`);
-      await expect(page.locator('.settings-panel .os-ics-feed-name')).toHaveText([ROOMS[0], rows]);
+      await expect(page.locator('.settings-panel .os-ics-feed-name')).toHaveText([ROOMS[0], rows, own]);
+      const facts = page.locator('.settings-panel .os-ics-feed-meta');
+      await expect(facts.nth(0)).toContainText(` · ${t('ui.ics.feeds_only', { names: ROOMS[0] })} · `);
+      await expect(facts.nth(1)).toContainText(` · ${t('ui.ics.feeds_only', { names: ROOMS.join(', ') })} · `);
+      await expect(facts.nth(2)).toContainText(`${product} · ${t('ui.ics.mine')} · `);
+      await fits(page);
     });
 
     test('Rooms: the timeline shows every room and books the one whose row it is', async ({ page }, info) => {

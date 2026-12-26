@@ -21,8 +21,8 @@ differently there too: see the end of Changed, and Fixed.
   day or week, so it's easy to see which is free; drawing on a room's row books it. It opens in a day. A week has days
   wide enough to see an hour and to point at it, and scrolls to those that don't fit; a booking's tooltip says whom it
   is for, to those who may see that. The browser remembers which of the two you used last.
-- **Equipment & rooms: Rooms has "Subscribe"**, for a calendar feed of the room it shows or, on the timeline, of all its
-  rooms. The product's pages offered no feed.
+- **Equipment & rooms has "Subscribe"**: on Rooms for a calendar feed of the room it shows or, on the timeline, of all
+  its rooms; on My bookings for one of your own bookings and loans. The product's pages offered no feed.
 - **Equipment & rooms: Find & book has a search** by a part of an item's name or place, also in the API: `q` of
   `GET /equipment/find`.
 - **The elements' look can follow your page's**: optional CSS properties on an element's tag set its corners, the
@@ -80,8 +80,8 @@ differently there too: see the end of Changed, and Fixed.
 - **A booking's page is titled by what is booked** ("Camera X1"), with the kind of booking under it. The way back from a
   form looks the same everywhere and names the page it leads to. "My bookings" in your own menu names what is booked
   too.
-- **Calendar feeds, in your settings, say what a feed is for** and lead to the calendars and timelines where you can
-  make one.
+- **Calendar feeds, in your settings, say what a feed is for** and lead to the pages where you can make one. A feed that
+  has only certain rooms or people names them.
 - **Some texts are plainer**, mostly in the reports. That renames a few columns in the CSV files the app's reports
   export. In Leave's, "Counts as" is "Type of allowance", in German "Art des Anspruchs" (was "Zählt als"). In Equipment
   & rooms', "Booked unit hours" is "Booked hours (all units)", in German "Gebuchte Stunden (alle Stücke)" (was "Gebuchte

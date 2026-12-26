@@ -238,9 +238,12 @@ is wanted: Notification settings, in the menu behind their initials at the top r
 - **"Subscribe"**, on Rooms, makes a private calendar address for Google Calendar, Outlook or another calendar app: on
   the calendar for the room it shows, on the timeline for all its rooms. Choose "Only my bookings" or everyone's, and
   whether to "Show details": without them, each booking shows as "Busy". Copy the address at once: it's shown only
-  once. On a phone's timeline the button is behind "…". Account settings → "Calendar feeds" lists your feeds, with "New
-  address" and "Delete". A room added later isn't in a feed made before: make a new one. Loans and other items have no
-  feed.
+  once. On a phone's timeline the button is behind "…". Account settings → "Calendar feeds" lists your feeds, with
+  "New address" and "Delete", and says which rooms a feed has. A room added later isn't in a feed made before: make a
+  new one.
+- **"Subscribe", on My bookings**, does the same for the bookings you made and those made for you, loans and rooms
+  alike. For the desk that includes what it entered for others, and for whoever takes an item out of service, that
+  time.
 
 ## Describe it
 
