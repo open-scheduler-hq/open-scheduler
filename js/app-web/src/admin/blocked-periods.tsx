@@ -2,38 +2,39 @@
  * A workspace's blocked periods (`…/workspaces/<id>/blocked-periods`): current and coming
  * periods by start, the past ones folded under "Past periods", newest first; each with its time in the workspace's
  * zone, its booking types and tree entries by name, and whether it refuses or warns, deleted from its row after a
- * question. A new one (`…/new`) and one's own page share a form: name; whole days (the workspace's day starts) or
- * start and end (its wall times); every booking type or chosen ones; the whole tree or chosen entries (an entry
- * covers everything under it); what happens to a booking in it; a description. Times go through `zoned`, never the
- * browser's zone; a time is sent only when its input's text changed, and a list only when the choice changed, gone ids
- * dropped then.
+ * question. A new one (`…/new`) and one's own fields (`…/<period>`) open over the list: name; whole days (the
+ * workspace's day starts) or start and end (its wall times); every booking type or chosen ones; the whole tree or
+ * chosen entries (an entry covers everything under it); what happens to a booking in it; a description. Times go
+ * through `zoned`, never the browser's zone; a time is sent only when its input's text changed, and a list only when
+ * the choice changed, gone ids dropped then.
  */
 import Box from '@mui/material/Box';
 import type { ApiClient, Problem } from '@open-scheduler/core';
 import { useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link } from 'react-router';
 import { ApiProblem, problemOf, unwrap } from '../api/problems';
 import type { BlockedPeriodIn, BlockedPeriodOut, BlockedPeriodPatch, BookingTypeOut } from '../api/types';
-import { useApi } from '../api/use-api';
+import { type ApiState, useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
+import { useRouteDialog } from '../routing/dialog-address';
 import { useClients } from '../session/session';
 import { AddButton, useHolds } from '../ui/add-button';
-import { BackLink } from '../ui/back-link';
 import { ConfirmButton } from '../ui/confirm-button';
 import { DayField, DayTimeField } from '../ui/day-field';
 import { CheckboxField, Field, FieldGroup, SelectField, TextAreaField } from '../ui/field';
+import { useFocusRow } from '../ui/focus-row';
 import { Folded } from '../ui/folded';
-import { Form } from '../ui/form';
+import { FormDialog } from '../ui/form-dialog';
 import { Hint } from '../ui/hint';
 import { Loaded } from '../ui/loaded';
 import { Notice } from '../ui/notice';
-import { Page } from '../ui/page';
 import { formatWhen } from '../ui/when';
 import { readBookingTypes } from './booking-types';
 import { ChoiceLine, ChoiceList } from './choices';
 import { GoneNote } from './gone-ids';
 import { AdminList, CutNotice, focusAfterRow, Lead, RowRefusal, rowIn, useFocusLater } from './list';
 import { everyPage, PAGE } from './names';
+import { dialogTitle, together } from './over-list';
 import { formProblem } from './refusal';
 import { readResourceNames } from './resource-names';
 import { StatusLine } from './status-line';
@@ -356,11 +357,17 @@ export function knownOf(choices: Choices | undefined) {
   };
 }
 
+/** What the list shows, and what its form chooses from. */
+interface Listed {
+  periods: Awaited<ReturnType<typeof readPeriods>>;
+  choices: Choices;
+}
+
 export function BlockedPeriodsPage() {
   const { t, tag, translator } = useI18n();
   const { library } = useClients();
-  const { workspace, admin, base } = useWorkspaceAdmin();
-  const read = useApi(
+  const { workspace, admin } = useWorkspaceAdmin();
+  const read: ApiState<Listed> = useApi(
     async (signal) => {
       const [periods, choices] = await Promise.all([
         readPeriods(library, signal, workspace.id),
@@ -376,6 +383,10 @@ export function BlockedPeriodsPage() {
   const statusLine = useRef<HTMLParagraphElement>(null);
   const listArea = useRef<HTMLDivElement>(null);
   const later = useFocusLater();
+  const focusRow = useFocusRow(read.data, statusLine);
+  const dialog = useRouteDialog('period');
+  /** The one saved last: when it is over already, the past ones unfold to show it. */
+  const [last, setLast] = useState<string | null>(null);
 
   const remove = async (item: BlockedPeriodOut) => {
     setRefusal(null);
@@ -400,6 +411,15 @@ export function BlockedPeriodsPage() {
     later(moveOn);
   };
 
+  const done = (said: string, changed: string | null) => {
+    setRefusal(null);
+    setNote(said);
+    if (changed === null) return;
+    setLast(changed);
+    read.reload();
+    focusRow(changed);
+  };
+
   const typeNames = new Map((read.data?.choices.types ?? []).map((type) => [type.id, type.name]));
   const nodeNames = new Map((read.data?.choices.tree ?? []).map((row) => [row.node.id, row.name]));
   const named = (ids: readonly string[], names: ReadonlyMap<string, string>, none: string) =>
@@ -415,8 +435,9 @@ export function BlockedPeriodsPage() {
   const all = (read.data?.periods.items ?? []).filter((item) => !removed.has(item.id));
   const coming = all.filter((item) => Date.parse(item.end) > now).sort((a, b) => a.start.localeCompare(b.start));
   const past = all.filter((item) => Date.parse(item.end) <= now).sort((a, b) => b.start.localeCompare(a.start));
+  const unfolded = past.some((item) => item.id === last);
   const holds = useHolds(read.data && all);
-  const start = admin ? <AddButton to={`${base}/blocked-periods/new`}>{t('app.blocked.new')}</AddButton> : undefined;
+  const start = admin ? <AddButton {...dialog.link('new')}>{t('app.blocked.new')}</AddButton> : undefined;
   const list = (rows: BlockedPeriodOut[], caption: string, empty: string) => (
     <AdminList<BlockedPeriodOut>
       caption={caption}
@@ -428,7 +449,7 @@ export function BlockedPeriodsPage() {
         {
           key: 'name',
           label: t('app.blocked.name'),
-          cell: (item) => <Link to={`${base}/blocked-periods/${item.id}`}>{item.name}</Link>,
+          cell: (item) => <Link {...dialog.link(item.id)}>{item.name}</Link>,
         },
         {
           key: 'when',
@@ -473,150 +494,101 @@ export function BlockedPeriodsPage() {
         <Hint>{t('app.blocked.inZone', { zone: workspace.time_zone })}</Hint>
         <CutNotice cut={read.data?.periods.cut} problem={read.problem} />
       </Lead>
-      <Loaded loading={read.loading && !read.data} problem={read.problem} reload={read.reload}>
+      <Loaded loading={read.loading} problem={read.problem} reload={read.reload} kept={read.data !== undefined}>
         <div ref={listArea}>
           {list(coming, t('app.workspaceAdmin.blockedPeriods'), t('app.blocked.none'))}
           {past.length > 0 && (
             <Box sx={{ mt: 2 }}>
-              <Folded summary={t('app.blocked.past')}>{list(past, t('app.blocked.past'), '')}</Folded>
+              <Folded key={String(unfolded)} summary={t('app.blocked.past')} open={unfolded}>
+                {list(past, t('app.blocked.past'), '')}
+              </Folded>
             </Box>
           )}
         </div>
       </Loaded>
-    </WorkspaceSection>
-  );
-}
-
-export function NewBlockedPeriodPage() {
-  const { t } = useI18n();
-  const { library } = useClients();
-  const { workspace, admin, base } = useWorkspaceAdmin();
-  const navigate = useNavigate();
-  const choices = useApi((signal) => readChoices(library, signal, workspace.id), [library, workspace.id]);
-
-  const create = async (data: FormData) => {
-    const body = blockedPeriodBody(data, null, workspace.id, workspace.time_zone, knownOf(choices.data));
-    let created: BlockedPeriodOut;
-    try {
-      created = await unwrap(library.POST('/v1/blocked-periods', { body: body as BlockedPeriodIn }));
-    } catch (error) {
-      throw atDays(error, data);
-    }
-    navigate(`${base}/blocked-periods/${created.id}`);
-  };
-
-  return (
-    <WorkspaceSection label="app.blocked.new">
-      <BackLink to={`${base}/blocked-periods`}>{t('app.blocked.all')}</BackLink>
-      {!admin && (
-        <Lead>
-          <Notice kind="info">{t('app.adminWorkspaces.onlyAdmins')}</Notice>
-        </Lead>
+      {dialog.value && (
+        <PeriodDialog
+          key={dialog.value}
+          id={dialog.value === 'new' ? null : dialog.value}
+          list={read}
+          onDone={done}
+          onClose={dialog.close}
+        />
       )}
-      <Loaded loading={choices.loading && !choices.data} problem={choices.problem} reload={choices.reload}>
-        {choices.data && (
-          <Form onSubmit={create} submit={t('app.blocked.create')} disabled={!admin}>
-            <PeriodFields period={null} choices={choices.data} zone={workspace.time_zone} disabled={!admin} />
-          </Form>
-        )}
-      </Loaded>
     </WorkspaceSection>
   );
 }
 
-export function BlockedPeriodPage() {
+/** A blocked period's form; `id`: null for a new one. */
+function PeriodDialog(props: {
+  id: string | null;
+  /** The list under it, with the choices: the form waits for them. */
+  list: ApiState<Listed>;
+  /** What was done, in words, and the period the list shows another way now, if any. */
+  onDone(said: string, changed: string | null): void;
+  onClose(): void;
+}) {
   const { t } = useI18n();
   const { library } = useClients();
-  const { workspace, admin, base } = useWorkspaceAdmin();
-  const { period: id = '' } = useParams();
+  const { workspace, admin } = useWorkspaceAdmin();
+  const { id, list } = props;
   const read = useApi(
-    (signal) =>
-      unwrap(
-        library.GET('/v1/blocked-periods/{blocked_period_id}', { params: { path: { blocked_period_id: id } }, signal }),
-      ),
+    async (signal) =>
+      id === null
+        ? null
+        : unwrap(
+            library.GET('/v1/blocked-periods/{blocked_period_id}', {
+              params: { path: { blocked_period_id: id } },
+              signal,
+            }),
+          ),
     [library, id],
   );
-  const choices = useApi((signal) => readChoices(library, signal, workspace.id), [library, workspace.id]);
-  const [saved, setSaved] = useState<BlockedPeriodOut | null>(null);
-  const [gone, setGone] = useState(false);
-  const [note, setNote] = useState<string | null>(null);
-  const statusLine = useRef<HTMLParagraphElement>(null);
-  const later = useFocusLater();
-  const period = saved?.id === id ? saved : read.data;
-  const all = <BackLink to={`${base}/blocked-periods`}>{t('app.blocked.all')}</BackLink>;
-
-  if (gone || read.problem?.status === 404 || (period && period.workspace_id !== workspace.id)) {
-    return (
-      <WorkspaceSection label="app.workspaceAdmin.blockedPeriods">
-        {all}
-        <p>{t('app.blocked.gone')}</p>
-      </WorkspaceSection>
-    );
-  }
+  const period = read.data ?? null;
+  const choices = list.data?.choices;
+  const name = period?.name ?? list.data?.periods.items.find((each) => each.id === id)?.name;
+  const gone = read.problem?.status === 404 || (period !== null && period.workspace_id !== workspace.id);
 
   const save = async (data: FormData) => {
-    if (!period) return;
-    setNote(null);
-    const changes = blockedPeriodBody(
-      data,
-      period,
-      workspace.id,
-      workspace.time_zone,
-      knownOf(choices.data),
-    ) as BlockedPeriodPatch;
-    if (Object.keys(changes).length === 0) {
-      setNote(t('app.admin.unchanged'));
-      return;
-    }
+    const body = blockedPeriodBody(data, period, workspace.id, workspace.time_zone, knownOf(choices));
     try {
-      setSaved(
-        await unwrap(
-          library.PATCH('/v1/blocked-periods/{blocked_period_id}', {
-            params: { path: { blocked_period_id: period.id } },
-            body: changes,
-          }),
-        ),
-      );
-    } catch (error) {
-      if (problemOf(error).problem.status === 404) {
-        setGone(true);
-        return;
+      if (!period) {
+        const made = await unwrap(library.POST('/v1/blocked-periods', { body: body as BlockedPeriodIn }));
+        return props.onDone(t('app.admin.added', { name: made.name }), made.id);
       }
-      throw atDays(error, data);
+      if (Object.keys(body).length === 0) return props.onDone(t('app.admin.unchanged'), null);
+      await unwrap(
+        library.PATCH('/v1/blocked-periods/{blocked_period_id}', {
+          params: { path: { blocked_period_id: period.id } },
+          body: body as BlockedPeriodPatch,
+        }),
+      );
+      props.onDone(t('app.admin.saved'), period.id);
+    } catch (error) {
+      if (!period || problemOf(error).problem.status !== 404) throw atDays(error, data);
+      props.onDone(t('app.blocked.gone'), period.id);
     }
-    setNote(t('app.admin.saved'));
-    later(() => statusLine.current?.focus());
   };
 
-  const section = period?.name ?? t('app.workspaceAdmin.blockedPeriods');
   return (
-    <Page title={section} documentTitle={t('app.workspaceAdmin.tab', { section, workspace: workspace.name })}>
-      {all}
-      <StatusLine ref={statusLine}>{note}</StatusLine>
-      {!admin && (
-        <Lead>
-          <Notice kind="info">{t('app.adminWorkspaces.onlyAdmins')}</Notice>
-        </Lead>
-      )}
-      <Loaded
-        loading={(read.loading && !period) || (choices.loading && !choices.data)}
-        problem={read.problem ?? choices.problem}
-        reload={() => {
-          read.reload();
-          choices.reload();
-        }}
-      >
-        {period && choices.data && (
-          <Form
-            key={period.updated_at + JSON.stringify(period)}
-            onSubmit={save}
-            submit={t('app.save')}
-            disabled={!admin}
-          >
-            <PeriodFields period={period} choices={choices.data} zone={workspace.time_zone} disabled={!admin} />
-          </Form>
-        )}
-      </Loaded>
-    </Page>
+    <FormDialog
+      title={
+        !admin && name && !gone
+          ? name
+          : dialogTitle(t, id, gone ? undefined : name, {
+              new: 'app.blocked.new',
+              list: 'app.workspaceAdmin.blockedPeriods',
+            })
+      }
+      submit={t(id === null ? 'app.blocked.create' : 'app.save')}
+      disabled={!admin}
+      reading={together(read, list)}
+      gone={gone && t('app.blocked.gone')}
+      onSubmit={save}
+      onClose={props.onClose}
+    >
+      {!admin && <Notice kind="info">{t('app.adminWorkspaces.onlyAdmins')}</Notice>}
+      {choices && <PeriodFields period={period} choices={choices} zone={workspace.time_zone} disabled={!admin} />}
+    </FormDialog>
   );
 }

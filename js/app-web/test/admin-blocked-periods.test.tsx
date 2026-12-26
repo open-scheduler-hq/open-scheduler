@@ -1,7 +1,7 @@
 /**
  * A workspace's blocked periods: the list sorted with the
  * past folded away, times in the workspace's zone (New York, with the browser in Berlin), types and tree entries by
- * name; a new period of whole days or of wall times; chosen types and entries; gone ones noted, kept through a rename
+ * name; a new period, in a dialog over the list, of whole days or of wall times; chosen types and entries; gone ones noted, kept through a rename
  * and dropped by a change; a stored period of whole days opening as such; seconds kept through a rename; only changes
  * sent; the server's "end not after start" at the end.
  */
@@ -11,9 +11,9 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { formatWhen } from '../src/ui/when';
 import { adminApi, bookingTypeOut, resourceOut, STAMPS, sent, workspaceOut } from './admin';
-import { wayBack } from './back';
 import { choose, mouse, setDay } from './controls';
 import { type Handler, json, problem, refused } from './fake-api';
+import { closedSaying, opened, openRow } from './over-list';
 import { renderApp } from './render';
 
 const NY = 'America/New_York';
@@ -82,6 +82,7 @@ const NODES = [
 ];
 
 function api(routes: Record<string, Handler> = {}) {
+  let periods = PERIODS;
   return adminApi({
     'GET /api/v1/me': () => json({ user: { id: 'u-alice', groups: [] }, tenant_admin: true }),
     'GET /api/v1/workspaces': () => json({ items: [LAB], next_cursor: null, actions: { 'w-lab': ['admin'] } }),
@@ -103,19 +104,21 @@ function api(routes: Record<string, Handler> = {}) {
         ],
         next_cursor: null,
       }),
-    'GET /api/v1/blocked-periods': () => json({ items: PERIODS, next_cursor: null }),
+    'GET /api/v1/blocked-periods': () => json({ items: periods, next_cursor: null }),
     'GET /api/v1/blocked-periods/{blocked_period_id}': (request) => {
-      const found = PERIODS.find((item) => item.id === request.params.blocked_period_id);
+      const found = periods.find((item) => item.id === request.params.blocked_period_id);
       return found ? json(found) : refused(404, 'not_found');
     },
-    'POST /api/v1/blocked-periods': (request) =>
-      json(period({ id: 'p-new', name: 'x', start: '', end: '', ...(request.body as object) }), 201),
-    'PATCH /api/v1/blocked-periods/{blocked_period_id}': (request) =>
-      json({
-        ...PERIODS.find((item) => item.id === request.params.blocked_period_id),
-        ...(request.body as object),
-        updated_at: '2026-06-15T12:00:01Z',
-      }),
+    'POST /api/v1/blocked-periods': (request) => {
+      const made = period({ id: 'p-new', name: 'x', start: '', end: '', ...(request.body as object) });
+      periods = [...periods, made];
+      return json(made, 201);
+    },
+    'PATCH /api/v1/blocked-periods/{blocked_period_id}': (request) => {
+      const id = request.params.blocked_period_id;
+      periods = periods.map((item) => (item.id === id ? { ...item, ...(request.body as object) } : item));
+      return json(periods.find((item) => item.id === id));
+    },
     'DELETE /api/v1/blocked-periods/{blocked_period_id}': () => new Response(null, { status: 204 }),
     ...routes,
   });
@@ -186,14 +189,18 @@ describe('the blocked periods list', () => {
 describe('a new blocked period', () => {
   it('sends the workspace’s day starts for whole days, the long day included', async () => {
     const fake = api();
-    const app = renderApp(`${BASE}/new`, fake);
-    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Inventory' } });
+    const app = renderApp(BASE, fake);
+    fireEvent.click(await screen.findByRole('link', { name: 'New blocked period' }));
+    const form = within(await opened('New blocked period'));
+    expect(app.location()).toBe(`${BASE}/new`);
+    fireEvent.change(await form.findByLabelText('Name'), { target: { value: 'Inventory' } });
     expect((screen.getByLabelText('All day') as HTMLInputElement).checked).toBe(true);
-    expect(screen.getByText('Times are in this workspace’s time zone, America/New_York.')).toBeTruthy();
+    expect(form.getByText('Times are in this workspace’s time zone, America/New_York.')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('First day'), { target: { value: '2026-11-01' } });
     fireEvent.change(screen.getByLabelText('Last day'), { target: { value: '2026-11-01' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create blocked period' }));
-    await waitFor(() => expect(app.location()).toBe(`${BASE}/p-new`));
+    await closedSaying('Added Inventory.', 'Inventory');
+    expect(app.location()).toBe(BASE);
     expect(sent(fake.requests, 'POST', '/api/v1/blocked-periods').map((request) => request.body)).toEqual([
       {
         workspace_id: 'w-lab',
@@ -267,19 +274,30 @@ describe('a new blocked period', () => {
     expect(await screen.findByText('Choose at least one.')).toBeTruthy();
     expect(sent(fake.requests, 'POST', '/api/v1/blocked-periods')).toHaveLength(0);
   });
+
+  it('unfolds the past ones for one that is over already', async () => {
+    renderApp(`${BASE}/new`, api());
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Last week' } });
+    fireEvent.change(screen.getByLabelText('First day'), { target: { value: '2026-06-08' } });
+    fireEvent.change(screen.getByLabelText('Last day'), { target: { value: '2026-06-09' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create blocked period' }));
+    await closedSaying('Added Last week.', 'Last week');
+    expect(screen.getByRole('button', { name: 'Past periods', expanded: true })).toBeTruthy();
+  });
 });
 
-describe('a blocked period’s page', () => {
+describe('a blocked period’s form', () => {
   it('opens a period of whole days as all day, and sends only what changed', async () => {
     const fake = api();
-    renderApp(`${BASE}/p-summer`, fake);
-    await screen.findByLabelText('Name');
+    renderApp(BASE, fake);
+    await openRow('Summer shutdown');
     expect((screen.getByLabelText('All day') as HTMLInputElement).checked).toBe(true);
     expect((screen.getByLabelText('First day') as HTMLInputElement).value).toBe('2026-07-01');
     expect((screen.getByLabelText('Last day') as HTMLInputElement).value).toBe('2026-07-03');
     fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Building closed' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(patches(fake)).toEqual([{ description: 'Building closed' }]));
+    await closedSaying('Saved.', 'Summer shutdown');
+    expect(patches(fake)).toEqual([{ description: 'Building closed' }]);
   });
 
   it('shows a timed period’s wall times, keeps its seconds through a rename, and drops nothing', async () => {
@@ -292,7 +310,8 @@ describe('a blocked period’s page', () => {
     expect(screen.getAllByText(NOTE)).toHaveLength(2);
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Audit (moved)' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(patches(fake)).toEqual([{ name: 'Audit (moved)' }]));
+    await closedSaying('Saved.', 'Audit (moved)');
+    expect(patches(fake)).toEqual([{ name: 'Audit (moved)' }]);
   });
 
   it('fills the days from the stored times when "All day" is ticked, and the times from the days when it isn’t', async () => {
@@ -374,9 +393,19 @@ describe('a blocked period’s page', () => {
     expect(screen.getByLabelText(label).getAttribute('aria-invalid')).toBe('true');
   });
 
-  it('says a period is gone, with the way back', async () => {
-    renderApp(`${BASE}/p-none`, api());
-    expect(await screen.findByText('This blocked period is gone.')).toBeTruthy();
-    expect(wayBack('Back to Blocked periods')).toBe(BASE);
+  it('says a period is gone, over the list, also when it went while it was edited', async () => {
+    const app = renderApp(
+      `${BASE}/p-none`,
+      api({ 'PATCH /api/v1/blocked-periods/{blocked_period_id}': () => refused(404, 'not_found') }),
+    );
+    const dialog = await opened('Blocked periods');
+    expect(await within(dialog).findByText('This blocked period is gone.')).toBeTruthy();
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(app.location()).toBe(BASE);
+    const form = within(await openRow('Audit'));
+    fireEvent.change(form.getByLabelText('Name'), { target: { value: 'Other' } });
+    fireEvent.click(form.getByRole('button', { name: 'Save' }));
+    await closedSaying('This blocked period is gone.', 'Audit');
   });
 });

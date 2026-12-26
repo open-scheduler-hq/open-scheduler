@@ -1,5 +1,5 @@
 /** What an organization schedules, and with which rules, as one script (admin/pages.ts): Workspaces to Calendars. */
-export { BlockedPeriodPage, BlockedPeriodsPage, NewBlockedPeriodPage } from '../blocked-periods';
+export { BlockedPeriodsPage } from '../blocked-periods';
 export { BookingTypesPage } from '../booking-types';
 export { CalendarsPage } from '../calendars';
 export { NewWorkspacePage } from '../new-workspace';

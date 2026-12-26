@@ -23,11 +23,9 @@ export const WebhookPage = organization((pages) => pages.WebhookPage);
 export const WebhooksPage = organization((pages) => pages.WebhooksPage);
 
 export const AdminWorkspacesPage = scheduling((pages) => pages.AdminWorkspacesPage);
-export const BlockedPeriodPage = scheduling((pages) => pages.BlockedPeriodPage);
 export const BlockedPeriodsPage = scheduling((pages) => pages.BlockedPeriodsPage);
 export const BookingTypesPage = scheduling((pages) => pages.BookingTypesPage);
 export const CalendarsPage = scheduling((pages) => pages.CalendarsPage);
-export const NewBlockedPeriodPage = scheduling((pages) => pages.NewBlockedPeriodPage);
 export const NewWorkspacePage = scheduling((pages) => pages.NewWorkspacePage);
 export const QrSheetPage = scheduling((pages) => pages.QrSheetPage);
 export const QuotasPage = scheduling((pages) => pages.QuotasPage);

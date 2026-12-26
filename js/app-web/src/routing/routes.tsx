@@ -8,7 +8,6 @@ import {
   AdminProductsPage,
   AdminWorkspacesPage,
   AssignmentsPage,
-  BlockedPeriodPage,
   BlockedPeriodsPage,
   BookingTypesPage,
   CalendarsPage,
@@ -22,7 +21,6 @@ import {
   InstanceSettingsPage,
   InstanceUsersPage,
   MembersPage,
-  NewBlockedPeriodPage,
   NewWorkspacePage,
   OrganizationAiPage,
   OrganizationPage,
@@ -188,12 +186,7 @@ export function AppRoutes() {
                 <Route path="tree" element={<TreePage />} />
                 <Route path="booking-types/:type?" element={<BookingTypesPage />} />
                 <Route path="quotas/:quota?" element={<QuotasPage />} />
-                <Route path="blocked-periods" element={<BlockedPeriodsPage />} />
-                <Route path="blocked-periods/new" element={<NewBlockedPeriodPage />} />
-                <Route
-                  path="blocked-periods/:period"
-                  element={<PerItem param="period" page={<BlockedPeriodPage />} />}
-                />
+                <Route path="blocked-periods/:period?" element={<BlockedPeriodsPage />} />
                 <Route path="assignments" element={<WorkspaceAssignmentsPage />} />
                 <Route path="data" element={<WorkspaceDataPage />} />
                 <Route path="qr" element={<QrSheetPage />} />
