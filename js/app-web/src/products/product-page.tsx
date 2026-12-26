@@ -3,8 +3,9 @@
  *
  * - `ProductRoute`: `/o/<org>/p/<product>/<page>` and the built-in bases (`/o/<org>/leave/<page>`): the page the
  *   person may use, drawn by its delivery (a generic page: the workspace page with its view fixed; an element: the
- *   plugin's custom element, once its UI loaded); anything else (an unknown or hidden page, a product switched off, a
- *   `builtin` page this version doesn't ship, an element that didn't load) is the not-found page.
+ *   plugin's custom element, once its UI loaded; while the plugins can't be read, it says so); anything else (an unknown
+ *   or hidden page, a product switched off, a `builtin` page this version doesn't ship, an element that none of the
+ *   plugins has) is the not-found page.
  * - `WorkspaceRoute`: `/o/<org>/w/<workspace>`; a product's workspace goes to the product's first page the person
  *   sees (a link to a day: the page that shows days), keeping the query, unless the link opens a booking or a proposal
  *   there: then the workspace page stays, with what it says once the person has acted, until their next visit.
@@ -17,6 +18,7 @@ import { NotFound } from '../pages/not-found';
 import { WorkspacePage } from '../pages/workspace';
 import type { WorkspaceView } from '../pages/workspace-url';
 import { WorkspacesPage } from '../pages/workspaces';
+import { PluginsFailed } from '../plugins/failed';
 import { nameOf, usePlugins } from '../plugins/load';
 import { useSignedIn } from '../session/session';
 import { LoadingPage } from '../ui/loading-page';
@@ -92,10 +94,20 @@ function ProductPage(props: { organization: string; shown: ShownProduct; pageId:
   );
 }
 
-/** A plugin's page: its custom element with the organization and the workspace, once the plugin's UI loaded. */
+/**
+ * A plugin's page: its custom element with the organization and the workspace, once the plugin's UI loaded. Whether
+ * there is one, nobody knows before the plugins are read: when they can't be, it says that, with "Try again".
+ */
 function ElementPage(props: { organization: string; workspace: string; tag: string; title: string }) {
+  const { t } = useI18n();
   const plugins = usePlugins(props.organization);
-  if (plugins.failed) return <NotFound />;
+  if (plugins.failed) {
+    return (
+      <Page title={props.title} wide>
+        <PluginsFailed text={t('app.plugins.pageFailed')} onRetry={plugins.retry} />
+      </Page>
+    );
+  }
   if (!plugins.ready) return <Loading />;
   if (customElements.get(props.tag) === undefined) return <NotFound />;
   return (

@@ -736,6 +736,7 @@
   "app.plugins.all": "Zurück zu den Plugins",
   "app.plugins.builtin": "Eingebaut",
   "app.plugins.failed": "Die Einstellungen der Plugins konnten nicht geladen werden.",
+  "app.plugins.pageFailed": "Diese Seite gehört zu einem Plugin, und die Plugins konnten nicht geladen werden.",
   "app.plugins.textsFailed": "Einige Namen und Einstellungen konnten nicht geladen werden.",
   "app.plugins.intro": "Die Plugins, die der Server ausführt, und die Einstellungen, die sie für die Organisation hinzufügen.",
   "app.plugins.none": "Der Server führt keine Plugins aus.",

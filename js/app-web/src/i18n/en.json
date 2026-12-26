@@ -736,6 +736,7 @@
   "app.plugins.all": "Back to Plugins",
   "app.plugins.builtin": "Built in",
   "app.plugins.failed": "The plugins’ settings couldn’t be loaded.",
+  "app.plugins.pageFailed": "This page comes with a plugin, and the plugins couldn’t be loaded.",
   "app.plugins.textsFailed": "Some names and settings couldn’t be loaded.",
   "app.plugins.intro": "The plugins the server runs, and the settings they add for the organization.",
   "app.plugins.none": "The server runs no plugins.",

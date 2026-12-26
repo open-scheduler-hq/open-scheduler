@@ -6,12 +6,14 @@
 
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { createRegistry } from '@open-scheduler/core';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { productBase, productPagePath } from '../src/products/addresses';
 import { visiblePages } from '../src/products/shell-data';
 import { NARROW_PX } from '../src/shell/narrow';
+import { pluginOut } from './admin';
 import { mouse } from './controls';
 import { type Handler, json } from './fake-api';
 import { mediaOf } from './pointer';
@@ -482,6 +484,52 @@ describe('a product page', () => {
   ])('is the not-found page for %s', async (_, path, api) => {
     renderApp(path, api);
     expect(await screen.findByRole('heading', { level: 1, name: 'Page not found' })).toBeTruthy();
+  });
+
+  describe('of a plugin’s own, whose plugins couldn’t be read', () => {
+    const FAILURE = 'This page comes with a plugin, and the plugins couldn’t be loaded.';
+    const SHELF = pluginOut('shelf', { ui: '/v1/plugins/shelf/ui.js?v=0123456789abcdef' });
+
+    /** Opens the page drawn by `tag`; the plugin's script has `defines`. The plugins can't be read until `mend`. */
+    function open(tag: string, defines = tag) {
+      let mended = false;
+      const products = [{ ...DESKS, pages: [page('home', 'Board', [], { kind: 'element', tag })] }];
+      const plugins = () => (mended ? json([SHELF]) : json({}, 503));
+      const importModule = async () => {
+        const register = () => customElements.define(defines, class extends HTMLElement {});
+        return { default: { name: 'shelf', register } };
+      };
+      renderApp('/o/a/p/shelf.desks', world({ products, more: { 'GET /api/v1/plugins': plugins } }), {
+        plugins: { registry: createRegistry(), importModule },
+      });
+      return () => {
+        mended = true;
+      };
+    }
+
+    it('says so, not that there is no such page, and “Try again” opens it', async () => {
+      const tag = 'x-board';
+      const mend = open(tag);
+      expect(await screen.findByText(FAILURE)).toBeTruthy();
+      expect(screen.queryByText('Page not found')).toBeNull();
+      expect(screen.queryByText('Some names and settings couldn’t be loaded.')).toBeNull(); // said once
+      expect(document.querySelector(tag)).toBeNull();
+      mend();
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      await waitFor(() => expect(document.querySelector(`main ${tag}`)).not.toBeNull());
+      expect(screen.queryByText(FAILURE)).toBeNull();
+      // The button that had the focus is gone: the page's heading takes it, not the window.
+      expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: 'Board' }));
+    });
+
+    it('says that there is no such page once they are read and none has it', async () => {
+      const mend = open('x-nothing', 'x-something-else');
+      expect(await screen.findByText(FAILURE)).toBeTruthy();
+      mend();
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      expect(await screen.findByRole('heading', { level: 1, name: 'Page not found' })).toBeTruthy();
+      expect(screen.queryByText(FAILURE)).toBeNull();
+    });
   });
 
   it("shows a generic page as its workspace's view, without the switch, titled by the page", async () => {
