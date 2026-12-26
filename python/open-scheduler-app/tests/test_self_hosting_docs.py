@@ -451,7 +451,7 @@ def test_the_page_explains_the_start_page_and_the_sample_company() -> None:
         "Sample company",
         "Admin → Products",
         "New workspace",
-        "Include sample bookings",
+        "Add the template’s sample bookings",  # as the form says it
         "FROM ghcr.io/open-scheduler-hq/open-scheduler-engine",
         "pip install open-scheduler-products==<version>",
         "a version that isn't released yet",  # it isn't on PyPI: from a checkout

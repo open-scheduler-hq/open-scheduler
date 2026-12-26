@@ -176,14 +176,36 @@ jobs:
         run: pnpm typecheck
       - name: Unit tests (Vitest)
         run: pnpm test
-      - name: The app's tests again, its answers late (test/fake-api.ts), as on a slow connection
-        run: pnpm -C app-web test
-        env:
-          OS_TEST_LATE: "1" # each answer is as late in every run
       - name: Time zones (the core's conversion and grids, under four process zones)
         run: pnpm -C core test:zones
       - name: Build
         run: pnpm build
+
+  js-late:
+    # Beside the job above, not in it: each takes up to 10 minutes on a slow runner, in a row they passed the limit.
+    name: TypeScript · the app's tests with late answers
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: js
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: js/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: js/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - name: The app's tests again, its answers late (test/fake-api.ts), as on a slow connection
+        run: pnpm -C app-web test
+        env:
+          OS_TEST_LATE: "1" # each answer is as late in every run
 
   e2e:
     name: End to end · Chromium, and touch and phones in WebKit
