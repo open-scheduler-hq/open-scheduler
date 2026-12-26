@@ -249,6 +249,7 @@ const UI = [
   'ui.ics.open',
   'ui.ics.feeds_title',
   'ui.ics.feeds_none',
+  'ui.ics.feeds_entered',
   'ui.ics.feeds_all',
   'ui.ics.feeds_every_workspace',
   'ui.ics.feeds_only',

@@ -29,6 +29,7 @@ interface Feed {
   readonly workspace_ids: readonly string[];
   readonly resource_ids: readonly string[];
   readonly mine: boolean;
+  readonly for_me: boolean;
   readonly details: boolean;
   readonly last_fetched_at?: string | null;
 }
@@ -67,6 +68,12 @@ async function readAll<T>(page: (cursor: string | undefined) => Promise<{ items:
     cursor = found.next_cursor;
   }
   return items;
+}
+
+/** Whose bookings a feed has: the owner's own, those and what they entered for others, or everyone's. */
+function whose(feed: Feed): string {
+  if (feed.for_me) return 'ui.ics.mine';
+  return feed.mine ? 'ui.ics.feeds_entered' : 'ui.ics.feeds_all';
 }
 
 export const icsFeedsPanel: SettingsPanelContribution = {
@@ -180,7 +187,7 @@ class FeedsPanel {
         ? feed.workspace_ids.map((id) => names.get(id) ?? id).join(', ')
         : this.#t('ui.ics.feeds_every_workspace'), // none named: every workspace the owner may view, at each fetch
       ...(only === null ? [] : [only]),
-      this.#t(feed.mine ? 'ui.ics.mine' : 'ui.ics.feeds_all'),
+      this.#t(whose(feed)),
       this.#t(feed.details ? 'ui.ics.feeds_details' : 'ui.ics.feeds_busy'),
       feed.last_fetched_at
         ? this.#t('ui.ics.feeds_fetched', { when: this.#when(feed.last_fetched_at) })

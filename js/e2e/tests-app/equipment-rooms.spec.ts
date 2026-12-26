@@ -4,11 +4,12 @@
  * room's row books that room, and once in German on a phone, where "Book" does. The bookings are a day or more ahead,
  * so the test doesn't depend on the day or the hour it runs. The timeline opens in a day; its week draws an hour 12 px
  * wide, and opens at today, in a tab that was in the background while it was drawn too. "Subscribe" on either makes a
- * calendar feed of the rooms it shows, in an organization that has no other product to make one in.
+ * calendar feed of the rooms it shows, in an organization that has no other product to make one in; what the person
+ * booked for someone else is in a feed only when they ask for it, there and on My bookings.
  */
 import type { Locator, Page } from '@playwright/test';
 import { inBackground } from '../background';
-import { type Api, addDays, every, PEOPLE, signedIn } from './api';
+import { type Api, addDays, every, invite, PEOPLE, person, signedIn } from './api';
 import { choose, expectChosen } from './controls';
 import { expect, test } from './fixtures';
 import { germanOrganization, RUNS, tagOf } from './products';
@@ -111,6 +112,11 @@ for (const run of RUNS) {
         const body = { booking_type_id: item.type, start, end, resources: [{ resource_id: item.id }] };
         await alice.library('POST', '/bookings', body, organization);
       }
+      // And one more of the first room, for someone else.
+      const bookedFor = await invite(alice, organization, person(`Guest-${tagOf(run.language, info)}`));
+      const [start, end] = [`${day}T11:00:00Z`, `${day}T12:00:00Z`];
+      const forGuest = { booking_type_id: rooms[0].type, start, end, resources: [{ resource_id: rooms[0].id }] };
+      await alice.library('POST', '/bookings', { ...forGuest, booked_for: bookedFor }, organization);
       // The feeds' page leads to the pages of this product that make one: Rooms, and My bookings.
       await signIn(page, PEOPLE.alice, t);
       await page.goto(`/o/${organization}/settings/panels/ics.feeds`);
@@ -122,8 +128,18 @@ for (const run of RUNS) {
       );
       await places.first().click();
 
-      /** Makes a feed on `view` with what the dialog offers: its name, and when its calendar has bookings. */
-      const made = async (view: 'os-calendar' | 'os-timeline', says: string) => {
+      /** How many bookings the calendar at the address shown has. */
+      const inCalendar = async () => {
+        const address = page.getByRole('textbox', { name: t('ui.ics.address') });
+        await expect(address).toHaveValue(/\.ics$/);
+        const calendar = await (await page.request.get(await address.inputValue())).text();
+        return calendar.match(/^BEGIN:VEVENT/gm)?.length ?? 0;
+      };
+      /**
+       * Makes a feed on `view` with what the dialog offers, and with those Alice entered for others when `entered`: its
+       * name, and how many bookings it has.
+       */
+      const made = async (view: 'os-calendar' | 'os-timeline', says: string, entered = false) => {
         const toolbar = page.locator(`${view} .os-toolbar`);
         const more = toolbar.locator('.os-toolbar-more');
         const subscribe = toolbar.getByRole('button', { name: t('ui.ics.subscribe'), exact: true });
@@ -135,46 +151,64 @@ for (const run of RUNS) {
         await expect(dialog.getByText(says)).toBeVisible();
         await fits(page);
         const name = await dialog.getByRole('textbox', { name: t('ui.name') }).inputValue();
+        const mine = dialog.getByRole('checkbox', { name: t('ui.ics.mine') });
+        const others = dialog.getByRole('checkbox', { name: t('ui.ics.entered') });
+        await expect(mine).toBeChecked();
+        await expect(others).not.toBeChecked();
+        await mine.uncheck(); // everyone's have those for others
+        await expect(others).toBeDisabled();
+        await mine.check();
+        if (entered) await others.check();
         await dialog.getByRole('button', { name: t('ui.ics.create'), exact: true }).click();
-        const address = page.getByRole('textbox', { name: t('ui.ics.address') });
-        await expect(address).toHaveValue(/\.ics$/);
-        const calendar = await (await page.request.get(await address.inputValue())).text();
+        const bookings = await inCalendar();
         await page
           .getByRole('dialog')
           .getByRole('button', { name: t('ui.close'), exact: true })
           .click();
-        return { name, bookings: calendar.match(/^BEGIN:VEVENT/gm)?.length ?? 0 };
+        return { name, bookings };
       };
       expect(await made('os-calendar', t('app.equipment.rooms.feedRoom', { room: ROOMS[0] }))).toEqual({
         name: ROOMS[0],
         bookings: 1,
       });
       await page.getByRole('button', { name: t('app.equipment.rooms.timeline'), exact: true }).click();
-      expect(await made('os-timeline', t('app.equipment.rooms.feedRooms'))).toEqual({ name: rows, bookings: 2 });
+      const everyRoom = t('app.equipment.rooms.feedRooms');
+      expect(await made('os-timeline', everyRoom, true)).toEqual({ name: rows, bookings: 3 });
 
       // My bookings has one of the person's own, whatever they book: the instrument's too, which is in no room's feed.
       await page.goto(`/o/${organization}/equipment/bookings`);
-      await page
-        .getByRole('main')
-        .getByRole('button', { name: t('ui.ics.subscribe'), exact: true })
-        .click();
-      const asked = page.getByRole('dialog', { name: t('ui.ics.title') });
-      await expect(asked.getByText(t('app.equipment.bookings.feed'))).toBeVisible();
-      await fits(page);
-      await asked.getByRole('button', { name: t('ui.ics.create'), exact: true }).click();
-      const address = page.getByRole('textbox', { name: t('ui.ics.address') });
-      await expect(address).toBeFocused();
-      await fits(page);
-      const calendar = await (await page.request.get(await address.inputValue())).text();
-      expect(calendar.match(/^BEGIN:VEVENT/gm)).toHaveLength(3);
+      for (const entered of [false, true]) {
+        await page
+          .getByRole('main')
+          .getByRole('button', { name: t('ui.ics.subscribe'), exact: true })
+          .click();
+        const asked = page.getByRole('dialog', { name: t('ui.ics.title') });
+        await expect(asked.getByText(t('app.equipment.bookings.feed'))).toBeVisible();
+        const others = asked.getByRole('checkbox', { name: t('ui.ics.entered') });
+        await expect(others).not.toBeChecked();
+        if (entered) await others.check();
+        await fits(page);
+        await asked.getByRole('button', { name: t('ui.ics.create'), exact: true }).click();
+        await expect(page.getByRole('textbox', { name: t('ui.ics.address') })).toBeFocused();
+        await fits(page);
+        expect(await inCalendar()).toBe(entered ? 4 : 3);
+        await page
+          .getByRole('dialog')
+          .getByRole('button', { name: t('ui.close'), exact: true })
+          .click();
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+      }
 
-      // The list says which feeds have certain rooms only.
+      // The list says which feeds have certain rooms only, and whose bookings each has.
       await page.goto(`/o/${organization}/settings/panels/ics.feeds`);
-      await expect(page.locator('.settings-panel .os-ics-feed-name')).toHaveText([ROOMS[0], rows, own]);
+      await expect(page.locator('.settings-panel .os-ics-feed-name')).toHaveText([ROOMS[0], rows, own, own]);
       const facts = page.locator('.settings-panel .os-ics-feed-meta');
-      await expect(facts.nth(0)).toContainText(` · ${t('ui.ics.feeds_only', { names: ROOMS[0] })} · `);
-      await expect(facts.nth(1)).toContainText(` · ${t('ui.ics.feeds_only', { names: ROOMS.join(', ') })} · `);
-      await expect(facts.nth(2)).toContainText(`${product} · ${t('ui.ics.mine')} · `);
+      const whose = { own: ` · ${t('ui.ics.mine')} · `, entered: ` · ${t('ui.ics.feeds_entered')} · ` };
+      await expect(facts.nth(0)).toContainText(` · ${t('ui.ics.feeds_only', { names: ROOMS[0] })}${whose.own}`);
+      const both = t('ui.ics.feeds_only', { names: ROOMS.join(', ') });
+      await expect(facts.nth(1)).toContainText(` · ${both}${whose.entered}`);
+      await expect(facts.nth(2)).toContainText(`${product}${whose.own}`);
+      await expect(facts.nth(3)).toContainText(`${product}${whose.entered}`);
       await fits(page);
     });
 

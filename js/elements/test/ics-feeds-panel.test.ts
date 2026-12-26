@@ -20,6 +20,7 @@ function feed(overrides: Record<string, unknown> = {}) {
     name: 'Lab',
     workspace_ids: ['w1', 'w2'],
     mine: true,
+    for_me: true,
     resource_ids: [],
     booking_type_ids: [],
     statuses: [],
@@ -73,7 +74,15 @@ function server(more: Serve = () => json({}, 404)): Serve {
       return json({
         items: [
           feed(),
-          feed({ id: 'f2', name: 'Me', workspace_ids: ['w1'], mine: false, details: true, last_fetched_at: null }),
+          feed({
+            id: 'f2',
+            name: 'Me',
+            workspace_ids: ['w1'],
+            mine: false,
+            for_me: false,
+            details: true,
+            last_fetched_at: null,
+          }),
         ],
         next_cursor: null,
       });
@@ -215,6 +224,20 @@ describe('the calendar feeds panel', () => {
     expect(rows(element)[0]?.querySelector('.os-ics-feed-meta')?.textContent).toBe(
       'Every workspace you can see · Only my bookings · Busy or free only · Not fetched yet',
     );
+  });
+
+  it.each([
+    ['the person’s own', { mine: true, for_me: true }, 'Only my bookings'],
+    ['the person’s own, whatever else it says', { mine: false, for_me: true }, 'Only my bookings'],
+    ['those they made for others too', { mine: true, for_me: false }, 'My bookings and those I entered for others'],
+    ['everyone’s', { mine: false, for_me: false }, 'Everyone’s bookings'],
+  ])('says whose bookings a feed has: %s', async (_, whose, said) => {
+    const { element } = mounted((request) =>
+      json({ items: request.url.includes('/feeds') ? [feed(whose)] : [], next_cursor: null }),
+    );
+    await vi.waitFor(() => expect(rows(element)).toHaveLength(1));
+    const parts = [...(rows(element)[0]?.querySelectorAll('.os-ics-feed-meta span') ?? [])];
+    expect(parts[1]?.textContent).toBe(said);
   });
 
   describe('says when a feed has certain resources only', () => {

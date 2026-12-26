@@ -211,6 +211,7 @@
   "ui.ics.open": "Open in a calendar app",
   "ui.ics.feeds_title": "Calendar feeds",
   "ui.ics.feeds_none": "No calendar feeds yet. Make one with “Subscribe”, for example in the toolbar of a timeline or calendar; on a phone it’s in the toolbar’s “…” menu.",
+  "ui.ics.feeds_entered": "My bookings and those I entered for others",
   "ui.ics.feeds_all": "Everyone’s bookings",
   "ui.ics.feeds_every_workspace": "Every workspace you can see",
   "ui.ics.feeds_only": "Only {names}",

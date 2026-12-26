@@ -14,7 +14,7 @@ test.use({ locale: 'de-DE', viewport: { width: 360, height: 740 }, hasTouch: tru
 test('the calendar feeds panel reads apart, fits a phone, and keeps the keyboard in place', async ({ page }) => {
   const seed = readSeed();
   const alice = await signedIn(PEOPLE.alice);
-  // Named by browser and try: they share one installation.
+  // Named by browser and try: they share one installation. It has what she entered for others too, the longest facts.
   const name = `Mein Kalender mit einem ziemlich langen Namen ${test.info().project.name} ${test.info().retry + 1}`;
   await alice.library('POST', '/plugins/ics/feeds', { name }, seed.organization);
 
@@ -30,7 +30,9 @@ test('the calendar feeds panel reads apart, fits a phone, and keeps the keyboard
   // The settings' sections are one line on a phone: the open one is in sight, though it comes last, with its plugin.
   const sections = page.getByRole('navigation', { name: t('app.settings.title') });
   await expect(sections.getByRole('link', { name: t('ui.ics.feeds_title'), exact: true })).toBeInViewport({ ratio: 1 });
-  await expect(row.locator('.os-ics-feed-meta')).toContainText(`${t('ui.ics.mine')} · ${t('ui.ics.feeds_busy')}`);
+  await expect(row.locator('.os-ics-feed-meta')).toContainText(
+    `${t('ui.ics.feeds_entered')} · ${t('ui.ics.feeds_busy')}`,
+  );
 
   const rotate = row.getByRole('button', { name: t('ui.ics.rotate'), exact: true });
   for (const button of [rotate, row.getByRole('button', { name: t('ui.ics.delete'), exact: true })]) {
