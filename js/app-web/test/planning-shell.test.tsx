@@ -235,6 +235,15 @@ describe('Planning’s words', () => {
     expect(found).toEqual([]);
   });
 
+  it.each([
+    ['en', 'Only my allocations', 'Also allocations I entered for others'],
+    ['de', 'Nur meine Zuteilungen', 'Auch Zuteilungen, die ich für andere eingetragen habe'],
+  ] as const)('ask whose allocations a calendar feed has, in %s', (language, mine, entered) => {
+    const messages = pluginMessages(planningRegistry(createRegistry()), server, language);
+    const { t } = createTranslator(language, { messages });
+    expect([t('ui.ics.mine'), t('ui.ics.entered')]).toEqual([mine, entered]);
+  });
+
   it('leave the list of calendar feeds as it is: no page of a product shows it', () => {
     const naming = (folder: string, what: RegExp) => {
       const root = join(import.meta.dirname, '../..', folder);

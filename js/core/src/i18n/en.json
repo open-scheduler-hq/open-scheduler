@@ -198,6 +198,7 @@
   "ui.ics.title": "Subscribe in a calendar app",
   "ui.ics.intro": "Calendar apps can show this workspace’s bookings through a private address. Without details, each booking shows as “Busy”.",
   "ui.ics.mine": "Only my bookings",
+  "ui.ics.entered": "Also bookings I entered for others",
   "ui.ics.details": "Show details",
   "ui.ics.create": "Create",
   "ui.ics.default_name": "Calendar",

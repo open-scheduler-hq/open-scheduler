@@ -198,6 +198,7 @@
   "ui.ics.title": "In einer Kalender-App abonnieren",
   "ui.ics.intro": "Kalender-Apps können die Buchungen dieses Arbeitsbereichs über eine private Adresse anzeigen. Ohne Details erscheint jede Buchung als „Belegt“.",
   "ui.ics.mine": "Nur meine Buchungen",
+  "ui.ics.entered": "Auch Buchungen, die ich für andere eingetragen habe",
   "ui.ics.details": "Details zeigen",
   "ui.ics.create": "Anlegen",
   "ui.ics.default_name": "Kalender",

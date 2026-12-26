@@ -45,6 +45,19 @@ function field(root: ShadowRoot, label: string): HTMLInputElement {
   return input;
 }
 
+/** The open dialog's checkboxes by their labels, in order. */
+function checkboxes(root: ShadowRoot): (string | undefined)[] {
+  const labels = [...openedDialog(root).querySelectorAll('label')];
+  return labels.filter((label) => label.querySelector('[type="checkbox"]')).map((label) => label.textContent?.trim());
+}
+
+/** Presses Create, and gives which bookings the feed was asked for. */
+async function chosen(view: FakeView): Promise<{ mine: unknown; for_me: unknown }> {
+  await create(view);
+  const sent = await view.requests[0]?.json();
+  return { mine: sent?.mine, for_me: sent?.for_me };
+}
+
 function title(root: ShadowRoot): string | null | undefined {
   return root.querySelector('dialog[open] h2')?.textContent;
 }
@@ -109,10 +122,57 @@ describe('icsUi', () => {
       name: 'Mein Labor',
       workspace_ids: ['w1'],
       mine: false,
+      for_me: false,
       details: true,
       locale: 'de',
     });
     await vi.waitFor(() => expect(title(view.root)).toBe('Ihre Kalender-Adresse'));
+  });
+
+  it('has the person’s own bookings only while “Only my bookings” is on, not what they made for others', async () => {
+    const view = await subscribing({ actions: ['book'] });
+    expect(checkboxes(view.root)).toEqual(['Only my bookings', 'Show details']); // no question they can't have
+    expect(await chosen(view)).toEqual({ mine: true, for_me: true });
+  });
+
+  describe('for whoever may book for others', () => {
+    const DESK = ['book', 'book_others'] as const;
+    const ENTERED = 'Also bookings I entered for others';
+
+    it('offers those they entered for others too, off at first', async () => {
+      const view = await subscribing({ actions: DESK });
+      expect(checkboxes(view.root)).toEqual(['Only my bookings', ENTERED, 'Show details']);
+      expect(field(view.root, ENTERED)).toMatchObject({ checked: false, disabled: false });
+      expect(await chosen(view)).toEqual({ mine: true, for_me: true });
+    });
+
+    it('has them with the person’s own when it is on', async () => {
+      const view = await subscribing({ actions: DESK });
+      field(view.root, ENTERED).click();
+      expect(await chosen(view)).toEqual({ mine: true, for_me: false });
+    });
+
+    it('can’t be changed while everyone’s bookings are asked for, and doesn’t count then', async () => {
+      const view = await subscribing({ actions: DESK });
+      const [mine, entered] = [field(view.root, 'Only my bookings'), field(view.root, ENTERED)];
+      mine.click();
+      expect([mine.checked, entered.disabled]).toEqual([false, true]);
+      mine.click();
+      expect([mine.checked, entered.disabled]).toEqual([true, false]);
+      mine.click();
+      expect(await chosen(view)).toEqual({ mine: false, for_me: false });
+    });
+
+    it('asks in German', async () => {
+      const view = await subscribing({ actions: DESK, locale: 'de' });
+      expect(checkboxes(view.root)).toEqual([
+        'Nur meine Buchungen',
+        'Auch Buchungen, die ich für andere eingetragen habe',
+        'Details zeigen',
+      ]);
+      button(view.root, 'Abbrechen').click();
+      await view.done;
+    });
   });
 
   it('shows the address once, with a copy button that leaves the dialog open, and a link for calendar apps', async () => {

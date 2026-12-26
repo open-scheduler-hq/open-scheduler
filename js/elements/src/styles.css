@@ -518,6 +518,26 @@
   gap: 8px 12px;
 }
 
+/* A choice about the one above it; quieter while that one leaves nothing to choose. */
+.os-dialog-body .os-dialog-under {
+  margin-inline-start: 1.5em;
+}
+
+.os-dialog-under:has(:disabled) {
+  color: var(--os-text-muted);
+}
+
+/* Its text beside its box, on every line of it: it is long, and a phone is narrow. */
+.os-dialog-under label {
+  display: flex;
+  align-items: baseline;
+  gap: 0.3em;
+}
+
+.os-dialog-under input {
+  flex: none;
+}
+
 .os-dialog-body button {
   min-height: var(--os-control-height, 32px);
   padding: 4px 14px;

@@ -233,6 +233,7 @@ describe('the rooms', () => {
       workspace_ids: [EQUIPMENT_WORKSPACE],
       resource_ids: ['r-ada'],
       mine: true,
+      for_me: true,
       details: false,
       locale: 'en',
     });

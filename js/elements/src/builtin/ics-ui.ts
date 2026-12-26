@@ -32,16 +32,33 @@ export const icsUi: UiPlugin = {
   },
 };
 
+/** What the dialog chose for a feed. */
+interface Choice {
+  readonly name: string;
+  /** Only bookings the person is involved in; off, everyone's. */
+  readonly mine: boolean;
+  /** Only the person's own: not what they entered for others. */
+  readonly forMe: boolean;
+  readonly details: boolean;
+}
+
 /**
  * Asks for the feed's name (by default the workspace's), "Only my bookings" (on) and "Show details" (off: busy/free),
- * makes the feed of this workspace in the view's language, and shows its address. A refusal or a failed request is
- * told in a toast; Cancel makes nothing.
+ * makes the feed of this workspace in the view's language, and shows its address. "Only my bookings" are the person's
+ * own; who may book for others can add those they entered for others (off), while it is on. A refusal or a failed
+ * request is told in a toast; Cancel makes nothing.
  */
 async function subscribe(ctx: ViewContext): Promise<void> {
   const fallback = ctx.workspace?.name || ctx.t('ui.ics.default_name');
   const name = textField(fallback);
   name.maxLength = MAX_NAME;
   const mine = checkbox(true);
+  const entered = checkbox(false);
+  mine.addEventListener('change', () => {
+    entered.disabled = !mine.checked; // everyone's bookings have them anyway
+  });
+  const under = labelled(ctx.t('ui.ics.entered'), entered);
+  under.className = 'os-dialog-under';
   const details = checkbox(false);
   const answer = await ctx.dialog({
     title: ctx.t('ui.ics.title'),
@@ -49,6 +66,7 @@ async function subscribe(ctx: ViewContext): Promise<void> {
       ctx.t('ui.ics.intro'),
       labelled(ctx.t('ui.name'), name),
       labelled(ctx.t('ui.ics.mine'), mine),
+      ...(ctx.actions.includes('book_others') ? [under] : []),
       labelled(ctx.t('ui.ics.details'), details),
     ],
     actions: [
@@ -57,7 +75,12 @@ async function subscribe(ctx: ViewContext): Promise<void> {
     ],
   });
   if (answer !== 'create') return;
-  const address = await makeFeed(ctx, name.value.trim() || fallback, mine.checked, details.checked);
+  const address = await makeFeed(ctx, {
+    name: name.value.trim() || fallback,
+    mine: mine.checked,
+    forMe: mine.checked && !entered.checked,
+    details: details.checked,
+  });
   if (typeof address !== 'string') {
     ctx.toast(ctx.translator.formatProblem(address), 'error');
     return;
@@ -66,10 +89,11 @@ async function subscribe(ctx: ViewContext): Promise<void> {
 }
 
 /** The new feed's address, or why there is none. */
-async function makeFeed(ctx: ViewContext, name: string, mine: boolean, details: boolean): Promise<string | Problem> {
+async function makeFeed(ctx: ViewContext, choice: Choice): Promise<string | Problem> {
+  const { name, mine, forMe, details } = choice;
   try {
     const answer = await ctx.client.POST(FEEDS, {
-      body: { name, workspace_ids: [ctx.workspaceId], mine, details, locale: ctx.translator.locale },
+      body: { name, workspace_ids: [ctx.workspaceId], mine, for_me: forMe, details, locale: ctx.translator.locale },
     });
     return answer.data === undefined
       ? problemFromResponse(answer.response, answer.error)

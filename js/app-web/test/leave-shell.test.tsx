@@ -102,6 +102,15 @@ describe('Leave’s words', () => {
     expect(leaveRegistry(base)).toBe(forked); // the same one each time, so the elements don't start over
   });
 
+  it.each([
+    ['en', 'Only my leave', 'Also leave I recorded for others'],
+    ['de', 'Nur meine Abwesenheiten', 'Auch Abwesenheiten, die ich für andere eingetragen habe'],
+  ] as const)('ask whose leave a calendar feed has, in %s', (language, mine, entered) => {
+    const registry = leaveRegistry(createRegistry());
+    const { t } = createTranslator(language, { messages: pluginMessages(registry, server, language) });
+    expect([t('ui.ics.mine'), t('ui.ics.entered')]).toEqual([mine, entered]);
+  });
+
   it.each(['en', 'de'] as const)('replace existing %s texts, with arguments those have', (language) => {
     const words = leaveWords(language);
     expect(Object.keys(words).length).toBeGreaterThan(30);

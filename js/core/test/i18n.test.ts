@@ -236,6 +236,7 @@ const UI = [
   'ui.ics.title',
   'ui.ics.intro',
   'ui.ics.mine',
+  'ui.ics.entered',
   'ui.ics.details',
   'ui.ics.create',
   'ui.ics.default_name',
