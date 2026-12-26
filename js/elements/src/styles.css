@@ -28,8 +28,8 @@
 /* The look's own properties (M11 spec §4) are not set here: `--os-radius`, `--os-control-height`,
    `--os-control-border`, `--os-button-border`, `--os-field`, `--os-ground`, `--os-accent`, `--os-accent-text`,
    `--os-label-size`, `--os-label-weight`, `--os-row-height`, `--os-bar-radius`, `--os-bar-tint`,
-   `--os-bar-tint-hover`, `--os-bar-edge`, `--os-bar-reach`, `--os-bar-name-position`, `--os-day-step` (os-timeline.ts
-   reads that one) and `--os-form-head`.
+   `--os-bar-tint-hover`, `--os-bar-edge`, `--os-bar-reach`, `--os-bar-name-position`, `--os-day-step`,
+   `--os-day-width` (os-timeline.ts reads those two) and `--os-form-head`.
    Each has its default where it's used, as the parts differ, so a page that sets none sees no change
    (js/e2e/tests/look.spec.ts holds the values from before). Where Bryntum or the browser has the default, a rule falls
    back to theirs: `inherit` takes the value from the element around it, `revert` the browser's own look, and a helper

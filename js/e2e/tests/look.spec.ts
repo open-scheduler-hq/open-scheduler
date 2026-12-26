@@ -8,7 +8,7 @@
  * says nothing.
  */
 import { expect, type Locator, type Page, test } from '@playwright/test';
-import { box, center, open, openForm, openPage, sheet, THIS_WEEK } from './helpers';
+import { booked, box, center, dressedFrom, open, openForm, openPage, sheet, THIS_WEEK } from './helpers';
 
 const CALENDAR_WEEK = 'view=week&date=2026-12-14&resources=';
 const BALANCES_DAY = 'date=2026-02-01';
@@ -544,34 +544,6 @@ test('rows follow --os-row-height as it changes, and are as high as before witho
   await expect.poll(() => rowHeight(page, 'os-list')).toBe(45);
 });
 
-/** The first of `resource`'s bookings in the read is replaced by one for each of `times`, on its row alone. */
-async function booked(page: Page, times: readonly (readonly [start: string, end: string])[]): Promise<void> {
-  await page.route('**/timeline?*', async (route) => {
-    const response = await route.fetch();
-    const read = (await response.json()) as { bookings: Record<string, unknown>[]; blocked_periods: unknown[] };
-    const sample = read.bookings[0];
-    if (sample)
-      read.bookings = times.map(([start, end], at) => {
-        const id = `00000000-0000-4000-8000-00000000000${at}`;
-        return { ...sample, id, start, end, name: `Booking number ${at}`, series_id: null, recurrence_id: null };
-      });
-    read.blocked_periods = [];
-    await route.fulfill({ response, json: read });
-  });
-}
-
-/** The page's rule from its first paint on, as a stylesheet of its own would have it. */
-async function dressedFrom(page: Page, look: Record<string, string>): Promise<void> {
-  const css = `os-timeline { ${Object.entries(look)
-    .map(([name, value]) => `${name}: ${value};`)
-    .join(' ')} }`;
-  await page.addInitScript((text) => {
-    const style = document.createElement('style');
-    style.textContent = text;
-    document.addEventListener('DOMContentLoaded', () => document.head.append(style));
-  }, css);
-}
-
 const bars = (page: Page) => timeline(page, '.b-sch-event-wrap:not(.b-released)');
 
 /** Where the days' lines end and where the off-time's edges are, for the off-time all on screen, in whole pixels. */
@@ -611,6 +583,53 @@ test('with --os-day-step a month’s off-time starts and ends on a day’s line,
   await expect(timeline(page, '.os-range-off').first()).toBeAttached();
   const week = await shading(page);
   expect(week.edges.some((edge) => !week.lines.includes(edge))).toBe(true);
+});
+
+/** Once signed in: how wide the head's lowest row draws its cells in `view`, and the only bar, to a tenth of a pixel. */
+async function widths(page: Page, view: string, look: Record<string, string> = {}) {
+  await page.goto('/?locale=en&view=year&date=2026-12-16');
+  await page.locator('os-timeline').evaluate((element, properties) => {
+    for (const [name, value] of Object.entries(properties)) (element as HTMLElement).style.setProperty(name, value);
+  }, look);
+  if (view !== 'year') await timeline(page, '[name="view"]').selectOption(view);
+  await expect(bars(page).first()).toBeAttached();
+  await page.waitForTimeout(600); // the view stands still
+  const cells = timeline(page, '.b-sch-header-row.b-lowest .b-sch-header-time-axis-cell');
+  const drawn = await cells.evaluateAll((found) => found.map((cell) => cell.getBoundingClientRect().width));
+  expect(drawn.length).toBeGreaterThan(2);
+  const unlike = drawn.filter((width) => Math.abs(width - (drawn[1] ?? 0)) > 0.1);
+  expect(unlike, `cells of one width in the ${view}`).toEqual([]);
+  const tenths = (width: number) => Math.round(width * 10) / 10;
+  return { cell: tenths(drawn[1] ?? 0), bar: tenths((await box(bars(page))).width) };
+}
+
+const AN_HOUR = [['2026-12-16T09:00:00Z', '2026-12-16T10:00:00Z']] as const;
+
+// Without it, a bar of an hour is 6 px in both: Bryntum draws none narrower. A least width never makes a day narrower.
+for (const [view, own, narrow] of [
+  ['week', 100, 100],
+  ['month', 40, 60],
+] as const)
+  test(`with --os-day-width the days of a ${view} are at least so wide, and an hour’s bar with them`, async ({
+    page,
+  }) => {
+    await booked(page, AN_HOUR);
+    await open(page, THIS_WEEK);
+    expect(await widths(page, view)).toEqual({ cell: own, bar: 6 });
+    expect(await widths(page, view, { '--os-day-width': '288px' })).toEqual({ cell: 288, bar: 12 });
+    expect(await widths(page, view, { '--os-day-width': '60px' })).toEqual({ cell: narrow, bar: 6 });
+  });
+
+test('--os-day-width leaves a day and a year alone, and a page’s own rule holds from the first paint on', async ({
+  page,
+}) => {
+  await booked(page, AN_HOUR);
+  await open(page, THIS_WEEK);
+  for (const view of ['day', 'year'])
+    expect(await widths(page, view, { '--os-day-width': '288px' })).toEqual(await widths(page, view));
+  await dressedFrom(page, { '--os-day-width': '288px' });
+  await page.goto('/?locale=en&view=week&date=2026-12-16');
+  await expect.poll(async () => Math.round((await box(bars(page))).width)).toBe(12);
 });
 
 test('with --os-bar-name-position: sticky a bar’s name stays in view as its start is scrolled away', async ({

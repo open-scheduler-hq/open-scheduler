@@ -2,8 +2,8 @@
  * The rooms' timeline (M10 spec §6.3): "Timeline" beside "Calendar" on Rooms shows every meeting room as a row and no
  * other item. In an organization of its own, open all week, once in English on a desktop, where drawing on the second
  * room's row books that room, and once in German on a phone, where "Book" does. The bookings are a day or more ahead,
- * so the test doesn't depend on the day or the hour it runs. The week also opens at today in a tab that was in the
- * background while it was drawn.
+ * so the test doesn't depend on the day or the hour it runs. The timeline opens in a day; its week draws an hour 12 px
+ * wide, and opens at today, in a tab that was in the background while it was drawn too.
  */
 import type { Locator, Page } from '@playwright/test';
 import { inBackground } from '../background';
@@ -58,15 +58,14 @@ async function fits(page: Page): Promise<void> {
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
 }
 
-/** Today's cell of the week, on screen and as wide as a day of a week is. */
+/** Today's cell of the week, 12 px an hour: all of it on screen, or its first hours where the rows have less room. */
 async function showsToday(page: Page): Promise<void> {
   const today = await dayCell(page, todayHere());
   const axis = await page.locator('os-timeline .b-grid-sub-grid-normal').boundingBox();
   if (!axis) throw new Error('no time axis');
-  expect(today.width).toBeGreaterThan(80);
-  expect(today.width).toBeLessThan(200);
+  expect(Math.round(today.width)).toBe(288);
   expect(today.x).toBeGreaterThanOrEqual(axis.x - 1);
-  expect(today.x + today.width).toBeLessThanOrEqual(axis.x + axis.width + 1);
+  expect(today.x + Math.min(today.width, axis.width)).toBeLessThanOrEqual(axis.x + axis.width + 1);
 }
 
 /**
@@ -125,10 +124,20 @@ for (const run of RUNS) {
       await expect(treeRows(page)).toHaveText([site, ...ROOMS]);
       await fits(page);
 
-      // A week, named by no address: today is on screen, and the address keeps no other day.
-      if (!desktop) await button('app.equipment.rooms.week').click();
-      await expect(async () => showsToday(page)).toPass({ timeout: 10_000 });
+      // It opens in a day, which nobody picked: the calendar keeps its own.
+      const [aDay, aWeek] = [button('app.equipment.rooms.day'), button('app.equipment.rooms.week')];
+      await expect(aDay).toHaveAttribute('aria-pressed', 'true');
       await page.waitForTimeout(500); // as long as the timeline takes to say that it moved
+      expect(new URL(page.url()).searchParams.get('view')).toBeNull();
+      await button('app.equipment.rooms.calendar').click();
+      await expect(desktop ? aWeek : aDay).toHaveAttribute('aria-pressed', 'true');
+      await timeline.click();
+      await expect(aDay).toHaveAttribute('aria-pressed', 'true');
+
+      // A week, its day named by no address: today is on screen, and the address keeps no other day.
+      await aWeek.click();
+      await expect(async () => showsToday(page)).toPass({ timeout: 10_000 });
+      await page.waitForTimeout(500);
       expect(new URL(page.url()).searchParams.get('date') ?? todayHere()).toBe(todayHere());
 
       const day = addDays(todayHere(), 1);
@@ -162,7 +171,22 @@ for (const run of RUNS) {
       expect(made?.resources.map((item) => item.resource_id)).toEqual([rooms[1]]);
       const time = new Intl.DateTimeFormat('en-GB', { timeZone: ZONE, timeStyle: 'short' });
       expect(time.format(new Date(made?.start ?? ''))).toBe(desktop ? '08:15' : '09:00');
-      if (desktop) await expect(barOf(page, made?.id ?? '')).toBeVisible();
+      if (desktop) {
+        const bar = barOf(page, made?.id ?? '');
+        await expect(bar).toBeVisible();
+        // Half an hour of a week has no room for a name: the pointer beside the bar gets it, here whose booking it is.
+        await aWeek.click();
+        const tip = page.locator('os-timeline .b-sch-event-tooltip');
+        await expect(async () => {
+          const found = await bar.boundingBox();
+          if (!found || found.width > 8) throw new Error('not in the week yet');
+          const [x, y] = [found.x + found.width / 2, found.y + found.height / 2];
+          await page.mouse.move(x, y - 60);
+          await page.mouse.move(x + 7, y);
+          await expect(tip).toContainText(PEOPLE.alice.name, { timeout: 1_000 });
+        }).toPass({ timeout: 15_000 });
+        await expect(tip).toContainText('8:15 – 8:45 AM');
+      }
 
       // The page opens the way it was left: by its address, and without one by what the browser remembers.
       await page.reload();

@@ -18,8 +18,9 @@ differently there too: see the end of Changed, and Fixed.
   phone, once signed in, it's in the menu under your initials. Auto, the default, follows your system, and the browser
   remembers your choice.
 - **Equipment & rooms: Rooms has a timeline.** "Timeline" beside "Calendar" shows all meeting rooms under each other, by
-  day or week, so it's easy to see which is free; drawing on a room's row books it. The browser remembers which of the
-  two you used last.
+  day or week, so it's easy to see which is free; drawing on a room's row books it. It opens in a day. A week has days
+  wide enough to see an hour and to point at it, and scrolls to those that don't fit; a booking's tooltip says whom it
+  is for, to those who may see that. The browser remembers which of the two you used last.
 - **Equipment & rooms: Find & book has a search** by a part of an item's name or place, also in the API: `q` of
   `GET /equipment/find`.
 - **The elements' look can follow your page's**: optional CSS properties on an element's tag set its corners, the
@@ -27,11 +28,12 @@ differently there too: see the end of Changed, and Fixed.
   its rows, the names over the form's fields, and its bars' corners, tint and edge, another workspace's too
   (`--os-radius`, `--os-control-height`, `--os-control-border`, `--os-button-border`, `--os-field`, `--os-ground`,
   `--os-accent`, `--os-accent-text`, `--os-label-size`, `--os-label-weight`, `--os-row-height`, `--os-bar-radius`,
-  `--os-bar-tint`, `--os-bar-tint-hover`, `--os-bar-edge` and `--os-other-tint`). Four more change how a part works: a
+  `--os-bar-tint`, `--os-bar-tint-hover`, `--os-bar-edge` and `--os-other-tint`). Five more change how a part works: a
   bar's name that stays in view when the bar's start is scrolled away (`--os-bar-name-position`), a wider reach for the
-  pointer around a bar of a few pixels (`--os-bar-reach`), off-time drawn in whole days in a month and a year
-  (`--os-day-step`), and a booking form without its title (`--os-form-head`). A page that sets none sees no change. The
-  table is in the guide, under [Themes](docs/getting-started.md#themes).
+  pointer around a bar of a few pixels (`--os-bar-reach`), wider days in the timeline's week and month
+  (`--os-day-width`), off-time drawn in whole days in a month and a year (`--os-day-step`), and a booking form without
+  its title (`--os-form-head`). A page that sets none sees no change. The table is in the guide, under
+  [Themes](docs/getting-started.md#themes).
 - **`os-live-change`**: `<os-timeline>`, `<os-list>` and `<os-calendar>` say when a change has arrived on their
   stream, so a page that shows more beside them reads again without a stream of its own.
 - **`<os-timeline>` can show some of a workspace's resources**: its `resources` attribute, and `<Timeline>`'s prop, name

@@ -195,6 +195,24 @@ describe('the rooms', () => {
     expect(named({ booked_for: 'u-ada' })).toBeNull();
   });
 
+  it('says in a booking’s tooltip whom it is for, when the bar has no room for it; not what the tooltip has', async () => {
+    renderApp('/o/a/equipment/calendar', world());
+    await calendar();
+    const registry = seen.props.registry as ReturnType<typeof equipmentRegistry>;
+    const active = new Set(['csv', 'ics', 'open-scheduler-products']);
+    const added = registry.list('tooltipLines', active).filter((item) => item.id.startsWith('app.equipment.rooms.'));
+    expect(added).toHaveLength(1);
+    const lines = (overrides: Partial<Schemas['BookingOut']>, names: Record<string, string> = {}) =>
+      added[0]?.render({
+        booking: equipmentBooking({ booking_type_id: ROOMS.id, ...overrides }),
+        personName: (id: string | null) => (id === null ? '' : (names[id] ?? '')),
+      } as unknown as BookingContext);
+    expect(lines({ description: 'Team sync', booked_for: 'u-ada' }, { 'u-ada': 'Ada' })).toEqual([['', 'Ada']]);
+    expect(lines({ booked_for: null, created_by: 'u-ben' }, { 'u-ben': 'Ben' })).toEqual([['', 'Ben']]);
+    // Nobody the read named.
+    expect(lines({ booked_for: 'u-ada' })).toEqual([]);
+  });
+
   it('keeps the room picked in the address', async () => {
     const view = renderApp('/o/a/equipment/calendar', world());
     await calendar();
@@ -310,7 +328,7 @@ describe('the timeline', () => {
       resources: ALL_ROOMS,
       controls: 'off',
       utilization: 'none',
-      view: 'week',
+      view: 'day',
       date: '2027-03-15',
       timeZone: zone,
       getHeaders: headers,
@@ -321,6 +339,52 @@ describe('the timeline', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Calendar' }));
     await calendar();
     expect(view.location()).toBe('/o/a/equipment/calendar?show=calendar');
+  });
+
+  it('opens in a day until a view is picked, while the calendar opens in a week; the one picked stays in both', async () => {
+    const view = renderApp('/o/a/equipment/calendar', world());
+    await calendar();
+    expect(seen.props.view).toBe('week');
+    const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+    click('Timeline');
+    await timeline();
+    expect([seen.props.view, pressed('Day'), pressed('Week')]).toEqual(['day', 'true', 'false']);
+    expect(screen.getByRole('heading', { level: 2, name: 'Monday, March 15, 2027' })).toBeTruthy();
+    // Moved to another day, by the bar and by a scroll: no view was picked by that.
+    click('Forward');
+    await waitFor(() => expect(seen.props.date).toBe('2027-03-16'));
+    const WEDNESDAY: [string, string] = ['2027-03-16T23:00:00Z', '2027-03-17T23:00:00Z'];
+    moved('day', '2027-03-17', WEDNESDAY, WEDNESDAY);
+    await waitFor(() => expect(seen.props.date).toBe('2027-03-17'));
+    expect(view.location()).toBe('/o/a/equipment/calendar?show=timeline&date=2027-03-17');
+    click('Calendar');
+    await calendar();
+    expect(seen.props).toMatchObject({ view: 'week', date: '2027-03-17' });
+    // Picked: the calendar's week is the timeline's too, and the timeline's day the calendar's.
+    click('Week');
+    click('Timeline');
+    await timeline();
+    expect(seen.props.view).toBe('week');
+    click('Day');
+    await waitFor(() => expect(seen.props.view).toBe('day'));
+    click('Calendar');
+    await calendar();
+    expect(seen.props.view).toBe('day');
+    expect(view.location()).toBe('/o/a/equipment/calendar?show=calendar&date=2027-03-17&view=day');
+  });
+
+  it('opens in a day by its link and as this person’s last choice too; a view in the address wins', async () => {
+    const linked = renderApp('/o/a/equipment/calendar?show=timeline', world());
+    await timeline();
+    expect(seen.props.view).toBe('day');
+    linked.unmount();
+    const again = renderApp('/o/a/equipment/calendar', world());
+    await timeline();
+    expect(seen.props.view).toBe('day');
+    again.unmount();
+    renderApp('/o/a/equipment/calendar?view=week', world());
+    await timeline();
+    expect(seen.props.view).toBe('week');
   });
 
   it('is never drawn without a room to show: naming none would show everything', async () => {

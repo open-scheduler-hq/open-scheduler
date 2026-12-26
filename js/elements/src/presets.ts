@@ -10,15 +10,19 @@ import type { View } from './options';
  */
 export const MIN_YEAR_TICK = 3;
 
-/** The preset for `view`. */
-export function viewPreset(view: View): Record<string, unknown> {
+/** How wide a day of a week and of a month is, in pixels: a week's is Bryntum's own. */
+const WEEK_DAY = 100;
+const MONTH_DAY = 40;
+
+/** The preset for `view`; a week's and a month's days are at least `dayWidth` pixels wide. */
+export function viewPreset(view: View, dayWidth = 0): Record<string, unknown> {
   switch (view) {
     case 'day':
       return { base: 'hourAndDay' };
     case 'week':
-      return { base: 'dayAndWeek' };
+      return { base: 'dayAndWeek', tickWidth: Math.max(WEEK_DAY, dayWidth) };
     case 'month':
-      return { base: 'dayAndMonth', tickWidth: 40 };
+      return { base: 'dayAndMonth', tickWidth: Math.max(MONTH_DAY, dayWidth) };
     case 'year':
       return {
         id: 'os-year',

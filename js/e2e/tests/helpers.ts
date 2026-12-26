@@ -456,3 +456,31 @@ export async function showsAllOf(page: Page, day: string): Promise<void> {
   const [from, to] = await onScreen(page);
   expect(from <= `${day} 00:00` && to >= `${next} 00:00`, `${day} within ${from} to ${to}`).toBe(true);
 }
+
+/** The bookings the timeline reads are replaced by one for each of `times`, all on the row of the first of them. */
+export async function booked(page: Page, times: readonly (readonly [start: string, end: string])[]): Promise<void> {
+  await page.route('**/timeline?*', async (route) => {
+    const response = await route.fetch();
+    const read = (await response.json()) as { bookings: Record<string, unknown>[]; blocked_periods: unknown[] };
+    const sample = read.bookings[0];
+    if (sample)
+      read.bookings = times.map(([start, end], at) => {
+        const id = `00000000-0000-4000-8000-${String(at).padStart(12, '0')}`;
+        return { ...sample, id, start, end, name: `Booking number ${at}`, series_id: null, recurrence_id: null };
+      });
+    read.blocked_periods = [];
+    await route.fulfill({ response, json: read });
+  });
+}
+
+/** The page's rule from its first paint on, as a stylesheet of its own would have it. */
+export async function dressedFrom(page: Page, look: Record<string, string>): Promise<void> {
+  const css = `os-timeline { ${Object.entries(look)
+    .map(([name, value]) => `${name}: ${value};`)
+    .join(' ')} }`;
+  await page.addInitScript((text) => {
+    const style = document.createElement('style');
+    style.textContent = text;
+    document.addEventListener('DOMContentLoaded', () => document.head.append(style));
+  }, css);
+}

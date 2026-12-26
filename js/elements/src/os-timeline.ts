@@ -188,6 +188,8 @@ const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 /** The hour a day opens for that isn't today and whose rows have no opening hours. */
 const MORNING = 8;
+/** The least room to place a period in, in pixels, where the rows have less than a day (`#roomy`). */
+const ROOM = 100;
 /** How often a move to a period scrolls before it leaves the view where it is (`#scrollTo`). */
 const SCROLL_TRIES = 8;
 
@@ -935,7 +937,7 @@ export class OsTimeline extends HTMLElement {
       ...(this.#utilization !== 'off' ? { resourceMargin: STRIP_MARGIN } : {}),
       // The tag's first day (M5 spec §15.2), whatever Bryntum's locale says: its week rows and the week view follow.
       weekStartDay: this.#weekStart(),
-      viewPreset: viewPreset(view),
+      viewPreset: this.#preset(view),
       startDate: visible.start,
       endDate: visible.end,
       visibleDate: { date: visible.start, block: 'start' },
@@ -1321,10 +1323,16 @@ export class OsTimeline extends HTMLElement {
     return new Date(Math.min(visible.start.getTime() + half, visible.end.getTime()));
   }
 
+  /** The scale of `view`, with the days of a week and a month as wide as the page wants them (`--os-day-width`). */
+  #preset(view: View): Record<string, unknown> {
+    return viewPreset(view, pixels(this.#pageValue('--os-day-width')));
+  }
+
   /**
    * Where a week or a month opens: on its first day, or as far on as it takes for `around`, the day it was taken
-   * around, to be on screen, and today where both fit (M5 spec §10). A day opens on its first hour, or as far on as it
-   * takes for the hour that matters (`#hourOf`) and what follows it.
+   * around, to be on screen, and today where both fit (M5 spec §10); on `around` itself where the rows have less room
+   * than a day. A day opens on its first hour, or as far on as it takes for the hour that matters (`#hourOf`) and what
+   * follows it.
    */
   #opensAt(range: Range, around: Date | undefined): Date {
     const scheduler = this.#scheduler;
@@ -1333,7 +1341,7 @@ export class OsTimeline extends HTMLElement {
     const tick = Math.min(scheduler.tickSize, (scheduler.viewPreset as ViewPreset).tickWidth);
     const fits = Math.floor(this.#axisWidth(scheduler) / tick);
     if (this.#view === 'day') return dayOpensAt(range, this.#hourOf(range), fits);
-    return around ? opensAt(range, [this.#now(), around], fits) : range.start;
+    return around ? opensAt(range, [this.#now(), around], this.#roomy(scheduler) ? Math.max(fits, 1) : 0) : range.start;
   }
 
   /** The hour of `day` to have on screen: now, when it's today; else when the first row opens; else the morning. */
@@ -1386,12 +1394,13 @@ export class OsTimeline extends HTMLElement {
   }
 
   /**
-   * Whether the axis has room for a day (a day view: an hour), so a period can be placed on it. A tab opened in the
-   * background may be drawn in a window of a pixel or two. Bryntum lays out no more than a few days around that, shows
-   * others of them once the window has its size, and that isn't the user scrolling on.
+   * Whether the axis has room for a day (a day view: an hour), or for a part of a wide one, so a period can be placed
+   * on it. A tab opened in the background may be drawn in a window of a pixel or two. Bryntum lays out no more than a
+   * few days around that, shows others of them once the window has its size, and that isn't the user scrolling on.
    */
   #roomy(scheduler: Scheduler): boolean {
-    return this.#axisWidth(scheduler) >= Math.min(scheduler.tickSize, (scheduler.viewPreset as ViewPreset).tickWidth);
+    const { tickWidth } = scheduler.viewPreset as ViewPreset;
+    return this.#axisWidth(scheduler) >= Math.min(scheduler.tickSize, tickWidth, ROOM);
   }
 
   /**
@@ -1477,7 +1486,7 @@ export class OsTimeline extends HTMLElement {
     const yearly = view === 'year';
     if (scheduler.infiniteScroll === yearly) scheduler.infiniteScroll = !yearly;
     if (scheduler.suppressFit === yearly) scheduler.suppressFit = !yearly;
-    if (changed) scheduler.viewPreset = { ...viewPreset(view), options: {} };
+    if (changed) scheduler.viewPreset = { ...this.#preset(view), options: {} };
     this.#move++; // an earlier move's second scroll is off
     this.#moving = false;
     const start = this.#opensAt(range, around);
@@ -2220,12 +2229,16 @@ export class OsTimeline extends HTMLElement {
     return value;
   }
 
-  /** With `--os-bar-reach`, a bar narrower than it is marked, with how much of the ground beside it is its own. */
+  /**
+   * With `--os-bar-reach`, a bar no wider than it is marked, with how much of the ground beside it is its own. A bar's
+   * width comes out a little more or less by where it starts, so half a pixel is no difference.
+   */
   #reach({ eventRecord, resourceRecord, renderData }: BarRender): void {
     const reach = pixels(this.#pageValue('--os-bar-reach'));
     const { width, wrapperCls, wrapperStyle } = renderData;
     // Bryntum hands on a list of classes and a text of styles; its types also name what a renderer may put instead.
-    if (width >= reach || typeof wrapperCls === 'string' || typeof wrapperStyle !== 'string') return;
+    if (reach === 0 || width > reach + 0.5) return;
+    if (typeof wrapperCls === 'string' || typeof wrapperStyle !== 'string') return;
     const bar = spanOf(eventRecord);
     if (!(bar.end > bar.start)) return;
     const beside = this.#groundOf(resourceRecord)(bar);

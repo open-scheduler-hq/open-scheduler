@@ -5,11 +5,13 @@
  * - The rooms are the items of the categories whose preset is a room, by site (the tree's top groups, in its order;
  *   a room in no site first), then name. A room retired before Equipment's today isn't offered (§3.15). The address
  *   keeps the room, the view, the day and which of the two shows (`?room=&view=&date=&show=`); without them: the first
- *   room, a week (a day on a phone), Equipment's today, and the one this person had last in this browser, at first the
- *   calendar.
+ *   room, the view each opens in (the timeline a day; the calendar a week, on a phone a day), Equipment's today, and
+ *   the one this person had last in this browser, at first the calendar. Only a view someone picks is kept, for both.
  * - Their own controls are off: the page's bar has the room, Today, Back, Forward, Day and Week, and names the
  *   period, a week from the locale's first day as their weeks start. The plugins' toolbar buttons (Export
- *   CSV, Subscribe) don't show either. A booking is named by its note, else by its person, else its category.
+ *   CSV, Subscribe) don't show either. A booking is named by its note, else by its person, else its category; its
+ *   tooltip says the person too.
+ * - The timeline's week has days wide enough to see an hour and to hit it, and scrolls to the ones that don't fit.
  * - The timeline's rows are the rooms the list offers, under their sites. The list then says which room "Book" means:
  *   the way in for the keyboard and for phones, in both.
  * - Drawing opens Equipment's booking dialog for the room, the times rounded to its category's step in Equipment's zone
@@ -29,9 +31,11 @@ import Typography from '@mui/material/Typography';
 import {
   type BarNameContribution,
   type Booking,
+  type BookingContext,
   dateFormat,
   type Problem,
   type Registry,
+  type TooltipLinesContribution,
   weekStartDay,
 } from '@open-scheduler/core';
 import { Timeline } from '@open-scheduler/react';
@@ -68,6 +72,9 @@ type RoomsView = (typeof VIEWS)[number];
 const SHOWS = ['calendar', 'timeline'] as const;
 type RoomsShow = (typeof SHOWS)[number];
 
+/** A day of the timeline's week: 12 px for an hour. */
+const DAY_WIDTH = '288px';
+
 const HOUR_MS = 3_600_000;
 const MINUTE_MS = 60_000;
 const DAY_MINUTES = 1440;
@@ -103,23 +110,32 @@ export function roomsOf(tree: EquipmentTree, data: EquipmentData, today: string,
     .sort((a, b) => rank(a) - rank(b) || collator.compare(a.name, b.name) || (a.id < b.id ? -1 : 1));
 }
 
-/**
- * A room's booking on the calendar says what it is for: its note, else whom it is for (or who made it) when the read
- * named them, which it does only for people the reader may see; else its category names it.
- */
+/** Whom a booking is for, or who made it, when the read named them: it does only for people the reader may see. */
+const whose = ({ booking, personName }: BookingContext): string => personName(booking.booked_for ?? booking.created_by);
+
+/** A room's booking says what it is for: its note, else whom it is for; else its category names it. */
 const ROOM_NAME: BarNameContribution = {
   id: 'app.equipment.rooms.name',
   plugin: 'app',
-  render: ({ booking, personName }) =>
-    booking.description?.trim() || personName(booking.booked_for ?? booking.created_by) || null,
+  render: (context) => context.booking.description?.trim() || whose(context) || null,
+};
+
+/** Its tooltip has the category, the times and the note already: the person is what a bar without room can't say. */
+const ROOM_PERSON: TooltipLinesContribution = {
+  id: 'app.equipment.rooms.person',
+  plugin: 'app',
+  render: (context) => {
+    const person = whose(context);
+    return person ? [['', person]] : [];
+  },
 };
 
 const registries = new WeakMap<Registry, Registry>();
 
 /**
- * `base` with Equipment's words, a booking named by `ROOM_NAME`, and without the calendar's toolbar buttons: Rooms is
- * for booking, and the bookings' export and calendar feeds are elsewhere. One per `base`, so the calendar doesn't
- * start over with each render.
+ * `base` with Equipment's words, a booking named by `ROOM_NAME` and `ROOM_PERSON`, and without the calendar's toolbar
+ * buttons: Rooms is for booking, and the bookings' export and calendar feeds are elsewhere. One per `base`, so the
+ * calendar doesn't start over with each render.
  */
 export function roomsRegistry(base: Registry): Registry {
   const found = registries.get(base);
@@ -130,7 +146,8 @@ export function roomsRegistry(base: Registry): Registry {
     list(point, active) {
       if (point === 'toolbarActions') return [];
       const listed = words.list(point, active);
-      return point === 'barName' ? ([ROOM_NAME, ...listed] as unknown as typeof listed) : listed;
+      const own = point === 'barName' ? [ROOM_NAME] : point === 'tooltipLines' ? [ROOM_PERSON] : [];
+      return own.length > 0 ? ([...own, ...listed] as unknown as typeof listed) : listed;
     },
   };
   registries.set(base, made);
@@ -257,13 +274,14 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; t
   const { data, rooms, today } = props;
   const [search, setSearch] = useSearchParams();
   const room = rooms.find((item) => item.id === search.get('room')) ?? (rooms[0] as Room);
-  const asked = search.get('view');
-  const view: RoomsView = VIEWS.find((item) => item === asked) ?? (narrow ? 'day' : 'week');
   const date = linkedDay(`?${search.toString()}`) ?? today;
   const user = session?.user.id ?? '';
   const place = { page: 'rooms', user, workspace: props.workspace };
   const askedShow = SHOWS.find((item) => item === search.get('show'));
   const show: RoomsShow = askedShow ?? readRemembered(browserStorage(), place, SHOWS) ?? 'calendar';
+  const asked = search.get('view');
+  // A day of the timeline says which room is free; a week of the calendar, when one room is.
+  const view: RoomsView = VIEWS.find((item) => item === asked) ?? (show === 'timeline' || narrow ? 'day' : 'week');
   const [booking, setBooking] = useState<Asked | null>(null);
   const [done, setDone] = useState<{ booking: Booking; name: string } | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -325,7 +343,8 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; t
     // The day asked for stays the day while the timeline has it on screen: Day opens it, and Forward counts from it.
     // Once scrolled away from, the first day on screen is: the timeline stands there, so naming it moves nothing.
     if (show === 'timeline' && next === view && stillShown(date, event.detail, data.zone)) return;
-    go({ view: next, date: event.detail.date });
+    // Only another view is a choice of one: a move in the view that shows by itself doesn't keep it.
+    go(next === view ? { date: event.detail.date } : { view: next, date: event.detail.date });
   };
   const changed = () => setRefusal(null);
   const common = {
@@ -450,6 +469,7 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; t
             height: { xs: 'calc(100dvh - 21rem)', sm: 'calc(100dvh - 20rem)' },
             minHeight: '24rem',
             '& > os-calendar, & > os-timeline': { display: 'block', height: '100%' },
+            '& > os-timeline': { '--os-day-width': DAY_WIDTH },
           }}
         >
           {show === 'timeline' ? (

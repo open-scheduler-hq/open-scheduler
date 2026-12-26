@@ -54,10 +54,11 @@ const LOOK = [
   '--os-bar-reach',
   '--os-bar-name-position',
   '--os-day-step',
+  '--os-day-width',
   '--os-form-head',
 ];
-/** The shading is drawn in pixels, so the timeline reads this one itself. */
-const READ = ['--os-day-step'];
+/** The days and their shading are drawn in pixels, so the timeline reads these itself. */
+const READ = ['--os-day-step', '--os-day-width'];
 
 describe('the look’s properties', () => {
   it('are never set by an element, so each part keeps its own default until the page says otherwise', () => {
