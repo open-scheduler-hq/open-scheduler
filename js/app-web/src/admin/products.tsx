@@ -97,7 +97,9 @@ function Offer(props: { organization: string; product: ProductStateOut; changed(
   return (
     <ProductCard name={name} description={keyOrText(t, product.description)} heading="h2">
       <Foot>
-        <Tag tone={product.added && product.enabled ? 'success' : undefined}>{status}</Tag>
+        <Tag wrap tone={product.added && product.enabled ? 'success' : undefined}>
+          {status}
+        </Tag>
         {!product.added && (
           <Button variant="contained" color="primary" onClick={() => setAdding(true)}>
             {t('app.products.add')}

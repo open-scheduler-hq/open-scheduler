@@ -97,6 +97,24 @@ describe('the profile', () => {
     expect(seen[0]?.body).toEqual({ locale: 'de', time_zone: 'Europe/Vienna' });
   });
 
+  it('says that a new language is saved in that language', async () => {
+    let locale = 'en';
+    renderApp('/settings/profile', {
+      ...api({
+        'GET /api/app/v1/session': () => json(sessionOut({ user: { ...sessionOut().user, locale } })),
+        'GET /api/app/v1/me': () => json(me({ locale })),
+        'PATCH /api/app/v1/me': () => {
+          locale = 'de';
+          return json(me({ locale }));
+        },
+      }),
+    });
+    fireEvent.change(await screen.findByLabelText('Language'), { target: { value: 'de' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Gespeichert.')).toBeTruthy();
+    expect(screen.queryByText('Saved.')).toBeNull();
+  });
+
   it("keeps a stored language and time zone it doesn't list, and offers them", async () => {
     vi.spyOn(Intl, 'supportedValuesOf').mockReturnValue(['Europe/Berlin']);
     const seen: FakeRequest[] = [];

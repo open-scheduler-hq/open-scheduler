@@ -64,7 +64,8 @@ export function ProfilePage() {
   const { reload } = useSession();
   const confirm = useConfirm();
   const state = useApi((signal) => unwrap(app.GET('/v1/me', { signal })), [app]);
-  const [note, setNote] = useState<string | null>(null);
+  // Its code, not its words: after a change of the language it is said in the new one.
+  const [note, setNote] = useState<{ code: string; email?: string } | null>(null);
   const [refusal, setRefusal] = useState<Problem | null>(null);
   const me = state.data;
 
@@ -78,20 +79,20 @@ export function ProfilePage() {
     if ((text('time_zone') || null) !== me.time_zone) changed.time_zone = text('time_zone') || null;
     if (text('email') !== me.email) changed.email = text('email');
     if (Object.keys(changed).length === 0) {
-      setNote(t('app.profile.unchanged'));
+      setNote({ code: 'app.profile.unchanged' });
       return;
     }
     await confirm(() => unwrap(app.PATCH('/v1/me', { body: changed })));
-    setNote(changed.email ? t('app.profile.emailSent', { email: changed.email }) : t('app.profile.saved'));
     state.reload();
     await reload();
+    setNote(changed.email ? { code: 'app.profile.emailSent', email: changed.email } : { code: 'app.profile.saved' });
   };
 
   const verify = async () => {
     setRefusal(null);
     try {
       await unwrap(app.POST('/v1/me/verify-email'));
-      setNote(t('app.profile.verifySent', { email: me?.email ?? '' }));
+      setNote({ code: 'app.profile.verifySent', email: me?.email ?? '' });
     } catch (error) {
       const found = problemOf(error);
       if (!found.handled) setRefusal(found.problem);
@@ -101,7 +102,7 @@ export function ProfilePage() {
   const browser = { value: '', label: t('app.profile.browsers') };
   return (
     <Page title={t('app.settings.profile')}>
-      <StatusLine>{note}</StatusLine>
+      <StatusLine>{note && t(note.code, { email: note.email ?? '' })}</StatusLine>
       <Loaded loading={state.loading && !me} problem={state.problem} reload={state.reload}>
         {me && (
           <Stack>

@@ -51,6 +51,13 @@ describe('Admin → Products', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
+  it('says all of what a product switched off is, also where the line is short', async () => {
+    const more = { 'GET /api/app/v1/products': () => json([{ ...DESKS, enabled: false }]) };
+    renderApp('/o/a/admin/products', world({ tenantAdmin: true, more }));
+    const said = await screen.findByText('Switched off: its pages are hidden, its data stays.');
+    expect(getComputedStyle(said).whiteSpace).toBe('normal'); // a chip's words are cut off otherwise
+  });
+
   it('says in the dialog why the data can’t be deleted, and lets the person try again', async () => {
     let denied = true;
     const api = world({

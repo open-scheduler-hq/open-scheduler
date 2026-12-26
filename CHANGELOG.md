@@ -104,6 +104,11 @@ differently there too: see the end of Changed, and Fixed.
 - **For those who run a product or the organization**, a row or an entry with more than two actions has them in one
   "Actions" menu, as in the Catalogue, where a category's CSV files are there too. The import in People shows the code
   of a refused row's reason that the app has no words for.
+- **Webhooks say how they're doing**: the list has each one's last delivery, and "Send a ping" waits for the ping and
+  says whether it was delivered. Of the events to choose from, bookings and series come first.
+- **Locations name their public holidays** ("Public holidays: Germany, Bayern") instead of a region's code. A new
+  location's time zone follows its country, where that has only one, until you choose it.
+- **An invitation left out for want of an email address** leads to the person's page, where you can add it.
 - **The timeline and the calendar match the app's new look**, and are clearer in the dark, where bars were dim: more of
   a type's color in its bars, and an edge at their start. A short booking in a week is drawn in full color and easy to
   point at, a long one keeps its name in view as you scroll, and a month's weekends are whole days.
@@ -184,6 +189,8 @@ differently there too: see the end of Changed, and Fixed.
   the name of whoever works at the desk.
 - A product's workspace opened by a link that books there or opens an assistant's proposal shows its own product in the
   header and the navigation. They named the product used last: "Leave" over Equipment & rooms.
+- **"Saved." comes in the language just chosen** in your profile, no longer in the one before, and a product that is
+  switched off says so in full on a narrow screen.
 - **The mouse wheel no longer changes a number field** that has the focus: it scrolls. A number could change without
   being seen, in the app and in `<os-booking-form>`.
 - Buttons that are switched off can be read: their text was too faint.
