@@ -132,6 +132,21 @@ describe('useFocusRow', () => {
     expect(document.activeElement).toBe(opener);
   });
 
+  it('goes to that line too when the row can’t take the focus, as in a part that is folded', async () => {
+    const ways = world({ line: true });
+    await saving();
+    await closes(ways);
+    // A browser gives nothing the focus that is `visibility: hidden`; happy-dom does.
+    const focus = HTMLElement.prototype.focus;
+    const refuses = vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (this: HTMLElement, options) {
+      if (this.textContent !== 'Cem') focus.call(this, options);
+    });
+    act(() => ways.shows());
+    refuses.mockRestore();
+    expect(row('Cem')).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByText('Added Cem.'));
+  });
+
   it('goes to the line that says what was done when the list doesn’t show the row', async () => {
     const ways = world({ without: true, line: true });
     await saving();
