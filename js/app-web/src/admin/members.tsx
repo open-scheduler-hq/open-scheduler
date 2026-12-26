@@ -224,6 +224,7 @@ export function MembersPage() {
         label={t('app.members.makeAdmin')}
         question={question.join(' ')}
         confirm={t('app.members.makeAdminConfirm')}
+        no={t('app.no')}
         onConfirm={() => void makeAdmin(member, adminRole)}
       />
     );

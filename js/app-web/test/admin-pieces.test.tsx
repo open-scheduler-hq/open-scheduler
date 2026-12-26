@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Checkboxes, checked } from '../src/admin/checkboxes';
 import { EntryActions } from '../src/admin/entry-actions';
-import { AdminList, CutNotice, RowActions } from '../src/admin/list';
+import { AdminList, CutNotice, RowActions, RowRefusal } from '../src/admin/list';
 import { PersonPicker } from '../src/admin/person-picker';
 import { ApiProblem } from '../src/api/problems';
 import type { PersonOut } from '../src/api/types';
@@ -183,6 +183,43 @@ describe('RowActions', () => {
     expect(remove).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
     expect(document.activeElement).toBe(toggle);
+  });
+
+  it('names the answer that changes nothing where there is nothing to keep, in the menu as beside the button', async () => {
+    const give = <ConfirmButton label="Give" confirm="Yes, give it" no="No" onConfirm={() => undefined} />;
+    renderTree(
+      '/',
+      api(),
+      <>
+        {give}
+        <RowActions name="Bob" menu>
+          {give}
+        </RowActions>
+      </>,
+    );
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Give' }));
+    expect(screen.queryByRole('button', { name: 'Keep it' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'No' }));
+    // One action alone is an entry of a menu too, where the list's other rows have more.
+    await user.click(screen.getByRole('button', { name: 'Actions for Bob' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Give' }));
+    expect(screen.queryByRole('menuitem', { name: 'Keep it' })).toBeNull();
+    await user.click(screen.getByRole('menuitem', { name: 'No' }));
+    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Give' }));
+  });
+});
+
+describe('RowRefusal', () => {
+  it('comes into view, and to where it stays clear of the bars: a row may stand at the window’s foot', async () => {
+    const shown = vi.spyOn(Element.prototype, 'scrollIntoView');
+    renderPart(<RowRefusal>Not this one.</RowRefusal>);
+    const refusal = await screen.findByRole('alert');
+    expect(shown.mock.instances).toEqual([refusal]);
+    expect(shown.mock.calls).toEqual([[{ block: 'nearest' }]]);
+    // The frame gives the margins to what has an id.
+    expect(refusal.id).not.toBe('');
+    shown.mockRestore();
   });
 });
 

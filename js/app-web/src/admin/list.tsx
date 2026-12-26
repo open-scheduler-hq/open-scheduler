@@ -113,10 +113,21 @@ export function CutNotice(props: { cut: boolean | undefined; problem: Problem | 
   return <Notice kind="warning">{t('app.admin.catalogCut')}</Notice>;
 }
 
-/** Why a row's action was refused, under its buttons. */
+/** Why a row's action was refused, under its buttons; it comes into view, as the row may stand at the window's foot. */
 export function RowRefusal(props: { children: ReactNode }) {
+  const id = useId(); // what has one keeps clear of the bars (`shell/frame.tsx`)
+  const line = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    line.current?.scrollIntoView({ block: 'nearest' });
+  }, []);
   return (
-    <Typography role="alert" variant="body2" sx={{ mt: 0.75, color: 'error.main', whiteSpace: 'normal' }}>
+    <Typography
+      ref={line}
+      id={id}
+      role="alert"
+      variant="body2"
+      sx={{ mt: 0.75, color: 'error.main', whiteSpace: 'normal' }}
+    >
       {props.children}
     </Typography>
   );
@@ -140,7 +151,7 @@ export function ConfirmEntry(
   },
 ) {
   // What a menu gives its entries (the focus when it opens on them) goes on to the one shown.
-  const { label, confirm, blocked, disabled = false, onConfirm, close, ...rest } = props;
+  const { label, confirm, blocked, no, disabled = false, onConfirm, close, ...rest } = props;
   const { question: asked, ...entry } = rest;
   const question = blocked ?? asked;
   const { t } = useI18n();
@@ -195,7 +206,7 @@ export function ConfirmEntry(
           setAsking(false);
         }}
       >
-        {t('app.keep')}
+        {no ?? t('app.keep')}
       </MenuItem>
     </>
   );

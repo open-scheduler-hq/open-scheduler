@@ -277,6 +277,7 @@ describe('the administrators', () => {
     expect(asked()).toMatch(/^Dave gets the role “Owner” for the whole organization/);
     expect(asked()).toMatch(/members, products, locations, roles and settings/);
     expect(asked()).toMatch(/also see private details/);
+    expect(menuEntry('No')).toBeTruthy();
     expect(sent(app.requests, 'POST', '/api/v1/role-assignments')).toHaveLength(0);
     await pressInMenu('Yes, make them an administrator');
     expect(await screen.findByText('Dave administers the organization now.')).toBeTruthy();

@@ -14,6 +14,8 @@ export function ConfirmButton(props: {
   confirm: string;
   /** What the answer does, said beside the question (a tree entry's removal). */
   question?: string;
+  /** The answer that changes nothing, where "Keep it" doesn't fit. */
+  no?: string;
   disabled?: boolean;
   onConfirm(): void;
 }) {
@@ -59,7 +61,7 @@ export function ConfirmButton(props: {
       >
         {props.confirm}
       </Button>
-      <Button onClick={answer}>{t('app.keep')}</Button>
+      <Button onClick={answer}>{props.no ?? t('app.keep')}</Button>
     </Box>
   );
 }

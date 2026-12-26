@@ -108,7 +108,7 @@ export async function pressInMenu(name: string): Promise<void> {
   const entry = screen.getByRole('menuitem', { name });
   fireEvent.click(entry);
   await waitFor(() => {
-    if (screen.queryByRole('menuitem', { name: 'Keep it' })) return;
+    if (screen.queryByRole('menuitem', { name: /^(Keep it|No)$/ })) return;
     expect(screen.queryByRole('menu')).toBeNull();
   });
 }
