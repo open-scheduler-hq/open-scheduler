@@ -3,6 +3,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GroupOut } from '../src/api/types';
+import { PEOPLE_INVITE } from '../src/people/directory';
 import { adminApi, GROUPS, groupOut, memberOut, namesRoutes, ROLES, sent } from './admin';
 import { wayBack } from './back';
 import { type Handler, json, refused } from './fake-api';
@@ -96,6 +97,24 @@ describe("a group's page", () => {
     expect(names(list)).toEqual(['Bob', 'Carol']);
     expect(within(within(list).getAllByRole('listitem')[1] as HTMLElement).getByText('Disabled')).toBeTruthy();
     expect(screen.getByText('Disabled members leave the group with the next change to its members.')).toBeTruthy();
+  });
+
+  it('says that only accounts can be in a group, and where to invite the others', async () => {
+    renderApp('/o/a/admin/groups/g-crew', api());
+    await membersList();
+    const said = screen.getByText(/^Only people with an account can be in a group\./);
+    // Without People, from Members.
+    expect(within(said).getByRole('link', { name: 'Invite the others in Members' }).getAttribute('href')).toBe(
+      '/o/a/admin/members',
+    );
+  });
+
+  it('leads to People to invite the others, where it is set up', async () => {
+    const people = { 'GET /api/v1/plugins/products/directory': () => json({ ready: true, can: [PEOPLE_INVITE] }) };
+    renderApp('/o/a/admin/groups/g-crew', api(people));
+    const link = await screen.findByRole('link', { name: 'Invite the others in People' });
+    expect(link.getAttribute('href')).toBe('/o/a/people');
+    expect(screen.queryByRole('link', { name: 'Invite the others in Members' })).toBeNull();
   });
 
   it('adds a member through the picker, sending the active members and the new one', async () => {

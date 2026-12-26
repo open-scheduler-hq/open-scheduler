@@ -15,6 +15,7 @@ import type { GroupOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { usePaged } from '../api/use-paged';
 import { useI18n } from '../i18n/provider';
+import { canInvite, useDirectory } from '../people/directory';
 import { Rows } from '../reads/rows';
 import { useClients, useSession } from '../session/session';
 import { useHolds } from '../ui/add-button';
@@ -88,6 +89,8 @@ function GroupBody(props: { group: GroupOut; names: AdminNames; onSaved(group: G
   const navigate = useNavigate();
   const { group, names } = props;
   const provider = groupProvider(group, status);
+  const directory = useDirectory();
+  const inPeople = directory?.ready === true && canInvite(directory);
   const [note, setNote] = useState<string | null>(null);
   const [membersRefusal, setMembersRefusal] = useState<Problem | null>(null);
   const [deleteRefusal, setDeleteRefusal] = useState<Problem | null>(null);
@@ -226,6 +229,16 @@ function GroupBody(props: { group: GroupOut; names: AdminNames; onSaved(group: G
       </Form>
       <Part title={t('app.groups.members')}>
         <Members ref={membersArea}>
+          {!synced && (
+            <Hint>
+              {t('app.groups.accountsOnly')}{' '}
+              {inPeople ? (
+                <Link to={`/o/${org}/people`}>{t('app.groups.inviteInPeople')}</Link>
+              ) : (
+                <Link to={`/o/${org}/admin/members`}>{t('app.groups.inviteInMembers')}</Link>
+              )}
+            </Hint>
+          )}
           {!synced && disabled && <Hint>{t('app.groups.disabledNote')}</Hint>}
           {membersRefusal && <Notice kind="error">{refusalText(translator, membersRefusal)}</Notice>}
           {!synced && (
