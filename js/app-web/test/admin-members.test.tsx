@@ -303,7 +303,9 @@ describe('the administrators', () => {
     await waitFor(() => expect(marked()).toEqual(['Alice', 'Bob', 'Dave']));
     await openRowMenu(rowOf(table(), 'Dave'));
     await pressInMenu('Take administration away');
-    expect(asked()).toMatch(/^Dave then loses what this role allows, such as changing members, products, locations and roles/);
+    expect(asked()).toMatch(
+      /^Dave then loses what this role allows, such as changing members, products, locations and roles/,
+    );
     await pressInMenu('Yes, take it away');
     expect(await screen.findByText('Dave doesn’t administer the organization any more.')).toBeTruthy();
     const gone = app.requests.filter((request) => request.method === 'DELETE').map((request) => request.path);
