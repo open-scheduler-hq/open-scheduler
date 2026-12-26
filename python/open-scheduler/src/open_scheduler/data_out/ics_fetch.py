@@ -168,17 +168,16 @@ class _Workspace:
         self._text = text
         self._zone = ZoneInfo(timeline.workspace.time_zone)
         self._types = {kind.id: kind for kind in timeline.booking_types}
+        self._people = {kind.id for kind in timeline.resource_types if kind.people}
         self._resources: dict[uuid.UUID, ResourceOut | None] = {r.id: r for r in timeline.resources}
 
     def events(self) -> Iterator[tuple[datetime, IcsEvent]]:
         """`(start, event)` of each booking the feed chooses: by what the owner may see of it."""
-        feed, owner = self._feed, self._session.user.id
+        feed = self._feed
         kinds = set(feed.booking_type_ids)
         for booking in self._timeline.bookings:
             kind = self._types[booking.booking_type_id]
-            if feed.mine and not (
-                owner in (booking.created_by, booking.booked_for) or self._on_rows(booking.resources)
-            ):
+            if not self._theirs(booking):
                 continue
             if not self._chosen(booking.resources) or (kinds and booking.booking_type_id not in kinds):
                 continue
@@ -194,7 +193,7 @@ class _Workspace:
         if kinds or set(feed.statuses) != set(STATUSES):
             return  # a block's type and status aren't the owner's to know: it matches no filter by them
         for block in self._timeline.private_bookings:
-            if (feed.mine and not self._on_rows(block.resources)) or not self._chosen(block.resources):
+            if ((feed.mine or feed.for_me) and not self._on_rows(block.resources)) or not self._chosen(block.resources):
                 continue
             yield block.start, self._block(block.id, block.start, block.end, block.label)
 
@@ -207,6 +206,22 @@ class _Workspace:
             except (NotFound, Forbidden):
                 self._resources[resource_id] = None
         return self._resources[resource_id]
+
+    def _theirs(self, booking: BookingOut) -> bool:
+        """Whether the booking is as much the owner's as the feed asks: with `for_me` on their row or their own (M3
+        spec §2.3: for them, and on no other person's row), with `mine` one they're involved in, else any."""
+        owner = self._session.user.id
+        if self._feed.for_me:
+            own = booking.booked_for == owner and not any(map(self._someone, booking.resources))
+            return own or self._on_rows(booking.resources)
+        if self._feed.mine:
+            return owner in (booking.created_by, booking.booked_for) or self._on_rows(booking.resources)
+        return True
+
+    def _someone(self, allocation: AllocationOut) -> bool:
+        """Whether the resource is a person, with an account or without."""
+        resource = self._resource(allocation.resource_id)
+        return resource is not None and (resource.user_id is not None or resource.resource_type_id in self._people)
 
     def _on_rows(self, allocations: Sequence[AllocationOut]) -> bool:
         """Whether one of the resources is the owner (M3 spec §2.3: on their row)."""

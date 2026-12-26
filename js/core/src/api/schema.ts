@@ -3387,6 +3387,8 @@ export interface components {
             workspace_ids: string[];
             /** Mine */
             mine: boolean;
+            /** For Me */
+            for_me: boolean;
             /** Resource Ids */
             resource_ids: string[];
             /** Booking Type Ids */
@@ -3419,9 +3421,10 @@ export interface components {
         /**
          * FeedIn
          * @description A new feed (§12.1). `workspace_ids`: empty, every workspace the owner may view at each fetch. `mine`: only the
-         *     bookings the owner is involved in. `resource_ids`, `booking_type_ids`: empty, no filter. `details`: off, every
-         *     booking is "Busy". `include_private`: private bookings in detail and private fields, where the owner may see them,
-         *     if the server allows it.
+         *     bookings the owner is involved in: made by them, for them or on their row. `for_me`: only their own and those on
+         *     their row, not what they made for others or for nobody, whatever `mine` says. `resource_ids`, `booking_type_ids`:
+         *     empty, no filter. `details`: off, every booking is "Busy". `include_private`: private bookings in detail and
+         *     private fields, where the owner may see them, if the server allows it.
          */
         FeedIn: {
             /**
@@ -3436,6 +3439,11 @@ export interface components {
              * @default true
              */
             mine?: boolean;
+            /**
+             * For Me
+             * @default false
+             */
+            for_me?: boolean;
             /** Resource Ids */
             resource_ids?: string[];
             /** Booking Type Ids */
@@ -3478,6 +3486,8 @@ export interface components {
             workspace_ids: string[];
             /** Mine */
             mine: boolean;
+            /** For Me */
+            for_me: boolean;
             /** Resource Ids */
             resource_ids: string[];
             /** Booking Type Ids */
@@ -3515,6 +3525,8 @@ export interface components {
             workspace_ids?: string[] | null;
             /** Mine */
             mine?: boolean | null;
+            /** For Me */
+            for_me?: boolean | null;
             /** Resource Ids */
             resource_ids?: string[] | null;
             /** Booking Type Ids */

@@ -3608,6 +3608,10 @@
             "type": "boolean",
             "title": "Mine"
           },
+          "for_me": {
+            "type": "boolean",
+            "title": "For Me"
+          },
           "resource_ids": {
             "items": {
               "type": "string",
@@ -3685,6 +3689,7 @@
           "name",
           "workspace_ids",
           "mine",
+          "for_me",
           "resource_ids",
           "booking_type_ids",
           "statuses",
@@ -3722,6 +3727,11 @@
             "type": "boolean",
             "title": "Mine",
             "default": true
+          },
+          "for_me": {
+            "type": "boolean",
+            "title": "For Me",
+            "default": false
           },
           "resource_ids": {
             "items": {
@@ -3780,7 +3790,7 @@
           "name"
         ],
         "title": "FeedIn",
-        "description": "A new feed (§12.1). `workspace_ids`: empty, every workspace the owner may view at each fetch. `mine`: only the\nbookings the owner is involved in. `resource_ids`, `booking_type_ids`: empty, no filter. `details`: off, every\nbooking is \"Busy\". `include_private`: private bookings in detail and private fields, where the owner may see them,\nif the server allows it."
+        "description": "A new feed (§12.1). `workspace_ids`: empty, every workspace the owner may view at each fetch. `mine`: only the\nbookings the owner is involved in: made by them, for them or on their row. `for_me`: only their own and those on\ntheir row, not what they made for others or for nobody, whatever `mine` says. `resource_ids`, `booking_type_ids`:\nempty, no filter. `details`: off, every booking is \"Busy\". `include_private`: private bookings in detail and\nprivate fields, where the owner may see them, if the server allows it."
       },
       "FeedOut": {
         "properties": {
@@ -3808,6 +3818,10 @@
           "mine": {
             "type": "boolean",
             "title": "Mine"
+          },
+          "for_me": {
+            "type": "boolean",
+            "title": "For Me"
           },
           "resource_ids": {
             "items": {
@@ -3878,6 +3892,7 @@
           "name",
           "workspace_ids",
           "mine",
+          "for_me",
           "resource_ids",
           "booking_type_ids",
           "statuses",
@@ -3933,6 +3948,17 @@
               }
             ],
             "title": "Mine"
+          },
+          "for_me": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "For Me"
           },
           "resource_ids": {
             "anyOf": [

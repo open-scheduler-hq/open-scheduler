@@ -61,7 +61,7 @@ NOTES_PLUGIN = "tests.plugins.notes:NOTES"
 # The built-in plugins, which every command runs (M4 spec §2.3), and those installed here (the template packs).
 INSTALLED = {entry.name for entry in library_entry_points(group="open_scheduler.plugins")}  # conftest's view
 BUILT_IN = "plugins " + ", ".join(sorted({"csv", "ics", "notices"} | INSTALLED))
-HISTORIES = "ics 0001"  # the histories of those with tables, after the core's
+HISTORIES = "ics 0002"  # the histories of those with tables, after the core's
 NOTES_TABLES = {"osp_notes_note", "osp_notes_share", "osp_notes_alembic_version"}
 NOT_UP_TO_DATE = (
     "error: the database isn't up to date ({}): run `open-scheduler db upgrade` with the same plugins first\n"

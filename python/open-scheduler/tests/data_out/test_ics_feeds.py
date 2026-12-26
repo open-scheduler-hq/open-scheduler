@@ -111,6 +111,7 @@ def test_creating_a_feed_answers_its_address_once(client: TestClient, db: Databa
         "name": "Lab shifts",
         "workspace_ids": [lab],
         "mine": True,
+        "for_me": False,
         "resource_ids": [],
         "booking_type_ids": [],
         "statuses": ["confirmed", "requested"],
@@ -152,6 +153,7 @@ def test_a_feed_takes_its_settings(client: TestClient, lab: str) -> None:
         "name": "Shifts",
         "workspace_ids": [lab],
         "mine": False,
+        "for_me": True,
         "resource_ids": [str(uuid.uuid4())],
         "booking_type_ids": [lab_type],
         "statuses": ["confirmed"],
@@ -185,7 +187,9 @@ def test_a_feed_s_settings_are_checked(client: TestClient, change: dict[str, Any
     assert found == path
 
 
-@pytest.mark.parametrize("field", ["name", "workspace_ids", "mine", "statuses", "details", "include_private", "locale"])
+@pytest.mark.parametrize(
+    "field", ["name", "workspace_ids", "mine", "for_me", "statuses", "details", "include_private", "locale"]
+)
 def test_a_change_can_t_clear_a_setting(client: TestClient, field: str) -> None:
     feed = create(client, FEEDS, {"name": "Mine"})
     assert error_items(client.patch(f"/v1{FEEDS}/{feed['id']}", json={field: None})) == [("value.invalid", [field])]
@@ -280,7 +284,14 @@ def test_only_the_owner_reads_changes_rotates_and_deletes_a_feed(client: TestCli
         problem(client.request(method, path, json=body, headers=BOB), 404, "not_found")
     problem(client.post(f"{path}/rotate", headers=BOB), 404, "not_found")
     assert call(client, "GET", FEEDS, status=200, headers=BOB)["items"] == []
-    change = {"name": "Shifts", "mine": False, "statuses": ["requested"], "details": True, "locale": "de"}
+    change = {
+        "name": "Shifts",
+        "mine": False,
+        "for_me": True,
+        "statuses": ["requested"],
+        "details": True,
+        "locale": "de",
+    }
     changed = call(client, "PATCH", path[3:], change, status=200)
     assert {key: changed[key] for key in change} == change
     assert call(client, "GET", path[3:], status=200) == changed

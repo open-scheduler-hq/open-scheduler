@@ -377,6 +377,51 @@ def test_mine_resources_types_and_statuses_choose_the_bookings(client: TestClien
     assert tentative.status == "TENTATIVE"
 
 
+def test_for_me_leaves_out_what_the_owner_made_for_others_and_for_nobody(client: TestClient) -> None:
+    w = week(client)
+    lab = w.lab
+    people = create(client, "/resource-types", {"name": "Person", "people": True})["id"]
+
+    def on(kind: str, name: str, start: int, **more: Any) -> dict[str, Any]:
+        """A booking Alice makes at `start` on a new resource `name` of the type `kind`."""
+        user = {"user_id": more.pop("user_id")} if "user_id" in more else {}
+        row = create(client, "/resources", {"resource_type_id": kind, "name": name, **user})
+        create(client, f"/workspaces/{lab.workspace}/nodes", {"resource_id": row["id"]})
+        times = {"start": at(start), "end": at(start + 1), "resources": [{"resource_id": row["id"]}]}
+        return create(client, "/bookings", {"booking_type_id": lab.booking_type, **times, **more})
+
+    hers = on(lab.resource_type, "Bench 1", 7)
+    on(lab.resource_type, "Bench 2", 8, booked_for="bob")
+    on(lab.resource_type, "Bench 3", 9, booked_for=None)  # out of service, say
+    on(people, "Bob", 10, user_id="bob")
+    on(people, "Carol, without an account", 11)  # hers by default, though Carol's (M3 spec §2.3)
+    [alice] = call(client, "GET", "/resources", status=200, params={"user_id": "alice"})["items"]
+    create(client, f"/workspaces/{lab.workspace}/nodes", {"resource_id": alice["id"]})
+    times = {"start": at(12), "end": at(13), "resources": [{"resource_id": alice["id"]}]}
+    her_row = create(client, "/bookings", {"booking_type_id": lab.booking_type, **times, "booked_for": "bob"})
+
+    def uids(**body: Any) -> set[str]:
+        found = events(fetch(client, subscribe(client, booking_type_ids=[lab.booking_type], **body)))
+        return {str(e.uid).removesuffix("@open-scheduler") for e in found}
+
+    own = {w.early["id"], hers["id"], her_row["id"]}
+    assert uids(for_me=True) == own
+    assert uids(for_me=True, mine=False) == own  # the narrower of the two counts
+    assert len(uids()) == len(own) + 4  # without it, all she made
+
+
+def test_for_me_keeps_a_block_on_the_owners_row_only(client: TestClient, hooks: HeaderHooks) -> None:
+    w = week(client)
+    sick, _ = sick_leave(client, w)
+    row = create(client, "/resources", {"resource_type_id": w.lab.resource_type, "name": "Bob", "user_id": "bob"})
+    create(client, f"/workspaces/{w.lab.workspace}/nodes", {"resource_id": row["id"]})
+    times = {"start": at(21), "end": at(22), "resources": [{"resource_id": row["id"]}]}
+    create(client, "/bookings", {"booking_type_id": sick, **times, "booked_for": "alice"})
+    hooks.refuse = private_to_bob
+    bob = as_bob(client)
+    assert [e.DTSTART for e in events(fetch(bob, subscribe(bob, for_me=True)))] == [utc(14, 21)]
+
+
 def test_a_block_is_chosen_only_by_what_the_owner_may_see_of_it(client: TestClient, hooks: HeaderHooks) -> None:
     w = week(client)
     bench = create(client, "/resources", {"resource_type_id": w.lab.resource_type, "name": "Bench", "user_id": "bob"})

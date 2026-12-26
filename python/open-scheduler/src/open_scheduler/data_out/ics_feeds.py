@@ -16,7 +16,7 @@ from typing import Annotated, Any, Literal, cast
 from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic_core import PydanticCustomError
-from sqlalchemy import Boolean, ForeignKeyConstraint, Index, String, UniqueConstraint, Uuid, delete, func, select
+from sqlalchemy import Boolean, ForeignKeyConstraint, Index, String, UniqueConstraint, Uuid, delete, false, func, select
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..errors import Forbidden, Issue, NotFound, ValidationFailed
@@ -91,6 +91,7 @@ class IcsFeed(Record, Base):
     name: Mapped[str] = mapped_column(String(200))
     workspace_ids: Mapped[list[str]] = mapped_column(JSONType)
     mine: Mapped[bool] = mapped_column(Boolean)
+    for_me: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     resource_ids: Mapped[list[str]] = mapped_column(JSONType)
     booking_type_ids: Mapped[list[str]] = mapped_column(JSONType)
     statuses: Mapped[list[str]] = mapped_column(JSONType)
@@ -149,15 +150,17 @@ def _not_null(value: Any) -> Any:
 
 class FeedIn(BaseModel):
     """A new feed (§12.1). `workspace_ids`: empty, every workspace the owner may view at each fetch. `mine`: only the
-    bookings the owner is involved in. `resource_ids`, `booking_type_ids`: empty, no filter. `details`: off, every
-    booking is "Busy". `include_private`: private bookings in detail and private fields, where the owner may see them,
-    if the server allows it."""
+    bookings the owner is involved in: made by them, for them or on their row. `for_me`: only their own and those on
+    their row, not what they made for others or for nobody, whatever `mine` says. `resource_ids`, `booking_type_ids`:
+    empty, no filter. `details`: off, every booking is "Busy". `include_private`: private bookings in detail and
+    private fields, where the owner may see them, if the server allows it."""
 
     model_config = ConfigDict(extra="forbid")
 
     name: FeedName
     workspace_ids: Ids = Field(default_factory=list[uuid.UUID])
     mine: bool = True
+    for_me: bool = False
     resource_ids: Ids = Field(default_factory=list[uuid.UUID])
     booking_type_ids: Ids = Field(default_factory=list[uuid.UUID])
     statuses: Statuses = Field(default_factory=lambda: list(STATUSES))
@@ -177,6 +180,7 @@ class FeedPatch(BaseModel):
     name: FeedName | None = None
     workspace_ids: Ids | None = None
     mine: bool | None = None
+    for_me: bool | None = None
     resource_ids: Ids | None = None
     booking_type_ids: Ids | None = None
     statuses: Statuses | None = None
@@ -188,6 +192,7 @@ class FeedPatch(BaseModel):
         "name",
         "workspace_ids",
         "mine",
+        "for_me",
         "resource_ids",
         "booking_type_ids",
         "statuses",
@@ -212,6 +217,7 @@ class FeedOut(BaseModel):
     name: str
     workspace_ids: list[uuid.UUID]
     mine: bool
+    for_me: bool
     resource_ids: list[uuid.UUID]
     booking_type_ids: list[uuid.UUID]
     statuses: list[FeedStatus]
@@ -239,6 +245,7 @@ def feed_out(row: IcsFeed) -> FeedOut:
         name=row.name,
         workspace_ids=[uuid.UUID(id) for id in row.workspace_ids],
         mine=row.mine,
+        for_me=row.for_me,
         resource_ids=[uuid.UUID(id) for id in row.resource_ids],
         booking_type_ids=[uuid.UUID(id) for id in row.booking_type_ids],
         statuses=cast(list[FeedStatus], row.statuses),
@@ -408,6 +415,7 @@ def feed_routes(settings: IcsSettings) -> APIRouter:
                 name=body.name,
                 workspace_ids=_ids(body.workspace_ids),
                 mine=body.mine,
+                for_me=body.for_me,
                 resource_ids=_ids(body.resource_ids),
                 booking_type_ids=_ids(body.booking_type_ids),
                 statuses=list(body.statuses),
