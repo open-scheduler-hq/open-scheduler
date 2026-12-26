@@ -41,6 +41,7 @@ differently there too: see the end of Changed, and Fixed.
   and which of them aren't free, and books the others. On My bookings such a booking says "Repeats", and "Cancel
   booking" asks whether to cancel only this one or all that are still to come.
 - **Members shows who administers the organization**, with "Make an administrator" and "Take administration away".
+  Giving someone a role says what it allows, and what it doesn't.
 - **"Report sick" on My leave** opens the form with sick leave for today.
 - **The Team calendar says who is off next week**, with the days, under who is off today.
 - **Resource planning: "New allocation"**, on the Schedule and on a project's page, plans someone without drawing. One
@@ -229,6 +230,7 @@ differently there too: see the end of Changed, and Fixed.
 - **Drawing on a colleague's row in the Team calendar** no longer opens a request for your own leave: it says that HR
   records leave for others.
 - **Resource planning's warning over 100% no longer calls leave planned work**: it says who is away and on which days.
+- **On a phone, why an action in a list was refused** no longer hides behind the bar at the bottom.
 - **An archived project says "Archived"**, no longer the status it had before.
 - **The mouse wheel no longer changes a number field** that has the focus: it scrolls. A number could change without
   being seen, in the app and in `<os-booking-form>`.
