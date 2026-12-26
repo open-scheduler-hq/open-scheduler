@@ -10,7 +10,7 @@ import type { Schemas } from '@open-scheduler/core';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { forbiddenIn } from '../src/products/equipment/admin-words';
-import { pluginOut, resourceTypeOut, sent } from './admin';
+import { page as onePage, pluginOut, resourceTypeOut, sent } from './admin';
 import { dayOf, mouse, setDay, setTime } from './controls';
 import {
   BORROWER,
@@ -28,7 +28,9 @@ import {
   MAINTENANCE,
   NODES,
   outageOut,
+  RESOURCE_TYPES,
   TRIPODS,
+  weekdays,
 } from './equipment';
 import { pageText } from './equipment-admin';
 import { csvMessages, type FakeRequest, type Handler, json, productsMessages, refused } from './fake-api';
@@ -533,6 +535,41 @@ describe("Equipment's section on an item's page", () => {
     expect(await screen.findByText('This time is over. Pick a later one.')).toBeTruthy();
     expect((screen.getByLabelText('Start time') as HTMLInputElement).value).toBe('11:30');
     expect((screen.getByRole('button', { name: 'Book' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('starts at the next time the item is open, by its own hours or its category’s', async () => {
+    vi.setSystemTime(new Date('2027-03-19T17:05:00Z')); // Friday, 18:05
+    const hours = {
+      'GET /api/v1/resource-types': () => onePage(RESOURCE_TYPES.map((type) => ({ ...type, calendar_id: 'c-office' }))),
+      'GET /api/v1/calendars/{calendar_id}/working-time': ((request) =>
+        (request.params.calendar_id === 'c-own' ? weekdays('13:00', '17:00') : weekdays('08:00', '17:00'))(
+          request,
+        )) as Handler,
+    };
+    const times = async () => {
+      await screen.findByRole('button', { name: 'Book' });
+      return ['Start day', 'Start time', 'End day', 'End time'].map(
+        (label) => (screen.getByLabelText(label) as HTMLInputElement).value,
+      );
+    };
+    const byCategory = renderApp('/o/a/r/r-tripods', world({ more: hours }));
+    expect(await times()).toEqual(['2027-03-22', '08:00', '2027-03-22', '09:00']);
+    byCategory.unmount();
+    renderApp('/o/a/r/r-tripods', world({ item: { ...TRIPODS, calendar_id: 'c-own' }, more: hours }));
+    expect(await times()).toEqual(['2027-03-22', '13:00', '2027-03-22', '14:00']);
+  });
+
+  it('starts at the next step when its opening hours can’t be read', async () => {
+    const api = world({
+      more: {
+        'GET /api/v1/resource-types': () =>
+          onePage(RESOURCE_TYPES.map((type) => ({ ...type, calendar_id: 'c-office' }))),
+        'GET /api/v1/calendars/{calendar_id}/working-time': () => refused(503, 'server.busy'),
+      },
+    });
+    renderApp('/o/a/r/r-tripods', api);
+    await screen.findByRole('button', { name: 'Book' });
+    expect((screen.getByLabelText('Start time') as HTMLInputElement).value).toBe('10:30');
   });
 
   it('names Equipment’s zone when the reader’s is another', async () => {

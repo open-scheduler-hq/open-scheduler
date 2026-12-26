@@ -4,6 +4,7 @@
  */
 import type { Schemas } from '@open-scheduler/core';
 import type { ProductStateOut } from '../src/api/types';
+import { instantOf, localOf } from '../src/products/times';
 import { bookingTypeOut, page as onePage, pluginOut, resourceOut, resourceTypeOut, STAMPS } from './admin';
 import { csvMessages, type Handler, json, productsMessages } from './fake-api';
 import { apiFor, sessionOut } from './render';
@@ -309,6 +310,26 @@ export function bookingsAnswer(
       allowed: Object.fromEntries(items.map((booking) => [booking.id, options.allowed?.(booking) ?? []])),
       users: options.users ?? PEOPLE_FOUND,
     });
+  };
+}
+
+const dayAfter = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+const iso = (at: number) => new Date(at).toISOString();
+
+/** A calendar open Monday to Friday from `open` to `close` in Berlin, as the library answers for a window. */
+export function weekdays(open: string, close: string): Handler {
+  return (request) => {
+    const from = Date.parse(request.query.get('from') ?? '');
+    const to = Date.parse(request.query.get('to') ?? '');
+    const working: { start: string; end: string }[] = [];
+    const last = localOf(iso(to), EQUIPMENT_ZONE).day;
+    for (let day = localOf(iso(from), EQUIPMENT_ZONE).day; day <= last; day = dayAfter(day)) {
+      const weekday = new Date(`${day}T12:00:00Z`).getUTCDay();
+      const start = Math.max(from, Date.parse(instantOf(day, open, EQUIPMENT_ZONE)));
+      const end = Math.min(to, Date.parse(instantOf(day, close, EQUIPMENT_ZONE)));
+      if (weekday !== 0 && weekday !== 6 && start < end) working.push({ start: iso(start), end: iso(end) });
+    }
+    return json({ calendar_id: request.params.calendar_id, time_zone: EQUIPMENT_ZONE, working, non_working: [] });
   };
 }
 

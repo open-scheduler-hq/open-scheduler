@@ -5,7 +5,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { instantOf, localOf } from '../src/products/times';
 import { page as onePage } from './admin';
 import { choose, dayOf, mouse } from './controls';
 import {
@@ -13,7 +12,6 @@ import {
   BORROWER,
   DESK,
   ENGINE_WORDS,
-  EQUIPMENT_ZONE,
   type EquipmentWorld,
   equipmentBooking,
   equipmentWorld,
@@ -22,6 +20,7 @@ import {
   isDryRun,
   NODES,
   RESOURCE_TYPES,
+  weekdays,
 } from './equipment';
 import { type FakeRequest, type Handler, json, refused } from './fake-api';
 import { mediaOf } from './pointer';
@@ -374,25 +373,6 @@ describe('the time while the page stays open', () => {
 
 describe('the time within the opening hours', () => {
   const HOURS = '/api/v1/calendars/{calendar_id}/working-time';
-  const nextDay = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
-  const iso = (at: number) => new Date(at).toISOString();
-
-  /** A calendar open Monday to Friday from `open` to `close` in Berlin, as the library answers for a window. */
-  const weekdays =
-    (open: string, close: string): Handler =>
-    (request) => {
-      const from = Date.parse(request.query.get('from') ?? '');
-      const to = Date.parse(request.query.get('to') ?? '');
-      const working: { start: string; end: string }[] = [];
-      const last = localOf(iso(to), EQUIPMENT_ZONE).day;
-      for (let day = localOf(iso(from), EQUIPMENT_ZONE).day; day <= last; day = nextDay(day)) {
-        const weekday = new Date(`${day}T12:00:00Z`).getUTCDay();
-        const start = Math.max(from, Date.parse(instantOf(day, open, EQUIPMENT_ZONE)));
-        const end = Math.min(to, Date.parse(instantOf(day, close, EQUIPMENT_ZONE)));
-        if (weekday !== 0 && weekday !== 6 && start < end) working.push({ start: iso(start), end: iso(end) });
-      }
-      return json({ calendar_id: request.params.calendar_id, time_zone: EQUIPMENT_ZONE, working, non_working: [] });
-    };
 
   /** Equipment whose categories follow `calendars` (by category), each open as `hours` says (by calendar). */
   const withHours = (calendars: Record<string, string | null>, hours: Record<string, Handler>) =>
@@ -465,6 +445,12 @@ describe('the time within the opening hours', () => {
     const { finds } = await open(search, api);
     await waitFor(() => expect(finds()).toHaveLength(1));
     expect(finds()[0]?.query.get('start')).toBe(start);
+  });
+
+  it('opens a day a link names at 09:00 when it is open all day, not at midnight', async () => {
+    const { finds } = await open('?date=2027-03-22', withHours(OFFICE, { 'c-office': weekdays('00:00', '23:59') }));
+    await waitFor(() => expect(finds()).toHaveLength(1));
+    expect(finds()[0]?.query.get('start')).toBe('2027-03-22T08:00:00.000Z');
   });
 
   it('opens a day a link names at its opening, or at 09:00 when it is closed then', async () => {

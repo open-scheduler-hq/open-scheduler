@@ -17,8 +17,8 @@
  * The page is an item's only when the organization has Equipment and the item is in Equipment's workspace among those
  * the person may view; otherwise, and when the plugin says it isn't an item (404), the person may not read it (403) or
  * Equipment was removed since the shell was read (409), it is any resource's, with the workspace's own agenda and
- * "Book". The time to book it starts at the next step from now; until the person picks another, it moves on when it
- * passes.
+ * "Book". The time to book it starts at the next step from now that lies within the item's opening hours, its own or
+ * its category's; until the person picks another, it moves on when it passes.
  */
 import CalendarMonthOutlined from '@mui/icons-material/CalendarMonthOutlined';
 import ExpandMoreRounded from '@mui/icons-material/ExpandMoreRounded';
@@ -53,7 +53,7 @@ import { BookDialog, InEquipmentZone, spanOf, startMoved, type Times } from './b
 import { Booked } from './booked';
 import { type EquipmentCategory, type EquipmentData, readEquipment } from './data';
 import { DeskList, LoanLine } from './desk-rows';
-import { openingTimes, useWhenPassed } from './find';
+import { type OpenHours, openHoursOf, openingTimes, useWhenPassed } from './find';
 import { shortSpan } from './find-form';
 import { DayAndTime, TakeOutOfService } from './out-of-service';
 import { IconLine, ItemHead } from './parts';
@@ -262,10 +262,11 @@ function ItemNow(props: Parameters<typeof ItemPage>[0] & { read: ItemRead }) {
         <Notice kind="info">{t('app.equipment.item.retired', { date: formatDay(nextDay(lastDay), tag) })}</Notice>
       )}
       {mayBook && category && !retired && (
-        <BookIt
+        <BookWhenOpen
           organization={props.organization}
           data={data}
           category={category}
+          calendar={resource.calendar_id ?? category.calendarId}
           item={{ id: resource.id, name: resource.name, category: category.id, capacity }}
           onBooked={props.onChanged}
         />
@@ -307,6 +308,18 @@ function OutOfServiceLines(props: { entries: readonly OutOfService[]; capacity: 
   );
 }
 
+/** `BookIt` once the item's opening hours are read: the time it starts at keeps to them. */
+function BookWhenOpen(props: Omit<Parameters<typeof BookIt>[0], 'hours'> & { calendar: string | null }) {
+  const { calendar, ...rest } = props;
+  const { library } = useClients();
+  const { zone } = props.data;
+  const read = useApi(
+    async (signal) => ({ hours: await openHoursOf(library, calendar, zone, null, signal) }),
+    [library, calendar, zone],
+  );
+  return read.data ? <BookIt {...rest} hours={read.data.hours} /> : <Waiting />;
+}
+
 /**
  * A time to book it, in Equipment's zone, and "Book", which opens Equipment's dialog at that time. On a phone the time
  * is in short words, as on Find & book, and pressing it shows its days and times: so "Book" is in view.
@@ -316,13 +329,16 @@ function BookIt(props: {
   data: EquipmentData;
   category: EquipmentCategory;
   item: { id: string; name: string; category: string; capacity: number };
+  /** The item's opening hours from now on. */
+  hours: OpenHours;
   onBooked(): void;
 }) {
   const { t, tag } = useI18n();
   const phone = usePhone();
-  const { data, category } = props;
+  const { data, category, hours } = props;
   const zone = data.zone;
-  const [times, setTimes] = useState<Times>(() => openingTimes(zone, category.minuteStep, null, Date.now()));
+  const first = () => openingTimes(zone, category.minuteStep, null, Date.now(), hours);
+  const [times, setTimes] = useState<Times>(first);
   /** Whether the person picked a time: until then it is the default, which moves on when it passes. */
   const [picked, setPicked] = useState(false);
   const [, setPassed] = useState(0);
@@ -339,7 +355,7 @@ function BookIt(props: {
   const ready = start !== null && end !== null && !wrong;
   useWhenPassed(start, () => {
     setPassed((count) => count + 1);
-    if (!picked) setTimes(openingTimes(zone, category.minuteStep, null, Date.now()));
+    if (!picked) setTimes(first());
   });
 
   const moveStart = (next: { day: string; time: string }) => {

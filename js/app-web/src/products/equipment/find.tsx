@@ -5,10 +5,10 @@
  *
  * - The time is picked in Equipment's zone. It starts at the first full step from now (the category's `minuteStep`;
  *   without a category, the coarsest) whose hour lies within the opening hours (§6.2): the category's, without one any
- *   category's, read for the next 31 days; a link's `?date=` of another day starts at that day's first such step. With
- *   no opening hours to keep to (a category without any, hours that can't be read, or none open then) it is the next
- *   full step, and a linked day's 09:00. An item's own hours aren't read for it: at a time it is closed the list says
- *   so, item by item.
+ *   category's, read for the next 31 days; a link's `?date=` of another day starts at that day's first such step, or
+ *   at 09:00 when it is open from midnight on. With no opening hours to keep to (a category without any, hours that
+ *   can't be read, or none open then) it is the next full step, and a linked day's 09:00. An item's own hours aren't
+ *   read for it: at a time it is closed the list says so, item by item.
  * - A time that is over, or an end not after the start, is said beside the field and asks nothing; so is a start the
  *   server says is over (its clock ahead of the browser's). While the page stays open, a start that passes is said
  *   over then; one still the default (nobody picked another) moves to the next step instead.
@@ -134,15 +134,26 @@ function firstOpen(hours: readonly (readonly Span[])[], from: number, before: nu
 
 /**
  * The start and end a page opens with, for steps of `step` minutes: an hour from the next step, or from the first
- * whose hour `hours` are open for; `linked`: a day a link names, from its first such step, else its 09:00.
+ * whose hour `open` is open for; `linked`: a day a link names, from its first such step (its 09:00 when it's open from
+ * midnight on), else its 09:00. `later`: of a day closed all day, the next one that opens.
  */
-export function openingTimes(zone: string, step: number, linked: string | null, now: number, open: OpenHours = null) {
+export function openingTimes(
+  zone: string,
+  step: number,
+  linked: string | null,
+  now: number,
+  open: OpenHours = null,
+  later = false,
+) {
   const today = localOf(iso(now), zone);
   let start: string;
   if (linked && linked !== today.day) {
-    const midnight = (day: string) => Date.parse(instantOf(day, '00:00', zone));
-    const first = open ? firstOpen(open, midnight(linked), midnight(nextDay(linked)), step, zone) : null;
-    start = first === null ? instantOf(linked, LINKED_START, zone) : iso(first);
+    const at = (day: string, time: string) => Date.parse(instantOf(day, time, zone));
+    const [midnight, nine, end] = [at(linked, '00:00'), at(linked, LINKED_START), at(nextDay(linked), '00:00')];
+    const from = (instant: number, before: number) => (open ? firstOpen(open, instant, before, step, zone) : null);
+    const opens = from(midnight, end);
+    const first = opens === midnight ? (from(nine, end) ?? opens) : opens;
+    start = iso(first ?? (later ? from(end, Number.POSITIVE_INFINITY) : null) ?? nine);
   } else {
     const [hours = 0, minutes = 0] = today.time.split(':').map(Number);
     const next = (Math.floor((hours * 60 + minutes) / step) + 1) * step;
@@ -161,14 +172,19 @@ export function openingTimes(zone: string, step: number, linked: string | null, 
 /** How far ahead a page's first time looks for opening hours. */
 const LOOK_AHEAD_MS = 31 * 24 * HOUR_MS;
 
-/** The working time of the categories' calendars in the 31 days from `from`, by calendar; one not read is left out. */
+/** When `linked`, a later day a link names, starts in `zone`; now without one. */
+const lookingFrom = (linked: string | null, zone: string): number => {
+  const now = Date.now();
+  return linked && linked !== localOf(iso(now), zone).day ? Date.parse(instantOf(linked, '00:00', zone)) : now;
+};
+
+/** The working time of the calendars `ids` in the 31 days from `from`, by calendar; one not read is left out. */
 async function readOpeningHours(
   library: ApiClient,
-  data: EquipmentData,
+  ids: ReadonlySet<string>,
   from: number,
-  signal: AbortSignal,
+  signal?: AbortSignal,
 ): Promise<ReadonlyMap<string, readonly Span[]>> {
-  const ids = new Set(data.categories.flatMap((item) => (item.calendarId === null ? [] : [item.calendarId])));
   const read = new Map<string, readonly Span[]>();
   await Promise.all(
     [...ids].map(async (id) => {
@@ -176,7 +192,7 @@ async function readOpeningHours(
         const found = await unwrap(
           library.GET('/v1/calendars/{calendar_id}/working-time', {
             params: { path: { calendar_id: id }, query: { from: iso(from), to: iso(from + LOOK_AHEAD_MS) } },
-            signal,
+            ...(signal ? { signal } : {}),
           }),
         );
         read.set(id, found.working);
@@ -186,6 +202,22 @@ async function readOpeningHours(
     }),
   );
   return read;
+}
+
+/**
+ * One item's opening hours, those of `calendar` (its own, or its category's), from now on or from a linked day's
+ * start: what its first time keeps to. None without a calendar, or when it can't be read.
+ */
+export async function openHoursOf(
+  library: ApiClient,
+  calendar: string | null,
+  zone: string,
+  linked: string | null,
+  signal?: AbortSignal,
+): Promise<OpenHours> {
+  if (calendar === null) return null;
+  const read = await readOpeningHours(library, new Set([calendar]), lookingFrom(linked, zone), signal);
+  return read.size > 0 ? [...read.values()] : null;
 }
 
 /**
@@ -212,12 +244,8 @@ function useOpeningHours(data: EquipmentData | undefined, linked: string | null)
     async (signal): Promise<ReadonlyMap<string, readonly Span[]> | undefined> => {
       if (!data) return undefined;
       try {
-        const now = Date.now();
-        const from =
-          linked && linked !== localOf(iso(now), data.zone).day
-            ? Date.parse(instantOf(linked, '00:00', data.zone))
-            : now;
-        return await readOpeningHours(library, data, from, signal);
+        const ids = new Set(data.categories.flatMap((item) => (item.calendarId === null ? [] : [item.calendarId])));
+        return await readOpeningHours(library, ids, lookingFrom(linked, data.zone), signal);
       } catch {
         return new Map();
       }

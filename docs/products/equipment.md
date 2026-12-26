@@ -119,9 +119,10 @@ categories and items.
    borrower's My bookings, and both the borrower and the desk get a notice.
 
 A **meeting room** is booked on Rooms: pick the room and draw a time on its day or week, or press "Book" and give
-the times. "Timeline" beside "Calendar" shows all rooms under each other, so you see which is free: draw a time on a
-room's row to book it. It opens in a day. In a week, a short booking's bar has no room for a name: point at it to see
-what it is. The browser remembers which of the two you used last.
+the times. "Book" starts with the next time the room is open, as an item's page does for its item. "Timeline" beside
+"Calendar" shows all rooms under each other, so you see which is free: draw a time on a room's row to book it. It
+opens in a day. In a week, a short booking's bar has no room for a name: point at it to see what it is. The browser
+remembers which of the two you used last.
 
 **Changing a booking.** Press "Change" beside "Cancel booking", on My bookings or on the booking's own page. On Rooms,
 click or tap your own booking. Its day, times, note and how many can change; for another item, make another booking.

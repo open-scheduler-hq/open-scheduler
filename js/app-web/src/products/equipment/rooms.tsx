@@ -16,8 +16,11 @@
  *   the way in for the keyboard and for phones, in both.
  * - Drawing opens Equipment's booking dialog for the room, the times rounded to its category's step in Equipment's zone
  *   (the start down, the end up); a double click is an hour. "Book" (the phone's way) opens it with the day and the
- *   times to pick: from the next step for an hour, or at 09:00 on the day shown when that is later than today. A
- *   booking made, or a time someone else took meanwhile, reads the one shown again.
+ *   times to pick: an hour from the next step the room is open for, on the day shown when that is later than today, or
+ *   on the next day it opens. A booking made, or a time someone else took meanwhile, reads the one shown again.
+ * - One's own booking opens to change in Equipment's form (`change.tsx`) with one click or a tap, where the server lets
+ *   one; dragging it still moves it. One of several rooms, or of a series, opens in the library's form with one click
+ *   too. Someone else's opens as the calendar and the timeline open it: with a double click or a tap.
  */
 import ChevronLeftOutlined from '@mui/icons-material/ChevronLeftOutlined';
 import ChevronRightOutlined from '@mui/icons-material/ChevronRightOutlined';
@@ -64,7 +67,7 @@ import { Booked } from './booked';
 import { ChangeDialog, categoryOf, changeable } from './change';
 import { type EquipmentData, linkedDay, useEquipment } from './data';
 import { bookingHref } from './desk-rows';
-import { openingTimes } from './find';
+import { openHoursOf, openingTimes } from './find';
 import { ofRooms, type RoomsFeed, SUBSCRIBE } from './rooms-feed';
 import { type EquipmentTree, useEquipmentTree } from './tree';
 import { catalogueHref } from './view';
@@ -87,12 +90,14 @@ const DAY_MINUTES = 1440;
 export interface Room extends BookItem {
   /** Its site (a top group of the tree); null when it is in none. */
   site: string | null;
+  /** The calendar of its opening hours, its own or its category's; null: open at any time. */
+  calendar: string | null;
 }
 
 /** The meeting rooms of `tree` that are offered on `today`: by site in the tree's order (none first), then name. */
 export function roomsOf(tree: EquipmentTree, data: EquipmentData, today: string, tag: string): Room[] {
-  const kinds = new Set(
-    data.categories.filter((category) => category.preset === 'room').map((category) => category.id),
+  const kinds = new Map(
+    data.categories.filter((category) => category.preset === 'room').map((category) => [category.id, category]),
   );
   const nodes = new Map(tree.nodes.map((node) => [node.id, node]));
   const siteOf = (nodeId: string | null): string | null => {
@@ -111,6 +116,7 @@ export function roomsOf(tree: EquipmentTree, data: EquipmentData, today: string,
       category: item.categoryId,
       capacity: item.capacity,
       site: siteOf(item.node),
+      calendar: item.calendarId ?? kinds.get(item.categoryId)?.calendarId ?? null,
     }))
     .sort((a, b) => rank(a) - rank(b) || collator.compare(a.name, b.name) || (a.id < b.id ? -1 : 1));
 }
@@ -270,7 +276,7 @@ interface Asked {
 
 function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; today: string }) {
   const { t, tag } = useI18n();
-  const { connection } = useClients();
+  const { connection, library } = useClients();
   const { session } = useSession();
   const { registry } = usePlugins(props.organization);
   const narrow = useNarrow();
@@ -352,14 +358,21 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; t
     const { booking: stored } = event.detail;
     if (own(stored) && !openOwn(event)) shown.current?.openBooking?.(stored.id);
   };
-  const bookNow = () => {
-    const opening = openingTimes(data.zone, step(room), date > today ? date : null, Date.now());
-    const start = instantOf(opening.startDay, opening.startTime, data.zone);
+  const opening = useRef(false);
+  /** “Book”: at the next time the room is open, from the day shown on, or from now. */
+  const bookNow = async () => {
+    if (opening.current) return;
+    opening.current = true;
+    const later = date > today ? date : null;
+    const open = await openHoursOf(library, room.calendar, data.zone, later);
+    opening.current = false;
+    const first = openingTimes(data.zone, step(room), later, Date.now(), open, true);
+    const start = instantOf(first.startDay, first.startTime, data.zone);
     // The dialog picks one day: an hour past midnight ends at it.
     const end =
-      opening.endDay === opening.startDay
-        ? instantOf(opening.endDay, opening.endTime, data.zone)
-        : instantOf(nextDay(opening.startDay), '00:00', data.zone);
+      first.endDay === first.startDay
+        ? instantOf(first.endDay, first.endTime, data.zone)
+        : instantOf(nextDay(first.startDay), '00:00', data.zone);
     setBooking({ room, start, end, editTimes: true });
   };
   const viewChanged = (event: CustomEvent<Moved>) => {
@@ -420,7 +433,7 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; t
             onChange={(value) => go({ room: value })}
           />
         </Box>
-        <Button variant="contained" color="primary" onClick={bookNow}>
+        <Button variant="contained" color="primary" onClick={() => void bookNow()}>
           {t('app.equipment.rooms.book')}
         </Button>
       </Box>

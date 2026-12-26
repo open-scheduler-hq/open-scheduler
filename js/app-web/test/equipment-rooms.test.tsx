@@ -17,8 +17,16 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { forbiddenIn } from '../src/products/equipment/admin-words';
 import type { equipmentRegistry } from '../src/products/equipment/words';
-import { pluginOut, resourceOut } from './admin';
-import { BORROWER, EQUIPMENT_WORKSPACE, equipmentBooking, isDryRun, ROOMS } from './equipment';
+import { page as onePage, pluginOut, resourceOut } from './admin';
+import {
+  BORROWER,
+  EQUIPMENT_WORKSPACE,
+  equipmentBooking,
+  isDryRun,
+  RESOURCE_TYPES,
+  ROOMS,
+  weekdays,
+} from './equipment';
 import { ADMIN_NODES, ADMIN_RESOURCES, adminWorld, pageText, resourcesAnswer } from './equipment-admin';
 import { csvMessages, type Handler, json, productsMessages, refused } from './fake-api';
 import { renderApp } from './render';
@@ -815,6 +823,48 @@ describe('booking a room', () => {
     fireEvent.change(to, { target: { value: '12:00' } });
     await waitFor(() => expect(bookings(api)).toHaveLength(2));
     expect(bookings(api)[1]?.body).toMatchObject({ end: '2027-03-15T11:00:00.000Z' });
+  });
+
+  describe('at a time within the opening hours', () => {
+    /** The rooms are open 07:00 to 19:00 on weekdays, but for Zuse, whose own hours are 10:00 to 12:00. */
+    const open = {
+      resources: [...ADMIN_RESOURCES, ...ROOM_RESOURCES].map((item) =>
+        item.id === 'r-zuse' ? { ...item, calendar_id: 'c-zuse' } : item,
+      ),
+      more: {
+        'GET /api/v1/resource-types': () =>
+          onePage(RESOURCE_TYPES.map((type) => ({ ...type, calendar_id: 'c-rooms' }))),
+        'GET /api/v1/calendars/{calendar_id}/working-time': ((request) =>
+          (request.params.calendar_id === 'c-zuse' ? weekdays('10:00', '12:00') : weekdays('07:00', '19:00'))(
+            request,
+          )) as Handler,
+      },
+    };
+    const proposed = async (address: string) => {
+      const view = renderApp(`/o/a/equipment/calendar${address}`, world(open));
+      await calendar();
+      fireEvent.click(screen.getByRole('button', { name: 'Book' }));
+      const dialog = within(await screen.findByRole('dialog'));
+      const times = ['Day', 'From', 'To'].map((label) => (dialog.getByLabelText(label) as HTMLInputElement).value);
+      view.unmount();
+      return times;
+    };
+
+    it('“Book” starts at the next time the room is open, on Monday for a Saturday evening', async () => {
+      vi.setSystemTime(new Date('2027-03-20T18:05:00Z'));
+      expect(await proposed('')).toEqual(['2027-03-22', '07:00', '08:00']);
+    });
+
+    it('“Book” keeps to the room’s own hours', async () => {
+      expect(await proposed('?room=r-zuse')).toEqual(['2027-03-15', '10:15', '11:15']);
+      vi.setSystemTime(new Date('2027-03-15T10:20:00Z')); // 11:20: the next hour runs past noon
+      expect(await proposed('?room=r-zuse')).toEqual(['2027-03-16', '10:00', '11:00']);
+    });
+
+    it('“Book” on a later day starts as the room opens then, on a closed one as it opens next', async () => {
+      expect(await proposed('?view=day&date=2027-03-18')).toEqual(['2027-03-18', '07:00', '08:00']);
+      expect(await proposed('?view=day&date=2027-03-20')).toEqual(['2027-03-22', '07:00', '08:00']);
+    });
   });
 
   it('“Book” starts on the day shown when that is later than today', async () => {
