@@ -25,6 +25,7 @@ import { Hint } from '../../ui/hint';
 import { Loaded } from '../../ui/loaded';
 import { Section, useStatus } from '../parts/section';
 import { useStored } from '../use-stored';
+import { Halves } from './settings-columns';
 
 type Schemas = components['schemas'];
 type CalendarException = Schemas['CalendarExceptionIn'];
@@ -287,12 +288,16 @@ export function OpeningHoursSection(props: { zone: string }) {
             onSubmit={save}
           >
             <Hint sx={{ mb: 1.5 }}>{t('app.equipment.settings.hoursHint', { zone: props.zone })}</Hint>
-            <FieldGroup name="weeks" legend={t('app.equipment.settings.weeks')}>
-              <WeekEditor name="weeks" defaultValue={stored.weeks as WeekPatternIn[]} />
-            </FieldGroup>
-            <HolidaysEditor defaultValue={stored.holidays} />
-            <ClosedDays defaultValue={stored.exceptions} />
-            <OtherDays days={stored.exceptions.filter(hasHours)} />
+            <Halves>
+              <FieldGroup name="weeks" legend={t('app.equipment.settings.weeks')}>
+                <WeekEditor name="weeks" defaultValue={stored.weeks as WeekPatternIn[]} />
+              </FieldGroup>
+              <Box sx={{ display: 'grid', gap: '18px', '& > *': { minWidth: 0 } }}>
+                <HolidaysEditor defaultValue={stored.holidays} />
+                <ClosedDays defaultValue={stored.exceptions} />
+                <OtherDays days={stored.exceptions.filter(hasHours)} />
+              </Box>
+            </Halves>
           </Form>
         )}
       </Loaded>

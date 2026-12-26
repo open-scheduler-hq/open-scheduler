@@ -3,7 +3,8 @@
  * printed while the page is dark, is black on white as ever, with nothing of the app around it; "Take out of service",
  * with a planned start, an end and a number asked for, shows all of itself on a small laptop's screen; and in Settings
  * a week of opening hours fits a laptop's window, a day a line and on a phone two, a refused time stays in its line,
- * and a closed day has its fields inside its frame, on a laptop and on the narrowest phone.
+ * the groups stand side by side where a window has room and under each other on a phone, and a closed day has its
+ * fields inside its frame, on a laptop and on the narrowest phone.
  */
 import type { Locator, Page } from '@playwright/test';
 import { type Api, asPerson, PEOPLE } from './api';
@@ -18,7 +19,10 @@ const t = textsOf('en');
 test.use({ locale: 'en-US', viewport: { width: 1400, height: 800 } });
 
 /** Equipment in an organization of Alice's, with a loan item of which there are five. */
-async function shop(alice: Api, name: string): Promise<{ organization: string; item: string }> {
+async function shop(
+  alice: Api,
+  name: string,
+): Promise<{ organization: string; item: string; category: string | undefined }> {
   const organization = await germanOrganization(alice, name, 'en', 'Europe/Berlin');
   await alice.app('POST', '/products/products.equipment', { answers: {} }, organization);
   const { categories } = await alice.library<{ categories: { resource_type_id: string; preset: string }[] }>(
@@ -27,13 +31,14 @@ async function shop(alice: Api, name: string): Promise<{ organization: string; i
     undefined,
     organization,
   );
+  const category = categories.find(({ preset }) => preset === 'loan')?.resource_type_id;
   const item = await alice.library<{ id: string }>(
     'POST',
     '/plugins/products/equipment/items',
-    { category_id: categories.find(({ preset }) => preset === 'loan')?.resource_type_id, name: 'Laptops', capacity: 5 },
+    { category_id: category, name: 'Laptops', capacity: 5 },
     organization,
   );
-  return { organization, item: item.id };
+  return { organization, item: item.id, category };
 }
 
 /** An element's color, as the red, green and blue it paints on white. */
@@ -147,6 +152,66 @@ test('a week of opening hours fits a laptop’s window, a day a line, and a refu
     expect((said?.x ?? 0) + (said?.width ?? Number.NaN)).toBeLessThanOrEqual(add?.x ?? 0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
   }
+});
+
+/** The left edge and the top of a part, and where it ends at the right, in whole pixels. */
+async function placeOf(part: Locator) {
+  await expect(part).toBeVisible();
+  const { left, top, right } = await part.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    return { left: box.left, top: box.top + window.scrollY, right: box.right };
+  });
+  return { left: Math.round(left), top: Math.round(top), right: Math.round(right) };
+}
+
+test('the settings’ groups stand side by side where there is room, and under each other on a phone', async ({
+  page,
+}, info) => {
+  await signIn(page, PEOPLE.alice, t);
+  const { organization, category } = await shop(await asPerson(page), `Groups ${tagOf('en', info)}`);
+  const settings = `/o/${organization}/equipment/settings`;
+  const group = (code: string) => page.getByRole('group', { name: t(code), exact: true });
+  const section = (code: string) => page.getByRole('region', { name: t(code), exact: true });
+  const parts = async () => {
+    const week = await placeOf(group('app.equipment.settings.weeks'));
+    const holidays = await placeOf(group('app.calendars.holidays'));
+    const sites = await placeOf(section('app.equipment.settings.sites'));
+    const categories = await placeOf(section('app.equipment.settings.categories'));
+    const main = await placeOf(page.getByRole('main'));
+    return { week, holidays, sites, categories, main };
+  };
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(settings);
+  const laptop = await parts();
+  expect(laptop.holidays.top).toBe(laptop.week.top);
+  expect(laptop.holidays.left).toBeGreaterThan(laptop.week.right);
+  expect(laptop.categories.top).toBe(laptop.sites.top);
+  expect(laptop.categories.left).toBe(laptop.holidays.left);
+  // The second one ends where the page does.
+  expect(laptop.main.right - laptop.holidays.right).toBeLessThan(50);
+
+  await page.setViewportSize({ width: 2502, height: 1300 });
+  await page.goto(settings);
+  const wide = await parts();
+  expect(wide.holidays.top).toBe(wide.week.top);
+  expect(wide.sites.left).toBeGreaterThan(wide.holidays.right);
+  expect(wide.categories.left).toBe(wide.sites.left);
+  expect(wide.categories.top).toBeGreaterThan(wide.sites.top);
+
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto(settings);
+  const phone = await parts();
+  const stacked = [phone.week, phone.holidays, phone.sites, phone.categories];
+  expect(new Set(stacked.map(({ left }) => left)).size).toBe(1);
+  expect(stacked.map(({ top }) => top)).toEqual(stacked.map(({ top }) => top).sort((a, b) => a - b));
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${settings}?category=${category}`);
+  const limits = await placeOf(section('app.equipment.settings.limits'));
+  const hours = await placeOf(section('app.equipment.settings.hours'));
+  expect(hours.top).toBe(limits.top);
+  expect(hours.left).toBeGreaterThan(limits.right);
 });
 
 test('a closed day’s fields stand inside its frame, on a laptop and on the narrowest phone', async ({ page }, info) => {

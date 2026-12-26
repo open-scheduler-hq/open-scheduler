@@ -9,6 +9,7 @@ import { Notice } from '../../ui/notice';
 import type { EquipmentCategory } from './data';
 import type { SettingsViewProps } from './settings';
 import { useBookingType } from './settings-category';
+import { SettingsColumns } from './settings-columns';
 import { OwnHoursSection } from './settings-own-hours';
 import { ItemLimitsSection } from './settings-rules';
 import type { EquipmentItem } from './tree';
@@ -45,10 +46,14 @@ function ItemView(props: { item: EquipmentItem; category: EquipmentCategory; rel
         back={t('app.equipment.settings.toCategory', { name: category.name })}
         to={`?${new URLSearchParams({ category: category.id })}`}
       />
-      <Loaded loading={type.loading && !type.data} problem={type.data ? null : type.problem} reload={type.reload}>
-        {type.data && <ItemLimitsSection item={item} type={type.data} reload={type.reload} />}
-      </Loaded>
-      <OwnHoursSection of={{ item: item.id }} onSaved={props.reloadTree} />
+      <SettingsColumns>
+        <div>
+          <Loaded loading={type.loading && !type.data} problem={type.data ? null : type.problem} reload={type.reload}>
+            {type.data && <ItemLimitsSection item={item} type={type.data} reload={type.reload} />}
+          </Loaded>
+        </div>
+        <OwnHoursSection of={{ item: item.id }} onSaved={props.reloadTree} />
+      </SettingsColumns>
     </>
   );
 }

@@ -24,6 +24,7 @@ import { Section, useStatus } from '../parts/section';
 import { useStored } from '../use-stored';
 import type { EquipmentCategory, Handover } from './data';
 import type { SettingsViewProps } from './settings';
+import { Last, SettingsColumns } from './settings-columns';
 import { OwnHoursSection } from './settings-own-hours';
 import { PerPersonSection } from './settings-per-person';
 import {
@@ -81,11 +82,19 @@ function CategoryView(props: SettingsViewProps & { category: EquipmentCategory }
         back={t('app.equipment.settings.allSettings')}
         to="?"
       />
-      <Loaded loading={read.loading && !type} problem={type ? null : read.problem} reload={read.reload}>
-        {type && (
-          <>
-            <CategoryLimitsSection category={category} type={type} saved={saved} />
-            <BookingsSection type={type} saved={saved} />
+      <SettingsColumns>
+        <div>
+          <Loaded loading={read.loading && !type} problem={type ? null : read.problem} reload={read.reload}>
+            {type && (
+              <>
+                <CategoryLimitsSection category={category} type={type} saved={saved} />
+                <BookingsSection type={type} saved={saved} />
+              </>
+            )}
+          </Loaded>
+        </div>
+        <div>
+          {type && (
             <QualificationsSection
               category={category}
               type={type}
@@ -95,12 +104,14 @@ function CategoryView(props: SettingsViewProps & { category: EquipmentCategory }
               }}
               saved={saved}
             />
-          </>
-        )}
-      </Loaded>
-      <PerPersonSection workspace={props.workspace} category={category} />
-      <OwnHoursSection of={{ category: category.id }} />
-      {type && <OwnItemsSection category={category} type={type} tree={props.tree} />}
+          )}
+          <PerPersonSection workspace={props.workspace} category={category} />
+        </div>
+        <Last>
+          <OwnHoursSection of={{ category: category.id }} />
+          {type && <OwnItemsSection category={category} type={type} tree={props.tree} />}
+        </Last>
+      </SettingsColumns>
     </>
   );
 }

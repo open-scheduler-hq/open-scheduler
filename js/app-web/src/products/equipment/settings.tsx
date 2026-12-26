@@ -13,13 +13,14 @@ import { Rows } from '../../reads/rows';
 import { Empty } from '../../ui/empty';
 import { Hint } from '../../ui/hint';
 import { Loaded } from '../../ui/loaded';
-import { Page, Readable } from '../../ui/page';
+import { Page } from '../../ui/page';
 import type { BuiltinPageProps } from '../builtin';
 import { Section, useStatus } from '../parts/section';
 import { InEquipmentZone } from './book';
 import { type EquipmentData, useEquipment } from './data';
 import { ItemTile } from './parts';
 import { CategorySettings } from './settings-category';
+import { Across, SettingsColumns } from './settings-columns';
 import { OpeningHoursSection } from './settings-hours';
 import { ItemSettings } from './settings-item';
 import { SitesSection } from './settings-sites';
@@ -39,19 +40,13 @@ export function SettingsPage(props: BuiltinPageProps) {
   const { data } = equipment;
   return (
     <Page wide title={props.title}>
-      <Readable>
-        <Loaded
-          loading={equipment.loading && !data}
-          problem={data ? null : equipment.problem}
-          reload={equipment.reload}
-        >
-          {data && (
-            <InEquipmentZone zone={data.zone}>
-              <SettingsView workspace={props.workspace} data={data} reload={equipment.reload} />
-            </InEquipmentZone>
-          )}
-        </Loaded>
-      </Readable>
+      <Loaded loading={equipment.loading && !data} problem={data ? null : equipment.problem} reload={equipment.reload}>
+        {data && (
+          <InEquipmentZone zone={data.zone}>
+            <SettingsView workspace={props.workspace} data={data} reload={equipment.reload} />
+          </InEquipmentZone>
+        )}
+      </Loaded>
     </Page>
   );
 }
@@ -64,11 +59,13 @@ function SettingsView(props: Omit<SettingsViewProps, 'tree'>) {
   if (item !== null) return <ItemSettings {...props} tree={tree} id={item} />;
   if (category !== null) return <CategorySettings {...props} tree={tree} id={category} />;
   return (
-    <>
-      <OpeningHoursSection zone={props.data.zone} />
+    <SettingsColumns>
+      <Across>
+        <OpeningHoursSection zone={props.data.zone} />
+      </Across>
       <SitesSection workspace={props.workspace} tree={tree} />
       <CategoriesSection data={props.data} />
-    </>
+    </SettingsColumns>
   );
 }
 
