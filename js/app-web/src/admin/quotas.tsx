@@ -257,7 +257,7 @@ function QuotaDialog(props: {
   quota: QuotaOut | null;
   types: readonly BookingTypeOut[];
   /** What the form waits for. */
-  reading: Parameters<typeof together>[number];
+  reading: ApiState<unknown>;
   /** Sends what the form says: a new quota, or what changed of `quota`. */
   onSave(body: QuotaIn | QuotaPatch): Promise<void>;
   onClose(): void;

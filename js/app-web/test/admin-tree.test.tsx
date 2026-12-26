@@ -1,7 +1,7 @@
 /**
  * A workspace's tree: its entries drawn as the server keeps them,
- * the moves by action and by drag (the same `PATCH` either way), adding resources and groups, removing, the server's
- * refusals, names past a `cut` read, and a person who may only look.
+ * the moves by action and by drag (the same `PATCH` either way), adding resources and groups and renaming one in a
+ * dialog over the tree, removing, the server's refusals, names past a `cut` read, and a person who may only look.
  */
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
@@ -10,6 +10,7 @@ import type { NodeOut } from '../src/api/types';
 import { adminApi, resourceOut, sent, workspaceOut } from './admin';
 import { choose, mouse } from './controls';
 import { type FakeRequest, type Handler, json, refused } from './fake-api';
+import { opened } from './over-list';
 import { renderApp } from './render';
 
 const LAB = workspaceOut('w-lab', 'Lab');
@@ -42,6 +43,7 @@ const RESOURCES = [
   resourceOut({ id: 'r-m2', name: 'Microscope 2', resource_type_id: 'rt' }),
   resourceOut({ id: 'r-c', name: 'Centrifuge', resource_type_id: 'rt' }),
   resourceOut({ id: 'r-m3', name: 'Microscope 3', resource_type_id: 'rt' }),
+  resourceOut({ id: 'r-scale', name: 'Scale', resource_type_id: 'rt' }),
 ];
 const NAMES = new Map(RESOURCES.map((resource) => [resource.id, resource.name]));
 
@@ -59,8 +61,8 @@ function serverMove(nodes: NodeOut[], id: string, parent: string | null, positio
   return [...rest, { ...moved, parent_id: parent, position: target }];
 }
 
-/** A server keeping the tree in memory; `routes` replace its answers. */
-function api(options: { admin?: boolean } = {}, routes: Record<string, Handler> = {}) {
+/** A server keeping the tree in memory; `gone`: resources it refuses to add; `routes` replace its answers. */
+function api(options: { admin?: boolean; gone?: ReadonlySet<string> } = {}, routes: Record<string, Handler> = {}) {
   let nodes = tree();
   const fake = adminApi({
     'GET /api/v1/workspaces': () =>
@@ -84,6 +86,7 @@ function api(options: { admin?: boolean } = {}, routes: Record<string, Handler> 
     },
     'POST /api/v1/workspaces/{workspace_id}/nodes': (request) => {
       const body = request.body as { parent_id: string | null; resource_id?: string; label?: string };
+      if (body.resource_id && options.gone?.has(body.resource_id)) return refused(404, 'not_found');
       const position = nodes.filter((item) => item.parent_id === body.parent_id).length;
       const added = node(`n-${nodes.length}`, body.parent_id, position, {
         label: body.label,
@@ -129,6 +132,32 @@ function row(name: string): HTMLElement {
 
 async function openActions(name: string) {
   fireEvent.click(within(row(name)).getByRole('button', { name: `Actions for ${name}` }));
+}
+
+/** Opens the dialog of the button called `name`, over the tree. */
+async function adding(name: string): Promise<HTMLElement> {
+  const button = await screen.findByRole('button', { name });
+  button.focus();
+  fireEvent.click(button);
+  return opened(name);
+}
+
+/** Types into the search and picks `name` from what it finds. */
+async function pick(dialog: HTMLElement, name: string) {
+  fireEvent.change(within(dialog).getByLabelText('Find a resource'), { target: { value: name.slice(0, 5) } });
+  fireEvent.click(await screen.findByRole('option', { name }));
+}
+
+/** The dialog has closed, the tree says `said`, and the focus is on the actions of the entry called `name`. */
+async function closedAt(said: string, name: string) {
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  await waitFor(() => expect(statusLine().textContent).toBe(said));
+  const actions = await screen.findByRole('button', { name: `Actions for ${name}` });
+  await waitFor(() => expect(document.activeElement).toBe(actions));
+}
+
+function posts(fake: ReturnType<typeof api>) {
+  return sent(fake.requests, 'POST', '/api/v1/workspaces/w-lab/nodes').map((request) => request.body);
 }
 
 function patches(requests: readonly FakeRequest[]) {
@@ -261,13 +290,32 @@ describe('the tree page', () => {
     expect(within(row('Microscope 1')).queryByRole('button', { name: 'Rename' })).toBeNull();
     await openActions('Lab 1');
     fireEvent.click(within(row('Lab 1')).getByRole('button', { name: 'Rename' }));
-    const field = (await screen.findByLabelText('Name of Lab 1')) as HTMLInputElement;
+    const dialog = await opened('Rename Lab 1');
+    const field = within(dialog).getByLabelText('Name') as HTMLInputElement;
     expect(field.value).toBe('Lab 1');
     fireEvent.change(field, { target: { value: 'Lab North' } });
-    fireEvent.click(within(entry('Lab 1')).getByRole('button', { name: 'Save' }));
-    await screen.findByText('Lab North', { selector: '.tree-name' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await closedAt('Renamed Lab North.', 'Lab North');
     expect(patches(fake.requests)).toEqual([['/api/v1/nodes/lab', { label: 'Lab North' }]]);
-    expect(statusLine().textContent).toBe('Renamed Lab North.');
+    // Its actions have closed again.
+    expect(within(row('Lab North')).queryByRole('button', { name: 'Rename' })).toBeNull();
+  });
+
+  it('gives the focus back to “Rename” when it is cancelled, and sends nothing for the same name', async () => {
+    const fake = api();
+    renderApp(PATH, fake);
+    await screen.findByText('Lab 1', { selector: '.tree-name' });
+    await openActions('Lab 1');
+    const rename = within(row('Lab 1')).getByRole('button', { name: 'Rename' });
+    rename.focus();
+    fireEvent.click(rename);
+    fireEvent.click(within(await opened('Rename Lab 1')).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.activeElement).toBe(within(row('Lab 1')).getByRole('button', { name: 'Rename' }));
+    fireEvent.click(rename);
+    fireEvent.click(within(await opened('Rename Lab 1')).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(statusLine().textContent).toBe('Nothing changed.'));
+    expect(patches(fake.requests)).toEqual([]);
   });
 
   it.each([
@@ -372,7 +420,8 @@ describe('the tree page', () => {
     const fake = api();
     renderApp(PATH, fake);
     await screen.findByText('Microscope 1', { selector: '.tree-name' });
-    const place = screen.getByLabelText('Add under') as HTMLSelectElement;
+    let dialog = await adding('Add resources');
+    const place = within(dialog).getByLabelText('Add under') as HTMLSelectElement;
     expect([...place.options].map((option) => [option.value, option.textContent?.trim()])).toEqual([
       ['', 'Top level'],
       ['site', 'Site A'],
@@ -383,24 +432,23 @@ describe('the tree page', () => {
       ['spare', 'Spare'],
     ]);
     fireEvent.change(place, { target: { value: 'lab' } });
-    fireEvent.change(screen.getByLabelText('Find a resource'), { target: { value: 'micro' } });
+    fireEvent.change(within(dialog).getByLabelText('Find a resource'), { target: { value: 'micro' } });
     const listbox = await screen.findByRole('listbox', { name: 'Find a resource' });
-    expect(
-      within(listbox)
-        .getByRole('option', { name: /Microscope 1/ })
-        .getAttribute('aria-disabled'),
-    ).toBe('true');
-    expect(within(listbox).getByRole('option', { name: /Microscope 1/ }).textContent).toContain('In the tree');
+    const there = within(listbox).getByRole('option', { name: /Microscope 1/ });
+    expect(there.getAttribute('aria-disabled')).toBe('true');
+    expect(there.textContent).toContain('In the tree');
     fireEvent.click(within(listbox).getByRole('option', { name: 'Microscope 3' }));
-    await screen.findByText('Microscope 3', { selector: '.tree-name' });
+    expect(posts(fake)).toEqual([]);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add' }));
+    await closedAt('Added Microscope 3.', 'Microscope 3');
     expect(entry('Lab 1').contains(entry('Microscope 3'))).toBe(true);
-    expect(statusLine().textContent).toBe('Added Microscope 3.');
-    fireEvent.change(screen.getByLabelText('Add under'), { target: { value: 'c1' } });
-    fireEvent.change(screen.getByLabelText('Find a resource'), { target: { value: 'micro' } });
+    expect(posts(fake)).toEqual([{ resource_id: 'r-m3', parent_id: 'lab' }]);
+    dialog = await adding('Add resources');
+    // The next ones go to the same place, unless another is chosen.
+    expect((within(dialog).getByLabelText('Add under') as HTMLSelectElement).value).toBe('lab');
+    fireEvent.change(within(dialog).getByLabelText('Find a resource'), { target: { value: 'micro' } });
     const again = await screen.findByRole('listbox', { name: 'Find a resource' });
     expect(within(again).queryByRole('option', { name: 'Microscope 3' })).toBeNull();
-    const posts = sent(fake.requests, 'POST', '/api/v1/workspaces/w-lab/nodes').map((request) => request.body);
-    expect(posts).toEqual([{ resource_id: 'r-m3', parent_id: 'lab' }]);
   });
 
   it('takes the place from its list with a mouse', async () => {
@@ -408,27 +456,87 @@ describe('the tree page', () => {
     const fake = api();
     renderApp(PATH, fake);
     await screen.findByText('Microscope 1', { selector: '.tree-name' });
-    await choose(screen.getByLabelText('Add under'), 'Lab 1');
-    fireEvent.change(screen.getByLabelText('Find a resource'), { target: { value: 'micro' } });
-    fireEvent.click(await screen.findByRole('option', { name: 'Microscope 3' }));
+    const dialog = await adding('Add resources');
+    await choose(within(dialog).getByLabelText('Add under'), 'Lab 1');
+    await pick(dialog, 'Microscope 3');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add' }));
     await screen.findByText('Microscope 3', { selector: '.tree-name' });
-    const posts = sent(fake.requests, 'POST', '/api/v1/workspaces/w-lab/nodes').map((request) => request.body);
-    expect(posts).toEqual([{ resource_id: 'r-m3', parent_id: 'lab' }]);
+    expect(posts(fake)).toEqual([{ resource_id: 'r-m3', parent_id: 'lab' }]);
+  });
+
+  it('adds several at once, without one left out again', async () => {
+    const fake = api();
+    renderApp(PATH, fake);
+    await screen.findByText('Microscope 1', { selector: '.tree-name' });
+    const dialog = await adding('Add resources');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add' }));
+    expect(await within(dialog).findByText('Find at least one resource and pick it.')).toBeTruthy();
+    expect(document.activeElement).toBe(within(dialog).getByLabelText('Find a resource'));
+    await pick(dialog, 'Microscope 3');
+    // Picked, that is answered.
+    expect(within(dialog).queryByText('Find at least one resource and pick it.')).toBeNull();
+    await pick(dialog, 'Scale');
+    const picked = () =>
+      within(dialog)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent);
+    expect(picked()).toEqual(['Microscope 3', 'Scale']);
+    // One that is picked isn't offered again.
+    fireEvent.change(within(dialog).getByLabelText('Find a resource'), { target: { value: 'Scale' } });
+    expect((await screen.findByRole('option', { name: /Scale/ })).textContent).toContain('Picked');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Leave out Microscope 3' }));
+    expect(picked()).toEqual(['Scale']);
+    expect(document.activeElement).toBe(within(dialog).getByLabelText('Find a resource'));
+    await pick(dialog, 'Microscope 3');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add' }));
+    await closedAt('Added 2 resources.', 'Scale');
+    expect(posts(fake)).toEqual([
+      { resource_id: 'r-scale', parent_id: null },
+      { resource_id: 'r-m3', parent_id: null },
+    ]);
+  });
+
+  it('keeps what was added when the next one is refused, and says why in the dialog', async () => {
+    const gone = new Set(['r-scale']);
+    const fake = api({ gone });
+    renderApp(PATH, fake);
+    await screen.findByText('Microscope 1', { selector: '.tree-name' });
+    const dialog = await adding('Add resources');
+    await pick(dialog, 'Microscope 3');
+    await pick(dialog, 'Scale');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add' }));
+    expect(await within(dialog).findByText('This item doesn’t exist (any more).')).toBeTruthy();
+    // The first one is in the tree; only the other is still to be added.
+    await screen.findByText('Microscope 3', { selector: '.tree-name' });
+    expect(
+      within(dialog)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Scale']);
+    gone.clear();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add' }));
+    await closedAt('Added Scale.', 'Scale');
+    expect(posts(fake)).toHaveLength(3);
   });
 
   it('adds a group with a name at the top level', async () => {
     const fake = api();
     renderApp(PATH, fake);
     await screen.findByText('Spare', { selector: '.tree-name' });
-    const form = screen.getByRole('form', { name: 'Add a group' });
-    fireEvent.change(within(form).getByLabelText('Name'), { target: { value: 'Bench' } });
-    fireEvent.click(within(form).getByRole('button', { name: 'Add' }));
-    await screen.findByText('Bench', { selector: '.tree-name' });
-    expect(sent(fake.requests, 'POST', '/api/v1/workspaces/w-lab/nodes').map((request) => request.body)).toEqual([
-      { label: 'Bench', parent_id: null },
-    ]);
-    const fresh = screen.getByRole('form', { name: 'Add a group' });
+    const dialog = await adding('Add a group');
+    fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: 'Bench' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add' }));
+    await closedAt('Added Bench.', 'Bench');
+    expect(posts(fake)).toEqual([{ label: 'Bench', parent_id: null }]);
+    const fresh = await adding('Add a group');
     expect((within(fresh).getByLabelText('Name') as HTMLInputElement).value).toBe('');
+  });
+
+  it('offers both in an empty tree, once each', async () => {
+    renderApp(PATH, api({}, { 'GET /api/v1/workspaces/{workspace_id}/nodes': () => json([]) }));
+    expect(await screen.findByText('The tree is empty.')).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'Add resources' })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'Add a group' })).toHaveLength(1);
   });
 
   it('asks before removing an entry and everything under it', async () => {
@@ -504,9 +612,7 @@ describe('the tree page', () => {
     for (const label of ['Rename', 'Move down', 'Move out', 'Remove']) {
       expect((within(row('Lab 1')).getByRole('button', { name: label }) as HTMLButtonElement).disabled).toBe(true);
     }
-    expect((screen.getByLabelText('Find a resource') as HTMLInputElement).disabled).toBe(true);
-    expect((screen.getByLabelText('Add under') as HTMLSelectElement).disabled).toBe(true);
-    const form = screen.getByRole('form', { name: 'Add a group' });
-    expect((within(form).getByRole('button', { name: 'Add' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Add resources' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add a group' })).toBeNull();
   });
 });

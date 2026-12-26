@@ -11,8 +11,8 @@ import { CheckboxField, Field, FieldGroup, SelectField } from '../ui/field';
 import { Extra } from './editor-row';
 import { formProblem } from './refusal';
 
-type CarryOver = NonNullable<QuotaOut['carry_over']>;
-type ProRate = NonNullable<QuotaOut['pro_rate']>;
+type CarryOver = Required<NonNullable<QuotaOut['carry_over']>>;
+type ProRate = Required<NonNullable<QuotaOut['pro_rate']>>;
 
 /** The settings' part of a quota's body or patch. */
 export interface SettingsBody {

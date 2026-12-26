@@ -1,6 +1,6 @@
 /**
- * Finding one of the organization's resources by name: a `Finder` over `GET /v1/resources?q=`. Those in `exclude` are
- * shown as "In the tree" and can't be picked.
+ * Finding one of the organization's resources by name: a `Finder` over `GET /v1/resources?q=`. Those that `off` gives
+ * a reason for ("In the tree") are shown with it and can't be picked.
  */
 import { useCallback } from 'react';
 import { unwrap } from '../api/problems';
@@ -11,10 +11,8 @@ import { type Answer, FINDER_PAGE, Finder } from './finder';
 
 export function ResourceSearch(props: {
   label: string;
-  /** Resources not to offer: shown with `excludedNote`. */
-  exclude: ReadonlySet<string>;
-  excludedNote: string;
-  disabled?: boolean;
+  /** Why a resource can't be picked. */
+  off(resource: ResourceOut): string | undefined;
   onPick(resource: ResourceOut): void;
 }) {
   const { t } = useI18n();
@@ -29,10 +27,9 @@ export function ResourceSearch(props: {
   return (
     <Finder
       label={props.label}
-      disabled={props.disabled}
       find={find}
       nameOf={(resource) => resource.name}
-      off={(resource) => (props.exclude.has(resource.id) ? props.excludedNote : undefined)}
+      off={props.off}
       said={({ items }) => (items.length === 0 ? t('app.tree.nothingFound') : '')}
       onPick={props.onPick}
     />
