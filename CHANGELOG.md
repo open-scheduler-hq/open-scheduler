@@ -31,9 +31,16 @@ differently there too: see the end of Changed, and Fixed.
   the npm packages: their "Subscribe" sends it, and 0.1.1's server refuses it.
 - **Equipment & rooms: Find & book has a search** by a part of an item's name or place, also in the API: `q` of
   `GET /equipment/find`.
-- **Leave can be changed**: "Change" on My leave and on the leave's page opens the request form with the leave in it, and
-  so does a click on it in the Team calendar, also once it has started. The form says when a change sends it back for
-  approval. Approved leave that isn't yours to change says whom to ask.
+- **Leave can be changed**: "Change" on My leave and on the leave's page opens the request form with the leave in it,
+  and so does a click on it in the Team calendar, also once it has started. The form says when a change sends it back
+  for approval. Approved leave that isn't yours to change says whom to ask.
+- **A booking of an item or a room can be changed**: "Change" on My bookings and on the booking's page, or a click or
+  tap on your own booking on Rooms, opens Equipment's own form with its day, times, note and how many. Of a loan that
+  is out, only when it's due back can change.
+- **A room or an item can be booked every day, weekday, week, two weeks or month.** The form says how many times that is
+  and which of them aren't free, and books the others. On My bookings such a booking says "Repeats", and "Cancel
+  booking" asks whether to cancel only this one or all that are still to come.
+- **Members shows who administers the organization**, with "Make an administrator" and "Take administration away".
 - **"Report sick" on My leave** opens the form with sick leave for today.
 - **The Team calendar says who is off next week**, with the days, under who is off today.
 - **Resource planning: "New allocation"**, on the Schedule and on a project's page, plans someone without drawing. One
@@ -55,9 +62,9 @@ differently there too: see the end of Changed, and Fixed.
   [Themes](docs/getting-started.md#themes).
 - **`os-live-change`**: `<os-timeline>`, `<os-list>` and `<os-calendar>` say when a change has arrived on their
   stream, so a page that shows more beside them reads again without a stream of its own.
-- **`os-open-booking` and `os-booking-click`**: the elements say when somebody opens a booking, so a page can show a form
-  of its own instead, and `<os-timeline>` and `<os-calendar>` also when one is clicked once. `openBooking(id)` opens the
-  element's own form.
+- **`os-open-booking` and `os-booking-click`**: the elements say when somebody opens a booking, so a page can show a
+  form of its own instead, and `<os-timeline>` and `<os-calendar>` also when one is clicked once. `openBooking(id)`
+  opens the element's own form.
 - **`<os-timeline>` can show some of a workspace's resources**: its `resources` attribute, and `<Timeline>`'s prop, name
   the rows to show. The reader's own filter works among them, offers only what they have, and doesn't count it.
 
@@ -110,16 +117,18 @@ differently there too: see the end of Changed, and Fixed.
   has only certain rooms or people names them.
 - **Some texts are plainer**, mostly in the reports. That renames a few columns in the CSV files the app's reports
   export. In Leave's, "Counts as" is "Type of allowance", in German "Art des Anspruchs" (was "Zählt als"). In Equipment
-  & rooms', "Booked unit hours" is "Booked hours (all units)", in German "Gebuchte Stunden (alle Stücke)" (was "Gebuchte
-  Einheitenstunden"). In Resource planning's, in English only, "Of it tentative (%)" is "Of which tentative (%)", and "Of
-  it tentative (h)" is "Of which tentative (h)".
+  & rooms', "Booked unit hours" is "Booked hours (all units)", in German "Gebuchte Stunden (alle Stücke)" (was
+  "Gebuchte Einheitenstunden"). In Resource planning's, in English only, "Of it tentative (%)" is "Of which tentative
+  (%)", and "Of it tentative (h)" is "Of which tentative (h)".
 - **A timeline without rows says why**, and offers to clear a filter that hides everything. It showed Bryntum's "No
   records to display", also while it loaded.
 - **For those who run a product or the organization**, a row or an entry with more than two actions has them in one
   "Actions" menu, as in the Catalogue, where a category's CSV files are there too. The import in People shows the code
   of a refused row's reason that the app has no words for.
-- **Leave's request form names the days you are planned on projects**, or already have leave, instead of hours. "How this
-  comes about", on My leave, leads to where your allowance is explained.
+- **"Book" on Rooms and on an item's page starts with the next time it's open**, not with the next hour of the night.
+- **Notification settings are saved as soon as a box is pressed**; there is no "Save" to forget.
+- **Leave's request form names the days you are planned on projects**, or already have leave, instead of hours. "How
+  this comes about", on My leave, leads to where your allowance is explained.
 - **Company days off are easier to find**: Leave's Settings say where to enter one, and a location's form calls them
   "Company days off and special hours".
 - **Calendar feeds of your own only**, from My bookings and My schedule, have "Show details" ticked at first, and come
@@ -193,7 +202,8 @@ differently there too: see the end of Changed, and Fixed.
 - **A bar held while the timeline's width changes** (a window made narrower, a phone turned, a panel that opens) no
   longer lands on days nobody pointed at. A year fits its days to the width, so a bar dragged, resized or drawn there
   could end up months away, and be saved. Where other days come under the pointer, the bar now goes back to where it
-  was, as with Escape, also when the page moves the timeline; elsewhere the drag goes on, and the view stays where it is.
+  was, as with Escape, also when the page moves the timeline; elsewhere the drag goes on, and the view stays where it
+  is.
 - **Screen readers hear the days on screen** as the timeline's axis is named: "Time axis showing Dec 13, 2026 to
   Dec 24, 2026", in a day with the hours. The dates could be months off and didn't follow Back and Forward, and a
   year's were "00:00 to 00:00".
@@ -224,8 +234,8 @@ differently there too: see the end of Changed, and Fixed.
   being seen, in the app and in `<os-booking-form>`.
 - Buttons that are switched off can be read: their text was too faint.
 - The buttons beside "People" appear together. "Add a person" came last and pushed the others away, so a tap could miss.
-- **Screen readers hear what an import or an invitation did.** The message came into the page together with the part that
-  is read out, which many of them pass over.
+- **Screen readers hear what an import or an invitation did.** The message came into the page together with the part
+  that is read out, which many of them pass over.
 - A form in a dialog fills the dialog's width; there was an empty strip on its right.
 - Changing the language no longer raises an error in the browser's console.
 - A client that goes away in the middle of a request (a closed tab, a lost connection) is no longer logged as a server
