@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { away } from '../src/routing/away';
 import { IDENTITY, me } from './account';
@@ -366,37 +366,104 @@ describe('the notification settings', () => {
     };
   }
 
-  it('shows a box per kind and channel, and saves only what changed, in this organization', async () => {
+  const KIND = 'booking.requested';
+  const START = {
+    [KIND]: { inbox: true, 'email.email': true, 'chat.post': false },
+    'acme.kind': { inbox: true, 'email.email': false, 'chat.post': false },
+  };
+  const box = (name: string) => screen.getByRole('checkbox', { name }) as HTMLInputElement;
+  const said = () => screen.getByRole('main').querySelector('[role="status"]')?.textContent;
+
+  /** The page in `b`, over a server that keeps what is sent; `answer` may hold an answer back, or refuse instead. */
+  async function opened(answer: (index: number) => Promise<Response | undefined> = async () => undefined) {
+    const kept: Record<string, Record<string, boolean>> = structuredClone(START);
     const seen: FakeRequest[] = [];
-    const start = {
-      'booking.requested': { inbox: true, 'email.email': true, 'chat.post': false },
-      'acme.kind': { inbox: true, 'email.email': false, 'chat.post': false },
-    };
     renderApp(
       '/o/b/settings/notifications',
       api({
-        'GET /api/app/v1/me/notifications': () => json(preferences(start)),
-        'PUT /api/app/v1/me/notifications': (request) => {
+        'GET /api/app/v1/me/notifications': () => json(preferences(kept)),
+        'PUT /api/app/v1/me/notifications': async (request) => {
           seen.push(request);
-          return json(preferences({ ...start, 'booking.requested': { ...start['booking.requested'], inbox: false } }));
+          const refusal = await answer(seen.length - 1);
+          if (refusal) return refusal;
+          const { settings } = request.body as { settings: { kind: string; channel: string; enabled: boolean }[] };
+          for (const { kind, channel, enabled } of settings) kept[kind] = { ...kept[kind], [channel]: enabled };
+          return json(preferences(kept));
         },
         'PUT /api/app/v1/session/organization': () => json(sessionOut({ current_organization: 'b' })),
       }),
     );
-    const requested = (await screen.findByLabelText('A booking waits for approval: Inbox')) as HTMLInputElement;
-    expect(requested.checked).toBe(true);
+    await screen.findByLabelText('A booking waits for approval: Inbox');
+    return { kept, seen, sent: () => seen.flatMap((request) => (request.body as { settings: unknown[] }).settings) };
+  }
+
+  it('shows a box per kind and channel, and saves each as it is pressed, in this organization', async () => {
+    const { seen } = await opened();
     // A plugin's kind and channel without a text of their own are in the app's words, not their codes.
-    expect((screen.getByLabelText('Other notifications: Another way') as HTMLInputElement).checked).toBe(false);
+    expect(box('Other notifications: Another way').checked).toBe(false);
     expect(screen.getByRole('main').textContent).not.toMatch(/acme\.kind|chat\.post/);
-    fireEvent.click(requested);
-    const email = screen.getByLabelText('Other notifications: Email') as HTMLInputElement;
-    fireEvent.click(email);
-    fireEvent.click(email); // and back
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(seen).toHaveLength(1));
-    expect(seen[0]?.body).toEqual({ settings: [{ kind: 'booking.requested', channel: 'inbox', enabled: false }] });
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+    fireEvent.click(box('A booking waits for approval: Inbox'));
+    expect(box('A booking waits for approval: Inbox').checked).toBe(false);
+    await waitFor(() => expect(said()).toBe('Saved.'));
+    expect(seen.map((request) => request.body)).toEqual([
+      { settings: [{ kind: KIND, channel: 'inbox', enabled: false }] },
+    ]);
     expect(seen[0]?.headers.get('X-Open-Scheduler-Organization')).toBe('b');
-    expect(await screen.findByText('Saved.')).toBeTruthy();
-    expect((screen.getByLabelText('A booking waits for approval: Inbox') as HTMLInputElement).checked).toBe(false);
+    expect(box('A booking waits for approval: Inbox').checked).toBe(false);
+  });
+
+  it('sends quick presses one after the other, and shows each until all are saved', async () => {
+    const done: (() => void)[] = [];
+    const { kept, seen, sent } = await opened(
+      () =>
+        new Promise((resolve) => {
+          done.push(() => resolve(undefined));
+        }),
+    );
+    fireEvent.click(box('A booking waits for approval: Inbox'));
+    fireEvent.click(box('Other notifications: Email'));
+    fireEvent.click(box('A booking waits for approval: Email'));
+    fireEvent.click(box('A booking waits for approval: Email')); // and back
+    const shown = () =>
+      ['A booking waits for approval: Inbox', 'Other notifications: Email', 'A booking waits for approval: Email'].map(
+        (name) => box(name).checked,
+      );
+    for (let index = 0; index < 4; index += 1) {
+      await waitFor(() => expect(done).toHaveLength(index + 1));
+      expect(seen).toHaveLength(index + 1); // the next one waits for this one's answer
+      expect(shown()).toEqual([false, true, true]);
+      expect(said()).toBe('');
+      await act(async () => done[index]?.());
+    }
+    await waitFor(() => expect(said()).toBe('Saved.'));
+    expect(shown()).toEqual([false, true, true]);
+    expect(sent()).toEqual([
+      { kind: KIND, channel: 'inbox', enabled: false },
+      { kind: 'acme.kind', channel: 'email.email', enabled: true },
+      { kind: KIND, channel: 'email.email', enabled: false },
+      { kind: KIND, channel: 'email.email', enabled: true },
+    ]);
+    expect(kept).toEqual({
+      [KIND]: { inbox: false, 'email.email': true, 'chat.post': false },
+      'acme.kind': { inbox: true, 'email.email': true, 'chat.post': false },
+    });
+  });
+
+  it('puts a refused box back and says which and why, also when the next one is saved', async () => {
+    const { kept } = await opened(async (index) => (index === 0 ? refused(429, 'too_many_requests') : undefined));
+    fireEvent.click(box('A booking waits for approval: Inbox'));
+    fireEvent.click(box('Other notifications: Email'));
+    await waitFor(() => expect(kept['acme.kind']?.['email.email']).toBe(true));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toMatch(/^“A booking waits for approval: Inbox” wasn’t saved\. Too many requests\./);
+    await waitFor(() => expect(box('A booking waits for approval: Inbox').checked).toBe(true));
+    expect(box('Other notifications: Email').checked).toBe(true);
+    expect(said()).toBe('');
+    // The next press starts anew.
+    fireEvent.click(box('A booking waits for approval: Inbox'));
+    await waitFor(() => expect(said()).toBe('Saved.'));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(box('A booking waits for approval: Inbox').checked).toBe(false);
   });
 });
