@@ -64,9 +64,10 @@ describe('a workspace’s settings panel', () => {
     const { plugins } = host();
     const fake = api({ 'GET /api/v1/plugins': () => (fail ? new Response('down', { status: 503 }) : json([])) });
     renderApp(`${BASE}/panels/demo.space`, fake, { plugins });
-    const again = await screen.findByRole('button', { name: 'Try again' });
+    // The page's own: until the workspace is read, the notice over all pages offers it, and goes then.
+    await screen.findByText('The plugins’ settings couldn’t be loaded.');
     fail = false;
-    fireEvent.click(again);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('Workspace panel body')).toBeTruthy();
   });
 });
