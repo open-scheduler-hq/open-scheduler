@@ -164,6 +164,14 @@ afterEach(() => vi.useRealTimers());
 // --- The period and its buckets -------------------------------------------------------------------------------------
 
 describe('planningPeriod', () => {
+  it('has the whole next month and quarter, over the year’s end too', () => {
+    expect(planningPeriod('nextMonth', '2027-03-10')).toEqual({ first: '2027-04-01', last: '2027-04-30' });
+    expect(planningPeriod('nextMonth', '2027-01-31')).toEqual({ first: '2027-02-01', last: '2027-02-28' });
+    expect(planningPeriod('nextMonth', '2026-12-31')).toEqual({ first: '2027-01-01', last: '2027-01-31' });
+    expect(planningPeriod('nextQuarter', '2027-03-10')).toEqual({ first: '2027-04-01', last: '2027-06-30' });
+    expect(planningPeriod('nextQuarter', '2026-10-01')).toEqual({ first: '2027-01-01', last: '2027-03-31' });
+  });
+
   it('gives this month, quarter and year whole: a plan looks ahead', () => {
     expect(planningPeriod('thisMonth', '2027-03-10')).toEqual({ first: '2027-03-01', last: '2027-03-31' });
     expect(planningPeriod('thisMonth', '2028-02-29')).toEqual({ first: '2028-02-01', last: '2028-02-29' });
@@ -406,6 +414,28 @@ describe('the Reports page', () => {
     ]);
     expect(reads(api, '/planning/hours')).toEqual([{ from: '2027-03-01', to: '2027-04-01', step: 'week' }]);
     expect(screen.getByText('Mar 1 – 31, 2027')).toBeTruthy();
+  });
+
+  it('offers what comes after what was, and reads the next quarter by week', async () => {
+    const api = world();
+    renderApp('/o/a/planning/reports', api);
+    await table('Utilization by week');
+    const period = screen.getByLabelText('Period') as HTMLSelectElement;
+    expect([...period.options].map((option) => option.text)).toEqual([
+      'This month',
+      'Last month',
+      'This quarter',
+      'Last quarter',
+      'This year',
+      'Next month',
+      'Next quarter',
+      'Other dates',
+    ]);
+    await choose(period, 'Next quarter');
+    await waitFor(() =>
+      expect(reads(api, '/planning/hours')[1]).toEqual({ from: '2027-04-01', to: '2027-07-01', step: 'week' }),
+    );
+    expect(screen.getByText('Apr 1 – Jun 30, 2027')).toBeTruthy();
   });
 
   it('reads a year by month', async () => {

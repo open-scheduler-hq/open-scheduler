@@ -164,7 +164,8 @@ A team member sees the plan and their own My schedule, and can't allocate.
   and "Hours by week". Planners plan someone on it with "New allocation", and edit and archive it there. An archived
   project takes no new allocations and keeps its old ones. An allocation's own page shows its times in the plan's time
   zone, whoever reads it.
-- **Reports** count a period by week up to a quarter and by month beyond, at most 400 days. A team's or job role's
+- **Reports** cover this or the last month or quarter, this year, the next month or quarter, or any dates you choose, at
+  most 400 days. They count by week up to a quarter and by month beyond. A team's or job role's
   utilization is its people's planned time over their working time. Open roles aren't anyone's time, so they aren't in
   utilization.
 

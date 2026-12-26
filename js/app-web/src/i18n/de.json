@@ -2949,6 +2949,8 @@
   "app.planning.reports.thisQuarter": "Dieses Quartal",
   "app.planning.reports.lastQuarter": "Letztes Quartal",
   "app.planning.reports.thisYear": "Dieses Jahr",
+  "app.planning.reports.nextMonth": "Nächster Monat",
+  "app.planning.reports.nextQuarter": "Nächstes Quartal",
   "app.planning.reports.custom": "Andere Tage",
   "app.planning.reports.first": "Erster Tag",
   "app.planning.reports.last": "Letzter Tag",

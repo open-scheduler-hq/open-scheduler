@@ -58,7 +58,15 @@ type HoursOut = components['schemas']['open_scheduler_products__planning__hours_
 export type Step = HoursOut['step'];
 
 /** The periods offered, beside any two days. */
-const CHOICES = ['thisMonth', 'lastMonth', 'thisQuarter', 'lastQuarter', 'thisYear'] as const;
+const CHOICES = [
+  'thisMonth',
+  'lastMonth',
+  'thisQuarter',
+  'lastQuarter',
+  'thisYear',
+  'nextMonth',
+  'nextQuarter',
+] as const;
 export type PlanningChoice = (typeof CHOICES)[number];
 
 /** What utilization is shown per. */
@@ -73,14 +81,17 @@ const firstOf = (year: number, month: number) => new Date(Date.UTC(year, month -
 
 /**
  * The days of `choice` when it is `today`. This month, quarter and year are whole, since a plan looks ahead: each is
- * the last one as of the next one's first day. Last month and quarter are every report's.
+ * the last one as of the next one's first day, and the next month and quarter are the last ones as of the first day
+ * after them. Last month and quarter are every report's.
  */
 export function planningPeriod(choice: PlanningChoice, today: string): Period {
   if (choice === 'lastMonth' || choice === 'lastQuarter') return periodOf(choice, today);
   const [year = 0, month = 1] = today.split('-').map(Number);
   const quarter = month - ((month - 1) % 3);
   if (choice === 'thisMonth') return periodOf('lastMonth', firstOf(year, month + 1));
+  if (choice === 'nextMonth') return periodOf('lastMonth', firstOf(year, month + 2));
   if (choice === 'thisQuarter') return periodOf('lastQuarter', firstOf(year, quarter + 3));
+  if (choice === 'nextQuarter') return periodOf('lastQuarter', firstOf(year, quarter + 6));
   return periodOf('lastYear', firstOf(year + 1, 1));
 }
 
