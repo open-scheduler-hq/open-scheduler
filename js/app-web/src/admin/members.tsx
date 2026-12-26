@@ -15,8 +15,8 @@ import { useI18n } from '../i18n/provider';
 import { useShell } from '../products/shell-data';
 import { useClients, useSignedIn } from '../session/session';
 import { ConfirmButton } from '../ui/confirm-button';
-import { Dialog } from '../ui/dialog';
-import { Form } from '../ui/form';
+import { useFocusRow } from '../ui/focus-row';
+import { FormDialog } from '../ui/form-dialog';
 import { Hint } from '../ui/hint';
 import { Loaded, ShowMore } from '../ui/loaded';
 import { Notice } from '../ui/notice';
@@ -113,6 +113,7 @@ export function MembersPage() {
   const [focusNext, setFocusNext] = useState<(() => void) | null>(null);
   const list = useRef<HTMLDivElement>(null);
   const statusLine = useRef<HTMLParagraphElement>(null);
+  const focusRow = useFocusRow(paged.items, statusLine);
 
   useEffect(() => {
     if (!focusNext) return;
@@ -322,8 +323,8 @@ export function MembersPage() {
           names={names.data}
           onClose={() => setEditing(null)}
           onSaved={(member) => {
+            focusRow(member.id);
             paged.replace(member);
-            setEditing(null);
             setNote(t('app.members.groupsSaved', { name: memberName(member) }));
           }}
         />
@@ -363,27 +364,26 @@ function MemberGroups(props: {
     );
   };
   return (
-    <Dialog title={t('app.members.groupsOf', { name: memberName(member) })} onClose={props.onClose}>
-      <Form
-        onSubmit={save}
-        submit={t('app.save')}
-        notes={adminNotes(t)}
-        actions={<Button onClick={props.onClose}>{t('app.cancel')}</Button>}
-      >
-        <Checkboxes
-          name="groups"
-          legend={t('app.members.groups')}
-          hint={synced.length > 0 ? t('app.members.syncedHint') : undefined}
-          empty={t('app.organization.noGroups')}
-          defaultValues={member.groups}
-          options={names.groups.map((group) => ({
-            value: group.id,
-            label: group.name,
-            disabled: group.synced,
-            hint: groupProvider(group, status) === null ? undefined : groupSourceText(t, group, status),
-          }))}
-        />
-      </Form>
-    </Dialog>
+    <FormDialog
+      title={t('app.members.groupsOf', { name: memberName(member) })}
+      submit={t('app.save')}
+      notes={adminNotes(t)}
+      onClose={props.onClose}
+      onSubmit={save}
+    >
+      <Checkboxes
+        name="groups"
+        legend={t('app.members.groups')}
+        hint={synced.length > 0 ? t('app.members.syncedHint') : undefined}
+        empty={t('app.organization.noGroups')}
+        defaultValues={member.groups}
+        options={names.groups.map((group) => ({
+          value: group.id,
+          label: group.name,
+          disabled: group.synced,
+          hint: groupProvider(group, status) === null ? undefined : groupSourceText(t, group, status),
+        }))}
+      />
+    </FormDialog>
   );
 }

@@ -1,7 +1,7 @@
 /**
  * The invitations (on the members page): pending and ended ones, each with "New link" (shown
- * once; the old one stops, an ended one is renewed) and "Withdraw"; "Invite someone" makes one with groups set here
- * and roles, emailed when the instance has email, else with its link made at once and shown once.
+ * once; the old one stops, an ended one is renewed) and "Withdraw"; "Invite someone" makes one in a dialog, with groups
+ * set here and roles, emailed when the instance has email, else with its link made at once and shown once over the list.
  */
 import Button from '@mui/material/Button';
 import type { Problem } from '@open-scheduler/core';
@@ -14,7 +14,8 @@ import { useClients, useSession } from '../session/session';
 import { AddButton, useHolds } from '../ui/add-button';
 import { ConfirmButton } from '../ui/confirm-button';
 import { Field } from '../ui/field';
-import { Form } from '../ui/form';
+import { useFocusRow } from '../ui/focus-row';
+import { FormDialog } from '../ui/form-dialog';
 import { Loaded } from '../ui/loaded';
 import { Notice } from '../ui/notice';
 import { Tag } from '../ui/tag';
@@ -23,11 +24,10 @@ import { Email, Lines, Named } from './entry';
 import { groupProvider, groupSourceText, MANUAL } from './groups-text';
 import { AdminList, focusAfterRow, Lead, RowActions, RowRefusal, rowIn, useFocusLater } from './list';
 import { type AdminNames, memberName, roleName, scopeName } from './names';
-import { NewCard } from './new-card';
-import { NewSecret } from './new-secret';
+import { NewSecret, SECRET } from './new-secret';
 import { Part } from './part';
 import { adminNotes, refusalText } from './refusal';
-import { grantsOf, type RoleRow, RoleRows } from './role-rows';
+import { grantsOf, type RoleGrant, type RoleRow, RoleRows } from './role-rows';
 import { StatusLine } from './status-line';
 
 /** Refusals about the address, shown at its field. */
@@ -42,13 +42,13 @@ export function Invitations(props: { names: AdminNames }) {
   const [added, setAdded] = useState<InvitationAdminOut[]>([]);
   const [withdrawn, setWithdrawn] = useState<ReadonlySet<string>>(new Set());
   const [inviting, setInviting] = useState(false);
-  const [grants, setGrants] = useState<RoleRow[]>([]);
   const [made, setMade] = useState<{ email: string; link: string } | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<{ id: string | null; problem: Problem } | null>(null);
   const listArea = useRef<HTMLDivElement>(null);
   const statusLine = useRef<HTMLParagraphElement>(null);
   const later = useFocusLater();
+  const focusRow = useFocusRow(added, statusLine);
   const dates = new Intl.DateTimeFormat(tag, { timeZone: zone, dateStyle: 'medium' });
 
   const server = state.data?.items ?? [];
@@ -62,36 +62,33 @@ export function Invitations(props: { names: AdminNames }) {
         params: { path: { invitation_id: invitation.id } },
       }),
     );
-    setMade({ email: invitation.email, link: answer.link });
+    return { email: invitation.email, link: answer.link };
   };
 
-  const invite = async (data: FormData) => {
-    const email = String(data.get('email') ?? '').trim();
-    const body = { email, groups: checked(data, 'groups'), roles: grantsOf(grants) };
+  const invite = async (body: Invited) => {
     const invitation = await unwrap(app.POST('/v1/organization/invitations', { body }));
-    setAdded((before) => [invitation, ...before]);
-    setInviting(false);
-    setGrants([]);
     setRefusal(null);
-    if (status.smtp) {
-      setMade(null);
-      setNote(t('app.invitations.emailed', { email }));
-      return;
+    let link: { email: string; link: string } | null = null;
+    if (!status.smtp) {
+      // It is there now, whatever comes of its link: a refusal shows on the page, where its row has "New link".
+      try {
+        link = await linkFor(invitation);
+      } catch (error) {
+        const found = problemOf(error);
+        if (!found.handled) setRefusal({ id: null, problem: found.problem });
+      }
     }
-    setNote(t('app.invitations.noEmail'));
-    try {
-      await linkFor(invitation);
-    } catch (error) {
-      const found = problemOf(error);
-      if (!found.handled) setRefusal({ id: null, problem: found.problem });
-    }
+    setMade(link);
+    setNote(status.smtp ? t('app.invitations.emailed', { email: body.email }) : t('app.invitations.noEmail'));
+    focusRow(link ? SECRET : invitation.id);
+    setAdded((before) => [invitation, ...before]);
   };
 
   const renew = async (invitation: InvitationAdminOut) => {
     setRefusal(null);
     setNote(null);
     try {
-      await linkFor(invitation);
+      setMade(await linkFor(invitation));
       state.reload();
     } catch (error) {
       const found = problemOf(error);
@@ -127,7 +124,7 @@ export function Invitations(props: { names: AdminNames }) {
   };
 
   const holds = useHolds(state.data && items);
-  const start = !inviting && (
+  const start = (
     <AddButton
       onClick={() => {
         setInviting(true);
@@ -151,41 +148,6 @@ export function Invitations(props: { names: AdminNames }) {
           value={made.link}
           note={t('app.invitations.linkShownOnce')}
         />
-      )}
-      {inviting && (
-        <NewCard>
-          <Form
-            onSubmit={invite}
-            submit={t('app.invitations.invite')}
-            notes={adminNotes(t)}
-            codeFields={ADDRESS_FIELDS}
-            actions={
-              <Button
-                onClick={() => {
-                  setInviting(false);
-                  setGrants([]);
-                }}
-              >
-                {t('app.cancel')}
-              </Button>
-            }
-          >
-            <Field name="email" label={t('app.invitations.email')} type="email" required autoComplete="off" />
-            <Checkboxes
-              name="groups"
-              legend={t('app.invitations.groups')}
-              empty={t('app.organization.noGroups')}
-              defaultValues={[]}
-              options={names.groups.map((group) => ({
-                value: group.id,
-                label: group.name,
-                disabled: group.source !== MANUAL,
-                hint: groupProvider(group, status) === null ? undefined : groupSourceText(t, group, status),
-              }))}
-            />
-            <RoleRows names={names} value={grants} onChange={setGrants} />
-          </Form>
-        </NewCard>
       )}
       <Loaded loading={state.loading && !state.data} problem={state.problem} reload={state.reload}>
         <div ref={listArea}>
@@ -259,6 +221,53 @@ export function Invitations(props: { names: AdminNames }) {
           />
         </div>
       </Loaded>
+      {inviting && <InviteDialog names={names} onClose={() => setInviting(false)} onInvite={invite} />}
     </Part>
+  );
+}
+
+/** What an invitation is made from. */
+interface Invited {
+  email: string;
+  groups: string[];
+  roles: RoleGrant[];
+}
+
+/** Whom to invite, the groups they join and the roles they get. */
+function InviteDialog(props: { names: AdminNames; onClose(): void; onInvite(invited: Invited): Promise<void> }) {
+  const { t } = useI18n();
+  const { status } = useSession();
+  const { names } = props;
+  const [grants, setGrants] = useState<RoleRow[]>([]);
+  return (
+    <FormDialog
+      title={t('app.invitations.new')}
+      submit={t('app.invitations.invite')}
+      notes={adminNotes(t)}
+      codeFields={ADDRESS_FIELDS}
+      onClose={props.onClose}
+      onSubmit={(data) =>
+        props.onInvite({
+          email: String(data.get('email') ?? '').trim(),
+          groups: checked(data, 'groups'),
+          roles: grantsOf(grants),
+        })
+      }
+    >
+      <Field name="email" label={t('app.invitations.email')} type="email" required autoComplete="off" />
+      <Checkboxes
+        name="groups"
+        legend={t('app.invitations.groups')}
+        empty={t('app.organization.noGroups')}
+        defaultValues={[]}
+        options={names.groups.map((group) => ({
+          value: group.id,
+          label: group.name,
+          disabled: group.source !== MANUAL,
+          hint: groupProvider(group, status) === null ? undefined : groupSourceText(t, group, status),
+        }))}
+      />
+      <RoleRows names={names} value={grants} onChange={setGrants} />
+    </FormDialog>
   );
 }

@@ -155,7 +155,10 @@ describe('the members', () => {
     expect(
       sent(app.requests, 'PATCH', '/api/app/v1/organization/members/u-bob').map((request) => request.body),
     ).toEqual([{ groups: ['g-old', 'g-corp'] }]);
-    expect(within(rowOf(screen.getByRole('table', { name: 'Members' }), 'Bob')).getByText('Old, Corp')).toBeTruthy();
+    const row = rowOf(screen.getByRole('table', { name: 'Members' }), 'Bob');
+    expect(within(row).getByText('Old, Corp')).toBeTruthy();
+    expect(screen.getByText('The groups of Bob were saved.')).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(within(row).getByRole('button', { name: /^Actions/ })));
   });
 
   it.each([
@@ -175,6 +178,7 @@ describe('the members', () => {
     const alert = await within(dialog).findByRole('alert');
     expect(alert.textContent).toMatch(text);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Discard' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(within(rowOf(screen.getByRole('table', { name: 'Members' }), 'Bob')).getByText('Crew, Corp')).toBeTruthy();
   });
@@ -398,9 +402,15 @@ describe('the invitations', () => {
   }
 
   async function openInvite() {
-    fireEvent.click(await screen.findByRole('button', { name: 'Invite someone' }));
-    return screen.findByRole('textbox', { name: 'Email' });
+    const button = await screen.findByRole('button', { name: 'Invite someone' });
+    button.focus();
+    fireEvent.click(button);
+    return within(await screen.findByRole('dialog', { name: 'Invite someone' })).getByRole('textbox', {
+      name: 'Email',
+    });
   }
+
+  const inviteDialog = () => screen.queryByRole('dialog', { name: 'Invite someone' });
 
   function addRole(index: number, role: string, where: string) {
     fireEvent.click(screen.getByRole('button', { name: 'Add a role' }));
@@ -465,7 +475,32 @@ describe('the invitations', () => {
         ],
       },
     ]);
-    expect(invitationRow(await invitationsTable(), 'judy@x.example')).toBeTruthy();
+    // The dialog has gone, and the focus goes to the new one's row.
+    await waitFor(() => expect(inviteDialog()).toBeNull());
+    const row = invitationRow(await invitationsTable(), 'judy@x.example');
+    await waitFor(() => expect(document.activeElement).toBe(within(row).getByRole('button', { name: 'New link' })));
+  });
+
+  it('keep the list under the dialog, and go back to its button when nothing is invited', async () => {
+    const app = api();
+    renderApp('/o/a/admin/members', app);
+    const table = await invitationsTable();
+    const email = await openInvite();
+    expect(table.isConnected).toBe(true);
+    // Nothing entered: it closes at once.
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(inviteDialog()).toBeNull());
+    expect(email.isConnected).toBe(false);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Invite someone' }));
+    // Something was: it asks first, and what was given up isn't there the next time.
+    fireEvent.change(await openInvite(), { target: { value: 'judy@x.example' } });
+    addRole(1, 'r-member', '');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(inviteDialog()).toBeNull());
+    expect(((await openInvite()) as HTMLInputElement).value).toBe('');
+    expect(screen.queryByRole('group', { name: 'Role 1' })).toBeNull();
+    expect(sent(app.requests, 'POST', '/api/app/v1/organization/invitations')).toHaveLength(0);
   });
 
   it('invite with a mouse, the role and where it holds picked from their lists', async () => {
@@ -505,6 +540,10 @@ describe('the invitations', () => {
     const link = (await screen.findByLabelText('Invitation link for judy@x.example')) as HTMLInputElement;
     expect(link.value).toBe('https://x.example/invitation#code=abc');
     expect(sent(app.requests, 'POST', '/api/app/v1/organization/invitations/i-new/link')).toHaveLength(1);
+    // The page has it, not the dialog: closing that takes nothing away, and the focus goes to the link.
+    await waitFor(() => expect(inviteDialog()).toBeNull());
+    expect(screen.getByRole('main').contains(link)).toBe(true);
+    await waitFor(() => expect(document.activeElement).toBe(link));
     await waitFor(() => expect(rendered.location()).toBe('/o/a/admin/members'));
     expect(keptBeyondThePage(rendered.location())).not.toContain('code=abc');
     fireEvent.click(screen.getByRole('link', { name: 'Groups' }));
@@ -512,6 +551,25 @@ describe('the invitations', () => {
     fireEvent.click(screen.getByRole('link', { name: 'Members' }));
     await membersTable();
     expect(screen.queryByLabelText('Invitation link for judy@x.example')).toBeNull();
+  });
+
+  it('say so on the page when the invitation is there and its link is refused', async () => {
+    const app = api(
+      {
+        'POST /api/app/v1/organization/invitations': (request) =>
+          json(invitationOut({ id: 'i-new', ...(request.body as { email: string }) }), 201),
+        'POST /api/app/v1/organization/invitations/{invitation_id}/link': () => refused(403, 'forbidden'),
+      },
+      { smtp: false },
+    );
+    renderApp('/o/a/admin/members', app);
+    fireEvent.change(await openInvite(), { target: { value: 'judy@x.example' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Invite' }));
+    // Sent again, the invitation would be refused as there already: the dialog closes, and the row has "New link".
+    await waitFor(() => expect(inviteDialog()).toBeNull());
+    expect(screen.getByRole('alert').textContent).toMatch(/only give or take away what you hold/);
+    const row = invitationRow(await invitationsTable(), 'judy@x.example');
+    await waitFor(() => expect(document.activeElement).toBe(within(row).getByRole('button', { name: 'New link' })));
   });
 
   it.each([
