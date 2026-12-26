@@ -17,7 +17,7 @@ import type { NodeOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
-import { Actions } from '../ui/actions';
+import { PartActions } from '../ui/actions';
 import { AddButton, useHolds } from '../ui/add-button';
 import { ConfirmButton } from '../ui/confirm-button';
 import { Empty } from '../ui/empty';
@@ -276,7 +276,7 @@ export function TreePage() {
           {/* Keyed: renamed, they are closed again. */}
           <EntryActions key={node.label} name={name} open={focusAfter?.id === node.id}>
             {row.group && (
-              <Button data-action="rename" disabled={!admin} onClick={() => open(node)}>
+              <Button data-action="rename" aria-haspopup="dialog" disabled={!admin} onClick={() => open(node)}>
                 {t('app.tree.rename')}
               </Button>
             )}
@@ -337,7 +337,12 @@ export function TreePage() {
         {nodes.length === 0 ? (
           <Empty
             title={t('app.tree.empty')}
-            {...(start ? { text: t('app.tree.emptyText'), action: <Actions>{start}</Actions> } : {})}
+            {...(start
+              ? {
+                  text: t('app.tree.emptyText'),
+                  action: <PartActions sx={{ justifyContent: 'center' }}>{start}</PartActions>,
+                }
+              : {})}
           />
         ) : (
           <>

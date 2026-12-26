@@ -1,12 +1,12 @@
 /**
  * The actions of a tree's entry: a button that shows and hides them beside the entry, each a button of its own, which
  * Tab goes through. Not a menu: a move leaves them open for the next one, and the entry may stand elsewhere by then.
- * Escape, a click elsewhere and a navigation close them.
+ * Escape, a click elsewhere, a navigation and an action that opens a dialog (`aria-haspopup="dialog"`) close them.
  */
 import ExpandMoreOutlined from '@mui/icons-material/ExpandMoreOutlined';
 import Button from '@mui/material/Button';
 import { styled } from '@mui/material/styles';
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { type MouseEvent as ReactMouseEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { useI18n } from '../i18n/provider';
 import { useOnNavigation } from '../routing/on-navigation';
 import { inFloating } from '../ui/floating';
@@ -76,6 +76,13 @@ export function EntryActions(props: {
     };
   }, [open]);
 
+  /** A dialog opens over the page: they aren't left open behind it, and it gives the focus back to their button. */
+  const pressed = (event: ReactMouseEvent) => {
+    if (!(event.target instanceof Element) || !event.target.closest('[aria-haspopup="dialog"]')) return;
+    setOpen(false);
+    button.current?.focus();
+  };
+
   return (
     <Frame ref={root}>
       <Button
@@ -90,7 +97,7 @@ export function EntryActions(props: {
       >
         {t('app.admin.actions')}
       </Button>
-      <Panel id={id} hidden={!open}>
+      <Panel id={id} hidden={!open} onClick={pressed}>
         {props.children}
       </Panel>
     </Frame>

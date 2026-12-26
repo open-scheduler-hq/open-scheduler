@@ -303,7 +303,7 @@ describe('the tree page', () => {
     expect(within(row('Lab North')).queryByRole('button', { name: 'Rename' })).toBeNull();
   });
 
-  it('gives the focus back to “Rename” when it is cancelled, and sends nothing for the same name', async () => {
+  it('closes the entry’s actions, which get the focus back when it is cancelled, and sends nothing for the same name', async () => {
     const fake = api();
     renderApp(PATH, fake);
     await screen.findByText('Lab 1', { selector: '.tree-name' });
@@ -311,9 +311,13 @@ describe('the tree page', () => {
     const rename = within(row('Lab 1')).getByRole('button', { name: 'Rename' });
     rename.focus();
     fireEvent.click(rename);
-    fireEvent.click(within(await opened('Rename Lab 1')).getByRole('button', { name: 'Cancel' }));
+    const dialog = await opened('Rename Lab 1');
+    // Not left open behind it.
+    expect(rename.closest('[hidden]')).not.toBeNull();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(document.activeElement).toBe(within(row('Lab 1')).getByRole('button', { name: 'Rename' }));
+    expect(document.activeElement).toBe(within(row('Lab 1')).getByRole('button', { name: 'Actions for Lab 1' }));
+    await openActions('Lab 1');
     fireEvent.click(rename);
     fireEvent.click(within(await opened('Rename Lab 1')).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(statusLine().textContent).toBe('Nothing changed.'));
