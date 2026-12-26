@@ -23,12 +23,10 @@ import {
   InstanceUsersPage,
   MembersPage,
   NewBlockedPeriodPage,
-  NewQuotaPage,
   NewWorkspacePage,
   OrganizationAiPage,
   OrganizationPage,
   QrSheetPage,
-  QuotaPage,
   QuotasPage,
   ResourcesPage,
   ResourceTypesPage,
@@ -189,9 +187,7 @@ export function AppRoutes() {
                 <Route index element={<WorkspaceSettingsPage />} />
                 <Route path="tree" element={<TreePage />} />
                 <Route path="booking-types/:type?" element={<BookingTypesPage />} />
-                <Route path="quotas" element={<QuotasPage />} />
-                <Route path="quotas/new" element={<NewQuotaPage />} />
-                <Route path="quotas/:quota" element={<PerItem param="quota" page={<QuotaPage />} />} />
+                <Route path="quotas/:quota?" element={<QuotasPage />} />
                 <Route path="blocked-periods" element={<BlockedPeriodsPage />} />
                 <Route path="blocked-periods/new" element={<NewBlockedPeriodPage />} />
                 <Route

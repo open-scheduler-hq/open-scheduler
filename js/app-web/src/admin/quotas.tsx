@@ -1,24 +1,29 @@
 /**
- * A workspace's quotas (`…/workspaces/<id>/quotas`): the list with each quota's
- * booking types, unit, whose it is, period and allowance, deleted from its row after a question; a new one (`…/new`)
- * and one's own page (`…/<quota>`) share a form: name, booking types (at least one), unit and whose (fixed once it
- * exists), period, the year's first month (for a year or a quarter), allowance, what happens when exceeded and a
- * description. A booking type the quota names that's gone is noted, kept through a rename and dropped when the list
- * changes. The quota's page then shows its balances. Without `admin` in the workspace's actions everything is off.
+ * A workspace's quotas (`…/workspaces/<id>/quotas`): the list with each quota's booking types, unit, whose it is,
+ * period and allowance, deleted from its row after a question. A new one (`…/new`) opens over the list. One's own page
+ * (`…/<quota>`) says what it is set to and shows its balances, grants and allowances; "Edit" opens the same form over
+ * it: name, booking types (at least one), unit and whose (fixed once it exists), period, the year's first month (for a
+ * year or a quarter), allowance, what happens when exceeded and a description. A booking type the quota names that's
+ * gone is noted there, kept through a rename and dropped when the list changes. Without `admin` in the workspace's
+ * actions nothing can be changed.
  */
+import Button from '@mui/material/Button';
 import type { ApiClient, Problem } from '@open-scheduler/core';
 import { useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useParams } from 'react-router';
 import { problemOf, unwrap } from '../api/problems';
 import type { BookingTypeOut, QuotaIn, QuotaOut, QuotaPatch, ResourceTypeOut } from '../api/types';
-import { useApi } from '../api/use-api';
+import { type ApiState, useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
+import { useRouteDialog } from '../routing/dialog-address';
 import { useClients } from '../session/session';
 import { AddButton, useHolds } from '../ui/add-button';
 import { BackLink } from '../ui/back-link';
 import { ConfirmButton } from '../ui/confirm-button';
 import { Field, FieldGroup, SelectField, TextAreaField } from '../ui/field';
-import { Form } from '../ui/form';
+import { useFocusRow } from '../ui/focus-row';
+import { FormColumns, FormPart } from '../ui/form-columns';
+import { FormDialog } from '../ui/form-dialog';
 import { Loaded } from '../ui/loaded';
 import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
@@ -30,10 +35,12 @@ import { useAdminAccess } from './layout';
 import { AdminList, CutNotice, focusAfterRow, Lead, RowRefusal, rowIn, useFocusLater } from './list';
 import { everyPage, PAGE } from './names';
 import { formatAmount } from './numbers';
+import { dialogTitle, together } from './over-list';
 import { Part } from './part';
 import { Balances } from './quota-balances';
+import { QuotaFacts } from './quota-facts';
 import { Allowances, CarryOverNow, Grants, Recompute } from './quota-grants';
-import { QuotaSettings, settingsBody } from './quota-settings';
+import { QuotaSettings, settingsBody, yearly } from './quota-settings';
 import { readSubjects } from './quota-subjects';
 import { formProblem } from './refusal';
 import { StatusLine } from './status-line';
@@ -44,11 +51,6 @@ const PERS = ['resource', 'user', 'workspace'] as const;
 const PERIODS = ['year', 'quarter', 'month', 'week', 'day', 'none'] as const;
 const EXCEEDS = ['reject', 'warn'] as const;
 const FORBIDDEN = 'app.quotas.forbidden';
-
-/** Whether a period starts its year in a chosen month. */
-function yearly(period: string): boolean {
-  return period === 'year' || period === 'quarter';
-}
 
 function one<T extends string>(data: FormData, name: string, choices: readonly T[], fallback: T): T {
   const value = String(data.get(name) ?? '');
@@ -144,89 +146,93 @@ function QuotaFields(props: {
   const fixed = quota ? t('app.quotas.fixed') : undefined;
   const months = new Intl.DateTimeFormat(tag, { month: 'long', timeZone: 'UTC' });
   return (
-    <>
-      <Field name="name" label={t('app.quotas.name')} required defaultValue={quota?.name ?? ''} disabled={disabled} />
-      <FieldGroup name="booking_type_ids" legend={t('app.quotas.bookingTypes')}>
-        <ChoiceList>
-          {props.types.map((type) => (
-            <ChoiceLine
-              key={type.id}
-              kind="checkbox"
-              name="booking_type_ids"
-              value={type.id}
-              label={type.name}
-              defaultChecked={quota?.booking_type_ids.includes(type.id) ?? false}
-              disabled={disabled}
-            />
-          ))}
-        </ChoiceList>
-        <GoneNote count={gone} />
-      </FieldGroup>
-      <SelectField
-        name="unit"
-        label={t('app.quotas.unit')}
-        hint={fixed}
-        options={UNITS.map((value) => ({ value, label: t(`app.quotas.unit.${value}`) }))}
-        defaultValue={quota?.unit ?? 'days'}
-        disabled={disabled || quota !== null}
-        onChange={setUnit}
-      />
-      <SelectField
-        name="per"
-        label={t('app.quotas.per')}
-        hint={fixed}
-        options={PERS.map((value) => ({ value, label: t(`app.quotas.per.${value}`) }))}
-        defaultValue={quota?.per ?? 'user'}
-        disabled={disabled || quota !== null}
-        onChange={setPer}
-      />
-      <SelectField
-        name="period"
-        label={t('app.quotas.period')}
-        options={PERIODS.map((value) => ({ value, label: t(`app.quotas.period.${value}`) }))}
-        defaultValue={quota?.period ?? 'year'}
-        disabled={disabled}
-        onChange={setPeriod}
-      />
-      <div hidden={!yearly(period)}>
+    <FormColumns>
+      <FormPart>
+        <Field name="name" label={t('app.quotas.name')} required defaultValue={quota?.name ?? ''} disabled={disabled} />
+        <FieldGroup name="booking_type_ids" legend={t('app.quotas.bookingTypes')}>
+          <ChoiceList>
+            {props.types.map((type) => (
+              <ChoiceLine
+                key={type.id}
+                kind="checkbox"
+                name="booking_type_ids"
+                value={type.id}
+                label={type.name}
+                defaultChecked={quota?.booking_type_ids.includes(type.id) ?? false}
+                disabled={disabled}
+              />
+            ))}
+          </ChoiceList>
+          <GoneNote count={gone} />
+        </FieldGroup>
         <SelectField
-          name="year_start_month"
-          label={t('app.quotas.yearStart')}
-          options={Array.from({ length: 12 }, (_, index) => ({
-            value: String(index + 1),
-            label: months.format(new Date(Date.UTC(2026, index, 1))),
-          }))}
-          defaultValue={String(quota?.year_start_month ?? 1)}
+          name="unit"
+          label={t('app.quotas.unit')}
+          hint={fixed}
+          options={UNITS.map((value) => ({ value, label: t(`app.quotas.unit.${value}`) }))}
+          defaultValue={quota?.unit ?? 'days'}
+          disabled={disabled || quota !== null}
+          onChange={setUnit}
+        />
+        <SelectField
+          name="per"
+          label={t('app.quotas.per')}
+          hint={fixed}
+          options={PERS.map((value) => ({ value, label: t(`app.quotas.per.${value}`) }))}
+          defaultValue={quota?.per ?? 'user'}
+          disabled={disabled || quota !== null}
+          onChange={setPer}
+        />
+        <SelectField
+          name="period"
+          label={t('app.quotas.period')}
+          options={PERIODS.map((value) => ({ value, label: t(`app.quotas.period.${value}`) }))}
+          defaultValue={quota?.period ?? 'year'}
+          disabled={disabled}
+          onChange={setPeriod}
+        />
+        <div hidden={!yearly(period)}>
+          <SelectField
+            name="year_start_month"
+            label={t('app.quotas.yearStart')}
+            options={Array.from({ length: 12 }, (_, index) => ({
+              value: String(index + 1),
+              label: months.format(new Date(Date.UTC(2026, index, 1))),
+            }))}
+            defaultValue={String(quota?.year_start_month ?? 1)}
+            disabled={disabled}
+          />
+        </div>
+        <Field
+          name="allowance"
+          label={t('app.quotas.allowance')}
+          hint={t('app.quotas.allowanceHint')}
+          type="number"
+          min="0"
+          step="any"
+          inputMode="decimal"
+          defaultValue={quota?.allowance ?? ''}
           disabled={disabled}
         />
-      </div>
-      <Field
-        name="allowance"
-        label={t('app.quotas.allowance')}
-        hint={t('app.quotas.allowanceHint')}
-        type="number"
-        min="0"
-        step="any"
-        inputMode="decimal"
-        defaultValue={quota?.allowance ?? ''}
-        disabled={disabled}
-      />
-      <SelectField
-        name="on_exceed"
-        label={t('app.quotas.onExceed')}
-        options={EXCEEDS.map((value) => ({ value, label: t(`app.quotas.onExceed.${value}`) }))}
-        defaultValue={quota?.on_exceed ?? 'reject'}
-        disabled={disabled}
-      />
-      <QuotaSettings quota={quota} unit={unit} per={per} resourceTypes={props.resourceTypes} disabled={disabled} />
-      <TextAreaField
-        name="description"
-        label={t('app.quotas.description')}
-        rows={3}
-        defaultValue={quota?.description ?? ''}
-        disabled={disabled}
-      />
-    </>
+        <SelectField
+          name="on_exceed"
+          label={t('app.quotas.onExceed')}
+          options={EXCEEDS.map((value) => ({ value, label: t(`app.quotas.onExceed.${value}`) }))}
+          defaultValue={quota?.on_exceed ?? 'reject'}
+          disabled={disabled}
+        />
+        <TextAreaField
+          name="description"
+          label={t('app.quotas.description')}
+          rows={3}
+          defaultValue={quota?.description ?? ''}
+          disabled={disabled}
+        />
+      </FormPart>
+      <FormPart>
+        <QuotaSettings quota={quota} unit={unit} per={per} resourceTypes={props.resourceTypes} disabled={disabled} />
+      </FormPart>
+    </FormColumns>
   );
 }
 
@@ -234,13 +240,60 @@ function QuotaFields(props: {
  * The organization's resource types, for the pro-rating's date fields; none (only a field as saved shows) when they
  * can't be read, e.g. for a workspace's admin the catalog refuses.
  */
-function useResourceTypes(): readonly ResourceTypeOut[] {
+function useResourceTypes(): ApiState<readonly ResourceTypeOut[]> {
   const { library } = useClients();
-  const read = useApi((signal) => readCatalog(library, signal, { resourceTypes: true }).catch(() => null), [library]);
-  return read.data?.resourceTypes ?? [];
+  return useApi(
+    (signal) =>
+      readCatalog(library, signal, { resourceTypes: true }).then(
+        (read) => read.resourceTypes,
+        () => [],
+      ),
+    [library],
+  );
 }
 
+/** A quota's form; `quota`: null for a new one. */
+function QuotaDialog(props: {
+  quota: QuotaOut | null;
+  types: readonly BookingTypeOut[];
+  /** What the form waits for. */
+  reading: Parameters<typeof together>[number];
+  /** Sends what the form says: a new quota, or what changed of `quota`. */
+  onSave(body: QuotaIn | QuotaPatch): Promise<void>;
+  onClose(): void;
+}) {
+  const { t } = useI18n();
+  const { workspace, admin } = useWorkspaceAdmin();
+  const { quota, types } = props;
+  const resourceTypes = useResourceTypes();
+  const known = new Set(types.map((type) => type.id));
+  return (
+    <FormDialog
+      title={dialogTitle(t, quota?.id ?? null, quota?.name, {
+        new: 'app.quotas.new',
+        list: 'app.workspaceAdmin.quotas',
+      })}
+      maxWidth="md"
+      submit={t(quota ? 'app.save' : 'app.quotas.create')}
+      disabled={!admin}
+      notes={{ forbidden: t(FORBIDDEN) }}
+      reading={together(props.reading, resourceTypes)}
+      onSubmit={(data) => props.onSave(quotaBody(data, quota, workspace.id, known))}
+      onClose={props.onClose}
+    >
+      {!admin && <Notice kind="info">{t('app.adminWorkspaces.onlyAdmins')}</Notice>}
+      <QuotaFields quota={quota} types={types} resourceTypes={resourceTypes.data ?? []} disabled={!admin} />
+    </FormDialog>
+  );
+}
+
+/** `…/quotas` and `…/quotas/new`: the list; `…/quotas/<id>`: that quota's own page. */
 export function QuotasPage() {
+  const { quota = 'new' } = useParams();
+  return quota === 'new' ? <QuotaList /> : <QuotaPage key={quota} id={quota} />;
+}
+
+function QuotaList() {
   const { t, tag, translator } = useI18n();
   const { library } = useClients();
   const { workspace, admin, base } = useWorkspaceAdmin();
@@ -250,7 +303,7 @@ export function QuotasPage() {
         readQuotas(library, signal, workspace.id),
         readBookingTypes(library, signal, workspace.id),
       ]);
-      return { quotas, types: new Map(types.items.map((type) => [type.id, type.name])) };
+      return { quotas, types: types.items };
     },
     [library, workspace.id],
   );
@@ -260,6 +313,16 @@ export function QuotasPage() {
   const statusLine = useRef<HTMLParagraphElement>(null);
   const listArea = useRef<HTMLDivElement>(null);
   const later = useFocusLater();
+  const focusRow = useFocusRow(read.data, statusLine);
+  const dialog = useRouteDialog('quota');
+
+  const create = async (body: QuotaIn | QuotaPatch) => {
+    const made = await unwrap(library.POST('/v1/quotas', { body: body as QuotaIn }));
+    setRefusal(null);
+    setNote(t('app.admin.added', { name: made.name }));
+    read.reload();
+    focusRow(made.id);
+  };
 
   const remove = async (quota: QuotaOut) => {
     setRefusal(null);
@@ -280,10 +343,10 @@ export function QuotasPage() {
     later(moveOn);
   };
 
-  const names = read.data?.types;
+  const names = new Map((read.data?.types ?? []).map((type) => [type.id, type.name]));
   const quotas = read.data?.quotas.items.filter((quota) => !removed.has(quota.id));
   const holds = useHolds(quotas);
-  const start = admin ? <AddButton to={`${base}/quotas/new`}>{t('app.quotas.new')}</AddButton> : undefined;
+  const start = admin ? <AddButton {...dialog.link('new')}>{t('app.quotas.new')}</AddButton> : undefined;
   return (
     <WorkspaceSection label="app.workspaceAdmin.quotas" actions={holds && start}>
       <StatusLine ref={statusLine}>{note}</StatusLine>
@@ -291,7 +354,7 @@ export function QuotasPage() {
         {!admin && <Notice kind="info">{t('app.adminWorkspaces.onlyAdmins')}</Notice>}
         <CutNotice cut={read.data?.quotas.cut} problem={read.problem} />
       </Lead>
-      <Loaded loading={read.loading && !read.data} problem={read.problem} reload={read.reload}>
+      <Loaded loading={read.loading} problem={read.problem} reload={read.reload} kept={read.data !== undefined}>
         <div ref={listArea}>
           <AdminList<QuotaOut>
             caption={t('app.workspaceAdmin.quotas')}
@@ -311,7 +374,7 @@ export function QuotasPage() {
                 cell: (quota) =>
                   quota.booking_type_ids
                     .flatMap((id) => {
-                      const name = names?.get(id);
+                      const name = names.get(id);
                       return name === undefined ? [] : [name];
                     })
                     .join(', '),
@@ -345,64 +408,38 @@ export function QuotasPage() {
           />
         </div>
       </Loaded>
-    </WorkspaceSection>
-  );
-}
-
-export function NewQuotaPage() {
-  const { t } = useI18n();
-  const { library } = useClients();
-  const { workspace, admin, base } = useWorkspaceAdmin();
-  const navigate = useNavigate();
-  const types = useApi((signal) => readBookingTypes(library, signal, workspace.id), [library, workspace.id]);
-  const resourceTypes = useResourceTypes();
-  const known = new Set((types.data?.items ?? []).map((type) => type.id));
-
-  const create = async (data: FormData) => {
-    const quota = await unwrap(
-      library.POST('/v1/quotas', { body: quotaBody(data, null, workspace.id, known) as QuotaIn }),
-    );
-    navigate(`${base}/quotas/${quota.id}`);
-  };
-
-  return (
-    <WorkspaceSection label="app.quotas.new">
-      <BackLink to={`${base}/quotas`}>{t('app.quotas.all')}</BackLink>
-      {!admin && (
-        <Lead>
-          <Notice kind="info">{t('app.adminWorkspaces.onlyAdmins')}</Notice>
-        </Lead>
+      {dialog.value && (
+        <QuotaDialog
+          quota={null}
+          types={read.data?.types ?? []}
+          reading={read}
+          onSave={create}
+          onClose={dialog.close}
+        />
       )}
-      <Loaded loading={types.loading && !types.data} problem={types.problem} reload={types.reload}>
-        <Form onSubmit={create} submit={t('app.quotas.create')} disabled={!admin} notes={{ forbidden: t(FORBIDDEN) }}>
-          <QuotaFields quota={null} types={types.data?.items ?? []} resourceTypes={resourceTypes} disabled={!admin} />
-        </Form>
-      </Loaded>
     </WorkspaceSection>
   );
 }
 
-export function QuotaPage() {
+function QuotaPage(props: { id: string }) {
   const { t } = useI18n();
   const clients = useClients();
   const { library } = clients;
   const { workspace, admin, base } = useWorkspaceAdmin();
   const { scope } = useAdminAccess();
-  const { quota: id = '' } = useParams();
+  const { id } = props;
   const read = useApi(
     (signal) => unwrap(library.GET('/v1/quotas/{quota_id}', { params: { path: { quota_id: id } }, signal })),
     [library, id],
   );
   const types = useApi((signal) => readBookingTypes(library, signal, workspace.id), [library, workspace.id]);
   const resourceTypes = useResourceTypes();
-  const known = new Set((types.data?.items ?? []).map((type) => type.id));
+  const [editing, setEditing] = useState(false);
   const [saved, setSaved] = useState<QuotaOut | null>(null);
   const [gone, setGone] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
-  const statusLine = useRef<HTMLParagraphElement>(null);
-  const later = useFocusLater();
-  const quota = saved?.id === id ? saved : read.data;
+  const quota = saved ?? read.data;
   const changed = () => setVersion((value) => value + 1);
   const subjects = useApi(
     (signal) => (quota ? readSubjects(clients, signal, quota, workspace.id, scope.tenant, t) : Promise.resolve(null)),
@@ -419,29 +456,15 @@ export function QuotaPage() {
     );
   }
 
-  const save = async (data: FormData) => {
-    if (!quota) return;
-    setNote(null);
-    const changes = quotaBody(data, quota, workspace.id, known) as QuotaPatch;
-    if (Object.keys(changes).length === 0) {
-      setNote(t('app.admin.unchanged'));
-      return;
-    }
+  const save = async (body: QuotaIn | QuotaPatch) => {
+    if (Object.keys(body).length === 0) return setNote(t('app.admin.unchanged'));
     try {
-      setSaved(
-        await unwrap(
-          library.PATCH('/v1/quotas/{quota_id}', { params: { path: { quota_id: quota.id } }, body: changes }),
-        ),
-      );
+      setSaved(await unwrap(library.PATCH('/v1/quotas/{quota_id}', { params: { path: { quota_id: id } }, body })));
     } catch (error) {
-      if (problemOf(error).problem.status === 404) {
-        setGone(true);
-        return;
-      }
-      throw error;
+      if (problemOf(error).problem.status !== 404) throw error;
+      return setGone(true);
     }
     setNote(t('app.admin.saved'));
-    later(() => statusLine.current?.focus());
   };
 
   const privateType = (types.data?.items ?? []).some(
@@ -449,9 +472,26 @@ export function QuotaPage() {
   );
   const section = quota?.name ?? t('app.workspaceAdmin.quotas');
   return (
-    <Page title={section} documentTitle={t('app.workspaceAdmin.tab', { section, workspace: workspace.name })}>
+    <Page
+      title={section}
+      documentTitle={t('app.workspaceAdmin.tab', { section, workspace: workspace.name })}
+      actions={
+        admin &&
+        quota &&
+        types.data && (
+          <Button
+            onClick={() => {
+              setNote(null);
+              setEditing(true);
+            }}
+          >
+            {t('app.quotas.edit')}
+          </Button>
+        )
+      }
+    >
       {all}
-      <StatusLine ref={statusLine}>{note}</StatusLine>
+      <StatusLine>{note}</StatusLine>
       {(!admin || privateType) && (
         <Lead>
           {!admin && <Notice kind="info">{t('app.adminWorkspaces.onlyAdmins')}</Notice>}
@@ -459,7 +499,7 @@ export function QuotaPage() {
         </Lead>
       )}
       <Loaded
-        loading={(read.loading && !quota) || (types.loading && !types.data)}
+        loading={(read.loading && !quota) || (types.loading && !types.data) || !resourceTypes.data}
         problem={read.problem ?? types.problem}
         reload={() => {
           read.reload();
@@ -468,15 +508,7 @@ export function QuotaPage() {
       >
         {quota && types.data && (
           <>
-            <Form
-              key={quota.updated_at + JSON.stringify(quota)}
-              onSubmit={save}
-              submit={t('app.save')}
-              disabled={!admin}
-              notes={{ forbidden: t(FORBIDDEN) }}
-            >
-              <QuotaFields quota={quota} types={types.data.items} resourceTypes={resourceTypes} disabled={!admin} />
-            </Form>
+            <QuotaFacts quota={quota} types={types.data.items} resourceTypes={resourceTypes.data ?? []} />
             <Part title={t('app.quotas.balances')}>
               {subjects.problem ? (
                 <Loaded loading={false} problem={subjects.problem} reload={subjects.reload}>
@@ -488,24 +520,20 @@ export function QuotaPage() {
             </Part>
             {subjects.data && (
               <>
-                <Part title={t('app.grants.title')}>
-                  <Grants
-                    quota={quota}
-                    subjects={subjects.data}
-                    privateType={privateType}
-                    disabled={!admin}
-                    onChanged={changed}
-                  />
-                </Part>
-                <Part title={t('app.allowances.title')}>
-                  <Allowances
-                    quota={quota}
-                    subjects={subjects.data}
-                    privateType={privateType}
-                    disabled={!admin}
-                    onChanged={changed}
-                  />
-                </Part>
+                <Grants
+                  quota={quota}
+                  subjects={subjects.data}
+                  privateType={privateType}
+                  disabled={!admin}
+                  onChanged={changed}
+                />
+                <Allowances
+                  quota={quota}
+                  subjects={subjects.data}
+                  privateType={privateType}
+                  disabled={!admin}
+                  onChanged={changed}
+                />
                 {quota.carry_over && (
                   <Part title={t('app.carryOver.title')}>
                     <CarryOverNow quota={quota} disabled={!admin} onChanged={changed} />
@@ -519,6 +547,15 @@ export function QuotaPage() {
           </>
         )}
       </Loaded>
+      {editing && quota && (
+        <QuotaDialog
+          quota={quota}
+          types={types.data?.items ?? []}
+          reading={types}
+          onSave={save}
+          onClose={() => setEditing(false)}
+        />
+      )}
     </Page>
   );
 }

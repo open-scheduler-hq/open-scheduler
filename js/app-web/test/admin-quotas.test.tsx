@@ -1,7 +1,7 @@
 /**
- * A workspace's quotas: the list, a new quota, editing
- * one (unit and per fixed; a gone booking type kept out of a rename), the refusals, the private-type note, and the
- * balances: their default date in the workspace's zone, their numbers in the UI's language, and whose they are.
+ * A workspace's quotas: the list, a new quota in a dialog over it, a quota's page with what it is set to, editing it
+ * in a dialog (unit and per fixed; a gone booking type kept out of a rename), the refusals, the private-type note, and
+ * the balances: their default date in the workspace's zone, their numbers in the UI's language, and whose they are.
  */
 
 import type { Schemas } from '@open-scheduler/core';
@@ -11,6 +11,7 @@ import { adminApi, balanceOut, bookingTypeOut, memberOut, quotaOut, resourceOut,
 import { wayBack } from './back';
 import { choose, mouse } from './controls';
 import { type Handler, json, problem, refused } from './fake-api';
+import { closedSaying, opened } from './over-list';
 import { renderApp, sessionOut } from './render';
 
 const LAB = { ...workspaceOut('w-lab', 'Lab'), time_zone: 'America/New_York' };
@@ -97,6 +98,14 @@ function rowOf(name: string): HTMLElement {
   return row;
 }
 
+/** The form of the quota's page: "Edit" opens it. */
+async function editing(name: string): Promise<HTMLElement> {
+  const edit = await screen.findByRole('button', { name: 'Edit' });
+  edit.focus();
+  fireEvent.click(edit);
+  return opened(`Edit ${name}`);
+}
+
 function patches(fake: ReturnType<typeof api>) {
   return fake.requests.filter((request) => request.method === 'PATCH').map((request) => request.body);
 }
@@ -129,15 +138,34 @@ describe('the quotas list', () => {
 });
 
 describe('a new quota', () => {
+  it('is offered in an empty list, and to nobody who may only look', async () => {
+    const none = { 'GET /api/v1/quotas': () => json({ items: [], next_cursor: null }) };
+    const first = renderApp(BASE, api({}, none));
+    expect(await screen.findByText('No quotas yet.')).toBeTruthy();
+    expect(screen.getAllByRole('link', { name: 'New quota' })).toHaveLength(1);
+    first.unmount();
+    renderApp(BASE, api({ admin: false }, none));
+    expect(await screen.findByText('No quotas yet.')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'New quota' })).toBeNull();
+  });
+
   it('sends what was chosen, the year’s first month with a yearly period', async () => {
     const fake = api();
-    const app = renderApp(`${BASE}/new`, fake);
+    const app = renderApp(BASE, fake);
+    const start = await screen.findByRole('link', { name: 'New quota' });
+    fireEvent.click(start);
+    await opened('New quota');
+    expect(app.location()).toBe(`${BASE}/new`);
+    // Over the list, which stays.
+    expect(document.querySelector('main')?.textContent).toContain('Lab hours');
     fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Leave' } });
     fireEvent.click(screen.getByLabelText('Vacation'));
     fireEvent.change(screen.getByLabelText('Year starts in'), { target: { value: '4' } });
     fireEvent.change(screen.getByLabelText('Allowance'), { target: { value: '30' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create quota' }));
-    await waitFor(() => expect(app.location()).toBe(`${BASE}/q-new`));
+    await closedSaying('Added Leave.', 'Leave');
+    expect(app.location()).toBe(BASE);
+    expect(screen.getByRole('link', { name: 'Leave' }).getAttribute('href')).toBe(`${BASE}/q-new`);
     expect(sent(fake.requests, 'POST', '/api/v1/quotas').map((request) => request.body)).toEqual([
       {
         workspace_id: 'w-lab',
@@ -203,26 +231,52 @@ describe('a new quota', () => {
 });
 
 describe('a quota’s page', () => {
+  /** What the page says the quota is set to: each name and what stands beside it. */
+  const settings = () =>
+    [...document.querySelectorAll('main dl > dt')].map((name) => {
+      const values: string[] = [];
+      for (let next = name.nextElementSibling; next?.tagName === 'DD'; next = next.nextElementSibling) {
+        values.push(next.textContent ?? '');
+      }
+      return [name.textContent, ...values];
+    });
+
+  it('says what the quota is set to', async () => {
+    renderApp(`${BASE}/q-days`, api());
+    expect(await screen.findByRole('heading', { level: 1, name: 'Vacation days' })).toBeTruthy();
+    await screen.findByRole('button', { name: 'Edit' });
+    expect(settings()).toEqual([
+      ['Booking types', 'Vacation'],
+      ['Unit', 'Days'],
+      ['Whose', 'Each person booked for'],
+      ['Period', 'Year'],
+      ['Year starts in', 'January'],
+      ['Allowance', '25'],
+      ['When exceeded', 'Refuse'],
+      ['Carry-over', 'No'],
+      ['Balances visible to', 'Everyone who may view the workspace'],
+    ]);
+  });
+
   it('fixes its unit and whose it is, and sends a rename alone, re-based', async () => {
     const fake = api();
     renderApp(`${BASE}/q-days`, fake);
-    const name = await screen.findByLabelText('Name');
-    expect(screen.getByRole('heading', { level: 1, name: 'Vacation days' })).toBeTruthy();
-    // The recompute section below has a "Whose" of its own once the subjects are read: ask the quota's form.
-    await waitFor(() => expect(screen.getAllByLabelText('Whose')).toHaveLength(2));
-    const form = within(name.closest('form') as HTMLElement);
+    let form = within(await editing('Vacation days'));
     expect((form.getByLabelText('Unit') as HTMLSelectElement).disabled).toBe(true);
     expect((form.getByLabelText('Whose') as HTMLSelectElement).disabled).toBe(true);
-    expect(screen.getAllByText('Can’t change once the quota exists.')).toHaveLength(2);
+    expect(form.getAllByText('Can’t change once the quota exists.')).toHaveLength(2);
     expect(
-      screen.getByText('It names 1 entry that no longer exists; saving a change to this list drops it.'),
+      form.getByText('It names 1 entry that no longer exists; saving a change to this list drops it.'),
     ).toBeTruthy();
-    fireEvent.change(name, { target: { value: 'Leave days' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(patches(fake)).toEqual([{ name: 'Leave days' }]));
-    await waitFor(() => expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Leave days'));
-    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Vacation days' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.change(form.getByLabelText('Name'), { target: { value: 'Leave days' } });
+    fireEvent.click(form.getByRole('button', { name: 'Save' }));
+    await closedSaying('Saved.', 'Edit');
+    expect(patches(fake)).toEqual([{ name: 'Leave days' }]);
+    expect(screen.getByRole('heading', { level: 1, name: 'Leave days' })).toBeTruthy();
+    form = within(await editing('Leave days'));
+    expect((form.getByLabelText('Name') as HTMLInputElement).value).toBe('Leave days');
+    fireEvent.change(form.getByLabelText('Name'), { target: { value: 'Vacation days' } });
+    fireEvent.click(form.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(patches(fake)).toHaveLength(2));
     expect(patches(fake)[1]).toEqual({ name: 'Vacation days' });
   });
@@ -230,13 +284,27 @@ describe('a quota’s page', () => {
   it('drops a gone type when the list of types changes', async () => {
     const fake = api();
     renderApp(`${BASE}/q-days`, fake);
-    await screen.findByLabelText('Name');
-    expect((screen.getByLabelText('Vacation') as HTMLInputElement).checked).toBe(true);
-    fireEvent.click(screen.getByLabelText('Lab booking'));
-    fireEvent.change(screen.getByLabelText('Allowance'), { target: { value: '' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const form = within(await editing('Vacation days'));
+    expect((form.getByLabelText('Vacation') as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(form.getByLabelText('Lab booking'));
+    fireEvent.change(form.getByLabelText('Allowance'), { target: { value: '' } });
+    fireEvent.click(form.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(patches(fake)).toHaveLength(1));
     expect(patches(fake)[0]).toEqual({ booking_type_ids: ['bt-vac', 'bt-lab'], allowance: null });
+    // The page says what it is set to now.
+    await waitFor(() => expect(settings()[0]).toEqual(['Booking types', 'Vacation, Lab booking']));
+    expect(settings()).toContainEqual(['Allowance', 'Only grants']);
+  });
+
+  it('sends nothing when nothing changed, and gives the focus back when it is cancelled', async () => {
+    const fake = api();
+    renderApp(`${BASE}/q-days`, fake);
+    fireEvent.click(within(await editing('Vacation days')).getByRole('button', { name: 'Save' }));
+    await closedSaying('Nothing changed.', 'Edit');
+    fireEvent.click(within(await editing('Vacation days')).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Edit' }));
+    expect(patches(fake)).toHaveLength(0);
   });
 
   it.each([
@@ -255,9 +323,10 @@ describe('a quota’s page', () => {
   ])('says why the server refused a change (%s %s)', async (status, code, extra, text) => {
     const fake = api({}, { 'PATCH /api/v1/quotas/{quota_id}': () => json(problem(status, code, extra), status) });
     renderApp(`${BASE}/q-days`, fake);
-    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Other' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(await screen.findByText(text)).toBeTruthy();
+    const form = within(await editing('Vacation days'));
+    fireEvent.change(form.getByLabelText('Name'), { target: { value: 'Other' } });
+    fireEvent.click(form.getByRole('button', { name: 'Save' }));
+    expect(await form.findByText(text)).toBeTruthy();
   });
 
   it('says whose numbers show when it counts a private booking type', async () => {
@@ -267,16 +336,25 @@ describe('a quota’s page', () => {
     expect(await screen.findByText(note)).toBeTruthy();
     first.unmount();
     renderApp(`${BASE}/q-days`, api());
-    await screen.findByLabelText('Name');
+    await screen.findByRole('button', { name: 'Edit' });
     expect(screen.queryByText(note)).toBeNull();
   });
 
-  it('turns the form off for someone who may only look', async () => {
-    renderApp(`${BASE}/q-days`, api({ admin: false }));
-    await screen.findByLabelText('Name');
-    expect((screen.getByLabelText('Name') as HTMLInputElement).disabled).toBe(true);
-    expect((screen.getByLabelText('Vacation') as HTMLInputElement).disabled).toBe(true);
-    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+  it('offers no editing to someone who may only look', async () => {
+    renderApp(`${BASE}/q-hours`, api({ admin: false }));
+    expect(await screen.findByText('Lab booking')).toBeTruthy();
+    expect(settings()).toContainEqual(['Unit', 'Hours']);
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+  });
+
+  it('says a quota is gone when it went while it was edited', async () => {
+    const fake = api({}, { 'PATCH /api/v1/quotas/{quota_id}': () => refused(404, 'not_found') });
+    renderApp(`${BASE}/q-days`, fake);
+    const form = within(await editing('Vacation days'));
+    fireEvent.change(form.getByLabelText('Name'), { target: { value: 'Other' } });
+    fireEvent.click(form.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('This quota is gone.')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('says a quota is gone, with the way back', async () => {

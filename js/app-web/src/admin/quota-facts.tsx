@@ -1,0 +1,92 @@
+/** What a quota is set to, on its page: its form's settings under the form's names. */
+import type { ReactNode } from 'react';
+import type { BookingTypeOut, QuotaOut, ResourceTypeOut } from '../api/types';
+import { useI18n } from '../i18n/provider';
+import { Facts } from '../reads/describe';
+import { formatAmount } from './numbers';
+import { carryOverOf, countsTime, dateFields, proRateOf, simpleExpiry, yearly } from './quota-settings';
+
+const LENGTHS = { D: 'day', W: 'week', M: 'month', Y: 'year' } as const;
+
+/** One setting; several lines for one that has parts of its own. */
+function Fact(props: { name: string; children: ReactNode | readonly string[] }) {
+  const lines = Array.isArray(props.children) ? (props.children as readonly string[]) : [props.children];
+  return (
+    <>
+      <dt>{props.name}</dt>
+      {lines.map((line) => (
+        <dd key={String(line)}>{line}</dd>
+      ))}
+    </>
+  );
+}
+
+export function QuotaFacts(props: {
+  quota: QuotaOut;
+  types: readonly BookingTypeOut[];
+  resourceTypes: readonly ResourceTypeOut[];
+}) {
+  const { t, tag } = useI18n();
+  const { quota } = props;
+  const counted = props.types.filter((type) => quota.booking_type_ids.includes(type.id)).map((type) => type.name);
+  const part = (label: string, value: string) => t('app.quotas.part', { name: t(label), value });
+  const { seen } = dateFields(props.resourceTypes, []);
+  const field = (key: string) => seen.get(key) ?? t('app.quotas.asSavedField', { value: key });
+
+  const carryOver = (): string[] => {
+    const set = carryOverOf(quota.carry_over);
+    if (!set) return [t('app.no')];
+    const lines: string[] = [];
+    if (set.max !== null) lines.push(part('app.quotas.carryOver.max', formatAmount(set.max, tag)));
+    if (set.expires_after !== null) {
+      const simple = simpleExpiry(set.expires_after);
+      const words = simple
+        ? new Intl.NumberFormat(tag, { style: 'unit', unit: LENGTHS[simple.unit], unitDisplay: 'long' })
+        : null;
+      lines.push(
+        part('app.quotas.carryOver.expires', simple && words ? words.format(simple.count) : set.expires_after),
+      );
+    }
+    return lines.length > 0 ? lines : [t('app.quotas.carryOver.whole')];
+  };
+
+  const proRate = (): string[] => {
+    const set = proRateOf(quota.pro_rate);
+    if (!set) return [t('app.no')];
+    return [
+      ...(set.start_field ? [part('app.quotas.proRate.start', field(set.start_field))] : []),
+      ...(set.end_field ? [part('app.quotas.proRate.end', field(set.end_field))] : []),
+      part('app.quotas.proRate.by', t(`app.quotas.proRate.by.${set.by}`)),
+      ...(set.part_time_days ? [part('app.quotas.proRate.partTime', formatAmount(set.part_time_days, tag))] : []),
+      part('app.quotas.proRate.round', t(`app.quotas.proRate.round.${set.round}`)),
+    ];
+  };
+
+  const month = new Date(Date.UTC(2026, quota.year_start_month - 1, 1));
+  return (
+    <Facts>
+      <Fact name={t('app.quotas.bookingTypes')}>{counted.join(', ') || t('app.quotas.noValue')}</Fact>
+      <Fact name={t('app.quotas.unit')}>{t(`app.quotas.unit.${quota.unit}`)}</Fact>
+      {countsTime(quota.unit) && (
+        <Fact name={t('app.quotas.weight')}>{t(`app.quotas.weight.${quota.weight ?? 'time'}`)}</Fact>
+      )}
+      <Fact name={t('app.quotas.per')}>{t(`app.quotas.per.${quota.per}`)}</Fact>
+      <Fact name={t('app.quotas.period')}>{t(`app.quotas.period.${quota.period}`)}</Fact>
+      {yearly(quota.period) && (
+        <Fact name={t('app.quotas.yearStart')}>
+          {new Intl.DateTimeFormat(tag, { month: 'long', timeZone: 'UTC' }).format(month)}
+        </Fact>
+      )}
+      <Fact name={t('app.quotas.allowance')}>
+        {quota.allowance === null ? t('app.quotas.onlyGrants') : formatAmount(quota.allowance, tag)}
+      </Fact>
+      <Fact name={t('app.quotas.onExceed')}>{t(`app.quotas.onExceed.${quota.on_exceed}`)}</Fact>
+      <Fact name={t('app.quotas.carryOver')}>{carryOver()}</Fact>
+      {quota.per === 'resource' && <Fact name={t('app.quotas.proRate')}>{proRate()}</Fact>}
+      <Fact name={t('app.quotas.balancesVisible')}>
+        {t(`app.quotas.balancesVisible.${quota.balances ?? 'everyone'}`)}
+      </Fact>
+      {quota.description && <Fact name={t('app.quotas.description')}>{quota.description}</Fact>}
+    </Facts>
+  );
+}

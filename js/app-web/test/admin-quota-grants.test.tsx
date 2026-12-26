@@ -1,8 +1,8 @@
 /**
- * A quota's grants, allowances and recompute: grants grouped by whose they are, a
- * deduction tagged, added for a person, a resource of the tree or the whole workspace, edited in place, deleted after a
- * question; allowances the same, with the app's sentence for a second one from the same date; the server's refusals
- * where they belong; usage computed again for everyone or one subject; and the balances read again after a change.
+ * A quota's grants, allowances and recompute: grants grouped by whose they are, a deduction tagged, added for a
+ * person, a resource of the tree or the whole workspace and edited in a dialog over the page, deleted after a question;
+ * allowances the same, with the app's sentence for a second one from the same date; the server's refusals where they
+ * belong; usage computed again for everyone or one subject; and the balances read again after a change.
  */
 import type { Schemas } from '@open-scheduler/core';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { adminApi, balanceOut, bookingTypeOut, memberOut, quotaOut, resourceOut, sent, workspaceOut } from './admin';
 import { choose, mouse, setDay } from './controls';
 import { type Handler, json, problem } from './fake-api';
+import { closedSaying, opened } from './over-list';
 import { renderApp } from './render';
 
 const LAB = workspaceOut('w-lab', 'Lab');
@@ -117,6 +118,14 @@ function form(name: string) {
   return screen.findByRole('form', { name });
 }
 
+/** The dialog that "Add a grant" or "Add an allowance" opens. */
+async function adding(name: string): Promise<HTMLElement> {
+  const button = await screen.findByRole('button', { name });
+  button.focus();
+  fireEvent.click(button);
+  return opened(name);
+}
+
 async function pickPerson(within_: HTMLElement, text: string, name: string) {
   fireEvent.change(within(within_).getByRole('combobox', { name: 'Person' }), { target: { value: text } });
   fireEvent.click(await screen.findByRole('option', { name }));
@@ -140,7 +149,7 @@ describe('a quota’s grants', () => {
   it('adds one for a person picked by name, then reads the balances again', async () => {
     const fake = api();
     renderApp(`${BASE}/q-days`, fake);
-    const add = await form('Add a grant');
+    const add = await adding('Add a grant');
     await waitFor(() => expect(balanceReads(fake)).toBe(1));
     await pickPerson(add, 'an', 'Ann');
     fireEvent.change(within(add).getByLabelText('Amount'), { target: { value: '3.25' } });
@@ -152,16 +161,17 @@ describe('a quota’s grants', () => {
         { subject: 'u-ann', amount: 3.25, valid_from: '2026-02-01', valid_until: null, note: 'Bonus' },
       ]),
     );
-    await waitFor(() => expect(rowsOf(screen.getByRole('table', { name: 'Grants' }))).toHaveLength(3));
+    // Said, and the focus on the new row's Edit.
+    await closedSaying('Grant added.', 'Edit');
+    expect(rowsOf(screen.getByRole('table', { name: 'Grants' }))).toHaveLength(3);
+    expect(document.activeElement?.closest('tr')?.textContent).toContain('Bonus');
     await waitFor(() => expect(balanceReads(fake)).toBe(2));
-    // Said, and the focus on the saying, since the form it was in starts again.
-    await waitFor(() => expect(document.activeElement?.textContent).toBe('Grant added.'));
   });
 
   it('adds one for a resource of the tree', async () => {
     const fake = api();
     renderApp(`${BASE}/q-hours`, fake);
-    const add = await form('Add a grant');
+    const add = await adding('Add a grant');
     const resource = (await within(add).findByLabelText('Resource')) as HTMLSelectElement;
     expect([...resource.options].map((option) => option.text)).toEqual(['', 'Microscope']);
     fireEvent.change(resource, { target: { value: 'r-scope' } });
@@ -179,7 +189,7 @@ describe('a quota’s grants', () => {
     mouse();
     const fake = api();
     renderApp(`${BASE}/q-hours`, fake);
-    const add = await form('Add a grant');
+    const add = await adding('Add a grant');
     await choose(await within(add).findByLabelText('Resource'), 'Microscope');
     fireEvent.change(within(add).getByLabelText('Amount'), { target: { value: '10' } });
     await setDay(within(add).getByRole('group', { name: 'Valid from' }), '2026-02-01');
@@ -209,7 +219,7 @@ describe('a quota’s grants', () => {
   it('adds one for the whole workspace without asking whose', async () => {
     const fake = api();
     renderApp(`${BASE}/q-whole`, fake);
-    const add = await form('Add a grant');
+    const add = await adding('Add a grant');
     expect(within(add).queryByLabelText('Resource')).toBeNull();
     expect(within(add).queryByRole('combobox', { name: 'Person' })).toBeNull();
     fireEvent.change(within(add).getByLabelText('Amount'), { target: { value: '-2' } });
@@ -225,7 +235,7 @@ describe('a quota’s grants', () => {
   it('refuses a grant for nobody before sending it', async () => {
     const fake = api();
     renderApp(`${BASE}/q-days`, fake);
-    const add = await form('Add a grant');
+    const add = await adding('Add a grant');
     fireEvent.change(within(add).getByLabelText('Amount'), { target: { value: '1' } });
     fireEvent.change(within(add).getByLabelText('Valid from'), { target: { value: '2026-02-01' } });
     fireEvent.click(within(add).getByRole('button', { name: 'Add' }));
@@ -233,14 +243,14 @@ describe('a quota’s grants', () => {
     expect(sent(fake.requests, 'POST', '/api/v1/quotas/q-days/grants')).toHaveLength(0);
   });
 
-  it('edits one in place, sending what changed', async () => {
+  it('edits one, sending what changed', async () => {
     const fake = api();
     renderApp(`${BASE}/q-days`, fake);
     const grants = await table('Grants');
     await waitFor(() => expect(rowsOf(grants)).toHaveLength(2));
     const bob = [...grants.querySelectorAll('tbody tr')][1] as HTMLElement;
     fireEvent.click(within(bob).getByRole('button', { name: 'Edit' }));
-    const edit = await form('Edit the grant of Bob');
+    const edit = await opened('Edit the grant of Bob');
     expect((within(edit).getByLabelText('Amount') as HTMLInputElement).value).toBe('2');
     fireEvent.change(within(edit).getByLabelText('Amount'), { target: { value: '4' } });
     fireEvent.change(within(edit).getByLabelText('Until'), { target: { value: '2026-06-30' } });
@@ -250,10 +260,9 @@ describe('a quota’s grants', () => {
         { amount: 4, valid_until: '2026-06-30' },
       ]),
     );
-    await waitFor(() => expect(screen.queryByRole('form', { name: 'Edit the grant of Bob' })).toBeNull());
+    await closedSaying('Grant saved.', 'Edit');
     expect(rowsOf(grants)[1]?.slice(0, 4)).toEqual(['Bob', '4', 'Jan 1, 2026', 'Jun 30, 2026']);
-    // Said, and the focus back on the row's Edit.
-    expect(screen.getByText('Grant saved.')).toBeTruthy();
+    // The focus is on the row's Edit again.
     const edited = [...grants.querySelectorAll('tbody tr')][1] as HTMLElement;
     await waitFor(() => expect(document.activeElement).toBe(within(edited).getByRole('button', { name: 'Edit' })));
   });
@@ -262,10 +271,10 @@ describe('a quota’s grants', () => {
     renderApp(`${BASE}/q-days`, api());
     const grants = await table('Grants');
     await waitFor(() => expect(rowsOf(grants)).toHaveLength(2));
-    fireEvent.click(
-      within([...grants.querySelectorAll('tbody tr')][0] as HTMLElement).getByRole('button', { name: 'Edit' }),
-    );
-    const edit = await form('Edit the grant of Ann');
+    const first = [...grants.querySelectorAll('tbody tr')][0] as HTMLElement;
+    within(first).getByRole('button', { name: 'Edit' }).focus();
+    fireEvent.click(within(first).getByRole('button', { name: 'Edit' }));
+    const edit = await opened('Edit the grant of Ann');
     fireEvent.click(within(edit).getByRole('button', { name: 'Cancel' }));
     const ann = [...grants.querySelectorAll('tbody tr')][0] as HTMLElement;
     await waitFor(() => expect(document.activeElement).toBe(within(ann).getByRole('button', { name: 'Edit' })));
@@ -298,7 +307,7 @@ describe('a quota’s grants', () => {
         ),
     });
     renderApp(`${BASE}/q-whole`, fake);
-    const add = await form('Add a grant');
+    const add = await adding('Add a grant');
     fireEvent.change(within(add).getByLabelText('Amount'), { target: { value: '1' } });
     fireEvent.change(within(add).getByLabelText('Valid from'), { target: { value: '2026-02-01' } });
     fireEvent.change(within(add).getByLabelText('Until'), { target: { value: '2026-01-01' } });
@@ -315,7 +324,7 @@ describe('a quota’s grants', () => {
       'POST /api/v1/quotas/{quota_id}/grants': () => json(problem(403, 'forbidden'), 403),
     });
     renderApp(`${BASE}/${quota}`, fake);
-    const add = await form('Add a grant');
+    const add = await adding('Add a grant');
     await pickPerson(add, 'an', 'Ann');
     fireEvent.change(within(add).getByLabelText('Amount'), { target: { value: '1' } });
     fireEvent.change(within(add).getByLabelText('Valid from'), { target: { value: '2026-02-01' } });
@@ -333,9 +342,8 @@ describe('a quota’s grants', () => {
     for (const button of within(grants).getAllByRole('button')) {
       expect((button as HTMLButtonElement).disabled).toBe(true);
     }
-    const add = await form('Add a grant');
-    expect((within(add).getByRole('button', { name: 'Add' }) as HTMLButtonElement).disabled).toBe(true);
-    expect((within(add).getByLabelText('Amount') as HTMLInputElement).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Add a grant' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add an allowance' })).toBeNull();
   });
 });
 
@@ -347,7 +355,7 @@ describe('a quota’s allowances', () => {
     await waitFor(() =>
       expect(rowsOf(allowances).map((row) => row.slice(0, 3))).toEqual([['Ann', '15', 'Jan 1, 2026']]),
     );
-    const add = await form('Add an allowance');
+    const add = await adding('Add an allowance');
     expect(within(add).getByText('From the period that contains this date on, until a later allowance.')).toBeTruthy();
     await waitFor(() => expect(balanceReads(fake)).toBe(1));
     await pickPerson(add, 'an', 'Ann');
@@ -374,7 +382,7 @@ describe('a quota’s allowances', () => {
         ),
     });
     renderApp(`${BASE}/q-days`, fake);
-    const add = await form('Add an allowance');
+    const add = await adding('Add an allowance');
     await pickPerson(add, 'an', 'Ann');
     fireEvent.change(within(add).getByLabelText('Amount'), { target: { value: '20' } });
     fireEvent.change(within(add).getByLabelText('From'), { target: { value: '2026-01-01' } });
@@ -386,7 +394,7 @@ describe('a quota’s allowances', () => {
   it('refuses a negative allowance before sending it', async () => {
     const fake = api();
     renderApp(`${BASE}/q-days`, fake);
-    const add = await form('Add an allowance');
+    const add = await adding('Add an allowance');
     await pickPerson(add, 'an', 'Ann');
     fireEvent.change(within(add).getByLabelText('Amount'), { target: { value: '-1' } });
     fireEvent.change(within(add).getByLabelText('From'), { target: { value: '2026-01-01' } });
@@ -395,14 +403,14 @@ describe('a quota’s allowances', () => {
     expect(sent(fake.requests, 'POST', '/api/v1/quotas/q-days/allowances')).toHaveLength(0);
   });
 
-  it('edits one in place and deletes one after asking', async () => {
+  it('edits one and deletes one after asking', async () => {
     const fake = api();
     renderApp(`${BASE}/q-days`, fake);
     const allowances = await table('Allowances');
     await waitFor(() => expect(rowsOf(allowances)).toHaveLength(1));
     const row = allowances.querySelector('tbody tr') as HTMLElement;
     fireEvent.click(within(row).getByRole('button', { name: 'Edit' }));
-    const edit = await form('Edit the allowance of Ann');
+    const edit = await opened('Edit the allowance of Ann');
     fireEvent.change(within(edit).getByLabelText('Amount'), { target: { value: '12' } });
     fireEvent.click(within(edit).getByRole('button', { name: 'Save' }));
     await waitFor(() =>
@@ -410,7 +418,8 @@ describe('a quota’s allowances', () => {
         { amount: 12 },
       ]),
     );
-    await waitFor(() => expect(rowsOf(allowances)[0]?.slice(0, 2)).toEqual(['Ann', '12']));
+    await closedSaying('Allowance saved.', 'Edit');
+    expect(rowsOf(allowances)[0]?.slice(0, 2)).toEqual(['Ann', '12']);
     const again = allowances.querySelector('tbody tr') as HTMLElement;
     fireEvent.click(within(again).getByRole('button', { name: 'Delete' }));
     fireEvent.click(within(again).getByRole('button', { name: 'Delete this allowance' }));
@@ -418,6 +427,7 @@ describe('a quota’s allowances', () => {
     await waitFor(() =>
       expect(screen.getByText('No allowances of their own: the quota’s allowance applies.')).toBeTruthy(),
     );
+    expect(screen.getAllByRole('button', { name: 'Add an allowance' })).toHaveLength(1);
     // The last one gone: the focus on the saying.
     await waitFor(() => expect(document.activeElement?.textContent).toBe('Allowance deleted.'));
   });

@@ -18,6 +18,7 @@ import {
 } from './admin';
 import { choose, mouse, setDay } from './controls';
 import { type Handler, json, refused } from './fake-api';
+import { closedSaying, opened } from './over-list';
 import { renderApp } from './render';
 
 const LAB = workspaceOut('w-lab', 'Lab');
@@ -159,7 +160,8 @@ describe('a new quota’s settings over time', () => {
     fireEvent.change(start, { target: { value: 'start_date' } });
     fireEvent.change(screen.getByLabelText('Balances visible to'), { target: { value: 'own' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create quota' }));
-    await waitFor(() => expect(app.location()).toBe(`${BASE}/q-new`));
+    await closedSaying('Added Leave.', 'Leave');
+    expect(app.location()).toBe(BASE);
     const [body] = sent(fake.requests, 'POST', '/api/v1/quotas').map((request) => request.body);
     expect(body).toMatchObject({
       per: 'resource',
@@ -228,26 +230,70 @@ describe('a new quota’s settings over time', () => {
   });
 });
 
+/** The form of the quota's page: "Edit" at its title opens it. */
+async function editing(name: string): Promise<HTMLElement> {
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Edit' }))[0] as HTMLElement);
+  return opened(`Edit ${name}`);
+}
+
+/** What stands beside `name` among the quota's settings. */
+function setTo(name: string): (string | null)[] {
+  const term = [...document.querySelectorAll('main dl > dt')].find((each) => each.textContent === name);
+  const values: (string | null)[] = [];
+  for (let next = term?.nextElementSibling; next?.tagName === 'DD'; next = next.nextElementSibling) {
+    values.push(next.textContent);
+  }
+  return values;
+}
+
 describe('a quota’s page', () => {
+  it('says what it carries over and what it pro-rates by', async () => {
+    renderApp(`${BASE}/q-leave`, api());
+    await screen.findByRole('button', { name: 'Carry over' });
+    expect(setTo('Carry-over')).toEqual(['At most: 5', 'Expires after: 3 months']);
+    expect(setTo('Pro-rating')).toEqual([
+      'First day employed: Start date (Person)',
+      'Count: Whole months',
+      'Rounding: Half a day or more up to a whole day',
+    ]);
+  });
+
+  it('says so of settings the lists don’t offer, as saved', async () => {
+    renderApp(`${BASE}/q-odd`, api());
+    await screen.findByRole('button', { name: 'Carry over' });
+    expect(setTo('Carry-over')).toEqual(['Expires after: P1Y2M']);
+    expect(setTo('Pro-rating')).toEqual([
+      'First day employed: gone_field (as saved)',
+      'Count: Days',
+      'Days in a full-time week: 5',
+      'Rounding: Don’t round',
+    ]);
+    expect(setTo('Count bookings by')).toEqual(['Their time times the share']);
+  });
+
   it('keeps settings the lists don’t offer as saved, and a rename sends the name alone', async () => {
     const fake = api();
     renderApp(`${BASE}/q-odd`, fake);
-    const unit = (await screen.findByLabelText('Expiry unit')) as HTMLSelectElement;
+    const form = within(await editing('Odd leave'));
+    const unit = form.getByLabelText('Expiry unit') as HTMLSelectElement;
     expect(unit.selectedOptions[0]?.textContent).toBe('As saved (P1Y2M)');
-    const start = screen.getByLabelText('First day employed') as HTMLSelectElement;
+    const start = form.getByLabelText('First day employed') as HTMLSelectElement;
     expect(start.selectedOptions[0]?.textContent).toBe('gone_field (as saved)');
-    expect((screen.getByLabelText('Count bookings by') as HTMLSelectElement).disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Odd leave 2' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect((form.getByLabelText('Count bookings by') as HTMLSelectElement).disabled).toBe(true);
+    fireEvent.change(form.getByLabelText('Name'), { target: { value: 'Odd leave 2' } });
+    fireEvent.click(form.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(patches(fake)).toEqual([{ name: 'Odd leave 2' }]));
   });
 
   it('turns carry-over off with null', async () => {
     const fake = api();
     renderApp(`${BASE}/q-leave`, fake);
-    fireEvent.click(await screen.findByLabelText('Carry over what’s left'));
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const form = within(await editing('Annual leave'));
+    fireEvent.click(form.getByLabelText('Carry over what’s left'));
+    fireEvent.click(form.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(patches(fake)).toEqual([{ carry_over: null }]));
+    await waitFor(() => expect(setTo('Carry-over')).toEqual(['No']));
+    expect(screen.queryByRole('heading', { name: 'Carry over now' })).toBeNull();
   });
 
   it('marks a carried-over grant and keeps it as made', async () => {
@@ -271,7 +317,8 @@ describe('a quota’s page', () => {
   it('adds an allowance that isn’t pro-rated', async () => {
     const fake = api();
     renderApp(`${BASE}/q-leave`, fake);
-    const section = (await screen.findByRole('heading', { name: 'Allowances' })).closest('section') as HTMLElement;
+    fireEvent.click(await screen.findByRole('button', { name: 'Add an allowance' }));
+    const section = await opened('Add an allowance');
     fireEvent.change(within(section).getByLabelText('Resource'), { target: { value: 'r-bob' } });
     fireEvent.change(within(section).getByLabelText('Amount'), { target: { value: '20' } });
     fireEvent.change(within(section).getByLabelText('From'), { target: { value: '2026-01-01' } });

@@ -28,14 +28,24 @@ const ROUNDS = ['none', 'up_half_day', 'half_up_half_day', 'half_or_more_up', 'u
 const WEIGHTS = ['time', 'share'] as const;
 const BALANCES = ['everyone', 'own'] as const;
 const SAVED = 'saved';
-const SIMPLE_EXPIRY = /^P(\d+)([YMWD])$/;
 
 /** Units a quota may count by share in (M8 spec §4.4). */
 export function countsTime(unit: string): boolean {
   return unit === 'hours' || unit === 'working_hours';
 }
 
-function proRateOf(value: Partial<ProRate> | null | undefined): ProRate | null {
+/** Whether a period starts its year in a chosen month. */
+export function yearly(period: string): boolean {
+  return period === 'year' || period === 'quarter';
+}
+
+/** An expiry as the form has it, a number of one unit (`P3M`); null for another, such as `P1Y2M`. */
+export function simpleExpiry(expiry: string): { count: number; unit: (typeof EXPIRY_UNITS)[number] } | null {
+  const found = /^P(\d+)([YMWD])$/.exec(expiry);
+  return found ? { count: Number(found[1]), unit: pick(found[2] ?? '', EXPIRY_UNITS, 'M') } : null;
+}
+
+export function proRateOf(value: Partial<ProRate> | null | undefined): ProRate | null {
   if (!value) return null;
   return {
     start_field: value.start_field ?? null,
@@ -46,7 +56,7 @@ function proRateOf(value: Partial<ProRate> | null | undefined): ProRate | null {
   };
 }
 
-function carryOverOf(value: Partial<CarryOver> | null | undefined): CarryOver | null {
+export function carryOverOf(value: Partial<CarryOver> | null | undefined): CarryOver | null {
   if (!value) return null;
   return { max: value.max ?? null, expires_after: value.expires_after ?? null };
 }
@@ -122,7 +132,7 @@ export function settingsBody(data: FormData, stored: QuotaOut | null, unit: stri
 }
 
 /** The date fields of the resource types, once each by key, and a stored one that's gone, as saved. */
-function dateFields(types: readonly ResourceTypeOut[], stored: readonly (string | null | undefined)[]) {
+export function dateFields(types: readonly ResourceTypeOut[], stored: readonly (string | null | undefined)[]) {
   const seen = new Map<string, string>();
   for (const type of types) {
     for (const field of type.field_defs) {
@@ -144,7 +154,7 @@ export function QuotaSettings(props: {
   const [carry, setCarry] = useState(Boolean(quota?.carry_over));
   const [prorate, setProrate] = useState(Boolean(quota?.pro_rate));
   const expiry = quota?.carry_over?.expires_after ?? null;
-  const simple = expiry ? SIMPLE_EXPIRY.exec(expiry) : null;
+  const simple = expiry ? simpleExpiry(expiry) : null;
   const unitOptions = [
     ...EXPIRY_UNITS.map((value) => ({ value, label: t(`app.quotas.expiry.${value}`) })),
     ...(expiry && !simple ? [{ value: SAVED, label: t('app.quotas.asSavedValue', { value: expiry }) }] : []),
@@ -186,14 +196,14 @@ export function QuotaSettings(props: {
             min="1"
             step="1"
             inputMode="numeric"
-            defaultValue={simple?.[1] ?? ''}
+            defaultValue={simple?.count ?? ''}
             disabled={disabled}
           />
           <SelectField
             name="carry_over_expiry_unit"
             label={t('app.quotas.carryOver.expiryUnit')}
             options={unitOptions}
-            defaultValue={simple?.[2] ?? (expiry ? SAVED : 'M')}
+            defaultValue={simple?.unit ?? (expiry ? SAVED : 'M')}
             disabled={disabled}
           />
         </Extra>

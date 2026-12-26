@@ -1,8 +1,8 @@
 /**
  * A quota's grants, allowances and recompute. Grants and allowances are lists of entries,
  * each for one subject (a person, a resource or the whole workspace; `Subjects` names them), sorted by whose they are
- * and then by date, each edited in its row's place (only what changed is sent) and deleted after a question, and added
- * below. A grant's amount may be negative (a deduction, tagged so); an allowance's is 0 or more, and a second one for
+ * and then by date, added and edited in a dialog over the page (only what changed is sent) and deleted after a
+ * question. A grant's amount may be negative (a deduction, tagged so); an allowance's is 0 or more, and a second one for
  * a subject from the same date reads the app's sentence. A write a private booking type forbids says whose numbers
  * these are. Recompute counts the usage again for everyone or one subject, from a date or for all. Every change calls
  * `onChanged`, so the balances are read again.
@@ -17,12 +17,15 @@ import type { PersonOut, QuotaOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
+import { AddButton, useHolds } from '../ui/add-button';
 import { ConfirmButton } from '../ui/confirm-button';
 import { DayField } from '../ui/day-field';
 import { Empty } from '../ui/empty';
 import { CheckboxField, Field, SelectField } from '../ui/field';
 import { FieldBox, FieldTexts, useFieldParts } from '../ui/field-shell';
+import { useFocusRow } from '../ui/focus-row';
 import { Form } from '../ui/form';
+import { FormDialog } from '../ui/form-dialog';
 import { Hint } from '../ui/hint';
 import { Loaded } from '../ui/loaded';
 import { ListCell, ListRow, ListTable } from '../ui/table';
@@ -30,6 +33,7 @@ import { Tag } from '../ui/tag';
 import { focusAfterRow, RowActions, RowRefusal, rowIn, useFocusLater } from './list';
 import { everyPage, PAGE } from './names';
 import { formatAmount, formatDay } from './numbers';
+import { Part } from './part';
 import { PersonPicker } from './person-picker';
 import type { Subjects } from './quota-subjects';
 import { formProblem } from './refusal';
@@ -57,14 +61,11 @@ function dayOf(data: FormData, name: string, problems: Item[]): string {
   return value;
 }
 
-/** The form for a new entry, under the list. */
-const Adding = styled('div')({ display: 'grid', gap: 12, marginTop: 24 });
-
 /** What a form's button did, under the form. */
 const Said = styled('div')({ marginTop: 12 });
 
 /** Whom an entry is for: a resource of the tree, a person picked by name, or (the whole workspace) nothing. */
-export function SubjectField(props: { name: string; subjects: Subjects; disabled?: boolean }) {
+function SubjectField(props: { name: string; subjects: Subjects; disabled?: boolean }) {
   const { t } = useI18n();
   const parts = useFieldParts(props.name, undefined);
   const [picked, setPicked] = useState<PersonOut | null>(null);
@@ -116,10 +117,11 @@ interface EntryKind<T extends Entry> {
   added: string;
   saved: string;
   deleted: string;
+  /** The button that adds one, and its dialog. */
   addTitle: string;
   editTitle(name: string): string;
   columns: readonly { key: string; label: string; cell(entry: T): ReactNode }[];
-  fields(entry: T | null, disabled: boolean): ReactNode;
+  fields(entry: T | null): ReactNode;
   /** The body of a new entry (without its subject), or throws the form's problems. */
   bodyOf(data: FormData): Record<string, unknown>;
   /** What changed against `entry`. */
@@ -145,19 +147,17 @@ function Entries<T extends Entry>(props: {
   const { kind, subjects, disabled } = props;
   const read = useApi((signal) => kind.read(signal), [kind]);
   const [rows, setRows] = useState<T[] | null>(null);
-  const [editing, setEditing] = useState<string | null>(null);
+  /** The one whose dialog is open, or a new one. */
+  const [editing, setEditing] = useState<T | 'new' | null>(null);
   const [refusal, setRefusal] = useState<{ id: string; problem: Problem } | null>(null);
-  const [round, setRound] = useState(0);
   const [status, setStatus] = useState<string | null>(null);
   const statusLine = useRef<HTMLParagraphElement>(null);
   const area = useRef<HTMLDivElement>(null);
   const later = useFocusLater();
+  const focusRow = useFocusRow(rows, statusLine);
   useEffect(() => {
     if (read.data) setRows(read.data);
   }, [read.data]);
-  // After an edit is saved or cancelled: back to the row's Edit, where it began.
-  const toEdit = (id: string) => () =>
-    rowIn(area.current, id)?.querySelector<HTMLElement>('[data-action="edit"]')?.focus();
   const notes = props.privateType ? { forbidden: t('app.grants.forbiddenPrivate') } : undefined;
   const adjusted = async <R,>(work: Promise<R>): Promise<R> => {
     try {
@@ -173,6 +173,13 @@ function Entries<T extends Entry>(props: {
       a.subject.localeCompare(b.subject) ||
       a.valid_from.localeCompare(b.valid_from),
   );
+
+  const done = (said: string, changed: string) => {
+    setRefusal(null);
+    setStatus(said);
+    focusRow(changed);
+    props.onChanged();
+  };
 
   const add = async (data: FormData) => {
     const problems: Item[] = [];
@@ -190,27 +197,17 @@ function Entries<T extends Entry>(props: {
       });
     }
     if (problems.length > 0) throw formProblem(problems);
-    setStatus(null);
     const created = await adjusted(kind.create(subjects.per === 'workspace' ? body : { subject, ...body }));
     setRows((before) => [...(before ?? []), created]);
-    setRound((value) => value + 1);
-    setStatus(kind.added);
-    // The form starts again, so the focus goes to what it says.
-    later(() => statusLine.current?.focus());
-    props.onChanged();
+    done(kind.added, created.id);
   };
 
   const save = async (data: FormData, entry: T) => {
     const changes = kind.patchOf(data, entry);
-    setStatus(null);
-    if (Object.keys(changes).length > 0) {
-      const saved = await adjusted(kind.update(entry.id, changes));
-      setRows((before) => (before ?? []).map((item) => (item.id === saved.id ? saved : item)));
-      setStatus(kind.saved);
-      props.onChanged();
-    }
-    setEditing(null);
-    later(toEdit(entry.id));
+    if (Object.keys(changes).length === 0) return setStatus(t('app.admin.unchanged'));
+    const saved = await adjusted(kind.update(entry.id, changes));
+    setRows((before) => (before ?? []).map((item) => (item.id === saved.id ? saved : item)));
+    done(kind.saved, saved.id);
   };
 
   const remove = async (entry: T) => {
@@ -233,12 +230,23 @@ function Entries<T extends Entry>(props: {
     props.onChanged();
   };
 
-  const span = kind.columns.length + 2;
+  const holds = useHolds(rows ?? undefined);
+  const start = disabled ? undefined : (
+    <AddButton
+      onClick={() => {
+        setStatus(null);
+        setEditing('new');
+      }}
+    >
+      {kind.addTitle}
+    </AddButton>
+  );
+  const entry = editing === 'new' ? null : editing;
   return (
-    <>
+    <Part title={kind.caption} actions={holds && start}>
       <StatusLine ref={statusLine}>{status}</StatusLine>
       <Loaded loading={read.loading && !rows} problem={read.problem} reload={read.reload}>
-        {rows && sorted.length === 0 && <Empty title={kind.empty} />}
+        {rows && sorted.length === 0 && <Empty title={kind.empty} action={start} />}
         {sorted.length > 0 && (
           <div ref={area}>
             <ListTable
@@ -250,38 +258,6 @@ function Entries<T extends Entry>(props: {
               ]}
             >
               {sorted.map((entry) => {
-                const name = subjects.name(entry.subject);
-                if (editing === entry.id) {
-                  return (
-                    <ListRow key={entry.id} rowKey={entry.id}>
-                      <ListCell span={span}>
-                        <Form
-                          label={kind.editTitle(name)}
-                          onSubmit={(data) => save(data, entry)}
-                          submit={t('app.save')}
-                          disabled={disabled}
-                          notes={notes}
-                          actions={
-                            <Button
-                              onClick={() => {
-                                setEditing(null);
-                                later(toEdit(entry.id));
-                              }}
-                            >
-                              {t('app.cancel')}
-                            </Button>
-                          }
-                        >
-                          {/* The row's name is gone with its cells. */}
-                          <Typography variant="subtitle1" component="h3">
-                            {kind.editTitle(name)}
-                          </Typography>
-                          {kind.fields(entry, disabled)}
-                        </Form>
-                      </ListCell>
-                    </ListRow>
-                  );
-                }
                 const locked = kind.locked?.(entry) ?? null;
                 return (
                   <ListRow key={entry.id} rowKey={entry.id}>
@@ -290,7 +266,7 @@ function Entries<T extends Entry>(props: {
                       rowHeader
                       {...(subjects.found(entry.subject) ? {} : { title: entry.subject })}
                     >
-                      {name}
+                      {subjects.name(entry.subject)}
                     </ListCell>
                     {kind.columns.map((column) => (
                       <ListCell key={column.key} label={column.label}>
@@ -300,9 +276,11 @@ function Entries<T extends Entry>(props: {
                     <ListCell label={t('app.admin.actions')} actions>
                       <RowActions>
                         <Button
-                          data-action="edit"
                           disabled={disabled || locked !== null}
-                          onClick={() => setEditing(entry.id)}
+                          onClick={() => {
+                            setStatus(null);
+                            setEditing(entry);
+                          }}
                         >
                           {t('app.grants.editIt')}
                         </Button>
@@ -323,21 +301,20 @@ function Entries<T extends Entry>(props: {
           </div>
         )}
       </Loaded>
-      <Adding>
-        <Typography variant="h3">{kind.addTitle}</Typography>
-        <Form
-          key={round}
-          label={kind.addTitle}
-          onSubmit={add}
-          submit={t('app.grants.addIt')}
-          disabled={disabled}
-          notes={notes}
+      {editing !== null && (
+        <FormDialog
+          title={entry ? kind.editTitle(subjects.name(entry.subject)) : kind.addTitle}
+          maxWidth="sm"
+          submit={t(entry ? 'app.save' : 'app.grants.addIt')}
+          {...(notes ? { notes } : {})}
+          onSubmit={(data) => (entry ? save(data, entry) : add(data))}
+          onClose={() => setEditing(null)}
         >
-          <SubjectField name="subject" subjects={subjects} disabled={disabled} />
-          {kind.fields(null, disabled)}
-        </Form>
-      </Adding>
-    </>
+          {!entry && <SubjectField name="subject" subjects={subjects} />}
+          {kind.fields(entry)}
+        </FormDialog>
+      )}
+    </Part>
   );
 }
 
@@ -392,7 +369,7 @@ function useKinds(quota: QuotaOut) {
         },
       ],
       locked: (grant) => (carries && grant.carried_from ? t('app.grants.carriedLocked') : null),
-      fields: (grant, disabled) => (
+      fields: (grant) => (
         <>
           <Field
             name="amount"
@@ -402,22 +379,15 @@ function useKinds(quota: QuotaOut) {
             step="any"
             inputMode="decimal"
             defaultValue={grant?.amount ?? ''}
-            disabled={disabled}
           />
           <DayField
             name="valid_from"
             label={t('app.grants.validFrom')}
             required
             defaultValue={grant?.valid_from ?? ''}
-            disabled={disabled}
           />
-          <DayField
-            name="valid_until"
-            label={t('app.grants.until')}
-            defaultValue={grant?.valid_until ?? ''}
-            disabled={disabled}
-          />
-          <Field name="note" label={t('app.grants.note')} defaultValue={grant?.note ?? ''} disabled={disabled} />
+          <DayField name="valid_until" label={t('app.grants.until')} defaultValue={grant?.valid_until ?? ''} />
+          <Field name="note" label={t('app.grants.note')} defaultValue={grant?.note ?? ''} />
         </>
       ),
       bodyOf: (data) => {
@@ -494,7 +464,7 @@ function useKinds(quota: QuotaOut) {
         },
         { key: 'from', label: t('app.allowances.from'), cell: (item) => formatDay(item.valid_from, tag) },
       ],
-      fields: (item, disabled) => (
+      fields: (item) => (
         <>
           <Field
             name="amount"
@@ -504,7 +474,6 @@ function useKinds(quota: QuotaOut) {
             step="any"
             inputMode="decimal"
             defaultValue={item?.amount ?? ''}
-            disabled={disabled}
           />
           <DayField
             name="valid_from"
@@ -512,7 +481,6 @@ function useKinds(quota: QuotaOut) {
             hint={t('app.allowances.fromHint')}
             required
             defaultValue={item?.valid_from ?? ''}
-            disabled={disabled}
           />
           {proRates && (
             <CheckboxField
@@ -520,7 +488,6 @@ function useKinds(quota: QuotaOut) {
               label={t('app.allowances.noProRate')}
               hint={t('app.allowances.noProRateHint')}
               defaultChecked={item?.pro_rate === false}
-              disabled={disabled}
             />
           )}
         </>
