@@ -114,7 +114,7 @@ export default defineConfig({
       testMatch: [
         MAIN_FLOW,
         /admin-phone\.spec\.ts/,
-        /\/(admin-pages|every-page|language)\.spec\.ts$/,
+        /\/(admin-pages|dialogs|every-page|language)\.spec\.ts$/,
         /feeds-panel\.spec\.ts/,
         /shell\.spec\.ts/,
         /\/controls\.spec\.ts$/,
@@ -129,7 +129,7 @@ export default defineConfig({
       name: 'firefox',
       dependencies: ['setup'],
       // admin-pages, language: scripts that come when they are needed; what a browser says of a missing one is its own.
-      testMatch: /\/(policy|controls|mode|admin-pages|language|every-page)\.spec\.ts$/,
+      testMatch: /\/(policy|controls|dialogs|mode|admin-pages|language|every-page)\.spec\.ts$/,
       use: { ...devices['Desktop Firefox'], viewport: { width: 1400, height: 800 }, locale: 'en-US' },
     },
   ],
