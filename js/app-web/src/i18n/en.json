@@ -2056,6 +2056,7 @@
   "app.leave.home.withdrawConfirm": "Yes, withdraw it",
   "app.leave.home.withdrawn": "Request withdrawn.",
   "app.leave.home.cancelled": "Leave cancelled.",
+  "app.leave.home.askHr": "Ask HR to change this",
   "app.leave.home.changed": "This leave changed meanwhile, so the list was read again.",
   "app.leave.home.notInPeople": "You’re not in People yet, so you can’t request leave.",
   "app.leave.home.firstDatesOnly": "{line}. Only the first dates were taken: ask for the others separately.",

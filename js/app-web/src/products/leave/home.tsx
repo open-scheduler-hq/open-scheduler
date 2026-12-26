@@ -485,6 +485,8 @@ function Upcoming(props: {
         // Leave that has started is HR's to change: cancelling it would give back days already taken.
         const mayCancel = allowed.includes('cancel') && (requested || !started);
         const mayChange = allowed.includes('update') && (requested || !started) && fitsForm(booking, data.zone);
+        // Such as leave HR entered before the person had an account: with no button, whom to ask.
+        const askHr = !requested && !started && !allowed.includes('cancel') && !allowed.includes('update');
         return (
           <Row key={booking.id} data-row={booking.id}>
             <DateTile start={booking.start} zone={data.zone} color={type?.color} />
@@ -552,6 +554,11 @@ function Upcoming(props: {
                     disabled={busy !== null}
                     onConfirm={() => void cancel(booking)}
                   />
+                )}
+                {askHr && (
+                  <Typography variant="caption" sx={{ color: 'text.secondary', textAlign: { md: 'right' } }}>
+                    {t('app.leave.home.askHr')}
+                  </Typography>
                 )}
               </Box>
             </Entry>

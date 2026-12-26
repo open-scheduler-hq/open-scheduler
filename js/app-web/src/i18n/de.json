@@ -2056,6 +2056,7 @@
   "app.leave.home.withdrawConfirm": "Ja, zurückziehen",
   "app.leave.home.withdrawn": "Antrag zurückgezogen.",
   "app.leave.home.cancelled": "Abwesenheit storniert.",
+  "app.leave.home.askHr": "Zum Ändern bitte an die Personalabteilung wenden",
   "app.leave.home.changed": "Diese Abwesenheit wurde inzwischen geändert, daher wurde die Liste neu geladen.",
   "app.leave.home.notInPeople": "Sie sind noch nicht unter „Personen“ eingetragen und können daher keinen Urlaub beantragen.",
   "app.leave.home.firstDatesOnly": "{line}. Nur die ersten Tage wurden übernommen: Beantragen Sie die anderen einzeln.",
