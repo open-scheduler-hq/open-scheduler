@@ -1,5 +1,7 @@
 // First, before any other module runs: an emailed code leaves the address bar and the history (CLAUDE.md §4.9).
 import './routing/capture';
+// Before the router, which it keeps Back from while a dialog asks.
+import './routing/hold-back';
 import '@fontsource-variable/inter';
 import './styles/index.css';
 import { StrictMode } from 'react';

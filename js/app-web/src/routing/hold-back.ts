@@ -35,7 +35,8 @@ function popped(event: PopStateEvent): void {
   hold.ask(over ? null : () => window.history.go(steps));
 }
 
-// Before the router's own listener, which is no capturing one.
+// Before the router's own listener. Chromium goes by the order in which the window's were added, whatever their phase,
+// so main.tsx imports this first; the others go by the phase.
 if (typeof window !== 'undefined') window.addEventListener('popstate', popped, true);
 
 /** While what calls it is drawn, Back asks (`ask`) as long as `holds()`. */
