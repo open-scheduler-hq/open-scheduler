@@ -101,12 +101,9 @@ export function ProjectView(props: ProjectsViewProps & { id: string; waiting: bo
   };
   const client = project.clientId === null ? undefined : data.clients.get(project.clientId);
   const allocate = data.can.plan && takesAllocations(project) ? () => setAllocating(true) : undefined;
-  const allocated = (booking: Booking) => {
-    const name = people.data?.find((row) => row.id === booking.resources[0]?.resource_id)?.name ?? '';
+  const allocated = (said: string) => {
     setAllocating(false);
-    changed(
-      t('app.planning.schedule.saved', { name, project: data.projects.get(booking.booking_type_id)?.name ?? '' }),
-    );
+    changed(said);
   };
 
   return (
@@ -162,7 +159,7 @@ export function ProjectView(props: ProjectsViewProps & { id: string; waiting: bo
           project={project.id}
           start=""
           end=""
-          onSaved={allocated}
+          onDone={allocated}
           onClose={() => setAllocating(false)}
         />
       )}

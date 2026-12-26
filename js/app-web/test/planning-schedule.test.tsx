@@ -3,18 +3,27 @@
  * plan's zone and words; the page's client and location selects over the filter panel's filter; drawing, which opens
  * Planning's own dialog for planners and does nothing for a team member; the open roles below it for planners.
  */
-import { type Filter, messageLanguage, type Problem, weekStartDay } from '@open-scheduler/core';
+import {
+  type Booking,
+  type BookingAction,
+  type Filter,
+  messageLanguage,
+  type Problem,
+  weekStartDay,
+} from '@open-scheduler/core';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlanningData } from '../src/products/planning/data';
 import { withWeekStart } from '../src/products/planning/schedule';
 import type { planningRegistry } from '../src/products/planning/words';
 import { page as onePage } from './admin';
+import { chosen } from './controls';
 import { json, refused } from './fake-api';
 import { liveStream } from './leave';
 import { MUNICH } from './people';
 import {
   ACME,
+  ALLOCATIONS,
   APOLLO,
   allocation,
   BOREALIS,
@@ -36,8 +45,10 @@ import { renderApp } from './render';
 const seen: {
   props: Record<string, unknown>;
   reloads: number;
+  /** The bookings the page had the timeline open in its own form. */
+  opened: string[];
   roles: { data: PlanningData; reload(): void } | null;
-} = { props: {}, reloads: 0, roles: null };
+} = { props: {}, reloads: 0, opened: [], roles: null };
 
 vi.mock('@open-scheduler/react', () => {
   const view = (name: string) => () => <div data-testid={name} />;
@@ -50,6 +61,9 @@ vi.mock('@open-scheduler/react', () => {
         ref.current = {
           reload: async () => {
             seen.reloads += 1;
+          },
+          openBooking: (id: string) => {
+            seen.opened.push(id);
           },
         };
       }
@@ -71,6 +85,7 @@ vi.mock('../src/products/planning/open-roles', () => ({
 beforeEach(() => {
   seen.props = {};
   seen.reloads = 0;
+  seen.opened = [];
   seen.roles = null;
   window.localStorage.clear();
 });
@@ -461,6 +476,134 @@ describe('“New allocation” beside the title', () => {
     fireEvent.click(button() as HTMLElement);
     expect(await screen.findByRole('dialog', { name: 'New allocation' })).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
+describe('opening an allocation', () => {
+  const ALL: BookingAction[] = ['update', 'delete', 'cancel'];
+  const [APOLLOS] = ALLOCATIONS as [Booking, ...Booking[]];
+
+  /** What the timeline tells the page: a mouse's click, or (`open`) that it is about to open its own form. */
+  function tell(
+    kind: 'click' | 'open',
+    booking: Booking,
+    allowed: readonly BookingAction[] = ALL,
+    element = document.createElement('div'),
+  ) {
+    const [name, prop] =
+      kind === 'click' ? ['os-booking-click', 'onBookingClick'] : ['os-open-booking', 'onOpenBooking'];
+    const event = new CustomEvent(name, { cancelable: kind === 'open', detail: { booking, allowed } });
+    const told = (sent: Event) => (seen.props[prop] as (event: Event) => void)(sent);
+    element.addEventListener(name, told, { once: true });
+    act(() => void element.dispatchEvent(event));
+    return event;
+  }
+
+  async function schedule(options: PlanningWorld = {}) {
+    const api = planningWorld({ held: PLANNER, ...options });
+    renderApp('/o/a/planning', api);
+    await screen.findByTestId('timeline');
+    return api;
+  }
+
+  it.each(['click', 'open'] as const)('takes one from the timeline into Planning’s form: %s', async (kind) => {
+    await schedule();
+    const event = tell(kind, APOLLOS);
+    const dialog = within(await screen.findByRole('dialog', { name: 'Change allocation' }));
+    expect(event.defaultPrevented).toBe(kind === 'open');
+    expect(seen.opened).toEqual([]);
+    expect(chosen(dialog.getByLabelText('Person'))).toBe('Alice');
+    expect(chosen(dialog.getByLabelText('Project'))).toBe('Apollo');
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('a double click, which tells of its first click too, opens it once', async () => {
+    await schedule();
+    tell('click', APOLLOS);
+    const dialog = await screen.findByRole('dialog', { name: 'Change allocation' });
+    fireEvent.change(within(dialog).getByLabelText('Hours a day'), { target: { value: '3' } });
+    tell('open', APOLLOS);
+    expect(screen.getAllByRole('dialog')).toEqual([dialog]);
+    expect((within(dialog).getByLabelText('Hours a day') as HTMLInputElement).value).toBe('3');
+  });
+
+  it('takes no part of the form for the second click of a double click, which opened it with its first', async () => {
+    await schedule();
+    tell('click', APOLLOS);
+    const dialog = within(await screen.findByRole('dialog'));
+    const percent = dialog.getByRole('button', { name: 'In percent' });
+    const press = (detail: number) => {
+      const kept = fireEvent.mouseDown(percent, { detail });
+      fireEvent.click(percent, { detail });
+      return kept;
+    };
+    expect(press(2)).toBe(false);
+    expect(percent.getAttribute('aria-pressed')).toBe('false');
+    expect(press(1)).toBe(true);
+    expect(percent.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('gives the focus back to the bar on Escape', async () => {
+    await schedule();
+    const element = document.body.appendChild(document.createElement('div'));
+    const bar = document.createElement('button');
+    element.attachShadow({ mode: 'open' }).append(bar);
+    for (const kind of ['click', 'open'] as const) {
+      bar.focus();
+      tell(kind, APOLLOS, ALL, element);
+      const dialog = await screen.findByRole('dialog');
+      await waitFor(() => expect(element.shadowRoot?.activeElement).not.toBe(bar));
+      fireEvent.keyDown(dialog, { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(element.shadowRoot?.activeElement).toBe(bar);
+    }
+    element.remove();
+  });
+
+  it('leaves the timeline’s own form one of several people, a repeating one, and what the reader may not change', async () => {
+    await schedule();
+    const both = { ...APOLLOS, resources: [...APOLLOS.resources, { resource_id: 'p-dan', amount: 2 }] };
+    const weekly = { ...APOLLOS, id: 'a-weekly', series_id: 's-1' };
+    for (const [booking, allowed] of [
+      [both, ALL],
+      [weekly, ALL],
+      [{ ...APOLLOS, booking_type_id: 'bt-of-another-kind' }, ALL],
+      [APOLLOS, []],
+    ] as const) {
+      expect(tell('open', booking, allowed).defaultPrevented).toBe(false);
+      seen.opened = [];
+      tell('click', booking, allowed);
+      expect(seen.opened).toEqual([booking.id]);
+    }
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('says what became of it, and reads the timeline again', async () => {
+    const api = await schedule({
+      more: {
+        'PATCH /api/v1/bookings/{booking_id}': () => json({ ...APOLLOS, warnings: [], usage: [] }),
+        'DELETE /api/v1/bookings/{booking_id}': () => new Response(null, { status: 204 }),
+      },
+    });
+    tell('click', APOLLOS);
+    let dialog = within(await screen.findByRole('dialog'));
+    fireEvent.change(dialog.getByLabelText('Hours a day'), { target: { value: '3' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText('Changes saved: Alice on Apollo.')).toBeTruthy();
+    expect(seen.reloads).toBe(1);
+
+    tell('click', APOLLOS);
+    dialog = within(await screen.findByRole('dialog'));
+    fireEvent.click(dialog.getByRole('button', { name: 'Remove allocation' }));
+    expect(dialog.getByText('Alice is then no longer planned on Apollo on these days.')).toBeTruthy();
+    fireEvent.click(dialog.getByRole('button', { name: 'Yes, remove it' }));
+    expect(await screen.findByText('Removed: Alice on Apollo.')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(seen.reloads).toBe(2);
+    const removed = api.requests.find((request) => request.method === 'DELETE');
+    expect(removed?.params.booking_id).toBe(APOLLOS.id);
+    expect(removed?.headers.get('If-Match')).toBe('"1"');
   });
 });
 

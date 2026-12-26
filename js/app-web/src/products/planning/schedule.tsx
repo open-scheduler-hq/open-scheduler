@@ -9,6 +9,10 @@
  * percent, tentative, note); moves and resizes go through the timeline. "New allocation" beside the title opens the same
  * dialog, which then asks for the person and the days too. Drawn or pressed before the people are read, the page says so
  * and the dialog opens once they are; when they can't be read, it says why. A team member's drawing does nothing.
+ *
+ * One click, a tap or Enter opens an allocation: in the same dialog when the reader may change it and it is one
+ * person's or one open role's; one of several people, a repeating one, and what they only read open in the timeline's
+ * own form.
  * Below the timeline, for planners, the open roles. The scale and the day shown are in the address. With nobody in
  * People and no open role, the page says so in the timeline's place, with the way to add people.
  */
@@ -18,6 +22,7 @@ import { styled } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
 import {
   type Booking,
+  type BookingAction,
   canonicalLocale,
   type Filter,
   type Problem,
@@ -43,14 +48,16 @@ import { Loaded } from '../../ui/loaded';
 import { Notice } from '../../ui/notice';
 import { Page } from '../../ui/page';
 import type { BuiltinPageProps } from '../builtin';
-import { AllocateDialog } from './allocate';
+import { barOf, FromBar } from '../parts/from-bar';
+import { AllocateDialog, ChangeDialog } from './allocate';
 import { type PlanningData, usePlanning, usePlanPeople } from './data';
 import { OpenRoles } from './open-roles';
 import { planningRegistry } from './words';
 
 type Drawn = CustomEvent<{ resources: string[]; start: Date; end: Date }>;
 type Refused = CustomEvent<{ problem: Problem; message: string }>;
-type TimelineElement = HTMLElement & { reload?(): Promise<void> };
+type Opened = CustomEvent<{ booking: Booking; allowed: readonly BookingAction[] }>;
+type TimelineElement = HTMLElement & { reload?(): Promise<void>; openBooking?(id: string): void };
 
 /** The Person type's fields a filter on people narrows by, none of which an open role has (§4.1). */
 const PEOPLE_FIELDS = ['team', 'job_role', 'skills', 'location'] as const;
@@ -98,11 +105,14 @@ const Plan = styled('div')(({ theme }) => ({
 }));
 
 /** What a new allocation begins with: whose row was drawn on (null: to be chosen) and the days, empty until chosen. */
-interface Asked {
+interface New {
   resource: string | null;
   start: string;
   end: string;
 }
+
+/** What the dialog is asked for: a new allocation, or to change the one of `bar`, which may be removed there or not. */
+type Asked = New | { booking: Booking; removable: boolean; bar: HTMLElement | null };
 
 /** Whether the plan is without open roles and the reader is none of its people: only the people say who is in it. */
 const isBare = (data: PlanningData) => data.ownPerson === null && data.roles.length === 0;
@@ -202,7 +212,9 @@ function Schedule(
   /** Whether the people could not be read the last time that ended. */
   const [unread, setUnread] = useState(false);
   const timeline = useRef<TimelineElement>(null);
-  const row = asked ? people.data?.find((item) => item.id === asked.resource) : undefined;
+  const change = asked && 'booking' in asked ? asked : null;
+  const added = asked && !('booking' in asked) ? asked : null;
+  const row = added ? people.data?.find((item) => item.id === added.resource) : undefined;
 
   const getHeaders = useCallback(() => connection.headers(), [connection]);
   const refused = useCallback(
@@ -231,12 +243,29 @@ function Schedule(
     if (view === url.scale && date === url.date) return;
     setSearch({ scale: view, date }, { replace: true });
   };
-  const saved = (booking: Booking) => {
-    const project = data.projects.get(booking.booking_type_id)?.name ?? '';
-    const name = people.data?.find((item) => item.id === booking.resources[0]?.resource_id)?.name ?? '';
+  /** Whether Planning's form takes the allocation the reader opened. */
+  const takes = (event: Opened): boolean => {
+    const { booking, allowed } = event.detail;
+    const [held, ...others] = booking.resources;
+    if (!allowed.includes('update') || !data.projects.has(booking.booking_type_id)) return false;
+    if (!held || others.length > 0 || booking.series_id || people.problem) return false;
+    if (people.data && !people.data.some((item) => item.id === held.resource_id)) return false;
+    // A double click tells of its first click too: what is open already stays as it is.
+    if (change?.booking.id !== booking.id) {
+      onAsked({ booking, removable: allowed.includes('delete'), bar: barOf(event) });
+    }
+    return true;
+  };
+  const opened = (event: Opened) => {
+    if (takes(event)) event.preventDefault();
+  };
+  const clicked = (event: Opened) => {
+    if (!takes(event)) timeline.current?.openBooking?.(event.detail.booking.id);
+  };
+  const done = (said: string) => {
     onAsked(null);
     setRefusal(null);
-    setNote(t('app.planning.schedule.saved', { name, project }));
+    setNote(said);
     readTimeline();
   };
   const readAgain = () => {
@@ -259,7 +288,7 @@ function Schedule(
   const location = located?.length === 1 ? (located[0] ?? ALL) : ALL;
   const narrowsPeople = PEOPLE_FIELDS.some((key) => (filter?.fields?.[key]?.length ?? 0) > 0);
   // Asked before the people were read, the dialog opens once they are; drawn on another row, it can't.
-  const ready = asked !== null && (asked.resource === null ? people.data !== undefined : row !== undefined);
+  const ready = asked !== null && (added && added.resource !== null ? row !== undefined : people.data !== undefined);
   const pending = asked !== null && !ready;
   const status = pending
     ? people.loading
@@ -364,6 +393,8 @@ function Schedule(
           onFilterChange={(event: CustomEvent<{ filter: Filter }>) => setFilter(event.detail.filter)}
           onViewChange={viewChanged}
           onNewBooking={draw}
+          onOpenBooking={opened}
+          onBookingClick={clicked}
           onBookingSaved={() => setRefusal(null)}
           onBookingDeleted={() => setRefusal(null)}
           onBookingRejected={refused}
@@ -378,16 +409,28 @@ function Schedule(
     <>
       {plan}
       {(data.can.plan || data.can.roles) && <OpenRoles data={data} reload={readAgain} />}
-      {ready && (
+      {ready && added && (
         <AllocateDialog
           data={data}
           people={people.data ?? []}
           person={row}
-          start={asked.start}
-          end={asked.end}
-          onSaved={saved}
+          start={added.start}
+          end={added.end}
+          onDone={done}
           onClose={() => onAsked(null)}
         />
+      )}
+      {ready && change && (
+        <FromBar bar={change.bar}>
+          <ChangeDialog
+            data={data}
+            people={people.data ?? []}
+            booking={change.booking}
+            removable={change.removable}
+            onDone={done}
+            onClose={() => onAsked(null)}
+          />
+        </FromBar>
       )}
     </>
   );

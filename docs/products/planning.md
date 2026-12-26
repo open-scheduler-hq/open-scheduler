@@ -124,8 +124,11 @@ to date. Every organization has a preset role named Planner too, so in English t
    beside the title and then the person and the days. The dialog asks for the project, the first and last day, how much
    (hours a day, or percent of the person's day), whether it's tentative, and a note. As it's filled in, it shows how
    many hours the project's budget counts and warns of anything wrong, such as over 100% or the person being away.
-   "Allocate". Bars move and stretch on the timeline. A project's page has "New allocation" too, with that project
-   chosen.
+   "Allocate". A project's page has "New allocation" too, with that project chosen.
+
+   One click on a bar, or a tap on a phone, opens the allocation to change it: the person, the project, the days, the
+   hours, whether it's tentative, and the note. "Save changes"; "Remove allocation" asks first. Bars also move and
+   stretch on the timeline. An allocation of several people, or one that repeats, opens in the timeline's own form.
 3. **Open roles hold a place.** Below the Schedule, "Add an open role" makes a row such as "Senior developer", which
    is allocated like a person.
 4. **A person is swapped in.** "Swap in a person" on an open role moves its allocations to the person chosen: all of
@@ -156,8 +159,9 @@ A team member sees the plan and their own My schedule, and can't allocate.
   in words, such as "10 h of 8 h: too much". Days off say "Day off"; a day away says "Away" and lists its projects
   without hours.
 - **A project's page** shows its client, status, days, budget used and left, "Who's on it" with their allocations,
-  and "Hours by week". Planners plan someone on it with "New allocation", and edit and archive it there. An archived project takes no new allocations and keeps its
-  old ones. An allocation's own page shows its times in the plan's time zone, whoever reads it.
+  and "Hours by week". Planners plan someone on it with "New allocation", and edit and archive it there. An archived
+  project takes no new allocations and keeps its old ones. An allocation's own page shows its times in the plan's time
+  zone, whoever reads it.
 - **Reports** count a period by week up to a quarter and by month beyond, at most 400 days. A team's or job role's
   utilization is its people's planned time over their working time. Open roles aren't anyone's time, so they aren't in
   utilization.

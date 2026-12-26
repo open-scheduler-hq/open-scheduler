@@ -7,6 +7,10 @@
  * over 100%, away, over the budget. The server decides again when it is sent, so a refusal shows as a sentence and
  * doesn't lock the button.
  *
+ * The same form changes an allocation: it opens with what the allocation holds, sends only what was changed, with the
+ * version it opened with, and its check is of that change, so the allocation's own time doesn't count against it. An
+ * allocation someone else changed meanwhile closes it: the page then reads the plan again and says so.
+ *
  * Days are picked and shown in the plan's zone, never the browser's. An allocation of someone without an account, an
  * open role included, is nobody's (`booked_for: null`): left out, it would be the planner's own.
  */
@@ -15,18 +19,20 @@ import Button from '@mui/material/Button';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
-import type { Booking, Translator } from '@open-scheduler/core';
+import type { Booking, BookingPatch, Problem, Translator } from '@open-scheduler/core';
 import { useState } from 'react';
 import { formProblem } from '../../admin/refusal';
-import { dayStart, nextDay, todayIn } from '../../admin/zoned';
-import { unwrap } from '../../api/problems';
+import { allDayOf, dayIn, dayStart, nextDay, todayIn } from '../../admin/zoned';
+import { problemOf, unwrap } from '../../api/problems';
 import { useI18n, WordsProvider } from '../../i18n/provider';
 import { useClients } from '../../session/session';
 import { Actions } from '../../ui/actions';
+import { ConfirmButton } from '../../ui/confirm-button';
 import { DayField } from '../../ui/day-field';
 import { Dialog } from '../../ui/dialog';
 import { CheckboxField, type Choice, Field, FieldGroup, SelectField, TextAreaField } from '../../ui/field';
 import { Form } from '../../ui/form';
+import { Notice } from '../../ui/notice';
 import { Pair } from '../../ui/pair';
 import { type BookingIn, type Check, useCheck } from '../parts/use-check';
 import type { PlanningData, PlanningProject, PlanRow } from './data';
@@ -54,8 +60,18 @@ export interface AllocateProps {
   /** The first and the last day (`YYYY-MM-DD`, in the plan's zone), both included; empty: not chosen yet. */
   start: string;
   end: string;
-  onSaved(booking: Booking): void;
+  /** The allocation the form changes; without it, it makes a new one. */
+  change?: Pick<ChangeProps, 'booking' | 'removable'>;
+  /** Done: what the page says of it, once it has read the plan again. */
+  onDone(said: string): void;
   onClose(): void;
+}
+
+export interface ChangeProps extends Pick<AllocateProps, 'data' | 'people' | 'onDone' | 'onClose'> {
+  /** The allocation as it was when the form opened: one person's or one open role's, and not repeating. */
+  booking: Booking;
+  /** Whether it may be removed. */
+  removable: boolean;
 }
 
 /** `value` to `digits` decimals, without a float's tail. */
@@ -65,22 +81,33 @@ const rounded = (value: number, digits = 2) => Math.round(value * 10 ** digits) 
 export const takesAllocations = (project: PlanningProject) => !project.archived && project.status !== 'done';
 
 /**
- * The projects that take allocations, as the select lists them: by client, each client
- * where its first project is in the plan's order, those of no client under their own heading.
+ * The projects that take allocations, neither archived nor done, as the select lists them: by client, each client
+ * where its first project is in the plan's order, those of no client under their own heading. `kept`, the project of an
+ * allocation being changed, stays one of them.
  */
-export function openProjects(data: PlanningData, noClient: string): { project: PlanningProject; group: string }[] {
-  const listed = [...data.projects.values()].filter(takesAllocations).map((project) => ({
-    project,
-    group: (project.clientId === null ? undefined : data.clients.get(project.clientId)?.name) ?? noClient,
-  }));
+export function openProjects(
+  data: PlanningData,
+  noClient: string,
+  kept?: string,
+): { project: PlanningProject; group: string }[] {
+  const listed = [...data.projects.values()]
+    .filter((project) => takesAllocations(project) || project.id === kept)
+    .map((project) => ({
+      project,
+      group: (project.clientId === null ? undefined : data.clients.get(project.clientId)?.name) ?? noClient,
+    }));
   const groups = [...new Set(listed.map((item) => item.group))];
   return listed.sort((one, other) => groups.indexOf(one.group) - groups.indexOf(other.group));
 }
 
-/** Whom the form offers: the people by team, those without one first, then the open roles; nobody who has left. */
-function choices(people: readonly PlanRow[], today: string, openRoles: string): Choice[] {
+/**
+ * Whom the form offers: the people by team, those without one first, then the open roles; nobody who has left but
+ * `kept`, whose allocation it is.
+ */
+function choices(people: readonly PlanRow[], today: string, openRoles: string, kept?: string): Choice[] {
   const current = people.filter(
-    (row) => row.activeUntil === null || (row.kind === 'person' && row.activeUntil >= today),
+    (row) =>
+      row.activeUntil === null || (row.kind === 'person' && row.activeUntil >= today) || (kept && row.id === kept),
   );
   const by = (kind: PlanRow['kind']) => current.filter((row) => row.kind === kind);
   return [
@@ -119,18 +146,37 @@ export function AllocateDialog(props: AllocateProps) {
   );
 }
 
+/** The days an allocation covers in `zone`, both included; one that isn't of whole days, the days it touches. */
+function daysOf(booking: Booking, zone: string): { first: string; last: string } {
+  return (
+    allDayOf(booking.start, booking.end, zone) ?? {
+      first: dayIn(booking.start, zone),
+      last: dayIn(new Date(Date.parse(booking.end) - 1).toISOString(), zone),
+    }
+  );
+}
+
+export function ChangeDialog(props: ChangeProps) {
+  const { booking, removable, ...rest } = props;
+  const { first, last } = daysOf(booking, props.data.zone);
+  return <AllocateDialog {...rest} start={first} end={last} change={{ booking, removable }} />;
+}
+
 function AllocateForm(props: AllocateProps) {
   const { t, translator } = useI18n();
   const { library } = useClients();
   const { data, people } = props;
-  const listed = openProjects(data, t('app.planning.shared.noClient'));
+  const booking = props.change?.booking;
+  const [held] = booking?.resources ?? [];
+  const noClient = t('app.planning.shared.noClient');
+  const listed = openProjects(data, noClient, booking?.booking_type_id);
   const [today] = useState(() => todayIn(data.zone));
-  const [personId, setPersonId] = useState(props.person?.id ?? '');
+  const [personId, setPersonId] = useState(props.person?.id ?? held?.resource_id ?? '');
   const personOf = (id: string) => (id === props.person?.id ? props.person : people.find((row) => row.id === id));
   const person = personOf(personId);
   // Until someone is chosen, percent are those of the plan's working day.
   const capacity = person?.capacity ?? data.hoursPerDay;
-  const [projectId, setProjectId] = useState(props.project ?? listed[0]?.project.id ?? '');
+  const [projectId, setProjectId] = useState(booking?.booking_type_id ?? props.project ?? listed[0]?.project.id ?? '');
   const projectOf = (id: string) => listed.find((item) => item.project.id === id)?.project;
   const project = projectOf(projectId);
   const [days, setDays] = useState({ first: props.start, last: props.end });
@@ -141,12 +187,17 @@ function AllocateForm(props: AllocateProps) {
     const day = who?.capacity ?? data.hoursPerDay;
     return String(as === 'percent' && day > 0 ? rounded((hours / day) * 100, 1) : hours);
   };
-  const [given, setGiven] = useState(() => seed(project, 'hours'));
-  // Until the planner types an amount, it follows the project chosen.
-  const [amountTyped, setAmountTyped] = useState(false);
+  /** The hours a day it holds; without an amount of its own, the person's whole day. */
+  const heldHours = held ? (held.amount ?? capacity) : null;
+  const [given, setGiven] = useState(() => (heldHours === null ? seed(project, 'hours') : String(heldHours)));
+  // Until the planner types an amount, it follows the project chosen; an allocation that exists has one.
+  const [amountTyped, setAmountTyped] = useState(booking !== undefined);
   // Untouched, it follows the project: a tentative project's allocations start tentative.
-  const [tentative, setTentative] = useState<boolean | null>(null);
-  const [note, setNote] = useState('');
+  const [tentative, setTentative] = useState<boolean | null>(booking ? booking.tentative === true : null);
+  const [note, setNote] = useState(booking?.description ?? '');
+  /** Why it couldn't be removed. */
+  const [refusal, setRefusal] = useState<Problem | null>(null);
+  const [removing, setRemoving] = useState(false);
 
   const typed = given.trim() === '' ? Number.NaN : Number(given);
   const asHours = unit === 'hours' ? typed : rounded((capacity * typed) / 100);
@@ -165,7 +216,22 @@ function AllocateForm(props: AllocateProps) {
           ...(note.trim() ? { description: note.trim() } : {}),
         }
       : null;
-  const check = useCheck(body);
+  /** What was changed of `booking`: only that is sent. */
+  const changes = (made: BookingIn, of: Booking): BookingPatch => {
+    const other = made.resources[0]?.resource_id !== held?.resource_id;
+    const moved = days.first !== props.start || days.last !== props.end;
+    const description = note.trim() || null;
+    return {
+      ...(made.booking_type_id === of.booking_type_id ? {} : { booking_type_id: made.booking_type_id }),
+      ...(moved ? { start: made.start, end: made.end } : {}),
+      ...(other || hours !== heldHours ? { resources: made.resources } : {}),
+      ...(other ? { booked_for: made.booked_for ?? null } : {}),
+      ...(isTentative === (of.tentative === true) ? {} : { tentative: isTentative }),
+      ...(description === (of.description?.trim() || null) ? {} : { description }),
+    };
+  };
+  const patch = body && booking ? changes(body, booking) : null;
+  const check = useCheck(booking ? patch : body, booking?.id);
 
   const switchTo = (next: Unit) => {
     if (next === unit) return;
@@ -194,10 +260,67 @@ function AllocateForm(props: AllocateProps) {
       ...(hours === null ? [{ path: ['resources'], code: 'app.planning.allocate.amountNeeded' }] : []),
     ];
     if (missing.length > 0 || !body) throw formProblem(missing);
-    props.onSaved(await unwrap(library.POST('/v1/bookings', { body })));
+    const said = { name: person?.name ?? '', project: project?.name ?? '' };
+    if (!booking) {
+      await unwrap(library.POST('/v1/bookings', { body }));
+      props.onDone(t('app.planning.schedule.saved', said));
+    } else if (!patch || Object.keys(patch).length === 0) {
+      props.onDone(t('app.admin.unchanged'));
+    } else {
+      try {
+        const params = { path: { booking_id: booking.id }, header: { 'If-Match': `"${booking.version}"` } };
+        await unwrap(library.PATCH('/v1/bookings/{booking_id}', { params, body: patch }));
+      } catch (error) {
+        if (!outdated(error)) throw error;
+        return;
+      }
+      props.onDone(t('app.planning.change.saved', said));
+    }
+  }
+
+  /** Whether `error` says someone else changed the allocation meanwhile; the page then says so instead of the form. */
+  const outdated = (error: unknown): boolean => {
+    const { problem } = problemOf(error);
+    if (problem.status !== 412) return false;
+    props.onDone(translator.formatProblem(problem));
+    return true;
+  };
+
+  const holder = people.find((row) => row.id === held?.resource_id);
+  /** Whom and what the allocation is, whatever the form holds by now. */
+  const kept = {
+    name: holder?.name ?? '',
+    project: (booking && data.projects.get(booking.booking_type_id)?.name) ?? '',
+  };
+  async function remove(of: Booking) {
+    setRefusal(null);
+    setRemoving(true);
+    try {
+      const params = { path: { booking_id: of.id }, header: { 'If-Match': `"${of.version}"` } };
+      await unwrap(library.DELETE('/v1/bookings/{booking_id}', { params }));
+      props.onDone(t('app.planning.change.removed', kept));
+    } catch (error) {
+      if (outdated(error)) return;
+      const found = problemOf(error);
+      if (!found.handled) setRefusal(found.problem);
+    } finally {
+      setRemoving(false);
+    }
   }
 
   const cancel = <Button onClick={props.onClose}>{t('app.cancel')}</Button>;
+  const removal = booking && props.change?.removable && (
+    // At the other end of the row, away from what is pressed most.
+    <Box sx={{ marginInlineEnd: 'auto' }}>
+      <ConfirmButton
+        label={t('app.planning.change.remove')}
+        confirm={t('app.planning.change.removeConfirm')}
+        question={t('app.planning.change.removeQuestion', kept)}
+        disabled={removing}
+        onConfirm={() => void remove(booking)}
+      />
+    </Box>
+  );
   const other =
     hours === null || !person || capacity <= 0
       ? undefined
@@ -205,14 +328,24 @@ function AllocateForm(props: AllocateProps) {
         ? t('app.planning.allocate.asPercent', { ratio: hours / capacity, capacity })
         : t('app.planning.allocate.asHours', { hours });
   return (
-    <Dialog title={t('app.planning.allocate.title')} onClose={props.onClose}>
+    <Dialog title={t(booking ? 'app.planning.change.title' : 'app.planning.allocate.title')} onClose={props.onClose}>
       {listed.length === 0 ? (
         <>
           <Typography sx={{ mb: 2 }}>{t('app.planning.allocate.noProjects')}</Typography>
           <Actions>{cancel}</Actions>
         </>
       ) : (
-        <Form onSubmit={submit} submit={t('app.planning.allocate.submit')} actions={cancel}>
+        <Form
+          onSubmit={submit}
+          submit={t(booking ? 'app.planning.change.submit' : 'app.planning.allocate.submit')}
+          actions={
+            <>
+              {cancel}
+              {removal}
+            </>
+          }
+        >
+          {refusal && <Notice kind="error">{translator.formatProblem(refusal)}</Notice>}
           {props.person ? (
             <Typography sx={{ color: 'text.secondary', overflowWrap: 'anywhere' }}>
               {t(props.person.kind === 'role' ? 'app.planning.allocate.forRole' : 'app.planning.allocate.forPerson', {
@@ -228,8 +361,8 @@ function AllocateForm(props: AllocateProps) {
               value={personId}
               onChange={choosePerson}
               options={[
-                { value: '', label: t('app.planning.swap.choose') },
-                ...choices(people, today, t('app.planning.shared.openRoles')),
+                ...(booking ? [] : [{ value: '', label: t('app.planning.swap.choose') }]),
+                ...choices(people, today, t('app.planning.shared.openRoles'), held?.resource_id),
               ]}
             />
           )}

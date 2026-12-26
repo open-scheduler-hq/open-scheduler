@@ -26,7 +26,7 @@ import { expect, test } from './fixtures';
 import { productSwitcher } from './products';
 import { signIn } from './session';
 import { type Language, textsOf } from './texts';
-import { dayCell, drawDays, row, treeRows } from './timeline';
+import { barOf, dayCell, drawDays, row, treeRows } from './timeline';
 
 type T = ReturnType<typeof textsOf>;
 
@@ -483,6 +483,86 @@ for (const run of RUNS) {
         [ada.id]: [50],
         [ben.id]: [12],
       });
+
+      // One click, on a phone one tap, opens Ben's allocation in the same form: from 4 to 2 hours a day, and back.
+      const bens = after.find((found) => found.resources.some((one) => one.resource_id === ben.id))?.id ?? '';
+      const bar = barOf(page, bens).first();
+      const change = page.getByRole('dialog', { name: t('app.planning.change.title') });
+      const amount = change.getByLabel(t('app.planning.allocate.unit.hours'), { exact: true });
+      /** Where the bar is, once it stands still in the middle of the window. */
+      const still = async () => {
+        await bar.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+        let last = '';
+        let box = { x: 0, y: 0, width: 0, height: 0 };
+        await expect(async () => {
+          const now = await bar.boundingBox();
+          const same = JSON.stringify(now) === last;
+          last = JSON.stringify(now);
+          if (now) box = now;
+          expect(now !== null && same, 'the bar still moves').toBe(true);
+        }).toPass({ intervals: [150], timeout: 10_000 });
+        return box;
+      };
+      const opens = async (press: (x: number, y: number) => Promise<void>) => {
+        const box = await still();
+        await press(box.x + Math.min(12, box.width / 2), box.y + box.height / 2);
+        await expect(change).toBeVisible();
+      };
+      for (const [now, next] of [
+        ['4', '2'],
+        ['2', '4'],
+      ] as const) {
+        await opens((x, y) => (run.phone ? page.touchscreen.tap(x, y) : page.mouse.click(x, y)));
+        await expect(amount).toHaveValue(now);
+        await speaksPlanning(page);
+        await amount.fill(next);
+        await expect(change.locator('.planning-check')).toContainText(
+          filled(t('app.planning.allocate.countedLeft'), { hours: Number(next) * 3, left: 150 - Number(next) * 3 }),
+        );
+        await change.getByRole('button', { name: t('app.planning.change.submit'), exact: true }).click();
+        await expect(change).toHaveCount(0);
+        await expect(said(page, t('app.planning.change.saved', { name: 'Ben', project: words.project }))).toBeVisible();
+        await expect
+          .poll(async () => (await allocations()).find(({ id }) => id === bens)?.resources[0]?.amount)
+          .toBe(Number(next));
+      }
+      if (!run.phone) {
+        const focused = () =>
+          page.evaluate(() => {
+            const bar = document.activeElement?.shadowRoot?.activeElement;
+            return bar?.closest('[data-event-id]')?.getAttribute('data-event-id') ?? null;
+          });
+        // A double click opens the same form, once, and its second click presses nothing there; so does Enter on the bar.
+        // Escape gives the focus back to the bar.
+        await opens((x, y) => page.mouse.dblclick(x, y));
+        await expect(amount).toHaveValue('4');
+        await expect(page.getByRole('dialog')).toHaveCount(1);
+        await page.keyboard.press('Escape');
+        await expect(change).toHaveCount(0);
+        await expect.poll(focused).toBe(bens);
+        await opens(() => page.keyboard.press('Enter'));
+        await page.keyboard.press('Escape');
+        await expect(change).toHaveCount(0);
+        await expect.poll(focused).toBe(bens);
+
+        // A bar that was dragged was not clicked: it moves by a day and back, and nothing opens.
+        const cell = await dayCell(page, monday);
+        for (const way of [cell.width, -cell.width]) {
+          const box = await still();
+          const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+          const moved = page.waitForResponse(
+            (response) => response.request().method() === 'PATCH' && response.url().includes(bens),
+          );
+          await page.mouse.move(x, y);
+          await page.mouse.down();
+          await page.mouse.move(x + way / 2, y, { steps: 8 });
+          await page.mouse.move(x + way, y, { steps: 8 });
+          await page.mouse.up();
+          expect((await moved).status()).toBe(200);
+          await page.waitForTimeout(600); // a double click's time
+          await expect(page.getByRole('dialog')).toHaveCount(0);
+        }
+      }
 
       // The planner is no admin: no deleting a project, no plan of their own.
       const pia = await signedIn(planner);
