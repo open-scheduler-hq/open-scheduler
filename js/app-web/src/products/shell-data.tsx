@@ -24,6 +24,8 @@ export interface ShownProduct {
   readonly workspace: string;
   /** The pages the person may use, in the product's order. */
   readonly pages: readonly ProductPageOut[];
+  /** Whether the person may book there for others: a hint, as the pages are. */
+  readonly bookOthers: boolean;
 }
 
 export interface Shell {
@@ -131,11 +133,15 @@ function useShellData(organization: string): Shell {
   return useMemo<Shell>(() => {
     const permissions = held.data ?? new Map<string, ReadonlySet<string>>();
     const shown = candidates
-      .map((product) => ({
-        product,
-        workspace: product.workspace_id ?? '',
-        pages: visiblePages(product.pages, permissions.get(product.id) ?? new Set()),
-      }))
+      .map((product) => {
+        const may = permissions.get(product.id) ?? new Set<string>();
+        return {
+          product,
+          workspace: product.workspace_id ?? '',
+          pages: visiblePages(product.pages, may),
+          bookOthers: may.has('booking.book_any'),
+        };
+      })
       .filter((item) => item.pages.length > 0);
     const allowed = Object.values(workspaces.data?.actions ?? {});
     return {

@@ -1,5 +1,6 @@
 /**
- * "Subscribe" on My bookings: a calendar feed of the person's own bookings in Equipment & rooms, loans and rooms alike.
+ * "Subscribe" on My bookings: a calendar feed of the person's own bookings in Equipment & rooms, loans and rooms alike,
+ * whoever entered them. Who may book for others can add those they entered for others, as in every toolbar's dialog.
  * On a calendar or timeline the `ics` plugin's own button makes a feed; a list has no toolbar, so this is a button of
  * the page, there while the organization has the plugin. The address is shown once and kept nowhere.
  */
@@ -17,6 +18,7 @@ import { Dialog } from '../../ui/dialog';
 import { CheckboxField, Field } from '../../ui/field';
 import { Form } from '../../ui/form';
 import { ShownOnce } from '../../ui/shown-once';
+import { useShell } from '../shell-data';
 
 /** As long as a feed's name may be (the server's `FeedName`). */
 const MAX_NAME = 200;
@@ -45,6 +47,7 @@ function SubscribeDialog(props: SubscribeProps & { onClose(): void }) {
   const { t, language } = useI18n();
   const { library } = useClients();
   const [address, setAddress] = useState<string | null>(null);
+  const bookOthers = useShell()?.shown.some((item) => item.workspace === props.workspace && item.bookOthers) === true;
 
   const make = async (form: FormData) => {
     const made = await unwrap(
@@ -53,6 +56,7 @@ function SubscribeDialog(props: SubscribeProps & { onClose(): void }) {
           name: String(form.get('name') ?? '').trim() || props.name,
           workspace_ids: [props.workspace],
           mine: true,
+          for_me: form.get('entered') !== 'on',
           details: form.get('details') === 'on',
           locale: language,
         },
@@ -86,6 +90,7 @@ function SubscribeDialog(props: SubscribeProps & { onClose(): void }) {
         actions={<Button onClick={props.onClose}>{t('app.cancel')}</Button>}
       >
         <Field name="name" label={t('ui.name')} defaultValue={props.name} maxLength={MAX_NAME} autoComplete="off" />
+        {bookOthers && <CheckboxField name="entered" label={t('ui.ics.entered')} />}
         <CheckboxField name="details" label={t('ui.ics.details')} />
       </Form>
     </Dialog>

@@ -2284,7 +2284,7 @@
   "app.equipment.bookings.coming": "Demnächst",
   "app.equipment.bookings.none": "Sie haben keine anstehenden Buchungen.",
   "app.equipment.bookings.toFind": "Suchen & buchen",
-  "app.equipment.bookings.feed": "Kalender-Apps können die Buchungen, die Sie gemacht haben oder die für Sie gemacht wurden, über eine private Adresse anzeigen. Ohne Details erscheint jede Buchung als „Belegt“.",
+  "app.equipment.bookings.feed": "Kalender-Apps können Ihre eigenen Buchungen, egal wer sie eingetragen hat, über eine private Adresse anzeigen. Ohne Details erscheint jede Buchung als „Belegt“.",
   "app.equipment.bookings.qualifications": "Ihre Einweisungen",
   "app.equipment.bookings.until": "Bis {day}",
   "app.equipment.bookings.noEnd": "Ohne Enddatum",

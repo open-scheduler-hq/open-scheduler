@@ -7,7 +7,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pluginOut } from './admin';
 import { booking, page } from './bookings';
-import { BOOKING_TYPES, ENGINE_WORDS, EQUIPMENT_WORKSPACE, equipmentWorld } from './equipment';
+import { BOOKING_TYPES, DESK, ENGINE_WORDS, EQUIPMENT_WORKSPACE, equipmentWorld } from './equipment';
 import { type FakeRequest, json, productsMessages, refused } from './fake-api';
 import { renderApp } from './render';
 
@@ -283,15 +283,21 @@ describe('My bookings’ Subscribe', () => {
     ]);
 
   /** The page with the feeds' plugin on: `answer` makes the feed, `sent` is what it was asked for. */
-  function subscribing(answer: () => Response, language?: 'de') {
+  function subscribing(answer: () => Response, options: { language?: 'de'; held?: string[] } = {}) {
     const sent: unknown[] = [];
     const make = (request: FakeRequest) => {
       sent.push(request.body);
       return answer();
     };
     const more = { 'GET /api/v1/plugins': plugins, [FEEDS]: make };
-    renderApp('/o/a/equipment/bookings', world({ more: { ...(language ? { language } : {}), more } }));
+    renderApp('/o/a/equipment/bookings', world({ more: { ...options, more } }));
     return sent;
+  }
+  /** The dialog, and its checkboxes' names in order. */
+  async function asked(button = 'Subscribe') {
+    fireEvent.click(await screen.findByRole('button', { name: button }));
+    const dialog = within(await screen.findByRole('dialog'));
+    return { dialog, boxes: dialog.getAllByRole('checkbox').map((box) => box.closest('label')?.textContent) };
   }
   // The server's own idea of its address: behind a proxy, not the one the person reaches it at.
   const made = () => json({ id: 'f-1', name: 'My bookings', url: `http://inner:8000${PATH}`, path: PATH }, 201);
@@ -300,7 +306,7 @@ describe('My bookings’ Subscribe', () => {
     const sent = subscribing(made);
     fireEvent.click(await screen.findByRole('button', { name: 'Subscribe' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'Subscribe in a calendar app' }));
-    expect(dialog.getByText(/bookings you made and those made for you/)).toBeTruthy();
+    expect(dialog.getByText(/^Calendar apps can show your own bookings, whoever entered them, through/)).toBeTruthy();
     const name = dialog.getByRole('textbox', { name: 'Name' }) as HTMLInputElement;
     expect(name.value).toBe('My bookings');
     fireEvent.change(name, { target: { value: ' Lab loans ' } });
@@ -315,10 +321,43 @@ describe('My bookings’ Subscribe', () => {
       address.replace(/^http/, 'webcal'),
     );
     expect(sent).toEqual([
-      { name: 'Lab loans', workspace_ids: [EQUIPMENT_WORKSPACE], mine: true, details: true, locale: 'en' },
+      {
+        name: 'Lab loans',
+        workspace_ids: [EQUIPMENT_WORKSPACE],
+        mine: true,
+        for_me: true,
+        details: true,
+        locale: 'en',
+      },
     ]);
     fireEvent.click(shown.getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('asks who can’t book for others nothing about others', async () => {
+    subscribing(made);
+    expect((await asked()).boxes).toEqual(['Show details']);
+  });
+
+  it('leaves out what the desk entered for others, unless they are asked for', async () => {
+    const entered = 'Also bookings I entered for others';
+    const sent = subscribing(made, { held: DESK });
+    const first = await asked();
+    expect(first.boxes).toEqual([entered, 'Show details']);
+    expect((first.dialog.getByRole('checkbox', { name: entered }) as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(first.dialog.getByRole('button', { name: 'Create' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    const second = await asked();
+    fireEvent.click(second.dialog.getByRole('checkbox', { name: entered }));
+    fireEvent.click(second.dialog.getByRole('button', { name: 'Create' }));
+    await waitFor(() =>
+      expect(sent).toMatchObject([
+        { mine: true, for_me: true },
+        { mine: true, for_me: false },
+      ]),
+    );
   });
 
   it('says a refusal in the dialog, with what was typed still there', async () => {
@@ -332,12 +371,14 @@ describe('My bookings’ Subscribe', () => {
   });
 
   it('is in German for whoever reads German, and so is the feed', async () => {
-    const sent = subscribing(made, 'de');
-    fireEvent.click(await screen.findByRole('button', { name: 'Abonnieren' }));
-    const dialog = within(await screen.findByRole('dialog'));
-    expect(dialog.getByText(/die für Sie gemacht wurden/)).toBeTruthy();
+    const sent = subscribing(made, { language: 'de', held: DESK });
+    const { dialog, boxes } = await asked('Abonnieren');
+    expect(
+      dialog.getByText(/^Kalender-Apps können Ihre eigenen Buchungen, egal wer sie eingetragen hat,/),
+    ).toBeTruthy();
+    expect(boxes).toEqual(['Auch Buchungen, die ich für andere eingetragen habe', 'Details zeigen']);
     fireEvent.click(dialog.getByRole('button', { name: 'Anlegen' }));
-    await waitFor(() => expect(sent).toMatchObject([{ mine: true, details: false, locale: 'de' }]));
+    await waitFor(() => expect(sent).toMatchObject([{ mine: true, for_me: true, details: false, locale: 'de' }]));
   });
 
   it('isn’t there without the feeds’ plugin', async () => {
