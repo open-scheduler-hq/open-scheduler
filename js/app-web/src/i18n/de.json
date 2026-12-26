@@ -2676,6 +2676,7 @@
   "app.equipment.item.zone": "Die Zeiten hier gelten in der Zeitzone {zone}.",
   "app.equipment.item.retired": "Wird seit {date} nicht mehr angeboten.",
   "app.equipment.item.failed": "Ob dieser Gegenstand außer Betrieb ist und was eine Buchung braucht, konnte nicht gelesen werden. Laden Sie die Seite neu, um es noch einmal zu versuchen.",
+  "app.equipment.item.agenda": "Die nächsten {days, number} Tage",
   "app.equipment.item.desk": "An der Ausgabe",
   "app.equipment.item.onLoan": "Ausgeliehen",
   "app.equipment.item.noneOnLoan": "Nichts davon ist ausgeliehen.",

@@ -103,6 +103,17 @@ describe("a resource's page", () => {
     expect(screen.queryByText('Photo')).toBeNull(); // the picture is its own
   });
 
+  it("has its type's name under its own, and no box where it has neither a picture nor fields", async () => {
+    const plain = { ...MICROSCOPE, fields: {} };
+    renderApp('/o/a/r/r-1', api({ 'GET /api/v1/resources/{resource_id}': () => json(plain) }));
+    const title = await screen.findByRole('heading', { level: 1, name: 'Microscope 1' });
+    const type = await screen.findByText('Device');
+    expect(title.nextElementSibling).toBe(type);
+    expect(screen.queryByRole('img', { name: 'Microscope 1' })).toBeNull();
+    await screen.findByRole('heading', { level: 2, name: 'Lab A' });
+    expect(document.querySelector('main .MuiCard-root')).toBeNull();
+  });
+
   it('shows its picture under StrictMode, as main.tsx renders the app', async () => {
     renderApp('/o/a/r/r-1', api(), { strict: true });
     const picture = (await screen.findByRole('img', { name: 'Microscope 1' })) as HTMLImageElement;

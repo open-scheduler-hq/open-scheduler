@@ -1,10 +1,10 @@
 /**
- * An item's page (M10 spec §6.3): the page a QR code opens (`/o/:org/r/:resource`) with Equipment's section, when the
- * organization has Equipment and the person may view it: what is out of service, with the desk's note; what the
- * person needs to book it; "Book" with Equipment's own dialog; the agenda without Maintenance; Equipment's zone named
- * when it isn't the reader's; and for desk staff the loans out, returned with the desk's Return dialog, today's
- * hand-overs and "Take out of service" (§6.2). Without Equipment, or without access to it, the page is as it was, and
- * nothing asks Equipment's routes (review focus 5).
+ * An item's page (M10 spec §6.3): the page a QR code opens (`/o/:org/r/:resource`) as Equipment shows it, when the
+ * organization has Equipment and the person may view it: what the item is, before the rest is read; what is out of
+ * service, with the desk's note; what the person needs to book it; "Book" with Equipment's own dialog; the agenda
+ * without Maintenance; Equipment's zone named when it isn't the reader's; and for desk staff the loans out, returned
+ * with the desk's Return dialog, today's hand-overs and "Take out of service" (§6.2). Without Equipment, or without
+ * access to it, the page is any resource's, and nothing asks Equipment's routes (review focus 5).
  */
 import type { Schemas } from '@open-scheduler/core';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
@@ -26,11 +26,13 @@ import {
   isDryRun,
   LOANS,
   MAINTENANCE,
+  NODES,
   outageOut,
   TRIPODS,
 } from './equipment';
 import { pageText } from './equipment-admin';
 import { csvMessages, type FakeRequest, type Handler, json, productsMessages, refused } from './fake-api';
+import { mediaOf } from './pointer';
 import { renderApp } from './render';
 
 const ZONE = process.env.TZ;
@@ -190,6 +192,153 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** The tripods with a field and a picture, in the Lab of the Main site. */
+const CAMERA = { ...TRIPODS, fields: { image: 'f-1', serial: 'CN-1' } };
+const PLACED: Schemas['NodeOut'][] = [
+  ...NODES,
+  {
+    id: 'n-tripods',
+    workspace_id: EQUIPMENT_WORKSPACE,
+    parent_id: 'n-lab',
+    resource_id: 'r-tripods',
+    label: null,
+    position: 1,
+  },
+];
+
+describe('what the item is', () => {
+  /** The camera's organization; `more` are other answers. */
+  function cameras(options: ItemWorld = {}) {
+    return world({
+      item: CAMERA,
+      ...options,
+      more: {
+        'GET /api/v1/workspaces/{workspace_id}/timeline': () => json({ ...timeline([]), nodes: PLACED }),
+        'GET /api/v1/resource-types/{resource_type_id}': () =>
+          json(
+            resourceTypeOut({
+              id: 'rt-loan',
+              name: 'Loan items',
+              field_defs: [
+                { key: 'image', label: 'Picture', type: 'image' },
+                { key: 'serial', label: 'Serial number', type: 'text' },
+              ] as Schemas['ResourceTypeOut']['field_defs'],
+            }),
+          ),
+        'GET /api/v1/files/{file_id}': () =>
+          new Response(new Uint8Array([137, 80, 78, 71]), { headers: { 'content-type': 'image/png' } }),
+        ...options.more,
+      },
+    });
+  }
+  const head = () => document.querySelector('.item-head') as HTMLElement;
+
+  beforeEach(() => {
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:camera');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+  });
+
+  it('has its picture, and beside it its category, its place, how many there are and its fields', async () => {
+    renderApp('/o/a/r/r-tripods', cameras());
+    await screen.findByRole('button', { name: 'Book' });
+    await waitFor(() => expect(head().querySelector('img')?.src).toBe('blob:camera'));
+    const beside = within(head());
+    expect(beside.getByText('Loan items')).toBeTruthy();
+    expect(beside.getByText('Main › Lab')).toBeTruthy();
+    expect(beside.getByText('There are 5 in all.')).toBeTruthy();
+    expect(beside.getByText('Serial number')).toBeTruthy();
+    expect(beside.getByText('CN-1')).toBeTruthy();
+    expect(beside.queryByText('Picture')).toBeNull();
+  });
+
+  it('has its category’s icon without a picture, and nothing of what it has not', async () => {
+    const plain = { ...TRIPODS, name: 'Label printer', capacity: 1 };
+    renderApp('/o/a/r/r-tripods', world({ item: plain }));
+    await screen.findByRole('button', { name: 'Book' });
+    expect(head().querySelector('img')).toBeNull();
+    expect(head().querySelectorAll('svg')).toHaveLength(1); // the icon: no place, no number
+    expect(head().textContent).toBe('Loan items');
+    expect(head().querySelector('dl')).toBeNull();
+  });
+
+  it('says it while the rest is read, and keeps it as that comes', async () => {
+    let answer: (response: Response) => void = () => undefined;
+    const page = () => new Promise<Response>((resolve) => (answer = resolve));
+    const item = { category_id: 'rt-loan', qualification_required: false, qualified: false, out_of_service: [] };
+    renderApp('/o/a/r/r-tripods', cameras({ page: page as unknown as Handler, bookings: [loan('b-bob', 'u-bob')] }));
+    await waitFor(() => expect(head()).not.toBeNull());
+    const parts = [head(), head().querySelector('img'), within(head()).getByText('Main › Lab')];
+    await waitFor(() => expect(head().querySelector('img')).not.toBeNull());
+    parts[1] = head().querySelector('img');
+    expect(within(head()).getByText('CN-1')).toBeTruthy();
+    // Nothing that would be another workspace's way to say it, and no time in a zone that may be another's.
+    expect(document.querySelector('.resource-agenda')).toBeNull();
+    expect(screen.queryByText(/^Out with /)).toBeNull();
+    expect(document.querySelector('main [aria-busy="true"]')).not.toBeNull();
+    answer(json(item));
+    await screen.findByRole('button', { name: 'Book' });
+    expect([head(), head().querySelector('img'), within(head()).getByText('Main › Lab')]).toEqual(parts);
+    expect(document.querySelector('main [aria-busy="true"]')).toBeNull();
+    expect(screen.getByText(/^Out with Bob/)).toBeTruthy();
+  });
+
+  it('waits for the organization’s products, rather than show it as any resource first', async () => {
+    let answer: (response: Response) => void = () => undefined;
+    const products = () => new Promise<Response>((resolve) => (answer = resolve));
+    const api = cameras({ more: { 'GET /api/app/v1/products': products as unknown as Handler } });
+    renderApp('/o/a/r/r-tripods', api);
+    await heading('Tripod');
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(api.requests.some((request) => request.path.endsWith('/timeline'))).toBe(true);
+    expect(document.querySelector('.resource-agenda')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Book in Equipment & rooms' })).toBeNull();
+    answer(json([EQUIPMENT]));
+    expect(await screen.findByRole('button', { name: 'Book' })).toBeTruthy();
+  });
+
+  it('has "Book" before its fields on a phone, where they stand under each other', async () => {
+    vi.spyOn(window, 'matchMedia').mockImplementation(mediaOf((query) => query.includes('max-width')));
+    renderApp('/o/a/r/r-tripods', cameras());
+    const book = await screen.findByRole('button', { name: 'Book' });
+    expect(within(head()).queryByText('CN-1')).toBeNull();
+    expect(book.compareDocumentPosition(screen.getByText('CN-1')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(head().compareDocumentPosition(book) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('has the time in short words on a phone, and its days and times once that is pressed', async () => {
+    process.env.TZ = 'America/Los_Angeles';
+    vi.spyOn(window, 'matchMedia').mockImplementation(mediaOf((query) => query.includes('max-width')));
+    renderApp('/o/a/r/r-tripods', cameras());
+    // The next half hour in Berlin, for an hour.
+    const when = await screen.findByRole('button', { name: /^Mar 15, 10:30.*11:30\sAM$/ });
+    expect(within(screen.getByRole('group', { name: 'When to book it' })).getByRole('button')).toBe(when);
+    /** Whether the days and times show, and what the button says of it. */
+    const shown = () => [
+      screen.getByLabelText('Start day').closest('[hidden]') === null,
+      when.getAttribute('aria-expanded'),
+    ];
+    expect(shown()).toEqual([false, 'false']);
+    fireEvent.click(when);
+    expect(shown()).toEqual([true, 'true']);
+    fireEvent.change(screen.getByLabelText('Start time'), { target: { value: '14:00' } });
+    expect(when.textContent).toMatch(/^Mar 15, 2:00.*3:00\sPM$/);
+    fireEvent.change(screen.getByLabelText('End time'), { target: { value: '13:00' } });
+    expect(screen.getAllByText('The end must be after the start.')).toHaveLength(1); // under its field
+    fireEvent.click(when);
+    expect(shown()).toEqual([false, 'false']);
+    expect(when.textContent).toBe('The end must be after the start.');
+    expect((screen.getByRole('button', { name: 'Book' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('is in German, formally', async () => {
+    renderApp('/o/a/r/r-tripods', cameras({ language: 'de' }));
+    await screen.findByRole('button', { name: 'Buchen' });
+    expect(within(head()).getByText('Insgesamt gibt es 5.')).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: 'Die nächsten 14 Tage' })).toBeTruthy();
+    expect(forbiddenIn(pageText(screen.getByRole('main')), 'de')).toEqual([]);
+  });
+});
+
 describe("Equipment's section on an item's page", () => {
   it('says what is out of service, with the note, and leaves Maintenance out of the agenda', async () => {
     process.env.TZ = 'America/Los_Angeles';
@@ -225,7 +374,10 @@ describe("Equipment's section on an item's page", () => {
     expect([notice.marginLeft, notice.marginRight]).not.toContain('auto');
     // In Equipment's zone (Berlin), not the browser's.
     expect(screen.getByText(/^Out of service from Mar 20, 2027, 9:00\sAM until Mar 20, 2027, 5:00\sPM$/)).toBeTruthy();
-    await screen.findAllByRole('heading', { level: 2, name: 'Equipment & rooms' });
+    // Under what it is, not the product's name, which the header has.
+    expect(await screen.findByRole('heading', { level: 2, name: 'The next 14 days' })).toBeTruthy();
+    const main = within(screen.getByRole('main'));
+    expect(main.queryByRole('heading', { name: 'Equipment & rooms' })).toBeNull();
     const agenda = within(document.querySelector('.resource-agenda') as HTMLElement);
     expect(await agenda.findByText('Loan items')).toBeTruthy();
     expect(agenda.queryByText('Maintenance')).toBeNull();
@@ -512,7 +664,18 @@ describe('without Equipment, or without access to it (review focus 5)', () => {
     renderApp('/o/a/r/r-tripods', api);
     await heading('Tripod');
     expect(await screen.findByRole('link', { name: 'Book in Equipment & rooms' })).toBeTruthy();
+    const main = within(screen.getByRole('main'));
+    expect(main.getByRole('heading', { level: 2, name: 'Equipment & rooms' })).toBeTruthy();
+    expect(main.getByText('Loan items')).toBeTruthy(); // its type, under its name
+    expect(document.querySelector('.item-head')).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('says so when Equipment’s part can’t be read, and shows the page of any resource', async () => {
+    renderApp('/o/a/r/r-tripods', world({ page: () => refused(503, 'unavailable') }));
+    expect((await screen.findByRole('alert')).textContent).toMatch(/^Whether this item is out of service, /);
+    expect(screen.getByRole('link', { name: 'Book in Equipment & rooms' })).toBeTruthy();
+    expect(document.querySelector('.item-head')).toBeNull();
   });
 });
 

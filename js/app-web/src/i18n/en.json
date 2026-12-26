@@ -2676,6 +2676,7 @@
   "app.equipment.item.zone": "Times here are in {zone} time.",
   "app.equipment.item.retired": "No longer offered since {date}.",
   "app.equipment.item.failed": "Whether this item is out of service, and what it takes to book it, couldn’t be read. Reload the page to try again.",
+  "app.equipment.item.agenda": "The next {days, number} days",
   "app.equipment.item.desk": "At the desk",
   "app.equipment.item.onLoan": "On loan",
   "app.equipment.item.noneOnLoan": "Nothing of it is on loan.",

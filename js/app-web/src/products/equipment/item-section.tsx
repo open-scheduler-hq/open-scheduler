@@ -1,28 +1,37 @@
 /**
- * Equipment & rooms on an item's page (M10 spec §6.3; the page is `/o/:org/r/:resource`, which printed QR codes hold):
- * what of it is out of service, until when, with the desk's note; what the person needs to book it; "Book" at a time
- * picked in Equipment's zone, with Equipment's own dialog; the agenda without Maintenance (out of service is said
- * above); and for desk staff every loan of it that is out, returned with the desk's Return dialog (its out-of-service
- * step takes this item's units; the return takes back the whole loan, whose other items it names, read by their ids),
- * and every hand-over due today, each with its person and its button, and "Take out of service" (§6.2). Every time on
- * the page is in Equipment's zone, its header's too (`onZone`, `ItemZone`), named at the top when it isn't the
- * reader's. The loans out are those begun, and those checked out up to a day before their start (as the desk lists
- * them). An item retired before Equipment's today (its `active_until`, §3.15) isn't offered: no "Book", and since when
- * instead; it stays bookable through the API.
+ * An item's page as Equipment & rooms shows it (M10 spec §6.3; the page is `/o/:org/r/:resource`, which printed QR codes
+ * hold): what the item is (`ItemHead`); beside it, or under it on a phone, whether it's out or overdue, what of it is
+ * out of service, until when, with the desk's note, what the person needs to book it, and "Book" at a time picked in
+ * Equipment's zone, with Equipment's own dialog; the agenda without Maintenance (out of service is said above); and for
+ * desk staff every loan of it that is out, returned with the desk's Return dialog (its out-of-service step takes this
+ * item's units; the return takes back the whole loan, whose other items it names, read by their ids), and every
+ * hand-over due today, each with its person and its button, and "Take out of service" (§6.2). On a phone the item's
+ * fields come after "Book", which is so in view without scrolling. Every time on the page is in Equipment's zone,
+ * which the page names when it isn't the reader's. The loans out are those begun, and those checked out up to a day
+ * before their start (as the desk lists them). An item retired before Equipment's today (its `active_until`, §3.15)
+ * isn't offered: no "Book", and since when instead; it stays bookable through the API.
  *
- * The page shows it only when the organization has Equipment and the item is in Equipment's workspace among those the
- * person may view; otherwise, and when the plugin says it isn't an item (404), the person may not read it (403) or
- * Equipment was removed since the shell was read (409), the page is as it was, with the workspace's own agenda and
+ * What the item is comes from what the page read of the resource, and is there while Equipment is asked (`useItem`): it
+ * stays where it is when the answer comes, and the rest, whose times need Equipment's zone, waits for it.
+ *
+ * The page is an item's only when the organization has Equipment and the item is in Equipment's workspace among those
+ * the person may view; otherwise, and when the plugin says it isn't an item (404), the person may not read it (403) or
+ * Equipment was removed since the shell was read (409), it is any resource's, with the workspace's own agenda and
  * "Book". The time to book it starts at the next step from now; until the person picks another, it moves on when it
  * passes.
  */
+import CalendarMonthOutlined from '@mui/icons-material/CalendarMonthOutlined';
+import ExpandMoreRounded from '@mui/icons-material/ExpandMoreRounded';
 import SchoolOutlined from '@mui/icons-material/SchoolOutlined';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Card from '@mui/material/Card';
+import Skeleton from '@mui/material/Skeleton';
+import { styled, type Theme } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
+import useMediaQuery from '@mui/material/useMediaQuery';
 import { type ApiClient, type Booking, CHECK_OUT_AHEAD_MS, type Resource, type Schemas } from '@open-scheduler/core';
-import { type ReactNode, useEffect, useId, useState } from 'react';
+import { type ReactNode, useId, useState } from 'react';
 import { formatDay } from '../../admin/numbers';
 import { nextDay } from '../../admin/zoned';
 import type { ProductsClient } from '../../api/clients';
@@ -45,8 +54,9 @@ import { Booked } from './booked';
 import { type EquipmentCategory, type EquipmentData, readEquipment } from './data';
 import { DeskList, LoanLine } from './desk-rows';
 import { instantOrNull, openingTimes, useWhenPassed } from './find';
+import { shortSpan } from './find-form';
 import { DayAndTime, TakeOutOfService } from './out-of-service';
-import { IconLine } from './parts';
+import { IconLine, ItemHead } from './parts';
 import { type DeskItem, ReturnLoan, readDeskItems } from './return';
 
 type ItemOut = components['schemas']['ItemOut'];
@@ -55,7 +65,7 @@ type OutOfService = components['schemas']['OutOfServiceOut'];
 const EQUIPMENT = 'products.equipment';
 /**
  * What the plugin answers for something that isn't an item, for someone who may not read it, or once Equipment was
- * removed after the app was read (`products.equipment_not_active`): the page as it was.
+ * removed after the app was read (`products.equipment_not_active`): the page is any resource's.
  */
 const QUIET = new Set([403, 404, 409]);
 
@@ -92,88 +102,143 @@ async function readItem(
   return { data, item };
 }
 
-export function ItemSection(props: {
+export type ItemState =
+  | { is: 'waiting' }
+  | { is: 'item'; read: ItemRead; reload(): void }
+  /** The page is any resource's; `failed`: because Equipment couldn't be asked. */
+  | { is: 'not'; failed: boolean };
+
+/** Asks Equipment about `resource`; nobody is asked without a `workspace`, Equipment's when it has the resource. */
+export function useItem(workspace: string | null, resource: string): ItemState {
+  const { library, products } = useClients();
+  const read = useApi(
+    async (signal) => (workspace === null ? null : readItem(library, products, workspace, resource, signal)),
+    [library, products, workspace, resource],
+  );
+  if (workspace === null) return { is: 'not', failed: false };
+  if (read.data) return { is: 'item', read: read.data, reload: read.reload };
+  return read.problem ? { is: 'not', failed: !QUIET.has(read.problem.status) } : { is: 'waiting' };
+}
+
+/** Where a workspace's tree has `resource`, as Find & book says it: the groups above it, the top one first. */
+export function placeIn(nodes: readonly Schemas['NodeOut'][], resource: string): string[] {
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const path: string[] = [];
+  let group = nodes.find((node) => node.resource_id === resource)?.parent_id;
+  while (group) {
+    const node = byId.get(group);
+    byId.delete(group); // never the same group twice
+    if (node?.label) path.unshift(node.label);
+    group = node?.parent_id;
+  }
+  return path;
+}
+
+/** What the item is and, beside it where there is room, what the person can do about it. */
+const Top = styled('div')(({ theme }) => ({
+  display: 'grid',
+  gridTemplateColumns: 'minmax(0, 1fr)',
+  alignItems: 'start',
+  gap: 16,
+  [theme.breakpoints.down('sm')]: { gap: 12 },
+  [theme.breakpoints.up('lg')]: {
+    '&:not(:has(> :empty))': { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' },
+  },
+  '& > :empty': { display: 'none' },
+}));
+
+const usePhone = () => useMediaQuery((theme: Theme) => theme.breakpoints.down('sm'), { noSsr: true });
+
+export function ItemPage(props: {
   organization: string;
   /** Equipment's workspace. */
   workspace: string;
   resource: Resource;
+  /** Its category's name, its picture's file and its place, as the page read them. */
+  category: string | null;
+  picture: string | null;
+  path: readonly string[];
+  /** Its fields; null without any. */
+  facts: ReactNode;
+  item: Exclude<ItemState, { is: 'not' }>;
   /** Whether the person may book in Equipment's workspace (a hint). */
   canBook: boolean;
-  /** Equipment's agenda of the item: `hidden`, a booking type it leaves out; `offerBook`, the workspace's "Book". */
-  agenda(hidden: string | null, offerBook: boolean): ReactNode;
-  /** Something changed: the page reads its agenda and loans again. */
+  /** Whether it's out or overdue. */
+  handover: ReactNode;
+  /** Equipment's agenda of the item, without the booking type `hidden`. */
+  agenda(hidden: string | null): ReactNode;
+  /** Something changed: the page reads all of it again. */
   onChanged(): void;
-  /**
-   * Once the section knows: Equipment's zone when it shows the item, null when the page is as it was. The page's
-   * header then shows its times in that zone too, and names it (`ItemZone`).
-   */
-  onZone?(zone: string | null): void;
 }) {
-  const { t } = useI18n();
-  const { library, products } = useClients();
-  const id = props.resource.id;
-  const read = useApi(
-    (signal) => readItem(library, products, props.workspace, id, signal),
-    [library, products, props.workspace, id],
-  );
-  const shownZone = read.data ? read.data.data.zone : read.loading ? undefined : null;
-  const { onZone } = props;
-  useEffect(() => {
-    if (shownZone !== undefined) onZone?.(shownZone);
-  }, [shownZone, onZone]);
-  if (!read.data) {
-    if (read.loading) {
-      return (
-        <Typography aria-busy="true" sx={{ color: 'text.secondary' }}>
-          {t('app.loading')}
-        </Typography>
-      );
-    }
-    const quiet = read.problem === null || QUIET.has(read.problem.status);
-    return (
-      <>
-        {!quiet && (
-          <Box sx={{ my: 2 }}>
-            <Notice kind="error">{t('app.equipment.item.failed')}</Notice>
-          </Box>
-        )}
-        {props.agenda(null, true)}
-      </>
-    );
-  }
-  return (
-    <InEquipmentZone zone={read.data.data.zone}>
-      <ItemBody
-        {...props}
-        read={read.data}
-        onChanged={() => {
-          read.reload();
-          props.onChanged();
-        }}
-      />
-    </InEquipmentZone>
-  );
-}
-
-/**
- * The top of an item's page (its handover line, `children`) in Equipment's `zone`, after a line naming that zone when it
- * isn't the reader's: with the section below, every time on the page is Equipment's.
- */
-export function ItemZone(props: { zone: string; children: ReactNode }) {
   const { t, zone } = useI18n();
+  const phone = usePhone();
+  const { resource } = props;
+  const read = props.item.is === 'item' ? props.item.read : null;
   return (
     <>
-      {zone !== props.zone && (
-        <Typography variant="body2" sx={{ color: 'text.secondary', mb: 1 }}>
-          {t('app.equipment.item.zone', { zone: props.zone })}
-        </Typography>
+      <Top>
+        <ItemHead
+          file={props.picture}
+          name={resource.name}
+          category={resource.resource_type_id}
+          categoryName={props.category}
+          categories={read?.data.allCategories}
+          path={props.path}
+          capacity={Number(resource.capacity)}
+        >
+          {!phone && props.facts}
+        </ItemHead>
+        {read ? (
+          <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 1.5 }}>
+            {zone !== read.data.zone && (
+              <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                {t('app.equipment.item.zone', { zone: read.data.zone })}
+              </Typography>
+            )}
+            <InEquipmentZone zone={read.data.zone}>
+              {props.handover}
+              <ItemNow {...props} read={read} />
+            </InEquipmentZone>
+          </Box>
+        ) : (
+          <Waiting />
+        )}
+      </Top>
+      {phone && read && props.facts && <Card sx={{ mt: 1.5, px: 2, py: 1.5 }}>{props.facts}</Card>}
+      {read && (
+        <InEquipmentZone zone={read.data.zone}>
+          {props.agenda(read.data.maintenanceType)}
+          {read.data.can.desk && (
+            <AtTheDesk
+              organization={props.organization}
+              workspace={props.workspace}
+              data={read.data}
+              item={{ id: resource.id, name: resource.name, capacity: Number(resource.capacity) }}
+              onChanged={props.onChanged}
+            />
+          )}
+        </InEquipmentZone>
       )}
-      <InEquipmentZone zone={props.zone}>{props.children}</InEquipmentZone>
     </>
   );
 }
 
-function ItemBody(props: Parameters<typeof ItemSection>[0] & { read: ItemRead }) {
+/** Where "Book" and its times will stand. */
+function Waiting() {
+  const { t } = useI18n();
+  return (
+    <Card aria-busy="true" sx={{ p: 2, maxWidth: '46rem' }}>
+      <span className="visually-hidden">{t('app.loading')}</span>
+      <Skeleton width="34%" />
+      <Skeleton height={52} />
+      <Skeleton height={52} />
+      <Skeleton width={72} height={52} />
+    </Card>
+  );
+}
+
+/** What of the item is out of service, what the person needs to book it, and "Book"; nothing when there is none. */
+function ItemNow(props: Parameters<typeof ItemPage>[0] & { read: ItemRead }) {
   const { t, tag } = useI18n();
   const { data, item } = props.read;
   const { resource } = props;
@@ -187,34 +252,22 @@ function ItemBody(props: Parameters<typeof ItemSection>[0] & { read: ItemRead })
   const mayBook = props.canBook && (!item.qualification_required || item.qualified || data.can.desk);
   return (
     <>
-      <Box sx={{ display: 'grid', gap: 1.5, my: 2 }}>
-        <OutOfServiceLines entries={item.out_of_service} capacity={capacity} />
-        {item.qualification_required && (
-          <IconLine icon={SchoolOutlined}>
-            {t(item.qualified ? 'app.equipment.item.qualified' : 'app.equipment.item.needsQualification')}
-          </IconLine>
-        )}
-        {retired && (
-          <Notice kind="info">{t('app.equipment.item.retired', { date: formatDay(nextDay(lastDay), tag) })}</Notice>
-        )}
-        {mayBook && category && !retired && (
-          <BookIt
-            organization={props.organization}
-            data={data}
-            category={category}
-            item={{ id: resource.id, name: resource.name, category: category.id, capacity }}
-            onBooked={props.onChanged}
-          />
-        )}
-      </Box>
-      {props.agenda(data.maintenanceType, false)}
-      {data.can.desk && (
-        <AtTheDesk
+      <OutOfServiceLines entries={item.out_of_service} capacity={capacity} />
+      {item.qualification_required && (
+        <IconLine icon={SchoolOutlined}>
+          {t(item.qualified ? 'app.equipment.item.qualified' : 'app.equipment.item.needsQualification')}
+        </IconLine>
+      )}
+      {retired && (
+        <Notice kind="info">{t('app.equipment.item.retired', { date: formatDay(nextDay(lastDay), tag) })}</Notice>
+      )}
+      {mayBook && category && !retired && (
+        <BookIt
           organization={props.organization}
-          workspace={props.workspace}
           data={data}
-          item={{ id: resource.id, name: resource.name, capacity }}
-          onChanged={props.onChanged}
+          category={category}
+          item={{ id: resource.id, name: resource.name, category: category.id, capacity }}
+          onBooked={props.onChanged}
         />
       )}
     </>
@@ -261,7 +314,10 @@ interface Times {
   endTime: string;
 }
 
-/** A time to book it, in Equipment's zone, and "Book", which opens Equipment's dialog at that time. */
+/**
+ * A time to book it, in Equipment's zone, and "Book", which opens Equipment's dialog at that time. On a phone the time
+ * is in short words, as on Find & book, and pressing it shows its days and times: so "Book" is in view.
+ */
 function BookIt(props: {
   organization: string;
   data: EquipmentData;
@@ -269,13 +325,17 @@ function BookIt(props: {
   item: { id: string; name: string; category: string; capacity: number };
   onBooked(): void;
 }) {
-  const { t } = useI18n();
+  const { t, tag } = useI18n();
+  const phone = usePhone();
   const { data, category } = props;
   const zone = data.zone;
   const [times, setTimes] = useState<Times>(() => openingTimes(zone, category.minuteStep, null, Date.now()));
   /** Whether the person picked a time: until then it is the default, which moves on when it passes. */
   const [picked, setPicked] = useState(false);
   const [, setPassed] = useState(0);
+  /** Whether a phone shows the days and times. */
+  const [changing, setChanging] = useState(false);
+  const fields = useId();
   const [open, setOpen] = useState(false);
   const [done, setDone] = useState<Booking | null>(null);
 
@@ -287,7 +347,8 @@ function BookIt(props: {
   else if (Date.parse(start) < Date.now()) startError = t('app.equipment.find.over');
   if (end === null) endError = t('app.equipment.find.incomplete');
   else if (start !== null && Date.parse(end) <= Date.parse(start)) endError = t('app.equipment.find.endBeforeStart');
-  const ready = start !== null && end !== null && !startError && !endError;
+  const wrong = startError ?? endError;
+  const ready = start !== null && end !== null && !wrong;
   useWhenPassed(start, () => {
     setPassed((count) => count + 1);
     if (!picked) setTimes(openingTimes(zone, category.minuteStep, null, Date.now()));
@@ -307,9 +368,36 @@ function BookIt(props: {
   };
 
   return (
-    <Card variant="outlined" sx={{ display: 'grid', gap: 2, maxWidth: '46rem', p: 2 }}>
+    <Card variant="outlined" sx={{ display: 'grid', gap: { xs: 1.5, sm: 2 }, maxWidth: '46rem', p: 2 }}>
       <FieldGroup name="when" legend={t('app.equipment.item.when')}>
-        <Box sx={{ display: 'grid', gridTemplateColumns: { md: 'repeat(2, minmax(0, 1fr))' }, gap: 2 }}>
+        {phone && (
+          <div>
+            <Button
+              fullWidth
+              color={wrong ? 'error' : 'inherit'}
+              startIcon={<CalendarMonthOutlined />}
+              endIcon={<ExpandMoreRounded sx={{ transform: changing ? 'rotate(180deg)' : 'none' }} />}
+              aria-expanded={changing}
+              aria-controls={fields}
+              onClick={() => setChanging(!changing)}
+              sx={{ textAlign: 'start', whiteSpace: 'normal', '& > :last-child': { ml: 'auto' } }}
+            >
+              {/* What is wrong is said once: here, or under the field it is about. */}
+              {start === null || end === null || (wrong && !changing) ? wrong : shortSpan(tag, zone, start, end)}
+            </Button>
+          </div>
+        )}
+        <Box
+          id={fields}
+          hidden={phone && !changing}
+          sx={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(20rem, 100%), 1fr))',
+            gap: 2,
+            mt: phone ? 2 : 0,
+            '&[hidden]': { display: 'none' },
+          }}
+        >
           <DayAndTime
             name="start"
             dayLabel={t('app.equipment.find.startDay')}
@@ -338,7 +426,13 @@ function BookIt(props: {
         </Box>
       </FieldGroup>
       <Actions>
-        <Button variant="contained" color="primary" disabled={!ready} onClick={() => setOpen(true)}>
+        <Button
+          variant="contained"
+          color="primary"
+          disabled={!ready}
+          onClick={() => setOpen(true)}
+          sx={{ width: { xs: '100%', sm: 'auto' }, px: 3 }}
+        >
           {t('app.equipment.item.book')}
         </Button>
       </Actions>

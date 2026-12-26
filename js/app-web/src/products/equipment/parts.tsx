@@ -1,12 +1,13 @@
 /**
  * What Equipment & rooms' pages draw alike (M11 spec): a category's icon and tint, an item's picture or, without one,
- * its category's icon on that tint, a line with an icon before it, and how many of an item, with one fewer and one
- * more.
+ * its category's icon on that tint, what an item is at the top of its page, a line with an icon before it, and how many
+ * of an item, with one fewer and one more.
  */
 import AddOutlined from '@mui/icons-material/AddOutlined';
 import BiotechOutlined from '@mui/icons-material/BiotechOutlined';
 import DirectionsCarOutlined from '@mui/icons-material/DirectionsCarOutlined';
 import HandymanOutlined from '@mui/icons-material/HandymanOutlined';
+import Inventory2Outlined from '@mui/icons-material/Inventory2Outlined';
 import LaptopOutlined from '@mui/icons-material/LaptopOutlined';
 import MeetingRoomOutlined from '@mui/icons-material/MeetingRoomOutlined';
 import PhotoCameraOutlined from '@mui/icons-material/PhotoCameraOutlined';
@@ -15,9 +16,11 @@ import RemoveRounded from '@mui/icons-material/RemoveRounded';
 import ScienceOutlined from '@mui/icons-material/ScienceOutlined';
 import VideocamOutlined from '@mui/icons-material/VideocamOutlined';
 import Box from '@mui/material/Box';
+import Card from '@mui/material/Card';
 import IconButton from '@mui/material/IconButton';
 import InputAdornment from '@mui/material/InputAdornment';
 import OutlinedInput from '@mui/material/OutlinedInput';
+import Skeleton from '@mui/material/Skeleton';
 import type { SvgIconProps } from '@mui/material/SvgIcon';
 import type { Theme } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
@@ -79,6 +82,8 @@ export function ItemPicture(props: {
   category: EquipmentCategory | undefined;
   tone: Tone;
   iconSize: number;
+  /** Its category isn't known yet: grey in place of the icon. */
+  waiting?: boolean;
 }) {
   const { library } = useClients();
   const picture = useImages(library);
@@ -96,6 +101,7 @@ export function ItemPicture(props: {
     };
   }, [picture, props.file]);
   if (url) return <Box component="img" src={url} alt="" sx={{ ...FILLED, objectFit: 'cover' }} />;
+  if (props.waiting) return <Skeleton variant="rectangular" sx={FILLED} />;
   return (
     <Box
       aria-hidden="true"
@@ -133,6 +139,76 @@ export function ItemTile(props: {
         iconSize={Math.round(size * 0.55)}
       />
     </Box>
+  );
+}
+
+/**
+ * What an item is, at the top of its page: its picture or its category's icon, and beside it its category, its place,
+ * how many there are when more than one, and its fields (`children`). The picture's place is there before Equipment's
+ * categories are read (`categories` undefined), so nothing moves when they are.
+ */
+export function ItemHead(props: {
+  file: string | null;
+  name: string;
+  /** Its category's id, and its name when that is known without the categories. */
+  category: string;
+  categoryName: string | null;
+  categories: readonly EquipmentCategory[] | undefined;
+  path: readonly string[];
+  capacity: number;
+  children?: ReactNode;
+}) {
+  const { t } = useI18n();
+  const { categories = [], category: id } = props;
+  const category = categories.find((item) => item.id === id);
+  return (
+    <Card className="item-head" sx={{ display: 'flex', gap: { sm: 2.5 }, p: { sm: 2.5 } }}>
+      <Box
+        sx={{
+          flex: 'none',
+          position: 'relative',
+          overflow: 'hidden',
+          // On a phone it fills the card's side, as on Find & book's cards.
+          width: { xs: 112, sm: 'min(13rem, 38%)' },
+          minHeight: { xs: 112, sm: 0 },
+          aspectRatio: { sm: '4 / 3' },
+          alignSelf: { xs: 'stretch', sm: 'flex-start' },
+          borderRadius: { sm: 1 },
+          '& > *': { position: 'absolute', inset: 0 },
+        }}
+      >
+        <ItemPicture
+          file={props.file}
+          name={props.name}
+          category={category}
+          tone={toneOf(categories, id)}
+          iconSize={56}
+          waiting={props.categories === undefined}
+        />
+      </Box>
+      <Box
+        sx={{
+          flex: 1,
+          minWidth: 0,
+          alignSelf: 'center',
+          display: 'grid',
+          gap: 0.75,
+          p: { xs: 1.5, sm: 0 },
+          '& > dl': { mt: 1 },
+        }}
+      >
+        <Typography sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>
+          {category?.name ?? props.categoryName}
+        </Typography>
+        <PlaceLine path={props.path} />
+        {props.capacity > 1 && (
+          <IconLine icon={Inventory2Outlined}>
+            {t('app.equipment.book.amountHint', { capacity: props.capacity })}
+          </IconLine>
+        )}
+        {props.children}
+      </Box>
+    </Card>
   );
 }
 

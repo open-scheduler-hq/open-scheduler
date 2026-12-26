@@ -1,17 +1,16 @@
 /**
- * A resource's page (`/o/:org/r/:resource`, M8 spec §6.2), the permalink its QR code holds:
- * its picture and fields, its handover state ("Out with Bob since …, due …", or "Overdue since …"), and for each
- * workspace that has it and the person may view, its next 14 days as a short agenda, busy blocks for what the person
- * may not see, and "Book", which opens that workspace's new-booking dialog with the resource picked (`?book=`).
+ * A resource's page (`/o/:org/r/:resource`, M8 spec §6.2), the permalink its QR code holds: its name and type, its
+ * picture and fields, its handover state ("Out with Bob since …, due …", or "Overdue since …"), and for each workspace
+ * that has it and the person may view, its next 14 days as a short agenda, busy blocks for what the person may not see,
+ * and "Book", which opens that workspace's new-booking dialog with the resource picked (`?book=`).
  *
  * The reads: the resource and its type; the workspaces whose tree has it; each one's timeline for the 14 days, keeping
- * this resource's rows; the loans out now and the overdue ones (`GET /v1/bookings?resource_id=…`, across workspaces,
- * `overdue` windowless), whose `include=users` names who has them.
+ * this resource's rows and its place in the tree; the loans out now and the overdue ones (`GET /v1/bookings?resource_id=…`,
+ * across workspaces, `overdue` windowless), whose `include=users` names who has them.
  *
- * An item of Equipment & rooms (M10 spec §6.3) has Equipment's section in its workspace's place (`ItemSection`): asked
- * only when the organization has Equipment and its workspace is among those read here; otherwise the page is as above.
- * Once the section shows the item, the handover state above it is in Equipment's zone too, which the page names when
- * it isn't the reader's; until the section knows, that line waits, so its times never change zone under the reader.
+ * An item of Equipment & rooms (M10 spec §6.3) has Equipment's page instead (`ItemPage`), asked for only when the
+ * organization has Equipment and its workspace is among those read here. Until it is known whose page it is, only its
+ * name shows; while Equipment is asked about it, what the item is, which stays when the rest comes.
  */
 import EventAvailableOutlined from '@mui/icons-material/EventAvailableOutlined';
 import Box from '@mui/material/Box';
@@ -29,13 +28,13 @@ import {
   type ResourceType,
   type User,
 } from '@open-scheduler/core';
-import { Fragment, type ReactNode, useCallback, useEffect, useState } from 'react';
+import { Fragment, type ReactNode, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { unwrap } from '../api/problems';
 import { useApi } from '../api/use-api';
 import { useImages } from '../api/use-images';
 import { useI18n } from '../i18n/provider';
-import { equipmentWorkspaceOf, ItemSection, ItemZone } from '../products/equipment/item-section';
+import { equipmentWorkspaceOf, ItemPage, placeIn, useItem } from '../products/equipment/item-section';
 import { useShell } from '../products/shell-data';
 import { Facts } from '../reads/describe';
 import { Rows } from '../reads/rows';
@@ -67,6 +66,8 @@ interface Agenda {
   id: string;
   name: string;
   canBook: boolean;
+  /** Where its tree has the resource: the groups above it, the top one first. */
+  path: string[];
   entries: Entry[];
   /** Its bookings couldn't be read: the page says so, never that it's free. */
   failed?: boolean;
@@ -139,7 +140,7 @@ async function agendaOf(
       })),
   ];
   entries.sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end));
-  return { id: workspace.id, name: workspace.name, canBook, entries };
+  return { id: workspace.id, name: workspace.name, canBook, path: placeIn(read.nodes, resource), entries };
 }
 
 /** The first loan of the list that's out (checked out, not returned), with who has it. */
@@ -194,6 +195,7 @@ async function readResource(library: ApiClient, id: string, zone: string, signal
             id: workspace.id,
             name: workspace.name,
             canBook: actions[workspace.id]?.includes('book') ?? false,
+            path: [],
             entries: [],
             failed: true,
           }) satisfies Agenda,
@@ -243,11 +245,11 @@ function Picture(props: { library: ApiClient; file: string; name: string }) {
   return <PictureFrame src={url} alt={props.name} />;
 }
 
-function Fields(props: { resource: Resource; type: ResourceType | null }) {
-  const { tag } = useI18n();
-  const rows = ((props.type?.field_defs ?? []) as FieldDef[])
+/** Its fields that have a value, but for pictures; null without any. */
+function factsOf(resource: Resource, type: ResourceType | null, tag: string): ReactNode {
+  const rows = ((type?.field_defs ?? []) as FieldDef[])
     .filter((def) => def.type !== 'image')
-    .map((def) => ({ def, text: fieldValueText(def, props.resource.fields?.[def.key], tag) }))
+    .map((def) => ({ def, text: fieldValueText(def, resource.fields?.[def.key], tag) }))
     .filter((row) => row.text !== '');
   if (rows.length === 0) return null;
   return (
@@ -262,61 +264,52 @@ function Fields(props: { resource: Resource; type: ResourceType | null }) {
   );
 }
 
+/** Who has it now and until when, or since when it's overdue; nothing when it's in its place. */
 function Handover(props: { organization: string; out: Loan | null; overdue: Loan | null; failed: boolean }) {
   const { t, tag, zone } = useI18n();
   const page = (booking: string) =>
     `/o/${encodeURIComponent(props.organization)}/bookings/${encodeURIComponent(booking)}`;
   const when = new Intl.DateTimeFormat(tag, { timeZone: zone, dateStyle: 'medium', timeStyle: 'short' });
   const someone = t('app.history.someone');
-  if (props.failed && !props.overdue) {
-    return (
-      <Line>
-        <Notice kind="error">{t('app.resource.loansFailed')}</Notice>
-      </Line>
-    );
-  }
+  if (props.failed && !props.overdue) return <Notice kind="error">{t('app.resource.loansFailed')}</Notice>;
   if (props.overdue) {
     const { booking, who } = props.overdue;
     return (
-      <Line>
-        <Notice kind="warning" role="status">
-          <MuiLink component={Link} to={page(booking.id)} sx={{ color: 'inherit', fontWeight: 600 }} underline="always">
-            {t('app.resource.overdue', { due: when.format(new Date(booking.end)), who: who ?? someone })}
-          </MuiLink>
-        </Notice>
-      </Line>
+      <Notice kind="warning" role="status">
+        <MuiLink component={Link} to={page(booking.id)} sx={{ color: 'inherit', fontWeight: 600 }} underline="always">
+          {t('app.resource.overdue', { due: when.format(new Date(booking.end)), who: who ?? someone })}
+        </MuiLink>
+      </Notice>
     );
   }
   if (props.out) {
     const { booking, who } = props.out;
     const since = booking.checked_out_at ?? booking.start;
     return (
-      <Line>
-        <Notice kind="info" role="status">
-          <MuiLink component={Link} to={page(booking.id)} sx={{ color: 'inherit' }} underline="always">
-            {t('app.resource.out', {
-              who: who ?? someone,
-              since: when.format(new Date(since)),
-              due: when.format(new Date(booking.end)),
-            })}
-          </MuiLink>
-        </Notice>
-      </Line>
+      <Notice kind="info" role="status">
+        <MuiLink component={Link} to={page(booking.id)} sx={{ color: 'inherit' }} underline="always">
+          {t('app.resource.out', {
+            who: who ?? someone,
+            since: when.format(new Date(since)),
+            due: when.format(new Date(booking.end)),
+          })}
+        </MuiLink>
+      </Notice>
     );
   }
   return null;
 }
 
-/** `offerBook`: the workspace's own "Book" (false where a product books the resource itself). */
-function AgendaSection(props: { organization: string; resource: string; agenda: Agenda; offerBook?: boolean }) {
+/** `title`: what it is called where a product shows it, which books the resource itself; else the workspace's name. */
+function AgendaSection(props: { organization: string; resource: string; agenda: Agenda; title?: string }) {
   const { t, tag, zone } = useI18n();
   const { agenda, organization, resource } = props;
   const base = `/o/${encodeURIComponent(organization)}`;
   return (
     <AgendaPart className="resource-agenda">
       <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
-        <Typography variant="h2">{agenda.name}</Typography>
-        {agenda.canBook && props.offerBook !== false && (
+        <Typography variant="h2">{props.title ?? agenda.name}</Typography>
+        {agenda.canBook && props.title === undefined && (
           <Button
             component={Link}
             to={`${base}/w/${encodeURIComponent(agenda.id)}?${new URLSearchParams({ book: resource })}`}
@@ -360,81 +353,93 @@ function AgendaSection(props: { organization: string; resource: string; agenda: 
 const AgendaPart = styled('section')({ display: 'grid', gap: 12, marginBlock: 28 });
 
 /** A line about the resource as it is now, on a row of its own. */
-const Line = styled('div')({ marginBlock: 16 });
+const Line = styled('div')({ marginBlock: 16, '&:empty': { display: 'none' } });
 
-/** Its picture beside its fields, under each other on a phone; nothing where it has neither. */
+/** Its picture beside its fields, under each other on a phone. */
 const Summary = styled(Card)({
   display: 'flex',
   flexWrap: 'wrap',
   alignItems: 'flex-start',
   gap: 24,
   padding: 20,
-  '&:empty': { display: 'none' },
   '& > dl': { flex: '1 1 14rem' },
 });
 
 export function ResourcePermalinkPage() {
-  const { t, zone } = useI18n();
   const { org = '', resource: id = '' } = useParams();
+  // Another resource's page is another page: nothing of the last one shows on it.
+  return <OneResource key={`${org}/${id}`} organization={org} id={id} />;
+}
+
+function OneResource(props: { organization: string; id: string }) {
+  const { t, tag, zone } = useI18n();
+  const { organization, id } = props;
   const { library } = useClients();
   const state = useApi((signal) => readResource(library, id, zone, signal), [library, id, zone]);
-  const equipment = equipmentWorkspaceOf(useShell());
-  /** What Equipment's section said of this resource: its zone when it shows it as an item, else null. */
-  const [item, setItem] = useState<{ id: string; zone: string | null } | null>(null);
-  const onZone = useCallback((itemZone: string | null) => setItem({ id, zone: itemZone }), [id]);
-  if (state.problem?.status === 404 || state.problem?.status === 422) return <NotFound />;
+  const shell = useShell();
+  const equipment = equipmentWorkspaceOf(shell);
   const data = state.data;
+  const own = data?.agendas.find((agenda) => agenda.id === equipment);
+  const item = useItem(own?.id ?? null, id);
+  if (state.problem?.status === 404 || state.problem?.status === 422) return <NotFound />;
+  // Whose page it is, nobody knows before the organization's products are read.
+  const asking = equipment === null && shell !== null && shell.loading && !shell.settled;
+  const others = data?.agendas.filter((agenda) => item.is === 'not' || agenda !== own) ?? [];
+  const facts = data ? factsOf(data.resource, data.type, tag) : null;
   const picture = data ? pictureOf(data.resource, data.type) : null;
-  const inEquipment = equipment !== null && (data?.agendas.some((agenda) => agenda.id === equipment) ?? false);
-  // undefined while Equipment's section hasn't said yet; null: the page as it was.
-  const itemZone = inEquipment ? (item?.id === id ? item.zone : undefined) : null;
+  const handover = data && (
+    <Handover organization={organization} out={data.out} overdue={data.overdue} failed={data.loansFailed} />
+  );
+  const agendas = others.map((agenda) => (
+    <AgendaSection key={agenda.id} organization={organization} resource={id} agenda={agenda} />
+  ));
   return (
-    <Page title={data?.resource.name ?? t('app.resource.title')}>
+    <Page
+      title={data?.resource.name ?? t('app.resource.title')}
+      subtitle={!asking && item.is === 'not' ? data?.type?.name : undefined}
+    >
       {/* A read again (after a booking on the page) keeps what the page shows. */}
-      <Loaded loading={state.loading && !data} problem={data ? null : state.problem} reload={state.reload}>
-        {data && (
+      <Loaded loading={asking || (state.loading && !data)} problem={data ? null : state.problem} reload={state.reload}>
+        {data && item.is === 'not' && (
           <>
-            <Summary>
-              {picture && <Picture library={library} file={picture} name={data.resource.name} />}
-              <Fields resource={data.resource} type={data.type} />
-            </Summary>
-            {itemZone === null ? (
-              <Handover organization={org} out={data.out} overdue={data.overdue} failed={data.loansFailed} />
-            ) : (
-              itemZone !== undefined && (
-                <ItemZone zone={itemZone}>
-                  <Handover organization={org} out={data.out} overdue={data.overdue} failed={data.loansFailed} />
-                </ItemZone>
-              )
+            {(picture || facts) && (
+              <Summary>
+                {picture && <Picture library={library} file={picture} name={data.resource.name} />}
+                {facts}
+              </Summary>
             )}
-            {data.agendas.length === 0 ? (
-              <Empty title={t('app.resource.nowhere')} />
-            ) : (
-              data.agendas.map(
-                (agenda): ReactNode =>
-                  agenda.id === equipment ? (
-                    <ItemSection
-                      key={agenda.id}
-                      organization={org}
-                      workspace={agenda.id}
-                      resource={data.resource}
-                      canBook={agenda.canBook}
-                      agenda={(hidden, offerBook) => (
-                        <AgendaSection
-                          organization={org}
-                          resource={id}
-                          agenda={hidden ? without(agenda, hidden) : agenda}
-                          offerBook={offerBook}
-                        />
-                      )}
-                      onChanged={state.reload}
-                      onZone={onZone}
-                    />
-                  ) : (
-                    <AgendaSection key={agenda.id} organization={org} resource={id} agenda={agenda} />
-                  ),
-              )
-            )}
+            <Line>{handover}</Line>
+            <Line>{item.failed && <Notice kind="error">{t('app.equipment.item.failed')}</Notice>}</Line>
+            {agendas.length > 0 ? agendas : <Empty title={t('app.resource.nowhere')} />}
+          </>
+        )}
+        {data && own && item.is !== 'not' && (
+          <>
+            <ItemPage
+              organization={organization}
+              workspace={own.id}
+              resource={data.resource}
+              category={data.type?.name ?? null}
+              picture={picture}
+              path={own.path}
+              facts={facts}
+              item={item}
+              canBook={own.canBook}
+              handover={handover}
+              agenda={(hidden) => (
+                <AgendaSection
+                  organization={organization}
+                  resource={id}
+                  agenda={hidden ? without(own, hidden) : own}
+                  title={t('app.equipment.item.agenda', { days: AGENDA_DAYS })}
+                />
+              )}
+              onChanged={() => {
+                if (item.is === 'item') item.reload();
+                state.reload();
+              }}
+            />
+            {item.is === 'item' && agendas}
           </>
         )}
       </Loaded>
