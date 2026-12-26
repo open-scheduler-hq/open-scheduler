@@ -7,6 +7,7 @@
  * stage, and its history says he did it for the lead.
  */
 import type { Page } from '@playwright/test';
+import { closedSaying, openedOver } from './admin';
 import { addDays, invite, mondayIn, PEOPLE, type Person, personFor, readSeed, seedWorkspace, signedIn } from './api';
 import { choicesOf, choose, expectChosen, setDay } from './controls';
 import { expect, test, watch } from './fixtures';
@@ -86,19 +87,19 @@ test('a request passes the lead, then HR; a substitute approves for the lead', a
   // Alice gives Vacation its two stages in the type's editor.
   await signIn(page, PEOPLE.alice, t);
   await page.goto(`/o/${org}/admin/advanced/workspaces/${team.workspace.id}/booking-types/${team.vacation}`);
-  await expect(heading(page)).toHaveText('Vacation');
-  await page.getByRole('button', { name: t('app.stages.add'), exact: true }).click();
-  const first = page.getByRole('group', { name: t('app.stages.stage', { index: 1 }) });
+  const editor = await openedOver(page, t('app.editNamed', { name: 'Vacation' }));
+  await editor.getByRole('button', { name: t('app.stages.add'), exact: true }).click();
+  const first = editor.getByRole('group', { name: t('app.stages.stage', { index: 1 }) });
   await first.getByLabel(t('app.stages.name'), { exact: true }).fill('Team lead');
   await choose(first.getByLabel(t('app.stages.by'), { exact: true }), { value: 'field' });
   await expect.poll(() => choicesOf(first.getByLabel(t('app.stages.field'), { exact: true }))).toContain('Manager');
   await choose(first.getByLabel(t('app.stages.field'), { exact: true }), { value: 'manager' });
-  await page.getByRole('button', { name: t('app.stages.add'), exact: true }).click();
-  const second = page.getByRole('group', { name: t('app.stages.stage', { index: 2 }) });
+  await editor.getByRole('button', { name: t('app.stages.add'), exact: true }).click();
+  const second = editor.getByRole('group', { name: t('app.stages.stage', { index: 2 }) });
   await second.getByLabel(t('app.stages.name'), { exact: true }).fill('HR');
   await expectChosen(second.getByLabel(t('app.stages.permission'), { exact: true }), { value: 'booking.approve' });
-  await page.getByRole('button', { name: t('app.save'), exact: true }).click();
-  await expect(page.getByText(t('app.admin.saved'))).toBeVisible();
+  await editor.getByRole('button', { name: t('app.save'), exact: true }).click();
+  await closedSaying(page, t('app.admin.saved'));
   const stored = await alice.library<{ approval_stages: unknown[] }>(
     'GET',
     `/booking-types/${team.vacation}`,

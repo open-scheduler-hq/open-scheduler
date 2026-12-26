@@ -7,6 +7,7 @@
  * allowance of 12 of 24, the 12 days carried over, and 24 days left.
  */
 import type { Page } from '@playwright/test';
+import { closedSaying, openedOver } from './admin';
 import { invite, PEOPLE, type Person, personFor, readSeed, seedWorkspace, signedIn } from './api';
 import { choose, setDay } from './controls';
 import { expect, test, watch } from './fixtures';
@@ -92,16 +93,18 @@ test('a pro-rated allowance and last year’s carry-over reach the person’s ba
     org,
   );
 
-  // Alice turns carry-over (no expiry) and pro-rating on, on the quota's page.
+  // Alice turns carry-over (no expiry) and pro-rating on, in the quota's form over its page.
   await signIn(page, PEOPLE.alice, t);
   await page.goto(`/o/${org}/admin/advanced/workspaces/${team.workspace.id}/quotas/${quota.id}`);
   await expect(heading(page)).toHaveText(`Leave ${project} ${run}`);
-  await page.getByLabel(t('app.quotas.carryOver.on'), { exact: true }).check();
-  await page.getByLabel(t('app.quotas.proRate.on'), { exact: true }).check();
-  await choose(page.getByLabel(t('app.quotas.proRate.start'), { exact: true }), { value: 'joined' });
-  await choose(page.getByLabel(t('app.quotas.proRate.end'), { exact: true }), { value: 'leaves' });
-  await page.getByRole('button', { name: t('app.save'), exact: true }).click();
-  await expect(page.getByText(t('app.admin.saved'))).toBeVisible();
+  await page.getByRole('button', { name: t('app.quotas.edit'), exact: true }).click();
+  const editor = await openedOver(page, t('app.editNamed', { name: `Leave ${project} ${run}` }));
+  await editor.getByLabel(t('app.quotas.carryOver.on'), { exact: true }).check();
+  await editor.getByLabel(t('app.quotas.proRate.on'), { exact: true }).check();
+  await choose(editor.getByLabel(t('app.quotas.proRate.start'), { exact: true }), { value: 'joined' });
+  await choose(editor.getByLabel(t('app.quotas.proRate.end'), { exact: true }), { value: 'leaves' });
+  await editor.getByRole('button', { name: t('app.save'), exact: true }).click();
+  await closedSaying(page, t('app.admin.saved'));
   const stored = await alice.library<{ carry_over: unknown; pro_rate: unknown }>(
     'GET',
     `/quotas/${quota.id}`,

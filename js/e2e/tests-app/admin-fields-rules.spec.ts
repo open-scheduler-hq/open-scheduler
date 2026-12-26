@@ -5,8 +5,7 @@
  * "Instrument time"; books the microscope. Bob, who isn't listed, sees the microscope marked in the booking form and
  * his booking refused with the rule's sentence.
  */
-import type { Page } from '@playwright/test';
-import { openSection } from './admin';
+import { closedSaying, openedOver, openSection } from './admin';
 import { addDays, every, mondayIn, PEOPLE, readSeed, seedWorkspace, signedIn } from './api';
 import { choose, expectChosen } from './controls';
 import { expect, test, watch } from './fixtures';
@@ -22,10 +21,6 @@ const REFUSED: Record<Language, (name: string) => string> = {
   en: (name) => `Only the people ${name} names may book it.`,
   de: (name) => `Nur die Personen, die bei ${name} eingetragen sind, dürfen es buchen.`,
 };
-
-function heading(page: Page) {
-  return page.getByRole('heading', { level: 1 });
-}
 
 test('Alice lists who may use a microscope; Bob is refused and told why', async ({
   page,
@@ -51,26 +46,26 @@ test('Alice lists who may use a microscope; Bob is refused and told why', async 
   await page.goto(`/o/${org}/admin/organization`);
   await openSection(page, AREA, 'app.admin.resourceTypes', t);
   await page.getByRole('link', { name: t('app.resourceTypes.new'), exact: true }).click();
-  await expect(heading(page)).toHaveText(t('app.resourceTypes.new'));
-  await page.getByLabel(t('app.resourceTypes.name'), { exact: true }).fill(typeName);
-  await page.getByRole('button', { name: t('app.fieldDefs.add'), exact: true }).click();
-  const field = page.getByRole('group', { name: t('app.fieldDefs.row', { n: 1 }) });
+  const newType = await openedOver(page, t('app.resourceTypes.new'));
+  await newType.getByLabel(t('app.resourceTypes.name'), { exact: true }).fill(typeName);
+  await newType.getByRole('button', { name: t('app.fieldDefs.add'), exact: true }).click();
+  const field = newType.getByRole('group', { name: t('app.fieldDefs.row', { n: 1 }) });
   await field.getByLabel(t('app.fieldDefs.label'), { exact: true }).fill('Qualified');
   await choose(field.getByLabel(t('app.fieldDefs.type'), { exact: true }), { value: 'principals' });
-  await page.getByRole('button', { name: t('app.resourceTypes.create'), exact: true }).click();
-  await expect(heading(page)).toHaveText(typeName);
+  await newType.getByRole('button', { name: t('app.resourceTypes.create'), exact: true }).click();
+  await closedSaying(page, t('app.admin.added', { name: typeName }));
 
   // A microscope of that type, with Alice found by name in the people picker.
   await openSection(page, AREA, 'app.admin.resources', t);
   await page.getByRole('link', { name: t('app.resources.new'), exact: true }).click();
-  await expect(heading(page)).toHaveText(t('app.resources.new'));
-  await choose(page.getByLabel(t('app.resources.type'), { exact: true }), typeName);
-  await page.getByLabel(t('app.resources.name'), { exact: true }).fill(microscope);
-  await page.getByRole('combobox', { name: 'Qualified' }).fill(PEOPLE.alice.name);
+  const newResource = await openedOver(page, t('app.resources.new'));
+  await choose(newResource.getByLabel(t('app.resources.type'), { exact: true }), typeName);
+  await newResource.getByLabel(t('app.resources.name'), { exact: true }).fill(microscope);
+  await newResource.getByRole('combobox', { name: 'Qualified' }).fill(PEOPLE.alice.name);
   await page.getByRole('option', { name: PEOPLE.alice.name, exact: true }).click();
-  await expect(page.locator('.custom-fields [data-chip]')).toHaveText([PEOPLE.alice.name]);
-  await page.getByRole('button', { name: t('app.resources.create'), exact: true }).click();
-  await expect(heading(page)).toHaveText(microscope);
+  await expect(newResource.locator('.custom-fields [data-chip]')).toHaveText([PEOPLE.alice.name]);
+  await newResource.getByRole('button', { name: t('app.resources.create'), exact: true }).click();
+  await closedSaying(page, t('app.admin.added', { name: microscope }));
   const resources = await every<{ id: string; name: string; fields: Record<string, unknown> }>(
     alice,
     '/resources?limit=1000',
@@ -100,17 +95,17 @@ test('Alice lists who may use a microscope; Bob is refused and told why', async 
     org,
   );
 
-  // "Listed people only" on Qualified, added on the type's page.
+  // "Listed people only" on Qualified, added in the type's form, which its address opens.
   await page.goto(`/o/${org}/admin/advanced/workspaces/${team.workspace.id}/booking-types/${instrumentTime.id}`);
-  await expect(heading(page)).toHaveText(instrumentTime.name);
-  await choose(page.getByLabel(t('app.rules.newRule'), { exact: true }), { value: 'allowed_users' });
-  await page.getByRole('button', { name: t('app.rules.add'), exact: true }).click();
-  const rule = page.getByRole('group', {
+  const editor = await openedOver(page, t('app.editNamed', { name: instrumentTime.name }));
+  await choose(editor.getByLabel(t('app.rules.newRule'), { exact: true }), { value: 'allowed_users' });
+  await editor.getByRole('button', { name: t('app.rules.add'), exact: true }).click();
+  const rule = editor.getByRole('group', {
     name: t('app.rules.row', { n: 1, kind: t('app.rules.kind.allowed_users') }),
   });
   await expectChosen(rule.getByLabel(t('app.rules.allowedField'), { exact: true }), { value: 'qualified' });
-  await page.getByRole('button', { name: t('app.save'), exact: true }).click();
-  await expect(page.getByText(t('app.admin.saved'))).toBeVisible();
+  await editor.getByRole('button', { name: t('app.save'), exact: true }).click();
+  await closedSaying(page, t('app.admin.saved'));
   const stored = await alice.library<{ rules: unknown[] }>(
     'GET',
     `/booking-types/${instrumentTime.id}`,

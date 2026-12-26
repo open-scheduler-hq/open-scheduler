@@ -7,6 +7,7 @@
  * the first loan back early, releasing the rest of its time.
  */
 import type { Page } from '@playwright/test';
+import { closedSaying, openedOver } from './admin';
 import { invite, PEOPLE, type Person, personFor, readSeed, signedIn } from './api';
 import { choose } from './controls';
 import { expect, test, watch } from './fixtures';
@@ -110,10 +111,10 @@ test('a laptop loan is checked out and returned on its page, and an overdue one 
   // Alice sets the type's handover in its editor, and the strip to the units left in the workspace's settings.
   await signIn(page, PEOPLE.alice, t);
   await page.goto(`/o/${org}/admin/advanced/workspaces/${workspace.id}/booking-types/${type.id}`);
-  await expect(heading(page)).toHaveText('Loan');
-  await choose(page.getByLabel(t('app.bookingTypes.handover'), { exact: true }), { value: 'staff' });
-  await page.getByRole('button', { name: t('app.save'), exact: true }).click();
-  await expect(page.getByText(t('app.admin.saved'))).toBeVisible();
+  const editor = await openedOver(page, t('app.editNamed', { name: 'Loan' }));
+  await choose(editor.getByLabel(t('app.bookingTypes.handover'), { exact: true }), { value: 'staff' });
+  await editor.getByRole('button', { name: t('app.save'), exact: true }).click();
+  await closedSaying(page, t('app.admin.saved'));
   const stored = await alice.library<{ handover: string }>('GET', `/booking-types/${type.id}`, undefined, org);
   expect(stored.handover).toBe('staff');
   await page.goto(`/o/${org}/admin/advanced/workspaces/${workspace.id}`);

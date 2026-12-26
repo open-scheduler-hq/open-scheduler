@@ -5,6 +5,7 @@
  * definite, and the strip shows them over. Alice's budget panel on the relaunch's type shows the hours booked.
  */
 import type { Page } from '@playwright/test';
+import { openedOver } from './admin';
 import { type Api, addDays, every, PEOPLE, signedIn } from './api';
 import { expect, test, watch } from './fixtures';
 import { signIn } from './session';
@@ -118,7 +119,7 @@ test('a tentative allocation is the lighter share, a second one goes over, and t
   await expect(cell).toHaveClass(/os-u-over/);
   await hugos.close();
 
-  // Alice's budget panel on the relaunch's type shows what its balance says.
+  // The budget of the relaunch's type, from its row, shows Alice what its balance says.
   const balance = (
     await alice.library<{ items: { used: number; requested: number; remaining: number }[] }>(
       'GET',
@@ -132,9 +133,13 @@ test('a tentative allocation is the lighter share, a second one goes over, and t
   expect(used).toBeGreaterThanOrEqual(4);
   const number = new Intl.NumberFormat(language === 'de' ? 'de-DE' : 'en-US', { maximumFractionDigits: 2 });
   await signIn(page, PEOPLE.alice, t);
-  await page.goto(`/o/${org}/admin/advanced/workspaces/${workspace}/booking-types/${ids.website}`);
-  await expect(heading(page)).toHaveText(PROJECTS[language].website);
-  await expect(page.getByRole('region', { name: t('app.budget.title') })).toContainText(
+  await page.goto(`/o/${org}/admin/advanced/workspaces/${workspace}/booking-types`);
+  await page
+    .getByRole('row')
+    .filter({ has: page.getByRole('link', { name: PROJECTS[language].website, exact: true }) })
+    .getByRole('button', { name: t('app.budget.title'), exact: true })
+    .click();
+  await expect(await openedOver(page, t('app.budget.of', { type: PROJECTS[language].website }))).toContainText(
     t('app.budget.use', {
       used: number.format(used),
       total: number.format(used + balance.remaining),

@@ -6,6 +6,7 @@
  * desktops (Chromium, Firefox) have a mouse and MUI's pickers, the iPhone the system's own controls.
  */
 import type { Locator, Page, Request } from '@playwright/test';
+import { closedSaying, openedOver } from './admin';
 import { type Api, PEOPLE, signedIn } from './api';
 import { choicesOf, choose, dayOf, expectChosen, expectDay, setDay } from './controls';
 import { expect, test } from './fixtures';
@@ -91,8 +92,9 @@ for (const place of PLACES) {
       });
       await signIn(page, PEOPLE.alice, t);
       await page.goto(`/o/${organization}/admin/advanced/workspaces/${workspace}/blocked-periods/new`);
-      await page.getByLabel(t('app.blocked.name'), { exact: true }).fill(`Inventory ${place.locale}`);
-      const create = page.getByRole('button', { name: t('app.blocked.create'), exact: true });
+      const form = await openedOver(page, t('app.blocked.new'));
+      await form.getByLabel(t('app.blocked.name'), { exact: true }).fill(`Inventory ${place.locale}`);
+      const create = form.getByRole('button', { name: t('app.blocked.create'), exact: true });
 
       // A day that doesn't exist, then half of one: said at the field, in its own words, and nothing is sent.
       const first = page.getByLabel(t('app.blocked.firstDay'), { exact: true });
@@ -122,7 +124,7 @@ for (const place of PLACES) {
       const answer = page.waitForResponse((response) => creates(response.request()));
       await create.click();
       const { start: from, end: to } = (await (await answer).json()) as { start: string; end: string };
-      await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Inventory ${place.locale}`);
+      await closedSaying(page, t('app.admin.added', { name: `Inventory ${place.locale}` }));
       expect(sent).toBe(1);
       // Berlin's 09:30, whatever the browser's own zone (the tests' is UTC).
       expect([from, to].map((at) => new Date(at).toISOString())).toEqual([

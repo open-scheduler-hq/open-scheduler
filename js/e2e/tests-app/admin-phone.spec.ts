@@ -1,12 +1,20 @@
 /**
  * The admin screens on a phone and a tablet, in German: every
- * organization and instance section, a group's, a role's, a workspace's, a resource type's, a resource's, a calendar's
- * and a webhook's page, and the open dialogs fit the screen's width, with their headings in German, and without a CSP
+ * organization and instance section, a group's, a role's, a workspace's, a quota's and a webhook's page, and the forms, in
+ * dialogs over their lists or open in their page, fit the screen's width, with their headings in German, and without a CSP
  * violation or a page error (the fixture). What moves and removes a field's definition stands in one line with what
  * opens the rest of it.
  */
-import type { Page } from '@playwright/test';
-import { misplacedChoices, openFromMenu, openSection, rowMenuEntry, unstyledButtons, wrappedHeaders } from './admin';
+import type { Locator, Page } from '@playwright/test';
+import {
+  misplacedChoices,
+  openedOver,
+  openFromMenu,
+  openSection,
+  rowMenuEntry,
+  unstyledButtons,
+  wrappedHeaders,
+} from './admin';
 import { PEOPLE, readSeed, signedIn } from './api';
 import { choose } from './controls';
 import { expect, test } from './fixtures';
@@ -47,6 +55,13 @@ async function stillFits(page: Page, what: string, width: number): Promise<void>
     return { scrolled: document.documentElement.scrollWidth, out };
   }, width);
   expect(found.scrolled, `${what} at ${width}px: ${found.out.join(', ')}`).toBeLessThanOrEqual(width);
+}
+
+/** The dialog `title` is open, and nothing is wider than the screen. */
+async function dialogFits(page: Page, title: string, width: number): Promise<Locator> {
+  const dialog = await openedOver(page, title);
+  await stillFits(page, title, width);
+  return dialog;
 }
 
 /** What tells this run's names from another browser's and an earlier try's: they share one installation. */
@@ -253,54 +268,56 @@ for (const viewport of [
       await page.goto(`/o/${organization}/admin/advanced/workspaces/${workspace.id}`);
       await fits(page, workspace.name, width);
 
-      // Resource types, a new one with a field, and a type's page.
+      // Resource types, a new one with a field, and a type's own form.
       await openSection(page, ORGANIZATION, 'app.admin.resourceTypes', t);
       await fits(page, t('app.admin.resourceTypes'), width);
       await page.getByRole('link', { name: t('app.resourceTypes.new'), exact: true }).click();
-      await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('app.resourceTypes.new'));
-      await page.getByRole('button', { name: t('app.fieldDefs.add'), exact: true }).click();
+      const newType = await openedOver(page, t('app.resourceTypes.new'));
+      await newType.getByRole('button', { name: t('app.fieldDefs.add'), exact: true }).click();
       await choose(
-        page
+        newType
           .getByRole('group', { name: t('app.fieldDefs.row', { n: 1 }) })
           .getByLabel(t('app.fieldDefs.type'), { exact: true }),
         { value: 'select' },
       );
       await stillFits(page, 'the new resource type form', width);
       await page.goto(`/o/${organization}/admin/advanced/resource-types/${type.id}`);
-      await fits(page, type.name, width);
+      await dialogFits(page, t('app.editNamed', { name: type.name }), width);
+      await page.keyboard.press('Escape');
 
-      // Resources, a new one, and a resource's page with its custom fields.
+      // Resources, a new one, and a resource's own form with its custom fields.
       await openSection(page, ORGANIZATION, 'app.admin.resources', t);
       await fits(page, t('app.admin.resources'), width);
       await page.getByRole('link', { name: t('app.resources.new'), exact: true }).click();
-      await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('app.resources.new'));
-      await expect(page.getByLabel(t('app.resources.type'), { exact: true })).toBeVisible();
+      const newResource = await openedOver(page, t('app.resources.new'));
+      await expect(newResource.getByLabel(t('app.resources.type'), { exact: true })).toBeVisible();
       await stillFits(page, 'the new resource form', width);
       await page.goto(`/o/${organization}/admin/advanced/resources/${resource.id}`);
-      await fits(page, resource.name, width);
-      await expect(page.getByLabel('Seriennummer')).toHaveValue('M-1');
+      const edited = await openedOver(page, t('app.editNamed', { name: resource.name }));
+      await expect(edited.getByLabel('Seriennummer')).toHaveValue('M-1');
       await stillFits(page, 'a resource with custom fields', width);
+      await page.keyboard.press('Escape');
 
-      // Calendars, a new one with holidays and an exception open some hours, and a calendar's page with its month.
+      // Calendars, a new one with holidays and an exception open some hours, a calendar's own form, and its month.
       await openSection(page, ORGANIZATION, 'app.admin.calendars', t);
       await fits(page, t('app.admin.calendars'), width);
       await page.getByRole('link', { name: t('app.calendars.new'), exact: true }).click();
-      await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('app.calendars.new'));
-      await page.getByRole('button', { name: t('app.calendars.addHolidays'), exact: true }).click();
+      const newCalendar = await openedOver(page, t('app.calendars.new'));
+      await newCalendar.getByRole('button', { name: t('app.calendars.addHolidays'), exact: true }).click();
       await choose(
-        page
+        newCalendar
           .getByRole('group', { name: t('app.calendars.holidayRow', { n: 1 }) })
           .getByLabel(t('app.calendars.country'), { exact: true }),
         { value: 'DE' },
       );
-      await page.getByRole('button', { name: t('app.calendars.addException'), exact: true }).click();
-      await page
+      await newCalendar.getByRole('button', { name: t('app.calendars.addException'), exact: true }).click();
+      await newCalendar
         .getByRole('group', { name: t('app.calendars.exceptionRow', { n: 1 }) })
         .getByLabel(t('app.calendars.exception.hours'), { exact: true })
         .check();
       await stillFits(page, 'the new calendar form', width);
       // What removes a day's hours stands beside them, on the narrowest phone too.
-      const remove = page.getByRole('button', { name: t('app.calendars.removeHours'), exact: true }).first();
+      const remove = newCalendar.getByRole('button', { name: t('app.calendars.removeHours'), exact: true }).first();
       for (const narrow of width < 600 ? [width, 320] : [width]) {
         await page.setViewportSize({ width: narrow, height: viewport.height });
         const line = await remove.evaluate((button) =>
@@ -314,7 +331,7 @@ for (const viewport of [
         await stillFits(page, 'the hours', narrow);
       }
       // An exception's hours: on a phone what adds some stands in the name's line, over what removes them.
-      const hours = page
+      const hours = newCalendar
         .getByRole('group', { name: t('app.calendars.exceptionRow', { n: 1 }) })
         .getByRole('group', { name: t('app.calendars.hours'), exact: true });
       for (const narrow of width < 600 ? [width, 320] : [width]) {
@@ -328,10 +345,17 @@ for (const viewport of [
       }
       await page.setViewportSize(viewport);
       await page.goto(`/o/${organization}/admin/advanced/calendars/${calendar.id}`);
-      await fits(page, calendar.name, width);
-      await expect(page.getByRole('heading', { name: t('app.calendars.preview'), exact: true })).toBeVisible();
-      await expect(page.getByRole('table').last()).toBeVisible();
+      await dialogFits(page, t('app.editNamed', { name: calendar.name }), width);
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      const calendarRow = page
+        .getByRole('row')
+        .filter({ has: page.getByRole('link', { name: calendar.name, exact: true }) });
+      await calendarRow.getByRole('button', { name: t('app.calendars.workingHours'), exact: true }).click();
+      const month = await openedOver(page, t('app.calendars.workingHoursOf', { name: calendar.name }));
+      await expect(month.getByRole('table')).toBeVisible();
       await stillFits(page, 'the calendar’s month', width);
+      await page.keyboard.press('Escape');
 
       // Webhooks, a new one with a kind's events open, and a webhook's page with its attempts.
       await openSection(page, ORGANIZATION, 'app.admin.webhooks', t);
@@ -435,22 +459,40 @@ for (const viewport of [
         await fits(page, t(label), width);
         await laidOut(t(label));
       };
+      /** What closes an open form nothing was entered in. */
+      const closed = async (form: Locator) => {
+        await form.getByRole('button', { name: t('app.cancel'), exact: true }).click();
+        await expect(form).toHaveCount(0);
+      };
       await section('app.workspaceAdmin.tree');
+      for (const code of ['app.tree.addResources', 'app.tree.addGroup']) {
+        await page.getByRole('button', { name: t(code), exact: true }).click();
+        const adding = await openedOver(page, t(code));
+        await laidOut(t(code));
+        await closed(adding);
+      }
       await section('app.workspaceAdmin.bookingTypes');
       await page.getByRole('link', { name: t('app.bookingTypes.new'), exact: true }).click();
-      await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('app.bookingTypes.new'));
-      const newRule = page.getByLabel(t('app.rules.newRule'), { exact: true });
+      const newType = await openedOver(page, t('app.bookingTypes.new'));
+      const newRule = newType.getByLabel(t('app.rules.newRule'), { exact: true });
       if (await newRule.isEnabled()) {
-        await page.getByRole('button', { name: t('app.rules.add'), exact: true }).click();
+        await newType.getByRole('button', { name: t('app.rules.add'), exact: true }).click();
       }
       await laidOut('the new booking type form');
       await page.goto(`${base}/booking-types/${type.id}`);
-      await fits(page, type.name, width);
-      await laidOut('a booking type’s page');
+      const ofType = await openedOver(page, t('app.editNamed', { name: type.name }));
+      await laidOut('a booking type’s form');
+      await closed(ofType);
+      const typeRow = page.getByRole('row').filter({ has: page.getByRole('link', { name: type.name, exact: true }) });
+      await typeRow.getByRole('button', { name: t('app.budget.title'), exact: true }).click();
+      const budget = await openedOver(page, t('app.budget.of', { type: type.name }));
+      await expect(budget.getByLabel(t('app.budget.hours'), { exact: true })).toBeVisible();
+      await laidOut('a booking type’s budget');
+      await closed(budget);
 
       await section('app.workspaceAdmin.quotas');
       await page.getByRole('link', { name: t('app.quotas.new'), exact: true }).click();
-      await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('app.quotas.new'));
+      await openedOver(page, t('app.quotas.new'));
       await laidOut('the new quota form');
       await page.goto(`${base}/quotas/${quota.id}`);
       await fits(page, quota.name, width);
@@ -460,17 +502,28 @@ for (const viewport of [
         expect(await wrappedHeaders(page.getByRole('table', { name: t('app.quotas.balances') }))).toEqual([]);
       }
       await laidOut('a quota’s page');
+      for (const [open, title] of [
+        [t('app.quotas.edit'), t('app.editNamed', { name: quota.name })],
+        [t('app.grants.add'), t('app.grants.add')],
+        [t('app.allowances.add'), t('app.allowances.add')],
+      ] as const) {
+        await page.getByRole('button', { name: open, exact: true }).first().click();
+        const form = await openedOver(page, title);
+        await laidOut(title);
+        await closed(form);
+      }
 
       await section('app.workspaceAdmin.blockedPeriods');
       await page.getByRole('link', { name: t('app.blocked.new'), exact: true }).click();
-      await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('app.blocked.new'));
-      await page.getByLabel(t('app.blocked.allDay'), { exact: true }).uncheck();
-      await page.getByLabel(t('app.blocked.chosenTypes'), { exact: true }).check();
-      await page.getByLabel(t('app.blocked.chosenEntries'), { exact: true }).check();
+      const newPeriod = await openedOver(page, t('app.blocked.new'));
+      await newPeriod.getByLabel(t('app.blocked.allDay'), { exact: true }).uncheck();
+      await newPeriod.getByLabel(t('app.blocked.chosenTypes'), { exact: true }).check();
+      await newPeriod.getByLabel(t('app.blocked.chosenEntries'), { exact: true }).check();
       await laidOut('the new blocked period form');
       await page.goto(`${base}/blocked-periods/${period.id}`);
-      await fits(page, period.name, width);
-      await laidOut('a blocked period’s page');
+      const ofPeriod = await openedOver(page, t('app.editNamed', { name: period.name }));
+      await laidOut('a blocked period’s form');
+      await closed(ofPeriod);
 
       await section('app.workspaceAdmin.assignments');
       await page.getByRole('button', { name: t('app.assignments.add'), exact: true }).click();

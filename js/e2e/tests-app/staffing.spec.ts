@@ -5,7 +5,7 @@
  * utilization strip shows its share, and a calendar feed says `STATUS:TENTATIVE`. Alice archives the type: the filter
  * panel no longer offers it, a new booking has no type to take, and the booking still shows.
  */
-import type { Page } from '@playwright/test';
+import { closedSaying, openedOver } from './admin';
 import { addDays, invite, mondayIn, PEOPLE, type Person, personFor, readSeed, signedIn } from './api';
 import { choose } from './controls';
 import { expect, test, watch } from './fixtures';
@@ -20,10 +20,6 @@ const WEEKS: Record<string, number> = { chromium: 12, german: 13 };
 interface Booking {
   id: string;
   tentative?: boolean;
-}
-
-function heading(page: Page) {
-  return page.getByRole('heading', { level: 1 });
 }
 
 test('a tentative allocation is hatched, counted apart and fed as tentative; an archived type takes no new ones', async ({
@@ -76,14 +72,16 @@ test('a tentative allocation is hatched, counted apart and fed as tentative; an 
   // Alice makes the project type in its editor: a category, "May be tentative", whole days at 50 %.
   await signIn(page, PEOPLE.alice, t);
   await page.goto(`/o/${org}/admin/advanced/workspaces/${workspace.id}/booking-types/new`);
-  await page.getByLabel(t('app.bookingTypes.name'), { exact: true }).fill(typeName);
-  await page.getByLabel(t('app.bookingTypes.tentative'), { exact: true }).check();
-  await page.getByLabel(t('app.bookingTypes.category'), { exact: true }).fill('Client work');
-  await page.getByLabel(t('app.bookingTypes.amount'), { exact: true }).fill('50');
-  await choose(page.getByLabel(t('app.bookingTypes.granularity'), { exact: true }), { value: 'day' });
-  await page.getByRole('button', { name: t('app.bookingTypes.create'), exact: true }).click();
-  await expect(heading(page)).toHaveText(typeName);
-  const typeId = page.url().split('/').at(-1) ?? '';
+  const editor = await openedOver(page, t('app.bookingTypes.new'));
+  await editor.getByLabel(t('app.bookingTypes.name'), { exact: true }).fill(typeName);
+  await editor.getByLabel(t('app.bookingTypes.tentative'), { exact: true }).check();
+  await editor.getByLabel(t('app.bookingTypes.category'), { exact: true }).fill('Client work');
+  await editor.getByLabel(t('app.bookingTypes.amount'), { exact: true }).fill('50');
+  await choose(editor.getByLabel(t('app.bookingTypes.granularity'), { exact: true }), { value: 'day' });
+  await editor.getByRole('button', { name: t('app.bookingTypes.create'), exact: true }).click();
+  await closedSaying(page, t('app.admin.added', { name: typeName }));
+  const madeType = page.getByRole('link', { name: typeName, exact: true });
+  const typeId = (await madeType.getAttribute('href'))?.split('/').at(-1) ?? '';
   const stored = await alice.library<{ tentative: boolean; category: string | null }>(
     'GET',
     `/booking-types/${typeId}`,
@@ -92,10 +90,17 @@ test('a tentative allocation is hatched, counted apart and fed as tentative; an 
   );
   expect([stored.tentative, stored.category]).toEqual([true, 'Client work']);
 
-  // Its budget: 100 hours.
-  const budget = page.getByRole('region', { name: t('app.budget.title') });
-  await budget.getByLabel(t('app.budget.hours'), { exact: true }).fill('100');
-  await budget.getByRole('button', { name: t('app.budget.save'), exact: true }).click();
+  // Its budget from its row: 100 hours, and opened again all of them left.
+  const openBudget = async () => {
+    const typeRow = page.getByRole('row').filter({ has: madeType });
+    await typeRow.getByRole('button', { name: t('app.budget.title'), exact: true }).click();
+    return openedOver(page, t('app.budget.of', { type: typeName }));
+  };
+  const newBudget = await openBudget();
+  await newBudget.getByLabel(t('app.budget.hours'), { exact: true }).fill('100');
+  await newBudget.getByRole('button', { name: t('app.budget.save'), exact: true }).click();
+  await closedSaying(page, t('app.budget.saved', { type: typeName }));
+  const budget = await openBudget();
   await expect(budget.getByRole('button', { name: t('app.budget.remove'), exact: true })).toBeVisible();
   await expect(budget).toContainText(/100\s*h/);
 

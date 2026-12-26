@@ -2,13 +2,13 @@
  * The organization's scheduling and integration screens in the browser: Alice
  * makes an empty workspace, exports it, and makes another from that file after a check, then deletes it by typing its
  * name; makes a resource type with a choice field, a calendar with Bavaria's holidays whose December names Christmas,
- * and three resources (one with the choice's value, one a member); makes a webhook whose secret shows once and is kept
+ * and three resources (one with the choice's value, one a member), each in a dialog over its list; makes a webhook whose secret shows once and is kept
  * nowhere, and pings it; opens Plugins; downloads the bookings CSV.
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { misplacedChoices, openSection, unstyledButtons } from './admin';
+import { closedSaying, misplacedChoices, openedOver, openSection, unstyledButtons } from './admin';
 import { every, invite, PEOPLE, personFor, readSeed, signedIn } from './api';
 import { choicesOf, choose, expectDay, setDay, setTime } from './controls';
 import { expect, test } from './fixtures';
@@ -99,57 +99,72 @@ test('Alice makes a resource type with a choice, a calendar with Bavaria’s hol
   // A resource type with a choice field.
   await openSection(page, AREA, 'app.admin.resourceTypes', t);
   await page.getByRole('link', { name: t('app.resourceTypes.new'), exact: true }).click();
-  await expect(heading(page)).toHaveText(t('app.resourceTypes.new'));
-  await page.getByLabel(t('app.resourceTypes.name'), { exact: true }).fill(type);
-  await page.getByRole('button', { name: t('app.fieldDefs.add'), exact: true }).click();
-  const field = page.getByRole('group', { name: t('app.fieldDefs.row', { n: 1 }) });
+  const newType = await openedOver(page, t('app.resourceTypes.new'));
+  await newType.getByLabel(t('app.resourceTypes.name'), { exact: true }).fill(type);
+  await newType.getByRole('button', { name: t('app.fieldDefs.add'), exact: true }).click();
+  const field = newType.getByRole('group', { name: t('app.fieldDefs.row', { n: 1 }) });
   await field.getByLabel(t('app.fieldDefs.label'), { exact: true }).fill('Floor');
   await choose(field.getByLabel(t('app.fieldDefs.type'), { exact: true }), { value: 'select' });
   await field.getByLabel(t('app.fieldDefs.options'), { exact: true }).fill('1=First\n2=Second');
-  await page.getByRole('button', { name: t('app.resourceTypes.create'), exact: true }).click();
-  await expect(heading(page)).toHaveText(type);
+  await newType.getByRole('button', { name: t('app.resourceTypes.create'), exact: true }).click();
+  await closedSaying(page, t('app.admin.added', { name: type }));
 
   // A calendar in Berlin with Bavaria's public holidays: its December names Christmas.
   await openSection(page, AREA, 'app.admin.calendars', t);
   await page.getByRole('link', { name: t('app.calendars.new'), exact: true }).click();
-  await expect(heading(page)).toHaveText(t('app.calendars.new'));
-  await page.getByLabel(t('app.calendars.name'), { exact: true }).fill(calendar);
-  await choose(page.getByLabel(t('app.calendars.timeZone'), { exact: true }), { value: 'Europe/Berlin' });
-  await page.getByRole('button', { name: t('app.calendars.addHolidays'), exact: true }).click();
-  const holidays = page.getByRole('group', { name: t('app.calendars.holidayRow', { n: 1 }) });
+  const newCalendar = await openedOver(page, t('app.calendars.new'));
+  await newCalendar.getByLabel(t('app.calendars.name'), { exact: true }).fill(calendar);
+  await choose(newCalendar.getByLabel(t('app.calendars.timeZone'), { exact: true }), { value: 'Europe/Berlin' });
+  await newCalendar.getByRole('button', { name: t('app.calendars.addHolidays'), exact: true }).click();
+  const holidays = newCalendar.getByRole('group', { name: t('app.calendars.holidayRow', { n: 1 }) });
   await choose(holidays.getByLabel(t('app.calendars.country'), { exact: true }), { value: 'DE' });
   const region = holidays.getByLabel(t('app.calendars.region'), { exact: true });
   await expect.poll(() => choicesOf(region)).toContain('Bayern');
   await choose(region, { value: 'BY' });
-  await page.getByRole('button', { name: t('app.calendars.create'), exact: true }).click();
-  await expect(heading(page)).toHaveText(calendar);
+  await newCalendar.getByRole('button', { name: t('app.calendars.create'), exact: true }).click();
+  await closedSaying(page, t('app.admin.added', { name: calendar }));
+  // Its working hours, from its row.
+  await page
+    .getByRole('row')
+    .filter({ has: page.getByRole('link', { name: calendar, exact: true }) })
+    .getByRole('button', { name: t('app.calendars.workingHours') })
+    .click();
+  const hours = await openedOver(page, t('app.calendars.workingHoursOf', { name: calendar }));
   const year = new Date().getUTCFullYear();
   const december = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(
     Date.UTC(year, 11, 1),
   );
   for (let month = new Date().getUTCMonth(); month < 11; month += 1) {
-    await page.getByRole('button', { name: t('app.calendars.nextMonth'), exact: true }).click();
+    await hours.getByRole('button', { name: t('app.calendars.nextMonth'), exact: true }).click();
   }
-  const preview = page.getByRole('table', { name: december });
+  // The month before stands before the next one, though a dialog's own buttons go the other way.
+  const [previous, next] = await Promise.all(
+    ['app.calendars.previousMonth', 'app.calendars.nextMonth'].map((code) =>
+      hours.getByRole('button', { name: t(code), exact: true }).boundingBox(),
+    ),
+  );
+  expect((previous?.x ?? 0) + (previous?.width ?? 0)).toBeLessThan(next?.x ?? 0);
+  const preview = hours.getByRole('table', { name: december });
   await expect(preview.getByRole('row').filter({ hasText: 'Dec 25' })).toContainText('Christmas');
+  await page.keyboard.press('Escape');
+  await expect(hours).toHaveCount(0);
 
   // Three resources: one with the choice's value, one plain, one a member.
   await openSection(page, AREA, 'app.admin.resources', t);
   const made: string[] = [];
   for (const [index, name] of [`Bench ${run}A`, `Bench ${run}B`, lena.name].entries()) {
     await page.getByRole('link', { name: t('app.resources.new'), exact: true }).click();
-    await expect(heading(page)).toHaveText(t('app.resources.new'));
-    await choose(page.getByLabel(t('app.resources.type'), { exact: true }), type);
-    await page.getByLabel(t('app.resources.name'), { exact: true }).fill(name);
-    if (index === 0) await choose(page.getByLabel('Floor', { exact: true }), { value: '2' });
+    const form = await openedOver(page, t('app.resources.new'));
+    await choose(form.getByLabel(t('app.resources.type'), { exact: true }), type);
+    await form.getByLabel(t('app.resources.name'), { exact: true }).fill(name);
+    if (index === 0) await choose(form.getByLabel('Floor', { exact: true }), { value: '2' });
     if (index === 2) {
-      await page.getByRole('combobox', { name: t('app.resources.findPerson') }).fill(lena.name);
+      await form.getByRole('combobox', { name: t('app.resources.findPerson') }).fill(lena.name);
       await page.getByRole('option', { name: lena.name, exact: true }).click();
     }
-    await page.getByRole('button', { name: t('app.resources.create'), exact: true }).click();
-    await expect(heading(page)).toHaveText(name);
+    await form.getByRole('button', { name: t('app.resources.create'), exact: true }).click();
+    await closedSaying(page, t('app.admin.added', { name }));
     made.push(name);
-    await page.getByRole('link', { name: t('app.resources.all'), exact: true }).click();
   }
   const resources = await every<{ name: string; fields: Record<string, unknown>; user_id: string | null }>(
     alice,
@@ -176,24 +191,24 @@ test.describe('on a German desktop', () => {
     await page.goto(`/o/${organization}/admin/organization`);
     await openSection(page, AREA, 'app.admin.calendars', de);
     await page.getByRole('link', { name: de('app.calendars.new'), exact: true }).click();
-    await expect(heading(page)).toHaveText(de('app.calendars.new'));
-    await page.getByLabel(de('app.calendars.name'), { exact: true }).fill(name);
-    await page.getByLabel(de('app.calendars.mode.own'), { exact: true }).check();
-    const friday = page.getByRole('group', { name: 'Freitag', exact: true });
+    const form = await openedOver(page, de('app.calendars.new'));
+    await form.getByLabel(de('app.calendars.name'), { exact: true }).fill(name);
+    await form.getByLabel(de('app.calendars.mode.own'), { exact: true }).check();
+    const friday = form.getByRole('group', { name: 'Freitag', exact: true });
     await setTime(friday.first().getByLabel(de('app.calendars.end'), { exact: true }), '14:30');
-    await page.getByRole('button', { name: de('app.calendars.addPattern'), exact: true }).click();
-    const from = page.getByLabel(de('app.calendars.from'), { exact: true });
+    await form.getByRole('button', { name: de('app.calendars.addPattern'), exact: true }).click();
+    const from = form.getByLabel(de('app.calendars.from'), { exact: true });
     await setDay(from, '2027-07-01');
     // As it's written there: the day, then the month.
     await expect(from).toHaveText(/01\.07\.2027/);
-    await page.getByRole('button', { name: de('app.calendars.addException'), exact: true }).click();
-    const exception = page.getByRole('group', { name: de('app.calendars.exceptionRow', { n: 1 }), exact: true });
+    await form.getByRole('button', { name: de('app.calendars.addException'), exact: true }).click();
+    const exception = form.getByRole('group', { name: de('app.calendars.exceptionRow', { n: 1 }), exact: true });
     await setDay(exception.getByLabel(de('app.calendars.firstDay'), { exact: true }), '2027-03-04');
     // The last day follows the first until it's typed.
     await expectDay(exception.getByLabel(de('app.calendars.lastDay'), { exact: true }), '2027-03-04');
     await setDay(exception.getByLabel(de('app.calendars.lastDay'), { exact: true }), '2027-03-05');
-    await page.getByRole('button', { name: de('app.calendars.create'), exact: true }).click();
-    await expect(heading(page)).toHaveText(name);
+    await form.getByRole('button', { name: de('app.calendars.create'), exact: true }).click();
+    await closedSaying(page, de('app.admin.added', { name }));
 
     interface Calendar {
       name: string;
@@ -305,27 +320,27 @@ test('the new forms show each checkbox and radio beside its label, and style the
   await laidOut('a new workspace');
 
   await page.goto(`/o/${organization}/admin/advanced/resource-types/new`);
-  await expect(heading(page)).toHaveText(t('app.resourceTypes.new'));
-  await page.getByRole('button', { name: t('app.fieldDefs.add'), exact: true }).click();
+  const type = await openedOver(page, t('app.resourceTypes.new'));
+  await type.getByRole('button', { name: t('app.fieldDefs.add'), exact: true }).click();
   await laidOut('a new resource type with a field');
 
   await page.goto(`/o/${organization}/admin/advanced/calendars/new`);
-  await expect(heading(page)).toHaveText(t('app.calendars.new'));
-  await page.getByRole('button', { name: t('app.calendars.addHolidays'), exact: true }).click();
+  const calendar = await openedOver(page, t('app.calendars.new'));
+  await calendar.getByRole('button', { name: t('app.calendars.addHolidays'), exact: true }).click();
   await choose(
-    page
+    calendar
       .getByRole('group', { name: t('app.calendars.holidayRow', { n: 1 }) })
       .getByLabel(t('app.calendars.country'), { exact: true }),
     { value: 'DE' },
   );
-  await page.getByRole('button', { name: t('app.calendars.addException'), exact: true }).click();
-  await page
+  await calendar.getByRole('button', { name: t('app.calendars.addException'), exact: true }).click();
+  await calendar
     .getByRole('group', { name: t('app.calendars.exceptionRow', { n: 1 }) })
     .getByLabel(t('app.calendars.exception.hours'), { exact: true })
     .check();
   await laidOut('a new calendar with holidays and an exception');
   // A day's hours on one line: its start and end side by side.
-  const monday = page
+  const monday = calendar
     .getByRole('group', {
       name: new Intl.DateTimeFormat('en-US', { weekday: 'long' }).format(new Date(Date.UTC(2026, 0, 5))),
     })

@@ -446,7 +446,7 @@ test('a closed day’s fields stand inside its frame, on a laptop and on the nar
   }
 });
 
-test('the administration’s long forms stand in two columns where there is room, in the order of before', async ({
+test('the administration’s long forms stand in two columns of their dialog where there is room, in one order', async ({
   page,
 }, info) => {
   test.slow();
@@ -478,6 +478,10 @@ test('the administration’s long forms stand in two columns where there is room
         [group('app.bookingTypes.fields'), group('app.bookingTypes.rules')],
       ],
     },
+    {
+      path: `${admin}/workspaces/${workspace}/quotas/new`,
+      rows: [[field('app.quotas.name'), group('app.quotas.carryOver')]],
+    },
   ];
   for (const { path, rows } of forms) {
     for (const [width, height] of [
@@ -487,13 +491,15 @@ test('the administration’s long forms stand in two columns where there is room
       await page.setViewportSize({ width, height });
       await page.goto(path);
       await placeOf(rows[0]?.[0] as Locator);
-      const main = await placeOf(page.getByRole('main'));
+      const dialog = await placeOf(page.getByRole('dialog'));
       let under = 0;
       for (const [first, second] of rows) {
         const [left, right] = [await placeOf(first as Locator), await placeOf(second as Locator)];
         expect(right.top).toBe(left.top);
         expect(right.left).toBeGreaterThan(left.right);
-        expect(main.right - right.right).toBeLessThan(5);
+        // The two fill it but for its padding.
+        expect(left.left - dialog.left).toBeLessThan(40);
+        expect(dialog.right - right.right).toBeLessThan(40);
         expect(left.top).toBeGreaterThan(under);
         under = left.top;
       }

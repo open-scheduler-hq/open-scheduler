@@ -131,16 +131,17 @@ const PAGES: Record<string, Record<string, readonly Visit[]>> = {
     [`${ADMIN}/webhooks/:webhook?`]: ['', '/new', '/:webhook'].map((rest) => `${ADMIN}/webhooks${rest}`),
     [ADMIN]: [ADMIN],
     [`${ADMIN}/plugins/panels/:panel`]: [`${ADMIN}/plugins/panels/none`],
-    ...own(`${ADMIN}/advanced`, ['workspaces', 'workspaces/new', 'resource-types', 'resource-types/new']),
-    [`${ADMIN}/advanced/resource-types/:type`]: [`${ADMIN}/advanced/resource-types/:resourceType`],
-    ...own(`${ADMIN}/advanced`, ['resources', 'resources/new', 'resources/:resource']),
-    ...own(`${ADMIN}/advanced`, ['calendars', 'calendars/new', 'calendars/:calendar']),
+    ...own(`${ADMIN}/advanced`, ['workspaces', 'workspaces/new']),
+    ...over(`${ADMIN}/advanced/resource-types`, ':type', ':resourceType'),
+    ...over(`${ADMIN}/advanced/resources`, ':resource'),
+    ...over(`${ADMIN}/advanced/calendars`, ':calendar'),
   },
   'a workspace’s administration': {
     [WORKSPACE]: [WORKSPACE],
-    ...own(WORKSPACE, ['tree', 'booking-types', 'booking-types/new', 'booking-types/:type', 'quotas', 'quotas/new']),
-    ...own(WORKSPACE, ['quotas/:quota', 'blocked-periods', 'blocked-periods/new', 'blocked-periods/:period']),
-    ...own(WORKSPACE, ['assignments', 'data', 'qr', '*']),
+    ...own(WORKSPACE, ['tree', 'assignments', 'data', 'qr', '*']),
+    ...over(`${WORKSPACE}/booking-types`, ':type'),
+    ...over(`${WORKSPACE}/quotas`, ':quota'),
+    ...over(`${WORKSPACE}/blocked-periods`, ':period'),
     [`${WORKSPACE}/panels/:panel`]: [`${WORKSPACE}/panels/none`],
   },
   // The products' pages are the server's: `PRODUCTS` below.
@@ -182,6 +183,11 @@ const BASES: Record<string, string> = {
 /** Pages whose address is their route's, a `*` being one that isn't there. */
 function own(base: string, paths: readonly string[]): Record<string, readonly string[]> {
   return Object.fromEntries(paths.map((path) => [`${base}/${path}`, [`${base}/${path.replace('*', 'nowhere')}`]]));
+}
+
+/** A list whose address may go on: the list, its form for a new entry over it, and `one`'s form or page. */
+function over(list: string, last: string, one = last): Record<string, readonly string[]> {
+  return { [`${list}/${last}?`]: [list, `${list}/new`, `${list}/${one}`] };
 }
 
 /** Makes the sample: an organization with every product, people, bookings and one of everything an admin keeps. */

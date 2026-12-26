@@ -22,6 +22,24 @@ export async function openSection(page: Page, area: string, label: string, t: Te
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(t(label));
 }
 
+/** The dialog called `title` over a list or a page, once it is open: the page behind it has no roles. */
+export async function openedOver(page: Page, title: string): Promise<Locator> {
+  const dialog = page.getByRole('dialog', { name: title, exact: true });
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+/** The dialog has closed, and the page under it says `said`. */
+export async function closedSaying(page: Page, said: string): Promise<void> {
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByText(said, { exact: true })).toBeVisible();
+}
+
+/** What a person has before them: the open dialog, else the page's main part. */
+function front(page: Page): Locator {
+  return page.locator('main, [role="dialog"]').last();
+}
+
 /** Opens a row's folded actions, when they're folded: once the row is there, since a list comes after its heading. */
 export async function openRowActions(row: Locator): Promise<void> {
   await expect(row).toBeVisible();
@@ -37,16 +55,15 @@ export async function rowMenuEntry(row: Locator, name: string): Promise<Locator>
 }
 
 /**
- * The shown checkboxes and radios, of the open dialog or else in `main`, that don't sit beside their label: a box wider than
+ * The shown checkboxes and radios in `main`, or in the dialog over it, that don't sit beside their label: a box wider than
  * 32 px, or label text whose first line doesn't start just right of the box. Each as its label's text. The first
  * line is the first text after the box, measured on its own: an element around the text (a hint below it) is taller
  * than the line, and a label may wrap.
  */
 export function misplacedChoices(page: Page): Promise<string[]> {
-  return page.locator('main').evaluate((main) => {
+  return front(page).evaluate((main) => {
     const found: string[] = [];
-    const part = document.querySelector('.dialog') ?? main;
-    for (const input of part.querySelectorAll<HTMLInputElement>('input[type="checkbox"], input[type="radio"]')) {
+    for (const input of main.querySelectorAll<HTMLInputElement>('input[type="checkbox"], input[type="radio"]')) {
       const label = input.closest('label');
       // MUI's own input lies unseen over the box it draws, as large as what a finger may press.
       const drawn = getComputedStyle(input).opacity === '0' ? (input.nextElementSibling ?? input) : input;
@@ -71,11 +88,14 @@ export function misplacedChoices(page: Page): Promise<string[]> {
   });
 }
 
-/** The buttons, of the open dialog or else in `main`, that nothing styles, as their text: they have the browser's font, not the page's. */
+/**
+ * The buttons in `main`, or in the dialog over it, that nothing styles, as their text: they have the browser's font, not
+ * the page's.
+ */
 export function unstyledButtons(page: Page): Promise<string[]> {
-  return page.locator('main').evaluate((main) => {
+  return front(page).evaluate((main) => {
     const { fontFamily } = getComputedStyle(document.body);
-    return [...(document.querySelector('.dialog') ?? main).querySelectorAll('button')]
+    return [...main.querySelectorAll('button')]
       .filter((button) => getComputedStyle(button).fontFamily !== fontFamily)
       .map((button) => button.textContent?.trim() ?? '');
   });
