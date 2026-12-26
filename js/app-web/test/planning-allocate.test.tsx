@@ -246,8 +246,8 @@ describe('what the dry run says', () => {
       },
     });
     const { element, dialog } = await allocate(api, 'p-alice', '2027-03-15', '2027-03-18');
-    expect(await dialog.findByText('= 18 h against the budget, 182 h of it left.')).toBeTruthy();
-    expect(dialog.getByText('The budget counts working days; leave isn’t taken off.')).toBeTruthy();
+    expect(await dialog.findByText('= 18 h against the budget, 182 h left.')).toBeTruthy();
+    expect(dialog.getByText('The budget counts working days; leave isn’t subtracted.')).toBeTruthy();
     expect(dialog.getByText(/^Over 100% from Mar 16, 2027/)).toBeTruthy();
     expect(dialog.getByText(/^Alice is away from Mar 17, 2027/)).toBeTruthy();
     expectPlanningWords(element, 'en');

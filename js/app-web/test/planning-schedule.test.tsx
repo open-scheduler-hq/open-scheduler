@@ -340,7 +340,7 @@ describe('drawing', () => {
     renderApp('/o/a/planning', api);
     await screen.findByTestId('timeline');
     const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toMatch(/^The people couldn’t be read, so drawing can’t allocate yet\. ./);
+    expect(alert.textContent).toMatch(/^The people couldn’t be loaded, so you can’t allocate by drawing yet\. ./);
     draw('p-cleo', midnight('2027-03-15'), midnight('2027-03-18'));
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -494,7 +494,7 @@ describe('with nobody in People yet', () => {
       }),
     );
     await screen.findByTestId('timeline');
-    expect((await screen.findByRole('alert')).textContent).toMatch(/^The people couldn’t be read/);
+    expect((await screen.findByRole('alert')).textContent).toMatch(/^The people couldn’t be loaded/);
   });
 
   it('keeps the timeline while the people are read again, and says so once nobody is there', async () => {

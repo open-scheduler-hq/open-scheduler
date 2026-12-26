@@ -139,9 +139,9 @@ service, what someone needs to book it, and a day and times to "Book" it for. Fo
 what of it is on loan, what to hand over today, and "Take out of service". Times on it, and on a booking's own page,
 are in Equipment's time zone (the company's); the item's page names it when yours differs.
 
-**Reports** show, per category and item, the open hours (open and in service), the booked unit hours (two of five
-laptops booked for an hour make 2), and the use: the share of the open hours that was booked, or "Out of service" or
-"Closed" for an item with no open hours in the period. An item counts from the day it was added until its last day
+**Reports** show, per category and item, the open hours (open and in service), the booked hours of all units (two of
+five laptops booked for an hour make 2), and the use: the share of the open hours that was booked, or "Out of service"
+or "Closed" for an item with no open hours in the period. An item counts from the day it was added until its last day
 offered. A report covers at most 400 days; "Export CSV" saves it.
 
 ![Today at the desk: loans overdue, to hand over and due back today, and items out of service](../images/products/equipment-desk.png)

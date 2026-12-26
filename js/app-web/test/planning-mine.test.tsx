@@ -154,7 +154,7 @@ describe('My schedule', () => {
     expect(wednesday).toContain('Apollo');
     expect(wednesday).toContain('Cosmos');
     expect(wednesday).toContain('4 h');
-    expect(wednesday).toContain('10 h of 8: over');
+    expect(wednesday).toContain('10 h of 8 h: too much');
     expect(day('2027-03-10')?.getAttribute('aria-current')).toBe('date');
     expect(day('2027-03-09')?.getAttribute('aria-current')).toBeNull();
     // Away on Friday (leave), off at the weekend.
@@ -209,12 +209,12 @@ describe('My schedule', () => {
     const thursday = day('2027-03-11')?.textContent ?? '';
     expect(thursday).toContain('3 h');
     expect(thursday).toContain('2 h');
-    expect(overOn('2027-03-11')).toBe('5 h of 4: over');
+    expect(overOn('2027-03-11')).toBe('5 h of 4 h: too much');
   });
 
   it('says a day over in words, not by colour alone: two allocations of 6 and 4 on an 8-hour day', async () => {
     await open(world());
-    expect(overOn('2027-03-10')).toBe('10 h of 8: over');
+    expect(overOn('2027-03-10')).toBe('10 h of 8 h: too much');
     // The day's whole is said once: "of 8" holds it.
     expect(day('2027-03-10')?.textContent).not.toContain('in all');
     expect(overOn('2027-03-08')).toBeNull(); // 6 of 8
@@ -230,7 +230,7 @@ describe('My schedule', () => {
       const value = values[index];
       expect(overOn(date) !== null, date).toBe(value !== undefined && utilizationLevel(value) === 'over');
     });
-    expect(overOn('2027-03-08')).toBe('9 h of 8: over');
+    expect(overOn('2027-03-08')).toBe('9 h of 8 h: too much');
   });
 
   it('marks no day away as over, and gives it no hours: the person isn’t there', async () => {
@@ -282,6 +282,6 @@ describe('My schedule', () => {
     expect(await screen.findByRole('heading', { level: 2, name: 'Diese Woche' })).toBeTruthy();
     expect(screen.getByRole('heading', { level: 3, name: 'Montag, 8. März' })).toBeTruthy();
     expect(day('2027-03-13')?.textContent).toContain('Frei');
-    expect(overOn('2027-03-10')).toBe('10 Std. von 8: überplant');
+    expect(overOn('2027-03-10')).toBe('10 Std. von 8 Std.: überplant');
   });
 });

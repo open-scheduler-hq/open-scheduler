@@ -151,8 +151,8 @@ A team member sees the plan and their own My schedule, and can't allocate.
   working time.
 - **My schedule** shows each allocation's hours that day: its share of the person's day times that day's working
   hours, so 6 h a day of an 8-hour day shows 3 h on a 4-hour Friday. A day the Schedule's row shows over 100% says so
-  in words, such as "10 h of 8: over". Days off say "Day off"; a day away says "Away" and lists its projects without
-  hours.
+  in words, such as "10 h of 8 h: too much". Days off say "Day off"; a day away says "Away" and lists its projects
+  without hours.
 - **A project's page** shows its client, status, days, budget used and left, "Who's on it" with their allocations,
   and "Hours by week". Planners edit and archive it there. An archived project takes no new allocations and keeps its
   old ones. An allocation's own page shows its times in the plan's time zone, whoever reads it.
@@ -183,7 +183,7 @@ Settings are for planners.
   without one.
 - **Default allocation.** The hours a day a new project's allocations take unless the planner enters others: 4 at
   first. It applies to projects made from then on; existing projects keep theirs.
-- **The working day** shows read-only: "A working day here is 8 hours", from the first location's working week. It's
+- **The working day** shows read-only: "A working day here has 8 hours", from the first location's working week. It's
   changed under Locations.
 
 ## Notices and emails

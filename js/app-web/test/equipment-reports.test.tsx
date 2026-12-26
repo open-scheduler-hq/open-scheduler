@@ -252,7 +252,7 @@ describe('Reports', () => {
       'Category',
       'Item',
       'Open hours',
-      'Booked unit hours',
+      'Booked hours (all units)',
       'Use',
     ]);
     // Categories by name, each one's row first, then its items by name; the account isn't an item.
@@ -346,7 +346,7 @@ describe('Reports', () => {
     expect(downloads[0]?.name).toBe('equipment-2026-11-01-2026-11-30.csv');
     const text = new TextDecoder('utf-8', { ignoreBOM: true }).decode(await downloads[0]?.blob.arrayBuffer());
     expect(text.split('\r\n')).toEqual([
-      '\uFEFFCategory,Item,Open hours,Booked unit hours,Use (%)',
+      '\uFEFFCategory,Item,Open hours,Booked hours (all units),Use (%)',
       'Loan items,All items,320,480,50',
       'Loan items,Laptop,160,320,40',
       'Loan items,Projector,160,160,100',
@@ -365,7 +365,7 @@ describe('Reports', () => {
     await waitFor(() => expect(downloads).toHaveLength(1));
     const text = new TextDecoder('utf-8', { ignoreBOM: true }).decode(await downloads[0]?.blob.arrayBuffer());
     const [header, first, second] = text.split('\r\n');
-    expect(header).toBe('\uFEFFKategorie;Gegenstand;Geöffnete Stunden;Gebuchte Einheitenstunden;Auslastung (%)');
+    expect(header).toBe('\uFEFFKategorie;Gegenstand;Geöffnete Stunden;Gebuchte Stunden (alle Stücke);Auslastung (%)');
     expect(first).toBe('Instruments;Alle Gegenstände;320;40;12,5');
     expect(second).toBe('Instruments;Microscope;160;40;25');
     expect(forbiddenIn(text, 'de')).toEqual([]);

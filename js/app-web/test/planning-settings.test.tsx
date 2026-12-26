@@ -198,7 +198,9 @@ describe('the default allocation', () => {
     renderApp('/o/a/planning/settings', world({ plan: { hours_per_day: 7.5 } }));
     const allocation = within(await section());
     expect(
-      allocation.getByText('A working day here is 7.5 hours: the first location’s working week (Locations).'),
+      allocation.getByText(
+        'A working day here has 7.5 hours, as in the first location’s working week (see Locations).',
+      ),
     ).toBeTruthy();
     expect(allocation.getAllByRole('spinbutton')).toHaveLength(1);
   });
@@ -207,7 +209,7 @@ describe('the default allocation', () => {
     renderApp('/o/a/planning/settings', world({ can: { plan: false, roles: false, reports: false } }));
     const allocation = within(await section());
     expect(
-      allocation.getByText('A working day here is 8 hours: the first location’s working week (Locations).'),
+      allocation.getByText('A working day here has 8 hours, as in the first location’s working week (see Locations).'),
     ).toBeTruthy();
   });
 
@@ -251,7 +253,9 @@ describe('words', () => {
     // The Schedule is the "Einsatzplan" in German, as the server names the page.
     expect(screen.getByText(/in den Filtern des Einsatzplans/)).toBeTruthy();
     expect(
-      screen.getByText('Ein Arbeitstag hat hier 8 Stunden: die Arbeitswoche des ersten Standorts (Standorte).'),
+      screen.getByText(
+        'Ein Arbeitstag hat hier 8 Stunden, wie in der Arbeitswoche des ersten Standorts (siehe „Standorte“).',
+      ),
     ).toBeTruthy();
   });
 

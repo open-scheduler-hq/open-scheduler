@@ -121,8 +121,8 @@ describe('the list', () => {
     expect(read?.query.has('project')).toBe(false);
     expect(
       screen.getByText(
-        'Planned: the hours allocated from Mar 8, 2027 to Jun 6, 2027. Hours count each person’s working days, ' +
-          'holidays excluded; leave isn’t taken off.',
+        'Planned: the hours allocated from Mar 8, 2027 to Jun 6, 2027. Hours are counted on each person’s working ' +
+          'days, without public holidays. Leave isn’t subtracted.',
       ),
     ).toBeTruthy();
   });

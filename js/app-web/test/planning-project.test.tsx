@@ -193,12 +193,14 @@ describe('a project’s page', () => {
     expect(read?.query.get('step')).toBe('week');
     expect(screen.getByText('From Jan 4, 2027 to Jun 30, 2027.')).toBeTruthy();
     expect(
-      screen.getByText('Hours count each person’s working days, holidays excluded; leave isn’t taken off.'),
+      screen.getByText(
+        'Hours are counted on each person’s working days, without public holidays. Leave isn’t subtracted.',
+      ),
     ).toBeTruthy();
     expect(weekCell('2027-03-08', 'Week')).toBe('Mar 8, 2027');
     expect(weekCell('2027-03-08', 'Planned')).toBe('50 h');
     expect(weekCell('2027-03-15', 'Planned')).toBe('40 h');
-    expect(weekCell('2027-03-15', 'Of it tentative')).toBe('8 h');
+    expect(weekCell('2027-03-15', 'Of which tentative')).toBe('8 h');
     // Every week it was answered for has hours: nothing to say of the others.
     expect(screen.queryByText(/No hours planned/)).toBeNull();
   });
@@ -251,7 +253,7 @@ describe('a project’s page', () => {
     await open('bt-apollo', world({ plan: apollo({ start: '2027-01-04', end: '2028-02-29' }) }));
     await waitFor(() => expect(weekRow('2027-03-08')).not.toBeNull());
     const headers = [...(weekRow('2027-03-08')?.closest('table')?.querySelectorAll('th') ?? [])];
-    expect(headers.map((header) => header.textContent)).toEqual(['Week', 'Planned', 'Of it tentative']);
+    expect(headers.map((header) => header.textContent)).toEqual(['Week', 'Planned', 'Of which tentative']);
   });
 
   it('shows who’s on it, with their allocations and hours', async () => {
@@ -289,8 +291,8 @@ describe('a project’s page', () => {
     expect(read?.query.get('to')).toBe('2028-02-08');
     expect(
       screen.getByText(
-        'From Jan 4, 2027 to Feb 7, 2028: a view shows at most 400 days, and the project runs from Jan 4, 2027 ' +
-          'to Feb 29, 2028. Used and left count all of it.',
+        'From Jan 4, 2027 to Feb 7, 2028. That is only part of the project, which runs from Jan 4, 2027 to ' +
+          'Feb 29, 2028. The hours used and left are those of the whole project.',
       ),
     ).toBeTruthy();
     expect(await screen.findByText('150 h used of 200 h, 50 h left.')).toBeTruthy();
@@ -336,7 +338,7 @@ describe('a project’s page', () => {
     );
     expect(screen.getByText('No hours planned from Dec 14, 2026 to Sep 5, 2027.')).toBeTruthy();
     expect(screen.queryByRole('table', { name: 'Hours by week' })).toBeNull();
-    expect(screen.getByText('No one is planned on it in this range.')).toBeTruthy();
+    expect(screen.getByText('No one is planned on it in this period.')).toBeTruthy();
   });
 
   it('says a project the plan doesn’t have doesn’t exist', async () => {

@@ -142,7 +142,7 @@ describe('My leave', () => {
 
   it('says so with nothing planned, in German too', async () => {
     renderApp('/o/a/leave', world({ language: 'de' }, []));
-    expect(await screen.findByText('In den nächsten 400 Tagen ist nichts geplant.')).toBeTruthy();
+    expect(await screen.findByText('Nichts geplant.')).toBeTruthy();
     // The page's own button, and the one where the list would be.
     expect(screen.getAllByRole('button', { name: 'Urlaub beantragen' })).toHaveLength(2);
     expectLeaveWords(screen.getByRole('main'));

@@ -4,7 +4,7 @@
  * a day without working time in their calendar (a weekend, a holiday) is off, and one they're away all of (leave) says
  * so. The hours are the engine's, as the Schedule's strip counts them (M5 spec §13.2): an amount's share of the
  * person's capacity times the day's working hours, so 6 of 8 is 3 h on a 4-hour Friday. A day the strip shows over
- * 100 % says so in words: "10 h of 8: over". The days come from the plan's utilization by day; an account that is
+ * 100 % says so in words: "10 h of 8 h: too much". The days come from the plan's utilization by day; an account that is
  * nobody in People is told so.
  */
 import Box from '@mui/material/Box';

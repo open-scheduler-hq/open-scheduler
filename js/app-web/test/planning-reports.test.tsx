@@ -280,14 +280,14 @@ const t = (code: string, params?: Record<string, unknown>) =>
     'app.planning.reports.noTeam': 'No team',
     'app.planning.reports.noJobRole': 'No job role',
     'app.planning.reports.utilizationPercent': 'Utilization (%)',
-    'app.planning.reports.tentativePercent': 'Of it tentative (%)',
+    'app.planning.reports.tentativePercent': 'Of which tentative (%)',
     'app.planning.reports.away': 'Away',
     'app.planning.reports.project': 'Project',
     'app.planning.reports.client': 'Client',
     'app.planning.reports.status': 'Status',
     'app.planning.reports.budgetHours': 'Budget (h)',
     'app.planning.reports.plannedHours': 'Planned (h)',
-    'app.planning.reports.tentativeHours': 'Of it tentative (h)',
+    'app.planning.reports.tentativeHours': 'Of which tentative (h)',
     'app.planning.reports.projects': 'Projects',
     'app.planning.shared.noClient': 'No client',
     'app.planning.shared.status.active': 'Active',
@@ -303,7 +303,7 @@ describe('utilizationCsv', () => {
     const lines = utilizationLines(utilizationOut(values), rows, 'people', '2027-03-01', 'en');
     const csv = utilizationCsv(lines, MARCH_WEEKS, 'week', 'people', 'en', t);
     expect(csv.split('\r\n')).toEqual([
-      'Person,Team,Job role,Utilization (%),Of it tentative (%),2027-03-01,2027-03-08,2027-03-15,2027-03-22,2027-03-29',
+      'Person,Team,Job role,Utilization (%),Of which tentative (%),2027-03-01,2027-03-08,2027-03-15,2027-03-22,2027-03-29',
       // Sorted as the page sorts names: punctuation first.
       `"'=HYPERLINK(""x"")",'@team,,0,,0,0,0,0,0`,
       'Alice,Engineering,Engineer,68.3,0,0,95,110,Away,',
@@ -318,7 +318,7 @@ describe('utilizationCsv', () => {
     const lines = utilizationLines(utilizationOut(MARCH), ROWS, 'teams', '2027-03-01', 'de');
     const csv = utilizationCsv(lines, MARCH_WEEKS, 'month', 'teams', 'de', t);
     expect(csv.split('\r\n').slice(0, 3)).toEqual([
-      'Team;People;Utilization (%);Of it tentative (%);2027-03;2027-03;2027-03;2027-03;2027-03',
+      'Team;People;Utilization (%);Of which tentative (%);2027-03;2027-03;2027-03;2027-03;2027-03',
       'Design;1;10,9;0;0;50;0;0;0',
       'Engineering;2;48,1;19,6;0;80;90;0;0',
     ]);
@@ -380,12 +380,12 @@ describe('projectLines and clientLines', () => {
     });
     const projects = projectLines(hours, plan);
     expect(projectsCsv(projects, MARCH_WEEKS, 'week', 'de', t).split('\r\n').slice(0, 3)).toEqual([
-      'Project;Client;Status;Budget (h);Planned (h);Of it tentative (h);2027-03-01;2027-03-08;2027-03-15;2027-03-22;2027-03-29',
+      'Project;Client;Status;Budget (h);Planned (h);Of which tentative (h);2027-03-01;2027-03-08;2027-03-15;2027-03-22;2027-03-29',
       "Apollo;'+Acme;Active;200;178,25;0;0;50,25;64;64;0",
       'Borealis;Globex;Tentative;120;20;20;0;10;10;0;0',
     ]);
     expect(clientsCsv(clientLines(projects, plan), MARCH_WEEKS, 'week', 'en', t).split('\r\n')).toEqual([
-      'Client,Projects,Planned (h),Of it tentative (h),2027-03-01,2027-03-08,2027-03-15,2027-03-22,2027-03-29',
+      'Client,Projects,Planned (h),Of which tentative (h),2027-03-01,2027-03-08,2027-03-15,2027-03-22,2027-03-29',
       "'+Acme,1,178.25,0,0,50.25,64,64,0",
       'Globex,1,20,20,0,10,10,0,0',
       'No client,1,8,0,0,8,0,0,0',
@@ -490,7 +490,7 @@ describe('the Reports page', () => {
     ]);
   });
 
-  it('lists planned hours per project and per client, and says leave isn’t taken off', async () => {
+  it('lists planned hours per project and per client, and says leave isn’t subtracted', async () => {
     renderApp('/o/a/planning/reports', world());
     expect(rowsOf(await table('Planned hours per project'))).toEqual([
       ['Apollo', 'Acme', 'Active', '200 h', '178 h', '0 h'],
@@ -505,7 +505,7 @@ describe('the Reports page', () => {
       ['Globex', '1', '20 h', '20 h'],
       ['No client', '1', '8 h', '0 h'],
     ]);
-    expect(screen.getByText(/leave isn’t taken off/)).toBeTruthy();
+    expect(screen.getByText(/leave isn’t subtracted/)).toBeTruthy();
   });
 
   it('downloads each as a CSV file named for the period', async () => {

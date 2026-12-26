@@ -806,7 +806,7 @@ describe('for desk staff', () => {
     expect(release.checked).toBe(true);
     fireEvent.change(desk.getByLabelText('A problem with it (optional)'), { target: { value: 'Muddy' } });
     fireEvent.click(desk.getByRole('button', { name: 'Confirm return' }));
-    expect(await desk.findByText('Nothing of it is on loan.')).toBeTruthy();
+    expect(await desk.findByText('Not on loan.')).toBeTruthy();
     const returned = sent(api.requests, 'POST', '/api/v1/bookings/b-bob/return');
     expect(returned.map((request) => request.body)).toEqual([{ comment: 'Muddy', release: true }]);
     expect(sent(api.requests, 'POST', '/api/v1/plugins/products/equipment/items/r-tripods/out-of-service')).toEqual([]);
@@ -819,7 +819,7 @@ describe('for desk staff', () => {
     expect(desk.getByText('Everyone who can see this item can read this.')).toBeTruthy();
     fireEvent.change(desk.getByLabelText('Note on the item (optional)'), { target: { value: 'A leg is bent' } });
     fireEvent.click(desk.getByRole('button', { name: 'Confirm return' }));
-    expect(await desk.findByText('Nothing of it is on loan.')).toBeTruthy();
+    expect(await desk.findByText('Not on loan.')).toBeTruthy();
     const returned = sent(api.requests, 'POST', '/api/v1/bookings/b-bob/return');
     const taken = sent(api.requests, 'POST', '/api/v1/plugins/products/equipment/items/r-tripods/out-of-service');
     expect(taken.map((request) => request.body)).toEqual([{ amount: 1, note: 'A leg is bent' }]);
@@ -844,7 +844,7 @@ describe('for desk staff', () => {
       'It’s returned, but Tripod is still in service: This is already out of service in that time.',
     );
     fireEvent.click(desk.getByRole('button', { name: 'Take it out of service' }));
-    expect(await desk.findByText('Nothing of it is on loan.')).toBeTruthy();
+    expect(await desk.findByText('Not on loan.')).toBeTruthy();
     expect(sent(api.requests, 'POST', '/api/v1/bookings/b-bob/return')).toHaveLength(1);
     expect(tries).toBe(2);
   });

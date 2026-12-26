@@ -229,7 +229,7 @@ describe('Reports', () => {
     const training = { ...VACATION_DAYS, id: 'q-training', name: 'Training days', booking_type_ids: ['t-unpaid'] };
     renderApp('/o/a/leave/reports', world([ALICE], { quotas: [VACATION_DAYS, training] }));
     expect(await screen.findAllByRole('link', { name: 'Alice' })).toHaveLength(2);
-    expect(headers()[2]).toBe('Counts as');
+    expect(headers()[2]).toBe('Type of allowance');
     expect(screen.getByText('Training days')).toBeTruthy();
   });
 

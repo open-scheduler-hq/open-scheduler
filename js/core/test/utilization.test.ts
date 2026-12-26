@@ -176,7 +176,7 @@ describe('utilizationAlt (a cell in words, for who can’t see its colour or tex
     expect(utilizationAlt(de, 'Bob', 'Do., 10. Dez.', AWAY, 'away')).toBe('Bob, Do., 10. Dez.: Abwesend');
     const maybe = { ...working(8, 8, 4), tentative: 1 };
     expect(utilizationAlt(en, 'Bob', 'Thu, Dec 10', maybe, 'calm')).toBe(
-      'Bob, Thu, Dec 10: 50% booked, 25% of it tentative',
+      'Bob, Thu, Dec 10: 50% booked, of which 25% tentative',
     );
     expect(utilizationAlt(de, 'Bob', 'Do., 10. Dez.', maybe, 'calm')).toBe(
       'Bob, Do., 10. Dez.: 50\u00a0% gebucht, davon 25\u00a0% vorläufig',
