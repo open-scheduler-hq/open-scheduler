@@ -224,8 +224,8 @@ describe.each(Object.keys(PAGES) as (keyof typeof PAGES)[])('on %s page', (which
       await waitFor(() => expect(button.disabled).toBe(false));
       return button;
     };
+    const [old] = rows(); // before the dialog, which hides the page
     const first = await all();
-    const [old] = rows();
     change();
     fireEvent.click(first);
     expect(await screen.findByText(SAID)).toBeTruthy();
