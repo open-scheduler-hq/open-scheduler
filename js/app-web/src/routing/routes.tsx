@@ -12,7 +12,6 @@ import {
   BlockedPeriodsPage,
   BookingTypePage,
   BookingTypesPage,
-  CalendarPage,
   CalendarsPage,
   DataPage,
   GroupPage,
@@ -26,19 +25,14 @@ import {
   MembersPage,
   NewBlockedPeriodPage,
   NewBookingTypePage,
-  NewCalendarPage,
   NewQuotaPage,
-  NewResourcePage,
-  NewResourceTypePage,
   NewWorkspacePage,
   OrganizationAiPage,
   OrganizationPage,
   QrSheetPage,
   QuotaPage,
   QuotasPage,
-  ResourcePage,
   ResourcesPage,
-  ResourceTypePage,
   ResourceTypesPage,
   RolesPage,
   TenantPanelPage,
@@ -214,24 +208,9 @@ export function AppRoutes() {
                 <Route path="panels/:panel" element={<PerItem param="panel" page={<WorkspacePanelPage />} />} />
                 <Route path="*" element={<NotFound />} />
               </Route>
-              <Route path="advanced/resource-types" element={tenant(<ResourceTypesPage />)} />
-              <Route path="advanced/resource-types/new" element={tenant(<NewResourceTypePage />)} />
-              <Route
-                path="advanced/resource-types/:type"
-                element={tenant(<PerItem param="type" page={<ResourceTypePage />} />)}
-              />
-              <Route path="advanced/resources" element={tenant(<ResourcesPage />)} />
-              <Route path="advanced/resources/new" element={tenant(<NewResourcePage />)} />
-              <Route
-                path="advanced/resources/:resource"
-                element={tenant(<PerItem param="resource" page={<ResourcePage />} />)}
-              />
-              <Route path="advanced/calendars" element={tenant(<CalendarsPage />)} />
-              <Route path="advanced/calendars/new" element={tenant(<NewCalendarPage />)} />
-              <Route
-                path="advanced/calendars/:calendar"
-                element={tenant(<PerItem param="calendar" page={<CalendarPage />} />)}
-              />
+              <Route path="advanced/resource-types/:type?" element={tenant(<ResourceTypesPage />)} />
+              <Route path="advanced/resources/:resource?" element={tenant(<ResourcesPage />)} />
+              <Route path="advanced/calendars/:calendar?" element={tenant(<CalendarsPage />)} />
               <Route path="webhooks/:webhook?" element={tenant(<Webhooks />)} />
               <Route path="plugins" element={tenant(<AdminPluginsPage />)} />
               <Route

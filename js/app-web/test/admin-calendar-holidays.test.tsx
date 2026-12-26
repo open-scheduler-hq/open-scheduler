@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { adminApi, calendarOut, page, sent } from './admin';
 import { choose, mouse } from './controls';
 import { type Handler, json, problem } from './fake-api';
+import { closedSaying } from './over-list';
 import { renderApp, sessionOut } from './render';
 
 const OFFICE = calendarOut({
@@ -217,8 +218,9 @@ describe('a calendar’s exceptions', () => {
       target: { value: 'Office 4' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await screen.findByText('Saved.');
-    fireEvent.change(within(screen.getByRole('group', { name: 'Exception 1' })).getByLabelText('Name'), {
+    await closedSaying('Saved.', 'Office');
+    fireEvent.click(screen.getByRole('link', { name: 'Office' }));
+    fireEvent.change(within(await screen.findByRole('group', { name: 'Exception 1' })).getByLabelText('Name'), {
       target: { value: 'Heiligabend' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));

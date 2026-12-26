@@ -1,14 +1,14 @@
 /**
- * The calendars: the list, a new calendar's defaults, its parent and time zone, the
- * three ways of working weeks, the week patterns and their hours, the refusals at their fields, and editing one.
+ * The calendars: the list, a new calendar's defaults, its parent and time zone, the three ways of working weeks, the
+ * week patterns and their hours, the refusals at their fields, and editing one. The form is over the list.
  */
 
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { adminApi, calendarOut, page, sent } from './admin';
-import { wayBack } from './back';
 import { choose, mouse, setDay, setTime } from './controls';
 import { type Handler, json, problem, refused } from './fake-api';
+import { closedSaying, opened } from './over-list';
 import { mediaOf } from './pointer';
 import { renderApp, sessionOut } from './render';
 
@@ -97,14 +97,24 @@ describe('the calendars', () => {
     );
   });
 
-  it('starts a new one with its own weeks, Monday to Friday 9 to 5, in the browser’s zone, and opens it', async () => {
-    const fake = creating();
+  it('starts a new one with its own weeks, Monday to Friday 9 to 5, in the browser’s zone, and lists it', async () => {
+    const list = [...CALENDARS];
+    const fake = api({
+      'GET /api/v1/calendars': () => page(list),
+      'POST /api/v1/calendars': (request) => {
+        const made = calendarOut({ id: 'c-new', ...(request.body as { name: string }) });
+        list.push(made);
+        return json(made, 201);
+      },
+    });
     const app = await newCalendar(fake);
+    expect(await opened('New calendar')).toBeTruthy();
     expect((screen.getByLabelText('Its own working weeks') as HTMLInputElement).checked).toBe(true);
     expect((screen.getByLabelText('Time zone') as HTMLSelectElement).value).toBe('Europe/Berlin');
     expect(pattern('Always').queryByLabelText('From')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Create calendar' }));
-    await waitFor(() => expect(app.location()).toBe('/o/a/admin/advanced/calendars/c-new'));
+    await closedSaying('Added Office 2.', 'Office 2');
+    expect(app.location()).toBe('/o/a/admin/advanced/calendars');
     expect(created(fake)).toEqual({
       name: 'Office 2',
       description: null,
@@ -332,26 +342,66 @@ describe('the calendars', () => {
     expect([...parent.options].map((option) => option.text)).toEqual(['None', 'Lab', 'Night shift']);
   });
 
-  it('sends only what changed and starts again from the answer', async () => {
+  it('opens one over the list, sends only what changed, and starts again from what is stored', async () => {
     let stored = OFFICE;
     const fake = api({
+      'GET /api/v1/calendars': () => page([stored, LAB]),
       'GET /api/v1/calendars/{calendar_id}': () => json(stored),
       'PATCH /api/v1/calendars/{calendar_id}': (request) => {
         stored = { ...stored, ...(request.body as object) };
         return json(stored);
       },
     });
-    renderApp('/o/a/admin/advanced/calendars/c-office', fake);
-    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Office hours' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(document.activeElement?.textContent).toBe('Saved.'));
-    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Office' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(sent(fake.requests, 'PATCH', '/api/v1/calendars/c-office')).toHaveLength(2));
+    const app = renderApp('/o/a/admin/advanced/calendars', fake);
+    const rename = async (from: string, to: string) => {
+      const row = await screen.findByRole('link', { name: from });
+      row.focus();
+      fireEvent.click(row);
+      expect(await opened(`Edit ${from}`)).toBeTruthy();
+      expect(app.location()).toBe('/o/a/admin/advanced/calendars/c-office');
+      expect(row.isConnected).toBe(true); // the list is under it
+      fireEvent.change(await screen.findByLabelText('Name'), { target: { value: to } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await closedSaying('Saved.', to);
+      expect(app.location()).toBe('/o/a/admin/advanced/calendars');
+    };
+    await rename('Office', 'Office hours');
+    await rename('Office hours', 'Office');
     expect(sent(fake.requests, 'PATCH', '/api/v1/calendars/c-office').map((request) => request.body)).toEqual([
       { name: 'Office hours' },
       { name: 'Office' },
     ]);
+  });
+
+  it('sends nothing for a form in which nothing was changed, and goes back to the row', async () => {
+    const fake = api();
+    renderApp('/o/a/admin/advanced/calendars', fake);
+    const row = await screen.findByRole('link', { name: 'Office' });
+    row.focus();
+    fireEvent.click(row);
+    await screen.findByLabelText('Name');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await closedSaying('Nothing changed.', 'Office');
+    expect(fake.requests.filter((request) => request.method === 'PATCH')).toEqual([]);
+  });
+
+  it('says so over the list when a calendar was deleted meanwhile', async () => {
+    let list = CALENDARS;
+    renderApp(
+      '/o/a/admin/advanced/calendars',
+      api({
+        'GET /api/v1/calendars': () => page(list),
+        'PATCH /api/v1/calendars/{calendar_id}': () => {
+          list = [LAB, NIGHT];
+          return refused(404, 'not_found');
+        },
+      }),
+    );
+    fireEvent.click(await screen.findByRole('link', { name: 'Office' }));
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Office 3' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await closedSaying('This calendar is gone.');
+    expect(screen.queryByRole('link', { name: 'Office' })).toBeNull();
   });
 
   it.each([
@@ -428,9 +478,12 @@ describe('the calendars', () => {
     ).toBeTruthy();
   });
 
-  it('says a calendar that’s gone is gone', async () => {
-    renderApp('/o/a/admin/advanced/calendars/c-nope', api());
-    expect(await screen.findByText('This calendar is gone.')).toBeTruthy();
-    expect(wayBack('Back to Calendars')).toBe('/o/a/admin/advanced/calendars');
+  it('says a calendar that’s gone is gone, over the list', async () => {
+    const app = renderApp('/o/a/admin/advanced/calendars/c-nope', api());
+    const dialog = await opened('Calendars');
+    expect(await within(dialog).findByText('This calendar is gone.')).toBeTruthy();
+    fireEvent.click(within(dialog).getAllByRole('button', { name: 'Close' })[0] as HTMLElement);
+    expect(await screen.findByRole('link', { name: 'Office' })).toBeTruthy();
+    expect(app.location()).toBe('/o/a/admin/advanced/calendars');
   });
 });

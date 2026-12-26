@@ -1,11 +1,11 @@
-/** The resource types: the list, a new one, editing one, deleting, and the refusals. */
+/** The resource types: the list, a new one and editing one in a dialog over it, deleting, and the refusals. */
 
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { adminApi, calendarOut, page, resourceTypeOut, sent } from './admin';
-import { wayBack } from './back';
 import { choose, mouse } from './controls';
 import { type Handler, json, problem, refused } from './fake-api';
+import { closedSaying, opened, openRow } from './over-list';
 import { renderApp, sessionOut } from './render';
 
 const ROOM_FIELD = { key: 'room', label: 'Room', type: 'text', required: false, private: false };
@@ -96,14 +96,18 @@ describe('the resource types', () => {
     expect(cells(rowOf('Room'))[1]).toBe('Plätze');
   });
 
-  it('creates one with its unit in English and German, and opens it', async () => {
+  it('creates one with its unit in English and German, and lists it', async () => {
+    const list = [...TYPES];
     const fake = api({
-      'POST /api/v1/resource-types': (request) =>
-        json(resourceTypeOut({ id: 'rt-new', ...(request.body as { name: string }) }), 201),
-      'GET /api/v1/resource-types/{resource_type_id}': () =>
-        json(resourceTypeOut({ id: 'rt-new', name: 'Microscope' })),
+      'GET /api/v1/resource-types': () => page(list),
+      'POST /api/v1/resource-types': (request) => {
+        const made = resourceTypeOut({ id: 'rt-new', ...(request.body as { name: string }) });
+        list.push(resourceTypeOut({ id: made.id, name: made.name }));
+        return json(made, 201);
+      },
     });
     const app = renderApp('/o/a/admin/advanced/resource-types/new', fake);
+    expect(await opened('New resource type')).toBeTruthy();
     fireEvent.change(await screen.findByLabelText('Name'), { target: { value: ' Microscope ' } });
     expect(unitValues()).toEqual(['units', 'unit', 'Stück', '']);
     setUnit('English', 'slots');
@@ -111,7 +115,8 @@ describe('the resource types', () => {
     setUnit('German', 'Termine');
     fireEvent.change(screen.getByLabelText('Default capacity'), { target: { value: '2.5' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create resource type' }));
-    await waitFor(() => expect(app.location()).toBe('/o/a/admin/advanced/resource-types/rt-new'));
+    await closedSaying('Added Microscope.', 'Microscope');
+    expect(app.location()).toBe('/o/a/admin/advanced/resource-types');
     expect(sent(fake.requests, 'POST', '/api/v1/resource-types')[0]?.body).toEqual({
       name: 'Microscope',
       capacity_unit: { en: { one: 'slot', other: 'slots' }, de: 'Termine' },
@@ -160,7 +165,8 @@ describe('the resource types', () => {
     fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Hall' } });
     expect(unitValues()).toEqual(['seats', '', '', '']);
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await screen.findByText('Saved.');
+    await closedSaying('Saved.', 'Room');
+    await openRow('Room');
     setUnit('German', 'Plätze');
     setUnit('German, for exactly 1', 'Platz');
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -221,20 +227,27 @@ describe('the resource types', () => {
     ]);
   });
 
-  it('sends only what changed, takes the answer as its start, and says it’s saved', async () => {
+  it('opens one over the list, sends only what changed, and starts again from what is stored', async () => {
     let stored = TYPES[0];
     const fake = api({
+      'GET /api/v1/resource-types': () => page([stored]),
       'GET /api/v1/resource-types/{resource_type_id}': () => json(stored),
       'PATCH /api/v1/resource-types/{resource_type_id}': (request) => {
         stored = { ...stored, ...(request.body as object) } as typeof stored;
         return json(stored);
       },
     });
-    renderApp('/o/a/admin/advanced/resource-types/rt-person', fake);
-    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'People' } });
+    const app = renderApp('/o/a/admin/advanced/resource-types', fake);
+    const list = await table();
+    await openRow('Person');
+    expect(app.location()).toBe('/o/a/admin/advanced/resource-types/rt-person');
+    expect(list.isConnected).toBe(true); // under the dialog
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'People' } });
     fireEvent.change(screen.getByLabelText('Calendar'), { target: { value: 'c-lab' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(document.activeElement?.textContent).toBe('Saved.'));
+    await closedSaying('Saved.', 'People');
+    expect(app.location()).toBe('/o/a/admin/advanced/resource-types');
+    await openRow('People');
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Person' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(sent(fake.requests, 'PATCH', '/api/v1/resource-types/rt-person')).toHaveLength(2));
@@ -256,7 +269,8 @@ describe('the resource types', () => {
     fireEvent.click(required);
     fireEvent.click(required);
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await screen.findByText('Saved.');
+    await closedSaying('Saved.', 'Device');
+    await openRow('Device');
     fireEvent.click(within(screen.getByRole('group', { name: 'Field 1' })).getByLabelText('Required'));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(sent(fake.requests, 'PATCH', '/api/v1/resource-types/rt-device')).toHaveLength(2));
@@ -268,10 +282,10 @@ describe('the resource types', () => {
 
   it('says when nothing changed', async () => {
     const fake = api();
-    renderApp('/o/a/admin/advanced/resource-types/rt-person', fake);
-    await screen.findByLabelText('Name');
+    renderApp('/o/a/admin/advanced/resource-types', fake);
+    await openRow('Person');
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(await screen.findByText('Nothing changed.')).toBeTruthy();
+    await closedSaying('Nothing changed.', 'Person');
     expect(sent(fake.requests, 'PATCH', '/api/v1/resource-types/rt-person')).toHaveLength(0);
   });
 
@@ -362,10 +376,30 @@ describe('the resource types', () => {
     expect(screen.getByText('No resource types yet.')).toBeTruthy();
   });
 
-  it('says a type that’s gone is gone', async () => {
-    renderApp('/o/a/admin/advanced/resource-types/rt-nope', api());
-    expect(await screen.findByText('This resource type is gone.')).toBeTruthy();
-    expect(wayBack('Back to Resource types')).toBe('/o/a/admin/advanced/resource-types');
+  it('says a type that’s gone is gone, over the list', async () => {
+    const app = renderApp('/o/a/admin/advanced/resource-types/rt-nope', api());
+    const dialog = await opened('Resource types');
+    expect(await within(dialog).findByText('This resource type is gone.')).toBeTruthy();
+    fireEvent.click(within(dialog).getAllByRole('button', { name: 'Close' })[0] as HTMLElement);
+    expect(await table()).toBeTruthy();
+    expect(app.location()).toBe('/o/a/admin/advanced/resource-types');
+  });
+
+  it('says so over the list when a type was deleted while it was open', async () => {
+    let list = TYPES;
+    const fake = api({
+      'GET /api/v1/resource-types': () => page(list),
+      'PATCH /api/v1/resource-types/{resource_type_id}': () => {
+        list = TYPES.slice(1);
+        return refused(404, 'not_found');
+      },
+    });
+    renderApp('/o/a/admin/advanced/resource-types', fake);
+    await openRow('Person');
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'People' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await closedSaying('This resource type is gone.');
+    expect(screen.queryByRole('link', { name: 'Person' })).toBeNull();
   });
 
   it('shows a refusal in core’s words, without the line about giving roles', async () => {

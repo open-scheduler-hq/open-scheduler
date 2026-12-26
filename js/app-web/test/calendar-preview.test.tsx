@@ -1,13 +1,14 @@
 /**
  * A calendar's month preview: `daysOf` places the answer's UTC
- * instants in the answer's time zone, never the browser's; the table, the months, and a reread after a save.
+ * instants in the answer's time zone, never the browser's; the table and the months, in a dialog over the calendars.
  */
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { daysOf } from '../src/admin/calendar-preview';
 import type { WorkingTimeOut } from '../src/api/types';
 import { adminApi, calendarOut, page, sent } from './admin';
 import { type Handler, json } from './fake-api';
+import { opened } from './over-list';
 import { renderApp } from './render';
 
 const ZONE = process.env.TZ;
@@ -113,14 +114,12 @@ describe('daysOf', () => {
   });
 });
 
-describe('the preview on a calendar’s page', () => {
+describe('a calendar’s working hours, from its row', () => {
   const OFFICE = calendarOut({ id: 'c-office', name: 'Office' });
 
   function api(routes: Record<string, Handler> = {}) {
     return adminApi({
       'GET /api/v1/calendars': () => page([OFFICE]),
-      'GET /api/v1/calendars/{calendar_id}': () => json(OFFICE),
-      'GET /api/v1/holidays/countries': () => json([]),
       'GET /api/v1/calendars/{calendar_id}/working-time': (request) =>
         request.query.get('from') === '2026-02-28T00:00:00Z'
           ? json(
@@ -139,18 +138,21 @@ describe('the preview on a calendar’s page', () => {
               ),
             )
           : json(answer('Europe/Berlin', [])),
-      'PATCH /api/v1/calendars/{calendar_id}': (request) => json({ ...OFFICE, ...(request.body as object) }),
       ...routes,
     });
   }
 
   afterEach(() => vi.useRealTimers());
 
-  it('shows the month’s hours and reasons, reads the next month, and reads again after a save', async () => {
+  it('shows the month’s hours and reasons, reads the next month, and reads again when it is opened again', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-03-15T12:00:00Z'));
     const fake = api();
-    renderApp('/o/a/admin/advanced/calendars/c-office', fake);
+    renderApp('/o/a/admin/advanced/calendars', fake);
+    const button = await screen.findByRole('button', { name: 'Working hours' });
+    button.focus();
+    fireEvent.click(button);
+    expect(await opened('Working hours of Office')).toBeTruthy();
     const table = await screen.findByRole('table', { name: 'March 2026' });
     const rows = within(table).getAllByRole('row').slice(1);
     expect(rows).toHaveLength(31);
@@ -170,12 +172,11 @@ describe('the preview on a calendar’s page', () => {
     expect(reads().at(-1)?.query.get('from')).toBe('2026-03-31T00:00:00Z');
     expect(reads().at(-1)?.query.get('to')).toBe('2026-05-02T00:00:00Z');
     const before = reads().length;
-    fireEvent.change(screen.getByLabelText('Name', { selector: 'input[name="name"]' }), {
-      target: { value: 'Office 5' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await screen.findByText('Saved.');
-    await waitFor(() => expect(reads().length).toBe(before + 1));
-    expect(reads().at(-1)?.query.get('from')).toBe('2026-03-31T00:00:00Z');
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(button);
+    fireEvent.click(button);
+    await screen.findByRole('table', { name: 'March 2026' });
+    expect(reads().length).toBe(before + 1);
   });
 });

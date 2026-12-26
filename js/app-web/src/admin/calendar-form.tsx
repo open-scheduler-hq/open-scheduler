@@ -1,19 +1,17 @@
 /**
- * A calendar's form: name, description, parent (none, or another calendar,
- * never itself), time zone (required without a parent, else it may inherit the parent's), and its working weeks in one
- * of three ways: its own patterns, the parent's (with a parent), or around the clock (without one); the last two send
- * `weeks: []`. A new calendar without a parent starts with its own weeks, Monday to Friday 9 to 5, in the browser's
- * time zone; picking a parent for it switches to the parent's weeks and zone. A saved calendar's form sends only the
- * parts that changed, and starts again from the server's answer. Where there is room, the public holidays and the
- * exceptions stand beside the rest.
+ * A calendar's fields: name, description, parent (none, or another calendar, never itself), time zone (required
+ * without a parent, else it may inherit the parent's), and its working weeks in one of three ways: its own patterns,
+ * the parent's (with a parent), or around the clock (without one); the last two send `weeks: []`. A new calendar
+ * without a parent starts with its own weeks, Monday to Friday 9 to 5, in the browser's time zone; picking a parent for
+ * it switches to the parent's weeks and zone. Of a saved calendar only the parts that changed are sent. Where there is
+ * room, the public holidays and the exceptions stand beside the rest.
  */
 import Box from '@mui/material/Box';
 import { useState } from 'react';
 import type { CalendarIn, CalendarOut, CalendarPatch } from '../api/types';
 import { useI18n } from '../i18n/provider';
 import { Field, FieldGroup, SelectField, TextAreaField } from '../ui/field';
-import { Form } from '../ui/form';
-import { FormColumns, FormPart, LongForm } from '../ui/form-columns';
+import { FormColumns, FormPart } from '../ui/form-columns';
 import { ChoiceLine, ChoiceList } from './choices';
 import { ExceptionsEditor, exceptionsOf, normalExceptions } from './exceptions-editor';
 import { HolidaysEditor, holidaysOf, normalHolidays } from './holidays-editor';
@@ -60,44 +58,12 @@ export function calendarChanges(stored: CalendarOut, body: CalendarIn): Calendar
   return changes;
 }
 
-function modeOf(calendar: CalendarOut | undefined): WeeksMode {
+function modeOf(calendar: CalendarOut | null): WeeksMode {
   if (!calendar || calendar.weeks.length > 0) return 'own';
   return calendar.parent_id ? 'inherit' : 'always';
 }
 
-export function CalendarForm(props: {
-  calendar?: CalendarOut;
-  calendars: readonly CalendarOut[];
-  submit: string;
-  /** Sends the body (the whole calendar for a new one; what changed for a saved one) and gives the server's answer. */
-  onSave(body: CalendarIn | CalendarPatch): Promise<CalendarOut>;
-}) {
-  const [base, setBase] = useState(props.calendar);
-  const [round, setRound] = useState(0);
-  return (
-    <CalendarFields
-      key={round}
-      calendar={base}
-      calendars={props.calendars}
-      submit={props.submit}
-      onSave={async (body) => {
-        const answer = await props.onSave(body);
-        if (base) {
-          setBase(answer);
-          setRound((value) => value + 1);
-        }
-        return answer;
-      }}
-    />
-  );
-}
-
-function CalendarFields(props: {
-  calendar?: CalendarOut;
-  calendars: readonly CalendarOut[];
-  submit: string;
-  onSave(body: CalendarIn | CalendarPatch): Promise<CalendarOut>;
-}) {
+export function CalendarFields(props: { calendar: CalendarOut | null; calendars: readonly CalendarOut[] }) {
   const { t } = useI18n();
   const { calendar } = props;
   const [parent, setParent] = useState(calendar?.parent_id ?? '');
@@ -118,72 +84,57 @@ function CalendarFields(props: {
     if (!value && mode === 'inherit') setMode('own');
   };
 
-  const save = async (data: FormData) => {
-    const body = calendarOf(data);
-    await props.onSave(calendar ? calendarChanges(calendar, body) : body);
-  };
-
   // The time zone: a saved calendar's own (none: inherited), else the browser's, or the parent's once it has one.
   const zone = calendar ? calendar.time_zone : null;
 
   return (
-    <LongForm>
-      <Form onSubmit={save} submit={props.submit}>
-        <FormColumns>
-          <FormPart>
-            <Field
-              name="name"
-              label={t('app.calendars.name')}
-              required
-              autoComplete="off"
-              defaultValue={calendar?.name}
-            />
-            <TextAreaField
-              name="description"
-              label={t('app.calendars.description')}
-              rows={2}
-              defaultValue={calendar?.description ?? ''}
-            />
-            <SelectField
-              name="parent_id"
-              label={t('app.calendars.parent')}
-              hint={t('app.calendars.parentHint')}
-              options={parentOptions}
-              value={parent}
-              onChange={pickParent}
-            />
-            <TimeZoneField
-              key={parent ? 'inherit' : 'own'}
-              name="time_zone"
-              label={t('app.calendars.timeZone')}
-              inherit={parent ? t('app.calendars.inheritZone') : undefined}
-              defaultValue={parent ? zone : (zone ?? undefined)}
-            />
-            <FieldGroup name="weeks" legend={t('app.calendars.weeks')}>
-              <ChoiceList role="radiogroup" aria-label={t('app.calendars.weeks')}>
-                {modes.map((item) => (
-                  <ChoiceLine
-                    key={item}
-                    kind="radio"
-                    name="weeks_mode"
-                    value={item}
-                    label={t(`app.calendars.mode.${item}`)}
-                    checked={mode === item}
-                    onChange={() => setMode(item)}
-                  />
-                ))}
-              </ChoiceList>
-              <Box hidden={mode !== 'own'} sx={{ mt: 1.5 }}>
-                <WeekEditor name="weeks" defaultValue={calendar?.weeks ?? []} />
-              </Box>
-            </FieldGroup>
-          </FormPart>
-          <FormPart>
-            <HolidaysEditor defaultValue={calendar?.holidays ?? []} />
-            <ExceptionsEditor defaultValue={calendar?.exceptions ?? []} />
-          </FormPart>
-        </FormColumns>
-      </Form>
-    </LongForm>
+    <FormColumns>
+      <FormPart>
+        <Field name="name" label={t('app.calendars.name')} required autoComplete="off" defaultValue={calendar?.name} />
+        <TextAreaField
+          name="description"
+          label={t('app.calendars.description')}
+          rows={2}
+          defaultValue={calendar?.description ?? ''}
+        />
+        <SelectField
+          name="parent_id"
+          label={t('app.calendars.parent')}
+          hint={t('app.calendars.parentHint')}
+          options={parentOptions}
+          value={parent}
+          onChange={pickParent}
+        />
+        <TimeZoneField
+          key={parent ? 'inherit' : 'own'}
+          name="time_zone"
+          label={t('app.calendars.timeZone')}
+          inherit={parent ? t('app.calendars.inheritZone') : undefined}
+          defaultValue={parent ? zone : (zone ?? undefined)}
+        />
+        <FieldGroup name="weeks" legend={t('app.calendars.weeks')}>
+          <ChoiceList role="radiogroup" aria-label={t('app.calendars.weeks')}>
+            {modes.map((item) => (
+              <ChoiceLine
+                key={item}
+                kind="radio"
+                name="weeks_mode"
+                value={item}
+                label={t(`app.calendars.mode.${item}`)}
+                checked={mode === item}
+                onChange={() => setMode(item)}
+              />
+            ))}
+          </ChoiceList>
+          <Box hidden={mode !== 'own'} sx={{ mt: 1.5 }}>
+            <WeekEditor name="weeks" defaultValue={calendar?.weeks ?? []} />
+          </Box>
+        </FieldGroup>
+      </FormPart>
+      <FormPart>
+        <HolidaysEditor defaultValue={calendar?.holidays ?? []} />
+        <ExceptionsEditor defaultValue={calendar?.exceptions ?? []} />
+      </FormPart>
+    </FormColumns>
   );
 }

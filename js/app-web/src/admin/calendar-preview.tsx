@@ -3,21 +3,22 @@
  * padded by a day on each side, every interval placed in the answer's time zone (the calendar's own or the one it
  * inherits; never the browser's) and split at its local midnights; a table of the month's days with their working
  * hours and reasons (a weekly day off, a holiday's or an exception's name, the latter also on a day with some hours).
+ * In a dialog over the calendars.
  */
 import Button from '@mui/material/Button';
 import { styled } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { unwrap } from '../api/problems';
-import type { WorkingTimeOut } from '../api/types';
+import type { CalendarOut, WorkingTimeOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
 import { NARROW_PX } from '../shell/narrow';
 import { Actions } from '../ui/actions';
+import { Dialog } from '../ui/dialog';
 import { Loaded } from '../ui/loaded';
 import { ListCell, ListRow, ListTable } from '../ui/table';
-import { Part } from './part';
 
 export interface PreviewDay {
   date: string;
@@ -130,8 +131,9 @@ const Days = styled(ListTable)({
   },
 });
 
-export function CalendarPreview(props: { calendarId: string; revision: number }) {
+export function CalendarPreview(props: { calendar: CalendarOut; onClose(): void }) {
   const { t, tag } = useI18n();
+  const { id, name } = props.calendar;
   const { library } = useClients();
   const [month, setMonth] = useState(thisMonth);
   const first = `${month}-01`;
@@ -141,13 +143,13 @@ export function CalendarPreview(props: { calendarId: string; revision: number })
       unwrap(
         library.GET('/v1/calendars/{calendar_id}/working-time', {
           params: {
-            path: { calendar_id: props.calendarId },
+            path: { calendar_id: id },
             query: { from: `${addDays(first, -1)}T00:00:00Z`, to: `${addDays(last, 2)}T00:00:00Z`, locale: tag },
           },
           signal,
         }),
       ),
-    [library, props.calendarId, month, props.revision, tag],
+    [library, id, month, tag],
   );
   const [year, number] = month.split('-').map(Number);
   const caption = new Intl.DateTimeFormat(tag, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(
@@ -158,7 +160,7 @@ export function CalendarPreview(props: { calendarId: string; revision: number })
     reason.kind === 'off' ? t('app.calendars.dayOffReason') : reason.name || t(`app.calendars.reason.${reason.kind}`);
 
   return (
-    <Part title={t('app.calendars.preview')}>
+    <Dialog title={t('app.calendars.workingHoursOf', { name })} onClose={props.onClose}>
       <Months>
         <Typography variant="h3" component="p">
           {caption}
@@ -193,6 +195,6 @@ export function CalendarPreview(props: { calendarId: string; revision: number })
           </Days>
         )}
       </Loaded>
-    </Part>
+    </Dialog>
   );
 }

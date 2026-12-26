@@ -1,7 +1,7 @@
 /**
- * The resources: the paged list with its search and type
- * filter, a new one, editing one (only what changed; `fields` whole when a value changed), its person, its custom
- * field values of every kind, and the refusals.
+ * The resources: the paged list with its search and type filter, a new one and editing one in a dialog over it (only
+ * what changed is sent; `fields` whole when a value changed), its person, its custom field values of every kind, and the
+ * refusals.
  */
 
 import { createRegistry, type FieldDef, type FieldEditorContribution } from '@open-scheduler/core';
@@ -18,9 +18,9 @@ import {
   resourceTypeOut,
   sent,
 } from './admin';
-import { wayBack } from './back';
 import { choose, mouse } from './controls';
 import { type Handler, json, problem, refused } from './fake-api';
+import { closedSaying, opened } from './over-list';
 import { renderApp } from './render';
 
 const DEVICE_DEFS: FieldDef[] = [
@@ -199,14 +199,13 @@ describe('the resources', () => {
     expect(reads.map((request) => request.query.get('q'))).toContain('micro');
   });
 
-  it('creates one with its person and fields, leaving an empty capacity to its type, and opens it', async () => {
+  it('creates one with its person and fields, leaving an empty capacity to its type, and lists it', async () => {
     const fake = api({
       'POST /api/v1/resources': (request) =>
         json(resourceOut({ id: 'r-new', ...(request.body as { name: string; resource_type_id: string }) }), 201),
-      'GET /api/v1/resources/{resource_id}': () =>
-        json(resourceOut({ id: 'r-new', name: 'Bob', resource_type_id: 'rt-person' })),
     });
     const app = renderApp('/o/a/admin/advanced/resources/new', fake);
+    expect(await opened('New resource')).toBeTruthy();
     expect(((await screen.findByLabelText('Capacity')) as HTMLInputElement).placeholder).toBe('8');
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Bob' } });
     fireEvent.input(await screen.findByLabelText('Team'), { target: { value: 'Core' } });
@@ -214,7 +213,11 @@ describe('the resources', () => {
     fireEvent.click(await screen.findByRole('option', { name: 'Bob' }));
     expect(await person().findByText('Bob')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Create resource' }));
-    await waitFor(() => expect(app.location()).toBe('/o/a/admin/advanced/resources/r-new'));
+    await closedSaying('Added Bob.', 'Bob');
+    expect(app.location()).toBe('/o/a/admin/advanced/resources');
+    // On top, whichever page it is on, and the list isn't read again.
+    expect(screen.getAllByRole('row')[1]).toBe(rowOf('Bob'));
+    expect(sent(fake.requests, 'GET', '/api/v1/resources')).toHaveLength(1);
     expect(sent(fake.requests, 'POST', '/api/v1/resources')[0]?.body).toEqual({
       resource_type_id: 'rt-person',
       name: 'Bob',
@@ -238,7 +241,8 @@ describe('the resources', () => {
     await waitFor(() => expect(screen.queryByRole('link', { name: 'Ana' })).toBeNull());
     fireEvent.click(screen.getByRole('link', { name: 'New resource' }));
     await waitFor(() => expect(app.location()).toBe('/o/a/admin/advanced/resources/new'));
-    await choose(await screen.findByLabelText('Type'), 'Bench');
+    // The list's own "Type" is behind it.
+    await choose(await within(await opened('New resource')).findByLabelText('Type'), 'Bench');
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Bench 4' } });
     await choose(screen.getByLabelText('Calendar'), 'Lab');
     fireEvent.click(screen.getByRole('button', { name: 'Create resource' }));
@@ -252,7 +256,7 @@ describe('the resources', () => {
 
   it('keeps the values of the keys both types have when a new resource’s type changes', async () => {
     renderApp('/o/a/admin/advanced/resources/new', api(), { plugins: plugins() });
-    const type = await screen.findByLabelText('Type');
+    const type = await within(await opened('New resource')).findByLabelText('Type');
     fireEvent.change(type, { target: { value: 'rt-device' } });
     const serial = (await screen.findByLabelText('Serial')) as HTMLInputElement;
     fireEvent.input(serial, { target: { value: 'S-9' } });
@@ -267,11 +271,18 @@ describe('the resources', () => {
     const fake = api({
       'PATCH /api/v1/resources/{resource_id}': (request) => json({ ...RESOURCES[1], ...(request.body as object) }),
     });
-    renderApp('/o/a/admin/advanced/resources/r-scope', fake, { plugins: plugins() });
+    const app = renderApp('/o/a/admin/advanced/resources', fake, { plugins: plugins() });
+    const link = await screen.findByRole('link', { name: 'Microscope 1' });
+    link.focus();
+    fireEvent.click(link);
+    expect(await opened('Edit Microscope 1')).toBeTruthy();
+    expect(app.location()).toBe('/o/a/admin/advanced/resources/r-scope');
+    expect(link.isConnected).toBe(true); // the list is under it
     await screen.findByLabelText('Serial');
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Microscope A' } });
     await save();
-    await screen.findByText('Saved.');
+    await closedSaying('Saved.', 'Microscope A');
+    expect(app.location()).toBe('/o/a/admin/advanced/resources');
     expect(patches(fake, 'r-scope')).toEqual([{ name: 'Microscope A' }]);
   });
 
@@ -455,9 +466,60 @@ describe('the resources', () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Microscope 1' })));
   });
 
-  it('says a resource that’s gone is gone', async () => {
-    renderApp('/o/a/admin/advanced/resources/r-nope', api());
-    expect(await screen.findByText('This resource is gone.')).toBeTruthy();
-    expect(wayBack('Back to Resources')).toBe('/o/a/admin/advanced/resources');
+  it('says a resource that’s gone is gone, over the list', async () => {
+    const app = renderApp('/o/a/admin/advanced/resources/r-nope', api());
+    const dialog = await opened('Resources');
+    expect(await within(dialog).findByText('This resource is gone.')).toBeTruthy();
+    fireEvent.click(within(dialog).getAllByRole('button', { name: 'Close' })[0] as HTMLElement);
+    expect(await screen.findByRole('link', { name: 'Ana' })).toBeTruthy();
+    expect(app.location()).toBe('/o/a/admin/advanced/resources');
+  });
+
+  it('says so over the list when a resource was deleted while it was open', async () => {
+    renderApp(
+      '/o/a/admin/advanced/resources',
+      api({ 'PATCH /api/v1/resources/{resource_id}': () => refused(404, 'not_found') }),
+    );
+    fireEvent.click(await screen.findByRole('link', { name: 'Ana' }));
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Ana B.' } });
+    await save();
+    await closedSaying('This resource is gone.');
+    expect(screen.queryByRole('link', { name: 'Ana' })).toBeNull();
+  });
+
+  it('asks before a person picked or taken away is lost', async () => {
+    renderApp('/o/a/admin/advanced/resources', api());
+    fireEvent.click(await screen.findByRole('link', { name: 'Ana' }));
+    fireEvent.click((await personOnceShown()).getByRole('button', { name: 'Remove' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('button', { name: 'Keep editing' })).toBeTruthy();
+  });
+
+  it('makes the first type from a new resource, and goes on with it', async () => {
+    let types: typeof TYPES = [];
+    const fake = api({
+      'GET /api/v1/resource-types': () => page(types),
+      'POST /api/v1/resource-types': (request) => {
+        const made = resourceTypeOut({ id: 'rt-new', name: (request.body as { name: string }).name });
+        types = [made, resourceTypeOut({ id: 'rt-other', name: 'Another’s' })].reverse();
+        return json(made, 201);
+      },
+      'POST /api/v1/resources': (request) =>
+        json(resourceOut({ id: 'r-new', ...(request.body as { name: string; resource_type_id: string }) }), 201),
+    });
+    const app = renderApp('/o/a/admin/advanced/resources/new', fake);
+    expect(await screen.findByText('Create a resource type first.')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Create resource' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'New resource type' }));
+    const dialog = within(await opened('New resource type'));
+    fireEvent.change(await dialog.findByLabelText('Name'), { target: { value: 'Scooter' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Create resource type' }));
+    const form = within(await opened('New resource'));
+    expect(((await form.findByLabelText('Type')) as HTMLSelectElement).value).toBe('rt-new');
+    expect(document.activeElement).toBe(screen.getByLabelText('Name'));
+    expect(app.location()).toBe('/o/a/admin/advanced/resources/new');
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Scooter 1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create resource' }));
+    await closedSaying('Added Scooter 1.', 'Scooter 1');
   });
 });
