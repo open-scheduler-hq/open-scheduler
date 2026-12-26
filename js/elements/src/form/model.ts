@@ -674,7 +674,7 @@ export class FormModel {
 
   /**
    * "Me", the workspace's resources that are users (by their names), and "Nobody"; a stored value that isn't among
-   * them stays, shown by its id.
+   * them stays, by the name the timeline read has for that user, else by its id.
    */
   get forChoices(): readonly ForChoice[] {
     const me = this.timeline.user.id;
@@ -691,7 +691,8 @@ export class FormModel {
     ];
     const current = this.bookedFor;
     if (current !== null && !choices.some((choice) => choice.value === current)) {
-      choices.push({ value: current, label: current });
+      const user = this.timeline.users.find((known) => known.id === current);
+      choices.push({ value: current, label: user?.display_name || current });
     }
     return choices;
   }

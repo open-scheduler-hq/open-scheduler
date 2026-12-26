@@ -487,7 +487,22 @@ describe('whom it’s for', () => {
     expect(model.bookedFor).toBeNull();
   });
 
-  it('keeps a stored value that isn’t among the choices, shown by its id', async () => {
+  it('keeps a stored value that isn’t among the choices, by the name the read has for them', async () => {
+    const read = {
+      ...formRead({ actions: ['book', 'book_others'], bookings: [storedBooking({ booked_for: 'zoe' })] }),
+      users: [{ id: 'zoe', display_name: 'Zoe Zimmer' }],
+    };
+    const model = new FormModel({
+      controller: serving(read).controller,
+      timeline: read,
+      init: { bookingId: B1 },
+      now: NOW,
+    });
+    await model.load();
+    expect(model.forChoices.at(-1)).toEqual({ value: 'zoe', label: 'Zoe Zimmer' });
+  });
+
+  it('shows a stored value nobody has a name for by its id', async () => {
     const read = formRead({ actions: ['book', 'book_others'], bookings: [storedBooking({ booked_for: 'zoe' })] });
     const model = new FormModel({
       controller: serving(read).controller,

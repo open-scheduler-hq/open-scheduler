@@ -346,6 +346,16 @@
   min-width: 11.6em;
 }
 
+/* A resource's amount: its name on a row of its own, above the number, its unit and "Full capacity". */
+.osf.os-narrow .osf-amount {
+  grid-template-columns: 7em minmax(0, auto) minmax(0, 1fr);
+}
+
+.osf.os-narrow .osf-amount > span:first-child {
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
+}
+
 /* Closer to its arrows: their row leaves the time a pixel, and a phone's font may have wider letters. */
 .osf.os-narrow .osf-clock bry-time {
   padding-inline: 0.5em;

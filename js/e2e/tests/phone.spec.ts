@@ -303,6 +303,23 @@ test.describe('a phone-sized page', () => {
     expect(caption.y + caption.height).toBeLessThanOrEqual(date.y + 1);
     expect(await form.locator('form.osf').evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
   });
+
+  test('an amount stands under its resource’s name, not over it', async ({ page }) => {
+    await open(page, THIS_WEEK);
+    await page.goto('/demo/form?locale=en');
+    await page.locator('#workspace').selectOption({ label: 'Projects' });
+    await page.locator('#new').click();
+    const form = page.locator('os-booking-form');
+    await expect(form.locator('h2')).toBeVisible();
+    await form.getByRole('checkbox', { name: 'Bob', exact: true }).check();
+    const row = form.locator('.osf-amount');
+    const name = await box(row.locator('> span').first());
+    const amount = await box(row.locator('input[name="amount"]'));
+    const full = await box(row.locator('label'));
+    expect(name.y + name.height).toBeLessThanOrEqual(amount.y + 1);
+    expect(full.x).toBeGreaterThan(amount.x + amount.width);
+    expect(await form.locator('form.osf').evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  });
 });
 
 test('done-when 17: a timeline in a 500 px column of a wide page is narrow, and crossing either way closes the ⋯ menu', async ({
