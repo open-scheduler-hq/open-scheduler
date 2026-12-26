@@ -153,6 +153,8 @@ function Schedule(props: BuiltinPageProps & { data: PlanningData; reload(): void
   const [drawn, setDrawn] = useState<{ resource: string; start: string; end: string } | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
+  /** Whether the people could not be read the last time that ended. */
+  const [unread, setUnread] = useState(false);
   const timeline = useRef<TimelineElement>(null);
   const row = drawn ? people.data?.find((item) => item.id === drawn.resource) : undefined;
 
@@ -220,8 +222,11 @@ function Schedule(props: BuiltinPageProps & { data: PlanningData; reload(): void
         : t('app.planning.schedule.notPlannable')
     : note;
 
-  // Rows for sure with someone or an open role in the plan; else the people say, once they are read.
-  const perhapsNobody = data.ownPerson === null && data.roles.length === 0 && !people.problem && !people.data?.length;
+  // Rows for sure with someone or an open role in the plan; else the people say, once they are read. When they can't
+  // be, the timeline is there, and stays while they are read again.
+  const failed = people.problem !== null;
+  if (!people.loading && failed !== unread) setUnread(failed);
+  const perhapsNobody = data.ownPerson === null && data.roles.length === 0 && !unread && !people.data?.length;
   const plan = perhapsNobody ? (
     <Box sx={{ mb: 3 }}>
       <Loaded loading={!people.data} problem={null} reload={people.reload}>

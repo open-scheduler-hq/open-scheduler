@@ -496,4 +496,62 @@ describe('with nobody in People yet', () => {
     await screen.findByTestId('timeline');
     expect((await screen.findByRole('alert')).textContent).toMatch(/^The people couldn’t be read/);
   });
+
+  it('keeps the timeline while the people are read again, and says so once nobody is there', async () => {
+    let answer: (response: Response) => void = () => undefined;
+    let reads = 0;
+    const api = nobody({
+      held: PLANNER,
+      more: {
+        'GET /api/v1/resources': (request) => {
+          if (request.query.has('user_id')) return onePage([]);
+          reads += 1;
+          return reads === 1
+            ? refused(404, 'not_found')
+            : new Promise<Response>((resolve) => {
+                answer = resolve;
+              });
+        },
+      },
+    });
+    renderApp('/o/a/planning', api);
+    const again = await screen.findByRole('button', { name: 'Try again' });
+    const timeline = screen.getByTestId('timeline');
+    fireEvent.click(again);
+    await waitFor(() => expect(reads).toBe(2));
+    expect(screen.getByTestId('timeline')).toBe(timeline);
+    act(() => answer(refused(404, 'not_found')));
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(reads).toBe(3));
+    expect(screen.getByTestId('timeline')).toBe(timeline);
+    act(() => answer(onePage([])));
+    expect(await screen.findByText('No one is in People yet.')).toBeTruthy();
+    expect(screen.queryByTestId('timeline')).toBeNull();
+  });
+
+  it('says who adds people only once it knows whether the reader may', async () => {
+    let answer: (response: Response) => void = () => undefined;
+    let read = false;
+    const api = nobody({
+      held: PLANNER,
+      more: {
+        'GET /api/v1/resources': (request) => {
+          read ||= !request.query.has('user_id');
+          return onePage([]);
+        },
+        'GET /api/v1/plugins/products/directory': () =>
+          new Promise<Response>((resolve) => {
+            answer = resolve;
+          }),
+      },
+    });
+    renderApp('/o/a/planning', api);
+    await screen.findByTestId('open-roles');
+    await waitFor(() => expect(read).toBe(true));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(main().queryByText(/^Once a people manager has added/)).toBeNull();
+    act(() => answer(json({ ready: true, can: ['products.people_write'] })));
+    expect(await screen.findByRole('link', { name: 'Add a person' })).toBeTruthy();
+    expect(main().queryByText(/^Once a people manager has added/)).toBeNull();
+  });
 });

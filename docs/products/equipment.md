@@ -118,8 +118,8 @@ categories and items.
 
 A **meeting room** is booked on Rooms: pick the room and draw a time on its day or week, or press "Book" and give
 the times. "Timeline" beside "Calendar" shows all rooms under each other, so you see which is free: draw a time on a
-room's row to book it. It opens in a day; in a week, the bars are too short for a name, so point at one to see what it
-is. The browser remembers which of the two you used last.
+room's row to book it. It opens in a day. In a week, a short booking's bar has no room for a name: point at it to see
+what it is. The browser remembers which of the two you used last.
 
 ## Pages
 
