@@ -10,11 +10,13 @@ import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Card from '@mui/material/Card';
 import LinearProgress from '@mui/material/LinearProgress';
+import MuiLink from '@mui/material/Link';
 import MenuItem from '@mui/material/MenuItem';
 import { styled } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
 import type { Booking, Translator } from '@open-scheduler/core';
 import { type ReactNode, useId } from 'react';
+import { Link } from 'react-router';
 import { formatAmount, formatDay } from '../../admin/numbers';
 import { useI18n } from '../../i18n/provider';
 import { Loaded } from '../../ui/loaded';
@@ -138,7 +140,8 @@ function UseLine(props: { amounts: Record<Part, number>; total: number; name: st
   );
 }
 
-export function BalanceCard({ quota, balance }: CardData) {
+/** `explained`: the page that says where the days come from; left out where none does. */
+export function BalanceCard({ quota, balance, explained }: CardData & { explained?: string | undefined }) {
   const { t, tag } = useI18n();
   const { unit } = quota;
   const { allowance, allowance_full: full = null, granted, deducted, used, requested, remaining } = balance;
@@ -190,6 +193,13 @@ export function BalanceCard({ quota, balance }: CardData) {
             : t('app.leave.home.left', { amount: remaining, unit })}
         </Typography>
       </Box>
+      {explained && (
+        <Box sx={{ mt: 0.5 }}>
+          <MuiLink component={Link} to={explained} variant="body2">
+            {t('app.leave.home.explained')}
+          </MuiLink>
+        </Box>
+      )}
       <UseLine amounts={amounts} total={total} name={quota.name} says={summary} />
       <Box
         sx={{

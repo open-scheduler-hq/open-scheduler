@@ -178,6 +178,7 @@ export function HomePage(props: BuiltinPageProps) {
                 workspace={props.workspace}
                 data={data}
                 person={own.id}
+                page={`/o/${encodeURIComponent(props.organization)}/people/${encodeURIComponent(own.id)}`}
                 today={off.today}
                 mine={unknown ? undefined : mine.data}
                 failed={unknown}
@@ -280,6 +281,8 @@ function MyCards(props: {
   workspace: string;
   data: LeaveData;
   person: string;
+  /** Their page in People. */
+  page: string;
   today: string | null;
   /** The person's coming leave; undefined until it's read. */
   mine: readonly Mine[] | undefined;
@@ -311,7 +314,14 @@ function MyCards(props: {
       <Cards aria-label={t('ui.balances.title')}>
         {allowances.data
           ? allowances.data.shown.flatMap((cards) =>
-              cards.map((card) => <BalanceCard key={`${card.quota.id} ${card.balance.period_start}`} {...card} />),
+              cards.map((card) => (
+                <BalanceCard
+                  key={`${card.quota.id} ${card.balance.period_start}`}
+                  {...card}
+                  // Their own page in People explains the allowances per person.
+                  explained={data.quotas.some((quota) => quota.id === card.quota.id) ? props.page : undefined}
+                />
+              )),
             )
           : allowances.loading && <CardComing />}
         {mine && today ? (

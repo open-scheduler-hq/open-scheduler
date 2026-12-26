@@ -2066,6 +2066,7 @@
   "app.leave.home.notInPeople": "Sie sind noch nicht unter „Personen“ eingetragen und können daher keinen Urlaub beantragen.",
   "app.leave.home.firstDatesOnly": "{line}. Nur die ersten Tage wurden übernommen: Beantragen Sie die anderen einzeln.",
   "app.leave.home.leftOf": "von {total, number} {unit, select, days {{total, plural, one {Tag} other {Tagen}}} hours {{total, plural, one {Stunde} other {Stunden}}} working_hours {{total, plural, one {Arbeitsstunde} other {Arbeitsstunden}}} other {Mal}} übrig",
+  "app.leave.home.explained": "So kommt das zustande",
   "app.leave.home.left": "{unit, select, days {{amount, plural, one {Tag} other {Tage}}} hours {{amount, plural, one {Stunde} other {Stunden}}} working_hours {{amount, plural, one {Arbeitsstunde} other {Arbeitsstunden}}} other {Mal}} übrig",
   "app.leave.home.taken": "Genommen",
   "app.leave.home.planned": "Geplant",

@@ -321,6 +321,21 @@ describe('the allowances', () => {
     }
   });
 
+  it.each([
+    ['en', 'How this comes about'],
+    ['de', 'So kommt das zustande'],
+  ] as const)('lead in %s to where their days are explained, but for the shared ones', async (language, text) => {
+    const shared = quotaOut({ ...VACATION_DAYS, id: 'q-all', name: 'Training places', per: 'workspace' });
+    const balances = () => onePage([balanceOut('p-alice', { allowance: 30, remaining: 30 })]);
+    const more = { 'GET /api/v1/quotas/{quota_id}/balances': balances };
+    renderApp('/o/a/leave', world({ language, quotas: [VACATION_DAYS, shared], more }));
+    await screen.findByRole('heading', { level: 2, name: 'Training places' });
+    // The person's own page, whose "Leave allowances" they may read.
+    const link = within(await card('Vacation days')).getByRole('link', { name: text });
+    expect(link.getAttribute('href')).toBe('/o/a/people/p-alice');
+    expect(within(await card('Training places')).queryByRole('link')).toBeNull();
+  });
+
   it('count every allowance here, the shared ones last, at most four until all are asked for', async () => {
     const quota = (id: string, overrides = {}) =>
       quotaOut({ ...VACATION_DAYS, id: `q-${id}`, name: `Allowance ${id}`, ...overrides });

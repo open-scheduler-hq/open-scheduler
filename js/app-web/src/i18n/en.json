@@ -2066,6 +2066,7 @@
   "app.leave.home.notInPeople": "You’re not in People yet, so you can’t request leave.",
   "app.leave.home.firstDatesOnly": "{line}. Only the first dates were taken: ask for the others separately.",
   "app.leave.home.leftOf": "of {total, number} {unit, select, days {{total, plural, one {day} other {days}}} hours {{total, plural, one {hour} other {hours}}} working_hours {{total, plural, one {working hour} other {working hours}}} other {{total, plural, one {time} other {times}}}} left",
+  "app.leave.home.explained": "How this comes about",
   "app.leave.home.left": "{unit, select, days {{amount, plural, one {day} other {days}}} hours {{amount, plural, one {hour} other {hours}}} working_hours {{amount, plural, one {working hour} other {working hours}}} other {{amount, plural, one {time} other {times}}}} left",
   "app.leave.home.taken": "Taken",
   "app.leave.home.planned": "Planned",

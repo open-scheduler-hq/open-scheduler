@@ -163,8 +163,9 @@ no account then: My leave says "Ask HR to change this" there.
 ![The team calendar: who is off today, and everyone's leave by team on a month's timeline](../images/products/leave-team-calendar.png)
 
 - **My leave** starts with a card for each allowance: how many days are left, and how many are taken, planned and
-  waiting. "Long weekend" suggests days of leave beside a public holiday that make a long time off; "Book these
-  days" opens the request form with them.
+  waiting. "How this comes about" leads to the person's page in People, which says where the allowance comes from. "Long
+  weekend" suggests days of leave beside a public holiday that make a long time off; "Book these days" opens the request
+  form with them.
 - **The request form** asks for the leave type, the first and last day and how much of each: the whole day, the
   morning or the afternoon on a single day; from the morning or from midday on the first day, to the evening or to
   midday on the last. A note is optional, and colleagues can read it. Working days follow the person's own week and
