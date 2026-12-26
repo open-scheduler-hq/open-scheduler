@@ -236,3 +236,12 @@ export function usePlanPeople(data: PlanningData): ApiState<PlanRow[]> {
   const { library } = useClients();
   return useApi((signal) => readPlanPeople(library, data, signal), [library, data]);
 }
+
+/** The colors a new client is offered, one no client has before one that some has. */
+const PALETTE = ['#0ea5e9', '#f97316', '#22c55e', '#a855f7', '#ef4444', '#eab308', '#14b8a6', '#ec4899'] as const;
+
+/** The first of the palette no client has yet; the first one when every one is taken. */
+export function nextColor(clients: Iterable<PlanningClient>): string {
+  const taken = new Set([...clients].map((client) => client.color.toLowerCase()));
+  return PALETTE.find((color) => !taken.has(color)) ?? PALETTE[0];
+}

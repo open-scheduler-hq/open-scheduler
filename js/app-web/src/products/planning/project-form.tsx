@@ -4,7 +4,12 @@
  * client's name and color, the budget, the dates) and opens its page; on a project's page a planner changes it, and
  * only what changed is sent. A new project takes its client's color unless another is chosen; an empty budget is none,
  * and emptying a project's budget removes it.
+ *
+ * A client the plan doesn't have yet is made here too: "New client…", the last choice, asks for its name, and it is
+ * made when the project is sent, just before it. From then on it is one of the clients and the one chosen, so a project
+ * that was refused and is sent again finds it there.
  */
+import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
@@ -21,7 +26,7 @@ import { Form } from '../../ui/form';
 import { Notice } from '../../ui/notice';
 import { Pair } from '../../ui/pair';
 import { productBase } from '../addresses';
-import type { PlanningData, PlanningProject, ProjectStatus } from './data';
+import { nextColor, type PlanningClient, type PlanningData, type PlanningProject, type ProjectStatus } from './data';
 import { PLANNING } from './words';
 
 type ProjectIn = components['schemas']['ProjectIn'];
@@ -40,6 +45,9 @@ export interface ProjectsViewProps {
 }
 
 const STATUSES: readonly ProjectStatus[] = ['tentative', 'active', 'done'];
+
+/** The choice of a client that is still to be made. */
+const NEW_CLIENT = '+';
 
 /** The color of the plan's pattern for projects, which one of no client takes. */
 const PATTERN_COLOR = '#2563eb';
@@ -115,9 +123,13 @@ export function ProjectForm(props: {
   const { products } = useClients();
   const { data, project } = props;
   const [client, setClient] = useState(project?.clientId ?? '');
+  /** The clients made here, which the plan in `data` may not have yet. */
+  const [made, setMade] = useState<readonly PlanningClient[]>([]);
+  const clients = [...data.clients.values(), ...made.filter((each) => !data.clients.has(each.id))];
+  const newColor = nextColor(clients);
   // Null until one is chosen: a new project then takes its client's.
   const [color, setColor] = useState<string | null>(null);
-  const clientColor = data.clients.get(client)?.color;
+  const clientColor = client === NEW_CLIENT ? newColor : clients.find((each) => each.id === client)?.color;
   const shownColor = color ?? project?.color.toLowerCase() ?? clientColor?.toLowerCase() ?? PATTERN_COLOR;
   const budgetBefore = project?.budget?.hours ?? null;
 
@@ -127,6 +139,7 @@ export function ProjectForm(props: {
     const start = text(form, 'start') || null;
     const end = text(form, 'end') || null;
     const typed = text(form, 'budget_hours');
+    const clientName = text(form, 'client_name');
     const budget = typed === '' ? null : Number(typed);
     const refused = [
       ...(name ? [] : [{ path: ['name'], code: 'app.planning.project.form.nameNeeded' }]),
@@ -134,14 +147,26 @@ export function ProjectForm(props: {
       ...(budget === null || (Number.isFinite(budget) && budget >= 0)
         ? []
         : [{ path: ['budget_hours'], code: 'app.planning.project.form.budgetInvalid' }]),
+      ...(client !== NEW_CLIENT || clientName
+        ? []
+        : [{ path: ['client_name'], code: 'app.planning.settings.nameNeeded' }]),
     ];
     if (refused.length > 0) throw formProblem(refused);
+
+    let clientId = client || null;
+    if (client === NEW_CLIENT) {
+      const body = { name: clientName, color: newColor };
+      const added = await unwrap(products.POST('/v1/plugins/products/planning/clients', { body }));
+      clientId = added.id;
+      setMade((was) => [...was, { id: added.id, name: added.name, color: added.color }]);
+      setClient(added.id);
+    }
 
     if (!project) {
       const body: ProjectIn = {
         name,
         status,
-        ...(client ? { client_id: client } : {}),
+        ...(clientId ? { client_id: clientId } : {}),
         ...(start ? { start } : {}),
         ...(end ? { end } : {}),
         ...(budget === null ? {} : { budget_hours: budget }),
@@ -154,7 +179,7 @@ export function ProjectForm(props: {
     const changes: ProjectPatch = {};
     if (name !== project.name) changes.name = name;
     if (color !== null && color !== project.color.toLowerCase()) changes.color = color;
-    if ((client || null) !== project.clientId) changes.client_id = client || null;
+    if (clientId !== project.clientId) changes.client_id = clientId;
     if (start !== project.start) changes.start = start;
     if (end !== project.end) changes.end = end;
     if (status !== project.status) changes.status = status;
@@ -177,7 +202,11 @@ export function ProjectForm(props: {
       label={t('app.planning.project.form.label')}
       onSubmit={submit}
       submit={t(project ? 'app.save' : 'app.planning.project.form.create')}
-      codeFields={{ 'products.project_name_taken': 'name', 'products.not_a_client': 'client_id' }}
+      codeFields={{
+        'products.project_name_taken': 'name',
+        'products.not_a_client': 'client_id',
+        'products.client_name_taken': 'client_name',
+      }}
     >
       <Field
         name="name"
@@ -188,16 +217,28 @@ export function ProjectForm(props: {
         defaultValue={project?.name}
       />
       <Pair>
-        <SelectField
-          name="client_id"
-          label={t('app.planning.shared.client')}
-          options={[
-            { value: '', label: t('app.planning.shared.noClient') },
-            ...[...data.clients.values()].map((each) => ({ value: each.id, label: each.name })),
-          ]}
-          value={client}
-          onChange={setClient}
-        />
+        <Box sx={{ display: 'grid', gap: '18px' }}>
+          <SelectField
+            name="client_id"
+            label={t('app.planning.shared.client')}
+            options={[
+              { value: '', label: t('app.planning.shared.noClient') },
+              ...clients.map((each) => ({ value: each.id, label: each.name })),
+              ...(data.can.plan ? [{ value: NEW_CLIENT, label: t('app.planning.project.form.newClient') }] : []),
+            ]}
+            value={client}
+            onChange={setClient}
+          />
+          {client === NEW_CLIENT && (
+            <Field
+              name="client_name"
+              label={t('app.planning.project.form.newClientName')}
+              required
+              autoComplete="off"
+              maxLength={100}
+            />
+          )}
+        </Box>
         <SelectField
           name="status"
           label={t('app.planning.project.status')}

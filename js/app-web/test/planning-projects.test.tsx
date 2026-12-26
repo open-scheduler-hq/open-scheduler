@@ -235,7 +235,12 @@ describe('New project', () => {
     fireEvent.click(screen.getByRole('link', { name: 'New project' }));
     expect(await screen.findByRole('heading', { level: 2, name: 'New project' })).toBeTruthy();
     expect(view.location()).toBe(`${PROJECTS}?project=new`);
-    expect([...select('Client').options].map((option) => option.text)).toEqual(['No client', 'Acme', 'Globex']);
+    expect([...select('Client').options].map((option) => option.text)).toEqual([
+      'No client',
+      'Acme',
+      'Globex',
+      'New client…',
+    ]);
     expect([...select('Status').options].map((option) => option.text)).toEqual(['Tentative', 'Active', 'Done']);
     expect(select('Status').value).toBe('active');
     for (const label of ['Name', 'First day', 'Last day', 'Budget in hours', 'Color'])
@@ -367,6 +372,113 @@ describe('New project', () => {
     fireEvent.change(input('Name'), { target: { value: 'Delta' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add the project' }));
     expect(await screen.findByText('You don’t have permission to do that.')).toBeTruthy();
+  });
+
+  describe('with a new client', () => {
+    const CLIENTS = 'POST /api/v1/plugins/products/planning/clients';
+    /** `project` answers the project, `client` the client; what each was sent, in order. */
+    function withClient(
+      answers: { project?: (request: FakeRequest) => Response; client?: () => Response } = {},
+      language?: 'de',
+    ) {
+      const sent: [string, unknown][] = [];
+      const api = world({
+        language,
+        more: {
+          [CLIENTS]: (request) => {
+            sent.push(['client', request.body]);
+            return answers.client?.() ?? json({ id: 'c-new', ...(request.body as object) }, 201);
+          },
+          'POST /api/v1/plugins/products/planning/projects': (request) => {
+            sent.push(['project', request.body]);
+            return answers.project?.(request) ?? json(DELTA, 201);
+          },
+        },
+      });
+      return { api, sent };
+    }
+    const add = () => fireEvent.click(screen.getByRole('button', { name: 'Add the project' }));
+
+    it('asks for its name in the same form, and makes it with the project', async () => {
+      const { api, sent } = withClient();
+      const view = await open('?project=new', api);
+      fireEvent.change(input('Name'), { target: { value: 'Delta' } });
+      expect(screen.queryByLabelText('Name of the new client')).toBeNull();
+      await choose(select('Client'), 'New client…');
+      // The project starts in the color the client gets: one no other client has.
+      expect(input('Color').value).toBe('#22c55e');
+      fireEvent.change(input('Name of the new client'), { target: { value: ' Initech ' } });
+      expect(sent).toEqual([]);
+      add();
+      await waitFor(() => expect(view.location()).toBe(`${PROJECTS}?project=bt-delta`));
+      expect(sent).toEqual([
+        ['client', { name: 'Initech', color: '#22c55e' }],
+        ['project', { name: 'Delta', client_id: 'c-new', status: 'active' }],
+      ]);
+    });
+
+    it('makes it once, also when the project is refused and sent again', async () => {
+      let tries = 0;
+      const { api, sent } = withClient({
+        project: () => {
+          tries += 1;
+          return tries === 1
+            ? refused(409, 'products.project_name_taken', { params: { name: 'Apollo' } })
+            : json(DELTA, 201);
+        },
+      });
+      const view = await open('?project=new', api);
+      fireEvent.change(input('Name'), { target: { value: 'Apollo' } });
+      await choose(select('Client'), 'New client…');
+      fireEvent.change(input('Name of the new client'), { target: { value: 'Initech' } });
+      add();
+      await waitFor(() => expect(input('Name').getAttribute('aria-invalid')).toBe('true'));
+      // It is one of the clients by now, and the one chosen.
+      expect(chosen(select('Client'))).toBe('Initech');
+      expect(screen.queryByLabelText('Name of the new client')).toBeNull();
+      expect(input('Color').value).toBe('#22c55e');
+      fireEvent.change(input('Name'), { target: { value: 'Delta' } });
+      add();
+      await waitFor(() => expect(view.location()).toBe(`${PROJECTS}?project=bt-delta`));
+      expect(sent.map(([what]) => what)).toEqual(['client', 'project', 'project']);
+      expect(sent[2]?.[1]).toMatchObject({ name: 'Delta', client_id: 'c-new' });
+    });
+
+    it('asks for the name, and makes nothing while the project’s own fields aren’t right', async () => {
+      const { api, sent } = withClient();
+      await open('?project=new', api);
+      await choose(select('Client'), 'New client…');
+      add();
+      await waitFor(() => expect(input('Name of the new client').getAttribute('aria-invalid')).toBe('true'));
+      expect(screen.getByText('Enter the client’s name.')).toBeTruthy();
+      expect(input('Name').getAttribute('aria-invalid')).toBe('true');
+      fireEvent.change(input('Name of the new client'), { target: { value: 'Initech' } });
+      add();
+      await waitFor(() => expect(input('Name of the new client').getAttribute('aria-invalid')).toBeNull());
+      expect(sent).toEqual([]);
+    });
+
+    it('says at its name that another client has it, and makes no project', async () => {
+      const { api, sent } = withClient({
+        client: () => refused(409, 'products.client_name_taken', { params: { name: 'Acme' } }),
+      });
+      await open('?project=new', api);
+      fireEvent.change(input('Name'), { target: { value: 'Delta' } });
+      await choose(select('Client'), 'New client…');
+      fireEvent.change(input('Name of the new client'), { target: { value: 'acme' } });
+      add();
+      await waitFor(() => expect(input('Name of the new client').getAttribute('aria-invalid')).toBe('true'));
+      expect(input('Name').getAttribute('aria-invalid')).toBeNull();
+      expect(sent.map(([what]) => what)).toEqual(['client']);
+    });
+
+    it('is in German', async () => {
+      renderApp(`${PROJECTS}?project=new`, withClient({}, 'de').api);
+      const field = await screen.findByLabelText('Kunde');
+      await choose(field, 'Neuer Kunde …');
+      expect(screen.getByLabelText('Name des neuen Kunden')).toBeTruthy();
+      expectPlanningWords(document.body, 'de');
+    });
   });
 
   it('tells a team member only planners add projects', async () => {

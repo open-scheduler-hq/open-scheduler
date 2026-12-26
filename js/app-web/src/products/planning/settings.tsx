@@ -32,7 +32,7 @@ import { Pair } from '../../ui/pair';
 import { COLUMN, COLUMN_GAP, SettingsColumns, THREE } from '../../ui/settings-columns';
 import type { BuiltinPageProps } from '../builtin';
 import { Section, useStatus } from '../parts/section';
-import { type PlanningClient, type PlanningData, usePlanning } from './data';
+import { nextColor, type PlanningClient, type PlanningData, usePlanning } from './data';
 
 type ClientPatch = components['schemas']['ClientPatch'];
 
@@ -40,15 +40,6 @@ const ONE = '/v1/plugins/products/planning/clients/{client_id}';
 
 /** A name another client has, said at the name. */
 const TAKEN = { 'products.client_name_taken': 'name' } as const;
-
-/** The colors a new client is offered, one no client has before one that some has. */
-const PALETTE = ['#0ea5e9', '#f97316', '#22c55e', '#a855f7', '#ef4444', '#eab308', '#14b8a6', '#ec4899'] as const;
-
-/** The first of the palette no client has yet; the first one when every one is taken. */
-export function nextColor(clients: Iterable<PlanningClient>): string {
-  const taken = new Set([...clients].map((client) => client.color.toLowerCase()));
-  return PALETTE.find((color) => !taken.has(color)) ?? PALETTE[0];
-}
 
 const notAdds = { shouldForwardProp: (name: string) => name !== 'adds' };
 

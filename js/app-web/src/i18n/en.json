@@ -2839,6 +2839,8 @@
   "app.planning.project.form.budgetHint": "Empty: no budget.",
   "app.planning.project.form.color": "Color",
   "app.planning.project.form.colorHint": "Left as it is, the project takes its client’s color.",
+  "app.planning.project.form.newClient": "New client…",
+  "app.planning.project.form.newClientName": "Name of the new client",
   "app.planning.project.form.create": "Add the project",
   "app.planning.project.form.nameNeeded": "Enter a name.",
   "app.planning.project.form.endBeforeStart": "The last day can’t be before the first.",
