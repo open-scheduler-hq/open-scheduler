@@ -123,6 +123,27 @@ function Reads() {
   );
 }
 
+/** What a dialog edits goes while it is open: the save finds nothing any more, or reading it again fails. */
+function Vanishes(props: { how: 'gone' | 'problem'; onClose(): void }) {
+  const [lost, setLost] = useState(false);
+  const problem = { status: 500, title: '', code: 'network.error', detail: 'x', params: {} };
+  return (
+    <FormDialog
+      title="Change it"
+      submit="Save"
+      onSubmit={async () => {
+        setLost(true);
+        return false;
+      }}
+      onClose={props.onClose}
+      gone={props.how === 'gone' && lost && 'There’s no such thing.'}
+      reading={{ loading: false, problem: props.how === 'problem' && lost ? problem : null, reload: () => undefined }}
+    >
+      <Field name="note" label="Note" />
+    </FormDialog>
+  );
+}
+
 /** A dialog that has an address, over its page, with another page before that. */
 function Address() {
   const navigate = useNavigate();
@@ -443,6 +464,27 @@ describe('a FormDialog about what isn’t there any more', () => {
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
     fireEvent.click(screen.getByText('Close', { selector: 'button' }));
     await waitFor(() => expect(isOpen()).toBe(false));
+  });
+
+  it.each([
+    ['gone', 'its close button'],
+    ['gone', 'Escape'],
+    ['problem', 'its close button'],
+    ['problem', 'Escape'],
+    ['problem', 'Cancel'],
+  ] as const)('has nothing left to ask about once the form went after an edit (%s): %s closes it', async (...row) => {
+    const [how, way] = row;
+    const closed = vi.fn();
+    renderPart(<Vanishes how={how} onClose={closed} />);
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.input(screen.getByLabelText('Note'), { target: { value: 'half a sentence' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByLabelText('Note')).toBeNull());
+    expect(closed).not.toHaveBeenCalled();
+    if (way === 'Escape') fireEvent.keyDown(dialog, { key: 'Escape' });
+    else if (way === 'Cancel') fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    else fireEvent.click(within(dialog).getByLabelText('Close'));
+    expect(closed).toHaveBeenCalledTimes(1);
   });
 });
 

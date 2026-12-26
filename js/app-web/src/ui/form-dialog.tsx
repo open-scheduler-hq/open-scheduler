@@ -139,7 +139,13 @@ export function FormDialog(
   const ready = !gone && (!reading || (!reading.loading && !reading.problem));
   const started = useRef(ready);
   useEffect(() => {
-    if (!ready || started.current) return;
+    if (!ready) {
+      // Without its form (what it edits is gone) nothing entered is left to ask about.
+      changed.current = false;
+      setAsked(null);
+      return;
+    }
+    if (started.current) return;
     started.current = true;
     if (body.current && !body.current.contains(document.activeElement)) firstControl(body.current)?.focus();
   }, [ready]);
