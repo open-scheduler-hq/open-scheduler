@@ -40,6 +40,8 @@ function plain(value: unknown): string {
 export function PersonForm(props: {
   type: ResourceTypeOut;
   person?: Person;
+  /** What a new person's form begins with. */
+  start?: { name: string; email: string };
   locations: readonly LocationOut[];
   can: { all: boolean; planning: boolean };
   submit: string;
@@ -99,12 +101,18 @@ export function PersonForm(props: {
   const firstLocation = props.locations[0]?.id ?? '';
   return (
     <Form submit={props.submit} onSubmit={send}>
-      <Field name="name" label={t('app.people.name')} defaultValue={person?.name ?? ''} disabled={!all} required />
+      <Field
+        name="name"
+        label={t('app.people.name')}
+        defaultValue={person?.name ?? props.start?.name ?? ''}
+        disabled={!all}
+        required
+      />
       <Field
         name="fields.email"
         type="email"
         label={label('email')}
-        defaultValue={value('email')}
+        defaultValue={value('email') || (person ? '' : (props.start?.email ?? ''))}
         disabled={!all}
         autoComplete="off"
       />

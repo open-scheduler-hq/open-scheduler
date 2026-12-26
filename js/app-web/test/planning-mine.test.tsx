@@ -266,9 +266,22 @@ describe('My schedule', () => {
   it('tells an account that is nobody in People so, and reads nothing more', async () => {
     const api = world({ own: [], plan: { own_person_id: null } });
     await open(api);
-    expect(screen.getByText('You aren’t in People, so nothing is planned for you here.')).toBeTruthy();
+    expect(await screen.findByText(/^You aren’t in People, so nothing is planned for you here\./)).toBeTruthy();
+    expect(screen.getByText(/HR can link your account/)).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Add yourself' })).toBeNull();
     expect(sent(api, '/api/v1/bookings')).toEqual([]);
     expect(screen.queryByRole('heading', { level: 2, name: 'This week' })).toBeNull();
+  });
+
+  it('offers who may add people to add themself', async () => {
+    const more = {
+      'GET /api/v1/plugins/products/directory': () => json({ ready: true, can: ['products.people_write'] }),
+    };
+    renderApp(MINE, world({ own: [], plan: { own_person_id: null }, more }));
+    const add = await screen.findByRole('link', { name: 'Add yourself' });
+    expect(add.getAttribute('href')).toBe('/o/a/people/new?me=1');
+    expect(screen.getByRole('link', { name: 'Open People' }).getAttribute('href')).toBe('/o/a/people');
+    expect(screen.queryByText(/HR can link your account/)).toBeNull();
   });
 
   it.each(['en', 'de'] as const)('says none of the engine’s words (%s)', async (language) => {

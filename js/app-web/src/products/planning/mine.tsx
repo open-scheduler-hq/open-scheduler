@@ -5,7 +5,7 @@
  * so. The hours are the engine's, as the Schedule's strip counts them (M5 spec §13.2): an amount's share of the
  * person's capacity times the day's working hours, so 6 of 8 is 3 h on a 4-hour Friday. A day the strip shows over
  * 100 % says so in words: "10 h of 8 h: too much". The days come from the plan's utilization by day; an account that is
- * nobody in People is told so.
+ * nobody in People is told so (people/not-in-people.tsx).
  */
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
@@ -56,11 +56,7 @@ export function MySchedulePage(props: BuiltinPageProps) {
       <Loaded loading={plan.loading && !plan.data} problem={plan.problem} reload={plan.reload}>
         {plan.data &&
           (plan.data.ownPerson === null ? (
-            <NotInPeople
-              organization={props.organization}
-              text={t('app.planning.mine.notInPeople')}
-              link={t('app.planning.mine.openPeople')}
-            />
+            <NotInPeople organization={props.organization} text={t('app.planning.mine.notInPeople')} />
           ) : (
             <Readable>
               <Weeks workspace={props.workspace} data={plan.data} own={plan.data.ownPerson} />

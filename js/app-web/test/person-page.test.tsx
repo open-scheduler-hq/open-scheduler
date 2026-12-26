@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import type { Person } from '../src/api/types';
 import { choose, mouse, setDay, setTime } from './controls';
 import { type Handler, json, refused } from './fake-api';
-import { MUNICH, PEOPLE, peopleWorld, personOut, personType } from './people';
+import { BERLIN, MUNICH, PEOPLE, peopleWorld, personOut, personType } from './people';
 import { renderApp, sessionOut } from './render';
 
 const ANA = personOut('p-ana', 'Ana', {
@@ -502,8 +502,96 @@ describe('adding a person by hand', () => {
     await waitFor(() => expect(email.getAttribute('aria-invalid')).toBe('true'));
   });
 
-  it('is for people managers only', async () => {
-    renderApp('/o/a/people/new', world(ANA, []));
+  it('is for people managers only, who see no form before it’s known that they are', async () => {
+    const late = gate();
+    const directory = async () => {
+      await late.opened;
+      return json({ ready: true, can: [] });
+    };
+    renderApp('/o/a/people/new', world(ANA, [], { 'GET /api/v1/plugins/products/directory': directory }));
+    await screen.findByRole('heading', { level: 1, name: 'Add a person' });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(screen.queryByRole('textbox', { name: 'Name' })).toBeNull();
+    late.open();
     expect(await screen.findByText('Only people managers add people.')).toBeTruthy();
+  });
+});
+
+/** An answer held back until `open`. */
+function gate() {
+  let open = () => {};
+  const opened = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return { opened, open: () => open() };
+}
+
+describe('adding oneself', () => {
+  const ME = personOut('p-me', 'Alice');
+  const LINK = '/api/v1/plugins/products/people/{person_id}/link';
+  const mine = (own: unknown[], more: Record<string, Handler> = {}) =>
+    world(ME, MANAGER, {
+      'GET /api/v1/resources': (request) =>
+        json({ items: request.query.get('user_id') === 'u-alice' ? own : [], next_cursor: null }),
+      'POST /api/v1/plugins/products/people': () => json(ME, 201),
+      [`POST ${LINK}`]: () => json({ ...ME, user_id: 'u-alice' }),
+      ...more,
+    });
+  const filled = async () => {
+    const name = (await screen.findByRole('textbox', { name: 'Name' })) as HTMLInputElement;
+    return [name.value, (screen.getByRole('textbox', { name: 'Email' }) as HTMLInputElement).value];
+  };
+
+  it('fills in the name and the email, saves nothing by itself, then adds the person with their account', async () => {
+    const api = mine([]);
+    const { location } = renderApp('/o/a/people/new?me=1', api);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Add yourself' })).toBeTruthy();
+    expect(await filled()).toEqual(['Alice', 'alice@x.example']);
+    expect(screen.getByText(/Your account is linked to this entry/)).toBeTruthy();
+    expect(sentTo(api, 'POST')).toEqual([]);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'Alice Abel' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(location()).toBe('/o/a/people/p-me'));
+    expect(sentTo(api, 'POST').map((request) => [request.path, request.body])).toEqual([
+      [PEOPLE, { name: 'Alice Abel', fields: { email: 'alice@x.example', location: BERLIN } }],
+      [`${PEOPLE}/p-me/link`, { user_id: 'u-alice' }],
+    ]);
+  });
+
+  it('says on the new person’s page that the account isn’t linked, when it couldn’t be: nobody is added twice', async () => {
+    const api = mine([], { [`POST ${LINK}`]: () => refused(409, 'products.account_linked') });
+    const { location } = renderApp('/o/a/people/new?me=1', api);
+    await filled();
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(location()).toBe('/o/a/people/p-me'));
+    expect((await screen.findByRole('alert')).textContent).toMatch(/your account couldn’t be linked/);
+    expect(sentTo(api, 'POST', '/people')).toHaveLength(1);
+  });
+
+  it('keeps the form with what the server refused, and links nothing', async () => {
+    const taken = { code: 'field.not_unique', path: ['body', 'fields', 'email'], params: {} };
+    const api = mine([], {
+      'POST /api/v1/plugins/products/people': () => refused(422, 'validation_failed', { errors: [taken] }),
+    });
+    const { location } = renderApp('/o/a/people/new?me=1', api);
+    await filled();
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    const email = screen.getByRole('textbox', { name: 'Email' });
+    await waitFor(() => expect(email.getAttribute('aria-invalid')).toBe('true'));
+    expect([location(), sentTo(api, 'POST', '/link')]).toEqual(['/o/a/people/new?me=1', []]);
+  });
+
+  it('offers no second entry to someone who is in People', async () => {
+    renderApp('/o/a/people/new?me=1', mine([{ id: 'p-me', resource_type_id: 'type-person', name: 'Alice' }]));
+    expect(await screen.findByText('You’re in People already.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open your entry' }).getAttribute('href')).toBe('/o/a/people/p-me');
+    expect(screen.queryByRole('textbox', { name: 'Name' })).toBeNull();
+  });
+
+  it('says it in German', async () => {
+    const api = mine([]);
+    api.route('GET /api/app/v1/session', () => json({ ...sessionOut(), user: { ...sessionOut().user, locale: 'de' } }));
+    renderApp('/o/a/people/new?me=1', api);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sich selbst hinzufügen' })).toBeTruthy();
   });
 });

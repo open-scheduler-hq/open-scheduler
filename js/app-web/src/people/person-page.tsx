@@ -9,7 +9,7 @@ import Button from '@mui/material/Button';
 import { styled } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
 import { Fragment, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { StatusLine } from '../admin/status-line';
 import { DAYS, dayName, hoursOut, WeekEditor, weeksOf } from '../admin/week-editor';
 import { problemOf, unwrap } from '../api/problems';
@@ -53,6 +53,7 @@ export function PersonPage() {
   usePlugins(org);
   const { products, app } = useClients();
   const navigate = useNavigate();
+  const { state } = useLocation();
   const directory = useDirectory();
   const manage = canWritePeople(directory);
   const plan = canPlan(directory);
@@ -145,6 +146,12 @@ export function PersonPage() {
         {person && (
           <>
             <StatusLine ref={status.line}>{status.note}</StatusLine>
+            {/* Someone who has just added themself (people/new-person.tsx); until their account is linked after all. */}
+            {state?.unlinked === true && !person.user_id && (
+              <Box sx={{ mb: 2 }}>
+                <Notice kind="error">{t('app.people.me.unlinked')}</Notice>
+              </Box>
+            )}
             {status.refusal && (
               <Box sx={{ mb: 2 }}>
                 <Notice kind="error" ref={status.alert} tabIndex={-1}>

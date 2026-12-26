@@ -13,10 +13,12 @@ import {
   leave,
   leaveWorld,
   liveStream,
+  RESOURCES,
   SICK,
   VACATION,
   VACATION_DAYS,
 } from './leave';
+import { personOut } from './people';
 import { renderApp } from './render';
 
 vi.mock('@open-scheduler/react', () => {
@@ -639,6 +641,52 @@ describe('someone who isn’t in People', () => {
     renderApp('/o/a/leave', world({ own: [], held: HR, can: ['products.people_write'] }));
     expect(await screen.findByRole('button', { name: 'Record leave' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Open People' }).getAttribute('href')).toBe('/o/a/people');
+    expect(screen.queryByText(/HR can link your account/)).toBeNull();
+  });
+
+  it('adds themself in one step as who runs People, and comes back to their leave', async () => {
+    const own: unknown[] = [];
+    const me = personOut('p-alice', 'Alice');
+    const api = world({
+      held: HR,
+      can: ['products.people_write'],
+      more: {
+        'GET /api/v1/resources': (request) =>
+          json({ items: request.query.has('user_id') ? own : RESOURCES, next_cursor: null }),
+        'POST /api/v1/plugins/products/people': () => json(me, 201),
+        'POST /api/v1/plugins/products/people/{person_id}/link': () => {
+          own.push(RESOURCES[0]);
+          return json({ ...me, user_id: 'u-alice' });
+        },
+      },
+    });
+    const app = renderApp('/o/a/leave', api);
+    fireEvent.click(await screen.findByRole('link', { name: 'Add yourself' }));
+    expect(app.location()).toBe('/o/a/people/new?me=1');
+    expect(((await screen.findByRole('textbox', { name: 'Name' })) as HTMLInputElement).value).toBe('Alice');
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(app.location()).toBe('/o/a/leave'));
+    expect(app.how()).toBe('REPLACE'); // "Back" doesn't lead to the form again
+    expect(await screen.findByRole('list', { name: 'Allowances' })).toBeTruthy();
+    expect(screen.queryByText(/You’re not in People yet/)).toBeNull();
+  });
+
+  it('isn’t told that someone else does it before it’s known whether they may themself', async () => {
+    let answer = () => {};
+    const late = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const directory = async () => {
+      await late;
+      return json({ ready: true, can: ['products.people_write'] });
+    };
+    const more = { 'GET /api/v1/plugins/products/directory': directory };
+    renderApp('/o/a/leave', world({ own: [], held: HR, more }));
+    expect(await screen.findByRole('button', { name: 'Record leave' })).toBeTruthy();
+    expect(screen.queryByText(/not in People yet/)).toBeNull();
+    answer();
+    expect(await screen.findByRole('link', { name: 'Add yourself' })).toBeTruthy();
+    expect(screen.queryByText(/HR can link your account/)).toBeNull();
   });
 
   it('gets the way to the first person from the form, as HR of a company with nobody in People', async () => {
