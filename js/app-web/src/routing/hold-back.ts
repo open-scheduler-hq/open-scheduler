@@ -1,0 +1,52 @@
+/**
+ * Keeps the browser's Back (and Forward) from dropping what was entered. The browser has moved already when it says so:
+ * this goes back to where the reader was before the router hears of it, and lets the page ask. The router's own blocker
+ * (`useBlocker`) needs a router that loads the pages' data, which this app doesn't have.
+ */
+import { useEffect, useRef } from 'react';
+
+interface Hold {
+  /** Whether something would be lost now. */
+  holds(): boolean;
+  /** Asks; `go` does what was held, once nothing holds any more. Null: Back only closes this one, over another. */
+  ask(go: (() => void) | null): void;
+  /** The entry of the history it is on. */
+  at: number | null;
+}
+
+/** The last one is the one on top. */
+const all: Hold[] = [];
+
+/** The router's number of the history's entry the window is on. */
+function entry(): number | null {
+  const index = (window.history.state as { idx?: unknown } | null)?.idx;
+  return typeof index === 'number' ? index : null;
+}
+
+function popped(event: PopStateEvent): void {
+  const hold = all.at(-1);
+  const over = all.length > 1;
+  const to = entry();
+  if (!hold || hold.at === null || to === null || !(over || hold.holds())) return;
+  event.stopImmediatePropagation();
+  const steps = to - hold.at;
+  if (steps === 0) return; // back again
+  window.history.go(-steps);
+  hold.ask(over ? null : () => window.history.go(steps));
+}
+
+// Before the router's own listener, which is no capturing one.
+if (typeof window !== 'undefined') window.addEventListener('popstate', popped, true);
+
+/** While what calls it is drawn, Back asks (`ask`) as long as `holds()`. */
+export function useHoldBack(holds: () => boolean, ask: Hold['ask']): void {
+  const now = useRef({ holds, ask });
+  now.current = { holds, ask };
+  useEffect(() => {
+    const hold: Hold = { holds: () => now.current.holds(), ask: (go) => now.current.ask(go), at: entry() };
+    all.push(hold);
+    return () => {
+      all.splice(all.indexOf(hold), 1);
+    };
+  }, []);
+}

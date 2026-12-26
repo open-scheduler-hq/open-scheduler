@@ -4,12 +4,15 @@
  * what comes into it later (a preview, a refusal) moves nothing above it away from under the pointer. The focus starts
  * at the first field and goes back to what opened it. Bryntum's pickers inside the booking form float in the form's own
  * shadow root (docs/bryntum.md).
+ *
+ * A form in one is a `FormDialog` (form-dialog.tsx), whose buttons stay in view.
  */
 import CloseOutlined from '@mui/icons-material/CloseOutlined';
 import MuiDialog from '@mui/material/Dialog';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
 import IconButton from '@mui/material/IconButton';
+import { styled } from '@mui/material/styles';
 import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from 'react';
 import { useI18n } from '../i18n/provider';
 import { useNarrow } from '../shell/narrow';
@@ -33,15 +36,49 @@ function Focus(props: { paper: RefObject<HTMLElement | null>; before: HTMLElemen
     const opener = inside ? before : openerNow();
     const content = paper.current?.querySelector('.dialog-body');
     if (!inside) ((content && firstControl(content)) ?? paper.current)?.focus();
-    return () => opener?.focus();
+    return () => {
+      // What opened it can be gone (an entry of a menu), and an address opened by itself had no such thing.
+      const back = opener?.isConnected ? opener : document.querySelector<HTMLElement>('main h1');
+      back?.focus();
+    };
   }, [paper, before]);
   return null;
 }
 
+/** What a dialog holds, scrolling under its title. */
+export function DialogBody(props: { children: ReactNode; foot?: boolean }) {
+  const narrow = useNarrow();
+  return (
+    <DialogContent
+      className="dialog-body"
+      sx={{
+        px: 3,
+        // Filling a phone's screen it ends under the line an iPhone is swiped home with: its last button doesn't.
+        pb: narrow && !props.foot ? 'calc(20px + env(safe-area-inset-bottom, 0px))' : 2.5,
+        '&&': { pt: 0.5 },
+        // A field that takes the focus shows its name, and what is said under it.
+        scrollPaddingBlock: '32px',
+      }}
+    >
+      {props.children}
+    </DialogContent>
+  );
+}
+
+/** Under what scrolls, always in view: the buttons. */
+export const DialogFoot = styled('div')({
+  flex: 'none',
+  padding: '12px 24px calc(12px + env(safe-area-inset-bottom, 0px))',
+  borderTop: '1px solid var(--mui-palette-divider)',
+});
+
 export function Dialog(props: {
   title: string;
-  onClose(): void;
+  /** Asked to close: by Escape, or by its close button. */
+  onClose(how: 'escape' | 'button'): void;
   children: ReactNode;
+  /** `children` are its `DialogBody` and `DialogFoot` themselves, with what stands around both (a form). */
+  parts?: boolean;
   className?: string;
   /** How wide it may get (theme's breakpoints); `sm`, 600 px, unless it holds more than a form. */
   maxWidth?: 'xs' | 'sm' | 'md' | 'lg';
@@ -66,7 +103,7 @@ export function Dialog(props: {
         // browser's own, which it closes (the elements' forms ask with one, in their shadow).
         if (reason !== 'escapeKeyDown' || event.defaultPrevented) return;
         if (event.nativeEvent?.composedPath().some((at) => at instanceof HTMLDialogElement && at.open)) return;
-        props.onClose();
+        props.onClose('escape');
       }}
       // The focus's way in and out is `Focus`.
       disableAutoFocus
@@ -91,21 +128,11 @@ export function Dialog(props: {
       <DialogTitle id={titleId} component="h2" sx={{ px: 3, pr: 8, pt: 2, pb: 1.5, overflowWrap: 'anywhere' }}>
         {props.title}
       </DialogTitle>
-      <DialogContent
-        className="dialog-body"
-        sx={{
-          px: 3,
-          // Filling a phone's screen it ends under the line an iPhone is swiped home with: its last button doesn't.
-          pb: narrow ? 'calc(20px + env(safe-area-inset-bottom, 0px))' : 2.5,
-          '&&': { pt: 0.5 },
-        }}
-      >
-        {props.children}
-      </DialogContent>
+      {props.parts ? props.children : <DialogBody>{props.children}</DialogBody>}
       {/* After the content: the keyboard comes to the first field before the way out. */}
       <IconButton
         aria-label={t('app.close')}
-        onClick={props.onClose}
+        onClick={() => props.onClose('button')}
         sx={{ position: 'absolute', top: 10, right: 12, color: 'text.secondary', [TOUCH]: { top: 5 } }}
       >
         <CloseOutlined fontSize="small" />

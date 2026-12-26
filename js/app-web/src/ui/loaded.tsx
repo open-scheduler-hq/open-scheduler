@@ -1,4 +1,7 @@
-/** What a read shows before its data: grey lines where it will stand, or its problem with "Try again". */
+/**
+ * What a read shows before its data: grey lines where it will stand, or its problem with "Try again". A list that is
+ * read again after a change stays as it is meanwhile (`kept`), and under the problem should that fail.
+ */
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import CircularProgress from '@mui/material/CircularProgress';
@@ -8,8 +11,29 @@ import type { ReactNode } from 'react';
 import { useI18n } from '../i18n/provider';
 import { Notice } from './notice';
 
-export function Loaded(props: { loading: boolean; problem: Problem | null; reload(): void; children: ReactNode }) {
+export function Loaded(props: {
+  loading: boolean;
+  problem: Problem | null;
+  reload(): void;
+  /** Whether it was read before: `list.data !== undefined`, for a list with a dialog over it. */
+  kept?: boolean;
+  children: ReactNode;
+}) {
   const { t, translator } = useI18n();
+  if (props.kept) {
+    return (
+      <>
+        {props.problem && (
+          <Box sx={{ mb: 2 }}>
+            <Loaded loading={false} problem={props.problem} reload={props.reload}>
+              {null}
+            </Loaded>
+          </Box>
+        )}
+        {props.children}
+      </>
+    );
+  }
   if (props.problem) {
     return (
       <Notice

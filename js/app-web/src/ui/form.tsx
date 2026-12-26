@@ -22,6 +22,7 @@ import {
 import { fieldErrors, problemOf } from '../api/problems';
 import { useI18n } from '../i18n/provider';
 import { Actions } from './actions';
+import { useEdits } from './edits';
 import { firstControl } from './focus';
 import { Notice } from './notice';
 
@@ -33,9 +34,16 @@ interface FormState {
   busy: boolean;
   /** Asks `check` before each sending; a field that isn't done keeps the form here. Gives back how to stop asking. */
   guard(check: FieldCheck): () => void;
+  /** An editor whose value is in no control of the form says that it was changed. */
+  edited(): void;
 }
 
-const FormContext = createContext<FormState>({ errors: {}, busy: false, guard: () => () => undefined });
+const FormContext = createContext<FormState>({
+  errors: {},
+  busy: false,
+  guard: () => () => undefined,
+  edited: () => undefined,
+});
 
 /**
  * The fields `form` shows: its controls, by name or id, and the elements marked `data-field`. A hidden value is none:
@@ -94,14 +102,18 @@ export function useFormState(): FormState {
   return useContext(FormContext);
 }
 
+const UNDER_EACH_OTHER = { display: 'grid', gap: 18, '& > p': { margin: 0 } } as const;
+
 /** The fields one under the other, not wider than a line of text is read; in a dialog, as wide as that. */
 const FormRoot = styled('form')({
-  display: 'grid',
-  gap: 18,
+  ...UNDER_EACH_OTHER,
   maxWidth: '28rem',
-  '& > p': { margin: 0 },
   '[role="dialog"] &': { maxWidth: 'none' },
 });
+
+/** The same in a `frame`: the form is as high as its place, and the fields stand in a part of it. */
+const FramedRoot = styled('form')({ display: 'flex', flexDirection: 'column', flex: '1 1 auto', minHeight: 0 });
+const Fields = styled('div')(UNDER_EACH_OTHER);
 
 /** What is invalid and can be seen: a control of MUI's keeps a hidden one beside it that says the same. */
 const INVALID = '[aria-invalid="true"]:not([aria-hidden="true"])';
@@ -130,6 +142,10 @@ export function Form(props: {
   label?: string;
   /** Whether its submit button is off (the page disables its fields itself: what the person may not change). */
   disabled?: boolean;
+  /** The reader changed something: typed, chose, added or took away a row (edits.ts). */
+  onEdit?(): void;
+  /** Where its fields and its row of buttons stand, when that isn't one under the other (form-dialog.tsx). */
+  frame?(fields: ReactNode, buttons: ReactNode): ReactNode;
 }) {
   const { translator } = useI18n();
   // Put into words as it's drawn: the plugins' texts can come after the refusal.
@@ -152,6 +168,8 @@ export function Form(props: {
     };
   }, []);
 
+  const { edited, listeners } = useEdits(form, props.onEdit);
+
   // `round` counts the refusals: each moves the focus.
   useEffect(() => {
     if (round === 0) return;
@@ -169,6 +187,8 @@ export function Form(props: {
   }, [round]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
+    // A form in a dialog drawn from inside this one: React passes its event on, the page doesn't.
+    if (event.target !== event.currentTarget) return;
     event.preventDefault();
     if (busy) return;
     // All of them, so every field that isn't done says so.
@@ -197,32 +217,52 @@ export function Form(props: {
     }
   }
 
+  const fields = (
+    <>
+      {summary && (
+        <Notice ref={summaryRef} kind="error" tabIndex={-1}>
+          {summary.split('\n').map((line) => (
+            <p key={line}>{line}</p>
+          ))}
+        </Notice>
+      )}
+      {props.children}
+    </>
+  );
+  const buttons = (
+    <Actions className="form-actions">
+      <Button
+        type="submit"
+        {...(props.quiet ? {} : { variant: 'contained', color: 'primary' })}
+        disabled={props.disabled ?? false}
+        loading={busy}
+        // Seen, not read out: `aria-busy` says it, and the button keeps its name.
+        loadingIndicator={<CircularProgress aria-hidden color="inherit" size={16} />}
+        aria-busy={busy || undefined}
+      >
+        {props.submit}
+      </Button>
+      {props.actions}
+    </Actions>
+  );
+  const root = {
+    ref: form,
+    className: props.className ?? 'form',
+    onSubmit: submit,
+    noValidate: true,
+    'aria-label': props.label,
+    ...listeners,
+  };
   return (
-    <FormContext.Provider value={{ errors, busy, guard }}>
-      <FormRoot ref={form} className={props.className ?? 'form'} onSubmit={submit} noValidate aria-label={props.label}>
-        {summary && (
-          <Notice ref={summaryRef} kind="error" tabIndex={-1}>
-            {summary.split('\n').map((line) => (
-              <p key={line}>{line}</p>
-            ))}
-          </Notice>
-        )}
-        {props.children}
-        <Actions className="form-actions">
-          <Button
-            type="submit"
-            {...(props.quiet ? {} : { variant: 'contained', color: 'primary' })}
-            disabled={props.disabled ?? false}
-            loading={busy}
-            // Seen, not read out: `aria-busy` says it, and the button keeps its name.
-            loadingIndicator={<CircularProgress aria-hidden color="inherit" size={16} />}
-            aria-busy={busy || undefined}
-          >
-            {props.submit}
-          </Button>
-          {props.actions}
-        </Actions>
-      </FormRoot>
+    <FormContext.Provider value={{ errors, busy, guard, edited }}>
+      {props.frame ? (
+        <FramedRoot {...root}>{props.frame(<Fields>{fields}</Fields>, buttons)}</FramedRoot>
+      ) : (
+        <FormRoot {...root}>
+          {fields}
+          {buttons}
+        </FormRoot>
+      )}
     </FormContext.Provider>
   );
 }

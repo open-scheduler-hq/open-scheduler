@@ -1,0 +1,99 @@
+/**
+ * The address of a dialog over its page: `?item=new`, `?item=<id>` (`useQueryDialog`), or `…/webhooks/new`,
+ * `…/webhooks/<id>` under a list (`useRouteDialog`). Opened from the page, Back closes it, and closing it goes back that
+ * one step. An address opened by itself (a bookmark, a link of another page or a guide) has the page under it, not
+ * before it: closed, it becomes the page's own.
+ *
+ *     const item = useQueryDialog('item', ['place']);
+ *     <Button component={Link} {...item.link('new', { place: id })}>…</Button>
+ *     {item.value && <FormDialog onClose={item.close} …>}
+ *
+ * For `useRouteDialog` the list and its dialog are one route with a last part that may be missing, so the list stays
+ * drawn: `<Route path="webhooks/:webhook?" element={<WebhooksPage />} />` and `useRouteDialog('webhook')`.
+ */
+import { useRef } from 'react';
+import { type Location, useLocation, useNavigate, useParams } from 'react-router';
+
+export interface DialogAddress {
+  /** What the address opens: `new`, or the id of the one that is edited; null when it opens nothing. */
+  value: string | null;
+  /** For a `Link`, or a button that is one, on this page: opens it, with `more` in the query. */
+  link(value: string, more?: Readonly<Record<string, string>>): { to: string; state: { over: true } };
+  open(value: string, more?: Readonly<Record<string, string>>): void;
+  close(): void;
+}
+
+/** `path?query`, without a "?" that nothing follows. */
+function address(path: string, query: URLSearchParams): string {
+  const text = query.toString();
+  return text ? `${path}?${text}` : path;
+}
+
+function useAddress(
+  value: string | null,
+  withValue: (location: Location, value: string) => [path: string, query: URLSearchParams],
+  without: (location: Location) => [path: string, query: URLSearchParams],
+): DialogAddress {
+  const location = useLocation();
+  const navigate = useNavigate();
+  /** The step of the history that was closed: a second call finds it gone already. */
+  const closed = useRef<string | null>(null);
+
+  const link: DialogAddress['link'] = (next, more = {}) => {
+    const [path, query] = withValue(location, next);
+    for (const [name, given] of Object.entries(more)) query.set(name, given);
+    // What is before it is the page: `close` goes back there.
+    return { to: address(path, query), state: { over: true } };
+  };
+  return {
+    value,
+    link,
+    open(next, more) {
+      const { to, state } = link(next, more);
+      navigate(to, { state });
+    },
+    close() {
+      if (value === null || closed.current === location.key) return;
+      closed.current = location.key;
+      if ((location.state as { over?: unknown } | null)?.over === true) navigate(-1);
+      else navigate(address(...without(location)), { replace: true });
+    },
+  };
+}
+
+/** The dialog that `?name=` opens; `more`: what else in the query belongs to it, and goes with it. */
+export function useQueryDialog(name: string, more: readonly string[] = []): DialogAddress {
+  const without = ({ pathname, search }: Location): [string, URLSearchParams] => {
+    const query = new URLSearchParams(search);
+    for (const each of [name, ...more]) query.delete(each);
+    return [pathname, query];
+  };
+  return useAddress(
+    new URLSearchParams(useLocation().search).get(name) || null,
+    (location, value) => {
+      const [path, query] = without(location);
+      query.set(name, value);
+      return [path, query];
+    },
+    without,
+  );
+}
+
+/** The dialog that the last part of the path opens, a parameter of the route that may be missing (`:webhook?`). */
+export function useRouteDialog(param: string, more: readonly string[] = []): DialogAddress {
+  const value = useParams()[param] ?? null;
+  const without = ({ pathname, search }: Location): [string, URLSearchParams] => {
+    const query = new URLSearchParams(search);
+    for (const each of more) query.delete(each);
+    const path = pathname.replace(/\/+$/, '');
+    return [value === null ? path : path.slice(0, path.lastIndexOf('/')), query];
+  };
+  return useAddress(
+    value,
+    (location, next) => {
+      const [path, query] = without(location);
+      return [`${path}/${encodeURIComponent(next)}`, query];
+    },
+    without,
+  );
+}

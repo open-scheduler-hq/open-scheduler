@@ -19,6 +19,7 @@ import { useI18n } from '../i18n/provider';
 import { usePlugins } from '../plugins/load';
 import { useClients } from '../session/session';
 import { FieldShell, useFieldParts } from '../ui/field-shell';
+import { useFormState } from '../ui/form';
 import { heldOf, OwnField, type OwnFieldProps } from './own-fields';
 
 export interface CustomFieldsHandle {
@@ -116,8 +117,13 @@ export function CustomFields(props: {
     [picture, library],
   );
   const slots = useRef<Map<string, Slot>>(new Map());
-  const onChange = useRef(props.onChange);
-  onChange.current = props.onChange;
+  // What these editors hold is in no control of the form: the form hears of a change here.
+  const { edited } = useFormState();
+  const onChange = useRef<() => void>(undefined);
+  onChange.current = () => {
+    edited();
+    props.onChange?.();
+  };
   const stored = useRef(props.values);
   stored.current = props.values;
   const defs = useRef(props.defs);

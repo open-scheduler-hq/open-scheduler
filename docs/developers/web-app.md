@@ -15,7 +15,7 @@ The app is built with React and [MUI](https://mui.com/material-ui/), only MUI's 
 | `theme/theme.ts` | The look's values: colors in light and dark, type, corners, the height of controls, and how MUI's parts use them |
 | `theme/elements.css` | The same values for the timeline, the calendar, the list and the booking form, as the `--os-*` properties the elements [document](../getting-started.md#themes) |
 | `theme/mode.ts` | Light, Dark or Auto. `public/scheme.js` sets it before the page is first drawn |
-| `ui/` | The shared parts: `Page`, `Form`, `Field`, `SelectField`, `DayField`, `Dialog`, `ConfirmButton`, `ListTable`, `Notice`, `Loaded`, `Empty` and others |
+| `ui/` | The shared parts: `Page`, `Form`, `Field`, `SelectField`, `DayField`, `Dialog`, `FormDialog`, `ConfirmButton`, `ListTable`, `Notice`, `Loaded`, `Empty` and others |
 | `shell/` | The header, the side menu, the phone's bar, and `icons.tsx`, the icons a product's pages can name |
 | `styles/plugins.css` | The look of a plugin's own controls, which it draws into the page without knowing the app's parts |
 
@@ -27,6 +27,7 @@ The app is built with React and [MUI](https://mui.com/material-ui/), only MUI's 
   good, needs a look or has failed, or `primary` where it should stand out, such as today; `strong` only for what
   someone must act on now, such as an overdue loan. A booking's status is a `StatusChip`, which is one. MUI's `Chip`
   itself is for what can be pressed or taken away, holds a picture, or counts.
+- **Adding and editing one thing happens in a dialog over its list**, never on another page: see below.
 - **Take values from the theme**, such as `text.secondary` or `divider`. A color written into a page is wrong in the
   other mode.
 - **A new look for an element** (`<os-timeline>` and the others) starts as an optional `--os-*` property in
@@ -35,6 +36,56 @@ The app is built with React and [MUI](https://mui.com/material-ui/), only MUI's 
 - **Pages of admins and of those who run a product load when they are first opened**: export yours from its area's file,
   `admin/areas/…` or the product's `manage.ts`, not from the app's first script.
 - The server's security policy stays as it is: no inline script, and nothing loaded from another server.
+
+## A form over its list
+
+What adds or edits one thing is a `FormDialog` (`src/ui/form-dialog.tsx`) over the page it belongs to. The page under it
+stays drawn, so it keeps its scroll position, its search and what is folded.
+
+```tsx
+const webhooks = useApi(read, [client]);
+const dialog = useRouteDialog('webhook'); // …/webhooks/new, …/webhooks/<id>
+const focusRow = useFocusRow(webhooks.data, statusLine);
+
+<Button component={Link} {...dialog.link('new')}>{t('app.webhooks.add')}</Button>
+<Loaded {...webhooks} kept={webhooks.data !== undefined}>…</Loaded>
+{dialog.value === 'new' && (
+  <FormDialog
+    title={t('app.webhooks.new')}
+    submit={t('app.save')}
+    onClose={dialog.close}
+    onSubmit={async (data) => {
+      const made = await unwrap(client.POST('/v1/webhooks', { body: bodyOf(data) }));
+      setSaid(t('app.admin.saved'));
+      webhooks.reload();
+      focusRow(made.id);
+    }}
+  >
+    <Field name="url" label={t('app.webhooks.url')} required />
+  </FormDialog>
+)}
+```
+
+- **The dialog does the rest:** it closes when `onSubmit` is done, shows a refusal at its field, keeps "Cancel" and the
+  saving button in view, and asks before it drops what was entered: on Escape, its close button, "Cancel", a link in it
+  and the browser's Back.
+- **The address** comes from `src/routing/dialog-address.ts`: `useQueryDialog('item')` for `?item=…`, `useRouteDialog`
+  for the last part of a path. For the second, the list and its form are one route, `webhooks/:webhook?`. Opened from
+  the list, closing goes one step back; opened by itself, the address becomes the list's. A form that had no address
+  gets none: the page holds it in its state.
+- **The list under it stays while it is read again**: `kept` on its `Loaded`. `useFocusRow` then moves the focus to the
+  row that was edited or added (`data-row`, as `AdminList` marks its rows), or to the status line when the list doesn't
+  show it.
+- **What the form must read first** goes into `reading`, so the dialog is there at once and can be closed.
+- **Width:** `sm` as it is; `maxWidth="md"` for a long form, with `FormColumns` and `FormPart` for its two columns.
+- **An editor whose value isn't sent with the form** (a list held in a state) calls `useFormState().edited()`, or a
+  change in it goes without the question. `CustomFields` does.
+- **No dialog over a dialog**, but for something small that is needed to go on, such as a new category while adding an
+  item. It stands beside the first one, not in its children.
+- **What stays a page:** something that shows much more than its form, where "Edit" opens the dialog; a page that is
+  itself one form, such as the profile; steps with a preview, such as an import.
+- **Titles and texts:** "New item" when adding, "Edit Laptop" when editing (`app.editNamed`), "Cancel" (`app.cancel`).
+  An address that names something gone says so in the dialog (`gone`).
 
 ## What checks it
 
