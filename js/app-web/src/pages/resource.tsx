@@ -37,6 +37,7 @@ import { useI18n } from '../i18n/provider';
 import { equipmentWorkspaceOf, ItemPage, placeIn, useItem } from '../products/equipment/item-section';
 import { useShell } from '../products/shell-data';
 import { Facts } from '../reads/describe';
+import { dayZoneOf } from '../reads/names';
 import { Rows } from '../reads/rows';
 import { useClients } from '../session/session';
 import { Empty } from '../ui/empty';
@@ -55,6 +56,8 @@ interface Entry {
   key: string;
   start: string;
   end: string;
+  /** The zone whose days it has (`dayZoneOf`), or null: the reader's. */
+  dayZone: string | null;
   /** The booking type's name, or null for a busy block. */
   what: string | null;
   /** The booking type's id, or null for a busy block or a private booking. */
@@ -94,7 +97,7 @@ function touches(item: { resources: readonly { resource_id: string }[] }, resour
 
 async function agendaOf(
   library: ApiClient,
-  workspace: { id: string; name: string },
+  workspace: { id: string; name: string; time_zone: string },
   canBook: boolean,
   resource: string,
   window: { from: string; to: string },
@@ -107,6 +110,8 @@ async function agendaOf(
     }),
   );
   const types = new Map([...read.booking_types, ...read.other_booking_types].map((type) => [type.id, type.name]));
+  // Another workspace's types come without it: their bookings show in the reader's zone.
+  const grids = new Map(read.booking_types.map((type) => [type.id, type.granularity]));
   const entries: Entry[] = [
     ...[...read.bookings, ...read.others]
       .filter((booking) => touches(booking, resource))
@@ -114,6 +119,7 @@ async function agendaOf(
         key: `b:${booking.id}`,
         start: booking.start,
         end: booking.end,
+        dayZone: dayZoneOf(grids.get(booking.booking_type_id), workspace.time_zone),
         what: types.get(booking.booking_type_id) ?? null,
         type: booking.booking_type_id,
         booking: booking.workspace_id === workspace.id ? booking.id : null,
@@ -124,6 +130,7 @@ async function agendaOf(
         key: `p:${booking.id}`,
         start: booking.start,
         end: booking.end,
+        dayZone: null,
         what: null,
         type: null,
         booking: null,
@@ -134,6 +141,7 @@ async function agendaOf(
         key: `busy:${index}`,
         start: block.start,
         end: block.end,
+        dayZone: null,
         what: null,
         type: null,
         booking: null,
@@ -337,7 +345,7 @@ function AgendaSection(props: { organization: string; resource: string; agenda: 
           {agenda.entries.map((entry) => (
             <li key={entry.key}>
               <Box component="span" sx={{ flex: '0 1 22rem', fontVariantNumeric: 'tabular-nums' }}>
-                {formatWhen(entry.start, entry.end, tag, zone)}
+                {formatWhen(entry.start, entry.end, tag, zone, entry.dayZone)}
               </Box>
               {entry.booking ? (
                 <MuiLink component={Link} to={`${base}/bookings/${encodeURIComponent(entry.booking)}`}>

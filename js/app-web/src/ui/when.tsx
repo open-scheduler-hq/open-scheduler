@@ -12,11 +12,13 @@ function midnight(date: Date, zone: string): boolean {
   return wall.getHours() === 0 && wall.getMinutes() === 0 && wall.getSeconds() === 0 && wall.getMilliseconds() === 0;
 }
 
-export function formatWhen(start: string, end: string, tag: string, zone: string): string {
+/** `dayZone`: the zone whose whole days it shows as days, when that isn't the reader's (`Names.dayZone`). */
+export function formatWhen(start: string, end: string, tag: string, zone: string, dayZone?: string | null): string {
   const from = new Date(start);
   const to = new Date(end);
-  if (midnight(from, zone) && midnight(to, zone) && to > from) {
-    const days = new Intl.DateTimeFormat(tag, { timeZone: zone, dateStyle: 'medium' });
+  const whole = [dayZone ?? zone, zone].find((each) => midnight(from, each) && midnight(to, each) && to > from);
+  if (whole) {
+    const days = new Intl.DateTimeFormat(tag, { timeZone: whole, dateStyle: 'medium' });
     const last = new Date(to.getTime() - DAY_MS / 2); // inside the last day, whatever the clock change
     const same = days.format(from) === days.format(last);
     return same ? days.format(from) : days.formatRange(from, last);
@@ -42,10 +44,9 @@ export function windowFromToday(zone: string, days: number, now: Date = new Date
   return { from: from.toISOString(), to: new Date(from.getTime() + days * DAY_MS).toISOString() };
 }
 
-/** `zone`: the zone to show it in, when it isn't the reader's (`Names.dayZone`). */
-export function When(props: { start: string; end: string; zone?: string | null }) {
+export function When(props: { start: string; end: string; dayZone?: string | null }) {
   const { tag, zone } = useI18n();
-  return <time dateTime={props.start}>{formatWhen(props.start, props.end, tag, props.zone ?? zone)}</time>;
+  return <time dateTime={props.start}>{formatWhen(props.start, props.end, tag, zone, props.dayZone)}</time>;
 }
 
 const UNITS: readonly [Intl.RelativeTimeFormatUnit, number, number][] = [

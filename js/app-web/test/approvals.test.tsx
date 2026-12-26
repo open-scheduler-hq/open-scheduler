@@ -298,10 +298,22 @@ describe('my bookings', () => {
         ),
       'GET /api/v1/resources': () => json(page([ROOM])),
       'GET /api/v1/bookings': () =>
-        json(page([booking(days), booking({ ...days, id: 'b-2', booking_type_id: 't-2' })], null, { users: USERS })),
+        json(
+          page(
+            [
+              booking(days),
+              booking({ ...days, id: 'b-2', booking_type_id: 't-2' }),
+              booking({ id: 'b-3', start: '2027-02-08T11:00:00Z', end: '2027-02-08T23:00:00Z' }),
+            ],
+            null,
+            { users: USERS },
+          ),
+        ),
     });
     renderApp('/o/a/my', fake);
     expect(await screen.findByText('Jan 25 – 27, 2027')).toBeTruthy();
+    // Half a day has a time of day: that is the person's own, as every other time on the page.
+    expect(screen.getByText(/^Feb 8, 2027, 6:00\sAM – 6:00\sPM$/)).toBeTruthy();
     expect(screen.getByText(/^Jan 24, 2027, 6:00\s?PM – Jan 27, 2027, 6:00\s?PM$/)).toBeTruthy();
   });
 

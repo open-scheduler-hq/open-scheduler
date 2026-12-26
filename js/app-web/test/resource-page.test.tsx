@@ -1,5 +1,7 @@
+import { fromWallClock, wallClock } from '@open-scheduler/core';
 import { screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { formatWhen } from '../src/ui/when';
 import { type FakeRequest, json, refused } from './fake-api';
 import { apiFor, renderApp, sessionOut } from './render';
 
@@ -66,8 +68,8 @@ function timeline(bookings: unknown[], busy: unknown[] = []) {
 
 const BOB = { id: 'u-bob', display_name: 'Bob' };
 
-function api(routes: Parameters<typeof apiFor>[2] = {}) {
-  return apiFor(sessionOut(), undefined, {
+function routesOf(): NonNullable<Parameters<typeof apiFor>[2]> {
+  return {
     'GET /api/v1/notices/count': () => json({ unread: 0 }),
     'GET /api/v1/resources/{resource_id}': () => json(MICROSCOPE),
     'GET /api/v1/resource-types/{resource_type_id}': () => json(DEVICE),
@@ -82,9 +84,11 @@ function api(routes: Parameters<typeof apiFor>[2] = {}) {
         next_cursor: null,
         users: [BOB],
       }),
-    ...routes,
-  });
+  };
 }
+
+const api = (routes: Parameters<typeof apiFor>[2] = {}) =>
+  apiFor(sessionOut(), undefined, { ...routesOf(), ...routes });
 
 beforeEach(() => {
   vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:microscope');
@@ -161,6 +165,27 @@ describe("a resource's page", () => {
       }),
     );
     expect(await screen.findByText(/^Out with Bob since/)).toBeTruthy();
+  });
+
+  it('shows the days of a whole-day type as its workspace has them, whatever the person’s own zone', async () => {
+    const wall = wallClock(new Date(), LAB.time_zone);
+    wall.setHours(0, 0, 0, 0);
+    const midnight = (days: number) => {
+      const day = new Date(wall);
+      day.setDate(day.getDate() + days);
+      return fromWallClock(day, LAB.time_zone).toISOString();
+    };
+    const session = sessionOut();
+    const read = timeline([loan({ start: midnight(2), end: midnight(4), checked_out_at: null })]);
+    const fake = apiFor({ ...session, user: { ...session.user, time_zone: 'America/New_York' } }, undefined, {
+      ...routesOf(),
+      'GET /api/v1/bookings': () => json({ items: [], next_cursor: null, users: [] }),
+      'GET /api/v1/workspaces/{workspace_id}/timeline': () =>
+        json({ ...read, booking_types: [{ ...read.booking_types[0], granularity: 'day' }] }),
+    });
+    renderApp('/o/a/r/r-1', fake);
+    const days = formatWhen(midnight(2), midnight(4), 'en-US', LAB.time_zone);
+    expect(await screen.findByText(days.replace(/\s/g, ' '))).toBeTruthy();
   });
 
   it('says since when a loan is overdue, finding one that ended before the agenda', async () => {

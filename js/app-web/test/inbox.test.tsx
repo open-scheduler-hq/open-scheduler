@@ -69,6 +69,14 @@ describe('the inbox', () => {
     expect(await screen.findAllByText(/Enjoy, and tell Ben/)).toHaveLength(1);
   });
 
+  it('says a short comment that a line only happens to contain', async () => {
+    renderApp(
+      '/o/a/inbox',
+      api({ 'GET /api/v1/notices': () => json(page([notice({ lines: ['What: Room booking'], comment: 'ok' })])) }),
+    );
+    expect(await screen.findByText('ok')).toBeTruthy();
+  });
+
   it('shows a notice: its title, lines, who, the comment, how long ago, and that it is unread', async () => {
     renderApp('/o/a/inbox', api());
     await screen.findByText('Your vacation was approved');

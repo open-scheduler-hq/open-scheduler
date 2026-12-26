@@ -168,6 +168,20 @@ function titleOf(row: MyRow, data: EquipmentData, unknown: string): string {
   return data.categories.find((category) => category.bookingType === row.booking.booking_type_id)?.name ?? unknown;
 }
 
+/** Where a loan out goes back: its items' place, each by its item's name when they differ; null when none has one. */
+function keptAt(row: MyRow, data: EquipmentData): string | null {
+  const items = row.booking.resources.flatMap((item) => {
+    const place = data.places[item.resource_id]?.join(' › ');
+    return place ? [{ place, name: row.names.resource(item.resource_id) }] : [];
+  });
+  const [first] = items;
+  if (!first) return null;
+  if (items.length === row.booking.resources.length && items.every((item) => item.place === first.place)) {
+    return first.place;
+  }
+  return items.map((item) => (item.name ? `${item.place} (${item.name})` : item.place)).join(', ');
+}
+
 function BookingRows(props: { rows: MyRow[]; data: EquipmentData; organization: string }) {
   const { t, tag } = useI18n();
   const { zone } = props.data;
@@ -186,15 +200,7 @@ function BookingRows(props: { rows: MyRow[]; data: EquipmentData; organization: 
           </Tag>
         ) : null;
         const title = titleOf(row, props.data, t('app.names.unknown'));
-        // A loan out goes back where its items belong.
-        const places = new Set(
-          out
-            ? booking.resources.flatMap((item) => {
-                const place = props.data.places[item.resource_id] ?? [];
-                return place.length > 0 ? [place.join(' › ')] : [];
-              })
-            : [],
-        );
+        const kept = out ? keptAt(row, props.data) : null;
         return (
           <MyBookingRow
             key={booking.id}
@@ -211,9 +217,9 @@ function BookingRows(props: { rows: MyRow[]; data: EquipmentData; organization: 
             when={
               <>
                 <time dateTime={booking.start}>{formatWhen(booking.start, booking.end, tag, zone)}</time>
-                {places.size > 0 && (
+                {kept && (
                   <Box component="span" sx={{ flexBasis: '100%' }}>
-                    {t('app.equipment.bookings.keptAt', { place: [...places].join(' · ') })}
+                    {t('app.equipment.bookings.keptAt', { place: kept })}
                   </Box>
                 )}
               </>

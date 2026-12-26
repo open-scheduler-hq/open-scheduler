@@ -150,11 +150,12 @@ test('a request passes the lead, then HR; a substitute approves for the lead', a
   const confirmed = await alice.library<{ status: string }>('GET', `/bookings/${asked.id}`, undefined, org);
   expect(confirmed.status).toBe('confirmed');
 
-  // The lead names Bob their substitute, by his email, in every workspace, from today for a week.
+  // The lead names Bob their stand-in, by email, as he has no row to pick from: in every workspace, for a week.
   const today = new Date().toISOString().slice(0, 10);
   await leadPage.goto(`/o/${org}/settings/substitutes`);
   await expect(heading(leadPage)).toHaveText(t('app.settings.substitutes'));
   await leadPage.getByRole('button', { name: t('app.substitutes.add'), exact: true }).click();
+  await leadPage.getByRole('button', { name: t('app.substitutes.byEmail'), exact: true }).click();
   await leadPage.getByLabel(t('app.substitutes.email'), { exact: true }).fill(PEOPLE.bob.email);
   await setDay(leadPage.getByLabel(t('app.substitutes.start'), { exact: true }), today);
   await setDay(leadPage.getByLabel(t('app.substitutes.end'), { exact: true }), addDays(today, 7));

@@ -23,6 +23,11 @@ export interface Names {
 export const NAMES_PAGE = 200;
 export const RESOURCES_PAGE = 1000;
 
+/** The zone whose days a booking has: its workspace's for a type of whole or half days, else null (the reader's). */
+export function dayZoneOf(granularity: string | undefined, zone: string | undefined): string | null {
+  return (granularity === 'day' || granularity === 'half_day') && zone ? zone : null;
+}
+
 export async function readNames(
   library: ApiClient,
   wanted: { workspaces: Iterable<string>; users?: readonly User[] },
@@ -71,9 +76,6 @@ export async function readNames(
     resource: (id) => resourceNames.get(id) ?? null,
     accountOf: (id) => accounts.get(id) ?? null,
     user: (id) => (id ? (users.get(id) ?? null) : null),
-    dayZone: (item) => {
-      const grid = bookingTypes.get(item.booking_type_id)?.granularity;
-      return grid === 'day' || grid === 'half_day' ? (zones.get(item.workspace_id) ?? null) : null;
-    },
+    dayZone: (item) => dayZoneOf(bookingTypes.get(item.booking_type_id)?.granularity, zones.get(item.workspace_id)),
   };
 }

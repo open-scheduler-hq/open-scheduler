@@ -161,7 +161,7 @@ describe('the events a webhook sends', () => {
 
   it('names the approval events of M8 part B in both languages', () => {
     for (const [code, english] of [
-      ['app.events.kind.approval_substitute', 'Approval substitutes'],
+      ['app.events.kind.approval_substitute', 'Stand-ins for approvals'],
       ['app.events.action.stage_approved', 'Approved at a stage'],
     ] as const) {
       expect(appMessages.en[code as keyof typeof appMessages.en]).toBe(english);

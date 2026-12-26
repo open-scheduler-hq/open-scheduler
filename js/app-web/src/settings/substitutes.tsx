@@ -92,7 +92,12 @@ export function SubstitutesPage() {
   const [showEnded, setShowEnded] = useState(false);
   const rows = useApi((signal) => readRows(library, whose?.id ?? null, signal), [library, whose?.id]);
   const workspaces = useApi((signal) => readWorkspaces(library, signal), [library]);
-  const colleagues = useApi((signal) => readColleagues(library, session.user.id, signal), [library, session.user.id]);
+  // Not for an admin, who picks from everyone; null until that is known.
+  const colleagues = useApi(
+    async (signal) =>
+      admin || (admin === null && unknown === null) ? null : readColleagues(library, session.user.id, signal),
+    [library, session.user.id, admin, unknown],
+  );
   const known = colleagues.data ?? [];
   const byName = admin === true || known.length > 0;
   const among = async (query: string): Promise<PeopleFound> => {
@@ -170,7 +175,7 @@ export function SubstitutesPage() {
   const holds = useHolds(rows.data && items);
   const none = !rows.loading && rows.problem === null && items.length === 0;
   // Not before it's known how the form can ask: by name, or, when neither can be read, by email.
-  const start = !adding && (admin !== null || unknown !== null) && !colleagues.loading && (
+  const start = !adding && (admin || colleagues.data) && (
     <AddButton onClick={() => ask(byName ? 'name' : 'email')}>{t('app.substitutes.add')}</AddButton>
   );
   return (

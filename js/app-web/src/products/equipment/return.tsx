@@ -101,6 +101,7 @@ export function ReturnLoan(props: {
   const [note, setNote] = useState('');
   const [outOfService, setOutOfService] = useState(false);
   const [outageNote, setOutageNote] = useState('');
+  const outageField = useRef<HTMLTextAreaElement>(null);
   const [amount, setAmount] = useState(String(single?.amount ?? 1));
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<Problem | null>(null);
@@ -234,6 +235,7 @@ export function ReturnLoan(props: {
       {outOfService && (
         <TextAreaField
           name="outageNote"
+          ref={outageField}
           label={t('app.equipment.return.outageNote')}
           hint={t('app.equipment.item.noteHint')}
           rows={2}
@@ -244,7 +246,16 @@ export function ReturnLoan(props: {
       )}
       {outOfService && note.trim() !== '' && outageNote.trim() === '' && (
         <div>
-          <Button variant="text" color="primary" size="small" sx={{ ml: -1.25 }} onClick={() => setOutageNote(note)}>
+          <Button
+            variant="text"
+            color="primary"
+            size="small"
+            sx={{ ml: -1.25 }}
+            onClick={() => {
+              setOutageNote(note);
+              outageField.current?.focus(); // the button goes
+            }}
+          >
             {t('app.equipment.return.sameNote')}
           </Button>
         </div>

@@ -166,7 +166,7 @@ export function MyBookingRow(props: {
     <>
       <RowText title={title} to={`/o/${org}/bookings/${encodeURIComponent(booking.id)}`}>
         {subtitle && <span>{subtitle}</span>}
-        {props.when ?? <When start={booking.start} end={booking.end} zone={names.dayZone(booking)} />}
+        {props.when ?? <When start={booking.start} end={booking.end} dayZone={names.dayZone(booking)} />}
         {props.workspace !== false && (
           <MuiLink component={Link} to={workspaceLink(props.organization, booking.workspace_id, booking.start, zone)}>
             {names.workspace(booking.workspace_id) ?? t('app.names.unknown')}

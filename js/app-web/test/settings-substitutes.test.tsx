@@ -315,37 +315,37 @@ describe('the substitutes', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Add a stand-in' }));
     const note = screen.getByLabelText('Note');
     const hint = document.getElementById(note.getAttribute('aria-describedby')?.split(' ')[0] ?? '');
-    expect(hint?.textContent).toMatch(/administrators can read this note/);
+    expect(hint?.textContent).toBe('Who is away, the stand-in and the administrators can read this note.');
   });
 
   it('lets an admin choose whose rows they see and add, picking people by name', async () => {
     const lists: FakeRequest[] = [];
     const seen: FakeRequest[] = [];
-    renderApp(
-      PAGE,
-      api(
-        {
-          'GET /api/app/v1/organization/people': () =>
-            json({
-              items: [
-                { id: 'u-carol', display_name: 'Carol' },
-                { id: 'u-dana', display_name: 'Dana' },
-              ],
-              next_cursor: null,
-            }),
-          'GET /api/v1/approval-substitutes': (request) => {
-            lists.push(request);
-            return json({ items: [], next_cursor: null, users: {} });
-          },
-          'POST /api/v1/approval-substitutes': (request) => {
-            seen.push(request);
-            return json(row({ user_id: 'u-carol', substitute_id: 'u-dana' }), 201);
-          },
+    const fake = api(
+      {
+        'GET /api/app/v1/organization/people': () =>
+          json({
+            items: [
+              { id: 'u-carol', display_name: 'Carol' },
+              { id: 'u-dana', display_name: 'Dana' },
+            ],
+            next_cursor: null,
+          }),
+        'GET /api/v1/approval-substitutes': (request) => {
+          lists.push(request);
+          return json({ items: [], next_cursor: null, users: {} });
         },
-        true,
-      ),
+        'POST /api/v1/approval-substitutes': (request) => {
+          seen.push(request);
+          return json(row({ user_id: 'u-carol', substitute_id: 'u-dana' }), 201);
+        },
+      },
+      true,
     );
+    renderApp(PAGE, fake);
     const whose = await screen.findByRole('combobox', { name: 'Whose stand-ins' });
+    await screen.findByRole('button', { name: 'Add a stand-in' });
+    expect(fake.requests.filter((request) => request.path === '/api/v1/resources')).toHaveLength(0); // not needed
     fireEvent.change(whose, { target: { value: 'Car' } });
     fireEvent.click(await screen.findByRole('option', { name: 'Carol' }));
     await waitFor(() => expect(lists.at(-1)?.query.get('user')).toBe('u-carol'));

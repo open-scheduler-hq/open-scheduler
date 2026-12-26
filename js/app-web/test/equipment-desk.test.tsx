@@ -437,6 +437,7 @@ describe('a return', () => {
     // One press takes it over when it may be read by everyone.
     fireEvent.click(dueBack.getByRole('button', { name: 'Use what you wrote above' }));
     expect(outageNote.value).toBe('Bob dropped it');
+    expect(document.activeElement).toBe(outageNote); // the button goes: the keyboard goes on in the field
     expect(dueBack.queryByRole('button', { name: 'Use what you wrote above' })).toBeNull();
     fireEvent.change(outageNote, { target: { value: 'A leg is bent' } });
     fireEvent.click(dueBack.getByRole('button', { name: 'Confirm return' }));

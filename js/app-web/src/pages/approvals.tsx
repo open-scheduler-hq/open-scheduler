@@ -327,7 +327,7 @@ function DecisionRow(props: {
           <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
             {props.dates.map((date) => (
               <li key={date.id}>
-                <When start={date.start} end={date.end} zone={names.dayZone(date)} />
+                <When start={date.start} end={date.end} dayZone={names.dayZone(date)} />
               </li>
             ))}
           </Box>

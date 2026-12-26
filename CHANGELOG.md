@@ -87,7 +87,8 @@ differently there too: see the end of Changed, and Fixed.
   form looks the same everywhere and names the page it leads to. "My bookings" in your own menu names what is booked
   too.
 - **A stand-in is picked by name.** "Stand-ins while I'm away" offers the colleagues with an account whom you can see;
-  anyone else is still named by their email. Approvals leads there. The English pages say "stand-in" throughout.
+  anyone else is still named by their email. Approvals leads there. The app's English says "stand-in" for it now, not
+  "substitute"; the API's names stay.
 - **Equipment & rooms says what was done and where things belong**: Today at the desk names what was just returned or
   checked out, a return's note about a problem can be used for the item too, My bookings says where a loan out belongs,
   and a loan that is back is "Returned", with nothing to cancel. A category with items says so before you delete it.
@@ -170,12 +171,12 @@ differently there too: see the end of Changed, and Fixed.
   "For" list with nothing to choose. The dialog now also says when the people are still loading, and why when they
   can't be read, with "Try again".
 - Leave: the dialog that "Record leave" opens is called that too, no longer "Request leave".
-- **"Export CSV" saves the whole period that the toolbar names**, as the guide says. After a scroll in a week or a month
+- **"Export CSV" saves the whole period that the toolbar names**, as the guide says. In a week or a month
   wider than the screen, it saved only the days in view.
-- **Approvals name what is booked when a request is for nobody in particular**, such as a room. They named whoever
-  entered it, as if it were theirs.
-- A day off or a half day shows the days of its workspace, whatever time zone you chose for yourself, in Approvals and
-  My bookings and on the booking's page. Someone far from it saw a day more, with hours.
+- **Approvals name what is booked when a request is for nobody's account**, as for a person without one. They named
+  whoever entered it, as if it were theirs.
+- Days off show as the days they are where they were booked, whatever time zone you chose for yourself: in Approvals
+  and My bookings, on a booking's page and in a resource's agenda. Someone far away saw a day more, with hours.
 - A notification says its comment once. Some said it twice.
 - The booking form names the person that a booking is for, also when they have no row of their own. It showed an ID.
 - On a phone, the hours of an allocation stand under the person's name in the booking form. They covered it.

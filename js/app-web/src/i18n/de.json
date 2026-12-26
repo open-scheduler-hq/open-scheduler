@@ -1172,7 +1172,7 @@
   "app.substitutes.deleteConfirm": "Ja, löschen",
   "app.substitutes.hideEnded": "Beendete ausblenden",
   "app.substitutes.showEnded": "Beendete anzeigen ({count})",
-  "app.substitutes.noteHint": "Sie beide und die Administratoren können diese Notiz lesen.",
+  "app.substitutes.noteHint": "Die abwesende Person, ihre Vertretung und die Administratoren können diese Notiz lesen.",
   "app.substitutes.email": "E-Mail-Adresse der Kollegin oder des Kollegen",
   "app.substitutes.emailHint": "Die genaue E-Mail-Adresse in dieser Organisation.",
   "app.substitutes.emailNeeded": "Geben Sie die E-Mail-Adresse ein.",
