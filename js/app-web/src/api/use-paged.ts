@@ -76,6 +76,7 @@ export function usePaged<T>(
   // biome-ignore lint/correctness/useExhaustiveDependencies: `deps` say when the read changes.
   useEffect(() => {
     setItems(undefined);
+    setCursor(null); // no page follows a first one that isn't here, nor when it is refused
     load(null, false);
     return () => controller.current?.abort();
   }, [...deps, round, load]);

@@ -38,3 +38,54 @@ it('keeps "New …" beside the title when a search that found nothing is cleared
   expect(first).toBeGreaterThan(-1);
   expect(seen.slice(first).map((render) => render.holds)).not.toContain(false);
 });
+
+/** A list of two pages, whose first page is refused while `down` is true; it draws what each render handed out. */
+function twoPages() {
+  const world = { down: false };
+  const asked: { query: string; cursor: string | null }[] = [];
+  const seen: { query: string; items: string[] | undefined; more: boolean }[] = [];
+  const read =
+    (query: string) =>
+    async (cursor: string | null): Promise<Paged<string>> => {
+      asked.push({ query, cursor });
+      if (world.down) throw new Error('down');
+      return cursor === null ? { items: ['ana'], next_cursor: `${query}-2` } : { items: ['bo'] };
+    };
+  const hook = renderHook(
+    ({ query }) => {
+      const paged = usePaged(read(query), [query]);
+      seen.push({ query, items: paged.items, more: paged.more });
+      return paged;
+    },
+    { initialProps: { query: 'a' } },
+  );
+  return { ...hook, world, asked, seen };
+}
+
+it('has no next page while another search is read, nor when that is refused', async () => {
+  const { result, rerender, world, asked, seen } = twoPages();
+  await act(async () => undefined);
+  expect(result.current).toMatchObject({ items: ['ana'], more: true });
+  world.down = true;
+  rerender({ query: 'b' });
+  await act(async () => undefined);
+  expect(result.current.problem).not.toBeNull();
+  expect(seen.filter(({ query, more }) => query === 'b' && more)).toEqual([]);
+  await act(async () => result.current.showMore());
+  expect(asked.filter(({ query }) => query === 'b')).toEqual([{ query: 'b', cursor: null }]);
+});
+
+it('starts from the first page again after a refused reload, never from the second alone', async () => {
+  const { result, world } = twoPages();
+  await act(async () => undefined);
+  world.down = true;
+  await act(async () => result.current.reload());
+  expect(result.current.problem).not.toBeNull();
+  world.down = false;
+  await act(async () => result.current.showMore());
+  expect(result.current).toMatchObject({ items: undefined, more: false });
+  await act(async () => result.current.reload());
+  expect(result.current).toMatchObject({ items: ['ana'], more: true, problem: null });
+  await act(async () => result.current.showMore());
+  expect(result.current).toMatchObject({ items: ['ana', 'bo'], more: false });
+});
