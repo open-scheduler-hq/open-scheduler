@@ -15,6 +15,7 @@ const FEED = {
   id: 'f-1',
   name: 'My calendar',
   workspace_ids: [],
+  resource_ids: [],
   mine: true,
   details: false,
   last_fetched_at: null,

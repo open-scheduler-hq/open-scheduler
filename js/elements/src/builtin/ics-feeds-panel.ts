@@ -16,6 +16,10 @@ import { appLink, FEEDS, feedAddress } from './ics-address';
 
 /** The feeds and workspaces read a page at a time. */
 const PAGE = 200;
+/** The most resources one read may name. */
+const IDS = 100;
+/** The most resources a feed is described by; of a longer list, how many more there are. */
+const NAMED = 3;
 /** At most this many pages of either: a guard, not a goal. */
 const MAX_PAGES = 50;
 
@@ -23,6 +27,7 @@ interface Feed {
   readonly id: string;
   readonly name: string;
   readonly workspace_ids: readonly string[];
+  readonly resource_ids: readonly string[];
   readonly mine: boolean;
   readonly details: boolean;
   readonly last_fetched_at?: string | null;
@@ -119,11 +124,12 @@ class FeedsPanel {
           throw error;
         }),
       ]);
+      const resources = await this.#resourceNames(feeds);
       if (signal.aborted) return;
       const names = new Map(workspaces.map((workspace) => [workspace.id, workspace.name]));
       this.#body.replaceChildren();
       if (feeds.length === 0) this.#body.textContent = this.#t('ui.ics.feeds_none');
-      this.#list.replaceChildren(...feeds.map((feed) => this.#row(feed, names)));
+      this.#list.replaceChildren(...feeds.map((feed) => this.#row(feed, names, resources)));
     } catch (error) {
       if (signal.aborted || !(error instanceof Refused)) return;
       const alert = node('p', this.ctx.translator.formatProblem(error.problem));
@@ -132,17 +138,48 @@ class FeedsPanel {
     }
   }
 
-  #row(feed: Feed, names: ReadonlyMap<string, string>): HTMLLIElement {
+  /** The names of the resources the feeds are limited to, as far as the person may see them. */
+  async #resourceNames(feeds: readonly Feed[]): Promise<ReadonlyMap<string, string>> {
+    const ids = [...new Set(feeds.flatMap((feed) => feed.resource_ids))];
+    const parts = Array.from({ length: Math.ceil(ids.length / IDS) }, (_, at) => ids.slice(at * IDS, (at + 1) * IDS));
+    const signal = this.signal;
+    const pages = await Promise.all(
+      parts.map(async (id) => {
+        try {
+          const query = { id, limit: IDS };
+          return (await read(() => this.#client.GET('/v1/resources', { params: { query }, signal }))).data.items;
+        } catch (error) {
+          if (error instanceof Refused) return []; // the names only: a feed still shows without them
+          throw error;
+        }
+      }),
+    );
+    return new Map(pages.flat().map((resource) => [resource.id, resource.name]));
+  }
+
+  /** "Only Babbage, Curie": a feed of certain resources, by the first names and how many more; null: of all. */
+  #only(feed: Feed, names: ReadonlyMap<string, string>): string | null {
+    if (feed.resource_ids.length === 0) return null;
+    const known = feed.resource_ids.flatMap((id) => names.get(id) ?? []).slice(0, NAMED);
+    if (known.length === 0) return this.#t('ui.ics.feeds_certain');
+    const count = feed.resource_ids.length - known.length;
+    const params = { names: known.join(', ') };
+    return count === 0 ? this.#t('ui.ics.feeds_only', params) : this.#t('ui.ics.feeds_only_more', { ...params, count });
+  }
+
+  #row(feed: Feed, names: ReadonlyMap<string, string>, resources: ReadonlyMap<string, string>): HTMLLIElement {
     const row = node('li');
     row.className = 'os-ics-feed';
     const title = node('strong', feed.name);
     title.className = 'os-ics-feed-name';
     const meta = node('p');
     meta.className = 'os-ics-feed-meta';
+    const only = this.#only(feed, resources);
     const parts = [
       feed.workspace_ids.length > 0
         ? feed.workspace_ids.map((id) => names.get(id) ?? id).join(', ')
         : this.#t('ui.ics.feeds_every_workspace'), // none named: every workspace the owner may view, at each fetch
+      ...(only === null ? [] : [only]),
       this.#t(feed.mine ? 'ui.ics.mine' : 'ui.ics.feeds_all'),
       this.#t(feed.details ? 'ui.ics.feeds_details' : 'ui.ics.feeds_busy'),
       feed.last_fetched_at

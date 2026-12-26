@@ -217,6 +217,57 @@ describe('the calendar feeds panel', () => {
     );
   });
 
+  describe('says when a feed has certain resources only', () => {
+    const NAMES: Record<string, string> = { r1: 'Babbage', r2: 'Curie', r3: 'Hopper', r4: 'Lovelace', r5: 'Noether' };
+
+    /** The first row's facts for a feed of `ids`, and what was asked of the resources. */
+    async function facts(ids: readonly string[], resources?: () => Response) {
+      const { element, requests } = mounted((request) => {
+        const url = new URL(request.url);
+        if (url.pathname.endsWith('/feeds'))
+          return json({ items: [feed({ workspace_ids: ['w1'], resource_ids: ids })], next_cursor: null });
+        if (url.pathname === '/api/v1/resources') {
+          const known = url.searchParams.getAll('id').filter((id) => id in NAMES);
+          return resources?.() ?? json({ items: known.map((id) => ({ id, name: NAMES[id] })), next_cursor: null });
+        }
+        return json({ items: [{ id: 'w1', name: 'Rooms' }], next_cursor: null });
+      });
+      await vi.waitFor(() => expect(rows(element)).toHaveLength(1));
+      const parts = [...(rows(element)[0]?.querySelectorAll('.os-ics-feed-meta span') ?? [])];
+      return {
+        said: parts.map((part) => part.textContent).slice(0, 3),
+        asked: requests
+          .map((request) => new URL(request.url))
+          .filter((url) => url.pathname === '/api/v1/resources')
+          .map((url) => url.searchParams.getAll('id')),
+      };
+    }
+
+    it('by their names, in the feed’s order', async () => {
+      expect(await facts(['r2', 'r1'])).toEqual({
+        said: ['Rooms', 'Only Curie, Babbage', 'Only my bookings'],
+        asked: [['r2', 'r1']],
+      });
+    });
+
+    it('by three names and how many more there are, those without a name to show among them', async () => {
+      expect((await facts(['r1', 'r2', 'r3', 'r4', 'r5'])).said[1]).toBe('Only Babbage, Curie, Hopper and 2 more');
+      expect((await facts(['r1', 'gone'])).said[1]).toBe('Only Babbage and 1 more');
+    });
+
+    it('without names when none can be read, and still lists the feed', async () => {
+      expect((await facts(['gone'])).said[1]).toBe('Only certain resources');
+      const refused = () => json({ status: 403, title: '', code: 'forbidden', detail: 'no', params: {} }, 403);
+      expect((await facts(['r1'], refused)).said[1]).toBe('Only certain resources');
+    });
+
+    it('and asks for no resources when no feed names any', async () => {
+      const { said, asked } = await facts([]);
+      expect(said).toEqual(['Rooms', 'Only my bookings', 'Busy or free only']);
+      expect(asked).toEqual([]);
+    });
+  });
+
   describe('keeps the keyboard in its place', () => {
     const rotating = () =>
       server((request) => {
