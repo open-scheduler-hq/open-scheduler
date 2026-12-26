@@ -146,7 +146,9 @@ test('only the qualified book the microscope; its responsible approves; it is ch
   await watch(their);
   await signIn(their, CAST.flora, t);
   await their.goto(`/o/${org}/bookings/${soon.id}`);
-  await expect(heading(their)).toHaveText(BOOKING[language]);
+  const { name } = await flora.library<{ name: string }>('GET', `/resources/${microscope}`, undefined, org);
+  await expect(heading(their)).toHaveText(name);
+  await expect(their).toHaveTitle(new RegExp(`^${name} · ${BOOKING[language]} · `));
   await their.getByRole('button', { name: t('app.handover.checkOut'), exact: true }).click();
   await expect(their.locator('.handover-state')).toContainText(CAST.flora.name);
   await their.getByLabel(t('app.handover.release'), { exact: true }).check();

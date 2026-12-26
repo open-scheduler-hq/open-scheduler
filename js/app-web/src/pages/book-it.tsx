@@ -54,8 +54,8 @@ function previous(day: string): string {
 }
 
 /**
- * The line above the form: whole days and halves in the workspace's zone, the end as the last day; times in the
- * person's zone; "repeats" for a rule.
+ * The line above the form: what is booked, its kind and when, as on the booking's page. Whole days and halves in the
+ * workspace's zone, the end as the last day; times in the person's zone; "repeats" for a rule.
  */
 export function draftLine(
   answer: Pick<AiProposeOut, 'draft' | 'labels'>,
@@ -66,7 +66,7 @@ export function draftLine(
 ) {
   const { draft, labels } = answer;
   if (!draft || !labels) return '';
-  const who = Object.values(labels.resources).join(', ') || t('app.bookIt.nobody');
+  const who = Object.values(labels.resources).join(', ');
   let when: string;
   if (labels.granularity === 'day' || labels.granularity === 'half_day') {
     const start = parts(draft.start, workspaceZone);
@@ -87,7 +87,9 @@ export function draftLine(
         ? `${dayName(start.day, tag)}, ${from}–${to}`
         : `${dayName(start.day, tag)} ${from} – ${dayName(end.day, tag)} ${to}`;
   }
-  const line = t('app.bookIt.line', { type: labels.booking_type, who, when });
+  const line = who
+    ? t('app.bookIt.line', { type: labels.booking_type, who, when })
+    : t('app.bookIt.lineNobody', { type: labels.booking_type, when });
   return draft.rule ? `${line}, ${t('app.bookIt.repeats')}` : line;
 }
 

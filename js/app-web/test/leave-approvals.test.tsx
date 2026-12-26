@@ -204,7 +204,8 @@ describe('a leave’s own page', () => {
 
   it.each(['en', 'de'] as const)('speaks of leave and its person (%s)', async (language) => {
     renderApp('/o/a/bookings/b-cleo', pageOf(CLEO, language));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Vacation' })).toBeTruthy();
+    const title = await screen.findByRole('heading', { level: 1, name: 'Cleo' });
+    expect(title.nextElementSibling?.textContent).toBe('Vacation');
     const link = await screen.findByRole('link', { name: 'Cleo' });
     expect(link.closest('dd')?.previousElementSibling?.textContent).toBe('Person');
     expect(screen.getByRole('main').textContent).not.toMatch(/Hana/);
@@ -245,7 +246,7 @@ describe('a leave’s own page', () => {
       },
     });
     renderApp('/o/a/bookings/b-cleo', api);
-    await screen.findByRole('heading', { level: 1, name: 'Vacation' });
+    await screen.findByRole('heading', { level: 1, name: 'Cleo' });
     // Monday 8 February in Berlin, the company's zone: in Los Angeles it would start on the 7th at 3 PM.
     const when = await screen.findByText('Feb 8, 2027');
     expect(when.closest('dd')?.previousElementSibling?.textContent).toBe('When');

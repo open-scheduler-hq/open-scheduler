@@ -13,6 +13,7 @@ import { decideSeries } from '../reads/decide';
 import { DecisionActions } from '../reads/decision-actions';
 import { Described } from '../reads/describe';
 import { readNames } from '../reads/names';
+import { bookingTitle } from '../reads/title';
 import { useClients } from '../session/session';
 import { Empty } from '../ui/empty';
 import { Loaded } from '../ui/loaded';
@@ -55,12 +56,8 @@ export function SeriesPage() {
   const data = state.data;
   const series: Series | undefined = data?.series;
   const allowed = series?.allowed ?? [];
-  const title =
-    series && data
-      ? (data.names.bookingType(series.booking_type_id)?.name ?? t('app.series.title'))
-      : t('app.series.title');
   return (
-    <Page title={title}>
+    <Page {...bookingTitle(series, data?.names, t, t('app.series.title'))}>
       <StatusLine>{note}</StatusLine>
       <Loaded loading={state.loading} problem={state.problem} reload={state.reload}>
         {series && data && (

@@ -49,7 +49,7 @@ function api(routes: Parameters<typeof apiFor>[2] = {}) {
 describe("a booking's page", () => {
   it('shows the booking, its history and a link to its workspace at its date', async () => {
     renderApp('/o/a/bookings/b-1', api());
-    expect(await screen.findByRole('heading', { level: 1, name: 'Vacation' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Alice' })).toBeTruthy();
     const comment = await screen.findByText('Enjoy');
     expect(comment.closest('blockquote')).toBeTruthy(); // somebody's own words
     // A list without its numbers: Safari reads it as one only when it says so.
@@ -59,6 +59,38 @@ describe("a booking's page", () => {
       '/o/a/w/w-1?view=timeline&date=2026-12-21',
     );
     expect(screen.getByRole('button', { name: 'Approve' })).toBeTruthy();
+  });
+
+  it('is titled by what is booked, with its kind under it and beside it in the tab', async () => {
+    renderApp('/o/a/bookings/b-1', api());
+    const title = await screen.findByRole('heading', { level: 1, name: 'Alice' });
+    expect(title.nextElementSibling?.textContent).toBe('Vacation');
+    expect(document.title).toMatch(/^Alice · Vacation · /);
+  });
+
+  it('names up to three things in its title, and counts those after two of more', async () => {
+    const things = ['Camera', 'Tripod', 'Lamp', 'Lens'].map((name, index) => ({ ...ROOM, id: `r-${index}`, name }));
+    const of = (count: number) =>
+      api({
+        'GET /api/v1/resources': () => json(page(things)),
+        'GET /api/v1/bookings/{booking_id}': () =>
+          json({
+            ...booking(),
+            resources: things.slice(0, count).map((thing) => ({ resource_id: thing.id, amount: 1 })),
+          }),
+      });
+    const three = renderApp('/o/a/bookings/b-1', of(3));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Camera, Tripod, Lamp' })).toBeTruthy();
+    three.unmount();
+    renderApp('/o/a/bookings/b-1', of(4));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Camera, Tripod and 2 more' })).toBeTruthy();
+  });
+
+  it('is titled by its kind where the names of what is booked aren’t known', async () => {
+    renderApp('/o/a/bookings/b-1', api({ 'GET /api/v1/resources': () => json(page([])) }));
+    const title = await screen.findByRole('heading', { level: 1, name: 'Vacation' });
+    expect(title.nextElementSibling).toBeNull();
+    expect(document.title).toMatch(/^Vacation · /);
   });
 
   it('marks a tentative booking beside its status', async () => {
@@ -118,6 +150,9 @@ describe("a booking's page", () => {
   it("says when the person can't see it", async () => {
     renderApp('/o/a/bookings/b-1', api({ 'GET /api/v1/bookings/{booking_id}': () => refused(403, 'forbidden') }));
     expect(await screen.findByText("You can't see this booking.")).toBeTruthy();
+    const title = screen.getByRole('heading', { level: 1, name: 'Booking' });
+    expect(title.nextElementSibling).toBeNull();
+    expect(document.title).toMatch(/^Booking · /);
   });
 
   it("says when it doesn't exist", async () => {
@@ -218,6 +253,8 @@ describe("a series' page", () => {
       }),
     );
     expect(await screen.findByText('Every week on Monday, 4 times')).toBeTruthy();
+    const title = screen.getByRole('heading', { level: 1, name: 'Alice' });
+    expect(title.nextElementSibling?.textContent).toBe('Vacation');
     fireEvent.click(screen.getByRole('button', { name: 'Cancel series' }));
     fireEvent.click(screen.getByRole('button', { name: 'Yes, cancel it' }));
     await waitFor(() => expect((seen as FakeRequest | null)?.headers.get('If-Match')).toBe('"2"'));

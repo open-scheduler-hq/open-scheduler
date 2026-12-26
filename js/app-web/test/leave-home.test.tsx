@@ -699,7 +699,7 @@ describe('Describe it', () => {
     fireEvent.change(await screen.findByLabelText('Describe your leave'), { target: { value: 'flu until wednesday' } });
     fireEvent.click(screen.getByRole('button', { name: 'Go' }));
     const dialog = within(await screen.findByRole('dialog'));
-    expect(dialog.getByText(/Sick leave for Alice, .*repeats.*Only the first dates were taken/)).toBeTruthy();
+    expect(dialog.getByText(/Alice: Sick leave, .*repeats.*Only the first dates were taken/)).toBeTruthy();
     expect((dialog.getByLabelText('Leave type') as HTMLSelectElement).value).toBe('t-sick');
     expect((dialog.getByLabelText('First day') as HTMLInputElement).value).toBe('2027-01-12');
     expect((dialog.getByLabelText('Last day') as HTMLInputElement).value).toBe('2027-01-13');

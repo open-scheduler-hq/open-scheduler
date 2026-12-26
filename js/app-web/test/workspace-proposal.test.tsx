@@ -113,7 +113,7 @@ describe('a booking proposal', () => {
     );
     await screen.findByTestId('form');
     expect(seen.props.form?.draft).toEqual(draft);
-    expect(screen.getByText('Vacation for Anna Schmidt, December 23')).toBeTruthy();
+    expect(screen.getByText('Anna Schmidt: Vacation, December 23')).toBeTruthy();
     expect(screen.getByText('An assistant proposed this booking. Check it, then save it.')).toBeTruthy();
   });
 

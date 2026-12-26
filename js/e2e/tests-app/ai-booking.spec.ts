@@ -73,7 +73,7 @@ test('Alice types her days off, reads the line, and saves the booking the form o
   await page.goto(`/o/${organization}/w/${seeded.workspace.id}`);
   await say(page, `I'm off Feb ${DAY} – Feb ${DAY + 2} ${year}`);
   const dialog = page.getByRole('dialog');
-  await expect(dialog.getByText(new RegExp(`^Vacation for .+, February ${DAY} – February ${DAY + 2}$`))).toBeVisible({
+  await expect(dialog.getByText(new RegExp(`^.+: Vacation, February ${DAY} – February ${DAY + 2}$`))).toBeVisible({
     timeout: 30_000,
   });
   const form = dialog.locator('os-booking-form');
@@ -102,7 +102,7 @@ test('a weekly answer opens the form repeating, and Save makes the series', asyn
   await page.goto(`/o/${organization}/w/${seeded.workspace.id}`);
   await say(page, 'my desk every Tuesday 9–11, three times');
   const dialog = page.getByRole('dialog');
-  await expect(dialog.getByText(/^Desk time for .+, repeats$/)).toBeVisible({ timeout: 30_000 });
+  await expect(dialog.getByText(/^.+: Desk time, .+, repeats$/)).toBeVisible({ timeout: 30_000 });
   const form = dialog.locator('os-booking-form');
   await expect(form.locator('select[name="repeat"]')).toHaveValue('weekly');
   const written = saved(page, '/api/v1/series');

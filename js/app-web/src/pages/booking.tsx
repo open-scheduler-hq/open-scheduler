@@ -26,6 +26,7 @@ import { HandoverActions, HandoverState } from '../reads/handover-actions';
 import { type Names, readNames } from '../reads/names';
 import { readAll } from '../reads/pages';
 import { StatusChip } from '../reads/rows';
+import { bookingTitle } from '../reads/title';
 import { useClients, useSignedIn } from '../session/session';
 import { Empty } from '../ui/empty';
 import { Loaded } from '../ui/loaded';
@@ -173,12 +174,8 @@ function BookingView(props: {
   // The decision's answer until a reread brings a version as new (the history comes with the reread).
   const read = data?.booking;
   const booking = changed?.id === id && (!read || changed.version > read.version) ? changed : read;
-  const title =
-    booking && data
-      ? (data.names.bookingType(booking.booking_type_id)?.name ?? t('app.booking.title'))
-      : t('app.booking.title');
   return (
-    <Page title={title}>
+    <Page {...bookingTitle(booking, data?.names, t, t('app.booking.title'))}>
       <StatusLine>{note}</StatusLine>
       <Loaded loading={state.loading} problem={state.problem} reload={state.reload}>
         {booking && data && (

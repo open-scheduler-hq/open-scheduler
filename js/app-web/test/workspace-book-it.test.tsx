@@ -117,7 +117,7 @@ describe('Describe it', () => {
     await screen.findByTestId('form');
     expect(sent).toEqual([{ workspace_id: 'w-1', text: "I'm off Dec 23 – Jan 2", locale: 'en' }]);
     expect(seen.props.form?.draft).toEqual(answer.draft);
-    expect(screen.getByText('Vacation for Anna Schmidt, December 23 – January 2')).toBeTruthy();
+    expect(screen.getByText('Anna Schmidt: Vacation, December 23 – January 2')).toBeTruthy();
   });
 
   it('shows a question’s choices, and sends a choice back after the text', async () => {
@@ -204,7 +204,7 @@ describe('Describe it', () => {
     release(json(proposal()));
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(seen.props.form?.draft).toBeUndefined();
-    expect(screen.queryByText(/^Vacation for Anna Schmidt/)).toBeNull();
+    expect(screen.queryByText(/^Anna Schmidt: Vacation/)).toBeNull();
   });
 
   it('says it works while the AI does, in a status line there from the start, and keeps text typed meanwhile', async () => {
@@ -263,30 +263,36 @@ describe('Describe it', () => {
 describe('the line', () => {
   const t = (code: string, params?: Record<string, unknown>) =>
     ({
-      'app.bookIt.line': `${params?.type} for ${params?.who}, ${params?.when}`,
+      'app.bookIt.line': `${params?.who}: ${params?.type}, ${params?.when}`,
+      'app.bookIt.lineNobody': `${params?.type} for no one yet, ${params?.when}`,
       'app.bookIt.morning': 'morning',
       'app.bookIt.afternoon': 'afternoon',
       'app.bookIt.repeats': 'repeats',
-      'app.bookIt.nobody': 'no one yet',
     })[code] ?? code;
   const line = (answer: AiProposeOut, shown = 'Europe/Berlin') => draftLine(answer, t, 'en-GB', 'Europe/Berlin', shown);
 
   it('names whole days, the end as the last one', () => {
-    expect(line(proposal({}, 'day'))).toBe('Vacation for Anna Schmidt, 23 December – 2 January');
+    expect(line(proposal({}, 'day'))).toBe('Anna Schmidt: Vacation, 23 December – 2 January');
+  });
+
+  it('says that nobody and nothing is chosen yet', () => {
+    const answer = proposal({}, 'day');
+    const nobody = { ...answer, labels: { ...answer.labels, resources: {} } } as AiProposeOut;
+    expect(line(nobody)).toBe('Vacation for no one yet, 23 December – 2 January');
   });
 
   it('names a half day', () => {
     const afternoon = proposal({ start: '2026-12-18T12:00:00+01:00', end: '2026-12-19T00:00:00+01:00' });
-    expect(line(afternoon)).toBe('Vacation for Anna Schmidt, 18 December, afternoon');
+    expect(line(afternoon)).toBe('Anna Schmidt: Vacation, 18 December, afternoon');
     const mornings = proposal({ start: '2026-12-17T00:00:00+01:00', end: '2026-12-18T12:00:00+01:00' });
-    expect(line(mornings)).toBe('Vacation for Anna Schmidt, 17 December – 18 December, morning');
+    expect(line(mornings)).toBe('Anna Schmidt: Vacation, 17 December – 18 December, morning');
   });
 
   it('shows a timed booking’s times in the person’s zone, and a repeat', () => {
     const timed = proposal({ start: '2027-01-15T10:00:00+01:00', end: '2027-01-15T12:00:00+01:00' }, 'minute');
-    expect(line(timed, 'Europe/London')).toBe('Vacation for Anna Schmidt, 15 January, 09:00–11:00');
+    expect(line(timed, 'Europe/London')).toBe('Anna Schmidt: Vacation, 15 January, 09:00–11:00');
     const weekly = proposal({ ...timed.draft, rule: 'FREQ=WEEKLY;COUNT=4;BYDAY=FR' } as never, 'minute');
-    expect(line(weekly)).toBe('Vacation for Anna Schmidt, 15 January, 10:00–12:00, repeats');
+    expect(line(weekly)).toBe('Anna Schmidt: Vacation, 15 January, 10:00–12:00, repeats');
   });
 
   it('keeps a choice within 2,000 characters, trimming the original', () => {

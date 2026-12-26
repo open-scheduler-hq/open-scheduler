@@ -150,7 +150,8 @@ test('a laptop loan is checked out and returned on its page, and an overdue one 
   await watch(their);
   await signIn(their, who, t);
   await their.goto(`/o/${org}/bookings/${loan.id}`);
-  await expect(heading(their)).toHaveText('Loan');
+  await expect(heading(their)).toHaveText(pool);
+  await expect(their).toHaveTitle(new RegExp(`^${pool} · Loan · `));
   await expect(their.getByRole('button', { name: t('app.booking.cancel'), exact: true })).toBeVisible();
   await expect(their.getByRole('button', { name: t('app.handover.checkOut'), exact: true })).toHaveCount(0);
   await theirs.close();
