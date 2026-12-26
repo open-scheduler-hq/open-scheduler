@@ -448,7 +448,8 @@ describe("Equipment's section on an item's page", () => {
       world({ item: microscope, page: { qualification_required: true, qualified: true } }),
     );
     expect(await screen.findByText('You’re qualified to use it.')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Book' })).toBeTruthy();
+    // It comes with the item's next open time, which is another read.
+    expect(await screen.findByRole('button', { name: 'Book' })).toBeTruthy();
   });
 
   it('books it at a time picked in Equipment’s zone, with Equipment’s dialog', async () => {
