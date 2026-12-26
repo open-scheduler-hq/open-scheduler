@@ -102,6 +102,10 @@ describe('the substitutes', () => {
       note: null,
     });
     expect(seen[0]?.headers.get('X-Open-Scheduler-Organization')).toBe('a');
+    // The dialog goes, the list stays, and the line that says it has the focus: this list doesn't have the new one.
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Saved.'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByText('Holidays')).toBeTruthy();
   });
 
   it('finds a colleague with an account by name among the people a member can see; anyone else by email', async () => {
@@ -135,7 +139,8 @@ describe('the substitutes', () => {
     fireEvent.change(screen.getByLabelText('Stand-in'), { target: { value: 'gra' } });
     expect(await screen.findAllByRole('option', { name: /Gra/ })).toHaveLength(1);
     fireEvent.click(screen.getByRole('option', { name: 'Grace Lee' }));
-    expect(await screen.findByText('Chosen: Grace Lee')).toBeTruthy();
+    expect(await within(screen.getByRole('dialog')).findByText('Grace Lee')).toBeTruthy();
+    expect(screen.getByLabelText('Choose another stand-in')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('First day'), { target: { value: '2026-12-21' } });
     fireEvent.change(screen.getByLabelText('Last day'), { target: { value: '2027-01-03' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));

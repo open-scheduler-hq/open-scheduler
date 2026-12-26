@@ -3,20 +3,22 @@
  * they're away, in one workspace or all, from a day to a day (both included, in each workspace's zone). A member sees
  * the rows naming them, either side, and adds their own: a colleague with an account, by name, among the people they can
  * see; anyone else by their exact email (the app's member lookup: the address goes in a request's body, never a URL). An
- * admin also chooses whose rows they see and add, and picks from everyone. Rows have no edit: delete one (after a question) and add another. Rows that ended before today (in the
- * person's zone) hide behind "Show ended". The note says who reads it: both people and the administrators who may
+ * admin also chooses whose rows they see and add, and picks from everyone. One is added in a dialog; none is edited:
+ * delete it (after a question) and add another. Rows that ended before today (in the person's zone) hide behind "Show
+ * ended". The note says who reads it: both people and the administrators who may
  * manage the row.
  */
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import Card from '@mui/material/Card';
 import { styled } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
 import type { ApiClient, Problem } from '@open-scheduler/core';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useParams } from 'react-router';
 import { type PeopleFound, PersonPicker, PICKER_PAGE } from '../admin/person-picker';
+import { PickedPerson } from '../admin/picked-person';
 import { formProblem } from '../admin/refusal';
+import { StatusLine } from '../admin/status-line';
 import { useTenantAdmin } from '../admin/use-me';
 import { problemOf, unwrap } from '../api/problems';
 import type { PersonOut } from '../api/types';
@@ -32,10 +34,12 @@ import { ConfirmButton } from '../ui/confirm-button';
 import { DayField } from '../ui/day-field';
 import { Empty } from '../ui/empty';
 import { Field, SelectField, TextAreaField } from '../ui/field';
-import { Form } from '../ui/form';
+import { useFocusRow } from '../ui/focus-row';
+import { FormDialog } from '../ui/form-dialog';
 import { Loaded } from '../ui/loaded';
 import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
+import { Pair } from '../ui/pair';
 import { SettingText } from './row';
 
 const EVERYWHERE = '';
@@ -86,11 +90,13 @@ export function SubstitutesPage() {
   const [whose, setWhose] = useState<PersonOut | null>(null);
   // How the open form names the stand-in: by name where the person can see colleagues, else by email.
   const [adding, setAdding] = useState<'email' | 'name' | null>(null);
-  const [substitute, setSubstitute] = useState<PersonOut | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const line = useRef<HTMLParagraphElement>(null);
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
   const [refusal, setRefusal] = useState<Problem | null>(null);
   const [showEnded, setShowEnded] = useState(false);
   const rows = useApi((signal) => readRows(library, whose?.id ?? null, signal), [library, whose?.id]);
+  const focusRow = useFocusRow(rows.data, line);
   const workspaces = useApi((signal) => readWorkspaces(library, signal), [library]);
   // Not for an admin, who picks from everyone; null until that is known.
   const colleagues = useApi(
@@ -118,7 +124,7 @@ export function SubstitutesPage() {
       : t('app.substitutes.everywhere');
 
   const add = async (data: FormData) => {
-    let substituteId = substitute?.id ?? null;
+    let substituteId = String(data.get('substitute') ?? '') || null;
     if (adding === 'email') {
       const email = String(data.get('email') ?? '').trim();
       if (!email) throw formProblem([{ path: ['email'], code: 'app.substitutes.emailNeeded' }]);
@@ -133,23 +139,24 @@ export function SubstitutesPage() {
     }
     if (!substituteId) throw formProblem([{ path: ['substitute'], code: 'app.substitutes.substituteNeeded' }]);
     const workspace = String(data.get('workspace') ?? EVERYWHERE);
-    const note = String(data.get('note') ?? '').trim();
+    const reason = String(data.get('note') ?? '').trim();
     const body = {
       ...(whose ? { user_id: whose.id } : {}),
       substitute_id: substituteId,
       workspace_id: workspace === EVERYWHERE ? null : workspace,
       start: String(data.get('start') ?? ''),
       end: String(data.get('end') ?? ''),
-      note: note || null,
+      note: reason || null,
     };
-    await unwrap(library.POST('/v1/approval-substitutes', { body }));
-    setAdding(null);
-    setSubstitute(null);
+    const made = await unwrap(library.POST('/v1/approval-substitutes', { body }));
+    setNote(t('app.admin.saved'));
     rows.reload();
+    focusRow(made.id);
   };
 
   const remove = async (id: string) => {
     setRefusal(null);
+    setNote(null);
     try {
       await unwrap(
         library.DELETE('/v1/approval-substitutes/{approval_substitute_id}', {
@@ -163,11 +170,6 @@ export function SubstitutesPage() {
     }
   };
 
-  const ask = (by: 'email' | 'name') => {
-    setSubstitute(null);
-    setAdding(by);
-  };
-
   const today = dateIn(translator.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
   const all = (rows.data?.items ?? []).filter((item) => !gone.has(item.id));
   const ended = all.filter((item) => item.end < today).length;
@@ -175,8 +177,15 @@ export function SubstitutesPage() {
   const holds = useHolds(rows.data && items);
   const none = !rows.loading && rows.problem === null && items.length === 0;
   // Not before it's known how the form can ask: by name, or, when neither can be read, by email.
-  const start = !adding && (admin || colleagues.data) && (
-    <AddButton onClick={() => ask(byName ? 'name' : 'email')}>{t('app.substitutes.add')}</AddButton>
+  const start = (admin || colleagues.data) && (
+    <AddButton
+      onClick={() => {
+        setNote(null);
+        setAdding(byName ? 'name' : 'email');
+      }}
+    >
+      {t('app.substitutes.add')}
+    </AddButton>
   );
   return (
     <Page title={t('app.settings.substitutes')} subtitle={t('app.substitutes.intro')} actions={holds && start}>
@@ -196,79 +205,15 @@ export function SubstitutesPage() {
             </Box>
           </Box>
         )}
+        <StatusLine ref={line}>{note}</StatusLine>
         {refusal && <Notice kind="error">{translator.formatProblem(refusal)}</Notice>}
-        {adding && (
-          <Card sx={{ p: 2.5 }}>
-            <Form
-              onSubmit={add}
-              submit={t('app.save')}
-              codeFields={{ 'substitute.self': ['email', 'substitute'], 'substitute.no_view': 'workspace' }}
-              actions={<Button onClick={() => setAdding(null)}>{t('app.cancel')}</Button>}
-            >
-              {adding === 'name' ? (
-                <div data-field="substitute">
-                  <PersonPicker
-                    label={t('app.substitutes.substitute')}
-                    onPick={(person) => setSubstitute(person)}
-                    {...(admin ? {} : { search: among })}
-                  />
-                  {substitute && (
-                    <Typography variant="body2" sx={{ mt: 0.75, color: 'text.secondary' }}>
-                      {t('app.substitutes.chosen', { name: substitute.display_name })}
-                    </Typography>
-                  )}
-                </div>
-              ) : (
-                <Field
-                  name="email"
-                  type="email"
-                  label={t('app.substitutes.email')}
-                  hint={t('app.substitutes.emailHint')}
-                  autoComplete="off"
-                  maxLength={320}
-                />
-              )}
-              {byName && (
-                <div>
-                  <Button
-                    variant="text"
-                    color="primary"
-                    size="small"
-                    sx={{ ml: -1.25 }}
-                    onClick={() => ask(adding === 'name' ? 'email' : 'name')}
-                  >
-                    {t(adding === 'name' ? 'app.substitutes.byEmail' : 'app.substitutes.byName')}
-                  </Button>
-                </div>
-              )}
-              <SelectField
-                name="workspace"
-                label={t('app.substitutes.workspace')}
-                defaultValue={EVERYWHERE}
-                options={[
-                  { value: EVERYWHERE, label: t('app.substitutes.everywhere') },
-                  ...(workspaces.data ?? []).map((workspace) => ({ value: workspace.id, label: workspace.name })),
-                ]}
-              />
-              <DayField name="start" label={t('app.substitutes.start')} required />
-              <DayField name="end" label={t('app.substitutes.end')} required />
-              <TextAreaField
-                name="note"
-                label={t('app.substitutes.note')}
-                hint={t('app.substitutes.noteHint')}
-                maxLength={500}
-                rows={2}
-              />
-            </Form>
-          </Card>
-        )}
-        <Loaded loading={rows.loading} problem={rows.problem} reload={rows.reload}>
+        <Loaded loading={rows.loading} problem={rows.problem} reload={rows.reload} kept={rows.data !== undefined}>
           {none ? (
-            !adding && <Empty title={t('app.substitutes.none')} action={start} />
+            <Empty title={t('app.substitutes.none')} action={start} />
           ) : (
             <Rows>
               {items.map((item) => (
-                <li key={item.id}>
+                <li key={item.id} data-row={item.id}>
                   <SettingText
                     title={t('app.substitutes.row', {
                       substitute: nameOf(item.substitute_id),
@@ -297,6 +242,66 @@ export function SubstitutesPage() {
           )}
         </Loaded>
       </Stack>
+      {adding && (
+        <FormDialog
+          title={whose ? t('app.substitutes.addFor', { name: whose.display_name }) : t('app.substitutes.add')}
+          submit={t('app.save')}
+          codeFields={{ 'substitute.self': ['email', 'substitute'], 'substitute.no_view': 'workspace' }}
+          onSubmit={add}
+          onClose={() => setAdding(null)}
+        >
+          {adding === 'name' ? (
+            <PickedPerson
+              name="substitute"
+              label={t('app.substitutes.substitute')}
+              other={t('app.substitutes.other')}
+              {...(admin ? {} : { search: among })}
+            />
+          ) : (
+            <Field
+              name="email"
+              type="email"
+              label={t('app.substitutes.email')}
+              hint={t('app.substitutes.emailHint')}
+              autoComplete="off"
+              maxLength={320}
+            />
+          )}
+          {byName && (
+            <div>
+              <Button
+                variant="text"
+                color="primary"
+                size="small"
+                sx={{ ml: -1.25 }}
+                onClick={() => setAdding(adding === 'name' ? 'email' : 'name')}
+              >
+                {t(adding === 'name' ? 'app.substitutes.byEmail' : 'app.substitutes.byName')}
+              </Button>
+            </div>
+          )}
+          <SelectField
+            name="workspace"
+            label={t('app.substitutes.workspace')}
+            defaultValue={EVERYWHERE}
+            options={[
+              { value: EVERYWHERE, label: t('app.substitutes.everywhere') },
+              ...(workspaces.data ?? []).map((workspace) => ({ value: workspace.id, label: workspace.name })),
+            ]}
+          />
+          <Pair>
+            <DayField name="start" label={t('app.substitutes.start')} required />
+            <DayField name="end" label={t('app.substitutes.end')} required />
+          </Pair>
+          <TextAreaField
+            name="note"
+            label={t('app.substitutes.note')}
+            hint={t('app.substitutes.noteHint')}
+            maxLength={500}
+            rows={2}
+          />
+        </FormDialog>
+      )}
     </Page>
   );
 }

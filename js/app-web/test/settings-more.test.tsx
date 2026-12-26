@@ -139,6 +139,15 @@ describe('the API tokens', () => {
     const shown = (await screen.findByLabelText('Your new token')) as HTMLInputElement;
     expect(shown.value).toBe('osat_secret-value');
     expect(shown.readOnly).toBe(true);
+    // On the page, once the dialog has gone; opening it again and leaving it doesn't lose the token.
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(shown));
+    screen.getByRole('button', { name: 'New token' }).focus();
+    fireEvent.click(screen.getByRole('button', { name: 'New token' }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'New token' })).getByText('Cancel'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect((screen.getByLabelText('Your new token') as HTMLInputElement).value).toBe('osat_secret-value');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'New token' }));
     expect(screen.getByText(/shown only once/)).toBeTruthy();
     expect(seen[0]?.body).toEqual({ name: 'Sync', organization_id: 'b', read_only: false });
     expect(await screen.findByText('Sync')).toBeTruthy();
