@@ -1,7 +1,7 @@
 /**
- * The webhooks in the admin area: the list's summaries and Delete; a new one, its
- * secret shown once and kept nowhere; a webhook's page (what changed, never the secret; ping, rotate, the attempts);
- * and where refusals land.
+ * The webhooks in the admin area: the list's summaries and Delete; a new one in a dialog over it, its secret shown once
+ * on the page and kept nowhere; a webhook's page (what it sends, and its dialog, which sends only what changed and
+ * never the secret; ping, rotate, the attempts); and where refusals land.
  */
 
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
@@ -83,6 +83,14 @@ function cells(url: string): (string | null)[] {
   return [...row.querySelectorAll('td')].slice(0, 4).map((cell) => cell.textContent);
 }
 
+const newWebhook = () => screen.findByRole('dialog', { name: 'New webhook' });
+
+/** A webhook's fields, opened from its page. */
+async function openEdit(): Promise<HTMLElement> {
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+  return screen.findByRole('dialog', { name: /^Edit / });
+}
+
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -153,20 +161,30 @@ describe('the webhooks in the admin area', () => {
     expect(sent(fake.requests, 'DELETE', '/api/v1/webhooks/h-2')).toHaveLength(1);
   });
 
-  it('creates one and shows its secret once, kept nowhere but on the page', async () => {
+  it('creates one over the list and shows its secret once, kept nowhere but on the page', async () => {
+    const made = webhookOut({ id: 'h-new', url: 'https://hooks.example/new' });
     const fake = api({
-      'POST /api/v1/webhooks': (request) =>
-        json({ ...webhookOut({ id: 'h-new' }), ...(request.body as object), secret: SECRET }, 201),
-      'GET /api/v1/webhooks/{webhook_id}': () => json(webhookOut({ id: 'h-new' })),
+      'POST /api/v1/webhooks': (request) => json({ ...made, ...(request.body as object), secret: SECRET }, 201),
+      'GET /api/v1/webhooks/{webhook_id}': () => json(made),
     });
-    const app = renderApp('/o/a/admin/webhooks/new', fake);
-    fireEvent.change(await screen.findByLabelText('URL'), { target: { value: ' https://hooks.example/new ' } });
-    fireEvent.click(await screen.findByLabelText('Every event'));
-    fireEvent.click(screen.getByRole('button', { name: 'Create webhook' }));
-    expect(await screen.findByText('Webhook created.')).toBeTruthy();
+    const app = renderApp('/o/a/admin/webhooks', fake);
+    const table = await screen.findByRole('table', { name: 'Webhooks' });
+    fireEvent.click(screen.getByRole('link', { name: 'New webhook' }));
+    const dialog = await newWebhook();
+    expect(app.location()).toBe('/o/a/admin/webhooks/new');
+    fireEvent.change(await within(dialog).findByLabelText('URL'), {
+      target: { value: ' https://hooks.example/new ' },
+    });
+    fireEvent.click(within(dialog).getByLabelText('Every event'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create webhook' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(app.location()).toBe('/o/a/admin/webhooks');
+    expect(screen.getByText('Webhook created.')).toBeTruthy();
+    // The dialog has gone and the page has the secret, with the focus on it: closing took nothing away.
     const secret = screen.getByLabelText('Signing secret') as HTMLInputElement;
     expect(secret.value).toBe(SECRET);
     expect(secret.readOnly && !secret.disabled).toBe(true); // it can be selected by hand where it can't be copied
+    await waitFor(() => expect(document.activeElement).toBe(secret));
     expect(screen.getByRole('button', { name: 'Copy' })).toBeTruthy();
     expect(screen.getByText('Copy it now: it isn’t shown again.')).toBeTruthy();
     expect(sent(fake.requests, 'POST', '/api/v1/webhooks')[0]?.body).toEqual({
@@ -178,10 +196,69 @@ describe('the webhooks in the admin area', () => {
       description: null,
     });
     expect(keptBeyondThePage(app.location())).not.toContain(SECRET);
-    fireEvent.click(screen.getByRole('link', { name: 'Open the webhook' }));
+    // The list never went away and has the new one; the way to its page is there, without the secret.
+    expect(table.isConnected).toBe(true);
+    fireEvent.click(within(table).getByRole('link', { name: 'https://hooks.example/new' }));
     await waitFor(() => expect(app.location()).toBe('/o/a/admin/webhooks/h-new'));
-    await screen.findByLabelText('URL');
+    await screen.findByRole('button', { name: 'Send a ping' });
     expect(document.body.textContent?.includes(SECRET)).toBe(false);
+    expect([...document.querySelectorAll('input')].map((input) => input.value)).not.toContain(SECRET);
+  });
+
+  it('keeps the secret on the page while another one is begun and given up', async () => {
+    const fake = api({
+      'POST /api/v1/webhooks': (request) =>
+        json({ ...webhookOut({ id: 'h-new' }), ...(request.body as object), secret: SECRET }, 201),
+    });
+    renderApp('/o/a/admin/webhooks/new', fake);
+    const dialog = await newWebhook();
+    fireEvent.change(await within(dialog).findByLabelText('URL'), { target: { value: 'https://hooks.example/new' } });
+    fireEvent.click(within(dialog).getByLabelText('Every event'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create webhook' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(screen.getByRole('link', { name: 'New webhook' }));
+    const again = await newWebhook();
+    expect(screen.queryByText('Webhook created.')).toBeNull();
+    fireEvent.click(within(again).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect((screen.getByLabelText('Signing secret') as HTMLInputElement).value).toBe(SECRET);
+  });
+
+  it('shows what one sends, and to which workspaces', async () => {
+    const some = { ...ALL, description: 'The door displays' };
+    const app = renderApp(
+      '/o/a/admin/webhooks/h-1',
+      api({ 'GET /api/v1/webhooks/{webhook_id}': (r) => json(r.params.webhook_id === 'h-2' ? LIMITED : some) }),
+    );
+    const facts = async () => {
+      await screen.findByRole('button', { name: 'Send a ping' });
+      const list = document.querySelector('main dl');
+      return [...(list?.children ?? [])].map((line) => line.textContent);
+    };
+    expect(await facts()).toEqual([
+      'Events',
+      'Bookings: All events',
+      'Resources: Created',
+      'Workspaces',
+      'Every workspace',
+      'Private details',
+      'No',
+      'Active',
+      'Yes',
+    ]);
+    expect(screen.getByText('The door displays')).toBeTruthy();
+    await app.go('/o/a/admin/webhooks/h-2');
+    await screen.findByRole('heading', { level: 1, name: LIMITED.url });
+    expect(await facts()).toEqual([
+      'Events',
+      'Every event',
+      'Workspaces',
+      'Lab, A workspace you can’t see or that’s gone',
+      'Private details',
+      'Yes',
+      'Active',
+      'No',
+    ]);
   });
 
   it('sends only what changed, never the secret, keeps workspaces it doesn’t show, and starts again from the answer', async () => {
@@ -194,13 +271,17 @@ describe('the webhooks in the admin area', () => {
       },
     });
     renderApp('/o/a/admin/webhooks/h-2', fake);
-    const url = await screen.findByLabelText('URL');
-    expect(screen.getByLabelText('A workspace you can’t see or that’s gone')).toBeTruthy();
-    fireEvent.change(url, { target: { value: 'https://lab.example/v2' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await screen.findByText('Saved.');
-    fireEvent.click(screen.getByLabelText('Every workspace'));
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    let dialog = await openEdit();
+    expect(within(dialog).getByLabelText('A workspace you can’t see or that’s gone')).toBeTruthy();
+    fireEvent.change(within(dialog).getByLabelText('URL'), { target: { value: 'https://lab.example/v2' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByText('Saved.')).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: 'https://lab.example/v2' })).toBeTruthy();
+    dialog = await openEdit();
+    expect(screen.queryByText('Saved.')).toBeNull();
+    fireEvent.click(within(dialog).getByLabelText('Every workspace'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(sent(fake.requests, 'PATCH', '/api/v1/webhooks/h-2')).toHaveLength(2));
     expect(sent(fake.requests, 'PATCH', '/api/v1/webhooks/h-2').map((request) => request.body)).toEqual([
       { url: 'https://lab.example/v2' },
@@ -208,12 +289,23 @@ describe('the webhooks in the admin area', () => {
     ]);
   });
 
+  it('sends nothing when nothing was changed, and says so', async () => {
+    const fake = api();
+    renderApp('/o/a/admin/webhooks/h-2', fake);
+    const dialog = await openEdit();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByText('Nothing changed.')).toBeTruthy();
+    expect(sent(fake.requests, 'PATCH', '/api/v1/webhooks/h-2')).toEqual([]);
+  });
+
   it('says what private details need when they’re refused', async () => {
     const fake = api({ 'PATCH /api/v1/webhooks/{webhook_id}': () => refused(403, 'forbidden') });
     renderApp('/o/a/admin/webhooks/h-1', fake);
-    fireEvent.click(await screen.findByLabelText('Include private details'));
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    const summary = await screen.findByRole('alert');
+    const dialog = await openEdit();
+    fireEvent.click(within(dialog).getByLabelText('Include private details'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    const summary = await within(dialog).findByRole('alert');
     expect(summary.textContent).toContain(
       'Private details, or turning on a webhook that has them, need permission to see private details in every workspace it reaches.',
     );
@@ -230,12 +322,14 @@ describe('the webhooks in the admin area', () => {
         }),
     });
     renderApp('/o/a/admin/webhooks/new', fake);
-    fireEvent.change(await screen.findByLabelText('URL'), { target: { value: 'ftp://hooks.example' } });
-    fireEvent.click(await screen.findByLabelText('Every event'));
-    fireEvent.click(screen.getByRole('button', { name: 'Create webhook' }));
-    await waitFor(() => expect(screen.getByLabelText('URL').getAttribute('aria-invalid')).toBe('true'));
-    expect(screen.getByText('Enter an http or https address, without a user name or password.')).toBeTruthy();
-    const events = screen.getByRole('group', { name: 'Events' });
+    const dialog = await newWebhook();
+    const url = await within(dialog).findByLabelText('URL');
+    fireEvent.change(url, { target: { value: 'ftp://hooks.example' } });
+    fireEvent.click(within(dialog).getByLabelText('Every event'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create webhook' }));
+    await waitFor(() => expect(url.getAttribute('aria-invalid')).toBe('true'));
+    expect(within(dialog).getByText('Enter an http or https address, without a user name or password.')).toBeTruthy();
+    const events = within(dialog).getByRole('group', { name: 'Events' });
     expect(events.getAttribute('aria-invalid')).toBe('true');
     expect(within(events).getByText('This isn’t an event type that exists.')).toBeTruthy();
   });

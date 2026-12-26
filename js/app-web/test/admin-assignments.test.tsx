@@ -191,7 +191,8 @@ describe('the assignments', () => {
 
   it('are added while the list shows another workspace: what says so takes the focus', async () => {
     const app = api({
-      'POST /api/v1/role-assignments': () => json(assignment('a-new', 'r-lab', { kind: 'everyone', id: null }, null), 201),
+      'POST /api/v1/role-assignments': () =>
+        json(assignment('a-new', 'r-lab', { kind: 'everyone', id: null }, null), 201),
     });
     renderApp('/o/a/admin/assignments', app);
     await waitFor(async () => expect(rows(await table())).toHaveLength(5));

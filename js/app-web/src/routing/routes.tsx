@@ -30,7 +30,6 @@ import {
   NewQuotaPage,
   NewResourcePage,
   NewResourceTypePage,
-  NewWebhookPage,
   NewWorkspacePage,
   OrganizationAiPage,
   OrganizationPage,
@@ -99,6 +98,13 @@ function tenant(page: ReactNode) {
 function PerItem(props: { param: string; page: ReactNode }) {
   const params = useParams();
   return <Fragment key={params[props.param]}>{props.page}</Fragment>;
+}
+
+/** The webhooks, `/new` with its dialog over them: one route for both keeps the list drawn. Any other is one's page. */
+function Webhooks() {
+  const { webhook } = useParams();
+  if (webhook === undefined || webhook === 'new') return <WebhooksPage />;
+  return <PerItem param="webhook" page={<WebhookPage />} />;
 }
 
 export function AppRoutes() {
@@ -226,9 +232,7 @@ export function AppRoutes() {
                 path="advanced/calendars/:calendar"
                 element={tenant(<PerItem param="calendar" page={<CalendarPage />} />)}
               />
-              <Route path="webhooks" element={tenant(<WebhooksPage />)} />
-              <Route path="webhooks/new" element={tenant(<NewWebhookPage />)} />
-              <Route path="webhooks/:webhook" element={tenant(<PerItem param="webhook" page={<WebhookPage />} />)} />
+              <Route path="webhooks/:webhook?" element={tenant(<Webhooks />)} />
               <Route path="plugins" element={tenant(<AdminPluginsPage />)} />
               <Route
                 path="plugins/panels/:panel"

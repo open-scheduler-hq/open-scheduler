@@ -9,4 +9,4 @@ export { OrganizationAiPage } from '../organization-ai';
 export { AdminPluginsPage, TenantPanelPage } from '../plugins';
 export { AdminProductsPage } from '../products';
 export { RolesPage } from '../roles';
-export { NewWebhookPage, WebhookPage, WebhooksPage } from '../webhooks';
+export { WebhookPage, WebhooksPage } from '../webhooks';

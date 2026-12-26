@@ -1,8 +1,8 @@
 /**
  * The webhooks in the admin area (`/o/<id>/admin/webhooks`): the list with a summary of each (its events, workspaces,
- * private details, how its last delivery went, that it's off) and Delete; a new one, whose signing secret shows once
- * and is held only by the page; a webhook's page that sends only what changed (never a secret), sends a ping and says
- * how it went, rotates the secret once asked, and lists the recent attempts.
+ * private details, how its last delivery went, that it's off) and Delete; a new one in a dialog over it (`…/new`), whose
+ * signing secret shows once and is held only by the page; a webhook's page that says what it sends, which "Edit" changes
+ * in a dialog, sends a ping and says how it went, rotates the secret once asked, and lists the recent attempts.
  */
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -11,142 +11,36 @@ import Typography from '@mui/material/Typography';
 import type { Problem } from '@open-scheduler/core';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { ApiProblem, problemOf, unwrap } from '../api/problems';
-import type { EventTypeOut, WebhookAttemptOut, WebhookOut } from '../api/types';
+import { problemOf, unwrap } from '../api/problems';
+import type { WebhookAttemptOut, WebhookOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { usePaged } from '../api/use-paged';
 import { useI18n } from '../i18n/provider';
+import { Facts } from '../reads/describe';
+import { useRouteDialog } from '../routing/dialog-address';
 import { useClients } from '../session/session';
 import { Actions } from '../ui/actions';
 import { AddButton, useHolds } from '../ui/add-button';
 import { BackLink } from '../ui/back-link';
 import { ConfirmButton } from '../ui/confirm-button';
 import { Empty } from '../ui/empty';
-import { CheckboxField, Field, TextAreaField } from '../ui/field';
-import { Form } from '../ui/form';
+import { useFocusRow } from '../ui/focus-row';
 import { Loaded, ShowMore } from '../ui/loaded';
 import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
 import { ListCell, ListRow, ListTable } from '../ui/table';
 import { Tag } from '../ui/tag';
 import { timeAgo } from '../ui/when';
-import { readCatalog } from './catalog';
-import { EventPicker, patternsOf, useEventNames } from './event-picker';
+import { useEventNames } from './event-picker';
 import { AdminList, focusAfterRow, Lead, RowRefusal, rowIn, useFocusLater } from './list';
-import { NewSecret } from './new-secret';
+import { NewSecret, SECRET } from './new-secret';
 import { Part } from './part';
-import { formProblem, useRereadOnForbidden } from './refusal';
+import { useRereadOnForbidden } from './refusal';
 import { StatusLine } from './status-line';
-import { WorkspacePicker, workspaceIdsOf } from './workspace-picker';
+import { useWebhookChoices, WebhookDialog, type WebhookValues, webhookChanges } from './webhook-form';
 
 const WEBHOOKS_PAGE = 50;
 const ATTEMPTS_PAGE = 20;
-
-interface WebhookValues {
-  url: string;
-  events: string[];
-  workspace_ids: string[];
-  include_private: boolean;
-  active: boolean;
-  description: string | null;
-}
-
-/** The form's webhook; both pickers' refusals at once. */
-function valuesOf(data: FormData): WebhookValues {
-  const refused: { path: string[]; code: string }[] = [];
-  const read = <T,>(get: () => T, fallback: T): T => {
-    try {
-      return get();
-    } catch (error) {
-      if (!(error instanceof ApiProblem)) throw error;
-      for (const item of error.problem.errors ?? []) refused.push({ path: item.path.map(String), code: item.code });
-      return fallback;
-    }
-  };
-  const events = read(() => patternsOf(data), []);
-  const workspaceIds = read(() => workspaceIdsOf(data, 'workspace_ids'), []);
-  if (refused.length > 0) throw formProblem(refused);
-  const text = (name: string) => String(data.get(name) ?? '').trim();
-  return {
-    url: text('url'),
-    events,
-    workspace_ids: workspaceIds,
-    include_private: data.get('include_private') === 'on',
-    active: data.get('active') === 'on',
-    description: text('description') || null,
-  };
-}
-
-function sameSet(a: readonly string[], b: readonly string[]): boolean {
-  return JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
-}
-
-/** What `values` changes in `stored`. */
-function webhookChanges(stored: WebhookOut, values: WebhookValues): Partial<WebhookValues> {
-  const changes: Partial<WebhookValues> = {};
-  if (values.url !== stored.url) changes.url = values.url;
-  if (!sameSet(values.events, stored.events)) changes.events = values.events;
-  if (!sameSet(values.workspace_ids, stored.workspace_ids)) changes.workspace_ids = values.workspace_ids;
-  if (values.include_private !== stored.include_private) changes.include_private = values.include_private;
-  if (values.active !== stored.active) changes.active = values.active;
-  if (values.description !== stored.description) changes.description = values.description;
-  return changes;
-}
-
-/** The webhook form's fields, once the event types and the admin's workspaces are read. */
-function useWebhookFormData() {
-  const { library } = useClients();
-  const types = useApi((signal) => unwrap(library.GET('/v1/event-types', { signal })), [library]);
-  const catalog = useApi((signal) => readCatalog(library, signal, { workspaces: true }), [library]);
-  useRereadOnForbidden(catalog.problem);
-  return {
-    types: types.data,
-    workspaces: catalog.data?.workspaces,
-    loading: (types.loading && !types.data) || (catalog.loading && !catalog.data),
-    problem: types.problem ?? catalog.problem,
-    reload() {
-      types.reload();
-      catalog.reload();
-    },
-  };
-}
-
-function WebhookFields(props: {
-  webhook?: WebhookOut;
-  types: readonly EventTypeOut[];
-  workspaces: readonly { id: string; name: string }[];
-}) {
-  const { t } = useI18n();
-  const { webhook } = props;
-  return (
-    <>
-      <Field
-        name="url"
-        label={t('app.webhooks.url')}
-        type="url"
-        required
-        autoComplete="off"
-        spellCheck={false}
-        defaultValue={webhook?.url ?? ''}
-      />
-      <EventPicker types={props.types} defaultValue={webhook?.events ?? []} />
-      <WorkspacePicker name="workspace_ids" workspaces={props.workspaces} defaultValue={webhook?.workspace_ids ?? []} />
-      <CheckboxField
-        name="include_private"
-        label={t('app.webhooks.includePrivate')}
-        hint={t('app.webhooks.includePrivateHint')}
-        defaultChecked={webhook?.include_private ?? false}
-      />
-      <CheckboxField name="active" label={t('app.webhooks.active')} defaultChecked={webhook?.active ?? true} />
-      <TextAreaField
-        name="description"
-        label={t('app.webhooks.description')}
-        rows={2}
-        defaultValue={webhook?.description ?? ''}
-      />
-    </>
-  );
-}
 
 /** What a delivery came to: the answer's status, or why there was none. */
 const resultOf = (row: WebhookAttemptOut) => String(row.status_code ?? row.error ?? '');
@@ -219,6 +113,15 @@ export function WebhooksPage() {
   const statusLine = useRef<HTMLParagraphElement>(null);
   const listArea = useRef<HTMLDivElement>(null);
   const later = useFocusLater();
+  const dialog = useRouteDialog('webhook');
+  const focusRow = useFocusRow(paged.items, statusLine);
+  // What was said before the dialog is over: the same said again after it is news.
+  useEffect(() => {
+    if (dialog.value) setNote(null);
+  }, [dialog.value]);
+  // The secret lives here only: never in storage, the address or the router's state (decision 10). The page holds it,
+  // not the dialog, which closes over it.
+  const [secret, setSecret] = useState<string | null>(null);
 
   const remove = async (webhook: WebhookOut) => {
     setRefusal(null);
@@ -245,11 +148,12 @@ export function WebhooksPage() {
       : [...new Set(webhook.events.map((pattern) => pattern.split('.')[0] ?? pattern))].map(names.kind).join(', ');
 
   const holds = useHolds(paged.items);
-  const start = <AddButton to={`/o/${org}/admin/webhooks/new`}>{t('app.webhooks.new')}</AddButton>;
+  const start = <AddButton {...dialog.link('new')}>{t('app.webhooks.new')}</AddButton>;
   return (
     <Page title={t('app.admin.webhooks')} actions={holds && start}>
       <p>{t('app.webhooks.intro')}</p>
       <StatusLine ref={statusLine}>{note}</StatusLine>
+      {secret && <NewSecret label={t('app.webhooks.secret')} value={secret} note={t('app.webhooks.shownOnce')} />}
       <Loaded loading={paged.loading && !paged.items} problem={paged.problem} reload={paged.reload}>
         <div ref={listArea}>
           <AdminList<WebhookOut>
@@ -298,50 +202,33 @@ export function WebhooksPage() {
         </div>
         <ShowMore more={paged.more} loading={paged.loading} onMore={paged.showMore} />
       </Loaded>
+      {dialog.value && (
+        <NewWebhook
+          onClose={dialog.close}
+          onMade={(webhook, fresh) => {
+            setNote(t('app.webhooks.created'));
+            setSecret(fresh);
+            focusRow(SECRET);
+            paged.add(webhook);
+          }}
+        />
+      )}
     </Page>
   );
 }
 
-export function NewWebhookPage() {
-  const { t } = useI18n();
+function NewWebhook(props: { onClose(): void; onMade(webhook: WebhookOut, secret: string): void }) {
   const { library } = useClients();
-  const { org = '' } = useParams();
-  const form = useWebhookFormData();
-  // The secret lives here only: never in storage, the address or the router's state (decision 10).
-  const [made, setMade] = useState<{ id: string; secret: string } | null>(null);
-
-  const create = async (data: FormData) => {
-    const answer = await unwrap(library.POST('/v1/webhooks', { body: valuesOf(data) }));
-    setMade({ id: answer.id, secret: answer.secret });
-  };
-
+  const choices = useWebhookChoices();
   return (
-    <Page title={t('app.webhooks.new')}>
-      <BackLink to={`/o/${org}/admin/webhooks`}>{t('app.webhooks.all')}</BackLink>
-      {made ? (
-        <>
-          <Lead>
-            <Notice kind="success">{t('app.webhooks.created')}</Notice>
-          </Lead>
-          <NewSecret label={t('app.webhooks.secret')} value={made.secret} note={t('app.webhooks.shownOnce')} />
-          <p>
-            <Link to={`/o/${org}/admin/webhooks/${made.id}`}>{t('app.webhooks.open')}</Link>
-          </p>
-        </>
-      ) : (
-        <Loaded loading={form.loading} problem={form.problem} reload={form.reload}>
-          {form.types && form.workspaces && (
-            <Form
-              onSubmit={create}
-              submit={t('app.webhooks.create')}
-              notes={{ forbidden: t('app.webhooks.privateForbidden') }}
-            >
-              <WebhookFields types={form.types} workspaces={form.workspaces} />
-            </Form>
-          )}
-        </Loaded>
-      )}
-    </Page>
+    <WebhookDialog
+      choices={choices}
+      onClose={props.onClose}
+      onSend={async (values) => {
+        const { secret, ...webhook } = await unwrap(library.POST('/v1/webhooks', { body: values }));
+        props.onMade(webhook, secret);
+      }}
+    />
   );
 }
 
@@ -485,16 +372,15 @@ export function WebhookPage() {
     (signal) => unwrap(library.GET('/v1/webhooks/{webhook_id}', { params: { path: { webhook_id: id } }, signal })),
     [library, id],
   );
-  const form = useWebhookFormData();
+  const choices = useWebhookChoices();
+  const [editing, setEditing] = useState(false);
   const [saved, setSaved] = useState<WebhookOut | null>(null);
   const [gone, setGone] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [secret, setSecret] = useState<string | null>(null);
   const [awaited, setAwaited] = useState<string | null>(null);
-  const statusLine = useRef<HTMLParagraphElement>(null);
   const rotating = useRef(false);
-  const later = useFocusLater();
   const webhook = saved?.id === id ? saved : read.data;
   const all = <BackLink to={`/o/${org}/admin/webhooks`}>{t('app.webhooks.all')}</BackLink>;
 
@@ -509,12 +395,6 @@ export function WebhookPage() {
     );
   }
 
-  const announce = (text: string) => {
-    setProblem(null);
-    setNote(text);
-    later(() => statusLine.current?.focus());
-  };
-
   /** A refusal of a ping or a rotation; a 404 means the webhook is gone. */
   const refuse = (error: unknown) => {
     const found = problemOf(error);
@@ -523,29 +403,23 @@ export function WebhookPage() {
     else setProblem(found.problem);
   };
 
-  const save = async (data: FormData) => {
-    if (!webhook) return;
-    setNote(null);
-    setProblem(null);
-    const changes = webhookChanges(webhook, valuesOf(data));
+  const save = async (stored: WebhookOut, values: WebhookValues) => {
+    const changes = webhookChanges(stored, values);
     if (Object.keys(changes).length === 0) {
-      announce(t('app.admin.unchanged'));
+      setNote(t('app.admin.unchanged'));
       return;
     }
     try {
       setSaved(
         await unwrap(
-          library.PATCH('/v1/webhooks/{webhook_id}', { params: { path: { webhook_id: webhook.id } }, body: changes }),
+          library.PATCH('/v1/webhooks/{webhook_id}', { params: { path: { webhook_id: stored.id } }, body: changes }),
         ),
       );
+      setNote(t('app.admin.saved'));
     } catch (error) {
-      if (problemOf(error).problem.status === 404) {
-        setGone(true);
-        return;
-      }
-      throw error;
+      if (problemOf(error).problem.status !== 404) throw error;
+      setGone(true);
     }
-    announce(t('app.admin.saved'));
   };
 
   const ping = async () => {
@@ -581,19 +455,26 @@ export function WebhookPage() {
     }
   };
 
-  const editable = webhook && [
-    webhook.url,
-    webhook.events,
-    webhook.workspace_ids,
-    webhook.include_private,
-    webhook.active,
-    webhook.description,
-  ];
-
   return (
-    <Page title={webhook?.url ?? t('app.admin.webhooks')}>
+    <Page
+      title={webhook?.url ?? t('app.admin.webhooks')}
+      subtitle={webhook?.description}
+      actions={
+        webhook && (
+          <Button
+            onClick={() => {
+              setEditing(true);
+              setNote(null);
+              setProblem(null);
+            }}
+          >
+            {t('app.webhooks.edit')}
+          </Button>
+        )
+      }
+    >
       {all}
-      <StatusLine ref={statusLine}>{note}</StatusLine>
+      <StatusLine>{note}</StatusLine>
       {problem && (
         <Lead>
           <Notice kind="error">{translator.formatProblem(problem)}</Notice>
@@ -601,23 +482,16 @@ export function WebhookPage() {
       )}
       {secret && <NewSecret label={t('app.webhooks.secret')} value={secret} note={t('app.webhooks.shownOnce')} />}
       <Loaded
-        loading={(read.loading && !webhook) || form.loading}
-        problem={read.problem ?? form.problem}
+        loading={(read.loading && !webhook) || choices.loading}
+        problem={read.problem ?? choices.problem}
         reload={() => {
           read.reload();
-          form.reload();
+          choices.reload();
         }}
       >
-        {webhook && form.types && form.workspaces && (
+        {webhook && choices.workspaces && (
           <>
-            <Form
-              key={JSON.stringify(editable)}
-              onSubmit={save}
-              submit={t('app.save')}
-              notes={{ forbidden: t('app.webhooks.privateForbidden') }}
-            >
-              <WebhookFields webhook={webhook} types={form.types} workspaces={form.workspaces} />
-            </Form>
+            <Sends webhook={webhook} workspaces={choices.workspaces} />
             <Part title={t('app.webhooks.testAndSecret')}>
               <Actions>
                 <Button onClick={() => void ping()}>{t('app.webhooks.ping')}</Button>
@@ -634,6 +508,53 @@ export function WebhookPage() {
           </>
         )}
       </Loaded>
+      {editing && webhook && (
+        <WebhookDialog
+          webhook={webhook}
+          choices={choices}
+          onClose={() => setEditing(false)}
+          onSend={(values) => save(webhook, values)}
+        />
+      )}
     </Page>
+  );
+}
+
+/** What a webhook sends, from where, and whether it does now. */
+function Sends(props: { webhook: WebhookOut; workspaces: readonly { id: string; name: string }[] }) {
+  const { t } = useI18n();
+  const names = useEventNames();
+  const { webhook } = props;
+  /** The events by their kind, in the order they are kept. */
+  const kinds = new Map<string, string[]>();
+  for (const pattern of webhook.events) {
+    const [kind = pattern, action] = pattern.split(/\.(.*)/);
+    kinds.set(kind, [
+      ...(kinds.get(kind) ?? []),
+      action === '*' ? t('app.webhooks.allEvents') : names.action(action ?? ''),
+    ]);
+  }
+  const workspaces = webhook.workspace_ids.map(
+    (id) => props.workspaces.find((item) => item.id === id)?.name ?? t('app.webhooks.unseenWorkspace'),
+  );
+  return (
+    <Facts>
+      <dt>{t('app.webhooks.events')}</dt>
+      {webhook.events.includes('*') ? (
+        <dd>{t('app.webhooks.everyEvent')}</dd>
+      ) : (
+        [...kinds].map(([kind, actions]) => (
+          <dd key={kind}>
+            {names.kind(kind)}: {actions.join(', ')}
+          </dd>
+        ))
+      )}
+      <dt>{t('app.webhooks.workspaces')}</dt>
+      <dd>{workspaces.length === 0 ? t('app.webhooks.workspaceMode.all') : [...new Set(workspaces)].join(', ')}</dd>
+      <dt>{t('app.webhooks.privateColumn')}</dt>
+      <dd>{t(webhook.include_private ? 'app.yes' : 'app.no')}</dd>
+      <dt>{t('app.webhooks.active')}</dt>
+      <dd>{t(webhook.active ? 'app.yes' : 'app.no')}</dd>
+    </Facts>
   );
 }
