@@ -285,7 +285,7 @@ describe('what the item is', () => {
   });
 
   it('says it while the rest is read, and keeps it as that comes', async () => {
-    let answer: (response: Response) => void = () => undefined;
+    let answer: ((response: Response) => void) | undefined;
     const page = () => new Promise<Response>((resolve) => (answer = resolve));
     const item = { category_id: 'rt-loan', qualification_required: false, qualified: false, out_of_service: [] };
     renderApp('/o/a/r/r-tripods', cameras({ page: page as unknown as Handler, bookings: [loan('b-bob', 'u-bob')] }));
@@ -298,7 +298,8 @@ describe('what the item is', () => {
     expect(document.querySelector('.resource-agenda')).toBeNull();
     expect(screen.queryByText(/^Out with /)).toBeNull();
     expect(document.querySelector('main [aria-busy="true"]')).not.toBeNull();
-    answer(json(item));
+    await waitFor(() => expect(answer).toBeTruthy()); // it has been asked for
+    answer?.(json(item));
     await screen.findByRole('button', { name: 'Book' });
     expect([head(), head().querySelector('img'), within(head()).getByText('Main › Lab')]).toEqual(parts);
     expect(document.querySelector('main [aria-busy="true"]')).toBeNull();

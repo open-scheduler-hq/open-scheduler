@@ -159,8 +159,12 @@ export function ChangeDialog(props: Omit<RequestProps, 'initial' | 'onSaved'> & 
   );
 }
 
-/** Whether the form can show all of `booking`: one person's, not repeating, and in days and halves of `zone`. */
+/**
+ * Whether there is something to change, neither cancelled nor declined, and the form can show all of `booking`: one
+ * person's, not repeating, and in days and halves of `zone`.
+ */
 export function fitsForm(booking: Booking, zone: string): boolean {
+  if (booking.status !== 'requested' && booking.status !== 'confirmed') return false;
   if (booking.resources.length !== 1 || booking.series_id) return false;
   const span = spanOf(daysOf(booking.start, booking.end, zone), 'half_day', zone);
   return (

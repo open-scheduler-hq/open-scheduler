@@ -311,6 +311,16 @@ describe('on the leave’s own page', () => {
     expect(screen.queryByRole('button', { name: 'Change' })).toBeNull();
   });
 
+  it.each(['cancelled', 'declined'] as const)(
+    'offers none for leave that is %s, which the server would refuse',
+    async (status) => {
+      renderApp('/o/a/bookings/b-started', world({ bookings: [{ ...STARTED, status }], held: HR }));
+      expect(await screen.findByText(status === 'declined' ? 'Declined' : 'Cancelled')).toBeTruthy();
+      await waitFor(() => expect(document.querySelector('main [aria-busy="true"]')).toBeNull());
+      expect(screen.queryByRole('button', { name: 'Change' })).toBeNull();
+    },
+  );
+
   it('says so when what the form needs can’t be read', async () => {
     const api = world();
     renderApp('/o/a/bookings/b-waits', api);
