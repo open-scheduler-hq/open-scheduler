@@ -186,15 +186,6 @@ export function ProviderDialog(props: {
           />
         </FormPart>
         <FormPart>
-          {FLAGS.map((flag) => (
-            <CheckboxField
-              key={flag}
-              name={flag}
-              label={t(`app.providers.${flag}`)}
-              hint={t(`app.providers.${flag}.hint`)}
-              defaultChecked={provider ? provider[flag] : flag === 'enabled'}
-            />
-          ))}
           <SelectField
             name="organization_id"
             label={t('app.providers.organization')}
@@ -205,6 +196,15 @@ export function ProviderDialog(props: {
               ...props.organizations.map((organization) => ({ value: organization.id, label: organization.name })),
             ]}
           />
+          {FLAGS.map((flag) => (
+            <CheckboxField
+              key={flag}
+              name={flag}
+              label={t(`app.providers.${flag}`)}
+              hint={t(`app.providers.${flag}.hint`)}
+              defaultChecked={provider ? provider[flag] : flag === 'enabled'}
+            />
+          ))}
           <Field
             name="groups_claim"
             label={t('app.providers.groupsClaim')}

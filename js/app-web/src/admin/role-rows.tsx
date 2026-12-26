@@ -4,6 +4,7 @@
  * refusal of one shows at it. A new row has no role until one is chosen: `unchosenRoles` refuses it.
  */
 import Button from '@mui/material/Button';
+import { styled } from '@mui/material/styles';
 import { useI18n } from '../i18n/provider';
 import { FieldGroup, SelectField } from '../ui/field';
 import { Pair } from '../ui/pair';
@@ -32,6 +33,9 @@ export function grantsOf(rows: readonly RoleRow[]): RoleGrant[] {
 
 let nextKey = 0;
 
+/** Under each other on a phone: "Whole organization" doesn't fit half its width. */
+const RoleAndPlace = styled(Pair)({ gridTemplateColumns: 'repeat(auto-fit, minmax(min(12rem, 100%), 1fr))' });
+
 export function RoleRows(props: { names: AdminNames; value: readonly RoleRow[]; onChange(value: RoleRow[]): void }) {
   const { t } = useI18n();
   const { names, value } = props;
@@ -42,7 +46,7 @@ export function RoleRows(props: { names: AdminNames; value: readonly RoleRow[]; 
       {value.map((grant, index) => (
         <RowFrame key={grant.key}>
           <legend>{t('app.invitations.roleRow', { number: index + 1 })}</legend>
-          <Pair>
+          <RoleAndPlace>
             <SelectField
               name={`roles.${index}.role_id`}
               label={t('app.invitations.role')}
@@ -63,7 +67,7 @@ export function RoleRows(props: { names: AdminNames; value: readonly RoleRow[]; 
                 ...names.workspaces.map((workspace) => ({ value: workspace.id, label: workspace.name })),
               ]}
             />
-          </Pair>
+          </RoleAndPlace>
           <Button onClick={() => props.onChange(value.filter((_, at) => at !== index))}>
             {t('app.invitations.removeRole', { number: index + 1 })}
           </Button>

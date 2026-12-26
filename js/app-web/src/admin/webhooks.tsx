@@ -491,7 +491,9 @@ export function WebhookPage() {
       >
         {webhook && choices.workspaces && (
           <>
-            <Sends webhook={webhook} workspaces={choices.workspaces} />
+            <Box sx={{ mt: 2 }}>
+              <Sends webhook={webhook} workspaces={choices.workspaces} />
+            </Box>
             <Part title={t('app.webhooks.testAndSecret')}>
               <Actions>
                 <Button onClick={() => void ping()}>{t('app.webhooks.ping')}</Button>

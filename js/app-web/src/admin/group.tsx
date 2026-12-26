@@ -344,7 +344,6 @@ const Above = styled('div')({ marginBottom: 20 });
 const Members = styled('div')({
   display: 'grid',
   gap: 14,
-  maxWidth: '44rem',
   '& li': { justifyContent: 'space-between' },
   '& li strong': { overflowWrap: 'anywhere' },
 });
