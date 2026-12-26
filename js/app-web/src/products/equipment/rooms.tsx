@@ -8,9 +8,9 @@
  *   room, the view each opens in (the timeline a day; the calendar a week, on a phone a day), Equipment's today, and
  *   the one this person had last in this browser, at first the calendar. Only a view someone picks is kept, for both.
  * - Their own controls are off: the page's bar has the room, Today, Back, Forward, Day and Week, and names the
- *   period, a week from the locale's first day as their weeks start. The plugins' toolbar buttons (Export
- *   CSV, Subscribe) don't show either. A booking is named by its note, else by its person, else its category; its
- *   tooltip says the person too.
+ *   period, a week from the locale's first day as their weeks start. Of the plugins' toolbar buttons only Subscribe
+ *   shows: a calendar feed of the room on the calendar, or of the timeline's rooms. A booking is named by its note,
+ *   else by its person, else its category; its tooltip says the person too.
  * - The timeline's week has days wide enough to see an hour and to hit it, and scrolls to the ones that don't fit.
  * - The timeline's rows are the rooms the list offers, under their sites. The list then says which room "Book" means:
  *   the way in for the keyboard and for phones, in both.
@@ -40,7 +40,7 @@ import {
 } from '@open-scheduler/core';
 import { Timeline } from '@open-scheduler/react';
 import { Calendar } from '@open-scheduler/react/calendar';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { nextDay } from '../../admin/zoned';
 import { useI18n } from '../../i18n/provider';
@@ -61,6 +61,7 @@ import { BookDialog, type BookItem, InEquipmentZone } from './book';
 import { Booked } from './booked';
 import { type EquipmentData, linkedDay, useEquipment } from './data';
 import { openingTimes } from './find';
+import { ofRooms, type RoomsFeed, SUBSCRIBE } from './rooms-feed';
 import { type EquipmentTree, useEquipmentTree } from './tree';
 import { catalogueHref } from './view';
 import { equipmentRegistry } from './words';
@@ -130,28 +131,25 @@ const ROOM_PERSON: TooltipLinesContribution = {
   },
 };
 
-const registries = new WeakMap<Registry, Registry>();
-
 /**
- * `base` with Equipment's words, a booking named by `ROOM_NAME` and `ROOM_PERSON`, and without the calendar's toolbar
- * buttons: Rooms is for booking, and the bookings' export and calendar feeds are elsewhere. One per `base`, so the
- * calendar doesn't start over with each render.
+ * `base` with Equipment's words, a booking named by `ROOM_NAME` and `ROOM_PERSON`, and of the toolbar's buttons only
+ * Subscribe, for a feed of `shown()`: Rooms is for booking, and has no export. Made once for a page, so the calendar
+ * doesn't start over with each render.
  */
-export function roomsRegistry(base: Registry): Registry {
-  const found = registries.get(base);
-  if (found) return found;
+function roomsRegistry(base: Registry, shown: () => RoomsFeed): Registry {
   const words = equipmentRegistry(base);
-  const made: Registry = {
+  return {
     ...words,
     list(point, active) {
-      if (point === 'toolbarActions') return [];
       const listed = words.list(point, active);
+      if (point === 'toolbarActions') {
+        const buttons = words.list('toolbarActions', active).filter(({ id }) => id === SUBSCRIBE);
+        return buttons.map((button) => ofRooms(button, shown)) as unknown as typeof listed;
+      }
       const own = point === 'barName' ? [ROOM_NAME] : point === 'tooltipLines' ? [ROOM_PERSON] : [];
       return own.length > 0 ? ([...own, ...listed] as unknown as typeof listed) : listed;
     },
   };
-  registries.set(base, made);
-  return made;
 }
 
 const pad = (value: number) => String(value).padStart(2, '0');
@@ -347,6 +345,13 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; t
     go(next === view ? { date: event.detail.date } : { view: next, date: event.detail.date });
   };
   const changed = () => setRefusal(null);
+  // What Subscribe makes a feed of: read when it's pressed, so the registry stays the same as another room is picked.
+  const feed = useRef<RoomsFeed>(null);
+  feed.current =
+    show === 'timeline'
+      ? { name: props.title, intro: t('app.equipment.rooms.feedRooms'), rooms: rooms.map((item) => item.id) }
+      : { name: room.name, intro: t('app.equipment.rooms.feedRoom', { room: room.name }), rooms: [room.id] };
+  const ownRegistry = useMemo(() => roomsRegistry(registry, () => feed.current as RoomsFeed), [registry]);
   const common = {
     workspace: props.workspace,
     apiBase: API_BASE,
@@ -354,7 +359,7 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; t
     theme: 'auto',
     timeZone: data.zone,
     controls: 'off',
-    registry: roomsRegistry(registry),
+    registry: ownRegistry,
     getHeaders,
     view,
     date,

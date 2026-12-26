@@ -2274,6 +2274,8 @@
   "app.equipment.rooms.hintTimeline": "Draw a time on a room’s row to book it then, or pick a room and choose “Book”.",
   "app.equipment.rooms.none": "There are no meeting rooms yet.",
   "app.equipment.rooms.addInCatalogue": "Add one in the Catalogue",
+  "app.equipment.rooms.feedRoom": "Calendar apps can show the bookings of “{room}” through a private address. Without details, each booking shows as “Busy”.",
+  "app.equipment.rooms.feedRooms": "Calendar apps can show the bookings of these rooms through a private address. Without details, each booking shows as “Busy”.",
   "app.equipment.bookings.out": "On loan",
   "app.equipment.bookings.dueBack": "Due back {when}",
   "app.equipment.bookings.overdueSince": "Overdue since {when}",

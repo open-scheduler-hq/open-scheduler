@@ -531,9 +531,11 @@ for (const run of RUNS) {
         await book();
         wanted.push(`${roomDay} 10:00–11:00`);
       }
-      // The calendar's toolbar (Export CSV, Subscribe) doesn't show: Rooms is for booking.
+      // Of the plugins' toolbar buttons only Subscribe is here.
       await expect(ben.locator('os-calendar .b-day-view-day-detail').first()).toBeVisible();
-      await expect(ben.locator('os-calendar .os-toolbar')).toBeHidden();
+      await expect(ben.locator('os-calendar .os-toolbar .os-toolbar-actions button')).toHaveText([
+        t('ui.ics.subscribe'),
+      ]);
       await speaksEquipment(ben);
       const bookings = await library<{ items: { start: string; end: string; status: string }[] }>(
         'GET',

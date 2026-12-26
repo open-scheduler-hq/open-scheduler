@@ -3,7 +3,15 @@
  * page's own bar and kept in the address; a drawn time, or "Book", opens Equipment's booking dialog at the room
  * category's step, in Equipment's zone.
  */
-import { type BookingContext, createRegistry, type Schemas } from '@open-scheduler/core';
+import {
+  type ApiClient,
+  type BookingContext,
+  createRegistry,
+  createTranslator,
+  type DialogOptions,
+  type Schemas,
+  type ViewContext,
+} from '@open-scheduler/core';
 import { csvUi } from '@open-scheduler/elements/plugins';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -125,6 +133,39 @@ function draw(start: string, end: string, resources = ['r-ada']) {
   return event;
 }
 
+/** Presses the toolbar's "Subscribe" and "Create" in its dialog: what the dialog says first, and what is sent. */
+async function subscribed() {
+  const registry = seen.props.registry as ReturnType<typeof equipmentRegistry>;
+  const [button] = registry.list('toolbarActions', new Set(['ics']));
+  const translator = createTranslator('en');
+  const dialogs: DialogOptions[] = [];
+  const sent: unknown[] = [];
+  const POST = async (path: string, init: { body: unknown }) => {
+    expect(path).toBe('/v1/plugins/ics/feeds');
+    sent.push(init.body);
+    return { data: { url: 'https://x.example/f.ics', path: '/f.ics' }, response: new Response() };
+  };
+  const context: ViewContext = {
+    workspaceId: EQUIPMENT_WORKSPACE,
+    workspace: { name: 'Equipment' } as Schemas['WorkspaceOut'],
+    actions: [],
+    range: null,
+    client: { POST } as unknown as ApiClient,
+    translator,
+    t: (code, params) => translator.t(code, params),
+    toast: (message) => expect.fail(message),
+    dialog: async (options) => {
+      dialogs.push(options);
+      return options.actions.some(({ id }) => id === 'create') ? 'create' : null;
+    },
+    reload: async () => undefined,
+  };
+  await button?.run(context);
+  expect(dialogs.map(({ title }) => title)).toEqual(['Subscribe in a calendar app', 'Your calendar address']);
+  expect(sent).toHaveLength(1);
+  return { said: [dialogs[0]?.body].flat()[0], sent: sent[0] };
+}
+
 const bookings = (api: ReturnType<typeof world>) =>
   api.requests.filter((request) => request.method === 'POST' && request.path === '/api/v1/bookings');
 
@@ -165,16 +206,39 @@ describe('the rooms', () => {
     expect(words.some((item) => item.id === 'app.equipment.words.en')).toBe(true);
   });
 
-  it('shows none of the calendar’s toolbar buttons: the export and the feeds are elsewhere', async () => {
+  it('shows Subscribe of the plugins’ toolbar buttons: the export is elsewhere', async () => {
     renderApp('/o/a/equipment/calendar', world());
     await calendar();
     const registry = seen.props.registry as ReturnType<typeof equipmentRegistry>;
-    expect(registry.list('toolbarActions', new Set(['csv', 'ics']))).toEqual([]);
+    const buttons = (...plugins: string[]) => registry.list('toolbarActions', new Set(plugins)).map(({ id }) => id);
+    expect(buttons('csv', 'ics')).toEqual(['ics.subscribe']);
+    expect(buttons('csv')).toEqual([]); // a server without the feeds
     // The rest is the app's registry's, Equipment's words too; the same one at each draw.
     expect(registry.list('messages').some((item) => item.id === 'app.equipment.words.en')).toBe(true);
     fireEvent.change(roomSelect(), { target: { value: 'r-babbage' } });
     await waitFor(() => expect(seen.props.resources).toBe('r-babbage'));
     expect(seen.props.registry).toBe(registry);
+  });
+
+  it('makes a feed of the room the calendar shows, called like it', async () => {
+    renderApp('/o/a/equipment/calendar', world());
+    await calendar();
+    const first = await subscribed();
+    expect(first.said).toBe(
+      'Calendar apps can show the bookings of “Room Ada” through a private address. ' +
+        'Without details, each booking shows as “Busy”.',
+    );
+    expect(first.sent).toEqual({
+      name: 'Room Ada',
+      workspace_ids: [EQUIPMENT_WORKSPACE],
+      resource_ids: ['r-ada'],
+      mine: true,
+      details: false,
+      locale: 'en',
+    });
+    fireEvent.change(roomSelect(), { target: { value: 'r-babbage' } });
+    await waitFor(() => expect(seen.props.resources).toBe('r-babbage'));
+    expect((await subscribed()).sent).toMatchObject({ name: 'Babbage', resource_ids: ['r-babbage'] });
   });
 
   it('names a booking on the calendar by its note, else whom it is for when the read named them, else not', async () => {
@@ -334,11 +398,33 @@ describe('the timeline', () => {
       getHeaders: headers,
     });
     const registry = seen.props.registry as ReturnType<typeof equipmentRegistry>;
-    expect(registry.list('toolbarActions', new Set(['csv', 'ics']))).toEqual([]);
+    expect(registry.list('toolbarActions', new Set(['csv', 'ics'])).map(({ id }) => id)).toEqual(['ics.subscribe']);
     expect(registry.list('barName', new Set(['open-scheduler-products']))).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: 'Calendar' }));
     await calendar();
     expect(view.location()).toBe('/o/a/equipment/calendar?show=calendar');
+  });
+
+  it('makes a feed of every room it shows, called like the page', async () => {
+    renderApp('/o/a/equipment/calendar?show=timeline', world());
+    await timeline();
+    const { said, sent } = await subscribed();
+    expect(said).toMatch(/^Calendar apps can show the bookings of these rooms through a private address\./);
+    expect(sent).toMatchObject({ name: 'Rooms', resource_ids: ALL_ROOMS, workspace_ids: [EQUIPMENT_WORKSPACE] });
+  });
+
+  it('says in German what the feed has, for one room and for all', async () => {
+    renderApp('/o/a/equipment/calendar', world({ language: 'de' }));
+    await calendar();
+    expect((await subscribed()).said).toBe(
+      'Kalender-Apps können die Buchungen von „Room Ada“ über eine private Adresse anzeigen. ' +
+        'Ohne Details erscheint jede Buchung als „Belegt“.',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Zeitleiste' }));
+    await timeline();
+    const { said, sent } = await subscribed();
+    expect(said).toMatch(/^Kalender-Apps können die Buchungen dieser Räume über eine private Adresse anzeigen\./);
+    expect(sent).toMatchObject({ resource_ids: ALL_ROOMS });
   });
 
   it('opens in a day until a view is picked, while the calendar opens in a week; the one picked stays in both', async () => {

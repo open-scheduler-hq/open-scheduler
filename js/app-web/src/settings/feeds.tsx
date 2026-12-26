@@ -17,7 +17,7 @@ import { useShell } from '../products/shell-data';
 export const FEEDS_PANEL = 'ics.feeds';
 
 /** The products' own pages with "Subscribe"; of the generic ones, each timeline and calendar has it. */
-const PAGES: ReadonlySet<unknown> = new Set(['leave.calendar', 'planning.home']);
+const PAGES: ReadonlySet<unknown> = new Set(['leave.calendar', 'equipment.calendar', 'planning.home']);
 const VIEWS: ReadonlySet<unknown> = new Set(['timeline', 'calendar']);
 
 const Places = styled('ul')({

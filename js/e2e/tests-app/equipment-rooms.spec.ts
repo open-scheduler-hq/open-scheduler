@@ -3,7 +3,8 @@
  * other item. In an organization of its own, open all week, once in English on a desktop, where drawing on the second
  * room's row books that room, and once in German on a phone, where "Book" does. The bookings are a day or more ahead,
  * so the test doesn't depend on the day or the hour it runs. The timeline opens in a day; its week draws an hour 12 px
- * wide, and opens at today, in a tab that was in the background while it was drawn too.
+ * wide, and opens at today, in a tab that was in the background while it was drawn too. "Subscribe" on either makes a
+ * calendar feed of the rooms it shows, in an organization that has no other product to make one in.
  */
 import type { Locator, Page } from '@playwright/test';
 import { inBackground } from '../background';
@@ -32,7 +33,7 @@ async function shop(alice: Api, name: string, language: 'en' | 'de') {
     alice.library<R>(method, path, body, organization);
   const equipment = await library<{
     workspace_id: string;
-    categories: { resource_type_id: string; preset: string }[];
+    categories: { resource_type_id: string; booking_type_id: string; preset: string }[];
   }>('GET', PLUGIN);
   const { calendar_id } = await library<{ calendar_id: string }>('PUT', `${PLUGIN}/hours`, { weeks: [{ days: WEEK }] });
   await library('PATCH', `/calendars/${calendar_id}`, { holidays: [] });
@@ -43,13 +44,13 @@ async function shop(alice: Api, name: string, language: 'en' | 'de') {
   const site = nodes.find((node) => node.parent_id === null && node.resource_id === null);
   if (!site) throw new Error('Equipment has no site');
   const add = async (item: string, preset: string) => {
-    const category = equipment.categories.find((found) => found.preset === preset)?.resource_type_id;
-    const body = { category_id: category, name: item, parent_id: site.id };
-    return (await library<{ id: string }>('POST', `${PLUGIN}/items`, body)).id;
+    const category = equipment.categories.find((found) => found.preset === preset);
+    const body = { category_id: category?.resource_type_id, name: item, parent_id: site.id };
+    return { id: (await library<{ id: string }>('POST', `${PLUGIN}/items`, body)).id, type: category?.booking_type_id };
   };
   const rooms = [await add(ROOMS[0], 'room'), await add(ROOMS[1], 'room')] as const;
-  await add(INSTRUMENT, 'instrument');
-  return { organization, workspace: equipment.workspace_id, site: site.label, rooms };
+  const instrument = await add(INSTRUMENT, 'instrument');
+  return { organization, workspace: equipment.workspace_id, site: site.label, rooms, instrument };
 }
 
 /** What stands on the page is no wider than the screen, so nothing scrolls sideways but the timeline itself. */
@@ -98,6 +99,58 @@ async function drawHours(page: Page, room: string, from: number, to: number): Pr
 for (const run of RUNS) {
   test.describe(run.title, () => {
     test.use(run.use);
+
+    test('Rooms: a calendar feed is made there, of the rooms that show', async ({ page }, info) => {
+      test.skip(run.language === 'en' && info.project.name !== 'chromium', 'the desktop runs in Chromium');
+      const t = textsOf(run.language);
+      const alice = await signedIn(PEOPLE.alice);
+      const { organization, rooms, instrument } = await shop(alice, `Feed ${tagOf(run.language, info)}`, run.language);
+      const day = addDays(todayHere(), 2);
+      for (const item of [...rooms, instrument]) {
+        const [start, end] = [`${day}T09:00:00Z`, `${day}T10:00:00Z`];
+        const body = { booking_type_id: item.type, start, end, resources: [{ resource_id: item.id }] };
+        await alice.library('POST', '/bookings', body, organization);
+      }
+      // The feeds' page leads to Rooms, the one place of an organization with this product alone.
+      await signIn(page, PEOPLE.alice, t);
+      await page.goto(`/o/${organization}/settings/panels/ics.feeds`);
+      const places = page.getByRole('list', { name: t('app.settings.feeds.make') }).getByRole('link');
+      const [product, rows] = [t('products.equipment.name'), t('products.equipment.page.calendar')];
+      await expect(places).toHaveText([t('app.settings.feeds.place', { product, page: rows })]);
+      await places.click();
+
+      /** Makes a feed on `view` with what the dialog offers: its name, and when its calendar has bookings. */
+      const made = async (view: 'os-calendar' | 'os-timeline', says: string) => {
+        const toolbar = page.locator(`${view} .os-toolbar`);
+        const more = toolbar.locator('.os-toolbar-more');
+        const subscribe = toolbar.getByRole('button', { name: t('ui.ics.subscribe'), exact: true });
+        await expect(more.or(subscribe).filter({ visible: true })).toHaveCount(1);
+        if (await more.isVisible()) await more.click();
+        await expect(toolbar.locator('.os-toolbar-actions button')).toHaveText([t('ui.ics.subscribe')]);
+        await subscribe.click();
+        const dialog = page.getByRole('dialog', { name: t('ui.ics.title') });
+        await expect(dialog.getByText(says)).toBeVisible();
+        await fits(page);
+        const name = await dialog.getByRole('textbox', { name: t('ui.name') }).inputValue();
+        await dialog.getByRole('button', { name: t('ui.ics.create'), exact: true }).click();
+        const address = page.getByRole('textbox', { name: t('ui.ics.address') });
+        await expect(address).toHaveValue(/\.ics$/);
+        const calendar = await (await page.request.get(await address.inputValue())).text();
+        await page
+          .getByRole('dialog')
+          .getByRole('button', { name: t('ui.close'), exact: true })
+          .click();
+        return { name, bookings: calendar.match(/^BEGIN:VEVENT/gm)?.length ?? 0 };
+      };
+      expect(await made('os-calendar', t('app.equipment.rooms.feedRoom', { room: ROOMS[0] }))).toEqual({
+        name: ROOMS[0],
+        bookings: 1,
+      });
+      await page.getByRole('button', { name: t('app.equipment.rooms.timeline'), exact: true }).click();
+      expect(await made('os-timeline', t('app.equipment.rooms.feedRooms'))).toEqual({ name: rows, bookings: 2 });
+      await page.goto(`/o/${organization}/settings/panels/ics.feeds`);
+      await expect(page.locator('.settings-panel .os-ics-feed-name')).toHaveText([ROOMS[0], rows]);
+    });
 
     test('Rooms: the timeline shows every room and books the one whose row it is', async ({ page }, info) => {
       const desktop = run.language === 'en';
@@ -156,8 +209,8 @@ for (const run of RUNS) {
         const eight = page.locator('os-timeline .b-sch-header-time-axis-cell').filter({ hasText: /^\s*0?8(:00)?\s*$/ });
         await expect(eight.first()).toBeInViewport({ ratio: 0.9 });
         const room = page.getByLabel(t('app.equipment.rooms.room'), { exact: true });
-        await choose(room, { value: rooms[1] });
-        await expectChosen(room, { value: rooms[1] });
+        await choose(room, { value: rooms[1].id });
+        await expectChosen(room, { value: rooms[1].id });
         await button('app.equipment.rooms.book').click();
       }
       await dialog.getByRole('button', { name: t('app.equipment.book.submit'), exact: true }).click();
@@ -168,7 +221,7 @@ for (const run of RUNS) {
         `/bookings?limit=100&workspace_id=${workspace}&from=${from}T00:00:00Z&to=${addDays(from, 7)}T00:00:00Z`,
         organization,
       );
-      expect(made?.resources.map((item) => item.resource_id)).toEqual([rooms[1]]);
+      expect(made?.resources.map((item) => item.resource_id)).toEqual([rooms[1].id]);
       const time = new Intl.DateTimeFormat('en-GB', { timeZone: ZONE, timeStyle: 'short' });
       expect(time.format(new Date(made?.start ?? ''))).toBe(desktop ? '08:15' : '09:00');
       if (desktop) {
@@ -207,7 +260,7 @@ test('"Book" on the workspace’s page starts with a type the person can book, u
   const { organization, workspace, rooms } = await shop(alice, `Book ${tagOf('en', info)}`, 'en');
   const t = textsOf('en');
   await signIn(page, PEOPLE.alice, t);
-  await page.goto(`/o/${organization}/w/${workspace}?view=timeline&book=${rooms[1]}`);
+  await page.goto(`/o/${organization}/w/${workspace}?view=timeline&book=${rooms[1].id}`);
   const dialog = page.getByRole('dialog', { name: t('app.workspace.newBooking') });
   const type = dialog.locator('select[name="type"]');
   await expect(type).toBeVisible();
@@ -232,7 +285,7 @@ test('the timeline’s controls and the booking form are as high and round as th
   const { organization, workspace, rooms } = await shop(alice, `Look ${tagOf('en', info)}`, 'en');
   const t = textsOf('en');
   await signIn(page, PEOPLE.alice, t);
-  await page.goto(`/o/${organization}/w/${workspace}?view=timeline&book=${rooms[0]}`);
+  await page.goto(`/o/${organization}/w/${workspace}?view=timeline&book=${rooms[0].id}`);
   const same = info.project.name === 'chromium' ? '36 px, corner 8px' : '44 px, corner 8px';
   const dialog = page.getByRole('dialog', { name: t('app.workspace.newBooking') });
   const form = dialog.locator('os-booking-form');

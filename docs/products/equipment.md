@@ -235,7 +235,12 @@ is wanted: Notification settings, in the menu behind their initials at the top r
 
 - **"Export CSV"** on Reports saves the use per item and category over the period.
 - **"Download CSV"**, in a category's "Actions" menu in the Catalogue, saves its items; "Import CSV" reads them back.
-- Equipment & rooms' pages offer no calendar feed.
+- **"Subscribe"**, on Rooms, makes a private calendar address for Google Calendar, Outlook or another calendar app: on
+  the calendar for the room it shows, on the timeline for all its rooms. Choose "Only my bookings" or everyone's, and
+  whether to "Show details": without them, each booking shows as "Busy". Copy the address at once: it's shown only
+  once. On a phone's timeline the button is behind "…". Account settings → "Calendar feeds" lists your feeds, with "New
+  address" and "Delete". A room added later isn't in a feed made before: make a new one. Loans and other items have no
+  feed.
 
 ## Describe it
 
