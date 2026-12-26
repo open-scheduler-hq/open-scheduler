@@ -372,6 +372,20 @@ def test_the_python_jobs_run_every_suite(name: str, job: str) -> None:
     assert job != "python" or "examples/fastapi" in [step["working-directory"] for step in given]  # the demo host
 
 
+def test_the_apps_browser_jobs_run_every_project() -> None:
+    """The app's end-to-end tests run in two jobs (in a row they passed the time limit): between them every project of
+    Playwright's settings runs, each once, and `setup` with both, as the others depend on it."""
+    found = yaml.safe_load((REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))["jobs"]["app-e2e"]
+    halves = found["strategy"]["matrix"]["include"]
+    [step] = [step for step in found["steps"] if "just e2e-app" in step.get("run", "")]
+    assert step["run"] == "just e2e-app ${{ matrix.projects }}"
+    run = [name for half in halves for name in re.findall(r"--project=(\S+)", half["projects"])]
+    config = (REPO / "js" / "e2e" / "playwright.app.config.ts").read_text(encoding="utf-8")
+    projects = re.findall(r"^ +(?:\{ )?name: '([\w-]+)'", config, re.MULTILINE)
+    assert sorted([*run, "setup"]) == sorted(projects)
+    assert len({half["report"] for half in halves}) == len(halves), "each keeps its report under a name of its own"
+
+
 def test_every_build_of_the_packages_uses_the_build_constraints() -> None:
     """`just dists` (the release's build job), the images and CI's wheel checks build with the pinned backend."""
     builds = [

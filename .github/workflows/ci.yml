@@ -249,9 +249,20 @@ jobs:
           retention-days: 7
 
   app-e2e:
-    name: App · end to end in Chromium (desktop, German, phone) and WebKit (phone)
+    # In two halves of about the same time, each on an installation of its own: in a row they passed the limit.
+    name: App · end to end · ${{ matrix.browsers }}
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 25 # a half takes up to 17 on a slow runner
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - browsers: Chromium on a desktop
+            projects: --project=chromium
+            report: desktop
+          - browsers: German, phones (Chromium and WebKit) and Firefox
+            projects: --project=german --project=phone --project=mobile-safari --project=firefox
+            report: others
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -295,12 +306,12 @@ jobs:
             python3 -m zipfile -l dist-products/open_scheduler_products-*.whl | grep -q "open_scheduler_products/$name.json"
           done
       - name: Playwright against the app (setup, the main flow, organizations, sign-in ways, emailed links)
-        run: just e2e-app
+        run: just e2e-app ${{ matrix.projects }}
       - name: Keep the report and the traces
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-report-app
+          name: playwright-report-app-${{ matrix.report }}
           path: |
             js/e2e/playwright-report-app
             js/e2e/test-results
