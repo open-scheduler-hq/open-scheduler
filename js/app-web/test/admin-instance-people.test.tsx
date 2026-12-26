@@ -127,14 +127,20 @@ describe("the instance's organizations", () => {
         json({ ...organizationOut('d', (request.body as { name: string }).name), link: null }, 201),
     });
     renderApp('/admin/organizations', app);
+    const table = await organizations();
     fireEvent.click(await screen.findByRole('button', { name: 'New organization' }));
-    const form = await screen.findByRole('form', { name: 'New organization' });
+    const form = await screen.findByRole('dialog', { name: 'New organization' });
     fireEvent.change(within(form).getByLabelText('Name'), { target: { value: 'Delta' } });
     fireEvent.change(within(form).getByRole('combobox', { name: 'User' }), { target: { value: 'bo' } });
     // Each user is offered with their email, so two of the same name can be told apart.
     fireEvent.click(await screen.findByRole('option', { name: 'Bob (bob@x.example)' }));
     fireEvent.click(within(form).getByRole('button', { name: 'Create organization' }));
     expect(await screen.findByText('Delta was created.')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // The list stays and has it on top, with the focus on it.
+    expect(table.isConnected).toBe(true);
+    await waitFor(() => expect(rowOf(table, 'Delta').contains(document.activeElement)).toBe(true));
+    expect(table.querySelector('tbody tr')?.textContent).toContain('Delta');
     expect(sent(app.requests, 'POST', '/api/app/v1/instance/organizations').map((request) => request.body)).toEqual([
       { name: 'Delta', owner: { user_id: 'u-bob' } },
     ]);
@@ -154,7 +160,7 @@ describe("the instance's organizations", () => {
     });
     const rendered = renderApp('/admin/organizations', app);
     fireEvent.click(await screen.findByRole('button', { name: 'New organization' }));
-    const form = await screen.findByRole('form', { name: 'New organization' });
+    const form = await screen.findByRole('dialog', { name: 'New organization' });
     fireEvent.change(within(form).getByLabelText('Name'), { target: { value: 'Delta' } });
     await choose(within(form).getByLabelText('Owner'), 'An email address');
     fireEvent.change(within(form).getByLabelText('Email'), { target: { value: 'erin@x.example' } });
@@ -162,6 +168,9 @@ describe("the instance's organizations", () => {
     const link = (await screen.findByLabelText('Owner invitation link for erin@x.example')) as HTMLInputElement;
     expect(link.value).toBe('https://x.example/invitation#code=own');
     expect(keptBeyondThePage(rendered.location())).not.toContain('code=own');
+    // The page has the link, not the dialog, which has gone.
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(link));
     expect(sent(app.requests, 'POST', '/api/app/v1/instance/organizations').map((request) => request.body)).toEqual([
       { name: 'Delta', owner: { email: 'erin@x.example' } },
     ]);
@@ -174,7 +183,7 @@ describe("the instance's organizations", () => {
     });
     renderApp('/admin/organizations', app);
     fireEvent.click(await screen.findByRole('button', { name: 'New organization' }));
-    const form = await screen.findByRole('form', { name: 'New organization' });
+    const form = await screen.findByRole('dialog', { name: 'New organization' });
     const before = sent(app.requests, 'GET', '/api/app/v1/session').length;
     fireEvent.change(within(form).getByLabelText('Name'), { target: { value: 'Delta' } });
     fireEvent.change(within(form).getByRole('combobox', { name: 'User' }), { target: { value: 'al' } });
@@ -184,11 +193,27 @@ describe("the instance's organizations", () => {
     await waitFor(() => expect(sent(app.requests, 'GET', '/api/app/v1/session').length).toBeGreaterThan(before));
   });
 
+  it('ask before an owner picked is lost', async () => {
+    renderApp('/admin/organizations', api());
+    fireEvent.click(await screen.findByRole('button', { name: 'New organization' }));
+    const form = await screen.findByRole('dialog', { name: 'New organization' });
+    fireEvent.change(within(form).getByRole('combobox', { name: 'User' }), { target: { value: 'bo' } });
+    fireEvent.click(await screen.findByRole('option', { name: 'Bob (bob@x.example)' }));
+    fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
+    expect(within(form).getByText('Discard your changes?')).toBeTruthy();
+    fireEvent.click(within(form).getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // Opened again, it has nothing of the one before.
+    fireEvent.click(screen.getByRole('button', { name: 'New organization' }));
+    const again = await screen.findByRole('dialog', { name: 'New organization' });
+    expect(within(again).queryByText('Bob (bob@x.example)')).toBeNull();
+  });
+
   it('ask for an owner before sending', async () => {
     const app = api();
     renderApp('/admin/organizations', app);
     fireEvent.click(await screen.findByRole('button', { name: 'New organization' }));
-    const form = await screen.findByRole('form', { name: 'New organization' });
+    const form = await screen.findByRole('dialog', { name: 'New organization' });
     fireEvent.change(within(form).getByLabelText('Name'), { target: { value: 'Delta' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Create organization' }));
     expect(await within(form).findByText('Pick a user.')).toBeTruthy();
@@ -259,6 +284,17 @@ describe("the instance's organizations", () => {
     expect(document.activeElement).toBe(within(row).getByRole('button', { name: /^Actions for/ }));
   });
 
+  it('keep their name and send nothing when it is saved unchanged', async () => {
+    const app = api();
+    renderApp('/admin/organizations', app);
+    await openRowMenu(rowOf(await organizations(), 'Beta'));
+    await pressInMenu('Rename');
+    const dialog = await screen.findByRole('dialog', { name: 'Rename Beta' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Nothing changed.')).toBeTruthy();
+    expect(app.requests.filter((request) => request.method === 'PATCH')).toEqual([]);
+  });
+
   it('get an owner by email, whose link shows once', async () => {
     const app = api({
       'POST /api/app/v1/instance/organizations/{organization_id}/owner': () =>
@@ -274,6 +310,7 @@ describe("the instance's organizations", () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Add owner' }));
     const link = (await screen.findByLabelText('Owner invitation link for erin@x.example')) as HTMLInputElement;
     expect(link.value).toBe('https://x.example/invitation#code=owner');
+    await waitFor(() => expect(document.activeElement).toBe(link));
     expect(
       sent(app.requests, 'POST', '/api/app/v1/instance/organizations/b/owner').map((request) => request.body),
     ).toEqual([{ email: 'erin@x.example' }]);

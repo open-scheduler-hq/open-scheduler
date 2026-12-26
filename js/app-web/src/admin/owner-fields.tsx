@@ -12,6 +12,7 @@ import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
 import { Field, SelectField } from '../ui/field';
 import { FieldTexts, useFieldParts } from '../ui/field-shell';
+import { useFormState } from '../ui/form';
 import { type PeopleFound, PersonPicker, PICKER_PAGE } from './person-picker';
 import { formProblem } from './refusal';
 
@@ -41,6 +42,7 @@ export function OwnerFields(props: { choice: OwnerChoice }) {
   const { t } = useI18n();
   const { app } = useClients();
   const { choice } = props;
+  const { edited } = useFormState();
   const refused = useFieldParts('owner.user_id', undefined);
   const parts = choice.person ? { ...refused, error: undefined } : refused;
   const search = async (query: string, signal: AbortSignal): Promise<PeopleFound> => {
@@ -78,7 +80,14 @@ export function OwnerFields(props: { choice: OwnerChoice }) {
           aria-invalid={parts.error ? true : undefined}
           sx={{ '&:focus': { outline: 'none' } }}
         >
-          <PersonPicker label={t('app.owner.userLabel')} search={search} onPick={choice.setPerson} />
+          <PersonPicker
+            label={t('app.owner.userLabel')}
+            search={search}
+            onPick={(person) => {
+              choice.setPerson(person);
+              edited();
+            }}
+          />
           {choice.person && (
             <Typography variant="body2" sx={{ mt: 0.75, overflowWrap: 'anywhere' }}>
               {t('app.assignments.picked')} <strong>{choice.person.display_name}</strong>

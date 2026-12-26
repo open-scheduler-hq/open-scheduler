@@ -1,12 +1,12 @@
 /**
  * The instance's organizations (`/admin/organizations`): searched and paged, each with its
  * members, auto-join domains and when it was made; "New organization" makes one with its first owner (a user, or an
- * email whose invitation link shows once); each can be renamed, get auto-join domains (one per line) and get an owner
- * (how an organization whose admins are gone gets one back). Every write goes through the confirmation; one the admin
- * now owns rereads the session (it joins the switcher).
+ * email whose invitation link shows once, on the page); each can be renamed, get auto-join domains (one per line) and
+ * get an owner (how an organization whose admins are gone gets one back). Each is a dialog over the list. Every write
+ * goes through the confirmation; one the admin now owns rereads the session (it joins the switcher).
  */
 import Button from '@mui/material/Button';
-import { useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { unwrap } from '../api/problems';
 import type { InstanceOrganizationOut } from '../api/types';
 import { usePaged } from '../api/use-paged';
@@ -14,15 +14,14 @@ import { useI18n } from '../i18n/provider';
 import { useClients, useSession, useSignedIn } from '../session/session';
 import { useConfirm } from '../settings/confirm';
 import { AddButton, useHolds } from '../ui/add-button';
-import { Dialog } from '../ui/dialog';
 import { Field, TextAreaField } from '../ui/field';
-import { Form } from '../ui/form';
+import { useFocusRow } from '../ui/focus-row';
+import { FormDialog } from '../ui/form-dialog';
 import { Loaded, ShowMore } from '../ui/loaded';
 import { Page } from '../ui/page';
 import { AdminList, RowActions } from './list';
-import { NewCard } from './new-card';
-import { NewSecret } from './new-secret';
-import { type OwnerChoice, OwnerFields, ownerOf, useOwnerChoice } from './owner-fields';
+import { NewSecret, SECRET } from './new-secret';
+import { OwnerFields, ownerOf, useOwnerChoice } from './owner-fields';
 import { SearchBox } from './search';
 import { StatusLine } from './status-line';
 
@@ -36,6 +35,8 @@ export function linesOf(text: string): string[] {
     .filter(Boolean);
 }
 
+type Owner = { user_id: string } | { email: string };
+
 type Editing = { what: 'rename' | 'domains' | 'owner'; organization: InstanceOrganizationOut };
 
 export function InstanceOrganizationsPage() {
@@ -43,7 +44,6 @@ export function InstanceOrganizationsPage() {
   const { app } = useClients();
   const { session } = useSignedIn();
   const { reload } = useSession();
-  const confirm = useConfirm();
   const [query, setQuery] = useState('');
   const paged = usePaged<InstanceOrganizationOut>(
     (cursor, signal) =>
@@ -62,35 +62,25 @@ export function InstanceOrganizationsPage() {
   const [editing, setEditing] = useState<Editing | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [made, setMade] = useState<{ email: string; link: string } | null>(null);
-  const choice = useOwnerChoice();
+  const statusLine = useRef<HTMLParagraphElement>(null);
+  const shown = useMemo(() => ({ items: paged.items, made }), [paged.items, made]);
+  const focusRow = useFocusRow(shown, statusLine);
   const dates = new Intl.DateTimeFormat(tag, { timeZone: zone, dateStyle: 'medium' });
 
   /** After an owner is given: the link to show, and the session reread when the admin is the owner. */
-  const owned = async (given: { user_id: string } | { email: string }, link: string | null | undefined) => {
-    if ('email' in given && link) setMade({ email: given.email, link });
-    if ('user_id' in given && given.user_id === session.user.id) await reload();
-  };
-
-  const create = async (data: FormData) => {
-    setNote(null);
-    setMade(null);
-    const owner = ownerOf(choice, data);
-    const name = String(data.get('name') ?? '').trim();
-    const answer = await confirm(() => unwrap(app.POST('/v1/instance/organizations', { body: { name, owner } })));
-    setMaking(false);
-    choice.setPerson(null);
-    setNote(t('app.organizations.created', { name: answer.name }));
-    paged.reload();
-    await owned(owner, answer.link);
+  const owned = (owner: Owner, link: string | null | undefined) => {
+    const given = 'email' in owner && link ? { email: owner.email, link } : null;
+    setMade(given);
+    if (given) focusRow(SECRET);
+    if ('user_id' in owner && owner.user_id === session.user.id) void reload();
   };
 
   const holds = useHolds(paged.items, query !== '');
-  const start = !making && (
+  const start = (
     <AddButton
       onClick={() => {
-        choice.setKind('user');
-        choice.setPerson(null);
         setMaking(true);
+        setNote(null);
       }}
     >
       {t('app.organizations.new')}
@@ -98,26 +88,13 @@ export function InstanceOrganizationsPage() {
   );
   return (
     <Page title={t('app.instance.organizations')} actions={holds && start}>
-      <StatusLine>{note}</StatusLine>
+      <StatusLine ref={statusLine}>{note}</StatusLine>
       {made && (
         <NewSecret
           label={t('app.organizations.ownerLink', { email: made.email })}
           value={made.link}
           note={t('app.organizations.ownerLinkNote')}
         />
-      )}
-      {making && (
-        <NewCard>
-          <Form
-            label={t('app.organizations.new')}
-            onSubmit={create}
-            submit={t('app.organizations.create')}
-            actions={<Button onClick={() => setMaking(false)}>{t('app.cancel')}</Button>}
-          >
-            <Field name="name" label={t('app.organizations.name')} required maxLength={200} autoComplete="off" />
-            <OwnerFields choice={choice} />
-          </Form>
-        </NewCard>
       )}
       <SearchBox label={t('app.organizations.search')} onSearch={setQuery} />
       <Loaded loading={paged.loading && !paged.items} problem={paged.problem} reload={paged.reload}>
@@ -156,8 +133,6 @@ export function InstanceOrganizationsPage() {
                   key={what}
                   onClick={() => {
                     setNote(null);
-                    choice.setKind('user');
-                    choice.setPerson(null);
                     setEditing({ what, organization });
                   }}
                 >
@@ -169,21 +144,35 @@ export function InstanceOrganizationsPage() {
         />
         <ShowMore more={paged.more} loading={paged.loading} onMore={paged.showMore} />
       </Loaded>
-      {editing && (
-        <OrganizationDialog
-          editing={editing}
-          choice={choice}
+      {making && (
+        <NewOrganization
+          onClose={() => setMaking(false)}
+          onMade={(organization, owner, link) => {
+            setNote(t('app.organizations.created', { name: organization.name }));
+            focusRow(organization.id);
+            paged.add(organization);
+            owned(owner, link);
+          }}
+        />
+      )}
+      {editing?.what === 'owner' && (
+        <NewOwner
+          organization={editing.organization}
+          onClose={() => setEditing(null)}
+          onGiven={(owner, link) => {
+            setNote(link ? null : t('app.organizations.ownerAdded', { organization: editing.organization.name }));
+            owned(owner, link);
+          }}
+        />
+      )}
+      {editing && editing.what !== 'owner' && (
+        <ChangeOrganization
+          what={editing.what}
+          organization={editing.organization}
           onClose={() => setEditing(null)}
           onSaved={(organization) => {
-            paged.replace(organization);
-            setEditing(null);
-            setNote(t('app.admin.saved'));
-          }}
-          onOwner={async (given, link, name) => {
-            setEditing(null);
-            setMade(null);
-            setNote(link ? null : t('app.organizations.ownerAdded', { organization: name }));
-            await owned(given, link);
+            if (organization) paged.replace(organization);
+            setNote(t(organization ? 'app.admin.saved' : 'app.admin.unchanged'));
           }}
         />
       )}
@@ -191,76 +180,111 @@ export function InstanceOrganizationsPage() {
   );
 }
 
-function OrganizationDialog(props: {
-  editing: Editing;
-  choice: OwnerChoice;
+function NewOrganization(props: {
   onClose(): void;
-  onSaved(organization: InstanceOrganizationOut): void;
-  onOwner(given: { user_id: string } | { email: string }, link: string | null | undefined, name: string): Promise<void>;
+  onMade(organization: InstanceOrganizationOut, owner: Owner, link: string | null | undefined): void;
 }) {
   const { t } = useI18n();
   const { app } = useClients();
   const confirm = useConfirm();
-  const { what, organization } = props.editing;
-  const path = { params: { path: { organization_id: organization.id } } };
-
-  const patch = async (body: { name?: string; auto_join_domains?: string[] }) =>
-    props.onSaved(
-      await confirm(() => unwrap(app.PATCH('/v1/instance/organizations/{organization_id}', { ...path, body }))),
+  const choice = useOwnerChoice();
+  const create = async (data: FormData) => {
+    const owner = ownerOf(choice, data);
+    const name = String(data.get('name') ?? '').trim();
+    const { link, ...organization } = await confirm(() =>
+      unwrap(app.POST('/v1/instance/organizations', { body: { name, owner } })),
     );
-
-  const cancel = <Button onClick={props.onClose}>{t('app.cancel')}</Button>;
-
-  if (what === 'rename') {
-    return (
-      <Dialog title={t('app.organizations.renameTitle', { name: organization.name })} onClose={props.onClose}>
-        <Form
-          onSubmit={(data) => patch({ name: String(data.get('name') ?? '').trim() })}
-          submit={t('app.save')}
-          actions={cancel}
-        >
-          <Field
-            name="name"
-            label={t('app.organizations.name')}
-            required
-            maxLength={200}
-            defaultValue={organization.name}
-          />
-        </Form>
-      </Dialog>
-    );
-  }
-  if (what === 'domains') {
-    return (
-      <Dialog title={t('app.organizations.domainsTitle', { name: organization.name })} onClose={props.onClose}>
-        <Form
-          onSubmit={(data) => patch({ auto_join_domains: linesOf(String(data.get('auto_join_domains') ?? '')) })}
-          submit={t('app.save')}
-          actions={cancel}
-        >
-          <TextAreaField
-            name="auto_join_domains"
-            label={t('app.organizations.domains')}
-            hint={t('app.organizations.domainsHint')}
-            rows={4}
-            defaultValue={organization.auto_join_domains.join('\n')}
-          />
-        </Form>
-      </Dialog>
-    );
-  }
-  const give = async (data: FormData) => {
-    const owner = ownerOf(props.choice, data);
-    const answer = await confirm(() =>
-      unwrap(app.POST('/v1/instance/organizations/{organization_id}/owner', { ...path, body: owner })),
-    );
-    await props.onOwner(owner, answer.link, organization.name);
+    props.onMade(organization, owner, link);
   };
   return (
-    <Dialog title={t('app.organizations.ownerTitle', { name: organization.name })} onClose={props.onClose}>
-      <Form onSubmit={give} submit={t('app.organizations.addOwner')} actions={cancel}>
-        <OwnerFields choice={props.choice} />
-      </Form>
-    </Dialog>
+    <FormDialog
+      title={t('app.organizations.new')}
+      submit={t('app.organizations.create')}
+      onClose={props.onClose}
+      onSubmit={create}
+    >
+      <Field name="name" label={t('app.organizations.name')} required maxLength={200} autoComplete="off" />
+      <OwnerFields choice={choice} />
+    </FormDialog>
+  );
+}
+
+function NewOwner(props: {
+  organization: InstanceOrganizationOut;
+  onClose(): void;
+  onGiven(owner: Owner, link: string | null | undefined): void;
+}) {
+  const { t } = useI18n();
+  const { app } = useClients();
+  const confirm = useConfirm();
+  const choice = useOwnerChoice();
+  const { id, name } = props.organization;
+  const give = async (data: FormData) => {
+    const owner = ownerOf(choice, data);
+    const given = { params: { path: { organization_id: id } }, body: owner };
+    const answer = await confirm(() => unwrap(app.POST('/v1/instance/organizations/{organization_id}/owner', given)));
+    props.onGiven(owner, answer.link);
+  };
+  return (
+    <FormDialog
+      title={t('app.organizations.ownerTitle', { name })}
+      submit={t('app.organizations.addOwner')}
+      onClose={props.onClose}
+      onSubmit={give}
+    >
+      <OwnerFields choice={choice} />
+    </FormDialog>
+  );
+}
+
+/** Its name, or the domains whose people join it by themselves. */
+function ChangeOrganization(props: {
+  what: 'rename' | 'domains';
+  organization: InstanceOrganizationOut;
+  onClose(): void;
+  /** `organization`: as it is now; null when nothing was changed. */
+  onSaved(organization: InstanceOrganizationOut | null): void;
+}) {
+  const { t } = useI18n();
+  const { app } = useClients();
+  const confirm = useConfirm();
+  const { what, organization } = props;
+  const save = async (data: FormData) => {
+    const name = String(data.get('name') ?? '').trim();
+    const domains = linesOf(String(data.get('auto_join_domains') ?? ''));
+    const same =
+      what === 'rename' ? name === organization.name : domains.join('\n') === organization.auto_join_domains.join('\n');
+    if (same) return props.onSaved(null);
+    const change = {
+      params: { path: { organization_id: organization.id } },
+      body: what === 'rename' ? { name } : { auto_join_domains: domains },
+    };
+    props.onSaved(await confirm(() => unwrap(app.PATCH('/v1/instance/organizations/{organization_id}', change))));
+  };
+  return (
+    <FormDialog
+      title={t(`app.organizations.${what}Title`, { name: organization.name })}
+      submit={t('app.save')}
+      onClose={props.onClose}
+      onSubmit={save}
+    >
+      {what === 'rename' ? (
+        <Field
+          name="name"
+          label={t('app.organizations.name')}
+          required
+          maxLength={200}
+          defaultValue={organization.name}
+        />
+      ) : (
+        <TextAreaField
+          name="auto_join_domains"
+          label={t('app.organizations.domains')}
+          hint={t('app.organizations.domainsHint')}
+          rows={4}
+          defaultValue={organization.auto_join_domains.join('\n')}
+        />
+      )}
+    </FormDialog>
   );
 }
