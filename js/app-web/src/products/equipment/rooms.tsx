@@ -31,6 +31,7 @@ import Typography from '@mui/material/Typography';
 import {
   type BarNameContribution,
   type Booking,
+  type BookingAction,
   type BookingContext,
   dateFormat,
   type Problem,
@@ -56,10 +57,13 @@ import { Loaded } from '../../ui/loaded';
 import { Notice } from '../../ui/notice';
 import { Page } from '../../ui/page';
 import type { BuiltinPageProps } from '../builtin';
+import { barOf, FromBar } from '../parts/from-bar';
 import { instantOf, localOf } from '../times';
 import { BookDialog, type BookItem, InEquipmentZone } from './book';
 import { Booked } from './booked';
+import { ChangeDialog, categoryOf, changeable } from './change';
 import { type EquipmentData, linkedDay, useEquipment } from './data';
+import { bookingHref } from './desk-rows';
 import { openingTimes } from './find';
 import { ofRooms, type RoomsFeed, SUBSCRIBE } from './rooms-feed';
 import { type EquipmentTree, useEquipmentTree } from './tree';
@@ -255,6 +259,7 @@ function RoomsRead(props: BuiltinPageProps & { data: EquipmentData }) {
 
 type Drawn = CustomEvent<{ resources: string[]; start: Date; end: Date }>;
 type Refused = CustomEvent<{ problem: Problem; message: string }>;
+type Opened = CustomEvent<{ booking: Booking; allowed: readonly BookingAction[] }>;
 
 interface Asked {
   room: Room;
@@ -281,10 +286,14 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; t
   // A day of the timeline says which room is free; a week of the calendar, when one room is.
   const view: RoomsView = VIEWS.find((item) => item === asked) ?? (show === 'timeline' || narrow ? 'day' : 'week');
   const [booking, setBooking] = useState<Asked | null>(null);
-  const [done, setDone] = useState<{ booking: Booking; name: string } | null>(null);
+  /** The booking open in Equipment's own form. */
+  const [changing, setChanging] = useState<{ booking: Booking; room: Room; bar: HTMLElement | null } | null>(null);
+  const [done, setDone] = useState<{ booking: Booking; name: string; said?: string } | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
+  /** Somebody else changed the booking meanwhile: the change wasn't saved. */
+  const [outdated, setOutdated] = useState(false);
   /** The calendar or the timeline, whichever shows. */
-  const shown = useRef<HTMLElement & { reload?(): Promise<void> }>(null);
+  const shown = useRef<HTMLElement & { reload?(): Promise<void>; openBooking?(id: string): void }>(null);
 
   // What the address names is the choice made last, as on a workspace's page.
   useEffect(() => {
@@ -325,6 +334,24 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; t
     const until = end > start ? end.toISOString() : new Date(Date.parse(from) + HOUR_MS).toISOString();
     setBooking({ room: drawnRoom, start: from, end: roundedIn(until, data.zone, minutes, 'up'), editTimes: false });
   };
+  const own = (stored: Booking) => (stored.booked_for ?? stored.created_by) === user;
+  /** One's own booking that Equipment's form can show and the server lets one change: opens it there. */
+  const openOwn = (event: Opened): boolean => {
+    const { booking: stored, allowed } = event.detail;
+    const itsRoom = rooms.find((item) => item.id === stored.resources[0]?.resource_id);
+    const fits = itsRoom && changeable(stored) && categoryOf(data, stored) !== undefined;
+    if (!fits || !own(stored) || !allowed.includes('update')) return false;
+    setOutdated(false);
+    setChanging({ booking: stored, room: itsRoom, bar: barOf(event) });
+    return true;
+  };
+  const opened = (event: Opened) => {
+    if (openOwn(event)) event.preventDefault();
+  };
+  const clicked = (event: Opened) => {
+    const { booking: stored } = event.detail;
+    if (own(stored) && !openOwn(event)) shown.current?.openBooking?.(stored.id);
+  };
   const bookNow = () => {
     const opening = openingTimes(data.zone, step(room), date > today ? date : null, Date.now());
     const start = instantOf(opening.startDay, opening.startTime, data.zone);
@@ -364,6 +391,8 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; t
     view,
     date,
     onNewBooking: drawn,
+    onOpenBooking: opened,
+    onBookingClick: clicked,
     onViewChange: viewChanged,
     onBookingSaved: changed,
     onBookingDeleted: changed,
@@ -395,10 +424,22 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; t
           {t('app.equipment.rooms.book')}
         </Button>
       </Box>
-      {done && <Booked organization={props.organization} booking={done.booking} name={done.name} />}
+      {done && (
+        <Booked
+          organization={props.organization}
+          booking={done.booking}
+          name={done.name}
+          {...(done.said ? { said: done.said } : {})}
+        />
+      )}
       <Typography variant="body2" sx={{ color: 'text.secondary' }}>
         {t(show === 'timeline' ? 'app.equipment.rooms.hintTimeline' : 'app.equipment.rooms.hint')}
       </Typography>
+      {outdated && (
+        <Notice kind="info" role="status">
+          {t('app.booking.changed')}
+        </Notice>
+      )}
       {refusal && <Notice kind="error">{refusal}</Notice>}
       <Card variant="outlined" sx={{ overflow: 'hidden' }}>
         <Box
@@ -502,6 +543,29 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; t
           onRefused={reload}
           onClose={() => setBooking(null)}
         />
+      )}
+      {changing && (
+        <FromBar bar={changing.bar}>
+          <ChangeDialog
+            data={data}
+            item={changing.room}
+            booking={changing.booking}
+            page={bookingHref(props.organization, changing.booking.id)}
+            onChanged={(changed, said) => {
+              setDone({ booking: changed, name: changing.room.name, said });
+              setChanging(null);
+              setRefusal(null);
+              reload();
+            }}
+            onStale={() => {
+              setDone(null);
+              setOutdated(true);
+              setChanging(null);
+              reload();
+            }}
+            onClose={() => setChanging(null)}
+          />
+        </FromBar>
       )}
     </Box>
   );

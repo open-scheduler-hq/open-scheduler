@@ -18,6 +18,9 @@
  * engine's "already booked". With `editTimes` (Rooms' "Book", the phone's way) the day and the times are picked in it,
  * in Equipment's zone at the category's step; the dry run runs again as they change.
  *
+ * What it says of an item at a time (`useItemCheck`, `CheckLines`) and how it shows both (`What`, `DayAndTimes`) are
+ * the form's that changes a booking too (`change.tsx`).
+ *
  * "Describe it" on Find & book (§10) opens it only once `checkFirst`, the same dry run, allows it, with the
  * description as its note and a line of what of the description was left out (`intro`).
  */
@@ -27,7 +30,7 @@ import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Card from '@mui/material/Card';
 import Typography from '@mui/material/Typography';
-import { type ApiClient, type Booking, dateFormat, type Problem } from '@open-scheduler/core';
+import { type ApiClient, type Booking, type BookingPatch, dateFormat, type Problem } from '@open-scheduler/core';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { formProblem } from '../../admin/refusal';
 import { nextDay } from '../../admin/zoned';
@@ -68,7 +71,7 @@ export interface ItemLook {
   path: readonly string[];
 }
 
-const MAX_NOTE = 2000;
+export const MAX_NOTE = 2000;
 /** The refusals of a missing or too short qualification (the products plugin's `products.qualified` rule). */
 const QUALIFICATION = new Set(['products.not_qualified', 'products.qualification_expired']);
 const NOT_BACK = 'products.not_back_yet';
@@ -103,8 +106,11 @@ export function spanText(tag: string, zone: string, start: string, end: string):
   );
 }
 
-/** The units of `item` that loans past their end and not back still hold; Infinity when one holds them all. */
-function useNotBack(item: BookItem): number {
+/**
+ * The units of `item` that loans past their end and not back still hold, but for the booking `own`; Infinity when one
+ * holds them all.
+ */
+function useNotBack(item: BookItem, own?: string): number {
   const { library } = useClients();
   const overdue = useApi(
     (signal) =>
@@ -118,17 +124,26 @@ function useNotBack(item: BookItem): number {
   );
   let held = 0;
   for (const booking of overdue.data?.items ?? []) {
+    if (booking.id === own) continue;
     const allocation = booking.resources.find((found) => found.resource_id === item.id);
     if (allocation) held += allocation.amount === null ? Number.POSITIVE_INFINITY : allocation.amount;
   }
   return held;
 }
 
-/** A day and its times, as `editTimes` picks them: `to` 00:00 is the day's end. */
-interface DayTimes {
+/** A day and its times, as `DayAndTimes` picks them: `to` 00:00 is the day's end. */
+export interface DayTimes {
   day: string;
   from: string;
   to: string;
+}
+
+/** A start and an end, each a day and a time in Equipment's zone. */
+export interface Times {
+  startDay: string;
+  startTime: string;
+  endDay: string;
+  endTime: string;
 }
 
 /** The instant of a day and a time in `zone`; null for an incomplete one (as Find & book reads its fields). */
@@ -141,22 +156,52 @@ function instantOrNull(day: string, time: string, zone: string): string | null {
   }
 }
 
-function dayTimesOf(start: string, end: string, zone: string): DayTimes {
+export function dayTimesOf(start: string, end: string, zone: string): DayTimes {
   const from = localOf(start, zone);
   return { day: from.day, from: from.time, to: localOf(end, zone).time };
 }
 
+/** The start and the end that a day and its times name. */
+export function timesOfDay({ day, from, to }: DayTimes): Times {
+  return { startDay: day, startTime: from, endDay: to === MIDNIGHT && DAY.test(day) ? nextDay(day) : day, endTime: to };
+}
+
 /** The instants `times` name in `zone`, and what is wrong with them (codes of the app's texts). */
-function spanOf(times: DayTimes, zone: string, now: number) {
-  const start = instantOrNull(times.day, times.from, zone);
-  const endDay = times.to === MIDNIGHT && DAY.test(times.day) ? nextDay(times.day) : times.day;
-  const end = instantOrNull(endDay, times.to, zone);
+export function spanOf(times: Times, zone: string, now: number) {
+  const start = instantOrNull(times.startDay, times.startTime, zone);
+  const end = instantOrNull(times.endDay, times.endTime, zone);
   const errors: { start?: string; end?: string } = {};
   if (start === null) errors.start = 'app.equipment.find.incomplete';
   else if (Date.parse(start) < now) errors.start = 'app.equipment.find.over';
   if (end === null) errors.end = 'app.equipment.find.incomplete';
   else if (start !== null && Date.parse(end) <= Date.parse(start)) errors.end = 'app.equipment.find.endBeforeStart';
   return { start, end, errors };
+}
+
+export type TimeErrors = ReturnType<typeof spanOf>['errors'];
+
+/** What is wrong with the times, for the form: each at its field, `start` or `end`. */
+export const wrongTimes = (errors: TimeErrors) =>
+  (['start', 'end'] as const).flatMap((name) => {
+    const code = errors[name];
+    return code ? [{ path: [name], code }] : [];
+  });
+
+/** `times` with another start: the end follows it, keeping the length. */
+export function startMoved(times: Times, next: { day: string; time: string }, zone: string): Times {
+  const merged = { ...times, startDay: next.day, startTime: next.time };
+  const { start, end } = spanOf(times, zone, 0);
+  const moved = instantOrNull(next.day, next.time, zone);
+  if (moved === null || start === null || end === null || Date.parse(end) <= Date.parse(start)) return merged;
+  const to = localOf(new Date(Date.parse(moved) + Date.parse(end) - Date.parse(start)).toISOString(), zone);
+  return { ...merged, endDay: to.day, endTime: to.time };
+}
+
+/** `times` with another start: the end keeps the length when that ends on the same day, or at its end. */
+function fromMoved(times: DayTimes, from: string, zone: string): DayTimes {
+  const moved = startMoved(timesOfDay(times), { day: times.day, time: from }, zone);
+  const same = moved.endDay === times.day || (moved.endDay === nextDay(times.day) && moved.endTime === MIDNIGHT);
+  return { ...times, from, ...(same ? { to: moved.endTime } : {}) };
 }
 
 /**
@@ -184,7 +229,7 @@ function unitsOut(out: readonly OutOfService[], start: string, end: string): num
 }
 
 /** `problem` with the engine's "already booked" said as "out of service then" (the plugin's own text). */
-function saidOutOfService(problem: Problem, name: string): Problem {
+export function saidOutOfService(problem: Problem, name: string): Problem {
   const said = { code: OUT_THEN, params: { resource_name: name } };
   const errors = problem.errors ?? [];
   if (errors.length > 0) {
@@ -303,6 +348,66 @@ function useOutOfService(id: string, taken: boolean): { out: OutOfService[] | nu
   return { out, reading: taken && out === null && read.problem === null };
 }
 
+/** What the server's dry run says of `item` as a form changes, in Equipment's words. */
+export interface ItemCheck {
+  /** With "already booked" said as "out of service then" where that is why. */
+  check: Check;
+  /** The codes of what it refuses. */
+  refusals: readonly string[];
+  requested: boolean;
+  /** An earlier loan isn't back, so that what is asked for can't fit. */
+  notBack: boolean;
+  /** `error`, a refusal as it is sent, as the dialog says it; the page's list is told that it's stale. */
+  refused(error: ApiProblem, span: { start: string; end: string }): Promise<ApiProblem>;
+}
+
+/** `ask.body`: what to check, null for nothing; `of`: the booking it changes; `need`: how many units it asks for. */
+export function useItemCheck(
+  item: BookItem,
+  ask: { body: BookingIn | BookingPatch | null; of?: string; start: string | null; end: string | null; need: number },
+  onRefused: () => void,
+): ItemCheck {
+  const { products } = useClients();
+  const { start, end, need } = ask;
+  const check = useCheck(ask.body, ask.of);
+  const refusals = check.problem ? [check.problem.code, ...(check.problem.errors ?? []).map((one) => one.code)] : [];
+  const held = useNotBack(item, ask.of);
+  // Taken then: is it out of service, so many units that what is asked for can't fit?
+  const conflict = refusals.some((code) => CONFLICT.has(code));
+  const outages = useOutOfService(item.id, conflict);
+  const outThen =
+    outages.out !== null && start !== null && end !== null && item.capacity - unitsOut(outages.out, start, end) < need;
+  // Someone else was quicker before it was sent: the dry run shows it, and the list behind is read again, once.
+  const taken = refusals.some((code) => TAKEN.has(code));
+  const told = useRef(false);
+  useEffect(() => {
+    if (taken && !told.current) {
+      told.current = true;
+      onRefused();
+    }
+  }, [taken, onRefused]);
+  return {
+    check: {
+      ...check,
+      checking: check.checking || outages.reading,
+      problem: outages.reading
+        ? null
+        : check.problem && outThen
+          ? saidOutOfService(check.problem, item.name)
+          : check.problem,
+    },
+    refusals,
+    requested: check.answer?.status === 'requested',
+    notBack: held > 0 && item.capacity - held < need,
+    async refused(error, span) {
+      onRefused();
+      if (outThen) return new ApiProblem(saidOutOfService(error.problem, item.name));
+      // Taken out of service since the check, which then read nothing of it: read it now.
+      return new ApiProblem(await outOfServiceSaid(products, item, error.problem, span, need));
+    },
+  };
+}
+
 export function BookDialog(props: {
   data: EquipmentData;
   item: BookItem;
@@ -331,7 +436,7 @@ export function BookDialog(props: {
 
 function BookForm(props: Parameters<typeof BookDialog>[0]) {
   const { t, tag } = useI18n();
-  const { library, products } = useClients();
+  const { library } = useClients();
   const { data, item } = props;
   const category = data.categories.find((found) => found.id === item.category);
   const several = item.capacity > 1;
@@ -344,7 +449,7 @@ function BookForm(props: Parameters<typeof BookDialog>[0]) {
   const amount = Number(amountText);
   const amountOk = !several || (Number.isInteger(amount) && amount >= 1);
   const [times, setTimes] = useState(() => dayTimesOf(props.start, props.end, data.zone));
-  const picked = props.editTimes ? spanOf(times, data.zone, Date.now()) : null;
+  const picked = props.editTimes ? spanOf(timesOfDay(times), data.zone, Date.now()) : null;
   const start = picked ? picked.start : props.start;
   const end = picked ? picked.end : props.end;
   const timesOk = start !== null && end !== null && !picked?.errors.start && !picked?.errors.end;
@@ -353,46 +458,17 @@ function BookForm(props: Parameters<typeof BookDialog>[0]) {
     category && amountOk && start !== null && end !== null && timesOk
       ? bookingBody(category, item, { start, end }, amount, note, person?.id ?? null)
       : null;
-  const check = useCheck(body);
-  const refusals = check.problem ? [check.problem.code, ...(check.problem.errors ?? []).map((one) => one.code)] : [];
+  const need = several ? amount : item.capacity;
+  const { check, refusals, requested, notBack, refused } = useItemCheck(
+    item,
+    { body, start, end, need },
+    props.onRefused,
+  );
   // Desk staff refused for their own missing qualification book for someone who has it.
   const forNeeded = data.can.desk && person === null && refusals.some((code) => QUALIFICATION.has(code));
-  const held = useNotBack(item);
-  const notBack = held > 0 && item.capacity - held < (several ? amount : item.capacity);
-  const requested = check.answer?.status === 'requested';
-  // Taken then: is it out of service, so many units that what is asked for can't fit?
-  const conflict = refusals.some((code) => CONFLICT.has(code));
-  const outages = useOutOfService(item.id, conflict);
-  const need = several ? amount : item.capacity;
-  const outThen =
-    outages.out !== null && start !== null && end !== null && item.capacity - unitsOut(outages.out, start, end) < need;
-  const shown: Check = {
-    ...check,
-    checking: check.checking || outages.reading,
-    problem: outages.reading
-      ? null
-      : check.problem && outThen
-        ? saidOutOfService(check.problem, item.name)
-        : check.problem,
-  };
-  // Someone else was quicker before it was sent: the dry run shows it, and the list behind is read again, once.
-  const taken = refusals.some((code) => TAKEN.has(code));
-  const told = useRef(false);
-  const { onRefused } = props;
-  useEffect(() => {
-    if (taken && !told.current) {
-      told.current = true;
-      onRefused();
-    }
-  }, [taken, onRefused]);
 
   async function submit() {
-    const wrong = picked
-      ? (['start', 'end'] as const).flatMap((name) => {
-          const code = picked.errors[name];
-          return code ? [{ path: [name], code }] : [];
-        })
-      : [];
+    const wrong = picked ? wrongTimes(picked.errors) : [];
     if (wrong.length > 0) throw formProblem(wrong);
     if (forNeeded) throw formProblem([{ path: ['booked_for'], code: 'app.equipment.book.chooseFor' }]);
     if (!body) throw formProblem([{ path: ['amount'], code: 'app.equipment.book.amountNeeded' }]);
@@ -401,28 +477,10 @@ function BookForm(props: Parameters<typeof BookDialog>[0]) {
       made = await unwrap(library.POST('/v1/bookings', { body }));
     } catch (error) {
       if (!(error instanceof ApiProblem) || error.problem.status !== 409) throw error;
-      props.onRefused();
-      if (outThen) throw new ApiProblem(saidOutOfService(error.problem, item.name));
-      // Taken out of service since the check, which then read nothing of it: read it now.
-      throw new ApiProblem(await outOfServiceSaid(products, item, error.problem, body, need));
+      throw await refused(error, body);
     }
     props.onBooked(made);
   }
-
-  /** A new start keeps the length when the end it gives is on the same day (or at its end). */
-  const moveFrom = (from: string) => {
-    const next = { ...times, from };
-    const moved = instantOrNull(times.day, from, data.zone);
-    if (picked?.start && picked.end && moved !== null && Date.parse(picked.end) > Date.parse(picked.start)) {
-      const to = localOf(
-        new Date(Date.parse(moved) + Date.parse(picked.end) - Date.parse(picked.start)).toISOString(),
-        data.zone,
-      );
-      if (to.day === times.day) next.to = to.time;
-      else if (to.day === nextDay(times.day) && to.time === MIDNIGHT) next.to = MIDNIGHT;
-    }
-    setTimes(next);
-  };
 
   const cancel = <Button onClick={props.onClose}>{t('app.cancel')}</Button>;
   return (
@@ -447,47 +505,13 @@ function BookForm(props: Parameters<typeof BookDialog>[0]) {
             when={picked ? null : spanText(tag, data.zone, props.start, props.end)}
           />
           {picked && (
-            <Box
-              role="group"
-              aria-label={t('app.equipment.book.when')}
-              sx={{
-                display: 'grid',
-                alignItems: 'start',
-                gap: 1.5,
-                gridTemplateColumns: {
-                  xs: 'repeat(2, minmax(0, 1fr))',
-                  sm: 'minmax(0, 1.4fr) repeat(2, minmax(0, 1fr))',
-                },
-                // On a phone the day has a line of its own.
-                '& > :first-of-type': { gridColumn: { xs: '1 / -1', sm: 'auto' } },
-              }}
-            >
-              <DayField
-                name="day"
-                label={t('app.equipment.book.day')}
-                required
-                value={times.day}
-                onChange={(day) => setTimes({ ...times, day })}
-              />
-              <TimeField
-                name="start"
-                label={t('app.equipment.book.from')}
-                required
-                step={category.minuteStep}
-                value={times.from}
-                error={picked.errors.start && t(picked.errors.start)}
-                onChange={moveFrom}
-              />
-              <TimeField
-                name="end"
-                label={t('app.equipment.book.to')}
-                required
-                step={category.minuteStep}
-                value={times.to}
-                error={picked.errors.end && t(picked.errors.end)}
-                onChange={(to) => setTimes({ ...times, to })}
-              />
-            </Box>
+            <DayAndTimes
+              zone={data.zone}
+              step={category.minuteStep}
+              times={times}
+              errors={picked.errors}
+              onChange={setTimes}
+            />
           )}
           {several && (
             <CountField
@@ -523,7 +547,7 @@ function BookForm(props: Parameters<typeof BookDialog>[0]) {
             onChange={(event) => setNote(event.target.value)}
           />
           <CheckLines
-            check={shown}
+            check={check}
             about={body ? JSON.stringify({ ...body, description: null }) : null}
             requested={requested}
             notBack={notBack}
@@ -535,12 +559,69 @@ function BookForm(props: Parameters<typeof BookDialog>[0]) {
   );
 }
 
+/** One day and its times in `zone`, in a row; on a phone the day has a line of its own. A new start keeps the length. */
+export function DayAndTimes(props: {
+  zone: string;
+  /** In minutes. */
+  step: number;
+  times: DayTimes;
+  errors: TimeErrors;
+  onChange(times: DayTimes): void;
+}) {
+  const { t } = useI18n();
+  const { times, errors, onChange } = props;
+  return (
+    <Box
+      role="group"
+      aria-label={t('app.equipment.book.when')}
+      sx={{
+        display: 'grid',
+        alignItems: 'start',
+        gap: 1.5,
+        gridTemplateColumns: {
+          xs: 'repeat(2, minmax(0, 1fr))',
+          sm: 'minmax(0, 1.4fr) repeat(2, minmax(0, 1fr))',
+        },
+        '& > :first-of-type': { gridColumn: { xs: '1 / -1', sm: 'auto' } },
+      }}
+    >
+      <DayField
+        name="day"
+        label={t('app.equipment.book.day')}
+        required
+        value={times.day}
+        onChange={(day) => onChange({ ...times, day })}
+      />
+      <TimeField
+        name="start"
+        label={t('app.equipment.book.from')}
+        required
+        step={props.step}
+        value={times.from}
+        error={errors.start && t(errors.start)}
+        onChange={(from) => onChange(fromMoved(times, from, props.zone))}
+      />
+      <TimeField
+        name="end"
+        label={t('app.equipment.book.to')}
+        required
+        step={props.step}
+        value={times.to}
+        error={errors.end && t(errors.end)}
+        onChange={(to) => onChange({ ...times, to })}
+      />
+    </Box>
+  );
+}
+
 /** The item at a glance: its picture, category and place, and, unless it's picked in the form, when. */
-function What(props: {
+export function What(props: {
   data: EquipmentData;
   item: BookItem;
   category: EquipmentCategory;
-  look: ItemLook | undefined;
+  look?: ItemLook | undefined;
+  /** Its name, where the dialog's title doesn't say it. */
+  name?: string;
   when: string | null;
 }) {
   const { t } = useI18n();
@@ -557,6 +638,11 @@ function What(props: {
         />
       </Box>
       <Box sx={{ display: 'grid', alignContent: 'center', gap: 0.5, minWidth: 0, minHeight: 76, px: 1.5, py: 1.25 }}>
+        {props.name && (
+          <Typography variant="subtitle1" component="p" sx={{ overflowWrap: 'anywhere' }}>
+            {props.name}
+          </Typography>
+        )}
         <Typography variant="body2" sx={{ color: 'text.secondary' }}>
           {category.name}
         </Typography>
@@ -581,18 +667,20 @@ function What(props: {
  * checked again, what it said stays, marked busy, so the buttons under it don't move with each pause in typing. That
  * it's free stays only while the note alone changes: of another time or amount nothing is known yet.
  */
-function CheckLines(props: {
+export function CheckLines(props: {
   check: Check;
   /** What is asked for, without the note; null while the form can't be checked. */
   about: string | null;
   requested: boolean;
+  /** What it says when it needs approval. */
+  approval?: string;
   notBack: boolean;
   name: string;
 }) {
   const { t, translator } = useI18n();
   const { answer, problem, checking } = props.check;
   const lines: { text: string; kind: 'info' | 'warning' | 'error' }[] = [];
-  if (answer && props.requested) lines.push({ text: t('app.equipment.book.approval'), kind: 'info' });
+  if (answer && props.requested) lines.push({ text: props.approval ?? t('app.equipment.book.approval'), kind: 'info' });
   for (const warning of answer?.warnings ?? []) lines.push({ text: t(warning.code, warning.params), kind: 'warning' });
   if (props.notBack) lines.push({ text: t(NOT_BACK, { resource_name: props.name }), kind: 'warning' });
   if (problem) {

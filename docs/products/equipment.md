@@ -123,13 +123,18 @@ the times. "Timeline" beside "Calendar" shows all rooms under each other, so you
 room's row to book it. It opens in a day. In a week, a short booking's bar has no room for a name: point at it to see
 what it is. The browser remembers which of the two you used last.
 
+**Changing a booking.** Press "Change" beside "Cancel booking", on My bookings or on the booking's own page. On Rooms,
+click or tap your own booking. Its day, times, note and how many can change; for another item, make another booking.
+The form says whether it's possible as you change it, and whether the booking then waits for approval again. Of a loan
+that is out, only when it's due back can change. Dragging a booking on Rooms still moves it.
+
 ## Pages
 
 | Page | Who sees it | What it's for |
 |---|---|---|
 | Find & book | everyone | the items free at a time, each with its picture and how many are left, a search, and "Book"; "Describe what you need" when AI is on |
 | Rooms | everyone | a meeting room's day or week on a calendar, or all rooms' on a timeline; drawing on either books the room |
-| My bookings | everyone | their loans out (due back, or overdue since, and where each belongs), their bookings to come, their qualifications |
+| My bookings | everyone | their loans out (due back, or overdue since, and where each belongs), their bookings to come with "Change" and "Cancel booking", their qualifications |
 | Today at the desk | desk staff | loans overdue, to hand over, due back today and (folded) due back later; items out of service now with the bookings in the way, and (folded) those planned to go out of service later |
 | Catalogue | equipment admins | sites, groups and items; categories and their fields; CSV files; QR codes |
 | Qualifications | equipment admins | who may use what, until when |

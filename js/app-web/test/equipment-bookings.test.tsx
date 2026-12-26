@@ -7,7 +7,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pluginOut } from './admin';
 import { booking, page } from './bookings';
-import { BOOKING_TYPES, DESK, ENGINE_WORDS, EQUIPMENT_WORKSPACE, equipmentWorld } from './equipment';
+import { BOOKING_TYPES, DESK, ENGINE_WORDS, EQUIPMENT_WORKSPACE, equipmentWorld, ITEMS } from './equipment';
 import { type FakeRequest, json, productsMessages, refused } from './fake-api';
 import { renderApp } from './render';
 
@@ -218,6 +218,95 @@ describe('My bookings', () => {
     await cancel();
     expect(await within(coming).findByText('Cancelled')).toBeTruthy();
     expect(cancelled.map((request) => request.params.booking_id)).toEqual(['b-1', 'b-1']);
+  });
+
+  it('changes what comes in Equipment’s form where the server allows it, and shows it anew', async () => {
+    const stored = equipmentBooking('b-1', { version: 3 });
+    let now = stored;
+    const patched: FakeRequest[] = [];
+    renderApp(
+      '/o/a/equipment/bookings',
+      world({
+        allowed: { 'b-1': ['view', 'update', 'cancel'] },
+        more: {
+          more: {
+            'GET /api/v1/bookings': (request) =>
+              json(
+                page(request.query.get('overdue') === 'true' ? [] : [now], null, {
+                  allowed: { 'b-1': ['view', 'update', 'cancel'] },
+                  users: [],
+                }),
+              ),
+            'GET /api/v1/resources/{resource_id}': () => json(ITEMS[1]),
+            'PATCH /api/v1/bookings/{booking_id}': (request) => {
+              const answer = { ...now, ...(request.body as object), status: 'requested', version: 4 };
+              if (request.query.get('dry_run') !== 'true') {
+                patched.push(request);
+                now = answer as typeof now;
+              }
+              return json(answer);
+            },
+          },
+        },
+      }),
+    );
+    const coming = await sectionNamed('Coming up');
+    const change = await within(coming).findByRole('button', { name: 'Change' });
+    const cancel = within(coming).getByRole('button', { name: 'Cancel booking' });
+    expect(change.compareDocumentPosition(cancel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(change);
+    const form = within(await screen.findByRole('dialog', { name: 'Change booking' }));
+    fireEvent.change(form.getByLabelText('End day'), { target: { value: '2027-01-21' } });
+    fireEvent.click(form.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText(/^Changed\. It waits for approval again\./)).toBeTruthy();
+    expect(patched.map((request) => request.body)).toEqual([{ end: '2027-01-21T16:00:00.000Z' }]);
+    await waitFor(() => expect(within(coming).getByText('Requested')).toBeTruthy());
+    expect(rowsOf(coming)[0]).toContain('Jan 21, 2027, 5:00 PM');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('offers no change of what the form can’t show, or the server doesn’t allow', async () => {
+    renderApp(
+      '/o/a/equipment/bookings',
+      world({
+        window: [
+          equipmentBooking('b-1'),
+          equipmentBooking('b-2', { series_id: 's-1' }),
+          equipmentBooking('b-3', {
+            resources: [
+              { resource_id: 'r-laptop', amount: 1 },
+              { resource_id: 'r-microscope', amount: 1 },
+            ],
+          }),
+        ],
+        allowed: { 'b-1': ['view', 'cancel'], 'b-2': ['view', 'update'], 'b-3': ['view', 'update'] },
+      }),
+    );
+    const coming = await sectionNamed('Coming up');
+    await waitFor(() => expect(rowsOf(coming)).toHaveLength(3));
+    expect(screen.queryByRole('button', { name: 'Change' })).toBeNull();
+  });
+
+  it('says when a booking changed meanwhile, and reads the list again', async () => {
+    const fake = world({
+      window: [equipmentBooking('b-1')],
+      allowed: { 'b-1': ['view', 'update'] },
+      more: {
+        more: {
+          'GET /api/v1/resources/{resource_id}': () => json(ITEMS[1]),
+          'PATCH /api/v1/bookings/{booking_id}': () => refused(412, 'booking.stale'),
+        },
+      },
+    });
+    renderApp('/o/a/equipment/bookings', fake);
+    fireEvent.click(await screen.findByRole('button', { name: 'Change' }));
+    const form = within(await screen.findByRole('dialog', { name: 'Change booking' }));
+    fireEvent.change(form.getByLabelText('Note'), { target: { value: 'For the workshop' } });
+    const reads = () => fake.requests.filter((request) => request.path === '/api/v1/bookings').length;
+    const before = reads();
+    fireEvent.click(form.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText(/changed meanwhile/)).toBeTruthy();
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
   });
 
   it('lists the person’s qualifications with their last day, when they have any', async () => {

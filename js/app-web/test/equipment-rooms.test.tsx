@@ -24,7 +24,7 @@ import { csvMessages, type Handler, json, productsMessages, refused } from './fa
 import { renderApp } from './render';
 
 /** What the page gave the calendar or the timeline last, and how often it asked the one shown to read again. */
-const seen = vi.hoisted(() => ({ props: {} as Record<string, unknown>, reloads: 0 }));
+const seen = vi.hoisted(() => ({ props: {} as Record<string, unknown>, reloads: 0, opened: [] as string[] }));
 
 vi.mock('@open-scheduler/react', async () => {
   const { forwardRef, useImperativeHandle } = await import('react');
@@ -35,6 +35,7 @@ vi.mock('@open-scheduler/react', async () => {
       reload: async () => {
         seen.reloads += 1;
       },
+      openBooking: (id: string) => seen.opened.push(id),
     }));
     return <div data-testid="timeline" />;
   });
@@ -49,6 +50,7 @@ vi.mock('@open-scheduler/react/calendar', async () => {
         reload: async () => {
           seen.reloads += 1;
         },
+        openBooking: (id: string) => seen.opened.push(id),
       }));
       return <div data-testid="calendar" />;
     }),
@@ -166,6 +168,19 @@ async function subscribed() {
   return { said: [dialogs[0]?.body].flat()[0], sent: sent[0] };
 }
 
+/** What the calendar and the timeline do when someone clicks a booking once, or opens it (a tap, a double click). */
+function press(
+  what: 'onBookingClick' | 'onOpenBooking',
+  booking: Schemas['BookingOut'],
+  allowed: string[] = ['view', 'update', 'cancel'],
+  element = document.createElement('div'),
+) {
+  const event = new CustomEvent('told', { cancelable: what === 'onOpenBooking', detail: { booking, allowed } });
+  element.addEventListener('told', (told) => (seen.props[what] as (event: Event) => void)(told), { once: true });
+  act(() => void element.dispatchEvent(event));
+  return event;
+}
+
 const bookings = (api: ReturnType<typeof world>) =>
   api.requests.filter((request) => request.method === 'POST' && request.path === '/api/v1/bookings');
 
@@ -173,6 +188,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: NOW });
   seen.props = {};
   seen.reloads = 0;
+  seen.opened = [];
   window.localStorage.clear();
 });
 afterEach(() => {
@@ -616,6 +632,130 @@ describe('the timeline', () => {
     // Over the rows, as in Leave and Planning: under them it could be out of sight.
     const rows = screen.getByTestId('timeline');
     expect(said.compareDocumentPosition(rows) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
+describe('a booking on Rooms', () => {
+  const MINE = equipmentBooking({
+    id: 'b-mine',
+    booking_type_id: ROOMS.id,
+    resources: [{ resource_id: 'r-ada', amount: 1 }],
+    description: 'Team sync',
+    version: 3,
+  });
+  const patching = (answer: Partial<Schemas['BookingOut']> = {}) => ({
+    more: {
+      'PATCH /api/v1/bookings/{booking_id}': ((request) =>
+        json({ ...MINE, ...(request.body as object), version: 4, ...answer })) as Handler,
+    },
+  });
+  const dialog = () => screen.findByRole('dialog', { name: 'Change booking' });
+
+  for (const show of ['calendar', 'timeline'] as const) {
+    it(`of one’s own opens in Equipment’s form with one click, as with a tap, on the ${show}`, async () => {
+      renderApp(`/o/a/equipment/calendar?show=${show}`, world(patching()));
+      await screen.findByTestId(show);
+      press('onBookingClick', MINE);
+      const form = within(await dialog());
+      expect((form.getByLabelText('Note') as HTMLInputElement).value).toBe('Team sync');
+      expect(form.getByRole('link', { name: 'All about this booking' }).getAttribute('href')).toBe(
+        '/o/a/bookings/b-mine',
+      );
+      fireEvent.click(form.getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(press('onOpenBooking', MINE).defaultPrevented).toBe(true); // not the library's form too
+      await dialog();
+      expect(seen.opened).toEqual([]);
+    });
+
+    it(`has the focus again once the form closes, on the ${show}`, async () => {
+      renderApp(`/o/a/equipment/calendar?show=${show}`, world(patching()));
+      await screen.findByTestId(show);
+      const element = document.body.appendChild(document.createElement('div'));
+      const bar = document.createElement('button');
+      element.attachShadow({ mode: 'open' }).append(bar);
+      bar.focus();
+      press('onBookingClick', MINE, ['update'], element);
+      const form = await dialog();
+      await waitFor(() => expect(element.shadowRoot?.activeElement).not.toBe(bar));
+      fireEvent.keyDown(form, { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await waitFor(() => expect(element.shadowRoot?.activeElement).toBe(bar));
+      element.remove();
+    });
+
+    it(`opened by a double click’s first click takes no press for the second one, on the ${show}`, async () => {
+      renderApp(`/o/a/equipment/calendar?show=${show}`, world(patching()));
+      await screen.findByTestId(show);
+      press('onBookingClick', MINE);
+      const form = within(await dialog());
+      const cancel = form.getByRole('button', { name: 'Cancel' });
+      const click = (detail: number) => {
+        const kept = fireEvent.mouseDown(cancel, { detail });
+        fireEvent.click(cancel, { detail });
+        return kept;
+      };
+      expect(click(2)).toBe(false);
+      expect(screen.getByRole('dialog')).toBeTruthy();
+      click(1);
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    });
+  }
+
+  it('is read again once changed, and the page says so', async () => {
+    renderApp('/o/a/equipment/calendar', world(patching()));
+    await calendar();
+    press('onBookingClick', MINE);
+    const form = within(await dialog());
+    fireEvent.change(form.getByLabelText('To'), { target: { value: '12:00' } });
+    fireEvent.click(form.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText(/^Changed\./)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open the booking' }).getAttribute('href')).toBe('/o/a/bookings/b-mine');
+    expect(seen.reloads).toBe(1);
+  });
+
+  it('that somebody changed meanwhile is read again, and the page says so', async () => {
+    renderApp(
+      '/o/a/equipment/calendar',
+      world({ more: { 'PATCH /api/v1/bookings/{booking_id}': () => refused(412, 'booking.stale') } }),
+    );
+    await calendar();
+    press('onBookingClick', MINE);
+    const form = within(await dialog());
+    fireEvent.change(form.getByLabelText('Note'), { target: { value: 'Mine' } });
+    fireEvent.click(form.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText(/changed meanwhile/)).toBeTruthy();
+    expect(seen.reloads).toBe(1);
+  });
+
+  it('of one’s own with several rooms or in a series opens the library’s form with one click', async () => {
+    renderApp('/o/a/equipment/calendar', world());
+    await calendar();
+    const series = { ...MINE, id: 'b-weekly', series_id: 's-1' };
+    const two = {
+      ...MINE,
+      id: 'b-two',
+      resources: [...MINE.resources, { resource_id: 'r-zuse', amount: 1 }],
+    } as Schemas['BookingOut'];
+    press('onBookingClick', series);
+    press('onBookingClick', two);
+    expect(seen.opened).toEqual(['b-weekly', 'b-two']);
+    expect(press('onOpenBooking', series).defaultPrevented).toBe(false);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('of someone else, or one that can’t be changed, stays as it was', async () => {
+    renderApp('/o/a/equipment/calendar', world());
+    await calendar();
+    const theirs = { ...MINE, id: 'b-theirs', booked_for: 'u-bob' };
+    press('onBookingClick', theirs);
+    expect(press('onOpenBooking', theirs).defaultPrevented).toBe(false);
+    expect(seen.opened).toEqual([]);
+    // One's own that is over opens as it does with a tap: to read.
+    press('onBookingClick', MINE, ['view']);
+    expect(seen.opened).toEqual(['b-mine']);
+    expect(press('onOpenBooking', MINE, ['view']).defaultPrevented).toBe(false);
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
 

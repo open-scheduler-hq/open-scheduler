@@ -5,7 +5,8 @@
  * so the test doesn't depend on the day or the hour it runs. The timeline opens in a day; its week draws an hour 12 px
  * wide, and opens at today, in a tab that was in the background while it was drawn too. "Subscribe" on either makes a
  * calendar feed of the rooms it shows, in an organization that has no other product to make one in; what the person
- * booked for someone else is in a feed only when they ask for it, there and on My bookings.
+ * booked for someone else is in a feed only when they ask for it, there and on My bookings. One's own booking opens in
+ * Equipment's own form with one click or tap, and moving it opens nothing.
  */
 import type { Locator, Page } from '@playwright/test';
 import { inBackground } from '../background';
@@ -309,6 +310,145 @@ for (const run of RUNS) {
       await expect(timeline).toHaveAttribute('aria-pressed', 'true');
       await fits(page);
     });
+  });
+}
+
+/** `part`'s middle, and where it ends, once it is on screen and stands still. */
+async function still(part: Locator): Promise<{ x: number; y: number; right: number; bottom: number }> {
+  let last = '';
+  let same = 0;
+  let at = { x: 0, y: 0, right: 0, bottom: 0 };
+  await part.scrollIntoViewIfNeeded();
+  await expect(async () => {
+    const box = await part.boundingBox();
+    if (!box) throw new Error('not on screen');
+    at = {
+      x: box.x + box.width / 2,
+      y: box.y + box.height / 2,
+      right: box.x + box.width,
+      bottom: box.y + box.height,
+    };
+    const now = Object.values(at).map(Math.round).join();
+    same = now === last ? same + 1 : 1;
+    last = now;
+    expect(same, 'it still moves').toBeGreaterThanOrEqual(3);
+  }).toPass({ intervals: [100], timeout: 10_000 });
+  return at;
+}
+
+async function dragTo(page: Page, from: { x: number; y: number }, to: { x: number; y: number }): Promise<void> {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 6 });
+  await page.mouse.move(to.x, to.y, { steps: 6 });
+  await page.mouse.up();
+}
+
+for (const show of ['calendar', 'timeline'] as const) {
+  test(`Rooms: one’s own booking opens to change with one click, and moving it opens nothing, on the ${show}`, async ({
+    page,
+  }, info) => {
+    test.skip(info.project.name !== 'chromium', 'a mouse');
+    const alice = await signedIn(PEOPLE.alice);
+    const { organization, rooms } = await shop(alice, `Change ${show} ${tagOf('en', info)}`, 'en');
+    const day = addDays(todayHere(), 1);
+    const at = (time: string) => new Date(`${day}T${time}:00Z`).toISOString();
+    const book = (start: string, end: string, more: object = {}) =>
+      alice.library<{ id: string }>(
+        'POST',
+        '/bookings',
+        {
+          booking_type_id: rooms[0].type,
+          start: at(start),
+          end: at(end),
+          resources: [{ resource_id: rooms[0].id }],
+          ...more,
+        },
+        organization,
+      );
+    const made = await book('09:00', '10:00', { description: 'Team sync' });
+    const both = await book('14:00', '15:00', {
+      description: 'Two rooms',
+      resources: rooms.map((room) => ({ resource_id: room.id })),
+    });
+    const stored = () =>
+      alice.library<{ start: string; end: string; description: string }>(
+        'GET',
+        `/bookings/${made.id}`,
+        undefined,
+        organization,
+      );
+    const t = textsOf('en');
+    await signIn(page, PEOPLE.alice, t);
+    await page.goto(`/o/${organization}/equipment/calendar?show=${show}&view=day&date=${day}`);
+    const entryOf = (id: string) =>
+      show === 'timeline'
+        ? barOf(page, id).first()
+        : page.locator(`os-calendar .b-cal-event-wrap[data-event-id="${id}"]`).first();
+    const entry = entryOf(made.id);
+    const dialog = page.getByRole('dialog', { name: t('app.equipment.change.title') });
+    const focused = () =>
+      page.evaluate((tag) => {
+        const inside = document.querySelector(tag)?.shadowRoot?.activeElement;
+        return inside?.closest('[data-event-id]')?.getAttribute('data-event-id') ?? null;
+      }, `os-${show}`);
+
+    // One click opens it; Escape closes it, and the entry has the focus again.
+    await still(entry);
+    await entry.click();
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect.poll(focused).toBe(made.id);
+
+    // Of a double click, the first opens it and the second presses nothing in it.
+    const { x, y } = await still(entry);
+    await page.mouse.dblclick(x, y, { delay: 20 });
+    await expect(dialog).toBeVisible();
+    await page.waitForTimeout(600);
+    await expect(dialog).toHaveCount(1);
+    await expect(page.getByRole('listbox')).toHaveCount(0);
+    await dialog.getByRole('button', { name: t('app.cancel'), exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+
+    // Moved and made longer with the mouse: it is saved, and no form opens.
+    const saved = () =>
+      page.waitForResponse((answer) => answer.request().method() === 'PATCH').then((answer) => answer.status());
+    const hour = show === 'timeline' ? { x: 60, y: 0 } : { x: 0, y: 60 };
+    const from = await still(entry);
+    const moved = saved();
+    await dragTo(page, from, { x: from.x + hour.x, y: from.y + hour.y });
+    expect(await moved).toBe(200);
+    const later = await stored();
+    expect(Date.parse(later.start)).toBeGreaterThan(Date.parse(at('09:00')));
+    const edge = await still(entry);
+    const longer = saved();
+    const end = show === 'timeline' ? { x: edge.right - 1, y: edge.y } : { x: edge.x, y: edge.bottom - 2 };
+    await dragTo(page, end, { x: end.x + hour.x / 2, y: end.y + hour.y / 2 });
+    expect(await longer).toBe(200);
+    expect(Date.parse((await stored()).end)).toBeGreaterThan(Date.parse(later.end));
+    await page.waitForTimeout(600);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    // Changed in the form: the page says so, and the entry has the new note.
+    await still(entry);
+    await entry.click();
+    await dialog.getByLabel(t('app.equipment.book.note'), { exact: true }).fill('Board');
+    await dialog.getByRole('button', { name: t('app.equipment.change.submit'), exact: true }).click();
+    await expect(page.getByText(t('app.equipment.change.done'))).toBeVisible();
+    await expect(dialog).toHaveCount(0);
+    expect((await stored()).description).toBe('Board');
+    await expect(entry).toContainText('Board');
+
+    // One of two rooms has more than Equipment's form shows: the library's own opens, with one click too.
+    const two = entryOf(both.id);
+    const middle = await still(two);
+    await page.mouse.dblclick(middle.x, middle.y, { delay: 20 });
+    const form = page.locator(`os-${show} os-booking-form`);
+    await expect(form.locator('h2')).toBeVisible();
+    await page.waitForTimeout(600);
+    await expect(form.locator('h2')).toBeVisible();
+    await expect(dialog).toHaveCount(0);
   });
 }
 

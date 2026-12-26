@@ -49,11 +49,11 @@ import { Notice } from '../../ui/notice';
 import { formatWhen } from '../../ui/when';
 import type { Shell } from '../shell-data';
 import { instantOf, localOf } from '../times';
-import { BookDialog, InEquipmentZone } from './book';
+import { BookDialog, InEquipmentZone, spanOf, startMoved, type Times } from './book';
 import { Booked } from './booked';
 import { type EquipmentCategory, type EquipmentData, readEquipment } from './data';
 import { DeskList, LoanLine } from './desk-rows';
-import { instantOrNull, openingTimes, useWhenPassed } from './find';
+import { openingTimes, useWhenPassed } from './find';
 import { shortSpan } from './find-form';
 import { DayAndTime, TakeOutOfService } from './out-of-service';
 import { IconLine, ItemHead } from './parts';
@@ -307,13 +307,6 @@ function OutOfServiceLines(props: { entries: readonly OutOfService[]; capacity: 
   );
 }
 
-interface Times {
-  startDay: string;
-  startTime: string;
-  endDay: string;
-  endTime: string;
-}
-
 /**
  * A time to book it, in Equipment's zone, and "Book", which opens Equipment's dialog at that time. On a phone the time
  * is in short words, as on Find & book, and pressing it shows its days and times: so "Book" is in view.
@@ -339,14 +332,9 @@ function BookIt(props: {
   const [open, setOpen] = useState(false);
   const [done, setDone] = useState<Booking | null>(null);
 
-  const start = instantOrNull(times.startDay, times.startTime, zone);
-  const end = instantOrNull(times.endDay, times.endTime, zone);
-  let startError: string | undefined;
-  let endError: string | undefined;
-  if (start === null) startError = t('app.equipment.find.incomplete');
-  else if (Date.parse(start) < Date.now()) startError = t('app.equipment.find.over');
-  if (end === null) endError = t('app.equipment.find.incomplete');
-  else if (start !== null && Date.parse(end) <= Date.parse(start)) endError = t('app.equipment.find.endBeforeStart');
+  const { start, end, errors } = spanOf(times, zone, Date.now());
+  const startError = errors.start && t(errors.start);
+  const endError = errors.end && t(errors.end);
   const wrong = startError ?? endError;
   const ready = start !== null && end !== null && !wrong;
   useWhenPassed(start, () => {
@@ -355,15 +343,7 @@ function BookIt(props: {
   });
 
   const moveStart = (next: { day: string; time: string }) => {
-    const merged = { ...times, startDay: next.day, startTime: next.time };
-    // The end follows the start, keeping the length.
-    const moved = instantOrNull(next.day, next.time, zone);
-    if (moved !== null && start !== null && end !== null && Date.parse(end) > Date.parse(start)) {
-      const to = localOf(new Date(Date.parse(moved) + Date.parse(end) - Date.parse(start)).toISOString(), zone);
-      merged.endDay = to.day;
-      merged.endTime = to.time;
-    }
-    setTimes(merged);
+    setTimes(startMoved(times, next, zone));
     setPicked(true);
   };
 

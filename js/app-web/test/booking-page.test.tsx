@@ -1,8 +1,8 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { booking, page, ROOM, series, VACATION, WORKSPACE } from './bookings';
-import { EQUIPMENT_WORKSPACE, equipmentBooking, equipmentWorld } from './equipment';
-import { type FakeRequest, json, refused } from './fake-api';
+import { EQUIPMENT_WORKSPACE, equipmentBooking, equipmentWorld, ITEMS } from './equipment';
+import { type FakeRequest, type Handler, json, refused } from './fake-api';
 import { ALLOCATIONS, PLANNING_WORKSPACE, planningWorld } from './planning';
 import { apiFor, renderApp, sessionOut } from './render';
 
@@ -468,5 +468,57 @@ describe('a product’s booking', () => {
     expect(zoneReads(plain, WORKSPACE.id)).toEqual([]);
     expect(historyTime()).toMatch(/^Dec 1, 2026, 6:00\sPM$/); // 09:00 UTC in Tokyo
     expect(screen.queryByText(/Times here are in/)).toBeNull();
+  });
+
+  const editable = (item: ReturnType<typeof equipmentBooking>, more: Record<string, Handler> = {}) =>
+    equipmentWorld({
+      more: {
+        ...pageOf(item),
+        'GET /api/v1/bookings': () =>
+          json({ items: [item], next_cursor: null, allowed: { [item.id]: ['update', 'cancel'] }, users: [] }),
+        ...more,
+      },
+    });
+
+  const ADA = [{ resource_id: 'r-ada', amount: 1 }];
+
+  it('offers to change an Equipment booking in Equipment’s form', async () => {
+    const item = equipmentBooking({ id: 'b-loan', booking_type_id: 'bt-room', resources: ADA });
+    let now = item;
+    const api = editable(item, {
+      'GET /api/v1/bookings/{booking_id}': () => json(now),
+      'GET /api/v1/resources/{resource_id}': () => json(ITEMS[2]),
+      'PATCH /api/v1/bookings/{booking_id}': (request) => {
+        const answer = { ...item, ...(request.body as object), version: 2 };
+        if (request.query.get('dry_run') !== 'true') now = answer;
+        return json(answer);
+      },
+    });
+    renderApp('/o/a/bookings/b-loan', api);
+    fireEvent.click(await screen.findByRole('button', { name: 'Change' }));
+    const form = within(await screen.findByRole('dialog', { name: 'Change booking' }));
+    fireEvent.change(form.getByLabelText('Day'), { target: { value: '2027-03-23' } });
+    fireEvent.click(form.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText('Changed.')).toBeTruthy();
+    expect(await screen.findByText(/^Mar 23, 2027, 10:00\s–\s11:00\sAM$/)).toBeTruthy();
+  });
+
+  it('offers no change of an item out of service, of a series, or of several items', async () => {
+    for (const [item, words] of [
+      [equipmentBooking({ id: 'b-out', booking_type_id: 'bt-maintenance', booked_for: null }), 'Microscope'],
+      [equipmentBooking({ id: 'b-series', series_id: 's-1' }), 'Microscope'],
+      [
+        equipmentBooking({ id: 'b-two', resources: [...ADA, { resource_id: 'r-laptop', amount: 1 }] }),
+        'Room Ada, Laptop',
+      ],
+    ] as const) {
+      const api = editable(item);
+      const view = renderApp(`/o/a/bookings/${item.id}`, api);
+      expect(await screen.findByRole('heading', { level: 1, name: words })).toBeTruthy();
+      expect(await screen.findByRole('button', { name: 'Cancel booking' })).toBeTruthy();
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+      expect(screen.queryByRole('button', { name: 'Change' })).toBeNull();
+      view.unmount();
+    }
   });
 });

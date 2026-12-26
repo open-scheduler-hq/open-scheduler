@@ -122,7 +122,7 @@ export function MyBookingsPage() {
  * A row of the person's bookings: what is booked, linked to its page, and its type, or the type alone for the person's
  * own time; its time, its status and its workspace, and "Cancel booking" where the server allows it, saying a refusal
  * under it. A product's page names its own `title` and `when`, puts a `picture` before them, adds a `note`, leaves out
- * the workspace, or offers no Cancel (`cancel: false`).
+ * the workspace, offers a `change` before Cancel, or no Cancel (`cancel: false`).
  */
 export function MyBookingRow(props: {
   row: MyRow;
@@ -132,6 +132,8 @@ export function MyBookingRow(props: {
   picture?: ReactNode;
   note?: ReactNode;
   workspace?: boolean;
+  /** A button, there until the booking is cancelled. */
+  change?: ReactNode;
   cancel?: boolean;
 }) {
   const { t, translator, zone } = useI18n();
@@ -156,12 +158,8 @@ export function MyBookingRow(props: {
   };
   const { title, subtitle } =
     props.title === undefined ? myBookingTitle(booking, names, session.user.id, t) : { title: props.title };
-  const mayCancel =
-    props.cancel !== false &&
-    allowed.includes('cancel') &&
-    !booking.returned_at &&
-    booking.status !== 'cancelled' &&
-    booking.status !== 'declined';
+  const live = booking.status !== 'cancelled' && booking.status !== 'declined' && !booking.returned_at;
+  const mayCancel = props.cancel !== false && allowed.includes('cancel') && live;
   const line = (
     <>
       <RowText title={title} to={`/o/${org}/bookings/${encodeURIComponent(booking.id)}`}>
@@ -175,13 +173,19 @@ export function MyBookingRow(props: {
       </RowText>
       {props.note}
       <StatusChip status={booking.status} returned={Boolean(booking.returned_at)} />
-      {mayCancel && (
-        <ConfirmButton
-          label={t('app.booking.cancel')}
-          confirm={t('app.booking.cancelConfirm')}
-          disabled={busy}
-          onConfirm={() => void cancel()}
-        />
+      {live && (props.change || mayCancel) && (
+        // Together: on a phone both go under the status.
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+          {props.change}
+          {mayCancel && (
+            <ConfirmButton
+              label={t('app.booking.cancel')}
+              confirm={t('app.booking.cancelConfirm')}
+              disabled={busy}
+              onConfirm={() => void cancel()}
+            />
+          )}
+        </Box>
       )}
       {refusal && (
         <Box sx={{ flexBasis: '100%' }}>

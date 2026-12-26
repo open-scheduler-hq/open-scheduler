@@ -2,15 +2,15 @@
  * My bookings (M10 spec §6.3): the person's own bookings and loans in Equipment & rooms, with due dates. Only those of a
  * category that are for the person (`booked_for`, else who made it): not what the desk entered for others, nor an
  * item out of service. The loans out come first, with when they are due back or since when they are overdue (a second
- * read brings those whose end is past); then what comes, with its status and Cancel; then the person's
- * qualifications with their last day, when they have any. "Subscribe" makes a calendar feed of them. Times are Equipment's, in its zone.
+ * read brings those whose end is past); then what comes, with its status, Change in Equipment's own form (`change.tsx`)
+ * and Cancel; then the person's qualifications with their last day, when they have any. "Subscribe" makes a calendar feed of them. Times are Equipment's, in its zone.
  */
 import WorkspacePremiumOutlined from '@mui/icons-material/WorkspacePremiumOutlined';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
-import type { ApiClient, BookingAction } from '@open-scheduler/core';
-import { type ReactNode, useId } from 'react';
+import type { ApiClient, Booking, BookingAction } from '@open-scheduler/core';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import type { ProductsClient } from '../../api/clients';
 import { unwrap } from '../../api/problems';
@@ -24,12 +24,15 @@ import { Rows } from '../../reads/rows';
 import { useClients, useSignedIn } from '../../session/session';
 import { Empty } from '../../ui/empty';
 import { Loaded } from '../../ui/loaded';
+import { Notice } from '../../ui/notice';
 import { Page, Readable } from '../../ui/page';
 import { Tag } from '../../ui/tag';
 import { formatWhen } from '../../ui/when';
 import { productBase } from '../addresses';
 import type { BuiltinPageProps } from '../builtin';
 import { Subscribe } from '../parts/subscribe';
+import { Booked } from './booked';
+import { ChangeOf, changeable } from './change';
 import { type EquipmentData, useEquipment } from './data';
 import { ItemTile, tint } from './parts';
 
@@ -91,8 +94,15 @@ async function readMyEquipment(
   };
 }
 
+/** What the page says after a change: what became of it, or that somebody else was quicker (`changed`: null). */
+interface Said {
+  changed: Booking | null;
+  text: string;
+}
+
 export function MyBookingsPage(props: BuiltinPageProps) {
   const { t } = useI18n();
+  const [said, setSaid] = useState<Said | null>(null);
   const { library, products } = useClients();
   const me = useSignedIn().session.user.id;
   const equipment = useEquipment(props.workspace);
@@ -124,6 +134,7 @@ export function MyBookingsPage(props: BuiltinPageProps) {
         <Loaded loading={state.loading && !state.data} problem={state.problem} reload={state.reload}>
           {data && state.data && (
             <>
+              {said && <ChangeSaid organization={props.organization} said={said} />}
               {state.data.out.length > 0 && (
                 <Section title={t('app.equipment.bookings.out')}>
                   <BookingRows rows={state.data.out} data={data} organization={props.organization} />
@@ -140,7 +151,15 @@ export function MyBookingsPage(props: BuiltinPageProps) {
                     }
                   />
                 ) : (
-                  <BookingRows rows={state.data.coming} data={data} organization={props.organization} />
+                  <BookingRows
+                    rows={state.data.coming}
+                    data={data}
+                    organization={props.organization}
+                    onChanged={(next) => {
+                      setSaid(next);
+                      state.reload();
+                    }}
+                  />
                 )}
               </Section>
               {state.data.qualifications.length > 0 && (
@@ -168,6 +187,26 @@ function Section(props: { title: string; children: ReactNode }) {
   );
 }
 
+function ChangeSaid(props: { organization: string; said: Said }) {
+  const { changed, text } = props.said;
+  const notice = useRef<HTMLDivElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: said again, it is read out again.
+  useEffect(() => {
+    notice.current?.focus();
+  }, [props.said]);
+  return (
+    <Box sx={{ mb: 3 }}>
+      {changed ? (
+        <Booked organization={props.organization} booking={changed} name="" said={text} />
+      ) : (
+        <Notice kind="info" role="status" tabIndex={-1} ref={notice}>
+          {text}
+        </Notice>
+      )}
+    </Box>
+  );
+}
+
 /** Its items' names, else its category's. */
 function titleOf(row: MyRow, data: EquipmentData, unknown: string): string {
   const items = row.booking.resources.flatMap((item) => row.names.resource(item.resource_id) ?? []);
@@ -189,11 +228,19 @@ function keptAt(row: MyRow, data: EquipmentData): string | null {
   return items.map((item) => (item.name ? `${item.place} (${item.name})` : item.place)).join(', ');
 }
 
-function BookingRows(props: { rows: MyRow[]; data: EquipmentData; organization: string }) {
+/** `onChanged`: a booking of the list was changed, or somebody else had changed it; without it none has a Change. */
+function BookingRows(props: {
+  rows: MyRow[];
+  data: EquipmentData;
+  organization: string;
+  onChanged?(said: Said): void;
+}) {
   const { t, tag } = useI18n();
+  const [changing, setChanging] = useState<Booking | null>(null);
+  const { onChanged } = props;
   const { zone } = props.data;
   const moment = new Intl.DateTimeFormat(tag, { timeZone: zone, dateStyle: 'medium', timeStyle: 'short' });
-  return (
+  const rows = (
     <Rows>
       {props.rows.map((row) => {
         const { booking } = row;
@@ -210,7 +257,8 @@ function BookingRows(props: { rows: MyRow[]; data: EquipmentData; organization: 
         const kept = out ? keptAt(row, props.data) : null;
         return (
           <MyBookingRow
-            key={booking.id}
+            // Changed, it is a new row: a row keeps the booking it began with.
+            key={`${booking.id} ${booking.version}`}
             row={row}
             organization={props.organization}
             title={title}
@@ -233,11 +281,39 @@ function BookingRows(props: { rows: MyRow[]; data: EquipmentData; organization: 
             }
             note={due}
             workspace={false}
+            change={
+              onChanged &&
+              row.allowed.includes('update') &&
+              changeable(booking) && (
+                <Button onClick={() => setChanging(booking)}>{t('app.equipment.change.button')}</Button>
+              )
+            }
             cancel={!out}
           />
         );
       })}
     </Rows>
+  );
+  const close = () => setChanging(null);
+  return (
+    <>
+      {rows}
+      {changing && onChanged && (
+        <ChangeOf
+          data={props.data}
+          booking={changing}
+          onClose={close}
+          onChanged={(changed, text) => {
+            close();
+            onChanged({ changed, text });
+          }}
+          onStale={() => {
+            close();
+            onChanged({ changed: null, text: t('app.booking.changed') });
+          }}
+        />
+      )}
+    </>
   );
 }
 

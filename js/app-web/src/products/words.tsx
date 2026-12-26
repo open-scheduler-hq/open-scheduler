@@ -14,6 +14,7 @@ import type { Booking, BookingAction, Messages, Registry } from '@open-scheduler
 import type { ComponentType, ReactNode } from 'react';
 import { useI18n, WordsProvider } from '../i18n/provider';
 import { type Language, textsIn } from '../i18n/texts';
+import { changeable, EquipmentChangeButton } from './equipment/change';
 import { LeaveChangeButton } from './leave/change';
 import { fitsForm } from './leave/request';
 import { useShell } from './shell-data';
@@ -128,6 +129,8 @@ function changeOf(product: string): ProductChange | null {
   switch (product) {
     case 'products.leave':
       return { fits: fitsForm, Button: LeaveChangeButton };
+    case 'products.equipment':
+      return { fits: changeable, Button: EquipmentChangeButton };
     default:
       return null;
   }
