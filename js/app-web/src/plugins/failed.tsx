@@ -11,8 +11,11 @@ import { Notice } from '../ui/notice';
 import { wideEdges } from '../ui/page';
 import { useFailureIsSaid, usePlugins, useSaysFailed } from './load';
 
-/** The organization's plugins couldn't be read, so neither can the page that is one of them: "Try again". */
-export function PluginsFailed(props: { onRetry(): void }) {
+/**
+ * The organization's plugins couldn't be read, so neither can the page that is one of them: "Try again". `text`: what
+ * is said instead where it isn't about their settings.
+ */
+export function PluginsFailed(props: { text?: string; onRetry(): void }) {
   const { t } = useI18n();
   useSaysFailed();
   return (
@@ -24,7 +27,7 @@ export function PluginsFailed(props: { onRetry(): void }) {
         </Button>
       }
     >
-      {t('app.plugins.failed')}
+      {props.text ?? t('app.plugins.failed')}
     </Notice>
   );
 }

@@ -13,7 +13,8 @@ import { unwrap } from '../api/problems';
 import type { ProductStateOut, WizardQuestionOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
-import { keyOrText } from '../plugins/load';
+import { PluginsFailed } from '../plugins/failed';
+import { keyOrText, nameOf, usePlugins } from '../plugins/load';
 import { useClients } from '../session/session';
 import { DayField, TimeField } from '../ui/day-field';
 import { Dialog } from '../ui/dialog';
@@ -86,8 +87,8 @@ function QuestionField(props: { question: WizardQuestionOut }) {
   const { t, tag } = useI18n();
   const { question } = props;
   const name = `answers.${question.key}`;
-  const label = keyOrText(t, question.label);
-  const hint = question.help ? keyOrText(t, question.help) : undefined;
+  const label = keyOrText(t, question.label) || question.key;
+  const hint = (question.help && keyOrText(t, question.help)) || undefined;
   const value = defaultText(question);
   const months = useMemo(() => {
     const format = new Intl.DateTimeFormat(tag, { month: 'long', timeZone: 'UTC' });
@@ -110,7 +111,10 @@ function QuestionField(props: { question: WizardQuestionOut }) {
         <TextAreaField name={name} label={label} hint={hint ?? t('app.wizard.oneEach')} defaultValue={value} rows={4} />
       );
     case 'choice': {
-      const options = question.options.map((option) => ({ value: option.value, label: keyOrText(t, option.label) }));
+      const options = question.options.map((option) => ({
+        value: option.value,
+        label: keyOrText(t, option.label) || option.value,
+      }));
       if (options.length > RADIO_CHOICES) {
         return <SelectField name={name} label={label} hint={hint} options={options} defaultValue={value} />;
       }
@@ -164,37 +168,44 @@ export function ProductWizard(props: {
     );
     props.onAdded(added);
   };
-  // The questions are the plugin's texts: until those are read, there would only be their codes to show.
-  const loading = questions.loading || shell?.named === false;
+  // The questions are the plugin's texts: without those there would only be fields nobody can name.
+  const texts = usePlugins(shell?.organization ?? null);
+  const nameless = !texts.ready && (questions.data ?? []).some((question) => keyOrText(t, question.label) === '');
+  const failed = nameless && texts.failed;
+  const loading = questions.loading || shell?.named === false || nameless;
   // The dialog opened without a field to give the focus to: the first one gets it when it's there.
   const content = useRef<HTMLDivElement>(null);
   const waits = loading || questions.problem !== null;
   useEffect(() => {
     if (!waits && content.current) firstControl(content.current)?.focus();
   }, [waits]);
-  const name = keyOrText(t, product.name);
+  const name = nameOf(t, product.name, 'product');
   return (
     <Dialog title={t('app.products.addTitle', { name })} onClose={props.onCancel}>
-      <Loaded loading={loading} problem={questions.problem} reload={questions.reload}>
-        <div ref={content}>
-          <Form
-            onSubmit={add}
-            submit={t('app.products.add')}
-            label={name}
-            actions={<Button onClick={props.onCancel}>{t('app.cancel')}</Button>}
-          >
-            {(questions.data ?? []).length > 0 && (
-              <Questions>
-                {(questions.data ?? []).map((question) => (
-                  <div key={question.key} data-short={SHORT.has(question.kind)}>
-                    <QuestionField question={question} />
-                  </div>
-                ))}
-              </Questions>
-            )}
-          </Form>
-        </div>
-      </Loaded>
+      {failed ? (
+        <PluginsFailed text={t('app.plugins.textsFailed')} onRetry={texts.retry} />
+      ) : (
+        <Loaded loading={loading} problem={questions.problem} reload={questions.reload}>
+          <div ref={content}>
+            <Form
+              onSubmit={add}
+              submit={t('app.products.add')}
+              label={name}
+              actions={<Button onClick={props.onCancel}>{t('app.cancel')}</Button>}
+            >
+              {(questions.data ?? []).length > 0 && (
+                <Questions>
+                  {(questions.data ?? []).map((question) => (
+                    <div key={question.key} data-short={SHORT.has(question.kind)}>
+                      <QuestionField question={question} />
+                    </div>
+                  ))}
+                </Questions>
+              )}
+            </Form>
+          </div>
+        </Loaded>
+      )}
     </Dialog>
   );
 }

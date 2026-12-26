@@ -207,6 +207,37 @@ describe('the wizard', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
+  it('asks nothing without its questions’ texts, and reads them again on request', async () => {
+    const plugin = lateTexts({ 'shelf.desks.name': 'Desks', 'shelf.desks.rows': 'Rows of desks' });
+    plugin.release();
+    let fails = true;
+    const coded = { ...NEW_DESKS, name: 'shelf.desks.name', description: 'shelf.desks.description' };
+    renderApp(
+      '/o/a/admin/products',
+      world({
+        tenantAdmin: true,
+        products: [coded],
+        more: {
+          'GET /api/v1/plugins': () => (fails ? json({}, 500) : plugin.plugins()),
+          'GET /api/app/v1/products/{product_id}/wizard': () =>
+            json([{ ...WIZARD[1], label: 'shelf.desks.rows', help: 'shelf.desks.rows.hint' }]),
+        },
+      }),
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Add' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Add Product' }));
+    const failure = 'Some names and settings couldn’t be loaded.';
+    expect(await dialog.findByText(failure)).toBeTruthy();
+    expect(dialog.queryByRole('textbox')).toBeNull();
+    expect(dialog.queryByRole('button', { name: 'Add' })).toBeNull();
+    expect(screen.getAllByText(failure)).toHaveLength(1);
+    fails = false;
+    fireEvent.click(dialog.getByRole('button', { name: 'Try again' }));
+    expect(await dialog.findByRole('textbox', { name: 'Rows of desks' })).toBeTruthy();
+    expect(dialog.queryByText(failure)).toBeNull();
+    expect(document.body.textContent).not.toContain('shelf.');
+  });
+
   it('reads a list answer line by line, and leaves out an empty field', () => {
     const data = new FormData();
     data.set('answers.name', '  ');
