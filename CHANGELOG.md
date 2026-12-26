@@ -62,6 +62,25 @@ differently there too: see the end of Changed, and Fixed.
   page says its type under its name, and has its description too.
 - **With nobody in People yet, Leave's Team calendar and Resource planning's Schedule say what will be there**, and lead
   to adding or importing people. They showed an empty grid.
+- **Who looks after People, and isn't in it yet, adds themselves in one step**: My leave, the Team calendar and My
+  schedule offer "Add yourself", with the name and email filled in; the account is linked by itself. "Getting started"
+  goes for good once everything on it is done.
+- **Adding a product asks its questions in a dialog** that can be left without adding it.
+- **Lists are much shorter on a phone**: a card begins with the row's name, short values share a line, and what is
+  empty takes no room.
+- **Opening hours and working weeks show a day in one line**, on a phone in two. Equipment & rooms' settings use the
+  whole window. The fields of a category, a resource type or a booking type take much less room: a line each on a wide
+  page, two elsewhere, with description and key folded away, and the key says what it is for. The field for a color
+  shows a small swatch with its value.
+- **A booking's page is titled by what is booked** ("Camera X1"), with the kind of booking under it. The way back from a
+  form looks the same everywhere and names the page it leads to.
+- **Calendar feeds, in your settings, say what a feed is for** and lead to the calendars and timelines where you can
+  make one.
+- **Some texts are plainer**, mostly in the reports. That renames a few columns in the CSV files the app's reports
+  export. In Leave's, "Counts as" is "Type of allowance", in German "Art des Anspruchs" (was "Zählt als"). In Equipment
+  & rooms', "Booked unit hours" is "Booked hours (all units)", in German "Gebuchte Stunden (alle Stücke)" (was "Gebuchte
+  Einheitenstunden"). In Resource planning's, in English only, "Of it tentative (%)" is "Of which tentative (%)", and "Of
+  it tentative (h)" is "Of which tentative (h)".
 - **A timeline without rows says why**, and offers to clear a filter that hides everything. It showed Bryntum's "No
   records to display", also while it loaded.
 - **For those who run a product or the organization**, a row or an entry with more than two actions has them in one
@@ -86,8 +105,8 @@ differently there too: see the end of Changed, and Fixed.
 
 ### Fixed
 
-- The app's navigation no longer shows a product's internal names (`products.leave.page.home`) for a moment while a page
-  loads.
+- The app no longer shows internal names (`products.leave.page.home`) for a moment while a page loads, nor when the
+  plugins' texts can't be read: it says so then, with "Try again".
 - **The timeline's week and month show today** where they're wider than the screen. A month always opened on its 1st, so
   late in a month today was off screen, and Today didn't bring it back; on a phone that was so for most of a week too.
   They now open far enough on for today, or the day in the address, to be on screen, and keep it there as the
@@ -112,6 +131,8 @@ differently there too: see the end of Changed, and Fixed.
   bar behind it that type's name and color. It kept those of the first type until the booking was saved.
 - `<os-calendar>`: the other months' days, the hours beside a day, "2 more" and the weekend's names are dark enough to
   read (4.5:1), a day's hours show a ring when Tab stops at them, and an entry's ring stands out from any color.
+- **A long name on a narrow timeline breaks at a syllable** ("Administra-tion"), in browsers that don't hyphenate it
+  themselves too. It broke at any letter.
 - **`<os-timeline>` shows which booking has the focus**: a ring around the one that Tab or an arrow key went to.
 - Tab no longer stops at something unseen on a page with a timeline, calendar or list, and a booking or a section it
   goes to isn't left behind the phone's bar.
@@ -139,6 +160,7 @@ differently there too: see the end of Changed, and Fixed.
 - **The mouse wheel no longer changes a number field** that has the focus: it scrolls. A number could change without
   being seen, in the app and in `<os-booking-form>`.
 - Buttons that are switched off can be read: their text was too faint.
+- The buttons beside "People" appear together. "Add a person" came last and pushed the others away, so a tap could miss.
 - **Screen readers hear what an import or an invitation did.** The message came into the page together with the part that
   is read out, which many of them pass over.
 - A form in a dialog fills the dialog's width; there was an empty strip on its right.
