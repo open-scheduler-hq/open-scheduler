@@ -1,7 +1,7 @@
 /**
  * A timeline's names on a phone (M5 spec §16.1): the name column is 120 px there, where one line cut a name after a
  * few letters, so a name takes two lines before its ellipsis, broken between words and a word longer than the line
- * hyphenated, never cut in the middle where the language hyphenates. On a wide element nothing changes, and the row
+ * hyphenated, by the browser or at the element's own marks (syllables.test.ts). On a wide element nothing changes, and the row
  * keeps Bryntum's height (two lines fit it). The stylesheet's rules, read as text: the layout is checked end to end.
  */
 import { readFileSync } from 'node:fs';
@@ -57,11 +57,18 @@ describe("a timeline's names", () => {
       // "Entwick-lung" in the page's language (its `lang`), not "Entwicklun|g"; WebKit wants the prefix.
       expect(rule.declarations.get('hyphens')).toBe('auto');
       expect(rule.declarations.get('-webkit-hyphens')).toBe('auto');
-      // Only where the language has no hyphenation does a word longer than the line still break, rather than run
-      // out of the column: `anywhere` breaks a word only when the line has no other break, a hyphen's included.
+      // Only where neither knows a place does a word longer than the line still break, rather than run out of the
+      // column: `anywhere` breaks a word only when the line has no other break, a hyphen's included.
       expect(rule.declarations.get('overflow-wrap')).toBe('anywhere');
       expect(rule.declarations.has('word-break')).toBe(false);
     }
+  });
+
+  it('may break at the element’s own marks, which add nothing to read or to hear', () => {
+    const marks = ALL.filter((rule) => rule.selectors.includes('.os-break::before'));
+    expect(marks).toHaveLength(1);
+    // A soft hyphen, and no text for a screen reader.
+    expect(marks[0]?.declarations.get('content')).toBe('"\\00ad" / ""');
   });
 
   it('keep the row’s height: two lines at most 1.25 high and the cell’s padding fit 60 px', () => {

@@ -168,6 +168,65 @@ test.describe('a phone-sized page', () => {
     expect(bar.height).toBeGreaterThanOrEqual(32);
   });
 
+  test('a long name breaks at a sensible place, and its text stays the name', async ({ page }) => {
+    const names = ['Administration', 'Personalabteilung', 'Engineering Operations'];
+    await page.route(/\/timeline\?/, async (route) => {
+      const response = await route.fetch();
+      const answer = (await response.json()) as { resources: { name: string }[] };
+      for (const [index, name] of names.entries()) {
+        const resource = answer.resources[index];
+        if (resource) resource.name = name;
+      }
+      await route.fulfill({ response, json: answer });
+    });
+    await open(page, THIS_WEEK);
+    for (const name of names) {
+      const cell = page
+        .locator('os-timeline .b-tree-cell-value')
+        .filter({ hasText: new RegExp(`^${name}$`) })
+        .first();
+      await expect(cell).toBeVisible();
+      const lines = await cell.evaluate((element) => {
+        const range = document.createRange();
+        const found: string[] = [];
+        let top = Number.NaN;
+        const walk = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+        for (let text = walk.nextNode() as Text | null; text; text = walk.nextNode() as Text | null) {
+          for (let at = 0; at < text.length; at += 1) {
+            range.setStart(text, at);
+            range.setEnd(text, at + 1);
+            const box = range.getBoundingClientRect();
+            if (box.width === 0) continue;
+            if (!(Math.abs(box.top - top) < 4)) found.push('');
+            top = box.top;
+            found.push((found.pop() ?? '') + text.data[at]);
+          }
+        }
+        return found.map((line) => line.trim());
+      });
+      expect(lines.length, name).toBe(2); // each is wider than the column
+      // Never a letter or two alone, and only where a syllable ends.
+      expect(lines.join('|'), name).toMatch(
+        /^(Adminis\|tration|Administra\|tion|Personal\|abteilung|Personalab\|teilung|Engineering\|Operations)$/,
+      );
+    }
+  });
+
+  test('markup in a long name is text, not markup', async ({ page }) => {
+    const name = 'Administration<u>Personalabteilung</u>';
+    await page.route(/\/timeline\?/, async (route) => {
+      const response = await route.fetch();
+      const answer = (await response.json()) as { resources: { name: string }[] };
+      if (answer.resources[0]) answer.resources[0].name = name;
+      await route.fulfill({ response, json: answer });
+    });
+    await open(page, THIS_WEEK);
+    const cell = page.locator('os-timeline .b-tree-cell-value').filter({ hasText: 'Personalabteilung' }).first();
+    await expect(cell).toHaveText(name);
+    await expect(cell.locator('.os-break').first()).toBeAttached(); // it did go in as parts
+    await expect(cell.locator('u')).toHaveCount(0);
+  });
+
   test('done-when 17: a double click on a bar opens the sheet over the element, about the screen', async ({ page }) => {
     await open(page, THIS_WEEK);
     await openForm(page, await firstBar(page));

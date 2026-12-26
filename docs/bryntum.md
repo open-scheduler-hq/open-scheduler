@@ -249,9 +249,10 @@ doesn't define, such as `status`, `busy`, `kind` or `bookingTypeId`, are stored 
 its async finalize, and back on 200 ms later. A pointer that stayed on the bar gets no tooltip until it leaves and
 comes back, so an end-to-end test that hovers right after a drop retries the hover (`expect(...).toPass()`).
 
-**HTML escaping:** tree cells and combo list items are escaped by Bryntum. Our own `eventRenderer` and tooltip
-templates must escape with `StringHelper.encodeHtml` (from `@bryntum/core-community`). A string the `eventRenderer`
-returns is HTML, so markup of our own can go around the escaped text: an occurrence's bar is
+**HTML escaping:** tree cells and combo list items are escaped by Bryntum, also when the tree column's `renderer`
+returns a list of strings and elements (a long name on a narrow timeline, `syllables.ts`). Our own `eventRenderer`
+and tooltip templates must escape with `StringHelper.encodeHtml` (from `@bryntum/core-community`). A string the
+`eventRenderer` returns is HTML, so markup of our own can go around the escaped text: an occurrence's bar is
 `<span class="os-repeat" aria-hidden="true">↻</span>` and then its name.
 
 **A second line on a bar** (a plugin's `barText`, M4 part C): `.b-sch-event-content` is a flex row

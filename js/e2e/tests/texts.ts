@@ -55,7 +55,10 @@ export async function visibleTexts(page: Page, host: string, skip: readonly stri
         for (let node = walker.nextNode(); node; node = walker.nextNode()) {
           if (node.nodeType === Node.TEXT_NODE) {
             const element = node.parentElement;
-            const text = (node.textContent ?? '').replace(/\s+/g, ' ').trim();
+            // A long name on a narrow timeline stands in pieces between the places it may break at: read as one text.
+            const pieces = element?.querySelector(':scope > .os-break') ? element : null;
+            if (pieces && node !== pieces.firstChild) continue;
+            const text = ((pieces ?? node).textContent ?? '').replace(/\s+/g, ' ').trim();
             if (!text || !element || element.closest('style, script') || skipped(element) || !shown(element)) continue;
             found.push({ text, where: where(element) });
             continue;

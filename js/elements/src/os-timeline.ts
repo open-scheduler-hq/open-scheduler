@@ -156,6 +156,7 @@ import { RowHeight, TIMELINE_ROW } from './row-height';
 import { skipScrollMeasure } from './scroll-measure';
 import { allowedOf, dialogTexts, ITEM_RIGHTS, isHandover } from './status';
 import { storeEvent } from './store';
+import { syllables } from './syllables';
 import { parseTheme, showTheme } from './theme';
 import { Toolbar } from './toolbar';
 import { isTap, watchTaps } from './touch';
@@ -957,6 +958,7 @@ export class OsTimeline extends HTMLElement {
           // Bryntum's tree column holds at least 150 px, more than a narrow element gives it (M5 spec §16.1).
           minWidth: NARROW_NAME_COLUMN_WIDTH,
           editable: false,
+          renderer: ({ value }: { value: unknown }) => this.#nameCell(String(value ?? '')),
         },
       ],
       eventRenderer: (bar: BarRender) => {
@@ -1577,12 +1579,23 @@ export class OsTimeline extends HTMLElement {
       ? ((this.#scheduler.columns as ColumnStore).first as unknown as { width: number } | undefined)
       : undefined;
     if (column) column.width = this.#nameWidth();
+    this.#repaintBars(); // the names too: they break at other places
     this.#renderControls();
   }
 
   /** Which controls show: narrow, without the year; without the Utilization toggle where the page said `none`. */
   #setParts(narrow = this.#narrow?.narrow ?? false): void {
     this.#controls.parts = timelineParts({ narrow, utilization: this.#options?.utilizationToggle ?? true });
+  }
+
+  /**
+   * A name in its cell. Narrow, a long word may break at its syllables, at marks without a text of their own: what is
+   * read, searched and copied is the name. Bryntum takes a string as text, and a list as what stands in the cell.
+   */
+  #nameCell(name: string): string | (string | { tag: string; class: string })[] {
+    const pieces = this.#narrow?.narrow ? syllables(name) : [name];
+    if (pieces.length === 1) return name;
+    return pieces.flatMap((piece, index) => (index === 0 ? [piece] : [{ tag: 'span', class: 'os-break' }, piece]));
   }
 
   #nameWidth(): number {

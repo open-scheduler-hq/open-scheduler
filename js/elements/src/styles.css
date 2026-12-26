@@ -139,13 +139,13 @@
   --b-tree-indent-size: 1.1em;
 }
 
-/* Narrow, the name column is 120 px: the names take it, with small steps for the tree and no bullets. A bullet leaves
-   its room, so a thing's name never starts before its group's. */
+/* Narrow, the name column is 120 px: the names take it, almost to its end, with small steps for the tree and no
+   bullets. A bullet leaves its room, so a thing's name never starts before its group's. */
 .os-toolbar-narrow ~ .os-root .b-tree-cell {
   --b-tree-indent-size: 0.4em;
   --b-tree-cell-gap: 0.25em;
   --b-tree-icon-width: 0.9em;
-  --b-grid-cell-padding-inline: 0.5em;
+  --b-grid-cell-padding-inline: 0.5em 0.25em;
 }
 
 .os-toolbar-narrow ~ .os-root .b-icon-tree-leaf {
@@ -153,10 +153,17 @@
 }
 
 /* Narrow, a name takes two lines before its ellipsis: on one line the 120 px cut it after a few letters. It breaks
-   between words; a word longer than the line is hyphenated in the page's language ("Entwick-lung"), and only where
-   that language has no hyphenation is it broken anywhere rather than run out of the column. Two lines fit Bryntum's
-   row (60 px), which keeps its height. */
-.os-toolbar-narrow ~ .os-root .b-tree-cell-inner.b-text-value .b-tree-cell-value {
+   between words; a word longer than the line is hyphenated by the browser in the page's language, or, where it can't,
+   at the element's own marks ("Entwick-lung"). Only a word without either is broken anywhere rather than run out of
+   the column. Two lines fit Bryntum's row (60 px), which keeps its height. A name with marks isn't a text to Bryntum
+   (`b-text-value`), so what it gives those cells stands here for both. */
+.os-toolbar-narrow ~ .os-root .b-tree-cell-inner {
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.os-toolbar-narrow ~ .os-root .b-tree-cell-inner .b-tree-cell-value {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -167,6 +174,11 @@
   hyphens: auto;
   overflow-wrap: anywhere;
   line-height: 1.2;
+}
+
+/* A place in a long word where it may break, with a hyphen: nothing to see, to hear or to copy where it doesn't. */
+.os-break::before {
+  content: "\00ad" / "";
 }
 
 /* On touch screens too, where Bryntum draws the arrows larger than their room. */
