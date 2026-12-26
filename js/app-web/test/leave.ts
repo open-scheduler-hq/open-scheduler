@@ -54,6 +54,7 @@ export const VACATION = leaveType('t-vacation', 'Vacation', {
   ] as BookingTypeOut['rules'],
 });
 export const SICK = leaveType('t-sick', 'Sick leave', {
+  external_id: 'products.leave.sick',
   color: '#dc2626',
   privacy: 'private',
   private_label: 'Away',

@@ -2044,6 +2044,7 @@
   "app.leave.days.fromMidday": "{days}, ab mittags",
   "app.leave.days.toMidday": "{days}, bis mittags",
   "app.leave.days.middayToMidday": "{days}, von mittags bis mittags",
+  "app.leave.home.reportSick": "Krank melden",
   "app.leave.home.request": "Urlaub beantragen",
   "app.leave.home.record": "Abwesenheit eintragen",
   "app.leave.home.requested": "Beantragt.",

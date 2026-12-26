@@ -1,5 +1,5 @@
 /** What Leave's pages read together (M10 spec §5): its types and allowances, the person's own entry, what they may do. */
-import type { ApiClient } from '@open-scheduler/core';
+import { type ApiClient, openTypes } from '@open-scheduler/core';
 import { unwrap } from '../../api/problems';
 import type { BookingTypeOut, NodeOut, QuotaOut, ResourceOut } from '../../api/types';
 import { type ApiState, useApi } from '../../api/use-api';
@@ -35,6 +35,10 @@ export interface LeaveData {
   anyone: boolean;
   can: { bookOthers: boolean; settings: boolean };
 }
+
+/** The product's sick leave, whatever HR calls it, while it can be asked for; null when there is none. */
+export const sickType = (types: readonly BookingTypeOut[]): BookingTypeOut | null =>
+  openTypes(types).find((type) => type.external_id === 'products.leave.sick') ?? null;
 
 /** What every section of Leave's Settings is given. */
 export interface SectionProps {

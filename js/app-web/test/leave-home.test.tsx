@@ -3,6 +3,7 @@ import { createRegistry } from '@open-scheduler/core';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { balanceOut, page as onePage, quotaOut } from './admin';
+import { choose } from './controls';
 import { json, refused } from './fake-api';
 import {
   expectLeaveWords,
@@ -644,6 +645,70 @@ describe('asking for leave', () => {
     });
     await send(api, 'Record leave', 'p-cleo');
     expect(await screen.findByText('Recorded for Cleo.')).toBeTruthy();
+  });
+});
+
+describe('reporting sick', () => {
+  // HR may call it anything: the product knows it by its id, not by its name.
+  const ILL = { ...SICK, name: 'Unwell' };
+  const made = leave('p-alice', '2027-01-10T23:00:00Z', '2027-01-11T23:00:00Z', {
+    id: 'b-ill',
+    booking_type_id: SICK.id,
+  });
+  const posts = (types = [VACATION, ILL], options: LeaveWorld = {}) =>
+    world({
+      ...options,
+      types,
+      more: { 'POST /api/v1/bookings': () => json({ ...made, warnings: [], usage: [] }, 201), ...options.more },
+    });
+
+  it('opens the form with sick leave for today, and sends that', async () => {
+    const api = posts();
+    renderApp('/o/a/leave', api);
+    await rows(); // the company's day is known
+    fireEvent.click(await screen.findByRole('button', { name: 'Report sick' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Report sick' }));
+    expect((dialog.getByLabelText('Leave type') as HTMLInputElement).value).toBe(SICK.id);
+    expect((dialog.getByLabelText('First day') as HTMLInputElement).value).toBe('2027-01-11');
+    expect((dialog.getByLabelText('Last day') as HTMLInputElement).value).toBe('2027-01-11');
+    fireEvent.click(dialog.getByRole('button', { name: 'Report sick' }));
+    expect(await screen.findByText('Saved.')).toBeTruthy();
+    const sent = api.requests.filter((r) => r.method === 'POST' && r.path === '/api/v1/bookings' && !isDryRun(r));
+    expect(sent.map((request) => request.body)).toEqual([
+      {
+        booking_type_id: SICK.id,
+        start: '2027-01-10T23:00:00.000Z',
+        end: '2027-01-11T23:00:00.000Z',
+        resources: [{ resource_id: 'p-alice' }],
+      },
+    ]);
+  });
+
+  it('is the usual form again once another type is chosen', async () => {
+    renderApp('/o/a/leave', posts());
+    fireEvent.click(await screen.findByRole('button', { name: 'Report sick' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Report sick' });
+    await choose(within(dialog).getByLabelText('Leave type'), 'Vacation');
+    expect(await screen.findByRole('dialog', { name: 'Request leave' })).toBeTruthy();
+    expect(within(dialog).queryByRole('button', { name: 'Report sick' })).toBeNull();
+  });
+
+  it.each([
+    ['there is no such type', [VACATION], {}],
+    ['it is archived', [VACATION, { ...ILL, archived: true }], {}],
+    ['another type only has its name', [VACATION, { ...SICK, external_id: null, name: 'Sick leave' }], {}],
+    ['they aren’t in People', [VACATION, ILL], { own: [] }],
+  ] satisfies [string, (typeof SICK)[], LeaveWorld][])('isn’t offered where %s', async (_, types, options) => {
+    renderApp('/o/a/leave', posts(types, options));
+    await screen.findByRole('heading', { level: 2, name: 'Off today' });
+    expect(screen.queryByRole('button', { name: 'Report sick' })).toBeNull();
+  });
+
+  it('is said in German', async () => {
+    renderApp('/o/a/leave', posts(undefined, { language: 'de' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Krank melden' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Krank melden' }));
+    expect(dialog.getByRole('button', { name: 'Krank melden' })).toBeTruthy();
   });
 });
 

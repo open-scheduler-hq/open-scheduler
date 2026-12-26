@@ -62,6 +62,8 @@ export interface RequestInitial {
   fields?: Record<string, unknown>;
   /** A sentence above the form: where its values came from. */
   intro?: string;
+  /** What the form is called, and its button, as long as it asks for the type it was opened with. */
+  title?: string;
 }
 
 const NO_DAYS: Days = { first: '', last: '', firstPart: 'day', lastPart: 'day' };
@@ -293,12 +295,13 @@ function RequestForm(props: RequestProps & { change?: Change }) {
   if (everyone.problem) failed.current = true;
 
   // What the button that opens it says, on My leave and in the Team calendar.
-  const title = t(
-    changing ? 'app.leave.change.title' : data.can.bookOthers ? 'app.leave.home.record' : 'app.leave.request.title',
-  );
-  const submitLabel = t(
-    changing ? 'app.leave.change.submit' : status === 'requested' ? 'app.leave.request.submit' : 'app.save',
-  );
+  const named = typeId === initial.typeId ? initial.title : undefined;
+  const title = changing
+    ? t('app.leave.change.title')
+    : (named ?? t(data.can.bookOthers ? 'app.leave.home.record' : 'app.leave.request.title'));
+  const submitLabel = changing
+    ? t('app.leave.change.submit')
+    : (named ?? t(status === 'requested' ? 'app.leave.request.submit' : 'app.save'));
   const cancel = <Button onClick={props.onClose}>{t('app.cancel')}</Button>;
   return (
     <Dialog title={title} onClose={props.onClose}>

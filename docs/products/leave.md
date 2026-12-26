@@ -135,7 +135,9 @@ an organization admin. If your organization already had a role named HR, Leave's
    team is away then. They press "Approve" or "Decline"; "Add a comment" opens a field for a few words with it.
 3. **HR approves the second stage.** The request then waits for HR, who approve it the same way. My leave says whom it
    waits for.
-4. **HR records leave for others.** HR's button reads "Record leave": its form has a "For" field, so HR can enter sick
+4. **Someone is ill.** "Report sick" on My leave, beside "Request leave", opens the same form with sick leave for
+   today. The button is there as long as the leave type the product made for it isn't archived, whatever its name is.
+5. **HR records leave for others.** HR's button reads "Record leave": its form has a "For" field, so HR can enter sick
    leave or leave for someone without an account.
 
 Leave that counts against the allowance is taken off what is left as soon as it's requested. The allowance's card on
@@ -152,7 +154,7 @@ no account then: My leave says "Ask HR to change this" there.
 
 | Page | Who sees it | What it's for |
 |---|---|---|
-| My leave | everyone | the person's allowances, their next time off, a "Long weekend", their leave to come and waiting, "Off today"; "Request leave" (HR: "Record leave"), "Describe your leave" when AI is on |
+| My leave | everyone | the person's allowances, their next time off, a "Long weekend", their leave to come and waiting, "Off today"; "Request leave" (HR: "Record leave"), "Report sick", "Describe your leave" when AI is on |
 | Team calendar | everyone | "Off today", and everyone's leave on a timeline by team, a month at a time; "Request leave" (HR: "Record leave") |
 | Approvals | everyone; it lists what the person may decide | requests waiting, each with its days, its note and who else in the team is away then; "Approve", "Decline" and "Add a comment" |
 | Reports | HR | each person's allowance and balance for a leave year, by team, and its CSV file |

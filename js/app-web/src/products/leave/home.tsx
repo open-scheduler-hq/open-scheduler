@@ -38,7 +38,7 @@ import { Notice } from '../../ui/notice';
 import { Page } from '../../ui/page';
 import { type Bridge, readAllowances, readBridges, SHOWN } from './balances';
 import { BalanceCard, BridgeCard, CardComing, Cards, howFar, NextCard } from './cards';
-import { type LeaveData, type LeavePerson, useLeave } from './data';
+import { type LeaveData, type LeavePerson, sickType, useLeave } from './data';
 import { type Days, daysOf } from './dates';
 import { LeaveDays } from './days';
 import { NotInPeople } from './not-in-people';
@@ -141,6 +141,15 @@ export function HomePage(props: BuiltinPageProps) {
     changed();
   };
   const mayAsk = data !== undefined && (own !== null || data.can.bookOthers);
+  const sick = data && mayAsk ? sickType(data.types) : null;
+  const reportSick = (type: string) => {
+    const day = off.today;
+    setAsking({
+      typeId: type,
+      title: t('app.leave.home.reportSick'),
+      ...(day ? { days: { first: day, last: day, firstPart: 'day' as const, lastPart: 'day' as const } } : {}),
+    });
+  };
   const askLabel = t(data?.can.bookOthers ? 'app.leave.home.record' : 'app.leave.home.request');
 
   return (
@@ -149,9 +158,12 @@ export function HomePage(props: BuiltinPageProps) {
       title={props.title}
       actions={
         mayAsk && (
-          <Button variant="contained" color="primary" startIcon={<AddOutlined />} onClick={() => setAsking({})}>
-            {askLabel}
-          </Button>
+          <>
+            {sick && <Button onClick={() => reportSick(sick.id)}>{t('app.leave.home.reportSick')}</Button>}
+            <Button variant="contained" color="primary" startIcon={<AddOutlined />} onClick={() => setAsking({})}>
+              {askLabel}
+            </Button>
+          </>
         )
       }
     >

@@ -2044,6 +2044,7 @@
   "app.leave.days.fromMidday": "{days}, from midday",
   "app.leave.days.toMidday": "{days}, to midday",
   "app.leave.days.middayToMidday": "{days}, from midday to midday",
+  "app.leave.home.reportSick": "Report sick",
   "app.leave.home.request": "Request leave",
   "app.leave.home.record": "Record leave",
   "app.leave.home.requested": "Requested.",
