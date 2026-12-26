@@ -6,18 +6,20 @@
  */
 
 import { type Booking, type UtilizationValue, utilizationLevel } from '@open-scheduler/core';
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { FakeRequest } from './fake-api';
-import { json } from './fake-api';
+import { pluginOut } from './admin';
+import { type FakeRequest, json, productsMessages } from './fake-api';
 import {
   ALLOCATIONS,
   APOLLO,
   allocation,
+  COSMOS,
   expectPlanningWords,
   MEMBER,
   midnight,
   PERSON_RESOURCES,
+  PLANNER,
   PLANNING_WORKSPACE,
   PLANNING_ZONE,
   planningWorld,
@@ -296,5 +298,158 @@ describe('My schedule', () => {
     expect(screen.getByRole('heading', { level: 3, name: 'Montag, 8. März' })).toBeTruthy();
     expect(day('2027-03-13')?.textContent).toContain('Frei');
     expect(overOn('2027-03-10')).toBe('10 Std. von 8 Std.: überplant');
+  });
+});
+
+describe('what comes after these two weeks', () => {
+  const titles = () =>
+    within(screen.getByRole('main'))
+      .queryAllByRole('heading', { level: 2 })
+      .map((heading) => heading.textContent);
+  /** Answers the bookings overlapping the window asked for, as the server does: as they were made, not by start. */
+  const windowed = (allocations: readonly Booking[]) => (request: FakeRequest) => {
+    const [from, to] = [request.query.get('from') ?? '', request.query.get('to') ?? ''].map(Date.parse) as [
+      number,
+      number,
+    ];
+    const found = allocations.filter((item) => Date.parse(item.start) < to && Date.parse(item.end) > from);
+    return json({
+      items: found.slice(0, Number(request.query.get('limit') ?? 100)),
+      next_cursor: null,
+      allowed: {},
+      users: [],
+    });
+  };
+  const LATER = [
+    allocation('p-alice', COSMOS.id, '2027-05-03', '2027-05-08', 4),
+    allocation('p-alice', APOLLO.id, '2027-04-14', '2027-04-17', 4),
+  ];
+  const later = (allocations: readonly Booking[], language?: 'de') =>
+    world({ bookings: [...allocations], language, more: { 'GET /api/v1/bookings': windowed(allocations) } });
+
+  it('says the next project and its first day when these two weeks are empty', async () => {
+    await open(later(LATER));
+    expect(await screen.findByText('Next: Apollo, from Wednesday, April 14.')).toBeTruthy();
+    expect(screen.getAllByText('Nothing is planned for you.')).toHaveLength(2);
+  });
+
+  it('says so in German', async () => {
+    renderApp(MINE, later(LATER, 'de'));
+    expect(await screen.findByText('Als Nächstes: Apollo, ab Mittwoch, 14. April.')).toBeTruthy();
+  });
+
+  it('says nothing of it when something is planned, or nothing comes', async () => {
+    const api = later([...ALLOCATIONS, ...LATER]);
+    const view = await open(api);
+    expect(screen.queryByText(/^Next: /)).toBeNull();
+    expect(sent(api, '/api/v1/bookings')).toHaveLength(1);
+    view.unmount();
+    await open(later([]));
+    expect(screen.queryByText(/^Next: /)).toBeNull();
+  });
+
+  it('pages by two weeks, later and earlier, and back', async () => {
+    const api = later(LATER);
+    await open(api);
+    fireEvent.click(screen.getByRole('button', { name: 'Later' }));
+    await waitFor(() => expect(titles()).toEqual(['Week of March 22', 'Week of March 29']));
+    fireEvent.click(screen.getByRole('button', { name: 'Later' }));
+    await waitFor(() => expect(titles()).toEqual(['Week of April 5', 'Week of April 12']));
+    expect(day('2027-04-14')?.textContent).toContain('Apollo');
+    const asked = sent(api, '/api/v1/bookings').at(-1);
+    expect(asked?.query.get('from')).toBe('2027-04-04T22:00:00.000Z'); // summer time by then
+    expect(asked?.query.get('to')).toBe('2027-04-18T22:00:00.000Z');
+    fireEvent.click(screen.getByRole('button', { name: 'Earlier' }));
+    await waitFor(() => expect(titles()).toEqual(['Week of March 22', 'Week of March 29']));
+    fireEvent.click(screen.getByRole('button', { name: 'Earlier' }));
+    await waitFor(() => expect(titles()).toEqual(['This week', 'Next week']));
+    fireEvent.click(screen.getByRole('button', { name: 'Earlier' }));
+    await waitFor(() => expect(titles()).toEqual(['Week of February 22', 'Week of March 1']));
+  });
+
+  it('never shows one page’s days under another’s titles', async () => {
+    let answer: (response: Response) => void = () => undefined;
+    const held = new Promise<Response>((resolve) => {
+      answer = resolve;
+    });
+    let asked = 0;
+    const slow = (request: FakeRequest) => {
+      asked += 1;
+      return asked === 1 ? windowed(ALLOCATIONS)(request) : held.then((response) => response.clone());
+    };
+    await open(world({ more: { 'GET /api/v1/bookings': slow } }));
+    fireEvent.click(screen.getByRole('button', { name: 'Later' }));
+    expect(titles()).toEqual(['This week', 'Next week']);
+    expect(day('2027-03-08')?.textContent).toContain('Apollo');
+    answer(json({ items: [], next_cursor: null, allowed: {}, users: [] }));
+    await waitFor(() => expect(titles()).toEqual(['Week of March 22', 'Week of March 29']));
+    expect(day('2027-03-08')).toBeNull();
+  });
+});
+
+describe('My schedule’s Subscribe', () => {
+  const PATH = `/v1/plugins/ics/f/${'B'.repeat(43)}.ics`;
+  const subscribing = (options: Parameters<typeof world>[0] = {}) => {
+    const feeds: unknown[] = [];
+    const api = world({
+      ...options,
+      more: {
+        'GET /api/v1/plugins': () =>
+          json([
+            pluginOut('ics', { builtin: true }),
+            pluginOut('open-scheduler-products', { builtin: true, routes: true, messages: productsMessages() }),
+          ]),
+        'POST /api/v1/plugins/ics/feeds': (request) => {
+          feeds.push(request.body);
+          return json({ id: 'f-1', name: 'My schedule', url: `http://inner:8000${PATH}`, path: PATH }, 201);
+        },
+      },
+    });
+    return { api, feeds };
+  };
+
+  it('makes a feed of the person’s own allocations, with their details, and says where its address goes', async () => {
+    const { api, feeds } = subscribing();
+    await open(api);
+    fireEvent.click(await screen.findByRole('button', { name: 'Subscribe' }));
+    const element = await screen.findByRole('dialog', { name: 'Subscribe in a calendar app' });
+    const dialog = within(element);
+    expect(
+      dialog.getByText(/^Calendar apps can show your own allocations, whoever entered them, through a private address/),
+    ).toBeTruthy();
+    expect((dialog.getByRole('textbox', { name: 'Name' }) as HTMLInputElement).value).toBe('My schedule');
+    expect(dialog.queryByRole('checkbox', { name: /entered/ })).toBeNull();
+    expectPlanningWords(element, 'en');
+    fireEvent.click(dialog.getByRole('button', { name: 'Create' }));
+    const shown = within(await screen.findByRole('dialog', { name: 'Your calendar address' }));
+    expect((shown.getByRole('textbox', { name: 'Calendar address' }) as HTMLInputElement).value).toBe(
+      `${window.location.origin}/api${PATH}`,
+    );
+    expect(shown.getByText(/^In Google Calendar: Other calendars/)).toBeTruthy();
+    expect(feeds).toEqual([
+      {
+        name: 'My schedule',
+        workspace_ids: [PLANNING_WORKSPACE],
+        mine: true,
+        for_me: true,
+        details: true,
+        locale: 'en',
+      },
+    ]);
+  });
+
+  it('asks a planner about the allocations they entered for others', async () => {
+    const { api } = subscribing({ held: PLANNER });
+    await open(api);
+    fireEvent.click(await screen.findByRole('button', { name: 'Subscribe' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByRole('checkbox', { name: 'Also allocations I entered for others' })).toBeTruthy();
+  });
+
+  it('isn’t there for an account that is nobody in People: its feed would be empty', async () => {
+    const { api } = subscribing({ own: [], plan: { own_person_id: null } });
+    await open(api);
+    await screen.findByText(/^You aren’t in People/);
+    expect(screen.queryByRole('button', { name: 'Subscribe' })).toBeNull();
   });
 });

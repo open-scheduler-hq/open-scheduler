@@ -29,9 +29,9 @@ import { Tag } from '../../ui/tag';
 import { formatWhen } from '../../ui/when';
 import { productBase } from '../addresses';
 import type { BuiltinPageProps } from '../builtin';
+import { Subscribe } from '../parts/subscribe';
 import { type EquipmentData, useEquipment } from './data';
 import { ItemTile, tint } from './parts';
-import { Subscribe } from './subscribe';
 
 type Qualification = components['schemas']['QualificationOut'];
 
@@ -111,7 +111,14 @@ export function MyBookingsPage(props: BuiltinPageProps) {
     <Page
       wide
       title={props.title}
-      actions={<Subscribe organization={props.organization} workspace={props.workspace} name={props.title} />}
+      actions={
+        <Subscribe
+          organization={props.organization}
+          workspace={props.workspace}
+          name={props.title}
+          intro={t('app.equipment.bookings.feed')}
+        />
+      }
     >
       <Readable>
         <Loaded loading={state.loading && !state.data} problem={state.problem} reload={state.reload}>

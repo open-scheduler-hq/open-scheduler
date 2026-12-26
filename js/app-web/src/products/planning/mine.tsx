@@ -6,11 +6,15 @@
  * person's capacity times the day's working hours, so 6 of 8 is 3 h on a 4-hour Friday. A day the strip shows over
  * 100 % says so in words: "10 h of 8 h: too much". The days come from the plan's utilization by day; an account that is
  * nobody in People is told so (people/not-in-people.tsx).
+ *
+ * "Earlier" and "Later" go on by two weeks. When the two shown hold nothing, a line says what comes next, up to a year
+ * on. "Subscribe" makes a calendar feed of the same allocations.
  */
 import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
 import { type Booking, type UtilizationValue, utilizationLevel } from '@open-scheduler/core';
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import { dayIn, dayStart, todayIn } from '../../admin/zoned';
 import { unwrap } from '../../api/problems';
 import { useApi } from '../../api/use-api';
@@ -19,18 +23,30 @@ import { NotInPeople } from '../../people/not-in-people';
 import { readAll } from '../../reads/pages';
 import { Rows, StatusChip } from '../../reads/rows';
 import { useClients } from '../../session/session';
+import { Actions } from '../../ui/actions';
 import { Coloured } from '../../ui/coloured';
 import { Empty } from '../../ui/empty';
 import { Loaded } from '../../ui/loaded';
 import { Page, Readable } from '../../ui/page';
 import { Tag } from '../../ui/tag';
 import type { BuiltinPageProps } from '../builtin';
+import { Subscribe } from '../parts/subscribe';
 import { type PlanningData, usePlanning } from './data';
 import { Plain } from './parts';
-import { addDays, weekStartOf } from './weeks';
+import { addDays, later, weekStartOf } from './weeks';
 
 /** Hours as the pages write them: to the hundredth. */
 const hundredths = (hours: number) => Math.round(hours * 100) / 100;
+
+/** The days one page shows: two weeks. */
+const PAGE = 14;
+/** How far on what comes next is looked for: a year, in whole weeks. */
+const AHEAD = 53 * 7;
+
+/** How the page writes a day: "Monday, March 8". */
+const dayFormat = (tag: string) =>
+  new Intl.DateTimeFormat(tag, { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+const asDate = (day: string) => new Date(`${day}T00:00:00Z`);
 
 /**
  * An allocation's hours on a day, as the engine counts them: its amount's share of the person's capacity times the
@@ -52,7 +68,21 @@ export function MySchedulePage(props: BuiltinPageProps) {
   const { t } = useI18n();
   const plan = usePlanning(props.organization, props.workspace);
   return (
-    <Page wide title={props.title}>
+    <Page
+      wide
+      title={props.title}
+      actions={
+        // Nobody in People is planned for nothing: their feed would stay empty.
+        plan.data?.ownPerson && (
+          <Subscribe
+            organization={props.organization}
+            workspace={props.workspace}
+            name={props.title}
+            intro={t('app.planning.mine.feed')}
+          />
+        )
+      }
+    >
       <Loaded loading={plan.loading && !plan.data} problem={plan.problem} reload={plan.reload}>
         {plan.data &&
           (plan.data.ownPerson === null ? (
@@ -68,24 +98,45 @@ export function MySchedulePage(props: BuiltinPageProps) {
 }
 
 interface Schedule {
+  /** The first day shown. */
+  first: string;
   allocations: Booking[];
+  /** With nothing planned on the days shown: the allocation that comes next, and its first day after them. */
+  next: { booking: Booking; day: string } | null;
   /** Each day's utilization, by day, as the Schedule's strip reads it; a day not in it counts as working. */
   days: ReadonlyMap<string, UtilizationValue>;
   /** The person's hours a day: an amount is a share of them. */
   capacity: number | null;
 }
 
+/** Whether any of the days shown that isn't a day off has an allocation. */
+function isPlanned(found: Pick<Schedule, 'first' | 'allocations' | 'days'>, zone: string): boolean {
+  return Array.from({ length: PAGE }, (_, index) => addDays(found.first, index)).some(
+    (day) => found.days.get(day)?.state !== 'off' && allocationsOn(found.allocations, day, zone).length > 0,
+  );
+}
+
+function allocationsOn(allocations: readonly Booking[], day: string, zone: string): Booking[] {
+  const start = Date.parse(dayStart(day, zone));
+  const end = Date.parse(dayStart(addDays(day, 1), zone));
+  return allocations.filter((booking) => Date.parse(booking.start) < end && Date.parse(booking.end) > start);
+}
+
 function Weeks(props: { workspace: string; data: PlanningData; own: string }) {
-  const { t } = useI18n();
+  const { t, tag } = useI18n();
   const { library } = useClients();
   const { data, own } = props;
   const today = todayIn(data.zone);
-  const first = weekStartOf(today, data.weekStart);
+  const thisWeek = weekStartOf(today, data.weekStart);
+  /** How many pages after this week's, or before it. */
+  const [page, setPage] = useState(0);
+  const first = addDays(thisWeek, page * PAGE);
   const read = useApi(
     async (signal): Promise<Schedule> => {
       const from = dayStart(first, data.zone);
-      const to = dayStart(addDays(first, 14), data.zone);
-      const [allocations, days] = await Promise.all([
+      const after = addDays(first, PAGE);
+      const to = dayStart(after, data.zone);
+      const planned = (from: string, to: string) =>
         readAll((cursor) =>
           unwrap(
             library.GET('/v1/bookings', {
@@ -102,7 +153,9 @@ function Weeks(props: { workspace: string; data: PlanningData; own: string }) {
               signal,
             }),
           ),
-        ),
+        );
+      const [allocations, days] = await Promise.all([
+        planned(from, to),
         unwrap(
           library.GET('/v1/workspaces/{workspace_id}/utilization', {
             params: {
@@ -119,33 +172,52 @@ function Weeks(props: { workspace: string; data: PlanningData; own: string }) {
         const value = mine?.values[index];
         if (value) values.set(dayIn(bucket.start, data.zone), value);
       });
-      return { allocations, days: values, capacity: mine?.capacity ?? null };
+      const found = { first, allocations, days: values, capacity: mine?.capacity ?? null };
+      if (isPlanned(found, data.zone)) return { ...found, next: null };
+      // The server lists them in the order they were made.
+      const [booking] = (await planned(to, dayStart(addDays(after, AHEAD), data.zone))).sort(
+        (a, b) => Date.parse(a.start) - Date.parse(b.start),
+      );
+      // One that reaches back over days off counts from the first day after the two weeks.
+      const start = booking ? dayIn(booking.start, data.zone) : after;
+      return { ...found, next: booking ? { booking, day: later(start, after) } : null };
     },
     [library, props.workspace, own, first, data],
   );
+  const titleOf = (week: string) => {
+    if (week === thisWeek) return t('app.planning.mine.thisWeek');
+    if (week === addDays(thisWeek, 7)) return t('app.planning.mine.nextWeek');
+    const day = new Intl.DateTimeFormat(tag, { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(asDate(week));
+    return t('app.planning.mine.weekOf', { day });
+  };
+  // The weeks as they were read: while others are being read, these stay, under their own titles.
+  const found = read.data;
   return (
-    <Loaded loading={read.loading && !read.data} problem={read.problem} reload={read.reload}>
-      {read.data && (
-        <>
-          <Week
-            title={t('app.planning.mine.thisWeek')}
-            first={first}
-            today={today}
-            data={data}
-            own={own}
-            found={read.data}
-          />
-          <Week
-            title={t('app.planning.mine.nextWeek')}
-            first={addDays(first, 7)}
-            today={today}
-            data={data}
-            own={own}
-            found={read.data}
-          />
-        </>
-      )}
-    </Loaded>
+    <>
+      <Box sx={{ mb: 2.5 }}>
+        <Actions>
+          <Button onClick={() => setPage(page - 1)}>{t('app.planning.mine.earlier')}</Button>
+          <Button onClick={() => setPage(page + 1)}>{t('app.planning.mine.later')}</Button>
+        </Actions>
+      </Box>
+      <Loaded loading={read.loading && !found} problem={read.problem} reload={read.reload}>
+        {found && (
+          <>
+            {found.next && (
+              <Typography sx={{ mb: 2.5 }}>
+                {t('app.planning.mine.next', {
+                  project: data.projects.get(found.next.booking.booking_type_id)?.name ?? t('app.names.unknown'),
+                  day: dayFormat(tag).format(asDate(found.next.day)),
+                })}
+              </Typography>
+            )}
+            {[found.first, addDays(found.first, 7)].map((week) => (
+              <Week key={week} title={titleOf(week)} first={week} today={today} data={data} own={own} found={found} />
+            ))}
+          </>
+        )}
+      </Loaded>
+    </>
   );
 }
 
@@ -169,14 +241,11 @@ function Week(props: {
   const { t, tag } = useI18n();
   const id = useId();
   const { data, found } = props;
-  const named = new Intl.DateTimeFormat(tag, { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+  const named = dayFormat(tag);
   const days = Array.from({ length: 7 }, (_, index) => {
     const day = addDays(props.first, index);
-    const start = Date.parse(dayStart(day, data.zone));
-    const end = Date.parse(dayStart(addDays(day, 1), data.zone));
     const value = found.days.get(day);
-    const planned = found.allocations
-      .filter((booking) => Date.parse(booking.start) < end && Date.parse(booking.end) > start)
+    const planned = allocationsOn(found.allocations, day, data.zone)
       .sort((a, b) => Date.parse(a.start) - Date.parse(b.start))
       .map((booking): Planned => {
         const project = data.projects.get(booking.booking_type_id);
@@ -221,7 +290,7 @@ function Week(props: {
                   }}
                 >
                   <Typography variant="subtitle1" component="h3" sx={state === 'off' ? { fontWeight: 400 } : undefined}>
-                    {named.format(new Date(`${day}T00:00:00Z`))}
+                    {named.format(asDate(day))}
                   </Typography>
                   {day === props.today && <Tag tone="primary">{t('app.planning.mine.today')}</Tag>}
                   {state === 'away' && <Tag>{t('app.planning.mine.away')}</Tag>}

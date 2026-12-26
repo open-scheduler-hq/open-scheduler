@@ -1,8 +1,12 @@
 /**
- * "Subscribe" on My bookings: a calendar feed of the person's own bookings in Equipment & rooms, loans and rooms alike,
- * whoever entered them. Who may book for others can add those they entered for others, as in every toolbar's dialog.
- * On a calendar or timeline the `ics` plugin's own button makes a feed; a list has no toolbar, so this is a button of
- * the page, there while the organization has the plugin. The address is shown once and kept nowhere.
+ * "Subscribe" on a product's page of one's own (My bookings, My schedule): a calendar feed of what the person has booked
+ * or is planned for in that product, whoever entered it. Who may book for others can add what they entered for others,
+ * as in every toolbar's dialog. On a calendar or timeline the `ics` plugin's own button makes a feed; a list has no
+ * toolbar, so this is a button of the page, there while the organization has the plugin. The address is shown once and
+ * kept nowhere; a line says where it goes in the apps most people have, in those apps' own words.
+ *
+ * A feed of one's own shows its details unless the person says otherwise: they see nothing there they don't know
+ * already. With what they entered for others in it, showing them is theirs to choose.
  */
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -28,6 +32,8 @@ interface SubscribeProps {
   workspace: string;
   /** The name its dialog starts with. */
   name: string;
+  /** What the feed holds, in the product's words. */
+  intro: string;
 }
 
 export function Subscribe(props: SubscribeProps) {
@@ -47,6 +53,10 @@ function SubscribeDialog(props: SubscribeProps & { onClose(): void }) {
   const { t, language } = useI18n();
   const { library } = useClients();
   const [address, setAddress] = useState<string | null>(null);
+  const [entered, setEntered] = useState(false);
+  /** What the person chose; null until they did. */
+  const [details, setDetails] = useState<boolean | null>(null);
+  const shows = details ?? !entered;
   const bookOthers = useShell()?.shown.some((item) => item.workspace === props.workspace && item.bookOthers) === true;
 
   const make = async (form: FormData) => {
@@ -56,8 +66,8 @@ function SubscribeDialog(props: SubscribeProps & { onClose(): void }) {
           name: String(form.get('name') ?? '').trim() || props.name,
           workspace_ids: [props.workspace],
           mine: true,
-          for_me: form.get('entered') !== 'on',
-          details: form.get('details') === 'on',
+          for_me: !entered,
+          details: shows,
           locale: language,
         },
       }),
@@ -72,6 +82,7 @@ function SubscribeDialog(props: SubscribeProps & { onClose(): void }) {
         <Box sx={{ mb: 2 }}>
           <ShownOnce label={t('ui.ics.address')} value={address} note={t('ui.ics.shown_once')} />
         </Box>
+        <Typography sx={{ mb: 2, color: 'text.secondary' }}>{t('app.settings.feeds.where')}</Typography>
         <Actions>
           {/* `webcals:` for `https:`, so that no app fetches the secret in the open. */}
           <Button component="a" href={address.replace(/^http/, 'webcal')}>
@@ -83,15 +94,17 @@ function SubscribeDialog(props: SubscribeProps & { onClose(): void }) {
   }
   return (
     <Dialog title={t('ui.ics.title')} onClose={props.onClose}>
-      <Typography sx={{ mb: 2 }}>{t('app.equipment.bookings.feed')}</Typography>
+      <Typography sx={{ mb: 2 }}>{props.intro}</Typography>
       <Form
         onSubmit={make}
         submit={t('ui.ics.create')}
         actions={<Button onClick={props.onClose}>{t('app.cancel')}</Button>}
       >
         <Field name="name" label={t('ui.name')} defaultValue={props.name} maxLength={MAX_NAME} autoComplete="off" />
-        {bookOthers && <CheckboxField name="entered" label={t('ui.ics.entered')} />}
-        <CheckboxField name="details" label={t('ui.ics.details')} />
+        {bookOthers && (
+          <CheckboxField name="entered" label={t('ui.ics.entered')} checked={entered} onChange={setEntered} />
+        )}
+        <CheckboxField name="details" label={t('ui.ics.details')} checked={shows} onChange={setDetails} />
       </Form>
     </Dialog>
   );

@@ -313,13 +313,20 @@ describe('My bookings’ Subscribe', () => {
     const name = dialog.getByRole('textbox', { name: 'Name' }) as HTMLInputElement;
     expect(name.value).toBe('My bookings');
     fireEvent.change(name, { target: { value: ' Lab loans ' } });
-    fireEvent.click(dialog.getByRole('checkbox', { name: 'Show details' }));
+    // Its owner sees nothing there they don't know already.
+    expect((dialog.getByRole('checkbox', { name: 'Show details' }) as HTMLInputElement).checked).toBe(true);
     fireEvent.click(dialog.getByRole('button', { name: 'Create' }));
 
     const shown = within(await screen.findByRole('dialog', { name: 'Your calendar address' }));
     const address = `${window.location.origin}/api${PATH}`;
     expect((shown.getByRole('textbox', { name: 'Calendar address' }) as HTMLInputElement).value).toBe(address);
     expect(shown.getByText(/shown only once/)).toBeTruthy();
+    // Where the address goes, in each app's own words.
+    expect(
+      shown.getByText(
+        'In Google Calendar: Other calendars → + → From URL. In Outlook: Add calendar → Subscribe from web. In Apple Calendar: File → New Calendar Subscription.',
+      ),
+    ).toBeTruthy();
     expect(shown.getByRole('link', { name: 'Open in a calendar app' }).getAttribute('href')).toBe(
       address.replace(/^http/, 'webcal'),
     );
@@ -357,10 +364,26 @@ describe('My bookings’ Subscribe', () => {
     fireEvent.click(second.dialog.getByRole('button', { name: 'Create' }));
     await waitFor(() =>
       expect(sent).toMatchObject([
-        { mine: true, for_me: true },
-        { mine: true, for_me: false },
+        { mine: true, for_me: true, details: true },
+        { mine: true, for_me: false, details: false },
       ]),
     );
+  });
+
+  it('keeps what was chosen for the details, whatever else the feed holds', async () => {
+    const sent = subscribing(made, { held: DESK });
+    const { dialog } = await asked();
+    const box = (name: string) => dialog.getByRole('checkbox', { name }) as HTMLInputElement;
+    const entered = 'Also bookings I entered for others';
+    fireEvent.click(box(entered));
+    // With other people's bookings in it, showing them is a choice to make.
+    expect(box('Show details').checked).toBe(false);
+    fireEvent.click(box('Show details'));
+    fireEvent.click(box(entered));
+    fireEvent.click(box(entered));
+    expect(box('Show details').checked).toBe(true);
+    fireEvent.click(dialog.getByRole('button', { name: 'Create' }));
+    await waitFor(() => expect(sent).toMatchObject([{ for_me: false, details: true }]));
   });
 
   it('says a refusal in the dialog, with what was typed still there', async () => {
@@ -381,7 +404,12 @@ describe('My bookings’ Subscribe', () => {
     ).toBeTruthy();
     expect(boxes).toEqual(['Auch Buchungen, die ich für andere eingetragen habe', 'Details zeigen']);
     fireEvent.click(dialog.getByRole('button', { name: 'Anlegen' }));
-    await waitFor(() => expect(sent).toMatchObject([{ mine: true, for_me: true, details: false, locale: 'de' }]));
+    expect(
+      await screen.findByText(
+        'In Google Kalender: „Weitere Kalender“ → + → „Per URL“. In Outlook: „Kalender hinzufügen“ → „Aus dem Internet abonnieren“. In Apple Kalender: „Ablage“ → „Neues Kalenderabonnement“.',
+      ),
+    ).toBeTruthy();
+    await waitFor(() => expect(sent).toMatchObject([{ mine: true, for_me: true, details: true, locale: 'de' }]));
   });
 
   it('isn’t there without the feeds’ plugin', async () => {

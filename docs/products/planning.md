@@ -145,7 +145,7 @@ A team member sees the plan and their own My schedule, and can't allocate.
 | Page | Who sees it | What it's for |
 |---|---|---|
 | Schedule | everyone | people and open roles by team, their allocations and utilization; planners draw to allocate, or choose "New allocation" |
-| My schedule | everyone | this week and next: each day's projects and hours |
+| My schedule | everyone | this week and next, and the weeks before and after: each day's projects and hours |
 | Projects | everyone; planners change them | the projects with client, status, dates, budget and hours planned; "New project"; each project's page |
 | Reports | planners | utilization per person, team and job role, as a table and a heatmap; planned hours per project and client |
 | Settings | planners | clients and the default allocation |
@@ -157,7 +157,8 @@ A team member sees the plan and their own My schedule, and can't allocate.
 - **My schedule** shows each allocation's hours that day: its share of the person's day times that day's working
   hours, so 6 h a day of an 8-hour day shows 3 h on a 4-hour Friday. A day the Schedule's row shows over 100% says so
   in words, such as "10 h of 8 h: too much". Days off say "Day off"; a day away says "Away" and lists its projects
-  without hours.
+  without hours. "Earlier" and "Later" go two weeks back and on. When nothing is planned in the two weeks shown, a line
+  says what comes next: "Next: Website relaunch, from Monday, March 8."
 - **A project's page** shows its client, status, days, budget used and left, "Who's on it" with their allocations,
   and "Hours by week". Planners plan someone on it with "New allocation", and edit and archive it there. An archived
   project takes no new allocations and keeps its old ones. An allocation's own page shows its times in the plan's time
@@ -205,6 +206,9 @@ Each person chooses under Notification settings, in the menu behind their initia
   allocations" or everyone's, and whether to "Show details" (without them, each allocation shows as "Busy"). A planner's
   own feed has only what they are planned for, unless they tick "Also allocations I entered for others". Copy the
   address at once: it's shown only once. Account settings → "Calendar feeds" lists your feeds.
+- **"Subscribe", on My schedule**, does the same for your own allocations. "Show details" is ticked there, since you see
+  nothing in the feed that you don't know already; it isn't once you tick "Also allocations I entered for others". With
+  the address, it says where to paste it in Google Calendar, Outlook and Apple Calendar.
 - **"Export CSV"**, in the Schedule's toolbar, saves the allocations of the period shown. On a phone the toolbar, with
   both, is behind its "⋯" button.
 - **Reports** save each table as a file: "Utilization as CSV", "Projects as CSV", "Clients as CSV".
