@@ -588,6 +588,28 @@ describe('adding oneself', () => {
     expect(screen.queryByRole('textbox', { name: 'Name' })).toBeNull();
   });
 
+  it('adds nobody whose account belongs to something else: it couldn’t be linked', async () => {
+    const desk = [{ id: 'r-desk', resource_type_id: 'type-desk', name: 'Desk 4' }];
+    const api = mine(desk);
+    renderApp('/o/a/people/new?me=1', api);
+    expect(await screen.findByText('Your account is linked to “Desk 4” already.')).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: 'Name' })).toBeNull();
+    expect(screen.queryByText(/Your account is linked to this entry/)).toBeNull();
+    // Who can't change it is told who can, and gets no link to a page that is closed to them.
+    expect(screen.getByText(/an organization admin/)).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Open Desk 4' })).toBeNull();
+  });
+
+  it('leads an admin to what their account belongs to', async () => {
+    const api = mine([{ id: 'r-desk', resource_type_id: 'type-desk', name: 'Desk 4' }], {
+      'GET /api/v1/me': () =>
+        json({ user: { id: 'u-alice', display_name: 'Alice', groups: [] }, tenant_admin: true, permissions: null }),
+    });
+    renderApp('/o/a/people/new?me=1', api);
+    const link = await screen.findByRole('link', { name: 'Open Desk 4' });
+    expect(link.getAttribute('href')).toBe('/o/a/admin/advanced/resources/r-desk');
+  });
+
   it('says it in German', async () => {
     const api = mine([]);
     api.route('GET /api/app/v1/session', () => json({ ...sessionOut(), user: { ...sessionOut().user, locale: 'de' } }));

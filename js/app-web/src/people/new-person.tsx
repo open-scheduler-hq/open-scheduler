@@ -3,7 +3,8 @@
  *
  * With `?me=1` it's the reader themself: their name and email are filled in from the session, and once the person is
  * made, the reader's account is linked to them; then it leads back to where they came from. A link that fails is said
- * on the new person's page, where the account is linked by hand: the form isn't sent twice.
+ * on the new person's page, where the account is linked by hand: the form isn't sent twice. An account that belongs to
+ * a resource of another type can't be linked at all, so there is no form then.
  */
 import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
@@ -79,7 +80,9 @@ export function NewPersonPage() {
     navigate(cameFrom(state) ?? page, { replace: true });
   };
 
-  const already = own.data?.find((item) => item.resource_type_id === type.data?.id);
+  const linked = type.data ? own.data?.[0] : undefined;
+  const already = linked?.resource_type_id === type.data?.id ? linked : undefined;
+  const elsewhere = already ? undefined : linked;
   return (
     <Page title={title} wide>
       <Loaded
@@ -101,12 +104,25 @@ export function NewPersonPage() {
             }
           />
         )}
-        {!already && me && (
+        {elsewhere && (
+          <Empty
+            title={t('app.people.me.elsewhere', { name: elsewhere.name })}
+            text={t('app.people.me.elsewhereText')}
+            action={
+              shell?.tenantAdmin && (
+                <Button component={Link} to={`${base}/admin/advanced/resources/${encodeURIComponent(elsewhere.id)}`}>
+                  {t('app.people.me.elsewhereOpen', { name: elsewhere.name })}
+                </Button>
+              )
+            }
+          />
+        )}
+        {!linked && me && (
           <Typography sx={{ mb: 2.5, color: 'text.secondary', maxWidth: '28rem' }}>
             {t('app.people.me.text')}
           </Typography>
         )}
-        {!already && type.data && locations.data && (
+        {!linked && type.data && locations.data && (
           <PersonForm
             type={type.data}
             {...(me ? { start: { name: user.display_name, email: user.email } } : {})}
