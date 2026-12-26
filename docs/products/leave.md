@@ -142,8 +142,10 @@ Leave that counts against the allowance is taken off what is left as soon as it'
 My leave shows its working days under "Waiting", then under "Planned" once it's approved, and under "Taken" when the
 days are over.
 
-A request can be withdrawn while it waits ("Withdraw"), and leave that hasn't started can be cancelled ("Cancel
-leave"). Leave that has started is HR's to change.
+A request can be changed or withdrawn while it waits ("Change", "Withdraw"), and leave that hasn't started can be
+changed or cancelled ("Change", "Cancel leave"). "Change" opens the request form with the leave in it. Leave whose days
+or type change goes back for approval when its type needs one, and the form says so before it's saved; a changed note
+alone doesn't. Leave that has started is HR's to change.
 
 ## Pages
 
@@ -165,7 +167,8 @@ leave"). Leave that has started is HR's to change.
   midday on the last. A note is optional, and colleagues can read it. Working days follow the person's own week and
   their location's public holidays. Vacation that falls only on days off, such as a weekend, is refused.
 - **The team calendar** shows private leave as "Away" to everyone but the person and HR. Drawing on the timeline opens
-  the request form: an employee draws on their own row, HR on anyone's.
+  the request form: an employee draws on their own row, HR on anyone's. A click on one's own leave, for HR on anyone's,
+  opens it to change; "All about this leave" there leads to its own page, where it can be cancelled or decided.
 - **Approvals** in Leave lists Leave's requests. "Also away then" lists who else in the person's team is away, the
   whole team, sub-teams included. "Approvals" in the header, beside the bell, shows how many wait and lists those of
   every product; on a narrow screen, such as a phone, it's an icon with the count.

@@ -8,6 +8,9 @@
  *
  * With nobody in People there is nobody to choose: the dialog says so, with the way to add someone, not the form. Who
  * isn't in People themself gets the form once the people are read: before that, there may be nobody.
+ *
+ * The same form changes leave that is there (`ChangeDialog`): all but whose it is. It sends what differs, with the
+ * version it was opened with, so a change made meanwhile isn't overwritten.
  */
 import EventNoteOutlined from '@mui/icons-material/EventNoteOutlined';
 import Alert from '@mui/material/Alert';
@@ -15,15 +18,25 @@ import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import LinearProgress from '@mui/material/LinearProgress';
 import Typography from '@mui/material/Typography';
-import { type ApiClient, type Booking, type FieldDef, openTypes, type Translator } from '@open-scheduler/core';
+import {
+  type ApiClient,
+  type Booking,
+  type BookingPatch,
+  changedPatch,
+  type FieldDef,
+  openTypes,
+  storedDraft,
+  type Translator,
+} from '@open-scheduler/core';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { CustomFields, type CustomFieldsHandle } from '../../admin/custom-fields';
 import { formProblem } from '../../admin/refusal';
-import { unwrap } from '../../api/problems';
+import { problemOf, unwrap } from '../../api/problems';
 import { useApi } from '../../api/use-api';
 import { useI18n, WordsProvider } from '../../i18n/provider';
 import { canWritePeople, useDirectory } from '../../people/directory';
+import { stale } from '../../reads/decide';
 import { useClients } from '../../session/session';
 import { Actions } from '../../ui/actions';
 import { DayField } from '../../ui/day-field';
@@ -33,9 +46,10 @@ import { firstControl } from '../../ui/focus';
 import { Form } from '../../ui/form';
 import { Loaded } from '../../ui/loaded';
 import { Notice } from '../../ui/notice';
+import { PersonAvatar } from '../../ui/person-avatar';
 import { type BookingIn, type Check, useCheck } from '../parts/use-check';
 import { type LeaveData, type LeavePerson, readPeople } from './data';
-import { type Days, type Part, spanOf } from './dates';
+import { type Days, daysOf, type Part, spanOf } from './dates';
 import { PartField, PersonField, TypeField } from './request-fields';
 import { leaveWords } from './words';
 
@@ -83,6 +97,16 @@ export function savedText(t: Translator['t'], booking: Booking, person: LeavePer
   return t(requested ? 'app.leave.home.requestedFor' : 'app.leave.home.recordedFor', { name: person.name });
 }
 
+/** Whether a change sent `before` back for approval: it was approved, or a first stage of it was. */
+const waitsAgain = (before: Booking, after: Booking) =>
+  after.status === 'requested' &&
+  (before.status !== 'requested' || (before.approval_stage ?? null) !== (after.approval_stage ?? null));
+
+/** What a page says once leave is changed: "Changed.", and that it waits again where it does. */
+export function changedText(t: Translator['t'], before: Booking, after: Booking): string {
+  return t(waitsAgain(before, after) ? 'app.leave.change.doneWaits' : 'app.leave.change.done');
+}
+
 /** `days` with its halves as one day or several have them: one part on one day, no morning start or afternoon end. */
 function tidy(days: Days): Days {
   if (days.first === days.last) return { ...days, lastPart: days.firstPart };
@@ -111,14 +135,59 @@ export function RequestDialog(props: RequestProps) {
   );
 }
 
-function RequestForm(props: RequestProps) {
+/** The leave a form changes. */
+interface Change {
+  booking: Booking;
+  onChanged(booking: Booking): void;
+  /** Somebody changed it since it was read: what the form shows isn't so any more. */
+  onStale(): void;
+  /** The leave's own page, for a caller that isn't there: what else can be done with it. */
+  page?: string;
+}
+
+/** Leave's form for leave that is there: its type, days, halves and note. For what `fitsForm` says it can show. */
+export function ChangeDialog(props: Omit<RequestProps, 'initial' | 'onSaved'> & Change) {
+  const { booking, onChanged, onStale, page, ...form } = props;
+  const { language } = useI18n();
+  return (
+    <WordsProvider messages={leaveWords(language)} timeZone={props.data.zone}>
+      <RequestForm {...form} change={{ booking, onChanged, onStale, ...(page ? { page } : {}) }} onSaved={onChanged} />
+    </WordsProvider>
+  );
+}
+
+/** Whether the form can show all of `booking`: one person's, not repeating, and in days and halves of `zone`. */
+export function fitsForm(booking: Booking, zone: string): boolean {
+  if (booking.resources.length !== 1 || booking.series_id) return false;
+  const span = spanOf(daysOf(booking.start, booking.end, zone), 'half_day', zone);
+  return (
+    Date.parse(span?.start ?? '') === Date.parse(booking.start) &&
+    Date.parse(span?.end ?? '') === Date.parse(booking.end)
+  );
+}
+
+const storedIn = (booking: Booking, zone: string): RequestInitial => ({
+  typeId: booking.booking_type_id,
+  days: daysOf(booking.start, booking.end, zone),
+  note: booking.description ?? '',
+  fields: booking.fields,
+});
+
+function RequestForm(props: RequestProps & { change?: Change }) {
   const { t, translator } = useI18n();
   const { library } = useClients();
-  const { data, workspace, initial = {} } = props;
-  const types = openTypes(data.types);
-  const everyone = usePeople(workspace, data.can.bookOthers);
+  const { data, workspace, change: changing } = props;
+  const before = changing?.booking;
+  const initial = before ? storedIn(before, data.zone) : (props.initial ?? {});
+  const open = openTypes(data.types);
+  // Leave keeps its type, though nobody can ask for it any more.
+  const types = data.types.filter((type) => open.includes(type) || type.id === before?.booking_type_id);
+  const picksPerson = data.can.bookOthers && !changing;
+  const whose = before?.resources[0]?.resource_id;
+  const someoneElses = whose !== undefined && whose !== data.own?.id;
+  const everyone = usePeople(workspace, picksPerson || someoneElses);
   const people = (everyone.data ?? []).filter((person) => person.activeUntil === null);
-  const fromOthers = data.can.bookOthers && !data.own;
+  const fromOthers = picksPerson && !data.own;
   const waits = fromOthers && everyone.data === undefined;
   const nobody = fromOthers && !waits && people.length === 0;
   const [typeId, setTypeId] = useState(
@@ -128,6 +197,7 @@ function RequestForm(props: RequestProps) {
   const [days, setDays] = useState<Days>(initial.days ?? NO_DAYS);
   const [note, setNote] = useState(initial.note ?? '');
   const [values, setValues] = useState<Record<string, unknown>>(initial.fields ?? {});
+  const [touched, setTouched] = useState(false);
   const fields = useRef<CustomFieldsHandle>(null);
   const content = useRef<HTMLDivElement>(null);
   const waited = useRef(waits);
@@ -138,12 +208,18 @@ function RequestForm(props: RequestProps) {
     waited.current = waits;
   }, [waits]);
 
+  const theirName = everyone.data?.find((item) => item.id === whose)?.name;
   const type = types.find((item) => item.id === typeId);
   const defs = (type?.field_defs ?? []) as FieldDef[];
   const halves = type?.granularity === 'half_day';
   const person: LeavePerson | null =
     people.find((item) => item.id === personId) ?? (data.own?.id === personId ? data.own : null);
-  const span = type ? spanOf(days, type.granularity, data.zone) : null;
+  // What nobody touched stays as it is stored, also where its type has no half days any more.
+  const untouched =
+    before && typeId === before.booking_type_id && JSON.stringify(days) === JSON.stringify(initial.days)
+      ? { start: before.start, end: before.end }
+      : null;
+  const span = untouched ?? (type ? spanOf(days, type.granularity, data.zone) : null);
 
   const bodyWith = (given: Record<string, unknown>): BookingIn | null =>
     type && person && span
@@ -156,7 +232,24 @@ function RequestForm(props: RequestProps) {
           ...(person.userId === null ? { booked_for: null } : {}),
         } as BookingIn)
       : null;
-  const check = useCheck(bodyWith(values));
+  const retyped = typeId !== before?.booking_type_id;
+  /** What differs from the stored leave; `given`: null where its fields stay as they are. */
+  const changesWith = (given: Record<string, unknown> | null): BookingPatch | null => {
+    if (!before || !type || !span) return null;
+    const keys = new Set(defs.map((def) => def.key));
+    return changedPatch(
+      {
+        ...storedDraft(before),
+        bookingTypeId: type.id,
+        start: new Date(span.start),
+        end: new Date(span.end),
+        fields: given ? Object.fromEntries(Object.entries(given).filter(([key]) => keys.has(key))) : before.fields,
+        description: note === (before.description ?? '') ? before.description : note.trim(),
+      },
+      before,
+    );
+  };
+  const check = useCheck(before ? changesWith(retyped || touched ? values : null) : bodyWith(values), before?.id);
   const status = check.answer?.status ?? (type?.approval === 'required' ? 'requested' : 'confirmed');
 
   const change = (next: Partial<Days>) => {
@@ -165,15 +258,32 @@ function RequestForm(props: RequestProps) {
     if (next.first && (merged.last === '' || merged.last < next.first)) merged.last = next.first;
     setDays(tidy(merged));
   };
+  const readFields = () => fields.current?.read() ?? {};
   const parts = (key: string, of: readonly Part[]) =>
     of.map((part) => ({ value: part, label: t(`app.leave.request.${key}.${part}`) }));
 
+  async function save(changed: Change) {
+    const body = changesWith(retyped || fields.current?.changed() ? readFields() : null);
+    if (!body) throw formProblem([{ path: ['start'], code: 'app.leave.request.chooseDays' }]);
+    if (Object.keys(body).length === 0) return props.onClose();
+    const { id, version } = changed.booking;
+    try {
+      const params = { path: { booking_id: id }, header: { 'If-Match': `"${version}"` } };
+      changed.onChanged(await unwrap(library.PATCH('/v1/bookings/{booking_id}', { params, body })));
+    } catch (error) {
+      const found = problemOf(error);
+      if (found.handled || !stale(found.problem)) throw error;
+      changed.onStale();
+    }
+  }
+
   async function submit() {
+    if (changing) return save(changing);
     const missing = [
       ...(person ? [] : [{ path: ['resources'], code: 'app.leave.request.choosePerson' }]),
       ...(span ? [] : [{ path: ['start'], code: 'app.leave.request.chooseDays' }]),
     ];
-    const body = bodyWith(fields.current?.read() ?? {});
+    const body = bodyWith(readFields());
     if (missing.length > 0 || !body || !person) throw formProblem(missing);
     props.onSaved(await unwrap(library.POST('/v1/bookings', { body })), person);
   }
@@ -183,7 +293,12 @@ function RequestForm(props: RequestProps) {
   if (everyone.problem) failed.current = true;
 
   // What the button that opens it says, on My leave and in the Team calendar.
-  const title = t(data.can.bookOthers ? 'app.leave.home.record' : 'app.leave.request.title');
+  const title = t(
+    changing ? 'app.leave.change.title' : data.can.bookOthers ? 'app.leave.home.record' : 'app.leave.request.title',
+  );
+  const submitLabel = t(
+    changing ? 'app.leave.change.submit' : status === 'requested' ? 'app.leave.request.submit' : 'app.save',
+  );
   const cancel = <Button onClick={props.onClose}>{t('app.cancel')}</Button>;
   return (
     <Dialog title={title} onClose={props.onClose}>
@@ -215,12 +330,32 @@ function RequestForm(props: RequestProps) {
         ) : (
           <Form
             onSubmit={submit}
-            submit={status === 'requested' ? t('app.leave.request.submit') : t('app.save')}
-            actions={cancel}
+            submit={submitLabel}
+            actions={
+              <>
+                {cancel}
+                {changing?.page && (
+                  <Button variant="text" component={Link} to={changing.page}>
+                    {t('app.leave.change.page')}
+                  </Button>
+                )}
+              </>
+            }
           >
             {initial.intro && <Notice kind="info">{initial.intro}</Notice>}
+            {someoneElses && (
+              // As high before the name is read, so that it moves nothing under it.
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, minHeight: 28, fontWeight: 600 }}>
+                {theirName && (
+                  <>
+                    <PersonAvatar name={theirName} size={28} />
+                    <Box sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>{theirName}</Box>
+                  </>
+                )}
+              </Box>
+            )}
             <Pair>
-              {data.can.bookOthers && (
+              {picksPerson && (
                 <PersonField
                   label={t('app.leave.request.for')}
                   people={people.length > 0 || !data.own ? people : [data.own]}
@@ -230,7 +365,7 @@ function RequestForm(props: RequestProps) {
               )}
               <TypeField label={t('app.leave.request.type')} types={types} value={typeId} onChange={setTypeId} />
             </Pair>
-            {data.can.bookOthers && (
+            {(picksPerson || someoneElses) && (
               <Loaded loading={false} problem={everyone.problem} reload={everyone.reload}>
                 {null}
               </Loaded>
@@ -285,7 +420,10 @@ function RequestForm(props: RequestProps) {
                 values={initial.fields ?? {}}
                 name="fields"
                 handle={fields}
-                onChange={() => setValues(fields.current?.read() ?? {})}
+                onChange={() => {
+                  setTouched(true);
+                  setValues(readFields());
+                }}
               />
             )}
             <TextAreaField
@@ -297,7 +435,12 @@ function RequestForm(props: RequestProps) {
               onChange={(event) => setNote(event.target.value)}
               {...(type?.privacy === 'private' ? {} : { hint: t('app.leave.request.notePublic') })}
             />
-            <Summary check={check} data={data} chosen={span !== null && person !== null} />
+            <Summary
+              check={check}
+              data={data}
+              chosen={span !== null && (person !== null || before !== undefined)}
+              again={before !== undefined && check.answer !== null && waitsAgain(before, check.answer)}
+            />
           </Form>
         )}
       </div>
@@ -382,7 +525,13 @@ function Counted(props: { sentence: string; number: string }) {
  * warnings or why it would be refused. It keeps its room while it checks, so the buttons don't move. Each fact is also
  * there as one sentence, which a screen reader reads instead of the parts.
  */
-function Summary(props: { check: Check; data: LeaveData; chosen: boolean }) {
+function Summary(props: {
+  check: Check;
+  data: LeaveData;
+  chosen: boolean;
+  /** Saving sends it back for approval. */
+  again: boolean;
+}) {
   const { t, tag, translator } = useI18n();
   const { answer, problem, checking } = props.check;
   const days = answer?.working_time?.[0]?.days;
@@ -480,13 +629,14 @@ function Summary(props: { check: Check; data: LeaveData; chosen: boolean }) {
       {warnings.map((text) => (
         <Said key={text} tone="warning" text={text} />
       ))}
+      {refusal === null && props.again && <Said tone="info" text={t('ui.form.back_to_approval')} />}
       {refusal !== null && <Said tone="error" text={refusal} />}
     </Box>
   );
 }
 
 /** A rule's answer, in a line that is read out already: an alert of its own would say it twice. */
-function Said(props: { tone: 'warning' | 'error'; text: string }) {
+function Said(props: { tone: 'info' | 'warning' | 'error'; text: string }) {
   return (
     <Alert severity={props.tone} role="none" sx={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>
       {props.text}

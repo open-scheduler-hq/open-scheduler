@@ -2,14 +2,15 @@
  * Leave's Team calendar (M10 spec §5.3): who is off today, and everyone's leave on the timeline, by month at first, in
  * the company's zone. A phone gets the timeline too, under the list. Drawing on it asks with Leave's own form, which
  * says the working days and records leave for the person drawn on, never for whoever draws; who may not record leave
- * for others draws on their own row only. The toolbar's Subscribe is the ICS plugin's; it has no Utilization, which is
+ * for others draws on their own row only. Leave the reader may change opens in that form too, with one click as well;
+ * leave it can't show (several people's, repeating) and leave they only read opens in the timeline's own. The toolbar's Subscribe is the ICS plugin's; it has no Utilization, which is
  * Planning's (§7.2). While nobody is in People, the page says so instead, with the way to add people.
  */
 import AddOutlined from '@mui/icons-material/AddOutlined';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Card from '@mui/material/Card';
-import type { Booking, Filter, Problem } from '@open-scheduler/core';
+import type { Booking, BookingAction, Filter, Problem } from '@open-scheduler/core';
 import { Timeline } from '@open-scheduler/react';
 import { useCallback, useState } from 'react';
 import { useSearchParams } from 'react-router';
@@ -24,15 +25,17 @@ import { useClients } from '../../session/session';
 import { Loaded } from '../../ui/loaded';
 import { Notice } from '../../ui/notice';
 import { Page } from '../../ui/page';
+import { barOf, FromBar } from '../parts/from-bar';
 import { type LeaveData, type LeavePerson, useLeave } from './data';
 import { daysOf } from './dates';
 import { NotInPeople } from './not-in-people';
 import { OffTodayStrip, useOffToday } from './off-today';
 import type { BuiltinPageProps } from './pages';
-import { RequestDialog, type RequestInitial, savedText } from './request';
+import { ChangeDialog, changedText, fitsForm, RequestDialog, type RequestInitial, savedText } from './request';
 import { leaveRegistry } from './words';
 
 type Drawn = CustomEvent<{ resources: string[]; start: Date; end: Date }>;
+type Opened = CustomEvent<{ booking: Booking; allowed: readonly BookingAction[] }>;
 
 export function CalendarPage(props: BuiltinPageProps) {
   const { t } = useI18n();
@@ -84,6 +87,8 @@ function Calendar(
   const { data, workspace, asking, onAsk } = props;
   const [search, setSearch] = useSearchParams();
   const url = readWorkspaceUrl(search, false, 'timeline', ['timeline']);
+  /** The leave in the form that changes it, as it was when that opened. */
+  const [changing, setChanging] = useState<{ booking: Booking; bar: HTMLElement | null } | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter | null>(null);
@@ -115,6 +120,24 @@ function Calendar(
     const oneDay = end <= start && { firstPart: 'day' as const, lastPart: 'day' as const };
     const person = data.can.bookOthers ? resources[0] : undefined;
     onAsk({ days: { ...days, ...oneDay }, ...(person ? { personId: person } : {}) });
+  };
+  /** Whether Leave's form took the leave. */
+  const takes = (event: Opened) => {
+    const { booking, allowed } = event.detail;
+    if (!allowed.includes('update') || !fitsForm(booking, data.zone)) return false;
+    setNote(null);
+    setChanging({ booking, bar: barOf(event) });
+    return true;
+  };
+  const opened = (event: Opened) => {
+    if (takes(event)) event.preventDefault();
+  };
+  // One's own leave, and for HR anyone's; a colleague's opens as the timeline opens it.
+  const clicked = (event: Opened) => {
+    const { booking } = event.detail;
+    if (takes(event)) return;
+    if (!data.can.bookOthers && !booking.resources.some((item) => item.resource_id === data.own?.id)) return;
+    (event.currentTarget as unknown as { openBooking(id: string): void }).openBooking(booking.id);
   };
   const viewChanged = (event: CustomEvent<{ view: string; date: string }>) => {
     const { view, date } = event.detail;
@@ -170,6 +193,8 @@ function Calendar(
           onFilterChange={(event: CustomEvent<{ filter: Filter }>) => setFilter(event.detail.filter)}
           onViewChange={viewChanged}
           onNewBooking={drawn}
+          onOpenBooking={opened}
+          onBookingClick={clicked}
           onBookingSaved={changed}
           onBookingDeleted={changed}
           onLiveChange={changedElsewhere}
@@ -186,6 +211,28 @@ function Calendar(
           onClose={() => onAsk(null)}
           onSaved={saved}
         />
+      )}
+      {changing && (
+        <FromBar bar={changing.bar}>
+          <ChangeDialog
+            organization={props.organization}
+            workspace={workspace}
+            data={data}
+            booking={changing.booking}
+            page={`/o/${encodeURIComponent(props.organization)}/bookings/${changing.booking.id}`}
+            onClose={() => setChanging(null)}
+            onChanged={(booking) => {
+              setChanging(null);
+              setNote(changedText(t, changing.booking, booking));
+              changed();
+            }}
+            onStale={() => {
+              setChanging(null);
+              setNote(t('app.leave.calendar.changed'));
+              changed();
+            }}
+          />
+        </FromBar>
       )}
     </>
   );

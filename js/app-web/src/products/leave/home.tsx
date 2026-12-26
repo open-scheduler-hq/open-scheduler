@@ -45,7 +45,7 @@ import { NotInPeople } from './not-in-people';
 import { OffTodayCard, useOffToday } from './off-today';
 import type { BuiltinPageProps } from './pages';
 import { paletteOf, Quiet, tint, typeText } from './parts';
-import { RequestDialog, type RequestInitial, savedText } from './request';
+import { ChangeDialog, changedText, fitsForm, RequestDialog, type RequestInitial, savedText } from './request';
 
 /** The library's widest window. */
 const AHEAD_DAYS = 400;
@@ -62,6 +62,8 @@ export function HomePage(props: BuiltinPageProps) {
   const { data } = leave;
   const own = data?.own ?? null;
   const [asking, setAsking] = useState<RequestInitial | null>(null);
+  /** The leave in the form that changes it, as it was when that opened. */
+  const [changing, setChanging] = useState<Booking | null>(null);
   const [note, setNote] = useState<string | null>(null);
   // Counts the times the allowances are read again: they are their own component's.
   const [round, setRound] = useState(0);
@@ -194,6 +196,7 @@ export function HomePage(props: BuiltinPageProps) {
                         organization={props.organization}
                         today={off.today}
                         ask={<Button onClick={() => setAsking({})}>{askLabel}</Button>}
+                        onChange={setChanging}
                         onChanged={(text) => {
                           setNote(text);
                           changed();
@@ -218,6 +221,25 @@ export function HomePage(props: BuiltinPageProps) {
                 initial={asking}
                 onClose={() => setAsking(null)}
                 onSaved={saved}
+              />
+            )}
+            {changing && (
+              <ChangeDialog
+                organization={props.organization}
+                workspace={props.workspace}
+                data={data}
+                booking={changing}
+                onClose={() => setChanging(null)}
+                onChanged={(booking) => {
+                  setChanging(null);
+                  setNote(changedText(t, changing, booking));
+                  changed();
+                }}
+                onStale={() => {
+                  setChanging(null);
+                  setNote(t('app.leave.home.changed'));
+                  changed();
+                }}
               />
             )}
           </Stack>
@@ -392,6 +414,8 @@ function Upcoming(props: {
   today: string | null;
   /** The way to ask, shown when there's nothing in the list. */
   ask: ReactNode;
+  /** Opens the form that changes this leave. */
+  onChange(booking: Booking): void;
   /** The list says something else now: what to tell, and it's read again. */
   onChanged(text: string): void;
   /** What had the focus is gone, and nothing else in the list can take it. */
@@ -460,6 +484,7 @@ function Upcoming(props: {
         const started = Date.parse(booking.start) <= Date.now();
         // Leave that has started is HR's to change: cancelling it would give back days already taken.
         const mayCancel = allowed.includes('cancel') && (requested || !started);
+        const mayChange = allowed.includes('update') && (requested || !started) && fitsForm(booking, data.zone);
         return (
           <Row key={booking.id} data-row={booking.id}>
             <DateTile start={booking.start} zone={data.zone} color={type?.color} />
@@ -504,13 +529,22 @@ function Upcoming(props: {
                   </Typography>
                 )}
               </Box>
-              {/* Beside a list of its own, a button without its edge: the edge is a phone's, where nothing hovers. */}
+              {/* Beside a list of its own, buttons without their edge: the edge is a phone's, where nothing hovers. */}
               <Box
                 sx={{
                   justifySelf: 'end',
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  justifyContent: { md: 'flex-end' },
+                  gap: { xs: 1, md: 0.5 },
                   '& > button': { borderColor: { md: 'transparent' }, color: { md: 'text.secondary' } },
                 }}
               >
+                {mayChange && (
+                  <Button disabled={busy !== null} onClick={() => props.onChange(booking)}>
+                    {t('app.leave.change.button')}
+                  </Button>
+                )}
                 {mayCancel && (
                   <ConfirmButton
                     label={t(requested ? 'app.leave.home.withdraw' : 'app.booking.cancel')}

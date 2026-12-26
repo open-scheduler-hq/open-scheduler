@@ -14,6 +14,8 @@ import type { Booking, BookingAction, Messages, Registry } from '@open-scheduler
 import type { ComponentType, ReactNode } from 'react';
 import { useI18n, WordsProvider } from '../i18n/provider';
 import { type Language, textsIn } from '../i18n/texts';
+import { LeaveChangeButton } from './leave/change';
+import { fitsForm } from './leave/request';
 import { useShell } from './shell-data';
 
 const LANGUAGES = ['en', 'de'] as const;
@@ -124,6 +126,8 @@ interface ProductChange {
 /** Each product's, by product id. Asked as a page is drawn: the products' own files import this one. */
 function changeOf(product: string): ProductChange | null {
   switch (product) {
+    case 'products.leave':
+      return { fits: fitsForm, Button: LeaveChangeButton };
     default:
       return null;
   }

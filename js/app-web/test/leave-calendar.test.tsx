@@ -2,7 +2,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { leaveRegistry } from '../src/products/leave/words';
-import { json } from './fake-api';
+import { json, refused } from './fake-api';
 import { expectLeaveWords, HR, isDryRun, type LeaveWorld, leave, leaveWorld, liveStream, NODES } from './leave';
 import { renderApp } from './render';
 
@@ -198,6 +198,136 @@ describe('the timeline', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(await screen.findByText(/You’re not in People yet/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Request leave' })).toBeNull();
+  });
+});
+
+describe('opening leave on the timeline', () => {
+  const OWN = leave('p-alice', '2027-01-18T23:00:00Z', '2027-01-20T23:00:00Z', { id: 'b-own', version: 3 });
+  const BEN = leave('p-ben', '2027-01-18T23:00:00Z', '2027-01-20T23:00:00Z', { id: 'b-ben', version: 5 });
+
+  /** What the timeline tells when someone opens or clicks `booking`, and what the page asked its own form for. */
+  function tell(
+    name: 'onOpenBooking' | 'onBookingClick',
+    booking: typeof OWN,
+    allowed: string[],
+    element = document.createElement('div'),
+  ) {
+    const openBooking = vi.fn();
+    Object.assign(element, { openBooking });
+    element.addEventListener('told', (event) => (seen.props[name] as (event: Event) => void)(event));
+    const event = new CustomEvent('told', { cancelable: true, detail: { booking, allowed } });
+    act(() => void element.dispatchEvent(event));
+    return { taken: event.defaultPrevented, openBooking };
+  }
+  const page = async (options: LeaveWorld = {}) => {
+    const api = world({
+      ...options,
+      more: {
+        'PATCH /api/v1/bookings/{booking_id}': (request) =>
+          json({ ...OWN, ...(request.body as object), warnings: [], usage: [] }),
+        ...options.more,
+      },
+    });
+    renderApp('/o/a/leave/calendar', api);
+    await screen.findByTestId('timeline');
+    return api;
+  };
+
+  it('changes one’s own leave in Leave’s form, opened as before or with one click', async () => {
+    const api = await page();
+    expect(tell('onOpenBooking', OWN, ['update', 'cancel']).taken).toBe(true);
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(tell('onBookingClick', OWN, ['update', 'cancel']).openBooking).not.toHaveBeenCalled();
+    const dialog = within(await screen.findByRole('dialog', { name: 'Change leave' }));
+    expect((dialog.getByLabelText('First day') as HTMLInputElement).value).toBe('2027-01-19');
+    // Withdrawing, and what else there is to do with it, is on its own page.
+    expect(dialog.getByRole('link', { name: 'All about this leave' }).getAttribute('href')).toBe('/o/a/bookings/b-own');
+    const reads = () => api.requests.filter((request) => request.path.endsWith('/timeline')).length;
+    const before = reads();
+    fireEvent.change(dialog.getByLabelText('Last day'), { target: { value: '2027-01-21' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText('Changed.')).toBeTruthy();
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
+    const sent = api.requests.filter((request) => request.method === 'PATCH' && !isDryRun(request));
+    expect(sent.map((request) => [request.path, request.headers.get('if-match'), request.body])).toEqual([
+      ['/api/v1/bookings/b-own', '"3"', { end: '2027-01-21T23:00:00.000Z' }],
+    ]);
+  });
+
+  it('gives the focus back to the leave on the timeline', async () => {
+    await page();
+    const element = document.body.appendChild(document.createElement('div'));
+    const bar = document.createElement('button');
+    element.attachShadow({ mode: 'open' }).append(bar);
+    bar.focus();
+    tell('onOpenBooking', OWN, ['update'], element);
+    const dialog = within(await screen.findByRole('dialog'));
+    await waitFor(() => expect(element.shadowRoot?.activeElement).not.toBe(bar));
+    fireEvent.click(dialog.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(element.shadowRoot?.activeElement).toBe(bar));
+    element.remove();
+  });
+
+  it('takes no part of the form for the second click of a double click, which opened it with its first', async () => {
+    await page();
+    tell('onBookingClick', OWN, ['update']);
+    const dialog = within(await screen.findByRole('dialog'));
+    const midday = dialog.getByRole('button', { name: 'To midday' });
+    const pressed = () => midday.getAttribute('aria-pressed');
+    const press = (detail: number) => {
+      const kept = fireEvent.mouseDown(midday, { detail });
+      fireEvent.click(midday, { detail });
+      return kept;
+    };
+    // Neither the press, which would give it the focus, nor the click.
+    expect(press(2)).toBe(false);
+    expect(pressed()).toBe('false');
+    // From then on the form takes every click, a double click on a word of the note too.
+    expect(press(1)).toBe(true);
+    expect(pressed()).toBe('true');
+    expect(fireEvent.mouseDown(dialog.getByLabelText('Note'), { detail: 2 })).toBe(true);
+  });
+
+  it('lets HR change anyone’s with one click, and says whose it is', async () => {
+    await page({ held: HR });
+    tell('onBookingClick', BEN, ['update', 'cancel', 'approve']);
+    const dialog = within(await screen.findByRole('dialog', { name: 'Change leave' }));
+    expect(await dialog.findByText('Ben')).toBeTruthy();
+    expect(dialog.queryByLabelText('For')).toBeNull();
+  });
+
+  it('leaves a colleague’s leave to the timeline, which opens it as before and not with one click', async () => {
+    await page();
+    expect(tell('onOpenBooking', BEN, []).taken).toBe(false);
+    expect(tell('onBookingClick', BEN, []).openBooking).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it.each([
+    ['repeats', { ...OWN, series_id: 's-1' }, ['update']],
+    ['is several people’s', { ...OWN, resources: [...OWN.resources, { resource_id: 'p-ben', amount: 1 }] }, ['update']],
+    ['one may not change', OWN, []],
+  ])('opens the timeline’s own form for leave that %s', async (_, booking, allowed) => {
+    await page();
+    expect(tell('onOpenBooking', booking as typeof OWN, allowed).taken).toBe(false);
+    expect(tell('onBookingClick', booking as typeof OWN, allowed).openBooking).toHaveBeenCalledWith('b-own');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('says so when somebody changed it meanwhile', async () => {
+    await page({
+      more: {
+        'PATCH /api/v1/bookings/{booking_id}': (request) =>
+          isDryRun(request) ? json({ ...OWN, warnings: [], usage: [] }) : refused(412, 'booking.stale'),
+      },
+    });
+    tell('onOpenBooking', OWN, ['update']);
+    const dialog = within(await screen.findByRole('dialog'));
+    fireEvent.change(dialog.getByLabelText('Note'), { target: { value: 'Lisbon' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText('This leave changed meanwhile. It now shows the latest state.')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
 
