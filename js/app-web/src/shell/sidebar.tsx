@@ -219,10 +219,10 @@ export function Sidebar() {
   const current = useCurrentProduct(shell);
   if (!shell) return null;
   const pages = current ? productEntries(shell.organization, current, t) : [];
-  const empty = pages.length === 0 && organizationEntries(shell, t).length === 0 && shell.others.length === 0;
-  // Its column is there before its entries are, or the page would jump aside when they come; all of them wait for the
-  // product's names, which stand above the others.
-  if (empty || (current && !shell.named)) return shell.settled ? null : <Side aria-hidden="true" />;
+  // Its column is there before its entries are, or the page would jump aside when they come. They come together: one
+  // that came late would push the others away from under the pointer.
+  if (!shell.settled) return <Side aria-hidden="true" />;
+  if (pages.length === 0 && organizationEntries(shell, t).length === 0 && shell.others.length === 0) return null;
   return (
     <Side as="nav" aria-label={t('app.nav.label')}>
       {current && (

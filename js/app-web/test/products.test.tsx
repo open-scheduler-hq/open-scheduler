@@ -42,6 +42,8 @@ function narrowScreen(narrow: boolean) {
 }
 
 const sidebar = () => screen.findByRole('navigation', { name: 'Navigation' });
+/** Long enough for every other read to have answered. */
+const others = () => new Promise((resolve) => setTimeout(resolve, 150));
 const linkNames = (element: HTMLElement) =>
   within(element)
     .getAllByRole('link')
@@ -115,6 +117,32 @@ describe('the sidebar', () => {
     expect(within(nav).queryByRole('link', { name: 'Products' })).toBeNull();
     expect(within(nav).queryByRole('link', { name: 'Organization admin' })).toBeNull();
   });
+
+  it.each(['GET /api/app/v1/products', 'GET /api/v1/plugins/products/directory'])(
+    'comes whole, so nothing in it moves: not before %s has answered',
+    async (slow) => {
+      let release = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const late = async () => {
+        await held;
+        return json(slow.endsWith('directory') ? { ready: true, can: ['people.write'] } : [DESKS]);
+      };
+      const api = world({ tenantAdmin: true, more: { [slow]: late } });
+      renderApp('/o/a/p/shelf.desks', api);
+      await waitFor(() => expect(api.requests.some(({ path }) => slow.endsWith(path))).toBe(true));
+      await others();
+      expect(screen.queryByRole('navigation', { name: 'Navigation' })).toBeNull();
+      release();
+      const nav = await sidebar();
+      const first = linkNames(nav);
+      expect(first).toContain('Desk board');
+      expect(first).toContain('Products');
+      await others();
+      expect(linkNames(nav)).toEqual(first);
+    },
+  );
 
   it('leaves out a switched-off product and its workspace, for everyone', async () => {
     renderApp('/o/a', world({ products: [{ ...DESKS, enabled: false }] }));
