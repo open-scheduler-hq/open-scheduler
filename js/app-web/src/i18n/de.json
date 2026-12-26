@@ -2244,6 +2244,7 @@
   "app.leave.allowances.next": "{amount} ab {day}",
   "app.leave.allowances.fullTime": "Für Vollzeit und ein ganzes Jahr. Eintritt, Austritt und Teilzeit sind in den Ständen berücksichtigt.",
   "app.leave.allowances.set": "Persönlich festlegen",
+  "app.leave.allowances.ownOf": "Eigener Anspruch von {name}",
   "app.leave.allowances.amount": "Anspruch",
   "app.leave.allowances.from": "Ab",
   "app.leave.allowances.thisYear": "Dieses Urlaubsjahr ({first} – {last})",

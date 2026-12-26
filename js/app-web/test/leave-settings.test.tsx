@@ -51,7 +51,7 @@ const typeRow = async (name: string) =>
 const edit = async (name: string) => {
   const row = await typeRow(name);
   fireEvent.click(row.getByRole('button', { name: `Edit ${name}` }));
-  return within(await screen.findByRole('form', { name: `Edit ${name}` }));
+  return within(await screen.findByRole('dialog', { name: `Edit ${name}` }));
 };
 const box = (scope: ReturnType<typeof within>, name: string | RegExp) =>
   scope.getByRole('checkbox', { name }) as HTMLInputElement;
@@ -98,16 +98,15 @@ describe('Leave types', () => {
     expect((await screen.findByRole('alert')).textContent).toBe(
       'At least one leave type has to count against the allowance.',
     );
-    await waitFor(() =>
-      expect(
-        box(within(screen.getByRole('form', { name: 'Edit Vacation' })), 'Counts against the allowance').checked,
-      ).toBe(true),
-    );
-    expectLeaveWords(screen.getByRole('main'));
+    // In the dialog, which stays open with what was picked.
+    expect(form.getByRole('alert')).toBeTruthy();
+    expect(box(form, 'Counts against the allowance').checked).toBe(false);
+    expectLeaveWords(document.body);
   });
 
-  it('shows what was stored when only the first half was saved', async () => {
+  it('sends only the second half again when the first was saved', async () => {
     let name = 'Vacation';
+    let busy = true;
     const types = () => [{ ...VACATION, name }, SICK, UNPAID];
     const api = world({
       more: {
@@ -116,7 +115,8 @@ describe('Leave types', () => {
           name = 'Holiday';
           return json(types()[0]);
         },
-        'PUT /api/v1/plugins/products/leave/types/{booking_type_id}/counts': () => refused(503, 'busy'),
+        'PUT /api/v1/plugins/products/leave/types/{booking_type_id}/counts': () =>
+          busy ? refused(503, 'busy') : new Response(null, { status: 204 }),
       },
     });
     renderApp('/o/a/leave/settings', api);
@@ -124,10 +124,19 @@ describe('Leave types', () => {
     fireEvent.change(form.getByLabelText('Name'), { target: { value: 'Holiday' } });
     fireEvent.click(box(form, 'Counts against the allowance'));
     fireEvent.click(form.getByRole('button', { name: 'Save' }));
-    const again = within(await screen.findByRole('form', { name: 'Edit Holiday' }));
+    // The list has the new name already, and the dialog what was typed, with the refusal.
+    const again = within(await screen.findByRole('dialog', { name: 'Edit Holiday' }));
     expect((again.getByLabelText('Name') as HTMLInputElement).value).toBe('Holiday');
-    expect(box(again, 'Counts against the allowance').checked).toBe(true);
-    expect(screen.getByRole('alert')).toBeTruthy();
+    expect(box(again, 'Counts against the allowance').checked).toBe(false);
+    expect(again.getByRole('alert')).toBeTruthy();
+    busy = false;
+    fireEvent.click(again.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Saved.')).toBeTruthy();
+    expect(sent(api).map(([method, , body]) => [method, body])).toEqual([
+      ['PATCH', { name: 'Holiday' }],
+      ['PUT', { counts: false }],
+      ['PUT', { counts: false }],
+    ]);
   });
 
   it('gives a type that needs approval now the steps the others have, and a private one its label', async () => {
@@ -237,14 +246,14 @@ describe('Leave types', () => {
       (await screen.findByRole('heading', { level: 3, name: 'Vacation' })).closest('li') as HTMLElement,
     );
     fireEvent.click(row.getByRole('button', { name: 'Vacation bearbeiten' }));
-    const form = within(await screen.findByRole('form', { name: 'Vacation bearbeiten' }));
+    const form = within(await screen.findByRole('dialog', { name: 'Vacation bearbeiten' }));
     fireEvent.click(box(form, 'Mit Genehmigung'));
     expect(
       await form.findByText(
         'Ein Antrag für diese Abwesenheitsart wartet. Er wartet weiter, bis er genehmigt oder abgelehnt wird.',
       ),
     ).toBeTruthy();
-    expectLeaveWords(screen.getByRole('main'));
+    expectLeaveWords(document.body);
   });
 
   it('says that HR approves what managers can’t see', async () => {
@@ -256,7 +265,9 @@ describe('Leave types', () => {
     expect(form.getByText(said)).toBeTruthy();
     fireEvent.click(form.getByLabelText('Needs approval'));
     expect(form.queryByText(said)).toBeNull();
-    const sick = (await screen.findByRole('heading', { name: 'Sick leave' })).closest('li') as HTMLElement;
+    const sick = (await screen.findByRole('heading', { name: 'Sick leave', hidden: true })).closest(
+      'li',
+    ) as HTMLElement;
     expect(sick.textContent).toContain('Only HR approves');
   });
 
@@ -274,11 +285,13 @@ describe('Leave types', () => {
     });
     renderApp('/o/a/leave/settings', api);
     fireEvent.click(await screen.findByRole('button', { name: 'Add a leave type' }));
-    const form = within(await screen.findByRole('form', { name: 'Add a leave type' }));
+    const form = within(await screen.findByRole('dialog', { name: 'Add a leave type' }));
     fireEvent.change(form.getByLabelText('Name'), { target: { value: 'Parental leave' } });
     fireEvent.click(box(form, 'Half days'));
     fireEvent.click(form.getByRole('button', { name: 'Add' }));
-    expect(await screen.findByRole('heading', { level: 3, name: 'Parental leave' })).toBeTruthy();
+    const row = await typeRow('Parental leave');
+    await waitFor(() => expect(document.activeElement).toBe(row.getByRole('button', { name: 'Edit Parental leave' })));
+    expect(screen.getByText('Saved.')).toBeTruthy();
     expect(sent(api)).toEqual([
       [
         'POST',

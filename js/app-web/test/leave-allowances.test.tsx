@@ -131,7 +131,7 @@ describe('HR', () => {
     renderApp('/o/a/people/p-alice', api);
     const part = await section();
     fireEvent.click(await part.findByRole('button', { name: 'Set their own' }));
-    const form = within(await part.findByRole('form', { name: 'Set their own' }));
+    const form = within(await screen.findByRole('dialog', { name: 'Alice’s own allowance' }));
     fireEvent.change(form.getByLabelText('Allowance'), { target: { value: '26' } });
     fireEvent.change(form.getByLabelText('From'), { target: { value: year } });
     fireEvent.click(form.getByRole('button', { name: 'Save' }));
@@ -147,13 +147,13 @@ describe('HR', () => {
     renderApp('/o/a/people/p-alice', api);
     const part = await section();
     fireEvent.click(await part.findByRole('button', { name: 'Set their own' }));
-    const own = within(await part.findByRole('form', { name: 'Set their own' }));
+    const own = within(await screen.findByRole('dialog', { name: 'Alice’s own allowance' }));
     fireEvent.change(own.getByLabelText('Allowance'), { target: { value: '26' } });
     await choose(own.getByLabelText('From'), NEXT_YEAR);
     fireEvent.click(own.getByRole('button', { name: 'Save' }));
     await part.findByText('Saved.');
     fireEvent.click(part.getByRole('button', { name: 'Add an adjustment' }));
-    const more = within(await part.findByRole('form', { name: 'Add an adjustment' }));
+    const more = within(await screen.findByRole('dialog', { name: 'Add an adjustment' }));
     fireEvent.change(more.getByLabelText('Days'), { target: { value: '2' } });
     fireEvent.change(more.getByLabelText('Reason'), { target: { value: 'Moving house' } });
     await choose(more.getByLabelText('Leave year'), NEXT_YEAR);
@@ -197,14 +197,16 @@ describe('HR', () => {
     renderApp('/o/a/people/p-alice', api);
     const part = await section();
     fireEvent.click(await part.findByRole('button', { name: 'Add an adjustment' }));
-    const form = within(await part.findByRole('form', { name: 'Add an adjustment' }));
+    const form = within(await screen.findByRole('dialog', { name: 'Add an adjustment' }));
     fireEvent.change(form.getByLabelText('Days'), { target: { value: '-1.5' } });
     fireEvent.click(form.getByRole('button', { name: 'Add' }));
     expect(await form.findByText('Say why.')).toBeTruthy();
     expect(sent(api)).toEqual([]);
     fireEvent.change(form.getByLabelText('Reason'), { target: { value: 'Left early twice' } });
     fireEvent.click(form.getByRole('button', { name: 'Add' }));
-    expect(await part.findByText('Left early twice')).toBeTruthy();
+    const added = await part.findByText('Left early twice');
+    // The focus is on the new row.
+    await waitFor(() => expect(added.closest('li')?.contains(document.activeElement)).toBe(true));
     expect(sent(api)).toEqual([
       [
         'POST',
@@ -242,7 +244,7 @@ describe('HR', () => {
     const part = await section();
     expect(await part.findByText(/Berlin’s allowance is 32 now/)).toBeTruthy();
     fireEvent.click(part.getByRole('button', { name: 'Give the difference now' }));
-    const form = within(await part.findByRole('form', { name: 'Add an adjustment' }));
+    const form = within(await screen.findByRole('dialog', { name: 'Give the difference now' }));
     expect((form.getByLabelText('Days') as HTMLInputElement).value).toBe('2');
     expect(form.getByText(/full-time work over a whole year/)).toBeTruthy();
     fireEvent.click(form.getByRole('button', { name: 'Add' }));
@@ -293,7 +295,7 @@ describe('HR', () => {
     const part = await section();
     expect(await part.findByText(notice)).toBeTruthy();
     fireEvent.click(part.getByRole('button', { name: 'Give the difference now' }));
-    const form = within(await part.findByRole('form', { name: 'Add an adjustment' }));
+    const form = within(await screen.findByRole('dialog', { name: 'Give the difference now' }));
     expect((form.getByLabelText('Days') as HTMLInputElement).value).toBe(days);
   });
 

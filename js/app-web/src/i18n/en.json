@@ -2244,6 +2244,7 @@
   "app.leave.allowances.next": "{amount} from {day}",
   "app.leave.allowances.fullTime": "For full-time work over a whole year. Joining, leaving and part-time work are counted in the balances.",
   "app.leave.allowances.set": "Set their own",
+  "app.leave.allowances.ownOf": "{name}’s own allowance",
   "app.leave.allowances.amount": "Allowance",
   "app.leave.allowances.from": "From",
   "app.leave.allowances.thisYear": "This leave year ({first} – {last})",

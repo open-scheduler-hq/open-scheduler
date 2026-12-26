@@ -329,15 +329,18 @@ describe('Blocked periods', () => {
     renderApp('/o/a/leave/settings', api);
     const part = await section('Blocked periods');
     fireEvent.click(await part.findByRole('button', { name: 'Add a blocked period' }));
-    const form = within(await part.findByRole('form'));
+    const form = within(await screen.findByRole('dialog'));
     fireEvent.change(form.getByLabelText('Name'), { target: { value: 'Year-end closing' } });
     fireEvent.change(form.getByLabelText('First day'), { target: { value: '2098-12-20' } });
     fireEvent.change(form.getByLabelText('Last day'), { target: { value: '2098-12-23' } });
     fireEvent.click(form.getByRole('radio', { name: 'Chosen teams and people' }));
     fireEvent.click(form.getByRole('checkbox', { name: 'Engineering' }));
-    expectLeaveWords(screen.getByRole('main'));
+    expectLeaveWords(document.body);
     fireEvent.click(form.getByRole('button', { name: 'Add' }));
     expect(await part.findByRole('heading', { level: 3, name: 'Year-end closing' })).toBeTruthy();
+    // The focus is on the new row.
+    const row = part.getByRole('button', { name: 'Edit Year-end closing' });
+    await waitFor(() => expect(document.activeElement).toBe(row));
     expect(part.getByText('Vacation · Engineering · Refuses')).toBeTruthy();
     expect(sent(api)[0]?.[2]).toMatchObject({
       workspace_id: LEAVE_WORKSPACE,
@@ -356,7 +359,7 @@ describe('Blocked periods', () => {
     renderApp('/o/a/leave/settings', api);
     const part = await section('Blocked periods');
     fireEvent.click(await part.findByRole('button', { name: 'Add a blocked period' }));
-    const form = within(await part.findByRole('form'));
+    const form = within(await screen.findByRole('dialog'));
     fireEvent.change(form.getByLabelText('Name'), { target: { value: 'Year-end closing' } });
     await setDay(form.getByLabelText('First day', { selector: '[role="group"]' }), '2098-12-20');
     await setDay(form.getByLabelText('Last day', { selector: '[role="group"]' }), '2098-12-23');
@@ -370,7 +373,7 @@ describe('Blocked periods', () => {
     });
   });
 
-  it('edits and deletes in place, with the past ones folded', async () => {
+  it('edits in a dialog and deletes in place, with the past ones folded', async () => {
     const periods: unknown[] = [period, past];
     const api = world({
       periods,
@@ -388,7 +391,7 @@ describe('Blocked periods', () => {
     fireEvent.click(part.getByRole('button', { name: 'Past periods', expanded: false }));
     expect(part.getByRole('group', { name: 'Past periods' }).textContent).toMatch(/Old/);
     fireEvent.click(within(row).getByRole('button', { name: 'Edit Year-end closing' }));
-    const form = within(await part.findByRole('form'));
+    const form = within(await screen.findByRole('dialog'));
     fireEvent.change(form.getByLabelText('Name'), { target: { value: 'Closing' } });
     fireEvent.click(form.getByRole('button', { name: 'Save' }));
     await part.findByText('Saved.');
@@ -405,7 +408,7 @@ describe('Blocked periods', () => {
     renderApp('/o/a/leave/settings', world({ periods: [period], language: 'de' }));
     const part = await section('Gesperrte Zeiträume');
     fireEvent.click(await part.findByRole('button', { name: 'Year-end closing bearbeiten' }));
-    await part.findByRole('form');
-    expectLeaveWords(screen.getByRole('main'));
+    await screen.findByRole('dialog', { name: 'Year-end closing bearbeiten' });
+    expectLeaveWords(document.body);
   });
 });

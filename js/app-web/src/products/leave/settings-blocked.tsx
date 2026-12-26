@@ -1,6 +1,6 @@
 /**
- * Blocked periods in Leave's Settings (M10 spec §5.3): the current and coming ones, the past ones folded, added, edited
- * and deleted in place, with the same form as the workspace's administration, in Leave's words.
+ * Blocked periods in Leave's Settings (M10 spec §5.3): the current and coming ones, the past ones folded, added and
+ * edited in a dialog, with the same fields as in the workspace's administration, in Leave's words.
  */
 import AddOutlined from '@mui/icons-material/AddOutlined';
 import Box from '@mui/material/Box';
@@ -23,12 +23,13 @@ import type { BlockedPeriodIn, BlockedPeriodOut, BlockedPeriodPatch } from '../.
 import { useApi } from '../../api/use-api';
 import { useI18n } from '../../i18n/provider';
 import { canWriteLocations } from '../../people/directory';
-import { EntryText, Rows, Wide } from '../../reads/rows';
+import { EntryText, Rows } from '../../reads/rows';
 import { useClients } from '../../session/session';
 import { ConfirmButton } from '../../ui/confirm-button';
 import { Empty } from '../../ui/empty';
+import { useFocusRow } from '../../ui/focus-row';
 import { Folded } from '../../ui/folded';
-import { Form } from '../../ui/form';
+import { FormDialog } from '../../ui/form-dialog';
 import { Hint } from '../../ui/hint';
 import { Loaded } from '../../ui/loaded';
 import { Section, useStatus } from '../parts/section';
@@ -44,7 +45,7 @@ export function BlockedSection(props: Omit<SectionProps, 'reload'>) {
   const { zone } = props.data;
   const shell = useShell();
   const status = useStatus();
-  const [editing, setEditing] = useState<string | 'new' | null>(null);
+  const [editing, setEditing] = useState<BlockedPeriodOut | 'new' | null>(null);
   const read = useApi(
     async (signal) => {
       const [periods, choices] = await Promise.all([
@@ -56,21 +57,17 @@ export function BlockedSection(props: Omit<SectionProps, 'reload'>) {
     [library, workspace],
   );
   const choices = read.data?.choices;
-  const start = (id: string | 'new' | null) => {
+  const focusRow = useFocusRow(read.data, status.line);
+  const start = (period: BlockedPeriodOut | 'new') => {
     status.say(null);
-    setEditing(id);
-  };
-  const cancel = <Button onClick={() => start(null)}>{t('app.cancel')}</Button>;
-  const saved = () => {
-    setEditing(null);
-    status.say(t('app.admin.saved'), true);
-    read.reload();
+    setEditing(period);
   };
 
   const save = async (period: BlockedPeriodOut | null, form: FormData) => {
     const body = blockedPeriodBody(form, period, workspace, zone, knownOf(choices));
+    let id = period?.id;
     try {
-      if (!period) await unwrap(library.POST('/v1/blocked-periods', { body: body as BlockedPeriodIn }));
+      if (!period) id = (await unwrap(library.POST('/v1/blocked-periods', { body: body as BlockedPeriodIn }))).id;
       else if (Object.keys(body).length > 0) {
         await unwrap(
           library.PATCH('/v1/blocked-periods/{blocked_period_id}', {
@@ -82,7 +79,9 @@ export function BlockedSection(props: Omit<SectionProps, 'reload'>) {
     } catch (error) {
       throw atDays(error, form);
     }
-    saved();
+    status.say(t('app.admin.saved'));
+    read.reload();
+    if (id) focusRow(id);
   };
 
   const remove = async (period: BlockedPeriodOut) => {
@@ -116,7 +115,7 @@ export function BlockedSection(props: Omit<SectionProps, 'reload'>) {
   const list = (periods: readonly BlockedPeriodOut[]) => (
     <Rows>
       {periods.map((period) => (
-        <li key={period.id}>
+        <li key={period.id} data-row={period.id}>
           <EntryText>
             <EntryName>{period.name}</EntryName>
             <Typography variant="body2">
@@ -131,32 +130,16 @@ export function BlockedSection(props: Omit<SectionProps, 'reload'>) {
             </Hint>
             {period.description && <Typography variant="body2">{period.description}</Typography>}
           </EntryText>
-          {editing === period.id && choices ? (
-            <Wide>
-              <Form
-                label={t('app.leave.settings.editType', { name: period.name })}
-                submit={t('app.save')}
-                actions={cancel}
-                onSubmit={(form) => save(period, form)}
-              >
-                <PeriodFields period={period} choices={choices} zone={zone} disabled={false} />
-              </Form>
-            </Wide>
-          ) : (
-            <RowActions>
-              <Button
-                aria-label={t('app.leave.settings.editType', { name: period.name })}
-                onClick={() => start(period.id)}
-              >
-                {t('app.leave.settings.edit')}
-              </Button>
-              <ConfirmButton
-                label={t('app.delete')}
-                confirm={t('app.blocked.deleteConfirm')}
-                onConfirm={() => void remove(period)}
-              />
-            </RowActions>
-          )}
+          <RowActions>
+            <Button aria-label={t('app.leave.settings.editType', { name: period.name })} onClick={() => start(period)}>
+              {t('app.leave.settings.edit')}
+            </Button>
+            <ConfirmButton
+              label={t('app.delete')}
+              confirm={t('app.blocked.deleteConfirm')}
+              onConfirm={() => void remove(period)}
+            />
+          </RowActions>
         </li>
       ))}
     </Rows>
@@ -178,7 +161,7 @@ export function BlockedSection(props: Omit<SectionProps, 'reload'>) {
           )}
         </Hint>
       </Box>
-      <Loaded loading={read.loading && !read.data} problem={read.problem} reload={read.reload}>
+      <Loaded loading={read.loading} problem={read.problem} reload={read.reload} kept={read.data !== undefined}>
         {coming.length === 0 ? <Empty title={t('app.blocked.none')} /> : list(coming)}
         {past.length > 0 && (
           <Box sx={{ mt: 1 }}>
@@ -186,22 +169,25 @@ export function BlockedSection(props: Omit<SectionProps, 'reload'>) {
           </Box>
         )}
         <Box sx={{ mt: 2 }}>
-          {editing === 'new' && choices ? (
-            <Form
-              label={t('app.leave.settings.blockedAdd')}
-              submit={t('app.leave.settings.addButton')}
-              actions={cancel}
-              onSubmit={(form) => save(null, form)}
-            >
-              <PeriodFields period={null} choices={choices} zone={zone} disabled={false} />
-            </Form>
-          ) : (
-            <Button startIcon={<AddOutlined />} onClick={() => start('new')}>
-              {t('app.leave.settings.blockedAdd')}
-            </Button>
-          )}
+          <Button startIcon={<AddOutlined />} onClick={() => start('new')}>
+            {t('app.leave.settings.blockedAdd')}
+          </Button>
         </Box>
       </Loaded>
+      {editing && choices && (
+        <FormDialog
+          title={
+            editing === 'new'
+              ? t('app.leave.settings.blockedAdd')
+              : t('app.leave.settings.editType', { name: editing.name })
+          }
+          submit={t(editing === 'new' ? 'app.leave.settings.addButton' : 'app.save')}
+          onSubmit={(form) => save(editing === 'new' ? null : editing, form)}
+          onClose={() => setEditing(null)}
+        >
+          <PeriodFields period={editing === 'new' ? null : editing} choices={choices} zone={zone} disabled={false} />
+        </FormDialog>
+      )}
     </Section>
   );
 }

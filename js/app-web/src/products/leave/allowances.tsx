@@ -1,9 +1,9 @@
 /**
  * A person's leave allowances on their page in People (M10 spec §5.2, §5.3): this leave year's and where it's from, and
- * the next one's when it differs. HR sets the person's own, goes back to the location's, and adjusts a leave year by
- * days, each with a reason; the person reads theirs. When the location's allowance changed, it applies from the next
- * leave year, and HR may give the difference now: an adjustment marked with the year and the new allowance, so each
- * change is suggested once, and a later one only by what it adds.
+ * the next one's when it differs. In a dialog, HR sets the person's own and adjusts a leave year by days, each with a
+ * reason; they can go back to the location's; the person reads theirs. When the location's allowance changed, it applies
+ * from the next leave year, and HR may give the difference now: an adjustment marked with the year and the new
+ * allowance, so each change is suggested once, and a later one only by what it adds.
  */
 import AddOutlined from '@mui/icons-material/AddOutlined';
 import Box from '@mui/material/Box';
@@ -24,7 +24,8 @@ import { EntryText, Rows } from '../../reads/rows';
 import { useClients, useSignedIn } from '../../session/session';
 import { ConfirmButton } from '../../ui/confirm-button';
 import { Field, SelectField } from '../../ui/field';
-import { Form } from '../../ui/form';
+import { useFocusRow } from '../../ui/focus-row';
+import { FormDialog } from '../../ui/form-dialog';
 import { Hint } from '../../ui/hint';
 import { Loaded } from '../../ui/loaded';
 import { Notice } from '../../ui/notice';
@@ -136,6 +137,7 @@ function OneAllowance(props: {
         : [],
     [library, hr, quotaId, person.id],
   );
+  const focusRow = useFocusRow(grants.data, status.line);
   if (!today) return null;
   const amount = (value: number) => formatAmount(value, tag);
   const years = [0, 1].map((offset) => leaveYear(today, quota?.year_start_month ?? 1, offset));
@@ -150,13 +152,11 @@ function OneAllowance(props: {
   const chosen = (form: FormData, name: string) => years[Number(form.get(name))] ?? thisYear;
   const path = { person_id: person.id, quota_id: quotaId };
 
-  const start = (next: typeof open) => {
+  const start = (what: typeof open) => {
     status.say(null);
-    setOpen(next);
+    setOpen(what);
   };
-  const done = () => {
-    setOpen(null);
-    status.say(t('app.admin.saved'), true);
+  const read = () => {
     props.reload();
     grants.reload();
   };
@@ -168,7 +168,8 @@ function OneAllowance(props: {
       status.refuse(error);
       return;
     }
-    done();
+    status.say(t('app.admin.saved'), true);
+    read();
   };
 
   const set = async (form: FormData) => {
@@ -180,7 +181,8 @@ function OneAllowance(props: {
         body: { amount: days, valid_from: chosen(form, 'year').first },
       }),
     );
-    done();
+    status.say(t('app.admin.saved'));
+    read();
   };
 
   const mark = `${thisYear.first}:${allowance.default}`;
@@ -196,7 +198,7 @@ function OneAllowance(props: {
     ];
     if (problems.length > 0) throw formProblem(problems);
     const year = open === 'give' ? thisYear : chosen(form, 'year');
-    await unwrap(
+    const made = await unwrap(
       library.POST('/v1/quotas/{quota_id}/grants', {
         params: { path: { quota_id: quotaId } },
         body: {
@@ -209,7 +211,9 @@ function OneAllowance(props: {
         },
       }),
     );
-    done();
+    status.say(t('app.admin.saved'));
+    read();
+    focusRow(made.id);
   };
 
   // What the location's allowance was when the difference was last given this year: only a change since then is offered,
@@ -224,7 +228,6 @@ function OneAllowance(props: {
     grants.data && allowance.difference !== null && allowance.default !== null && base !== null
       ? Number((allowance.default - base).toFixed(4))
       : 0;
-  const cancel = <Button onClick={() => start(null)}>{t('app.cancel')}</Button>;
   const button = (what: 'set' | 'add' | 'give', label: string, icon?: ReactNode): ReactNode => (
     <Button startIcon={icon} onClick={() => start(what)}>
       {label}
@@ -256,42 +259,26 @@ function OneAllowance(props: {
       </div>
       {hr && (
         <>
-          {open === 'set' ? (
-            <Form label={t('app.leave.allowances.set')} submit={t('app.save')} actions={cancel} onSubmit={set}>
-              <Field
-                name="amount"
-                label={t('app.leave.allowances.amount')}
-                type="number"
-                min={0}
-                max={MOST_DAYS}
-                step="any"
-                required
-                defaultValue={allowance.current ?? allowance.default ?? ''}
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+            {button('set', t('app.leave.allowances.set'))}
+            {(allowance.next_source ?? allowance.source) === 'personal' && (
+              <ConfirmButton
+                label={t('app.leave.allowances.back')}
+                confirm={t('app.leave.allowances.backConfirm')}
+                question={t('app.leave.allowances.backQuestion')}
+                onConfirm={() =>
+                  void attempt(() =>
+                    unwrap(
+                      products.DELETE('/v1/plugins/products/leave/people/{person_id}/allowances/{quota_id}', {
+                        params: { path },
+                      }),
+                    ),
+                  )
+                }
               />
-              <SelectField name="year" label={t('app.leave.allowances.from')} options={yearOptions} />
-            </Form>
-          ) : (
-            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-              {button('set', t('app.leave.allowances.set'))}
-              {(allowance.next_source ?? allowance.source) === 'personal' && (
-                <ConfirmButton
-                  label={t('app.leave.allowances.back')}
-                  confirm={t('app.leave.allowances.backConfirm')}
-                  question={t('app.leave.allowances.backQuestion')}
-                  onConfirm={() =>
-                    void attempt(() =>
-                      unwrap(
-                        products.DELETE('/v1/plugins/products/leave/people/{person_id}/allowances/{quota_id}', {
-                          params: { path },
-                        }),
-                      ),
-                    )
-                  }
-                />
-              )}
-            </Box>
-          )}
-          {difference !== 0 && open !== 'give' && (
+            )}
+          </Box>
+          {difference !== 0 && (
             <Notice kind="info">
               <Box sx={{ mb: 1 }}>
                 {t('app.leave.allowances.difference', {
@@ -316,39 +303,55 @@ function OneAllowance(props: {
               }
             />
           </Loaded>
-          {open === 'add' || open === 'give' ? (
-            <Form
-              key={open}
-              label={t('app.leave.allowances.add')}
-              submit={t('app.leave.allowances.addButton')}
-              actions={cancel}
-              onSubmit={add}
-            >
-              {open === 'give' && <Typography>{t('app.leave.allowances.giveHint')}</Typography>}
-              <Field
-                name="amount"
-                label={t('app.leave.allowances.days')}
-                hint={t('app.leave.allowances.daysHint')}
-                type="number"
-                step="any"
-                required
-                defaultValue={open === 'give' ? difference : ''}
-              />
-              <Field
-                name="note"
-                label={t('app.leave.allowances.reason')}
-                maxLength={2000}
-                required
-                defaultValue={open === 'give' ? t('app.leave.allowances.giveReason', { location }) : ''}
-              />
-              {open === 'add' && (
-                <SelectField name="year" label={t('app.leave.allowances.year')} options={yearOptions} />
-              )}
-            </Form>
-          ) : (
-            <div>{button('add', t('app.leave.allowances.add'), <AddOutlined />)}</div>
-          )}
+          <div>{button('add', t('app.leave.allowances.add'), <AddOutlined />)}</div>
         </>
+      )}
+      {open === 'set' && (
+        <FormDialog
+          title={t('app.leave.allowances.ownOf', { name: person.name })}
+          submit={t('app.save')}
+          onSubmit={set}
+          onClose={() => setOpen(null)}
+        >
+          <Field
+            name="amount"
+            label={t('app.leave.allowances.amount')}
+            type="number"
+            min={0}
+            max={MOST_DAYS}
+            step="any"
+            required
+            defaultValue={allowance.current ?? allowance.default ?? ''}
+          />
+          <SelectField name="year" label={t('app.leave.allowances.from')} options={yearOptions} />
+        </FormDialog>
+      )}
+      {(open === 'add' || open === 'give') && (
+        <FormDialog
+          title={t(open === 'give' ? 'app.leave.allowances.giveNow' : 'app.leave.allowances.add')}
+          submit={t('app.leave.allowances.addButton')}
+          onSubmit={add}
+          onClose={() => setOpen(null)}
+        >
+          {open === 'give' && <Typography>{t('app.leave.allowances.giveHint')}</Typography>}
+          <Field
+            name="amount"
+            label={t('app.leave.allowances.days')}
+            hint={t('app.leave.allowances.daysHint')}
+            type="number"
+            step="any"
+            required
+            defaultValue={open === 'give' ? difference : ''}
+          />
+          <Field
+            name="note"
+            label={t('app.leave.allowances.reason')}
+            maxLength={2000}
+            required
+            defaultValue={open === 'give' ? t('app.leave.allowances.giveReason', { location }) : ''}
+          />
+          {open === 'add' && <SelectField name="year" label={t('app.leave.allowances.year')} options={yearOptions} />}
+        </FormDialog>
       )}
     </Card>
   );
@@ -363,7 +366,7 @@ function Adjustments(props: { grants: readonly Grant[]; onDelete(grant: Grant): 
       {[...props.grants]
         .sort((a, b) => b.valid_from.localeCompare(a.valid_from))
         .map((grant) => (
-          <li key={grant.id}>
+          <li key={grant.id} data-row={grant.id}>
             <EntryText>
               <Typography>
                 <strong>{signed.format(grant.amount)}</strong>{' '}
