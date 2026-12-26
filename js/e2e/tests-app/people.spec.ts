@@ -3,9 +3,10 @@
  * made (its country and time zone set People up): a team added to the lists; a CSV file refused, with the reason in its
  * row; two people imported from another, one the other's manager; one person's working week and location changed; a
  * location added; the list filtered by it; the other invited, the email received, and the invitation withdrawn from
- * their page. Names carry the project and the retry, since the projects share the organization.
+ * their page. In a dialog with something entered, Back asks first. Names carry the project and the retry, since the
+ * projects share the organization.
  */
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { mails, PEOPLE, readSeed } from './api';
 import { choose, expectChosen } from './controls';
 import { expect, test } from './fixtures';
@@ -97,11 +98,28 @@ test('People: the lists, an import, a week and a location, a new location, an in
   await expect(list.getByRole('link', { name: ana.name })).toBeVisible();
   await expect(list.getByRole('link', { name: bo.name })).toBeVisible();
 
+  // Back, with something entered in the dialog over the list: it asks first. "Discard" leads to the list as it was.
+  await page.getByRole('link', { name: t('app.people.add'), exact: true }).click();
+  const person = page.getByRole('dialog', { name: t('app.people.add') });
+  const theirName = person.getByRole('textbox', { name: t('app.people.name'), exact: true });
+  await theirName.fill(`Dana ${tag}`);
+  await expectBackAsks(page, person, t);
+  await expect(theirName).toHaveValue(`Dana ${tag}`);
+  await expect(page).toHaveURL(new RegExp(`/o/${org}/people/new$`));
+  await page.goBack();
+  await person.getByRole('button', { name: t('app.discard.yes'), exact: true }).click();
+  await expect(person).toHaveCount(0);
+  await expect(page).toHaveURL(new RegExp(`/o/${org}/people$`));
+  await expectChosen(page.getByRole('combobox', { name: teamLabel }), team);
+
   // A location, then Bo's week (Monday to Thursday) and location.
   await open(t('app.nav.locations'));
   await page.getByRole('button', { name: t('app.locations.add') }).click();
   const added = page.getByRole('dialog', { name: t('app.locations.add') });
   await added.getByRole('textbox', { name: t('app.locations.name') }).fill(berlin);
+  // This dialog has no address of its own, and Back asks all the same.
+  await expectBackAsks(page, added, t);
+  await expect(added.getByRole('textbox', { name: t('app.locations.name') })).toHaveValue(berlin);
   await choose(added.getByRole('combobox', { name: t('app.start.timeZone') }), { value: 'Europe/Berlin' });
   await added.getByRole('button', { name: t('app.locations.addButton'), exact: true }).click();
   await expect(status(t('app.locations.added', { name: berlin }))).toBeVisible();
@@ -148,6 +166,14 @@ test('People: the lists, an import, a week and a location, a new location, an in
   await expect(account.getByRole('button', { name: t('app.people.inviteOne'), exact: true })).toBeVisible();
   await checkNoErrors(page);
 });
+
+/** Back, in a dialog with something entered: it asks, and "Keep editing" stays in it. */
+async function expectBackAsks(page: Page, dialog: Locator, t: ReturnType<typeof textsOf>): Promise<void> {
+  await page.goBack();
+  await expect(dialog.getByRole('group', { name: t('app.discard.question') })).toBeVisible();
+  await dialog.getByRole('button', { name: t('app.discard.no'), exact: true }).click();
+  await expect(dialog.getByRole('group', { name: t('app.discard.question') })).toHaveCount(0);
+}
 
 /** The page shows no refusal. */
 async function checkNoErrors(page: Page): Promise<void> {
