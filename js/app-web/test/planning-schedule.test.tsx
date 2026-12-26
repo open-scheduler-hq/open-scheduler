@@ -26,6 +26,7 @@ import {
   ALLOCATIONS,
   APOLLO,
   allocation,
+  awayOn,
   BOREALIS,
   COSMOS,
   expectPlanningWords,
@@ -604,6 +605,59 @@ describe('opening an allocation', () => {
     const removed = api.requests.find((request) => request.method === 'DELETE');
     expect(removed?.params.booking_id).toBe(APOLLOS.id);
     expect(removed?.headers.get('If-Match')).toBe('"1"');
+  });
+});
+
+describe('an allocation moved on the timeline', () => {
+  const warnings = [
+    {
+      code: 'booking.over_capacity',
+      params: {
+        resource_id: 'p-alice',
+        start: midnight('2027-03-15'),
+        end: midnight('2027-03-17'),
+        load: 12,
+        capacity: 8,
+      },
+      overridden: false,
+    },
+  ];
+  const [APOLLOS] = ALLOCATIONS as [Booking, ...Booking[]];
+  const saved = (warned: typeof warnings) =>
+    act(() =>
+      (seen.props.onBookingSaved as (event: Event) => void)(
+        new CustomEvent('os-booking-saved', { detail: { booking: APOLLOS, warnings: warned, created: false } }),
+      ),
+    );
+
+  it('to days the person is away: the page says who and when, beside the timeline’s own warning', async () => {
+    const more = {
+      'GET /api/v1/workspaces/{workspace_id}/utilization': awayOn('p-alice', ['2027-03-15', '2027-03-16']),
+    };
+    renderApp('/o/a/planning', planningWorld({ held: PLANNER, more }));
+    await screen.findByTestId('timeline');
+    saved(warnings);
+    const said = 'Alice is away on planned days: Mar 15 – 16, 2027.';
+    expect(await screen.findByText(said)).toBeTruthy();
+    // Moved on to days they are there: it no longer holds.
+    saved([]);
+    await waitFor(() => expect(screen.queryByText(said)).toBeNull());
+  });
+
+  it('to days over 100% with the person there: the timeline’s warning says it all', async () => {
+    let reads = 0;
+    const days = awayOn('p-alice', []);
+    const more: PlanningWorld['more'] = {
+      'GET /api/v1/workspaces/{workspace_id}/utilization': (request) => {
+        reads += 1;
+        return days(request);
+      },
+    };
+    renderApp('/o/a/planning', planningWorld({ held: PLANNER, more }));
+    await screen.findByTestId('timeline');
+    saved(warnings);
+    await waitFor(() => expect(reads).toBe(1));
+    expect(screen.queryByText(/is away/)).toBeNull();
   });
 });
 

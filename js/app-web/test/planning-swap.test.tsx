@@ -202,7 +202,7 @@ describe('the swap dialog', () => {
       '1 allocation is on an archived project and stays with the open role.',
       'Alice is on 1 allocation already, so it stays with the open role.',
     ]);
-    expect(lines[6]).toMatch(/^Over 100% from .*: 12 h a day planned, 8 available\.$/);
+    expect(lines[6]).toMatch(/^Over 100% from .*: 12 h a day planned or away, 8 available\.$/);
     expect(lines[7]).toMatch(/^Ben is away from /);
     expect(lines).toHaveLength(8);
   });
@@ -244,7 +244,7 @@ describe('the swap dialog', () => {
     await dialog.findByText('1 allocation moves to Alice.');
     const lines = [...dialog.getAllByText(/./, { selector: '.planning-check-line' })].map((line) => line.textContent);
     expect(lines[1]).toMatch(
-      /^Over 100% from Mar 15, 2027,? 12:00\sAM to Mar 20, 2027,? 12:00\sAM: 12 h a day planned, 8 available\.$/,
+      /^Over 100% from Mar 15, 2027,? 12:00\sAM to Mar 20, 2027,? 12:00\sAM: 12 h a day planned or away, 8 available\.$/,
     );
   });
 
@@ -304,7 +304,7 @@ describe('the swap dialog', () => {
     renderTree('/o/a/planning', world, <Roles />);
     const dialog = await openSwap();
     await choosePerson(dialog, 'Dan');
-    expect(await dialog.findByText(/^Over 100% from .*: 16 h a day planned, 8 available\.$/)).toBeTruthy();
+    expect(await dialog.findByText(/^Over 100% from .*: 16 h a day planned or away, 8 available\.$/)).toBeTruthy();
     expect((dialog.getByRole('button', { name: 'Swap' }) as HTMLButtonElement).disabled).toBe(false);
   });
 

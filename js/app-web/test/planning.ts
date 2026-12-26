@@ -31,6 +31,27 @@ export const PLAN = 'booking_type.manage:project';
 export const MEMBER = ['workspace.view'];
 /** A planner: allocates anyone, makes and edits projects. */
 export const PLANNER = ['workspace.view', 'booking.book_own', 'booking.book_any', PLAN];
+/** The plan's utilization by day as asked for, `person` away on the days `away` and working on the others. */
+export const awayOn =
+  (person: string, away: readonly string[]): Handler =>
+  (request) => {
+    const buckets: { start: string; end: string }[] = [];
+    const end = Date.parse(request.query.get('to') ?? '');
+    for (let at = Date.parse(request.query.get('from') ?? ''); at < end; at += 86_400_000) {
+      buckets.push({ start: new Date(at).toISOString(), end: new Date(at + 86_400_000).toISOString() });
+    }
+    const values = buckets.map(({ start }) => {
+      const day = new Date(Date.parse(start) + 3_600_000).toISOString().slice(0, 10);
+      const off = [0, 6].includes(new Date(`${day}T00:00:00Z`).getUTCDay());
+      const state = off ? 'off' : away.includes(day) ? 'away' : 'working';
+      const present = state === 'working' ? 8 : 0;
+      return { state, present, available: present, booked: 0, ratio: null, peak: null, tentative: 0 };
+    });
+    const unit = { capacity: 8, capacity_unit: 'h/day', capacity_unit_texts: {} };
+    const resources = [{ resource_id: person, ...unit, values }];
+    return json({ step: 'day', time_zone: PLANNING_ZONE, buckets, resources });
+  };
+
 /** The plan's admin: everything, without the kind-scoped permission itself. */
 export const ADMIN = [
   'workspace.view',

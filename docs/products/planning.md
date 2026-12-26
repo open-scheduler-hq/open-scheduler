@@ -136,7 +136,7 @@ to date. Every organization has a preset role named Planner too, so in English t
    them from today, or those in a period. A click on one of the role's bars leads there too. The dialog says first what
    moves, what is split at the period's edges and what stays with the open role. "Swap".
 5. **Over-allocation shows.** A person's utilization row turns red above 100%. Over 100% is a warning, never a
-   refusal: the planner decides.
+   refusal: the planner decides. Planned over someone's leave, the warning says who is away and on which days.
 6. **The project's page** shows the hours planned against the budget, who's on it, and the hours by week.
 
 A team member sees the plan and their own My schedule, and can't allocate.
@@ -162,8 +162,8 @@ A team member sees the plan and their own My schedule, and can't allocate.
   says what comes next: "Next: Website relaunch, from Monday, March 8."
 - **A project's page** shows its client, status, days, budget used and left, "Who's on it" with their allocations,
   and "Hours by week". Planners plan someone on it with "New allocation", and edit and archive it there. An archived
-  project says "Archived" as its status, takes no new allocations and keeps its old ones. An allocation's own page shows its times in the plan's time
-  zone, whoever reads it.
+  project says "Archived" as its status, takes no new allocations and keeps its old ones. An allocation's own page shows
+  its times in the plan's time zone, whoever reads it.
 - **Reports** cover this or the last month or quarter, this year, the next month or quarter, or any dates you choose, at
   most 400 days. They count by week up to a quarter and by month beyond. A team's or job role's utilization is its
   people's planned time over their working time. Open roles aren't anyone's time, so they aren't in utilization.

@@ -28,6 +28,7 @@ import {
   type Problem,
   PSEUDO_LOCALE,
   toPicker,
+  type Warning,
 } from '@open-scheduler/core';
 import { Timeline, type TimelineProps } from '@open-scheduler/react';
 import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
@@ -50,14 +51,19 @@ import { Page } from '../../ui/page';
 import type { BuiltinPageProps } from '../builtin';
 import { barOf, FromBar } from '../parts/from-bar';
 import { AllocateDialog, ChangeDialog } from './allocate';
-import { type PlanningData, usePlanning, usePlanPeople } from './data';
+import { awayTexts, useAway } from './away';
+import { type PlanningData, type PlanRow, usePlanning, usePlanPeople } from './data';
 import { OpenRoles } from './open-roles';
 import { planningRegistry } from './words';
 
 type Drawn = CustomEvent<{ resources: string[]; start: Date; end: Date }>;
 type Refused = CustomEvent<{ problem: Problem; message: string }>;
+type Saved = CustomEvent<{ warnings: readonly Warning[] }>;
 type Opened = CustomEvent<{ booking: Booking; allowed: readonly BookingAction[] }>;
 type TimelineElement = HTMLElement & { reload?(): Promise<void>; openBooking?(id: string): void };
+
+const NONE: readonly Warning[] = [];
+const NO_ONE: readonly PlanRow[] = [];
 
 /** The Person type's fields a filter on people narrows by, none of which an open role has (§4.1). */
 const PEOPLE_FIELDS = ['team', 'job_role', 'skills', 'location'] as const;
@@ -223,6 +229,9 @@ function Schedule(
   const [refusal, setRefusal] = useState<string | null>(null);
   /** Whether the people could not be read the last time that ended. */
   const [unread, setUnread] = useState(false);
+  /** What the last change on the timeline was warned of. */
+  const [warnings, setWarnings] = useState(NONE);
+  const away = useAway(data, warnings, people.data ?? NO_ONE);
   const [swapping, setSwapping] = useState<string | null>(null);
   const timeline = useRef<TimelineElement>(null);
   const change = asked && 'booking' in asked ? asked : null;
@@ -275,8 +284,15 @@ function Schedule(
   const clicked = (event: Opened) => {
     if (!takes(event)) timeline.current?.openBooking?.(event.detail.booking.id);
   };
+  /** Something was changed on the timeline itself, which says what the server warned of. */
+  const changed = (warned: readonly Warning[]) => {
+    setRefusal(null);
+    setNote(null);
+    setWarnings(warned);
+  };
   const done = (said: string) => {
     onAsked(null);
+    setWarnings(NONE);
     setRefusal(null);
     setNote(said);
     readTimeline();
@@ -309,7 +325,7 @@ function Schedule(
       : people.problem
         ? null
         : t('app.planning.schedule.notPlannable')
-    : note;
+    : (note ?? (awayTexts(away, t, tag).join(' ') || null));
 
   // Rows for sure with someone or an open role in the plan; else the people say, once they are read. When they can't
   // be, the timeline is there, and stays while they are read again.
@@ -322,6 +338,7 @@ function Schedule(
   useEffect(() => {
     if (asked === null) return;
     setNote(null);
+    setWarnings(NONE);
     if (people.problem) people.reload();
   }, [asked]);
   const plan = perhapsNobody ? (
@@ -408,8 +425,8 @@ function Schedule(
           onNewBooking={draw}
           onOpenBooking={opened}
           onBookingClick={clicked}
-          onBookingSaved={() => setRefusal(null)}
-          onBookingDeleted={() => setRefusal(null)}
+          onBookingSaved={(event: Saved) => changed(event.detail.warnings)}
+          onBookingDeleted={() => changed(NONE)}
           onBookingRejected={refused}
           onError={refused}
         />

@@ -13,6 +13,7 @@ import { type FakeRequest, json, refused } from './fake-api';
 import {
   APOLLO,
   allocation,
+  awayOn,
   BOREALIS,
   COSMOS,
   expectPlanningWords,
@@ -253,6 +254,78 @@ describe('what the dry run says', () => {
     expect(dialog.getByText(/^Over 100% from Mar 16, 2027/)).toBeTruthy();
     expect(dialog.getByText(/^Alice is away from Mar 17, 2027/)).toBeTruthy();
     expectPlanningWords(element, 'en');
+  });
+
+  describe('over 100% because the person is away', () => {
+    /** Alice's vacation (8 h) with the 4 h of the form: the engine counts both. It says her id, not her name. */
+    const over = (start: string, end: string) =>
+      warning('booking.over_capacity', {
+        resource_id: 'p-alice',
+        start: midnight(start),
+        end: midnight(end),
+        load: 12,
+        capacity: 8,
+      });
+    const away = (days: readonly string[], end: string, language?: 'de') =>
+      world({
+        language,
+        dry: { usage: [], warnings: [over('2027-03-16', end)] },
+        more: { 'GET /api/v1/workspaces/{workspace_id}/utilization': awayOn('p-alice', days) },
+      });
+
+    it('says that they’re away and when, not that so much is planned', async () => {
+      const api = away(['2027-03-16', '2027-03-17'], '2027-03-18');
+      const { element, dialog } = await allocate(api, 'p-alice', '2027-03-15', '2027-03-20');
+      expect(await dialog.findByText('Alice is away on planned days: Mar 16 – 17, 2027.')).toBeTruthy();
+      expect(dialog.queryByText(/^Over 100%/)).toBeNull();
+      expectPlanningWords(element, 'en');
+    });
+
+    it('says it once for a person, whatever the warnings are', async () => {
+      const api = world({
+        dry: {
+          usage: [],
+          warnings: [over('2027-03-16', '2027-03-17'), over('2027-03-18', '2027-03-23')],
+        },
+        more: {
+          'GET /api/v1/workspaces/{workspace_id}/utilization': awayOn('p-alice', ['2027-03-16', '2027-03-22']),
+        },
+      });
+      const { dialog } = await allocate(api, 'p-alice', '2027-03-15', '2027-03-26');
+      expect(await dialog.findByText('Alice is away on planned days: Mar 16, 2027 and Mar 22, 2027.')).toBeTruthy();
+      expect(dialog.getAllByText(/^Over 100%/).map((line) => line.textContent)).toEqual([
+        expect.stringMatching(/^Over 100% from Mar 18, 2027/),
+      ]);
+    });
+
+    it('names a leave over a weekend once, and another day by itself', async () => {
+      const api = away(['2027-03-18', '2027-03-19', '2027-03-22', '2027-03-24'], '2027-03-25');
+      const { dialog } = await allocate(api, 'p-alice', '2027-03-15', '2027-03-26');
+      expect(
+        await dialog.findByText('Alice is away on planned days: Mar 18 – 22, 2027 and Mar 24, 2027.'),
+      ).toBeTruthy();
+      // On the other days it is over 100% without leave.
+      expect(
+        dialog.getByText(/^Over 100% from Mar 16, 2027.*: 12 h a day planned or away, 8 available\.$/),
+      ).toBeTruthy();
+    });
+
+    it('in German', async () => {
+      const api = away(['2027-03-16'], '2027-03-17', 'de');
+      const { element, dialog } = await allocate(api, 'p-alice', '2027-03-15', '2027-03-20');
+      expect(await dialog.findByText('Alice ist an eingeplanten Tagen abwesend: 16.03.2027.')).toBeTruthy();
+      expectPlanningWords(element, 'de');
+    });
+
+    it('says only that it’s over while the days can’t be read', async () => {
+      const api = world({
+        dry: { usage: [], warnings: [over('2027-03-16', '2027-03-17')] },
+        more: { 'GET /api/v1/workspaces/{workspace_id}/utilization': () => refused(500, 'internal') },
+      });
+      const { dialog } = await allocate(api, 'p-alice', '2027-03-15', '2027-03-20');
+      expect(await dialog.findByText(/^Over 100% from/)).toBeTruthy();
+      expect(dialog.queryByRole('alert')).toBeNull();
+    });
   });
 
   it('“Checking…” only until the first answer, also when that has nothing to say', async () => {

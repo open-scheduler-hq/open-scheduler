@@ -19,7 +19,7 @@ import Button from '@mui/material/Button';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
-import type { Booking, BookingPatch, Problem, Translator } from '@open-scheduler/core';
+import type { Booking, BookingPatch, Problem, Translator, Warning } from '@open-scheduler/core';
 import { useState } from 'react';
 import { formProblem } from '../../admin/refusal';
 import { allDayOf, dayIn, dayStart, nextDay, todayIn } from '../../admin/zoned';
@@ -35,6 +35,7 @@ import { Form } from '../../ui/form';
 import { Notice } from '../../ui/notice';
 import { Pair } from '../../ui/pair';
 import { type BookingIn, type Check, useCheck } from '../parts/use-check';
+import { type Away, useAway, warningLines } from './away';
 import type { PlanningData, PlanningProject, PlanRow } from './data';
 import { type CheckLine, CheckLines } from './parts';
 import { planningWords } from './words';
@@ -45,6 +46,7 @@ const UNITS: readonly Unit[] = ['hours', 'percent'];
 const DAY = /^[1-9]\d{3}-\d{2}-\d{2}$/;
 const MAX_NOTE = 2000;
 /** The engine's sentence for a quota gone over: the budget's own line says it instead. */
+const NONE: readonly Warning[] = [];
 const EXCEEDED = 'quota.exceeded';
 /** Only heard, as `.visually-hidden` (page.css) is: a group's legend has no class of the page's. */
 const HEARD = { position: 'absolute', width: '1px', height: '1px', m: '-1px', p: 0, clipPath: 'inset(50%)' } as const;
@@ -165,7 +167,7 @@ export function ChangeDialog(props: ChangeProps) {
 }
 
 function AllocateForm(props: AllocateProps) {
-  const { t, translator } = useI18n();
+  const { t, tag, translator } = useI18n();
   const { library } = useClients();
   const { data, people } = props;
   const booking = props.change?.booking;
@@ -234,6 +236,7 @@ function AllocateForm(props: AllocateProps) {
   };
   const patch = body && booking ? changes(body, booking) : null;
   const check = useCheck(booking ? patch : body, booking?.id);
+  const away = useAway(data, check.answer?.warnings ?? NONE, people);
 
   const switchTo = (next: Unit) => {
     if (next === unit) return;
@@ -466,7 +469,7 @@ function AllocateForm(props: AllocateProps) {
           <CheckLines
             check={check}
             waiting={t('app.planning.allocate.checking')}
-            lines={linesOf(check, project, translator)}
+            lines={linesOf(check, project, away, translator, tag)}
           />
         </Form>
       )}
@@ -478,7 +481,13 @@ function AllocateForm(props: AllocateProps) {
  * What the check says: the hours the project's budget counts and what is left of it (or how far over it goes), the
  * warnings (over 100%, away), or why it would be refused.
  */
-function linesOf(check: Check, project: PlanningProject | undefined, translator: Translator): CheckLine[] {
+function linesOf(
+  check: Check,
+  project: PlanningProject | undefined,
+  away: Away,
+  translator: Translator,
+  tag: string,
+): CheckLine[] {
   const { t } = translator;
   const { answer, problem } = check;
   const budget = project?.budget ?? null;
@@ -496,10 +505,10 @@ function linesOf(check: Check, project: PlanningProject | undefined, translator:
       lines.push({ text: t('app.planning.allocate.countedLeft', { hours, left: counted.remaining }), tone: 'info' });
     lines.push({ text: t('app.planning.allocate.countedNote'), tone: 'info' });
   }
-  for (const warning of answer?.warnings ?? []) {
-    if (counted && warning.code === EXCEEDED && warning.params.quota_id === budget?.quotaId) continue;
-    lines.push({ text: t(warning.code, warning.params), tone: 'warning' });
-  }
+  const own = (answer?.warnings ?? NONE).filter(
+    (warning) => !(counted && warning.code === EXCEEDED && warning.params.quota_id === budget?.quotaId),
+  );
+  lines.push(...warningLines(own, away, t, tag));
   if (problem) {
     for (const text of translator.formatProblem(problem).split('\n')) lines.push({ text, tone: 'error' });
   }

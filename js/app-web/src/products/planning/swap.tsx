@@ -9,7 +9,7 @@
  */
 import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
-import type { Problem, Translator } from '@open-scheduler/core';
+import type { Problem, Translator, Warning } from '@open-scheduler/core';
 import { useEffect, useState } from 'react';
 import { formProblem } from '../../admin/refusal';
 import { nextDay, todayIn } from '../../admin/zoned';
@@ -23,6 +23,7 @@ import { SelectField } from '../../ui/field';
 import { Form } from '../../ui/form';
 import { Notice } from '../../ui/notice';
 import { Pair } from '../../ui/pair';
+import { type Away, useAway, warningLines } from './away';
 import { type PlanningData, type PlanningRole, type PlanRow, usePlanPeople } from './data';
 import { type CheckLine, CheckLines } from './parts';
 import { planningWords } from './words';
@@ -33,6 +34,8 @@ type LeftReason = components['schemas']['SwapLeftOut']['reason'];
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const REST_MS = 400;
+const NONE: readonly Warning[] = [];
+const NO_ONE: readonly PlanRow[] = [];
 const REASONS: readonly LeftReason[] = ['series_outside', 'started', 'archived', 'already_on'];
 
 /**
@@ -53,7 +56,7 @@ export const swappable = (row: PlanRow, today: string) =>
   row.kind === 'person' && (row.activeUntil === null || row.activeUntil >= today);
 
 /** What a swap's answer says, for `name` (the person): moved, cut, left by why, then the checks' warnings. */
-export function swapLines(answer: SwapOut, name: string, t: Translator['t']): CheckLine[] {
+export function swapLines(answer: SwapOut, name: string, away: Away, t: Translator['t'], tag: string): CheckLine[] {
   const lines: CheckLine[] = [];
   if (answer.moved.length + answer.split.length + answer.left.length === 0) {
     lines.push({ text: t('app.planning.swap.nothing'), tone: 'info' });
@@ -68,7 +71,7 @@ export function swapLines(answer: SwapOut, name: string, t: Translator['t']): Ch
     const count = answer.left.filter((item) => item.reason === reason).length;
     if (count > 0) lines.push({ text: t(`app.planning.swap.left.${reason}`, { count, name }), tone: 'info' });
   }
-  for (const warning of answer.warnings) lines.push({ text: t(warning.code, warning.params), tone: 'warning' });
+  lines.push(...warningLines(answer.warnings, away, t, tag));
   return lines;
 }
 
@@ -149,7 +152,7 @@ export function SwapDialog(props: SwapProps) {
 }
 
 function SwapForm(props: SwapProps) {
-  const { t, translator } = useI18n();
+  const { t, tag, translator } = useI18n();
   const { products } = useClients();
   const { data, role } = props;
   const people = usePlanPeople(data);
@@ -173,7 +176,8 @@ function SwapForm(props: SwapProps) {
     props.onSwapped(answer, person.name);
   }
 
-  const lines = check.answer ? swapLines(check.answer, person?.name ?? '', t) : [];
+  const away = useAway(data, check.answer?.warnings ?? NONE, people.data ?? NO_ONE);
+  const lines = check.answer ? swapLines(check.answer, person?.name ?? '', away, t, tag) : [];
   if (check.problem) {
     for (const text of translator.formatProblem(check.problem).split('\n')) lines.push({ text, tone: 'error' });
   }
