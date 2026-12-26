@@ -73,6 +73,7 @@ export function PersonPage() {
   // The person as the last answer gave them: a save's or a link's answer replaces what was read.
   const [answer, setAnswer] = useState<Person | null>(null);
   const [round, setRound] = useState(0);
+  const [saves, setSaves] = useState(0); // those of the form and of the week
   const status = useStatus();
   const person = answer?.id === id ? answer : (read.data ?? null);
   const pending = (invitations.data ?? []).find((item) => item.person_id === id) ?? null;
@@ -96,6 +97,7 @@ export function PersonPage() {
   const changed = (next: Person, text: string | null) => {
     setAnswer(next);
     setRound((value) => value + 1);
+    if (text !== null) setSaves((value) => value + 1);
     // What had the focus is drawn anew: it goes to what is said, or stays where the page puts it.
     status.say(text, text !== null);
   };
@@ -199,8 +201,8 @@ export function PersonPage() {
                 />
                 {(manage || inviting) && (
                   <AccountSection
-                    // Not drawn anew by a change, as the others: it says itself what unlinking did.
-                    key={`account:${person.id}`}
+                    // Not drawn anew by a change of its own, as the others are: it says itself what that did.
+                    key={`account:${person.id}:${saves}`}
                     person={person}
                     manage={manage}
                     invite={inviting}

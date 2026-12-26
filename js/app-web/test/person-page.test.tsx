@@ -357,6 +357,23 @@ describe('a person’s account', () => {
     expect(sentTo(api, 'POST', '/people-invitations')[0]?.body).toEqual({ person_ids: ['p-ana'] });
   });
 
+  it('reads out why one was skipped, and says it no longer once the form is saved', async () => {
+    const api = world(ANA, MANAGER, {
+      'POST /api/app/v1/organization/people-invitations': () =>
+        json({ invited: [], skipped: [{ person_id: 'p-ana', reason: 'no_email' }] }),
+      'PATCH /api/v1/plugins/products/people/{person_id}': () => json(ANA),
+    });
+    renderApp('/o/a/people/p-ana', api);
+    fireEvent.click(await screen.findByRole('button', { name: 'Invite' }));
+    const said = await screen.findByText('Ana has no email address.');
+    // A status that can take the focus isn't put in for a screen reader (ui/notice.tsx): this one never gets it.
+    expect(said.closest('[role="status"]')?.hasAttribute('tabindex')).toBe(false);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Email' }), { target: { value: 'ana@new.example' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Saved.');
+    expect(screen.queryByText('Ana has no email address.')).toBeNull();
+  });
+
   it('shows a pending invitation, and withdraws it', async () => {
     let pending = [PENDING];
     const api = world(ANA, MANAGER, {

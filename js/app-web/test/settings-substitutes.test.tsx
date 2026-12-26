@@ -163,7 +163,8 @@ describe('the substitutes', () => {
     expect(screen.queryByRole('button', { name: 'Add a stand-in' })).toBeNull(); // its place isn't known yet
     answer();
     await screen.findByText('No stand-ins.');
-    expect(screen.getAllByRole('button', { name: 'Add a stand-in' })).toHaveLength(1);
+    // Once it is known, too, whether the form can ask by name.
+    expect(await screen.findAllByRole('button', { name: 'Add a stand-in' })).toHaveLength(1);
   });
 
   it('adds one with a mouse: the workspace from its list, the days typed key by key', async () => {

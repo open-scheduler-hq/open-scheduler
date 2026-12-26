@@ -209,7 +209,12 @@ export function AccountSection(props: {
           </Actions>
         )}
         {note && (
-          <Notice kind={note.done ? 'success' : 'info'} role="status" ref={unlinked} tabIndex={-1}>
+          <Notice
+            kind={note.done ? 'success' : 'info'}
+            role="status"
+            // Only what gets the focus can take it: a status that can isn't read out by itself (ui/notice.tsx).
+            {...(note.members ? { ref: unlinked, tabIndex: -1 } : {})}
+          >
             {note.text}
             {note.members && admin && (
               <>

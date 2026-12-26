@@ -379,7 +379,7 @@ function Attempts(props: { webhook: WebhookOut; awaited: string | null }) {
   reload.current = paged.reload;
   const ping = awaited === null ? undefined : paged.items?.find((row) => row.message_id === awaited);
   const arrived = useRef<HTMLTableRowElement>(null);
-  const [late, setLate] = useState(false);
+  const [late, setLate] = useState<string | null>(null); // the ping no longer looked for
 
   // Looked for aside, so that the table isn't emptied each time: it is read again once the ping is there.
   useEffect(() => {
@@ -387,7 +387,6 @@ function Attempts(props: { webhook: WebhookOut; awaited: string | null }) {
     const gone = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const began = Date.now();
-    setLate(false);
     const look = async () => {
       const params = { path: { webhook_id: webhookId }, query: { limit: ATTEMPTS_PAGE } };
       const there = await unwrap(
@@ -399,7 +398,7 @@ function Attempts(props: { webhook: WebhookOut; awaited: string | null }) {
       if (gone.signal.aborted) return;
       const waited = Date.now() - began;
       if (there) reload.current();
-      else if (waited > PING_LATER.until) setLate(true);
+      else if (waited > PING_LATER.until) setLate(awaited);
       else timer = setTimeout(() => void look(), (waited < PING_SOON.until ? PING_SOON : PING_LATER).every);
     };
     void look();
@@ -416,7 +415,7 @@ function Attempts(props: { webhook: WebhookOut; awaited: string | null }) {
 
   const said = () => {
     if (awaited === null) return null;
-    if (!ping) return t(late ? 'app.webhooks.pingLate' : 'app.webhooks.pinged');
+    if (!ping) return t(late === awaited ? 'app.webhooks.pingLate' : 'app.webhooks.pinged');
     return ping.succeeded ? t('app.webhooks.pingDelivered') : t('app.webhooks.pingFailed', { result: resultOf(ping) });
   };
 

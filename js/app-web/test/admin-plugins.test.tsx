@@ -3,6 +3,8 @@
  * tenant settings panels under the plugin each requires (or "Other panels"), each mounted on its own page without a
  * workspace and unmounted on leaving.
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   createRegistry,
   type Registry,
@@ -88,7 +90,11 @@ describe('the plugins in the admin area', () => {
     const said = await screen.findByText(
       /^Notices go out by: Inbox, Email\. Another way, such as a chat, needs a plugin\./,
     );
-    expect(within(said).getByRole('link').getAttribute('href')).toMatch(/getting-started\.md#20-notifications$/);
+    // The guide's sections are numbered: the link follows when one comes before it.
+    const guide = readFileSync(join(__dirname, '../../../docs/getting-started.md'), 'utf8');
+    const heading = /^## (\d+)\. Notifications$/m.exec(guide);
+    const href = within(said).getByRole('link').getAttribute('href');
+    expect(href?.split('/docs/')[1]).toBe(`getting-started.md#${heading?.[1]}-notifications`);
   });
 
   it('leaves the ways out when they can’t be read: the plugins are what the page is for', async () => {
