@@ -1,7 +1,10 @@
 /** Where a list's "New …" stands (`ui/add-button.tsx`): beside the title or under "none yet", and never in neither. */
-import { renderHook } from '@testing-library/react';
+import { fireEvent, renderHook, screen } from '@testing-library/react';
+import { useLocation } from 'react-router';
 import { expect, it } from 'vitest';
-import { useHolds } from '../src/ui/add-button';
+import { useQueryDialog } from '../src/routing/dialog-address';
+import { AddButton, useHolds } from '../src/ui/add-button';
+import { renderPart } from './part';
 
 /** What `useHolds` says after each step of a list's life. */
 function through(...steps: [rows: readonly unknown[] | undefined, filtered: boolean][]): boolean[] {
@@ -27,4 +30,20 @@ it('stands beside the title while the list is searched, whatever the search find
   // Searched before the list was ever read whole, and in a list without entries: "none found" has no button.
   expect(through([undefined, true], [[], true], [ROWS, true])).toEqual([false, true, true]);
   expect(through([[], false], [undefined, true], [[], true])).toEqual([false, false, true]);
+});
+
+function Page() {
+  const dialog = useQueryDialog('item');
+  return (
+    <>
+      <AddButton {...dialog.link('new')}>New item</AddButton>
+      <p>{JSON.stringify([dialog.value, useLocation().state])}</p>
+    </>
+  );
+}
+
+it('opens a dialog by its address, which knows that its page is before it', () => {
+  renderPart(<Page />);
+  fireEvent.click(screen.getByRole('link', { name: 'New item' }));
+  expect(screen.getByText('["new",{"over":true}]')).toBeTruthy();
 });

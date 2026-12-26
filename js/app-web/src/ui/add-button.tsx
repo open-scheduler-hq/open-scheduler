@@ -10,13 +10,16 @@ import Button from '@mui/material/Button';
 import { type ReactNode, useState } from 'react';
 import { Link } from 'react-router';
 
-export function AddButton(props: { children: ReactNode; to: string } | { children: ReactNode; onClick(): void }) {
+/** `to`, with its `state`: a page, or a dialog's address, `{...dialog.link('new')}` (routing/dialog-address.ts). */
+export function AddButton(
+  props: { children: ReactNode; to: string; state?: unknown } | { children: ReactNode; onClick(): void },
+) {
   return (
     <Button
       variant="contained"
       color="primary"
       startIcon={<AddOutlined />}
-      {...('to' in props ? { component: Link, to: props.to } : { onClick: props.onClick })}
+      {...('to' in props ? { component: Link, to: props.to, state: props.state } : { onClick: props.onClick })}
     >
       {props.children}
     </Button>

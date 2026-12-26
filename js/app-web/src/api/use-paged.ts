@@ -1,7 +1,8 @@
 /**
  * A paged read (the library's `{items, next_cursor}`): the first page, then "Show more" appends the next one. A
- * change of `deps` or `reload` starts again from the first page; `replace` and `remove` change one row, by `rowKey`,
- * and keep the pages already shown. What was read for other `deps` is never handed out, not even for one render.
+ * change of `deps` or `reload` starts again from the first page; `add`, `replace` and `remove` change one row, by
+ * `rowKey`, and keep the pages already shown. What was read for other `deps` is never handed out, not even for one
+ * render.
  */
 import type { Problem } from '@open-scheduler/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -20,6 +21,8 @@ export interface PagedState<T> {
   more: boolean;
   showMore(): void;
   reload(): void;
+  /** Put a new `row` on top, where it's seen, whichever page it will be on (needs `rowKey`). */
+  add(row: T): void;
   /** Put `row` in place of the row with its key (needs `rowKey`). */
   replace(row: T): void;
   /** Take out the row with this key (needs `rowKey`). */
@@ -48,6 +51,8 @@ export function usePaged<T>(
   }
   const latest = useRef(read);
   latest.current = read;
+  const keyOf = useRef(rowKey);
+  keyOf.current = rowKey;
   const controller = useRef<AbortController | null>(null);
 
   const load = useCallback((from: string | null, append: boolean) => {
@@ -59,7 +64,13 @@ export function usePaged<T>(
     latest.current(from, current.signal).then(
       (page) => {
         if (current.signal.aborted) return;
-        setItems((before) => (append && before ? [...before, ...page.items] : page.items));
+        setItems((before) => {
+          if (!append || !before) return page.items;
+          // One that was added on top comes again with its own page.
+          const key = keyOf.current;
+          const there = key && new Set(before.map(key));
+          return [...before, ...(there ? page.items.filter((row) => !there.has(key(row))) : page.items)];
+        });
         setCursor(page.next_cursor ?? null);
         setLoading(false);
       },
@@ -81,6 +92,7 @@ export function usePaged<T>(
     return () => controller.current?.abort();
   }, [...deps, round, load]);
 
+  const reload = () => setRound((value) => value + 1);
   return {
     items: other ? undefined : items,
     problem: other ? null : problem,
@@ -89,7 +101,14 @@ export function usePaged<T>(
     showMore: () => {
       if (cursor !== null && !loading) load(cursor, true);
     },
-    reload: () => setRound((value) => value + 1),
+    reload,
+    add: (row: T) => {
+      if (!rowKey) throw new Error('usePaged needs rowKey to add a row');
+      // The first page is still on its way, asked for before there was this row.
+      if (items === undefined) return reload();
+      const key = rowKey(row);
+      setItems((before) => [row, ...(before ?? []).filter((item) => rowKey(item) !== key)]);
+    },
     replace: (row: T) => {
       if (!rowKey) throw new Error('usePaged needs rowKey to replace a row');
       const key = rowKey(row);

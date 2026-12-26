@@ -89,3 +89,30 @@ it('starts from the first page again after a refused reload, never from the seco
   await act(async () => result.current.showMore());
   expect(result.current).toMatchObject({ items: ['ana', 'bo'], more: false });
 });
+
+it('puts a new row on top without reading the list again, and never shows it twice', async () => {
+  const asked: (string | null)[] = [];
+  const read = async (cursor: string | null): Promise<Paged<string>> => {
+    asked.push(cursor);
+    return cursor === null ? { items: ['ana', 'bo'], next_cursor: '2' } : { items: ['cy', 'zoe'] };
+  };
+  const { result } = renderHook(() => usePaged(read, [], (row) => row));
+  await act(async () => undefined);
+  act(() => result.current.add('zoe'));
+  expect(result.current).toMatchObject({ items: ['zoe', 'ana', 'bo'], more: true, loading: false });
+  // Its page has it too.
+  await act(async () => result.current.showMore());
+  expect(result.current.items).toEqual(['zoe', 'ana', 'bo', 'cy']);
+  expect(asked).toEqual([null, '2']);
+});
+
+it('reads the list again for a new row that comes before the list has', async () => {
+  const answers: ((page: Paged<string>) => void)[] = [];
+  const read = () => new Promise<Paged<string>>((resolve) => answers.push(resolve));
+  const { result } = renderHook(() => usePaged(read, [], (row) => row));
+  act(() => result.current.add('zoe'));
+  await act(async () => answers[0]?.({ items: ['ana'] })); // asked before there was a zoe
+  expect(result.current.items).toBeUndefined();
+  await act(async () => answers[1]?.({ items: ['ana', 'zoe'] }));
+  expect(result.current.items).toEqual(['ana', 'zoe']);
+});
