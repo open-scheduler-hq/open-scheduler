@@ -1058,7 +1058,7 @@ ticks "Show archived types".
 
 **A project's budget** is a quota: on the project's type alone, `per: "workspace"`, `unit: "working_hours"`,
 `weight: "share"` (each booking counts by its share of the people's working hours) and `period: "none"`, with
-`on_exceed: "warn"`. The app's booking type page edits it as "Budget".
+`on_exceed: "warn"`. The app edits it as "Budget", in the type's row under "Booking types".
 
 ```python
 from open_scheduler.schemas import BookingPatch, BookingTypePatch

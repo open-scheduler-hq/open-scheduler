@@ -516,8 +516,8 @@ of their time, with a utilization strip that turns red above 100 %. In a workspa
   tentative, and "Hide tentative" in the filter hides them.
 - **"Archived"** retires a finished project: nobody can book it any more, the form and the filter stop offering it,
   and its bookings stay, still counted and editable. Untick it to bring the project back.
-- **"Budget"**, on a type's page, gives the project an hour budget: the hours its bookings may use in all, counted by
-  each booking's share of the people's working hours. The page shows what's booked and what's left, and going over
+- **"Budget"**, in a type's row, gives the project an hour budget: the hours its bookings may use in all, counted by
+  each booking's share of the people's working hours. Its dialog shows what's booked and what's left, and going over
   warns rather than refuses. The budget is a quota of the workspace, and its own page under "Quotas" has the rest.
 - **A project lead** makes, budgets and archives projects, which needs administering the workspace: give them the
   **Admin** preset role in that workspace alone. Someone who only books people onto projects needs **Planner**.
@@ -691,7 +691,9 @@ its roles stay, and it can be added again. **People**:
 - **Assignments**: every role given, to whom and where, filtered by where on the page; "Add an assignment" gives a
   role to a member, a group or everyone. The line under the role says what it allows there.
 
-**Advanced**, the scheduling screens under the products (their addresses are `/o/<organization>/admin/advanced/…`):
+**Advanced**, the scheduling screens under the products (their addresses are `/o/<organization>/admin/advanced/…`).
+Each lists what there is; "New …" and an entry's name open its form in a dialog over the list, which has an address of
+its own (`…/calendars/new`, `…/calendars/<id>`), so it can be linked to and the browser's Back closes it:
 
 - **Workspaces**: each workspace with its time zone, a product's marked with its product. "New workspace" makes one
   empty, from an installed template or from "A template file" (one exported here, say); the template's parameters
@@ -705,14 +707,17 @@ its roles stay, and it can be added again. **People**:
   - **Tree**: its entries, resources and groups, as the server keeps them (any entry can hold others: site → lab →
     instrument). Each entry's "Actions" rename a group, "Move up", "Move down", "Move into the entry above", "Move out"
     or "Remove" it (with everything under it; the resources themselves stay). Dragging an entry onto another puts it
-    before that one, onto "Into …" last inside one, onto "At the end" last at the top. A resource is added by name,
-    a group by its name, under the entry chosen in "Add under". The tree is read again after each change.
+    before that one, onto "Into …" last inside one, onto "At the end" last at the top. "Add resources" finds resources
+    by name and adds one or several at once, "Add a group" makes a group, each under the entry chosen in "Add under".
+    The tree is read again after each change.
   - **Booking types**: a type's name, color, what it blocks, what happens when it conflicts, its granularity ("Whole
     days", half days, a step of minutes or any time), whether it needs approval, its privacy (a private type shows
-    others only its label), its custom fields and its rules, from the rule kinds the server's plugins offer.
+    others only its label), its custom fields and its rules, from the rule kinds the server's plugins offer. "Budget" in
+    its row sets how many hours its bookings may use in all ([Projects](#projects)).
   - **Quotas**: a quota's booking types, unit, whose balance it keeps (the workspace's, each member's or each
-    resource's), period, allowance and what happens when it's exceeded. A quota's page shows its Balances on a day
-    (today in the workspace's zone at first), its grants and allowances, and "Compute usage again" from a date on.
+    resource's), period, allowance and what happens when it's exceeded. A quota has a page of its own: what it is set
+    to, with "Edit" for its form, its Balances on a day (today in the workspace's zone at first), its grants and
+    allowances, each added and changed in a dialog, and "Compute usage again" from a date on.
   - **Blocked periods**: the current and coming ones by start, the past ones folded below. A period is all day (its
     first and last day) or from a start to an end, in the workspace's zone, for every booking type or the chosen
     types, every entry or the chosen entries, and refuses or warns about a booking that falls in it.
@@ -736,8 +741,8 @@ its roles stay, and it can be added again. **People**:
   and its type's custom fields, with the plugins' editors.
 - **Calendars**: a calendar's parent and time zone; its working weeks (its own, each from a date on; the parent's; or
   "Open around the clock"); public holidays by country and region, with their categories, and "Move to a weekday
-  when it falls on a weekend"; exceptions, closed or with their hours, each counting as part of a working day. Under
-  the form, a month's working time day by day, with the reason a day is off.
+  when it falls on a weekend"; exceptions, closed or with their hours, each counting as part of a working day. "Working
+  hours" in a calendar's row shows a month's working time day by day, with the reason a day is off.
 
 **Integrations**:
 

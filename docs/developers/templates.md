@@ -122,9 +122,9 @@ The templates can't know your people, so some things are empty at first:
 - **Equipment:** each instrument's **Qualified users** (empty: anyone may book it) and **Responsible** (who approves
   its bookings), its Picture, and the **Approver** role for the staff who check things out and take them back.
 - **Staffing:** the **Planner** role for whoever allocates people, your projects as booking types (copy one, change
-  its name, client and color), and each one's budget on its type's page.
+  its name, client and color), and each one's budget with "Budget" in its row.
 
-The roles are on the workspace's **Roles** page; the fields on each resource's page in the organization's admin.
+The roles are on the workspace's **Roles** page; the fields in each resource's form in the organization's admin.
 
 ## Removing the samples
 
