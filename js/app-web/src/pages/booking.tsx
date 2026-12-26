@@ -17,6 +17,7 @@ import { StatusLine } from '../admin/status-line';
 import { unwrap } from '../api/problems';
 import { type ApiState, useApi } from '../api/use-api';
 import { useI18n, WordsProvider } from '../i18n/provider';
+import { useShell } from '../products/shell-data';
 import { productChangeButton, productWords, useProductOf } from '../products/words';
 import { decideBooking } from '../reads/decide';
 import { DecisionActions } from '../reads/decision-actions';
@@ -142,7 +143,8 @@ export function BookingPage() {
       <BookingView
         id={id}
         organization={org}
-        state={zoned && !known ? { ...state, loading: true } : state}
+        state={state}
+        zoneless={zoned !== null && !known}
         {...(shown !== undefined && shown !== own ? { zone: shown } : {})}
       />
     </WordsProvider>
@@ -153,6 +155,8 @@ function BookingView(props: {
   id: string;
   organization: string;
   state: ApiState<Awaited<ReturnType<typeof readBooking>>>;
+  /** Its product's zone isn't read yet, so its times can't be shown. */
+  zoneless: boolean;
   /** The product's zone its times are in, when it isn't the viewer's: the page names it. */
   zone?: string;
 }) {
@@ -161,6 +165,7 @@ function BookingView(props: {
   const { session } = useSignedIn();
   const product = useProductOf(state.data?.booking.workspace_id);
   const personless = product === 'products.leave';
+  const shell = useShell();
   const { library } = useClients();
   const [changed, setChanged] = useState<Booking | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -175,10 +180,19 @@ function BookingView(props: {
   // The decision's answer until a reread brings a version as new (the history comes with the reread).
   const read = data?.booking;
   const booking = changed?.id === id && (!read || changed.version > read.version) ? changed : read;
+  // While it's read again it stays: what was pressed keeps the focus.
+  const loading = props.zoneless || (state.loading && read?.id !== id);
+  // One's own leave that has started is HR's to cancel, as on My leave: it would give back days already taken.
+  const forHr =
+    personless &&
+    booking?.status === 'confirmed' &&
+    booking.booked_for === session.user.id &&
+    Date.parse(booking.start) <= Date.now() &&
+    shell?.shown.some((item) => item.workspace === booking.workspace_id && item.bookOthers) !== true;
   return (
     <Page {...bookingTitle(booking, data?.names, t, t('app.booking.title'))}>
       <StatusLine>{note}</StatusLine>
-      <Loaded loading={state.loading} problem={state.problem} reload={state.reload}>
+      <Loaded loading={loading} problem={state.problem} reload={state.reload}>
         {booking && data && (
           <Beside>
             <BookingCard>
@@ -207,6 +221,7 @@ function BookingView(props: {
                 canCancel={
                   (booking.status === 'requested' || booking.status === 'confirmed') &&
                   !booking.returned_at &&
+                  !forHr &&
                   (data.allowed === null || data.allowed.includes('cancel'))
                 }
                 change={productChangeButton(product, data.allowed, zone, {

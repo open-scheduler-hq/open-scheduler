@@ -4,9 +4,12 @@
  */
 import ErrorOutlineOutlined from '@mui/icons-material/ErrorOutlineOutlined';
 import WarningAmberOutlined from '@mui/icons-material/WarningAmberOutlined';
+import Button from '@mui/material/Button';
 import CircularProgress from '@mui/material/CircularProgress';
 import { styled } from '@mui/material/styles';
+import type { Problem } from '@open-scheduler/core';
 import { useI18n } from '../../i18n/provider';
+import { Notice } from '../../ui/notice';
 import { Tag } from '../../ui/tag';
 import type { PlanningProject } from './data';
 
@@ -20,6 +23,23 @@ export function ProjectState(props: { project: Pick<PlanningProject, 'status' | 
   if (archived) return <Tag>{t('app.planning.shared.status.archived')}</Tag>;
   const tones = { tentative: { tone: 'warning' }, active: { tone: 'success' }, done: {} } as const;
   return <Tag {...tones[status]}>{t(`app.planning.shared.status.${status}`)}</Tag>;
+}
+
+/** Why there is no "New allocation" yet: the people to plan couldn't be read. */
+export function PeopleFailed(props: { problem: Problem; reload(): void }) {
+  const { t, translator } = useI18n();
+  return (
+    <Notice
+      kind="error"
+      action={
+        <Button size="small" variant="text" onClick={props.reload}>
+          {t('app.retry')}
+        </Button>
+      }
+    >
+      {t('app.planning.schedule.peopleFailed')} {translator.formatProblem(props.problem)}
+    </Notice>
+  );
 }
 
 export interface CheckLine {

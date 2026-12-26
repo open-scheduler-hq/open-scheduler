@@ -2944,6 +2944,7 @@
   "app.planning.change.removeQuestion": "{name} ist an diesen Tagen dann nicht mehr für {project} eingeplant.",
   "app.planning.change.removeConfirm": "Ja, entfernen",
   "app.planning.change.removed": "Entfernt: {name}, {project}.",
+  "app.planning.change.gone": "Jemand anderes hat diese Zuteilung inzwischen entfernt.",
   "app.planning.reports.notYours": "Die Berichte der Planung sehen nur ihre Planer.",
   "app.planning.reports.period": "Zeitraum",
   "app.planning.reports.thisMonth": "Dieser Monat",

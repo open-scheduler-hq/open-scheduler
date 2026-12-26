@@ -394,6 +394,18 @@ describe('“New allocation” on a project’s page', () => {
     await waitFor(() => expect(api.planReads()).toBe(before + 1));
   });
 
+  it('says why it can’t yet when the people can’t be read, and reads them again', async () => {
+    const api = world({ held: PLANNER, more: { 'GET /api/v1/resources': () => refused(500, 'internal') } });
+    await open('bt-cosmos', api);
+    expect(await screen.findByText(/^The people couldn’t be loaded, so you can’t plan anyone yet\./)).toBeTruthy();
+    expect(buttons()).toHaveLength(0);
+    const reads = () => api.requests.filter((request) => request.path === '/api/v1/resources').length;
+    const before = reads();
+    // The first one is the notice's, under the title.
+    fireEvent.click(screen.getAllByRole('button', { name: 'Try again' })[0] as HTMLElement);
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
+  });
+
   it('is the next step too where no one is planned on it', async () => {
     const api = world({
       held: PLANNER,

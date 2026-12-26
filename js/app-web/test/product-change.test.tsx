@@ -67,7 +67,7 @@ describe('a product’s change button on a booking’s page', () => {
     const { reads } = open();
     fireEvent.click(await screen.findByRole('button', { name: 'Move it' }));
     expect(await screen.findByText('It is moved.')).toBeTruthy();
-    expect(await screen.findByText('Moved')).toBeTruthy(); // gone for a moment while the booking is read again
+    expect(screen.getByText('Moved')).toBeTruthy(); // at once: the page stays while the booking is read again
     await waitFor(() => expect(reads()).toBe(2));
   });
 

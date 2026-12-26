@@ -32,7 +32,7 @@ import { Notice } from '../../ui/notice';
 import { Tag } from '../../ui/tag';
 import { AllocateDialog, takesAllocations } from './allocate';
 import { type PlanningData, type PlanningProject, type PlanRow, usePlanPeople } from './data';
-import { Plain, ProjectState } from './parts';
+import { PeopleFailed, Plain, ProjectState } from './parts';
 import { AllProjects, datesText, ProjectForm, type ProjectsViewProps, useSaid } from './project-form';
 import { addDays, daysBetween, earlier, later, weekStartOf } from './weeks';
 
@@ -100,7 +100,8 @@ export function ProjectView(props: ProjectsViewProps & { id: string; waiting: bo
     props.reload();
   };
   const client = project.clientId === null ? undefined : data.clients.get(project.clientId);
-  const allocate = data.can.plan && takesAllocations(project) ? () => setAllocating(true) : undefined;
+  const takes = data.can.plan && takesAllocations(project);
+  const allocate = takes && !people.problem ? () => setAllocating(true) : undefined;
   const allocated = (said: string) => {
     setAllocating(false);
     changed(said);
@@ -119,6 +120,11 @@ export function ProjectView(props: ProjectsViewProps & { id: string; waiting: bo
       {project.archived && (
         <Box sx={{ mb: 1.5 }}>
           <Notice kind="info">{t('app.planning.project.archivedNote')}</Notice>
+        </Box>
+      )}
+      {takes && people.problem && (
+        <Box sx={{ mb: 1.5 }}>
+          <PeopleFailed problem={people.problem} reload={people.reload} />
         </Box>
       )}
       <Card sx={{ p: 2, mb: 4 }}>

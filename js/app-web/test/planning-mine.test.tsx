@@ -367,6 +367,26 @@ describe('what comes after these two weeks', () => {
     await waitFor(() => expect(titles()).toEqual(['Week of February 22', 'Week of March 1']));
   });
 
+  it('comes back to this week with one press, and names the year of another one', async () => {
+    await open(later(LATER));
+    for (let page = 0; page < 6; page += 1) fireEvent.click(screen.getByRole('button', { name: 'Earlier' }));
+    await waitFor(() => expect(titles()).toEqual(['Week of December 14, 2026', 'Week of December 21, 2026']));
+    fireEvent.click(screen.getByRole('button', { name: 'This week' }));
+    await waitFor(() => expect(titles()).toEqual(['This week', 'Next week']));
+  });
+
+  it('names nothing as next on weeks that are over', async () => {
+    const before = allocation('p-alice', COSMOS.id, '2027-03-02', '2027-03-04', 4);
+    const api = later([before, ...LATER]);
+    await open(api);
+    fireEvent.click(screen.getByRole('button', { name: 'Earlier' }));
+    await waitFor(() => expect(titles()).toEqual(['Week of February 22', 'Week of March 1']));
+    fireEvent.click(screen.getByRole('button', { name: 'Earlier' }));
+    await waitFor(() => expect(titles()).toEqual(['Week of February 8', 'Week of February 15']));
+    expect(screen.getAllByText('Nothing is planned for you.')).toHaveLength(2);
+    expect(screen.queryByText(/^Next: /)).toBeNull();
+  });
+
   it('never shows one page’s days under another’s titles', async () => {
     let answer: (response: Response) => void = () => undefined;
     const held = new Promise<Response>((resolve) => {

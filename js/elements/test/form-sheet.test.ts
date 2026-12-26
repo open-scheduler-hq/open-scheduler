@@ -122,4 +122,25 @@ describe('a view’s form for a booking that exists', () => {
     sheet.openOwn('b1');
     expect(sheet.isOpen).toBe(true);
   });
+
+  it('takes no part of the form for the second click of a double click, which opened it with its first', () => {
+    const save = document.createElement('button');
+    element.shadowRoot?.append(save);
+    const pressed = vi.fn();
+    save.addEventListener('click', pressed);
+    const press = (detail: number) => {
+      const init = { bubbles: true, cancelable: true, composed: true, detail };
+      const kept = save.dispatchEvent(new MouseEvent('mousedown', init));
+      save.dispatchEvent(new MouseEvent('click', init));
+      return kept;
+    };
+    sheet.openOwn('b1');
+    // Neither the press, which would give it the focus, nor the click.
+    expect(press(2)).toBe(false);
+    expect(pressed).not.toHaveBeenCalled();
+    // From then on the form takes every click, a double click on a word of a text too.
+    expect(press(1)).toBe(true);
+    expect(press(2)).toBe(true);
+    expect(pressed).toHaveBeenCalledTimes(2);
+  });
 });

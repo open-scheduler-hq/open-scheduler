@@ -2944,6 +2944,7 @@
   "app.planning.change.removeQuestion": "{name} is then no longer planned on {project} on these days.",
   "app.planning.change.removeConfirm": "Yes, remove it",
   "app.planning.change.removed": "Removed: {name} on {project}.",
+  "app.planning.change.gone": "Someone else removed this allocation in the meantime.",
   "app.planning.reports.notYours": "Only the plan’s planners see its reports.",
   "app.planning.reports.period": "Period",
   "app.planning.reports.thisMonth": "This month",

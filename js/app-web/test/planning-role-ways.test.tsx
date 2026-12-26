@@ -7,7 +7,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { page } from './admin';
 import { json } from './fake-api';
-import { ALLOCATIONS, MEMBER, OPEN_ROLE, PLANNER, type PlanningWorld, planningWorld } from './planning';
+import { ALLOCATIONS, MEMBER, OPEN_ROLE, PLAN_STATE, PLANNER, type PlanningWorld, planningWorld } from './planning';
 import { renderApp } from './render';
 
 const seen: { props: Record<string, unknown> } = { props: {} };
@@ -96,6 +96,13 @@ describe('an open role’s allocation', () => {
     fireEvent.click(dialog.getByRole('button', { name: 'Swap in a person' }));
     expect(await screen.findByRole('dialog', { name: 'Swap a person into Senior designer' })).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Change allocation' })).toBeNull());
+  });
+
+  it('a closed role’s doesn’t: a person is swapped into an open one only', async () => {
+    const roles = PLAN_STATE.roles.map((role) => ({ ...role, active_until: '2027-01-31' }));
+    await schedule({ plan: { roles } });
+    const dialog = await click(of(OPEN_ROLE.id));
+    expect(dialog.queryByRole('button', { name: 'Swap in a person' })).toBeNull();
   });
 
   it('a person’s doesn’t', async () => {

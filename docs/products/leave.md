@@ -144,11 +144,12 @@ Leave that counts against the allowance is taken off what is left as soon as it'
 My leave shows its working days under "Waiting", then under "Planned" once it's approved, and under "Taken" when the
 days are over.
 
-A request can be changed or withdrawn while it waits ("Change", "Withdraw"), and leave that hasn't started can be
-changed or cancelled ("Change", "Cancel leave"). "Change" opens the request form with the leave in it. Leave whose days
-or type change goes back for approval when its type needs one, and the form says so before it's saved; a changed note
-alone doesn't. Leave that has started is HR's to change, and so is approved leave that HR entered for someone who had
-no account then: My leave says "Ask HR to change this" there.
+A request can be changed or withdrawn while it waits ("Change", "Withdraw"), and approved leave can be changed, also
+once it has started: sick leave that lasts longer gets a later last day. Leave that hasn't started can be cancelled too
+("Cancel leave"). "Change" opens the request form with the leave in it. Leave whose days or type change goes back for
+approval when its type needs one, and the form says so before it's saved; a changed note alone doesn't. Leave that has
+started is HR's to cancel, since that gives back days already taken. Approved leave that HR entered for someone who had
+no account then is HR's to change: My leave says "Ask HR to change this" there.
 
 ## Pages
 

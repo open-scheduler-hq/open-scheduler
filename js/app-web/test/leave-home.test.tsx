@@ -117,19 +117,21 @@ describe('My leave', () => {
     ['en', 'Upcoming and waiting', 'Ask HR to change this'],
     ['de', 'Geplant und beantragt', 'Zum Ändern bitte an die Personalabteilung wenden'],
   ] as const)('says in %s whom to ask about approved leave with no button', async (language, name, ask) => {
-    const may: Record<string, string[]> = { 'b-mar': ['cancel'], 'b-apr': ['update'] };
+    const may: Record<string, string[]> = { 'b-mar': ['cancel'], 'b-apr': ['update'], 'b-may': ['update'] };
     const mar = { ...FEB, id: 'b-mar', start: '2027-02-28T23:00:00Z', end: '2027-03-02T23:00:00Z' };
     const apr = { ...FEB, id: 'b-apr', start: '2027-04-04T22:00:00Z', end: '2027-04-06T22:00:00Z' };
-    const items = [NOW_AWAY, JAN, FEB, mar, apr];
+    // It repeats, so Leave's form can't show it.
+    const repeats = { ...FEB, id: 'b-may', start: '2027-05-02T22:00:00Z', end: '2027-05-04T22:00:00Z', series_id: 's' };
+    const items = [NOW_AWAY, JAN, FEB, mar, apr, repeats];
     const allowed = Object.fromEntries(items.map((item) => [item.id, may[item.id] ?? []]));
     const more = { 'GET /api/v1/bookings': () => json({ items, next_cursor: null, allowed, users: [] }) };
     renderApp('/o/a/leave', world({ language, more }));
     const list = await screen.findByRole('list', { name });
-    // Not of leave that has started, nor of a request: only February's is approved, to come, and without a button.
+    // Not of leave that has started, nor of a request: only February's and May's are to come and without a button.
     const said = within(list)
       .getAllByRole('listitem')
       .map((row) => within(row).queryByText(ask) !== null);
-    expect(said).toEqual([false, false, true, false, false]);
+    expect(said).toEqual([false, false, true, false, false, true]);
   });
 
   it('withdraws after a question, says so and moves the focus to the next row', async () => {

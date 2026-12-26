@@ -74,9 +74,23 @@ export class FormSheet {
     else drawn?.discard();
   }
 
-  /** Opens the view's own form for a booking, without asking the page: the page wants it. */
+  /**
+   * Opens the view's own form for a booking, without asking the page: the page wants it. A page asks at the first click
+   * of a double click (`os-booking-click`), so the second one lands in the form: that one presses nothing.
+   */
   openOwn(bookingId: string): void {
-    if (!this.#sheet) this.#open({ bookingId });
+    if (this.#sheet) return;
+    this.#open({ bookingId });
+    const { root } = this.#host;
+    const begun = new AbortController();
+    const press = (event: Event) => {
+      // `detail` counts the clicks that follow each other: the first one in the form counts 1, from a keyboard 0.
+      if (!this.#sheet || (event as MouseEvent).detail < 2) return begun.abort();
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    for (const name of ['mousedown', 'click'])
+      root.addEventListener(name, press, { capture: true, signal: begun.signal });
   }
 
   #open(request: FormRequest, drawn?: Drawn): void {

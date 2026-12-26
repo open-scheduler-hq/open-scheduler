@@ -173,7 +173,8 @@ function Weeks(props: { workspace: string; data: PlanningData; own: string }) {
         if (value) values.set(dayIn(bucket.start, data.zone), value);
       });
       const found = { first, allocations, days: values, capacity: mine?.capacity ?? null };
-      if (isPlanned(found, data.zone)) return { ...found, next: null };
+      // On weeks that are over, what comes after them isn't next any more.
+      if (after <= thisWeek || isPlanned(found, data.zone)) return { ...found, next: null };
       // The server lists them in the order they were made.
       const [booking] = (await planned(to, dayStart(addDays(after, AHEAD), data.zone))).sort(
         (a, b) => Date.parse(a.start) - Date.parse(b.start),
@@ -182,12 +183,14 @@ function Weeks(props: { workspace: string; data: PlanningData; own: string }) {
       const start = booking ? dayIn(booking.start, data.zone) : after;
       return { ...found, next: booking ? { booking, day: later(start, after) } : null };
     },
-    [library, props.workspace, own, first, data],
+    [library, props.workspace, own, first, thisWeek, data],
   );
   const titleOf = (week: string) => {
     if (week === thisWeek) return t('app.planning.mine.thisWeek');
     if (week === addDays(thisWeek, 7)) return t('app.planning.mine.nextWeek');
-    const day = new Intl.DateTimeFormat(tag, { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(asDate(week));
+    const year = week.slice(0, 4) === today.slice(0, 4) ? {} : ({ year: 'numeric' } as const);
+    const named = new Intl.DateTimeFormat(tag, { day: 'numeric', month: 'long', ...year, timeZone: 'UTC' });
+    const day = named.format(asDate(week));
     return t('app.planning.mine.weekOf', { day });
   };
   // The weeks as they were read: while others are being read, these stay, under their own titles.
@@ -196,6 +199,7 @@ function Weeks(props: { workspace: string; data: PlanningData; own: string }) {
     <>
       <Box sx={{ mb: 2.5 }}>
         <Actions>
+          <Button onClick={() => setPage(0)}>{t('app.planning.mine.thisWeek')}</Button>
           <Button onClick={() => setPage(page - 1)}>{t('app.planning.mine.earlier')}</Button>
           <Button onClick={() => setPage(page + 1)}>{t('app.planning.mine.later')}</Button>
         </Actions>

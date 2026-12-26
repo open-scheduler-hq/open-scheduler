@@ -168,6 +168,17 @@ describe('on My leave', () => {
     expect(heldBy(form.getByLabelText(FORM_EN.last))).toBe('2027-01-21');
   });
 
+  it('changes leave that has started too, such as sick leave that lasts longer; cancelling it is HR’s', async () => {
+    const api = world({ bookings: [STARTED] });
+    renderApp('/o/a/leave', api);
+    const form = await open();
+    expect(screen.queryByRole('button', { name: 'Cancel leave', hidden: true })).toBeNull();
+    fireEvent.change(form.getByLabelText(FORM_EN.last), { target: { value: '2027-01-13' } });
+    fireEvent.click(form.getByRole('button', { name: FORM_EN.save }));
+    expect(await screen.findByText('Changed.')).toBeTruthy();
+    expect(changes(api)[0]?.body).toEqual({ end: '2027-01-13T23:00:00.000Z' });
+  });
+
   it('sends nothing when nothing was changed', async () => {
     const api = world();
     renderApp('/o/a/leave', api);
@@ -191,7 +202,6 @@ describe('on My leave', () => {
 
   it.each([
     ['the server doesn’t allow it', { allowed: ['cancel'] }],
-    ['it has started', { bookings: [STARTED] }],
     ['it repeats', { bookings: [{ ...WAITS, series_id: 's-1' }] }],
     [
       'it is several people’s',
@@ -272,6 +282,27 @@ describe('on the leave’s own page', () => {
     fireEvent.click(form.getByRole('button', { name: FORM_EN.save }));
     expect(await screen.findByText('This leave changed meanwhile. It now shows the latest state.')).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it.each([
+    ['not oneself', {}, false],
+    ['HR', { held: HR }, true],
+  ] satisfies [string, Options, boolean][])('lets %s cancel leave that has started', async (_, options, may) => {
+    renderApp('/o/a/bookings/b-started', world({ bookings: [STARTED], ...options }));
+    expect(await screen.findByRole('button', { name: 'Change' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Cancel leave' }) !== null).toBe(may);
+  });
+
+  it('keeps the page while it reads the leave again, and the focus on “Change”', async () => {
+    renderApp('/o/a/bookings/b-waits', world());
+    const form = await open();
+    fireEvent.change(form.getByLabelText(FORM_EN.note), { target: { value: 'Lisbon' } });
+    fireEvent.click(form.getByRole('button', { name: FORM_EN.save }));
+    expect(await screen.findByText('Changed.')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Change'));
+    await new Promise((done) => setTimeout(done, 100));
+    expect(document.activeElement?.textContent).toBe('Change');
   });
 
   it('offers no change where the server doesn’t allow it', async () => {

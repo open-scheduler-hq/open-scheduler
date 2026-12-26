@@ -54,6 +54,7 @@ import { AllocateDialog, ChangeDialog } from './allocate';
 import { awayTexts, useAway } from './away';
 import { type PlanningData, type PlanRow, usePlanning, usePlanPeople } from './data';
 import { OpenRoles } from './open-roles';
+import { PeopleFailed } from './parts';
 import { planningRegistry } from './words';
 
 type Drawn = CustomEvent<{ resources: string[]; start: Date; end: Date }>;
@@ -213,7 +214,7 @@ function Schedule(
     roleName: RefObject<HTMLInputElement | null>;
   },
 ) {
-  const { t, tag, translator } = useI18n();
+  const { t, tag } = useI18n();
   const { connection, products } = useClients();
   const { registry } = usePlugins(props.organization);
   const { data, workspace, asked, onAsked, onNobody } = props;
@@ -388,16 +389,7 @@ function Schedule(
       )}
       {data.can.plan && people.problem && (
         <Box sx={{ mb: 1.5 }}>
-          <Notice
-            kind="error"
-            action={
-              <Button size="small" variant="text" onClick={people.reload}>
-                {t('app.retry')}
-              </Button>
-            }
-          >
-            {t('app.planning.schedule.peopleFailed')} {translator.formatProblem(people.problem)}
-          </Notice>
+          <PeopleFailed problem={people.problem} reload={people.reload} />
         </Box>
       )}
       <StatusLine>{status}</StatusLine>

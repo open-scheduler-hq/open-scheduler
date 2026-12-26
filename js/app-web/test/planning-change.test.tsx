@@ -206,6 +206,23 @@ describe('saving a change', () => {
     expect((await dialog.findByRole('alert')).textContent).toBe('You can’t plan Alice.');
   });
 
+  it.each(['change', 'removal'] as const)(
+    'removed by someone else meanwhile: a %s says so on the page',
+    async (what) => {
+      const gone = () => refused(404, 'not_found');
+      const { dialog } = await change(ALICES, { answer: gone, more: { 'DELETE /api/v1/bookings/{booking_id}': gone } });
+      if (what === 'change') {
+        fireEvent.change(dialog.getByLabelText('Hours a day'), { target: { value: '8' } });
+        fireEvent.click(dialog.getByRole('button', { name: 'Save changes' }));
+      } else {
+        fireEvent.click(dialog.getByRole('button', { name: 'Remove allocation' }));
+        fireEvent.click(dialog.getByRole('button', { name: 'Yes, remove it' }));
+      }
+      expect(await screen.findByText('Someone else removed this allocation in the meantime.')).toBeTruthy();
+      expect(screen.queryByRole('dialog')).toBeNull();
+    },
+  );
+
   it('changed by someone else meanwhile: says so on the page, which reads it again', async () => {
     const { dialog } = await change(ALICES, { answer: () => refused(412, 'booking.stale') });
     fireEvent.change(dialog.getByLabelText('Hours a day'), { target: { value: '8' } });

@@ -158,8 +158,8 @@ A team member sees the plan and their own My schedule, and can't allocate.
 - **My schedule** shows each allocation's hours that day: its share of the person's day times that day's working
   hours, so 6 h a day of an 8-hour day shows 3 h on a 4-hour Friday. A day the Schedule's row shows over 100% says so
   in words, such as "10 h of 8 h: too much". Days off say "Day off"; a day away says "Away" and lists its projects
-  without hours. "Earlier" and "Later" go two weeks back and on. When nothing is planned in the two weeks shown, a line
-  says what comes next: "Next: Website relaunch, from Monday, March 8."
+  without hours. "Earlier" and "Later" go two weeks back and on, "This week" comes back. When nothing is planned in the
+  two weeks shown, a line says what comes next: "Next: Website relaunch, from Monday, March 8."
 - **A project's page** shows its client, status, days, budget used and left, "Who's on it" with their allocations,
   and "Hours by week". Planners plan someone on it with "New allocation", and edit and archive it there. An archived
   project says "Archived" as its status, takes no new allocations and keeps its old ones. An allocation's own page shows

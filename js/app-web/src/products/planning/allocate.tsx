@@ -283,16 +283,18 @@ function AllocateForm(props: AllocateProps) {
     }
   }
 
-  /** Whether `error` says someone else changed the allocation meanwhile; the page then says so instead of the form. */
+  /** Whether `error` says someone else changed or removed it meanwhile; the page then says so instead of the form. */
   const outdated = (error: unknown): boolean => {
     const { problem } = problemOf(error);
-    if (problem.status !== 412) return false;
-    props.onDone(translator.formatProblem(problem));
+    if (problem.status !== 412 && problem.status !== 404) return false;
+    props.onDone(problem.status === 404 ? t('app.planning.change.gone') : translator.formatProblem(problem));
     return true;
   };
 
   const holder = people.find((row) => row.id === held?.resource_id);
-  const swap = holder?.kind === 'role' && data.can.plan ? props.change?.onSwap : undefined;
+  // A closed role isn't among the open ones, which take a person.
+  const open = holder?.kind === 'role' && holder.activeUntil === null;
+  const swap = open && data.can.plan ? props.change?.onSwap : undefined;
   /** Whom and what the allocation is, whatever the form holds by now. */
   const kept = {
     name: holder?.name ?? '',

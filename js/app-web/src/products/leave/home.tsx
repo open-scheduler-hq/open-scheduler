@@ -504,11 +504,12 @@ function Upcoming(props: {
         const waits = waiting && type?.privacy === 'private' ? t('app.leave.home.waitsHr') : waitingText(waiting, t);
         const requested = booking.status === 'requested';
         const started = Date.parse(booking.start) <= Date.now();
-        // Leave that has started is HR's to change: cancelling it would give back days already taken.
+        // Leave that has started is HR's to cancel: it would give back days already taken. It can be changed, such as
+        // sick leave that lasts longer.
         const mayCancel = allowed.includes('cancel') && (requested || !started);
-        const mayChange = allowed.includes('update') && (requested || !started) && fitsForm(booking, data.zone);
+        const mayChange = allowed.includes('update') && fitsForm(booking, data.zone);
         // Such as leave HR entered before the person had an account: with no button, whom to ask.
-        const askHr = !requested && !started && !allowed.includes('cancel') && !allowed.includes('update');
+        const askHr = !requested && !started && !mayCancel && !mayChange;
         return (
           <Row key={booking.id} data-row={booking.id}>
             <DateTile start={booking.start} zone={data.zone} color={type?.color} />

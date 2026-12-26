@@ -32,8 +32,8 @@ differently there too: see the end of Changed, and Fixed.
 - **Equipment & rooms: Find & book has a search** by a part of an item's name or place, also in the API: `q` of
   `GET /equipment/find`.
 - **Leave can be changed**: "Change" on My leave and on the leave's page opens the request form with the leave in it, and
-  so does a click on it in the Team calendar. The form says when a change sends it back for approval. Approved leave
-  that isn't yours to change says whom to ask.
+  so does a click on it in the Team calendar, also once it has started. The form says when a change sends it back for
+  approval. Approved leave that isn't yours to change says whom to ask.
 - **"Report sick" on My leave** opens the form with sick leave for today.
 - **The Team calendar says who is off next week**, with the days, under who is off today.
 - **Resource planning: "New allocation"**, on the Schedule and on a project's page, plans someone without drawing. One
