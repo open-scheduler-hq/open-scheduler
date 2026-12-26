@@ -18,7 +18,6 @@ export const MembersPage = organization((pages) => pages.MembersPage);
 export const NewWebhookPage = organization((pages) => pages.NewWebhookPage);
 export const OrganizationAiPage = organization((pages) => pages.OrganizationAiPage);
 export const OrganizationPage = organization((pages) => pages.OrganizationPage);
-export const RolePage = organization((pages) => pages.RolePage);
 export const RolesPage = organization((pages) => pages.RolesPage);
 export const TenantPanelPage = organization((pages) => pages.TenantPanelPage);
 export const WebhookPage = organization((pages) => pages.WebhookPage);

@@ -3,7 +3,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { adminApi, memberOut, namesRoutes, ROLES, roleOut, sent } from './admin';
-import { wayBack } from './back';
 import { type Handler, json, problem, refused } from './fake-api';
 import { renderApp, sessionOut } from './render';
 
@@ -143,17 +142,23 @@ describe('the roles', () => {
     expect(await screen.findByText('The preset roles are up to date.')).toBeTruthy();
   });
 
-  it("make a role with core's and plugins' permissions, and open it", async () => {
+  it("make a role with core's and plugins' permissions over the list, which then shows it", async () => {
+    const roles = [...ROLES];
     const app = api({
-      'POST /api/v1/roles': (request) =>
-        json(roleOut({ id: 'r-new', ...(request.body as { name: string; permissions: string[] }) }), 201),
-      'GET /api/v1/roles/{role_id}': () => json(roleOut({ id: 'r-new', name: 'Desk' })),
+      'GET /api/v1/roles': () => json({ items: [...roles], next_cursor: null }),
+      'POST /api/v1/roles': (request) => {
+        const made = roleOut({ id: 'r-new', ...(request.body as { name: string; permissions: string[] }) });
+        roles.push(made);
+        return json(made, 201);
+      },
     });
     const rendered = renderApp('/o/a/admin/roles', app);
+    const table = await screen.findByRole('table', { name: 'Roles' });
     fireEvent.click(await screen.findByRole('button', { name: 'New role' }));
-    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Desk' } });
-    fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'The front desk' } });
-    const core = await screen.findByRole('group', { name: 'Scheduling' });
+    const dialog = await screen.findByRole('dialog', { name: 'New role' });
+    fireEvent.change(await within(dialog).findByLabelText('Name'), { target: { value: 'Desk' } });
+    fireEvent.change(within(dialog).getByLabelText('Description'), { target: { value: 'The front desk' } });
+    const core = await within(dialog).findByRole('group', { name: 'Scheduling' });
     fireEvent.click(within(core).getByRole('checkbox', { name: /^See workspaces/ }));
     // The handover permission has its own name and sentence.
     expect(
@@ -161,15 +166,20 @@ describe('the roles', () => {
         .getByRole('checkbox', { name: /^Hand loans over/ })
         .closest('label')?.textContent,
     ).toContain('Checks bookings out and takes them back');
-    const demo = screen.getByRole('group', { name: 'demo' });
+    const demo = within(dialog).getByRole('group', { name: 'demo' });
     fireEvent.click(await within(demo).findByRole('checkbox', { name: /Comment on bookings/ }));
-    const tickets = screen.getByRole('group', { name: 'tickets' });
+    const tickets = within(dialog).getByRole('group', { name: 'tickets' });
     expect(within(tickets).getByRole('checkbox', { name: /tickets\.close/ })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Create role' }));
-    await waitFor(() => expect(rendered.location()).toBe('/o/a/admin/roles/r-new'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create role' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(sent(app.requests, 'POST', '/api/v1/roles').map((request) => request.body)).toEqual([
       { name: 'Desk', description: 'The front desk', permissions: ['workspace.view', 'demo.comment'] },
     ]);
+    expect(rendered.location()).toBe('/o/a/admin/roles');
+    expect(screen.getByText('Desk was created.')).toBeTruthy();
+    expect(table.isConnected).toBe(true);
+    const link = await within(table).findByRole('link', { name: 'Desk' });
+    await waitFor(() => expect(document.activeElement).toBe(link));
   });
 
   it('show a taken name at the field and a refused permission at the permissions', async () => {
@@ -208,21 +218,61 @@ describe('the roles', () => {
   });
 });
 
-describe("a role's page", () => {
-  it('sends only what changed', async () => {
+describe('a role', () => {
+  const editor = (name: string) => screen.findByRole('dialog', { name: `Edit ${name}` });
+  /** The list under the dialog, which hides it from who can't see. */
+  const list = () => screen.getByRole('table', { name: 'Roles', hidden: true });
+
+  it('opens over the list from its row, at an address of its own, and Back closes it', async () => {
+    const rendered = renderApp('/o/a/admin/roles', api());
+    const table = await screen.findByRole('table', { name: 'Roles' });
+    const link = within(table).getByRole('link', { name: 'Lab lead' });
+    link.focus();
+    fireEvent.click(link);
+    const dialog = await editor('Lab lead');
+    expect(rendered.location()).toBe('/o/a/admin/roles/r-lab');
+    expect(table.isConnected).toBe(true);
+    await within(dialog).findByLabelText('Name');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(rendered.location()).toBe('/o/a/admin/roles');
+    expect(table.isConnected).toBe(true);
+    expect(document.activeElement).toBe(link);
+  });
+
+  it('sends only what changed, and the focus goes back to its row', async () => {
+    let lab = ROLES[2] as ReturnType<typeof roleOut>;
     const app = api({
-      'PATCH /api/v1/roles/{role_id}': (request) => json({ ...ROLES[2], ...(request.body as object) }),
+      'GET /api/v1/roles': () => json({ items: [ROLES[0], ROLES[1], lab], next_cursor: null }),
+      'PATCH /api/v1/roles/{role_id}': (request) => {
+        lab = { ...lab, ...(request.body as object) };
+        return json(lab);
+      },
     });
-    renderApp('/o/a/admin/roles/r-lab', app);
-    await screen.findByRole('heading', { name: 'Lab lead', level: 1 });
-    fireEvent.click(await screen.findByRole('checkbox', { name: /^Book for others/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(await screen.findByText('Saved.')).toBeTruthy();
+    const rendered = renderApp('/o/a/admin/roles/r-lab', app);
+    const dialog = await editor('Lab lead');
+    fireEvent.click(await within(dialog).findByRole('checkbox', { name: /^Book for others/ }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByText('Saved.')).toBeTruthy();
+    expect(rendered.location()).toBe('/o/a/admin/roles');
     expect(sent(app.requests, 'PATCH', '/api/v1/roles/r-lab').map((request) => request.body)).toEqual([
       { permissions: ['workspace.view', 'booking.book_any', 'booking.approve'] },
     ]);
-    // The saved form is drawn again, so the focus goes to what says it's saved.
-    await waitFor(() => expect(document.activeElement?.textContent).toBe('Saved.'));
+    const row = within(list()).getByRole('link', { name: 'Lab lead' }).closest('tr') as HTMLElement;
+    expect(await within(row).findByText('3 permissions')).toBeTruthy();
+    await waitFor(() => expect(row.contains(document.activeElement)).toBe(true));
+  });
+
+  it('sends nothing when nothing was changed, and says so', async () => {
+    const app = api();
+    renderApp('/o/a/admin/roles/r-lab', app);
+    const dialog = await editor('Lab lead');
+    await within(dialog).findByLabelText('Name');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByText('Nothing changed.')).toBeTruthy();
+    expect(sent(app.requests, 'PATCH', '/api/v1/roles/r-lab')).toEqual([]);
   });
 
   it("shows the last admin's refusal when tenant.admin leaves the only role giving it", async () => {
@@ -230,15 +280,15 @@ describe("a role's page", () => {
       '/o/a/admin/roles/r-admin',
       api({ 'PATCH /api/v1/roles/{role_id}': () => refused(409, 'role_assignment.last_admin') }),
     );
-    await screen.findByRole('heading', { name: 'Admin', level: 1 });
-    fireEvent.click(await screen.findByRole('checkbox', { name: /^Administer the organization/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect((await screen.findByRole('alert')).textContent).toBeTruthy();
+    const dialog = await editor('Admin');
+    fireEvent.click(await within(dialog).findByRole('checkbox', { name: /^Administer the organization/ }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toBeTruthy();
     expect(screen.queryByText('Saved.')).toBeNull();
   });
 
   it("lists where it's assigned, by whom and where", async () => {
-    renderApp(
+    const rendered = renderApp(
       '/o/a/admin/roles/r-lab',
       api({
         'GET /api/v1/role-assignments': (request) => {
@@ -260,16 +310,19 @@ describe("a role's page", () => {
         },
       }),
     );
-    const table = await screen.findByRole('table', { name: 'Assigned to' });
+    const dialog = await editor('Lab lead');
+    const table = await within(dialog).findByRole('table', { name: 'Assigned to' });
     const rows = within(table).getAllByRole('row').slice(1);
     expect(rows.map((row) => [...row.querySelectorAll('td')].map((cell) => cell.textContent))).toEqual([
       ['Crew', 'Lab'],
       ['Bob', 'Whole organization'],
       ['Former member', "A workspace you can't see"],
     ]);
-    expect(screen.getByRole('link', { name: 'Manage assignments' }).getAttribute('href')).toBe(
-      '/o/a/admin/assignments',
-    );
+    // The way to the assignments asks first when something was changed here.
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: /^Book for others/ }));
+    fireEvent.click(within(dialog).getByRole('link', { name: 'Manage assignments' }));
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(rendered.location()).toBe('/o/a/admin/assignments'));
   });
 
   it("says when a role is still assigned and can't be deleted, and deletes one that isn't", async () => {
@@ -277,30 +330,42 @@ describe("a role's page", () => {
     const rendered = renderApp(
       '/o/a/admin/roles/r-lab',
       api({
+        'GET /api/v1/roles': () => json({ items: inUse ? ROLES : ROLES.slice(0, 2), next_cursor: null }),
         'DELETE /api/v1/roles/{role_id}': () =>
           inUse ? refused(409, 'role.in_use') : new Response(null, { status: 204 }),
       }),
     );
-    await screen.findByRole('heading', { name: 'Lab lead', level: 1 });
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete role' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Yes, delete Lab lead' }));
-    expect((await screen.findByRole('alert')).textContent).toMatch(/still assigned/);
+    const dialog = await editor('Lab lead');
+    const press = async () => {
+      fireEvent.click(await within(dialog).findByRole('button', { name: 'Delete role' }));
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Yes, delete Lab lead' }));
+    };
+    await press();
+    expect((await within(dialog).findByRole('alert')).textContent).toMatch(/still assigned/);
     inUse = false;
-    fireEvent.click(screen.getByRole('button', { name: 'Delete role' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Yes, delete Lab lead' }));
-    await waitFor(() => expect(rendered.location()).toBe('/o/a/admin/roles'));
+    // What was changed goes with it: nothing asks.
+    fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: 'Lab' } });
+    await press();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(rendered.location()).toBe('/o/a/admin/roles');
+    await waitFor(() => expect(within(list()).queryByRole('link', { name: 'Lab lead' })).toBeNull());
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Lab lead was deleted.'));
   });
 
-  it('asks about deleting a preset role by the name the page shows', async () => {
+  it('asks about deleting a preset role by the name the list shows', async () => {
     renderApp('/o/a/admin/roles/r-member', api({}, { session: german }));
-    await screen.findByRole('heading', { name: 'Mitglied', level: 1 });
-    fireEvent.click(await screen.findByRole('button', { name: 'Rolle löschen' }));
-    expect(screen.getByRole('button', { name: 'Ja, Mitglied löschen' })).toBeTruthy();
+    const dialog = await screen.findByRole('dialog', { name: 'Mitglied bearbeiten' });
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Rolle löschen' }));
+    expect(within(dialog).getByRole('button', { name: 'Ja, Mitglied löschen' })).toBeTruthy();
   });
 
-  it('says when the role is gone', async () => {
-    renderApp('/o/a/admin/roles/r-gone', api());
-    expect(await screen.findByText("This role doesn't exist any more.")).toBeTruthy();
-    expect(wayBack('Back to Roles')).toBe('/o/a/admin/roles');
+  it('says when the role is gone, over the list', async () => {
+    const rendered = renderApp('/o/a/admin/roles/r-gone', api());
+    const dialog = await screen.findByRole('dialog', { name: 'Edit role' });
+    expect(await within(dialog).findByText("This role doesn't exist any more.")).toBeTruthy();
+    expect(within(dialog).queryByRole('button', { name: 'Save' })).toBeNull();
+    fireEvent.click(within(dialog).getAllByRole('button', { name: 'Close' })[0] as HTMLElement);
+    await waitFor(() => expect(rendered.location()).toBe('/o/a/admin/roles'));
+    expect(within(await screen.findByRole('table', { name: 'Roles' })).getAllByRole('link')).toHaveLength(3);
   });
 });

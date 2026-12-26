@@ -7,6 +7,7 @@ import type { Schemas } from '@open-scheduler/core';
 import { useI18n } from '../i18n/provider';
 import { keyOrText } from '../plugins/load';
 import { FieldGroup } from '../ui/field';
+import { FormColumns, FormPart } from '../ui/form-columns';
 import { ADMINISTER } from './administrators';
 import { ChoiceLine, ChoiceList } from './choices';
 import { RowFrame } from './editor-row';
@@ -105,31 +106,37 @@ export function roleAllows(
   return `${allows} ${t(locations ? 'app.assignments.notMembers' : 'app.assignments.notOrganization')}`;
 }
 
+/** The core's in the first column where there is room for two, the plugins' in the second. */
 export function PermissionBoxes(props: { permissions: readonly PermissionOut[]; defaultValues: readonly string[] }) {
   const { t } = useI18n();
+  const [first, ...rest] = permissionGroups(props.permissions);
+  const frame = (group: PermissionGroup) => (
+    <RowFrame key={group.plugin ?? ''}>
+      <legend>{group.plugin ?? t('app.roles.corePermissions')}</legend>
+      <ChoiceList>
+        {group.permissions.map((permission) => {
+          const text = permissionText(t, permission);
+          return (
+            <ChoiceLine
+              key={permission.name}
+              kind="checkbox"
+              name="permissions"
+              value={permission.name}
+              label={text.label}
+              hint={text.hint ?? undefined}
+              defaultChecked={props.defaultValues.includes(permission.name)}
+            />
+          );
+        })}
+      </ChoiceList>
+    </RowFrame>
+  );
   return (
     <FieldGroup name="permissions" legend={t('app.roles.permissions')}>
-      {permissionGroups(props.permissions).map((group) => (
-        <RowFrame key={group.plugin ?? ''}>
-          <legend>{group.plugin ?? t('app.roles.corePermissions')}</legend>
-          <ChoiceList>
-            {group.permissions.map((permission) => {
-              const text = permissionText(t, permission);
-              return (
-                <ChoiceLine
-                  key={permission.name}
-                  kind="checkbox"
-                  name="permissions"
-                  value={permission.name}
-                  label={text.label}
-                  hint={text.hint ?? undefined}
-                  defaultChecked={props.defaultValues.includes(permission.name)}
-                />
-              );
-            })}
-          </ChoiceList>
-        </RowFrame>
-      ))}
+      <FormColumns>
+        {first && <FormPart>{frame(first)}</FormPart>}
+        {rest.length > 0 && <FormPart>{rest.map(frame)}</FormPart>}
+      </FormColumns>
     </FieldGroup>
   );
 }

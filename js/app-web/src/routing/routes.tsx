@@ -41,7 +41,6 @@ import {
   ResourcesPage,
   ResourceTypePage,
   ResourceTypesPage,
-  RolePage,
   RolesPage,
   TenantPanelPage,
   TreePage,
@@ -179,8 +178,7 @@ export function AppRoutes() {
               <Route path="members" element={tenant(<MembersPage />)} />
               <Route path="groups" element={tenant(<GroupsPage />)} />
               <Route path="groups/:group" element={tenant(<GroupPage />)} />
-              <Route path="roles" element={tenant(<RolesPage />)} />
-              <Route path="roles/:role" element={tenant(<RolePage />)} />
+              <Route path="roles/:role?" element={tenant(<RolesPage />)} />
               <Route path="assignments" element={tenant(<AssignmentsPage />)} />
               <Route path="advanced" element={<Navigate to="workspaces" replace />} />
               <Route path="products" element={tenant(<AdminProductsPage />)} />

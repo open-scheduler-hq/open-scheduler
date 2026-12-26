@@ -1,33 +1,33 @@
 /**
- * A role (`/o/<id>/admin/roles/<role>`): its name, description and permissions, saved as
- * only what changed (a permission of a plugin removed since stays as it is); where it's assigned, to whom; deleting
- * it once it isn't assigned any more.
+ * A role's dialogs over the list of roles: a new one from core's and plugins' permissions; and one that is there
+ * (`/o/<id>/admin/roles/<role>`), of which only what changed is saved (a permission of a plugin removed since stays as
+ * it is), with where it's assigned, to whom, and deleting it once it isn't assigned any more.
  */
+import Typography from '@mui/material/Typography';
 import type { Problem } from '@open-scheduler/core';
-import { useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { useId, useState } from 'react';
+import { Link, useParams } from 'react-router';
 import { problemOf, unwrap } from '../api/problems';
 import { useApi } from '../api/use-api';
 import { usePaged } from '../api/use-paged';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
-import { BackLink } from '../ui/back-link';
 import { Field, TextAreaField } from '../ui/field';
-import { Form } from '../ui/form';
+import { FormColumns } from '../ui/form-columns';
+import { FormDialog, useDialogDone } from '../ui/form-dialog';
 import { Loaded, ShowMore } from '../ui/loaded';
-import { Page } from '../ui/page';
+import { checked } from './checkboxes';
 import { DeleteZone } from './delete-zone';
-import { AdminList, useFocusLater } from './list';
+import { AdminList } from './list';
 import { principalName, type RoleAssignmentOut, type RoleOut, readAdminNames, roleName, scopeName } from './names';
-import { Part } from './part';
-import { PermissionBoxes } from './permissions';
+import { PermissionBoxes, type PermissionOut } from './permissions';
 import { adminNotes, refusalText, useRereadOnForbidden } from './refusal';
-import { permissionsOf, ROLE_FIELDS, useRolePermissions } from './roles';
-import { StatusLine } from './status-line';
 
 export const ASSIGNMENTS_PAGE = 50;
 
-/** What changed between `role` and the form, as the PATCH takes it. */
+const ROLE_FIELDS = { 'role.name_taken': 'name' } as const;
+
+/** What changed between `role` and the form, as the PATCH takes it; `shown`: the permissions the form has. */
 export function roleChanges(
   role: RoleOut,
   data: FormData,
@@ -38,113 +38,157 @@ export function roleChanges(
   if (name !== role.name) changes.name = name;
   const description = String(data.get('description') ?? '').trim();
   if (description !== (role.description ?? '')) changes.description = description || null;
-  const permissions = permissionsOf(data, shown, role.permissions);
+  // Those of a plugin removed since aren't in the form, and stay.
+  const permissions = [...checked(data, 'permissions'), ...role.permissions.filter((item) => !shown.includes(item))];
   const same =
     permissions.length === role.permissions.length && permissions.every((item) => role.permissions.includes(item));
   if (!same) changes.permissions = permissions;
   return changes;
 }
 
-export function RolePage() {
-  const { t, translator } = useI18n();
-  const clients = useClients();
-  const { library } = clients;
-  const { org = '', role: id = '' } = useParams();
-  const navigate = useNavigate();
+function useRolePermissions() {
+  const { library } = useClients();
+  return useApi((signal) => unwrap(library.GET('/v1/roles/permissions', { signal })), [library]);
+}
+
+function RoleFields(props: { role?: RoleOut; permissions: readonly PermissionOut[] }) {
+  const { t } = useI18n();
+  const { role } = props;
+  return (
+    <>
+      <FormColumns>
+        <Field name="name" label={t('app.roles.name')} required autoComplete="off" defaultValue={role?.name} />
+        <TextAreaField
+          name="description"
+          label={t('app.roles.description')}
+          rows={2}
+          defaultValue={role?.description ?? ''}
+        />
+      </FormColumns>
+      <PermissionBoxes permissions={props.permissions} defaultValues={role?.permissions ?? []} />
+    </>
+  );
+}
+
+export function NewRole(props: { onClose(): void; onMade(role: RoleOut): void }) {
+  const { t } = useI18n();
+  const { library } = useClients();
+  const permissions = useRolePermissions();
+  const create = async (data: FormData) => {
+    const description = String(data.get('description') ?? '').trim();
+    props.onMade(
+      await unwrap(
+        library.POST('/v1/roles', {
+          body: {
+            name: String(data.get('name') ?? '').trim(),
+            ...(description ? { description } : {}),
+            permissions: checked(data, 'permissions'),
+          },
+        }),
+      ),
+    );
+  };
+  return (
+    <FormDialog
+      title={t('app.roles.new')}
+      submit={t('app.roles.create')}
+      maxWidth="md"
+      reading={permissions}
+      codeFields={ROLE_FIELDS}
+      notes={adminNotes(t)}
+      onClose={props.onClose}
+      onSubmit={create}
+    >
+      <RoleFields permissions={permissions.data ?? []} />
+    </FormDialog>
+  );
+}
+
+export function EditRole(props: {
+  id: string;
+  /** The roles of the list: this one has its name there. */
+  roles: readonly RoleOut[];
+  onClose(): void;
+  /** `role`: as it is now; null when nothing was changed. */
+  onSaved(role: RoleOut | null): void;
+  onDeleted(name: string): void;
+}) {
+  const { t } = useI18n();
+  const { library } = useClients();
+  const { id, roles } = props;
   const role = useApi(
     (signal) => unwrap(library.GET('/v1/roles/{role_id}', { params: { path: { role_id: id } }, signal })),
     [library, id],
   );
   useRereadOnForbidden(role.problem);
   const permissions = useRolePermissions();
-  const [note, setNote] = useState<string | null>(null);
-  const [refusal, setRefusal] = useState<Problem | null>(null);
-  const statusLine = useRef<HTMLParagraphElement>(null);
-  const later = useFocusLater();
+  const known = role.data ?? roles.find((item) => item.id === id);
+  const name = known && roleName(t, known, roles);
 
-  if (role.problem?.status === 404) {
-    return (
-      <Page title={t('app.admin.roles')}>
-        <BackLink to={`/o/${org}/admin/roles`}>{t('app.roles.all')}</BackLink>
-        <p>{t('app.roles.gone')}</p>
-      </Page>
-    );
-  }
-
-  const shown = (permissions.data ?? []).map((permission) => permission.name);
   const save = async (data: FormData) => {
     if (!role.data) return;
+    const shown = (permissions.data ?? []).map((permission) => permission.name);
     const changes = roleChanges(role.data, data, shown);
-    if (Object.keys(changes).length === 0) {
-      setNote(t('app.admin.unchanged'));
-      return;
-    }
-    setNote(null);
-    await unwrap(library.PATCH('/v1/roles/{role_id}', { params: { path: { role_id: id } }, body: changes }));
-    setNote(t('app.admin.saved'));
-    // The form is drawn again from the reread role: the focus goes to what says it's saved.
-    later(() => statusLine.current?.focus());
-    role.reload();
+    if (Object.keys(changes).length === 0) return props.onSaved(null);
+    props.onSaved(
+      await unwrap(library.PATCH('/v1/roles/{role_id}', { params: { path: { role_id: id } }, body: changes })),
+    );
   };
 
+  return (
+    <FormDialog
+      title={name === undefined ? t('app.roles.edit') : t('app.editNamed', { name })}
+      submit={t('app.save')}
+      maxWidth="md"
+      reading={{
+        loading: role.loading || permissions.loading,
+        problem: role.problem ?? permissions.problem,
+        reload: () => {
+          role.reload();
+          permissions.reload();
+        },
+      }}
+      gone={role.problem?.status === 404 && t('app.roles.gone')}
+      codeFields={ROLE_FIELDS}
+      notes={adminNotes(t)}
+      onClose={props.onClose}
+      onSubmit={save}
+    >
+      {role.data && (
+        <>
+          <RoleFields role={role.data} permissions={permissions.data ?? []} />
+          <Assignments role={role.data} />
+          <DeleteRole id={id} name={name ?? ''} onDeleted={props.onDeleted} />
+        </>
+      )}
+    </FormDialog>
+  );
+}
+
+function DeleteRole(props: { id: string; name: string; onDeleted(name: string): void }) {
+  const { t, translator } = useI18n();
+  const { library } = useClients();
+  const { id, name } = props;
+  const done = useDialogDone();
+  const [refusal, setRefusal] = useState<Problem | null>(null);
   const remove = async () => {
     setRefusal(null);
     try {
       await unwrap(library.DELETE('/v1/roles/{role_id}', { params: { path: { role_id: id } } }));
-      navigate(`/o/${org}/admin/roles`);
+      props.onDeleted(name);
+      done();
     } catch (error) {
       const found = problemOf(error);
       if (!found.handled) setRefusal(found.problem);
     }
   };
-
   return (
-    <Page title={role.data ? roleName(t, role.data, []) : t('app.admin.roles')}>
-      <BackLink to={`/o/${org}/admin/roles`}>{t('app.roles.all')}</BackLink>
-      <Loaded
-        loading={(role.loading && !role.data) || (permissions.loading && !permissions.data)}
-        problem={role.problem ?? permissions.problem}
-        reload={() => {
-          role.reload();
-          permissions.reload();
-        }}
-      >
-        {role.data && (
-          <>
-            <StatusLine ref={statusLine}>{note}</StatusLine>
-            <Form
-              key={role.data.updated_at}
-              onSubmit={save}
-              submit={t('app.save')}
-              codeFields={ROLE_FIELDS}
-              notes={adminNotes(t)}
-            >
-              <Field
-                name="name"
-                label={t('app.roles.name')}
-                required
-                autoComplete="off"
-                defaultValue={role.data.name}
-              />
-              <TextAreaField
-                name="description"
-                label={t('app.roles.description')}
-                rows={2}
-                defaultValue={role.data.description ?? ''}
-              />
-              <PermissionBoxes permissions={permissions.data ?? []} defaultValues={role.data.permissions} />
-            </Form>
-            <Assignments role={role.data} />
-            <DeleteZone
-              label={t('app.roles.delete')}
-              confirm={t('app.roles.deleteConfirm', { name: roleName(t, role.data, []) })}
-              refusal={refusal && refusalText(translator, refusal)}
-              onDelete={() => void remove()}
-            />
-          </>
-        )}
-      </Loaded>
-    </Page>
+    <DeleteZone
+      label={t('app.roles.delete')}
+      confirm={t('app.roles.deleteConfirm', { name })}
+      refusal={refusal && refusalText(translator, refusal)}
+      onDelete={() => void remove()}
+    />
   );
 }
 
@@ -154,6 +198,7 @@ function Assignments(props: { role: RoleOut }) {
   const clients = useClients();
   const { library } = clients;
   const { org = '' } = useParams();
+  const headingId = useId();
   const names = useApi(
     (signal) => readAdminNames(clients, signal, { members: true, groups: true, workspaces: true }),
     [clients],
@@ -171,7 +216,10 @@ function Assignments(props: { role: RoleOut }) {
   );
   const known = names.data;
   return (
-    <Part title={t('app.roles.assigned')}>
+    <section aria-labelledby={headingId}>
+      <Typography variant="h3" id={headingId} sx={{ mt: 1 }}>
+        {t('app.roles.assigned')}
+      </Typography>
       <Loaded
         loading={(paged.loading && !paged.items) || (names.loading && !names.data)}
         problem={paged.problem ?? names.problem}
@@ -202,9 +250,7 @@ function Assignments(props: { role: RoleOut }) {
         )}
         <ShowMore more={paged.more} loading={paged.loading} onMore={paged.showMore} />
       </Loaded>
-      <p>
-        <Link to={`/o/${org}/admin/assignments`}>{t('app.roles.manage')}</Link>
-      </p>
-    </Part>
+      <Link to={`/o/${org}/admin/assignments`}>{t('app.roles.manage')}</Link>
+    </section>
   );
 }

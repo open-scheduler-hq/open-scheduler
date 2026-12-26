@@ -8,6 +8,5 @@ export { OrganizationPage } from '../organization';
 export { OrganizationAiPage } from '../organization-ai';
 export { AdminPluginsPage, TenantPanelPage } from '../plugins';
 export { AdminProductsPage } from '../products';
-export { RolePage } from '../role';
 export { RolesPage } from '../roles';
 export { NewWebhookPage, WebhookPage, WebhooksPage } from '../webhooks';
