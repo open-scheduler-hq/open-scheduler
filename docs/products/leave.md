@@ -78,7 +78,7 @@ the sidebar.
 - **Teams, job roles and skills** are lists you keep under People → "Teams, job roles and skills". When an import
   names a team the list doesn't have yet, its check offers to add it.
 - **Locations** (in the sidebar) are where people work. Each has its own public holidays (a country and region), time
-  zone and working week. Setup made the first one from your company. A person works their
+  zone, working week and company days off. Setup made the first one from your company. A person works their
   location's week unless their page in People gives them a "Working week" of their own, as a part-timer has. A
   working week isn't private: colleagues see it on the person's page, as the calendar's shading shows it anyway.
 - **Someone who leaves.** Set their Left date: after that day they're hidden from the calendars, and People shows them
@@ -208,7 +208,9 @@ Leave's Settings are for HR and the organization's admins. Each section saves on
   allowance); "Carry over what is left to the next year", at most how many days (empty: all that is left), and when
   carried-over days expire. Changing the first month asks first, since balances move to the new leave year at once.
 - **Blocked periods.** Days when leave is refused, or allowed with a warning: for everyone or chosen teams and people,
-  and for every leave type or chosen ones. Times are in the company's time zone.
+  and for every leave type or chosen ones. Times are in the company's time zone. A day on which the company is closed
+  belongs to the location instead: Locations → "Edit" → "Company days off and special hours" → "Add a day off". Then
+  nobody needs leave for it.
 
 ## How allowances count
 

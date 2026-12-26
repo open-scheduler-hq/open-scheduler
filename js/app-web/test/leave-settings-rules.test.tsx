@@ -273,6 +273,32 @@ describe('Most of a team away at once', () => {
 });
 
 describe('Blocked periods', () => {
+  it.each([
+    [
+      'en',
+      'Blocked periods',
+      'Is the company closed that day? Enter it as a day off at the location, so that nobody needs leave.',
+      'Locations',
+    ],
+    [
+      'de',
+      'Gesperrte Zeiträume',
+      'Ist der Betrieb an dem Tag geschlossen? Tragen Sie ihn beim Standort als freien Tag ein, dann braucht niemand Urlaub.',
+      'Standorte',
+    ],
+  ] as const)('say in %s where a day belongs on which the company is closed', async (language, title, text, link) => {
+    const view = renderApp('/o/a/leave/settings', world({ language, can: ['products.location_write'] }));
+    const part = await section(title);
+    expect(part.getByText((_, element) => element?.textContent === `${text} ${link}`)).toBeTruthy();
+    expect((await part.findByRole('link', { name: link })).getAttribute('href')).toBe('/o/a/locations');
+    view.unmount();
+    // Without the way there for who may not change locations.
+    renderApp('/o/a/leave/settings', world({ language }));
+    const other = await section(title);
+    expect(other.getByText(text)).toBeTruthy();
+    expect(other.queryByRole('link')).toBeNull();
+  });
+
   const period = {
     id: 'p-close',
     workspace_id: LEAVE_WORKSPACE,

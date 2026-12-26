@@ -84,7 +84,7 @@ export function LocationForm(props: {
         onChange={() => setChosen(true)}
       />
       <WeekEditor name="weeks" defaultValue={location?.weeks ?? [OFFICE_WEEK]} />
-      <ExceptionsEditor defaultValue={location?.days_off ?? []} />
+      <ExceptionsEditor words="app.locations" defaultValue={location?.days_off ?? []} />
     </Form>
   );
 }

@@ -5,8 +5,10 @@
 import AddOutlined from '@mui/icons-material/AddOutlined';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
+import MuiLink from '@mui/material/Link';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
+import { Link } from 'react-router';
 import {
   atDays,
   blockedPeriodBody,
@@ -20,6 +22,7 @@ import { unwrap } from '../../api/problems';
 import type { BlockedPeriodIn, BlockedPeriodOut, BlockedPeriodPatch } from '../../api/types';
 import { useApi } from '../../api/use-api';
 import { useI18n } from '../../i18n/provider';
+import { canWriteLocations } from '../../people/directory';
 import { EntryText, Rows, Wide } from '../../reads/rows';
 import { useClients } from '../../session/session';
 import { ConfirmButton } from '../../ui/confirm-button';
@@ -29,6 +32,7 @@ import { Form } from '../../ui/form';
 import { Hint } from '../../ui/hint';
 import { Loaded } from '../../ui/loaded';
 import { Section, useStatus } from '../parts/section';
+import { useShell } from '../shell-data';
 import type { SectionProps } from './data';
 import { LeaveDays } from './days';
 import { EntryName } from './parts';
@@ -38,6 +42,7 @@ export function BlockedSection(props: Omit<SectionProps, 'reload'>) {
   const { library } = useClients();
   const { workspace } = props;
   const { zone } = props.data;
+  const shell = useShell();
   const status = useStatus();
   const [editing, setEditing] = useState<string | 'new' | null>(null);
   const read = useApi(
@@ -161,6 +166,17 @@ export function BlockedSection(props: Omit<SectionProps, 'reload'>) {
     <Section title={t('app.leave.settings.blocked')} status={status}>
       <Box sx={{ mb: 2 }}>
         <Hint>{t('app.leave.settings.blockedHint')}</Hint>
+        <Hint sx={{ mt: 0.5 }}>
+          {t('app.leave.settings.blockedClosed')}
+          {shell && canWriteLocations(shell.directory) && (
+            <>
+              {' '}
+              <MuiLink component={Link} to={`/o/${encodeURIComponent(shell.organization)}/locations`}>
+                {t('app.locations.title')}
+              </MuiLink>
+            </>
+          )}
+        </Hint>
       </Box>
       <Loaded loading={read.loading && !read.data} problem={read.problem} reload={read.reload}>
         {coming.length === 0 ? <Empty title={t('app.blocked.none')} /> : list(coming)}

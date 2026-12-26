@@ -87,8 +87,13 @@ const NAME_LINE = {
   [TOUCH]: { '& > legend': { lineHeight: { xs: `${CONTROL_TOUCH}px`, sm: 'inherit' } } },
 };
 
-export function ExceptionsEditor(props: { defaultValue: readonly CalendarExceptionIn[] }) {
+/** `words`: whose texts name the list, its rows and their buttons: a calendar's exceptions, or a location's days off. */
+export function ExceptionsEditor(props: {
+  defaultValue: readonly CalendarExceptionIn[];
+  words?: 'app.calendars' | 'app.locations';
+}) {
   const { t } = useI18n();
+  const { words = 'app.calendars' } = props;
   const [rows, setRows] = useState<Row[]>(() =>
     props.defaultValue.map((item) => ({
       id: fresh(),
@@ -104,11 +109,11 @@ export function ExceptionsEditor(props: { defaultValue: readonly CalendarExcepti
     setRows((current) => current.map((row) => (row.id === id ? update(row) : row)));
 
   return (
-    <FieldGroup name="exceptions" legend={t('app.calendars.exceptions')} hint={t('app.calendars.exceptionsHint')}>
+    <FieldGroup name="exceptions" legend={t(`${words}.exceptions`)} hint={t('app.calendars.exceptionsHint')}>
       {rows.map((row, index) => {
         const at = `exceptions.${index}`;
         return (
-          <FieldGroup key={row.id} name={at} legend={t('app.calendars.exceptionRow', { n: index + 1 })} sx={FRAMED}>
+          <FieldGroup key={row.id} name={at} legend={t(`${words}.exceptionRow`, { n: index + 1 })} sx={FRAMED}>
             <DayField
               name={`${at}.start_date`}
               label={t('app.calendars.firstDay')}
@@ -180,7 +185,7 @@ export function ExceptionsEditor(props: { defaultValue: readonly CalendarExcepti
               }}
             />
             <Button onClick={() => setRows((current) => current.filter((item) => item.id !== row.id))}>
-              {t('app.calendars.removeException')}
+              {t(`${words}.removeException`)}
             </Button>
           </FieldGroup>
         );
@@ -193,7 +198,7 @@ export function ExceptionsEditor(props: { defaultValue: readonly CalendarExcepti
           ])
         }
       >
-        {t('app.calendars.addException')}
+        {t(`${words}.addException`)}
       </Button>
     </FieldGroup>
   );

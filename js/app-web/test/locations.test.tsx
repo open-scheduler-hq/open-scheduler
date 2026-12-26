@@ -140,7 +140,7 @@ describe('locations', () => {
     await choose(await form.findByRole('combobox', { name: 'Land (Feiertage)' }), 'Österreich');
     const friday = within(form.getByRole('group', { name: 'Freitag' }));
     await setTime(friday.getByLabelText('Ende'), '14:30');
-    fireEvent.click(form.getByRole('button', { name: 'Ausnahme hinzufügen' }));
+    fireEvent.click(form.getByRole('button', { name: 'Freien Tag hinzufügen' }));
     await setDay(form.getByLabelText('Erster Tag', { selector: '[role="group"]' }), '2027-05-07');
     fireEvent.click(form.getByRole('button', { name: 'Hinzufügen' }));
     await waitFor(() => expect(sent(api, 'POST')).toHaveLength(1));
@@ -170,6 +170,29 @@ describe('locations', () => {
     await waitFor(() => expect(sent(api, 'PATCH')).toHaveLength(1));
     expect(sent(api, 'PATCH')[0]?.path).toBe(`${LOCATIONS_PATH}/${BERLIN}`);
     expect(sent(api, 'PATCH')[0]?.body).toEqual({ name: 'Berlin HQ', region: 'BE' });
+  });
+
+  it.each([
+    ['en', 'Edit', 'Company days off and special hours', 'Add a day off', 'Day off 1', 'Remove day off'],
+    [
+      'de',
+      'Bearbeiten',
+      'Betriebsfreie Tage und besondere Zeiten',
+      'Freien Tag hinzufügen',
+      'Freier Tag 1',
+      'Freien Tag entfernen',
+    ],
+  ] as const)('names the company’s days off in %s', async (language, edit, title, add, row, remove) => {
+    const session = { ...sessionOut(), user: { ...sessionOut().user, locale: language } };
+    renderApp('/o/a/locations', world(WRITER, { 'GET /api/app/v1/session': () => json(session) }));
+    await screen.findByRole('heading', { level: 2, name: 'Berlin' });
+    fireEvent.click(await within(rowOf('Berlin')).findByRole('button', { name: edit }));
+    const days = within(await screen.findByRole('group', { name: title }));
+    fireEvent.click(days.getByRole('button', { name: add }));
+    const first = within(days.getByRole('group', { name: row }));
+    fireEvent.click(first.getByRole('button', { name: remove }));
+    expect(days.queryByRole('group', { name: row })).toBeNull();
+    expect(days.queryByText(/exception|ausnahme/i)).toBeNull();
   });
 
   it('keeps the country and region when the list of countries can’t be read', async () => {
