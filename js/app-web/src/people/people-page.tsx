@@ -324,7 +324,15 @@ export function PeoplePage() {
           <CheckboxField name="former" label={t('app.people.showFormer')} onChange={setFormer} />
         </Box>
       </PeopleFilters>
-      {result && <InviteSummary result={result} names={names} sending={sending} onAgain={(ids) => void invite(ids)} />}
+      {result && (
+        <InviteSummary
+          organization={org}
+          result={result}
+          names={names}
+          sending={sending}
+          onAgain={(ids) => void invite(ids)}
+        />
+      )}
       {inviting && people.length > 0 && (
         <Selection>
           <FormControlLabel
@@ -416,9 +424,13 @@ const Selection = styled('div')({
   backgroundColor: 'var(--mui-palette-background-side)',
 });
 
+/** What the person's own page can put right. */
+const EMAIL_REASONS: ReadonlySet<string> = new Set(['no_email', 'email_invalid']);
+
 const REASONS = ['no_email', 'email_invalid', 'linked', 'invited', 'not_found'] as const;
 
 function InviteSummary(props: {
+  organization: string;
   result: Invited;
   names: ReadonlyMap<string, string>;
   sending: boolean;
@@ -437,21 +449,35 @@ function InviteSummary(props: {
           <Spoken>
             <p>{t('app.people.invitedCount', { count: result.invited.length })}</p>
             {result.invited.length > 0 && status.smtp === false && <p>{t('app.people.noEmail')}</p>}
-            {others.length > 0 && (
-              <Lines>
-                {others.map((item) => (
-                  <li key={item.person_id}>{t(`app.people.skip.${item.reason}`, { name: name(item.person_id) })}</li>
-                ))}
-              </Lines>
-            )}
           </Spoken>
         </div>
+        {others.length > 0 && (
+          <Lines>
+            {others.map((item) => (
+              <li key={item.person_id}>
+                <span role="status">
+                  <Spoken>{t(`app.people.skip.${item.reason}`, { name: name(item.person_id) })}</Spoken>
+                </span>
+                {/* Beside the message, not in it: it can be pressed from the first moment. */}
+                {EMAIL_REASONS.has(item.reason) && (
+                  <>
+                    {' '}
+                    <Link
+                      to={`/o/${encodeURIComponent(props.organization)}/people/${encodeURIComponent(item.person_id)}`}
+                    >
+                      {t(`app.people.skip.${item.reason}.fix`)}
+                    </Link>
+                  </>
+                )}
+              </li>
+            ))}
+          </Lines>
+        )}
         {limited.length > 0 && (
           <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 12px', mt: 0.5 }}>
             <span role="status">
               <Spoken>{t('app.people.limit', { count: limited.length })}</Spoken>
             </span>
-            {/* Beside the message, not in it: it can be pressed from the first moment. */}
             <Button size="small" disabled={props.sending} onClick={() => props.onAgain(limited)}>
               {t('app.people.inviteAgain')}
             </Button>

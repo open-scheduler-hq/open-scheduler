@@ -271,7 +271,10 @@ describe('inviting from the list', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Invite 2 people' }));
     const status = await screen.findByText('Invited 1.');
     expect(status.closest('[role="status"]')).toBeTruthy();
-    expect(screen.getByText('Bo: no Email.')).toBeTruthy();
+    const line = screen.getByText('Bo has no email address.').closest('li') as HTMLElement;
+    expect(within(line).getByRole('link', { name: 'Add it on their page' }).getAttribute('href')).toBe(
+      '/o/a/people/p-bo',
+    );
     const sent = api.requests.find((request) => request.method === 'POST');
     expect(sent?.body).toEqual({ person_ids: ['p-ana', 'p-bo'] });
   });
