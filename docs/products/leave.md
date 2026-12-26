@@ -55,7 +55,8 @@ Change it under Settings → Leave year.
 
 When you press "Add", Leave makes its pages, its two roles and the leave types, and everyone in the organization
 becomes an Employee in Leave. At the first run, the next step is People. Afterwards the organization's admins see a
-"Getting started" line over My leave, with what is still to do, until they press "Hide this list".
+"Getting started" line over My leave, with what is still to do, until all of it is done or they press "Hide this
+list".
 
 Under Admin → Products you can also switch Leave off ("Switch off" hides its pages from everyone and keeps its data;
 "Switch on" brings them back) or delete it ("Delete the product's data", after you type its name). Deleting removes

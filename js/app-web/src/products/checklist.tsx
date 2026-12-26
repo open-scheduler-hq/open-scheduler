@@ -1,8 +1,9 @@
 /**
  * The setup checklist on a product's home page (M10 spec §8.1), for the organization's admins until they put it away:
  * "Invite people" (done once the organization has a second member) and "Try it with sample data" (done once the sample
- * organization is there; shown only to those who may make it, when a product is offered). The products' own parts
- * add their items later.
+ * organization is there; shown only to those who may make it, when a product is offered). Once everything on it is
+ * done it goes by itself, for good, as if put away: later visits neither ask nor show it for a moment. The products'
+ * own parts add their items later.
  */
 import CheckCircleRounded from '@mui/icons-material/CheckCircleRounded';
 import RadioButtonUncheckedRounded from '@mui/icons-material/RadioButtonUncheckedRounded';
@@ -10,7 +11,7 @@ import Button from '@mui/material/Button';
 import MuiLink from '@mui/material/Link';
 import { styled } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { unwrap } from '../api/problems';
 import { useApi } from '../api/use-api';
@@ -84,11 +85,11 @@ export function Checklist(props: { organization: string }) {
   const [dismissed, setDismissed] = useState(() =>
     checklistDismissed(browserStorage(), session.user.id, props.organization),
   );
-  if (!shell?.tenantAdmin || dismissed) return null;
-  const dismiss = () => {
+  const dismiss = useCallback(() => {
     dismissChecklist(browserStorage(), session.user.id, props.organization);
     setDismissed(true);
-  };
+  }, [session.user.id, props.organization]);
+  if (!shell?.tenantAdmin || dismissed) return null;
   return <ChecklistItems organization={props.organization} onDismiss={dismiss} />;
 }
 
@@ -100,12 +101,19 @@ function ChecklistItems(props: { organization: string; onDismiss(): void }) {
     [app, props.organization],
   );
   const sample = useApi((signal) => unwrap(app.GET('/v1/sample-organization', { signal })), [app]);
-  if (members.loading || sample.loading) return null;
-  const base = `/o/${encodeURIComponent(props.organization)}`;
   const invited = (members.data?.items.length ?? 0) > 1;
   const offersSample = sample.data?.may_create === true && sample.data.offered;
   // Done once it's there: theirs, or someone else's they'd ask to join.
   const tried = sample.data?.member === true || (sample.data?.admins.length ?? 0) > 0;
+  const left = !invited || (offersSample && !tried);
+  // A read that failed says nothing about its step.
+  const done = !left && !!members.data && !!sample.data;
+  const { onDismiss } = props;
+  useEffect(() => {
+    if (done) onDismiss();
+  }, [done, onDismiss]);
+  if (members.loading || sample.loading || !left) return null;
+  const base = `/o/${encodeURIComponent(props.organization)}`;
   return (
     <Place>
       <Started aria-labelledby="checklist-title">
@@ -122,7 +130,7 @@ function ChecklistItems(props: { organization: string; onDismiss(): void }) {
             </Step>
           )}
         </ul>
-        <Button size="small" variant="text" onClick={props.onDismiss}>
+        <Button size="small" variant="text" onClick={onDismiss}>
           {t('app.checklist.dismiss')}
         </Button>
       </Started>

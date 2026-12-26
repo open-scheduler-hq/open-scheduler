@@ -9,7 +9,7 @@ import type { ProductStateOut, WizardQuestionOut } from '../src/api/types';
 import { readAnswers } from '../src/products/wizard';
 import { organizationOut } from './admin';
 import { choose, chosen, mouse, setDay } from './controls';
-import { json } from './fake-api';
+import { type Handler, json } from './fake-api';
 import { renderApp } from './render';
 import { DESKS, productOut, world } from './shelf';
 
@@ -386,5 +386,59 @@ describe('the start page', () => {
     fireEvent.click(within(list).getByRole('button', { name: 'Hide this list' }));
     expect(screen.queryByRole('region', { name: 'Getting started' })).toBeNull();
     expect(window.localStorage.getItem('os.checklist.u-alice.a')).toBe('dismissed');
+  });
+
+  describe('the checklist', () => {
+    const MEMBERS = 'GET /api/app/v1/organization/members';
+    const SAMPLE = 'GET /api/app/v1/sample-organization';
+    const members = (count: number) => () =>
+      json({
+        items: ['u-alice', 'u-bob'].slice(0, count).map((id) => ({ id, email: `${id}@x.example`, display_name: id })),
+        next_cursor: null,
+      });
+    const sample = (member: boolean) => () =>
+      json({ id: null, member, admins: [], may_create: true, offered: true, incomplete: false });
+    const list = () => screen.queryByRole('region', { name: 'Getting started' });
+    const open = (more: Record<string, Handler>) => {
+      const api = world({ tenantAdmin: true, more });
+      const app = renderApp('/o/a/p/shelf.desks', api);
+      const asked = () =>
+        api.requests.filter((request) => /\/(members|sample-organization)$/.test(request.path)).length;
+      return { ...app, asked };
+    };
+    const ready = async (asked: () => number) => {
+      await screen.findByRole('heading', { level: 1 });
+      await waitFor(() => expect(asked()).toBe(2));
+      await others();
+    };
+
+    it('stays with a tick at what is done while something is left', async () => {
+      open({ [MEMBERS]: members(2), [SAMPLE]: sample(false) });
+      const shown = await screen.findByRole('region', { name: 'Getting started' });
+      expect(within(shown).getByText('(done)').closest('li')?.textContent).toContain('Invite people');
+      expect(within(shown).getByRole('link', { name: 'Try it with sample data' })).toBeTruthy();
+      expect(window.localStorage.getItem('os.checklist.u-alice.a')).toBeNull();
+    });
+
+    it('goes by itself once everything on it is done, and isn’t asked about again', async () => {
+      const first = open({ [MEMBERS]: members(2), [SAMPLE]: sample(true) });
+      await ready(first.asked);
+      expect(list()).toBeNull();
+      expect(window.localStorage.getItem('os.checklist.u-alice.a')).toBe('dismissed');
+      first.unmount();
+      const later = open({ [MEMBERS]: members(2), [SAMPLE]: sample(true) });
+      await screen.findByRole('heading', { level: 1 });
+      await others();
+      expect([list(), later.asked()]).toEqual([null, 0]);
+    });
+
+    it('isn’t put away for good by an answer that failed', async () => {
+      const first = open({ [MEMBERS]: members(2), [SAMPLE]: () => json({}, 503) });
+      await ready(first.asked);
+      expect(window.localStorage.getItem('os.checklist.u-alice.a')).toBeNull();
+      first.unmount();
+      open({ [MEMBERS]: members(2), [SAMPLE]: sample(false) });
+      expect(await screen.findByRole('region', { name: 'Getting started' })).toBeTruthy();
+    });
   });
 });
