@@ -23,6 +23,10 @@ The app is built with React and [MUI](https://mui.com/material-ui/), only MUI's 
 
 - **Use the shared parts.** A page draws no `<button>`, `<input>`, `<select>`, `<textarea>`, `<table>`, `<dialog>` or
   `<details>` of the browser's; only `src/ui` does. If two pages need something new, it goes into `src/ui`.
+- **A word that says what something is, or how it stands, is a `Tag`** (`src/ui/tag.tsx`): grey, or in a tone where it's
+  good, needs a look or has failed, or `primary` where it should stand out, such as today; `strong` only for what
+  someone must act on now, such as an overdue loan. A booking's status is a `StatusChip`, which is one. MUI's `Chip`
+  itself is for what can be pressed or taken away, holds a picture, or counts.
 - **Take values from the theme**, such as `text.secondary` or `divider`. A color written into a page is wrong in the
   other mode.
 - **A new look for an element** (`<os-timeline>` and the others) starts as an optional `--os-*` property in
@@ -37,6 +41,7 @@ The app is built with React and [MUI](https://mui.com/material-ui/), only MUI's 
 | Check | What it refuses | Runs with |
 |---|---|---|
 | `js/app-web/test/no-bare-controls.test.ts` | A control of the browser's outside `src/ui` | `just test` |
+| `js/app-web/test/small-labels.test.tsx` | A `Chip` in a file that isn't on the test's short list, with the reason why it's no `Tag` | `just test` |
 | `js/app-web/test/theme.test.tsx`, `elements-css.test.ts` | Text and edges that are too faint, in light or dark; a property the guide doesn't name | `just test` |
 | `js/app-web/check-size.ts` | A first page of more than 560 KB, compressed | `just app-web`, at the end of the build |
 | `js/e2e/tests-app/every-page.spec.ts` | On every page, in light and dark, on a desktop and 320 px wide: faint text, a control without a name, a page wider than the screen, Tab in the wrong order | `just e2e-app` |

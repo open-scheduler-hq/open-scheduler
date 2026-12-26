@@ -8,7 +8,6 @@ import WorkspacePremiumOutlined from '@mui/icons-material/WorkspacePremiumOutlin
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Card from '@mui/material/Card';
-import Chip from '@mui/material/Chip';
 import MuiLink from '@mui/material/Link';
 import Skeleton from '@mui/material/Skeleton';
 import { styled } from '@mui/material/styles';
@@ -18,6 +17,7 @@ import { Link } from 'react-router';
 import type { components } from '../../api/products-schema';
 import { useI18n } from '../../i18n/provider';
 import { Empty } from '../../ui/empty';
+import { Tag } from '../../ui/tag';
 import { productBase } from '../addresses';
 import type { EquipmentData } from './data';
 import { IconLine, ItemPicture, PlaceLine, toneOf } from './parts';
@@ -267,13 +267,20 @@ function State(props: { item: FoundItem; hold: Hold }) {
       item.capacity > 1
         ? t('app.equipment.find.someFree', { left: item.left, capacity: item.capacity })
         : t('app.equipment.find.free');
-    return <Chip size="small" variant="outlined" color="success" icon={<CheckCircleOutlineRounded />} label={label} />;
+    return (
+      <Tag tone="success" icon={<CheckCircleOutlineRounded />}>
+        {label}
+      </Tag>
+    );
   }
   if (hold === 'qualification') {
-    const label = t('app.equipment.find.needsQualification');
-    return <Chip size="small" variant="outlined" color="warning" icon={<WorkspacePremiumOutlined />} label={label} />;
+    return (
+      <Tag tone="warning" icon={<WorkspacePremiumOutlined />}>
+        {t('app.equipment.find.needsQualification')}
+      </Tag>
+    );
   }
-  return <Chip size="small" variant="outlined" label={t(`app.equipment.find.${hold}`)} />;
+  return <Tag>{t(`app.equipment.find.${hold}`)}</Tag>;
 }
 
 /**

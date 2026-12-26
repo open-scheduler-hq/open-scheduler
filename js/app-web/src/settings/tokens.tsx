@@ -5,7 +5,6 @@
  */
 import Button from '@mui/material/Button';
 import Card from '@mui/material/Card';
-import Chip from '@mui/material/Chip';
 import { styled } from '@mui/material/styles';
 import type { Problem } from '@open-scheduler/core';
 import { fromWallClock } from '@open-scheduler/core';
@@ -26,6 +25,7 @@ import { Loaded } from '../ui/loaded';
 import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
 import { ShownOnce } from '../ui/shown-once';
+import { Tag } from '../ui/tag';
 import { timeAgo } from '../ui/when';
 import { useConfirm } from './confirm';
 import { SettingText } from './row';
@@ -133,13 +133,7 @@ export function TokensPage() {
                 <li key={item.id}>
                   <SettingText
                     title={item.name}
-                    chip={
-                      <Chip
-                        size="small"
-                        variant="outlined"
-                        label={t(item.read_only ? 'app.tokens.readOnly' : 'app.tokens.mayChange')}
-                      />
-                    }
+                    chip={<Tag>{t(item.read_only ? 'app.tokens.readOnly' : 'app.tokens.mayChange')}</Tag>}
                   >
                     <span>{item.organization_name}</span>
                     <code>osat_{item.hint}…</code>

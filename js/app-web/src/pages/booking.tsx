@@ -8,7 +8,6 @@
  */
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
-import Chip from '@mui/material/Chip';
 import { styled } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
 import type { ApiClient, Booking, BookingAction, BookingType, Messages, User } from '@open-scheduler/core';
@@ -32,6 +31,7 @@ import { Empty } from '../ui/empty';
 import { Loaded } from '../ui/loaded';
 import { Page } from '../ui/page';
 import { Quote } from '../ui/quote';
+import { Tag } from '../ui/tag';
 import { NotFound } from './not-found';
 
 export const HISTORY_PAGE = 200;
@@ -183,9 +183,7 @@ function BookingView(props: {
             <BookingCard>
               <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
                 <StatusChip status={booking.status} />
-                {booking.tentative === true && (
-                  <Chip size="small" variant="outlined" label={t('app.booking.tentative')} />
-                )}
+                {booking.tentative === true && <Tag tone="warning">{t('app.booking.tentative')}</Tag>}
                 {props.zone && (
                   <Typography variant="body2" sx={{ color: 'text.secondary' }}>
                     {t('app.booking.zone', { zone: props.zone })}

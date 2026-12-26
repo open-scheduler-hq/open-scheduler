@@ -16,7 +16,6 @@ import PersonAddOutlined from '@mui/icons-material/PersonAddOutlined';
 import UploadFileOutlined from '@mui/icons-material/UploadFileOutlined';
 import Button from '@mui/material/Button';
 import Card from '@mui/material/Card';
-import Chip from '@mui/material/Chip';
 import List from '@mui/material/List';
 import ListItem from '@mui/material/ListItem';
 import ListItemButton from '@mui/material/ListItemButton';
@@ -44,6 +43,7 @@ import { Form } from '../ui/form';
 import { Loaded } from '../ui/loaded';
 import { Page, Readable } from '../ui/page';
 import { Steps } from '../ui/steps';
+import { Tag } from '../ui/tag';
 
 const STEPS = ['company', 'products', 'people'] as const;
 type Step = (typeof STEPS)[number];
@@ -181,13 +181,9 @@ function ProductsStep(props: { onDone(): void }) {
                 description={keyOrText(t, product.description)}
               >
                 {product.added ? (
-                  <Chip
-                    size="small"
-                    color="success"
-                    variant="outlined"
-                    icon={<CheckOutlined />}
-                    label={t('app.start.added')}
-                  />
+                  <Tag tone="success" icon={<CheckOutlined />}>
+                    {t('app.start.added')}
+                  </Tag>
                 ) : (
                   <Button color="primary" startIcon={<AddOutlined />} onClick={() => setAdding(product.id)}>
                     {t('app.products.add')}

@@ -8,7 +8,6 @@
  */
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import Chip from '@mui/material/Chip';
 import MuiLink from '@mui/material/Link';
 import Typography from '@mui/material/Typography';
 import { principalSource } from '@open-scheduler/core';
@@ -35,6 +34,7 @@ import { Form } from '../../ui/form';
 import { Loaded, ShowMore } from '../../ui/loaded';
 import { Notice } from '../../ui/notice';
 import { Page, Readable } from '../../ui/page';
+import { Tag } from '../../ui/tag';
 import type { BuiltinPageProps } from '../builtin';
 import { type SectionStatus, useStatus } from '../parts/section';
 import { InEquipmentZone } from './book';
@@ -409,7 +409,10 @@ function Until(props: { row: Qualification; today: string | null }) {
     <>
       {t('app.equipment.qualifications.until', { day: formatDay(until, tag) })}
       {props.today !== null && until < props.today && (
-        <Chip size="small" variant="outlined" label={t('app.equipment.qualifications.ended')} sx={{ ml: 1 }} />
+        <>
+          {' '}
+          <Tag>{t('app.equipment.qualifications.ended')}</Tag>
+        </>
       )}
     </>
   );

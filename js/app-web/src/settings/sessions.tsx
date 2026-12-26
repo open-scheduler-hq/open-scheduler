@@ -3,7 +3,6 @@
  * and which is this one; "Sign out" ends another, "Sign out everywhere else" all the others, each after asking.
  */
 import Box from '@mui/material/Box';
-import Chip from '@mui/material/Chip';
 import type { Problem } from '@open-scheduler/core';
 import { useState } from 'react';
 import { problemOf, unwrap } from '../api/problems';
@@ -15,6 +14,7 @@ import { ConfirmButton } from '../ui/confirm-button';
 import { Loaded } from '../ui/loaded';
 import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
+import { Tag } from '../ui/tag';
 import { timeAgo } from '../ui/when';
 import { SettingText } from './row';
 
@@ -91,11 +91,7 @@ export function SessionsPage() {
             <li key={item.id} aria-label={device(item.user_agent)}>
               <SettingText
                 title={device(item.user_agent)}
-                chip={
-                  item.current && (
-                    <Chip size="small" variant="outlined" color="success" label={t('app.sessions.current')} />
-                  )
-                }
+                chip={item.current && <Tag tone="success">{t('app.sessions.current')}</Tag>}
               >
                 {item.address && <span>{item.address}</span>}
                 <span>{t('app.sessions.lastSeen', { when: timeAgo(item.last_seen_at, tag, zone) })}</span>

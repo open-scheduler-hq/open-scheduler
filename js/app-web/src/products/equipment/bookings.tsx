@@ -8,7 +8,6 @@
 import WorkspacePremiumOutlined from '@mui/icons-material/WorkspacePremiumOutlined';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import Chip from '@mui/material/Chip';
 import Typography from '@mui/material/Typography';
 import type { ApiClient, BookingAction } from '@open-scheduler/core';
 import { type ReactNode, useId } from 'react';
@@ -26,6 +25,7 @@ import { useClients, useSignedIn } from '../../session/session';
 import { Empty } from '../../ui/empty';
 import { Loaded } from '../../ui/loaded';
 import { Page, Readable } from '../../ui/page';
+import { Tag } from '../../ui/tag';
 import { formatWhen } from '../../ui/when';
 import { productBase } from '../addresses';
 import type { BuiltinPageProps } from '../builtin';
@@ -179,16 +179,11 @@ function BookingRows(props: { rows: MyRow[]; data: EquipmentData; organization: 
         const out = isOut(row);
         const late = booking.overdue === true || Date.parse(booking.end) <= Date.now();
         const due = out ? (
-          <Chip
-            size="small"
-            color={late ? 'error' : 'default'}
-            variant={late ? 'filled' : 'outlined'}
-            label={t(late ? 'app.equipment.bookings.overdueSince' : 'app.equipment.bookings.dueBack', {
+          <Tag wrap {...(late ? { tone: 'error', strong: true } : {})}>
+            {t(late ? 'app.equipment.bookings.overdueSince' : 'app.equipment.bookings.dueBack', {
               when: moment.format(new Date(booking.end)),
             })}
-            // On the narrowest phones it takes a second line rather than losing its end.
-            sx={{ height: 'auto', minHeight: 24, '& .MuiChip-label': { whiteSpace: 'normal', py: '2px' } }}
-          />
+          </Tag>
         ) : null;
         const title = titleOf(row, props.data, t('app.names.unknown'));
         return (

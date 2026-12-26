@@ -3,12 +3,12 @@
  * stands under it, a chip with its state and its actions at the right, which wrap under the title on a phone.
  */
 import Box from '@mui/material/Box';
-import Chip from '@mui/material/Chip';
 import MuiLink from '@mui/material/Link';
 import { styled } from '@mui/material/styles';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { useI18n } from '../i18n/provider';
+import { Tag } from '../ui/tag';
 
 export const Rows = styled('ul')(({ theme }) => {
   const { palette } = theme.vars ?? theme;
@@ -73,23 +73,9 @@ function toneOf(status: string): (typeof TONES)[keyof typeof TONES] | null {
   return status in TONES ? TONES[status as keyof typeof TONES] : null;
 }
 
-/** A booking's status, in its colour on a tint of it: readable in light and dark. */
+/** A booking's status, as a `Tag` in its colour. */
 export function StatusChip(props: { status: string }) {
   const { t } = useI18n();
   const tone = toneOf(props.status);
-  return (
-    <Chip
-      size="small"
-      label={t(`app.status.${props.status}`)}
-      sx={(theme) => {
-        const { palette } = theme.vars ?? theme;
-        return tone
-          ? {
-              backgroundColor: `color-mix(in srgb, ${palette[tone].main} 14%, transparent)`,
-              color: `color-mix(in srgb, ${palette[tone].main} 65%, ${palette.text.primary})`,
-            }
-          : {};
-      }}
-    />
-  );
+  return <Tag {...(tone ? { tone } : {})}>{t(`app.status.${props.status}`)}</Tag>;
 }

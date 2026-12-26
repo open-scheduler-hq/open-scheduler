@@ -2,11 +2,11 @@
  * A group of checkboxes that is one field of a `Form`: its checked values are sent under
  * `name`; a disabled option (a synced group) shows as it is and is neither changeable nor sent.
  */
-import Chip from '@mui/material/Chip';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import Typography from '@mui/material/Typography';
 import { FieldGroup } from '../ui/field';
 import { HeldBox } from '../ui/held-box';
+import { Tag } from '../ui/tag';
 
 export interface CheckboxOption {
   value: string;
@@ -48,7 +48,7 @@ export function Checkboxes(props: {
           label={
             option.hint ? (
               <>
-                {option.label} <Chip component="span" size="small" variant="outlined" label={option.hint} />
+                {option.label} <Tag>{option.hint}</Tag>
               </>
             ) : (
               option.label

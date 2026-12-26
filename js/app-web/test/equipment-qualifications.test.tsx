@@ -202,7 +202,7 @@ describe('the lists', () => {
     expect(cells(carol as HTMLElement).slice(0, 3)).toEqual([
       'Carol',
       'InstrumentsWhole category',
-      'until Mar 31, 2027Ended',
+      'until Mar 31, 2027 Ended',
     ]);
     expect(cells(bob as HTMLElement)[2]).toBe('no end');
     expect(cells(bodyRows(region('Ending in the next 30 days'))[0] as HTMLElement)[2]).toBe('until Apr 20, 2027');
