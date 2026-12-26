@@ -181,6 +181,10 @@ differently there too: see the end of Changed, and Fixed.
 - Stopping a worker no longer logs "Exception during reset or similar" with a traceback now and then. A connection that
   really fails is logged as before. SQLAlchemy before 2.0.22 can still print an error from its own clean-up then; the
   images ship a current one.
+- **Importing people from CSV names a refused row by its number in your spreadsheet**, the header being row 1 and empty
+  rows counted; it was at least one too low. A date it can't read is shown as it stands there, and a file of more than
+  five million characters is refused before it's sent. Importing equipment names a field by its label, not its key, and
+  the keyboard goes along from step to step, as it did for people.
 
 ## [0.1.1] - 2026-12-24
 
