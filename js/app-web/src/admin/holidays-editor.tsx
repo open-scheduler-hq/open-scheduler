@@ -12,6 +12,7 @@ import type { HolidayCountryDetail, HolidayRegionIn } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
+import { CountryAndRegion } from '../ui/country-region';
 import { CheckboxField, FieldGroup, SelectField } from '../ui/field';
 import { ChoiceLine, ChoiceList } from './choices';
 import { formProblem } from './refusal';
@@ -130,24 +131,29 @@ export function HolidaysEditor(props: { defaultValue: readonly HolidayRegionIn[]
         const categories = [...new Set([...(detail?.categories ?? []), ...row.categories])];
         return (
           <FieldGroup key={row.id} name={at} legend={t('app.calendars.holidayRow', { n: index + 1 })} sx={FRAMED}>
-            <SelectField
-              name={`${at}.country`}
-              label={t('app.calendars.country')}
-              options={countryOptions}
-              value={row.country}
-              onChange={(value) => change(row.id, { country: value, subdivision: '', categories: ['public'] })}
-            />
-            <SelectField
-              name={`${at}.subdivision`}
-              label={t('app.calendars.region')}
-              options={regionOptions}
-              value={row.subdivision}
-              disabled={!row.country}
-              onChange={(value) => change(row.id, { subdivision: value })}
-            />
+            <CountryAndRegion sx={{ mb: 1.75 }}>
+              <SelectField
+                name={`${at}.country`}
+                label={t('app.calendars.country')}
+                options={countryOptions}
+                value={row.country}
+                onChange={(value) => change(row.id, { country: value, subdivision: '', categories: ['public'] })}
+              />
+              <SelectField
+                name={`${at}.subdivision`}
+                label={t('app.calendars.region')}
+                options={regionOptions}
+                value={row.subdivision}
+                disabled={!row.country}
+                onChange={(value) => change(row.id, { subdivision: value })}
+              />
+            </CountryAndRegion>
             {categories.length > 0 && (
               <FieldGroup name={`${at}.categories`} legend={t('app.calendars.categories')}>
-                <ChoiceList sx={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(12rem, 100%), 1fr))' }}>
+                {/* Three kinds, as many as most countries have at most, share a line in a column of settings. */}
+                <ChoiceList
+                  sx={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(10.25rem, 100%), 1fr))', columnGap: '12px' }}
+                >
                   {categories.map((category) => (
                     <ChoiceLine
                       key={category}

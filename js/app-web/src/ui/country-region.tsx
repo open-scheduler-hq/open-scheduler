@@ -4,6 +4,7 @@
  * yet starts at the browser locale's country. While the lists are read, or when they can't be, the stored values
  * are sent as they are.
  */
+import { styled } from '@mui/material/styles';
 import { useState } from 'react';
 import { unwrap } from '../api/problems';
 import { useApi } from '../api/use-api';
@@ -12,6 +13,15 @@ import { localeRegion } from '../pages/place-defaults';
 import { useClients } from '../session/session';
 import { SelectField } from './field';
 import { Loaded } from './loaded';
+
+/** A country and its region, in one line where the longer names have room, else under each other. */
+export const CountryAndRegion = styled('div')({
+  display: 'grid',
+  gridTemplateColumns: 'repeat(auto-fit, minmax(min(11.5rem, 100%), 1fr))',
+  alignItems: 'start',
+  gap: '14px 12px',
+  '& > *': { minWidth: 0 },
+});
 
 export function CountryRegionFields(props: {
   country: string | null;
@@ -58,22 +68,24 @@ export function CountryRegionFields(props: {
       {keepCountry && <input type="hidden" name={props.nameCountry} value={props.country ?? ''} />}
       {keepRegion && <input type="hidden" name={props.nameRegion} value={props.region ?? ''} />}
       <Loaded loading={countries.loading} problem={countries.problem} reload={countries.reload}>
-        <SelectField
-          name={props.nameCountry}
-          label={t('app.start.country')}
-          options={countryOptions}
-          value={chosen}
-          onChange={setCountry}
-        />
-        {chosen && regionOptions.length > 1 && !keepRegion && (
+        <CountryAndRegion sx={{ rowGap: '18px' }}>
           <SelectField
-            key={chosen}
-            name={props.nameRegion}
-            label={t('app.start.region')}
-            options={regionOptions}
-            defaultValue={chosen === props.country ? (props.region ?? '') : ''}
+            name={props.nameCountry}
+            label={t('app.start.country')}
+            options={countryOptions}
+            value={chosen}
+            onChange={setCountry}
           />
-        )}
+          {chosen && regionOptions.length > 1 && !keepRegion && (
+            <SelectField
+              key={chosen}
+              name={props.nameRegion}
+              label={t('app.start.region')}
+              options={regionOptions}
+              defaultValue={chosen === props.country ? (props.region ?? '') : ''}
+            />
+          )}
+        </CountryAndRegion>
       </Loaded>
     </>
   );

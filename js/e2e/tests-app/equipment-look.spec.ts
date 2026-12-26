@@ -9,7 +9,7 @@
  */
 import type { Locator, Page } from '@playwright/test';
 import { type Api, asPerson, PEOPLE } from './api';
-import { setTime } from './controls';
+import { choose, setTime } from './controls';
 import { expect, test } from './fixtures';
 import { measured, tabbed } from './look';
 import { germanOrganization, tagOf } from './products';
@@ -364,6 +364,55 @@ test('a category’s fields are defined in a line each, and on a phone in a few'
     expect(height).toBeLessThan(400);
     expect(outside).toBe(0);
   }
+});
+
+test('the public holidays’ editor has its country beside its region, and the kinds of holidays in a line', async ({
+  page,
+}, info) => {
+  await signIn(page, PEOPLE.alice, t);
+  const { organization } = await shop(await asPerson(page), `Holidays ${tagOf('en', info)}`);
+  const holidays = page.getByRole('group', { name: t('app.calendars.holidayRow', { n: 1 }), exact: true });
+  const parts = async (width: number, height: number) => {
+    await page.setViewportSize({ width, height });
+    await page.goto(`/o/${organization}/equipment/settings`);
+    const kinds = holidays.getByRole('group', { name: t('app.calendars.categories'), exact: true }).locator('label');
+    await expect(kinds).toHaveCount(3);
+    return {
+      country: await placeOf(holidays.getByLabel(t('app.calendars.country'), { exact: true })),
+      region: await placeOf(holidays.getByLabel(t('app.calendars.region'), { exact: true })),
+      kinds: await kinds.evaluateAll((lines) => lines.map((line) => Math.round(line.getBoundingClientRect().top))),
+      height: (await holidays.boundingBox())?.height ?? Number.NaN,
+      sideways: await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+    };
+  };
+
+  const laptop = await parts(1440, 900);
+  expect(laptop.region.top).toBe(laptop.country.top);
+  expect(laptop.region.left).toBeGreaterThan(laptop.country.right);
+  expect(new Set(laptop.kinds).size).toBe(1);
+  expect(laptop.height).toBeLessThan(300);
+
+  for (const width of [390, 320]) {
+    const phone = await parts(width, 800);
+    expect(phone.region.left).toBe(phone.country.left);
+    expect(phone.region.top).toBeGreaterThan(phone.country.top);
+    expect(phone.sideways).toBe(0);
+  }
+
+  // A place's own country and region, in Locations.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/o/${organization}/locations`);
+  await page
+    .getByRole('button', { name: t('app.locations.add'), exact: true })
+    .first()
+    .click();
+  // The lists themselves: one that is just closing has its field's name too.
+  const list = (code: string) => page.getByRole('combobox', { name: t(code), exact: true });
+  await choose(list('app.start.country'), { value: 'DE' });
+  const country = await placeOf(list('app.start.country'));
+  const region = await placeOf(list('app.start.region'));
+  expect(region.top).toBe(country.top);
+  expect(region.left).toBeGreaterThan(country.right);
 });
 
 test('a closed day’s fields stand inside its frame, on a laptop and on the narrowest phone', async ({ page }, info) => {
