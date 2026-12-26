@@ -73,9 +73,10 @@ function toneOf(status: string): (typeof TONES)[keyof typeof TONES] | null {
   return status in TONES ? TONES[status as keyof typeof TONES] : null;
 }
 
-/** A booking's status, as a `Tag` in its colour. */
-export function StatusChip(props: { status: string }) {
+/** A booking's status, as a `Tag` in its colour; a loan that is back says that instead of "Confirmed". */
+export function StatusChip(props: { status: string; returned?: boolean }) {
   const { t } = useI18n();
+  if (props.returned && props.status === 'confirmed') return <Tag>{t('app.status.returned')}</Tag>;
   const tone = toneOf(props.status);
   return <Tag {...(tone ? { tone } : {})}>{t(`app.status.${props.status}`)}</Tag>;
 }

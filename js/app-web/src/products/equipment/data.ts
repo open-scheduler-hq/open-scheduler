@@ -49,6 +49,8 @@ export interface EquipmentData {
   allCategories: EquipmentCategory[];
   /** The tree's top groups, in the tree's order. */
   sites: EquipmentSite[];
+  /** Where each item stands, by its id: the names of the groups above it, the top one first; none at the top level. */
+  places: Readonly<Record<string, readonly string[]>>;
   /** The booking type that takes an item out of service; null when it is gone. */
   maintenanceType: string | null;
   /** The items marked "qualification required" themselves, beside their categories' mark. */
@@ -104,11 +106,20 @@ export async function readEquipment(
     .filter((node) => node.parent_id === null && node.resource_id === null)
     .sort((a, b) => a.position - b.position)
     .map((node) => ({ id: node.id, label: node.label ?? '' }));
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const placeOf = (parent: string | null): string[] => {
+    const node = parent === null ? undefined : byId.get(parent);
+    return node ? [...placeOf(node.parent_id), ...(node.label ? [node.label] : [])] : [];
+  };
+  const places = Object.fromEntries(
+    nodes.flatMap((node) => (node.resource_id ? [[node.resource_id, placeOf(node.parent_id)]] : [])),
+  );
   return {
     zone: space.time_zone,
     categories,
     allCategories,
     sites,
+    places,
     maintenanceType: equipment.maintenance_type_id,
     requiredItems: equipment.required_items,
     can: { desk: equipment.can.includes(OUTAGE), admin: equipment.can.includes(CATALOGUE) },

@@ -12,7 +12,8 @@
  */
 import Typography from '@mui/material/Typography';
 import { type ApiClient, type Booking, CHECK_OUT_AHEAD_MS, type Problem, type Schemas } from '@open-scheduler/core';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
+import { StatusLine } from '../../admin/status-line';
 import type { ProductsClient } from '../../api/clients';
 import { problemOf, unwrap } from '../../api/problems';
 import type { components } from '../../api/products-schema';
@@ -166,7 +167,7 @@ export function DeskPage(props: BuiltinPageProps) {
 }
 
 function Desk(props: { organization: string; workspace: string; data: EquipmentData; today: string }) {
-  const { t } = useI18n();
+  const { t, tag } = useI18n();
   const { library, products } = useClients();
   const { workspace, data, today } = props;
   const read = useApi(
@@ -180,6 +181,9 @@ function Desk(props: { organization: string; workspace: string; data: EquipmentD
   const [kept, setKept] = useState<ReadonlyMap<string, Kept>>(new Map());
   /** Outages reopened here, gone before the next read. */
   const [reopened, setReopened] = useState<ReadonlySet<string>>(new Set());
+  /** What the last return or check-out did: its row is gone, or in another list. */
+  const [said, setSaid] = useState<string | null>(null);
+  const statusLine = useRef<HTMLParagraphElement>(null);
   const found = read.data;
   const items = new Map([...[...kept.values()].flatMap((each) => each.items), ...(found?.items ?? [])]);
   const keep = (list: ListName, booking: Booking) => {
@@ -196,6 +200,13 @@ function Desk(props: { organization: string; workspace: string; data: EquipmentD
       return next;
     });
     read.reload();
+  };
+  const say = (text: string, booking: Booking) => {
+    const names = booking.resources.map(
+      (allocation) => items.get(allocation.resource_id)?.name ?? t('app.names.unknown'),
+    );
+    setSaid(t(text, { items: new Intl.ListFormat(tag, { type: 'conjunction' }).format(names) }));
+    statusLine.current?.focus(); // the row takes its button along
   };
   const rows = (list: ListName, listed: Listed) => {
     const ids = new Set(listed.items.map((b) => b.id));
@@ -229,59 +240,68 @@ function Desk(props: { organization: string; workspace: string; data: EquipmentD
           booking={booking}
           items={items}
           onReturned={() => keep(list, booking)}
-          onDone={() => done(booking.id)}
+          onDone={(outOfService) => {
+            say(outOfService ? 'app.equipment.desk.returnedOut' : 'app.equipment.desk.returned', booking);
+            done(booking.id);
+          }}
           onStale={read.reload}
         />
       </LoanRow>
     ));
   return (
-    <Loaded loading={read.loading && !found} problem={read.problem} reload={read.reload}>
-      {found && (
-        <>
-          <DeskList level={2} title={t('app.equipment.desk.overdue')} none={t('app.equipment.desk.noOverdue')}>
-            {returnable('overdue', found.overdue, { late: true })}
-          </DeskList>
-          <DeskList level={2} title={t('app.equipment.desk.handOver')} none={t('app.equipment.desk.noHandOver')}>
-            {found.handOver.items.map((booking) => (
-              <LoanRow
-                key={booking.id}
-                {...context}
-                booking={booking}
-                users={found.handOver.users}
-                note={<OutThen booking={booking} outages={found.outages} items={items} />}
-              >
-                <HandoverActions
-                  aside
-                  library={library}
+    <>
+      <StatusLine ref={statusLine}>{said}</StatusLine>
+      <Loaded loading={read.loading && !found} problem={read.problem} reload={read.reload}>
+        {found && (
+          <>
+            <DeskList level={2} title={t('app.equipment.desk.overdue')} none={t('app.equipment.desk.noOverdue')}>
+              {returnable('overdue', found.overdue, { late: true })}
+            </DeskList>
+            <DeskList level={2} title={t('app.equipment.desk.handOver')} none={t('app.equipment.desk.noHandOver')}>
+              {found.handOver.items.map((booking) => (
+                <LoanRow
+                  key={booking.id}
+                  {...context}
                   booking={booking}
-                  allowed={found.handOver.allowed[booking.id] ?? []}
-                  onDone={read.reload}
-                  onStale={read.reload}
-                />
-              </LoanRow>
-            ))}
-          </DeskList>
-          <DeskList level={2} title={t('app.equipment.desk.dueBack')} none={t('app.equipment.desk.noDueBack')}>
-            {returnable('dueBack', found.dueBack, { due: true })}
-          </DeskList>
-          <FoldedList
-            title={t('app.equipment.desk.onLoan', { count: rows('onLoan', found.onLoan).length })}
-            none={t('app.equipment.desk.noneOnLoan')}
-          >
-            {returnable('onLoan', found.onLoan, { due: true })}
-          </FoldedList>
-          <DeskList level={2} title={t('app.equipment.desk.outOfService')} none={t('app.equipment.desk.noneOut')}>
-            {outageRows(outages.filter(begun))}
-          </DeskList>
-          <FoldedList
-            title={t('app.equipment.desk.outLater', { count: later.length })}
-            none={t('app.equipment.desk.noneOutLater')}
-          >
-            {outageRows(later)}
-          </FoldedList>
-        </>
-      )}
-    </Loaded>
+                  users={found.handOver.users}
+                  note={<OutThen booking={booking} outages={found.outages} items={items} />}
+                >
+                  <HandoverActions
+                    aside
+                    library={library}
+                    booking={booking}
+                    allowed={found.handOver.allowed[booking.id] ?? []}
+                    onDone={() => {
+                      say('app.equipment.desk.checkedOut', booking);
+                      read.reload();
+                    }}
+                    onStale={read.reload}
+                  />
+                </LoanRow>
+              ))}
+            </DeskList>
+            <DeskList level={2} title={t('app.equipment.desk.dueBack')} none={t('app.equipment.desk.noDueBack')}>
+              {returnable('dueBack', found.dueBack, { due: true })}
+            </DeskList>
+            <FoldedList
+              title={t('app.equipment.desk.onLoan', { count: rows('onLoan', found.onLoan).length })}
+              none={t('app.equipment.desk.noneOnLoan')}
+            >
+              {returnable('onLoan', found.onLoan, { due: true })}
+            </FoldedList>
+            <DeskList level={2} title={t('app.equipment.desk.outOfService')} none={t('app.equipment.desk.noneOut')}>
+              {outageRows(outages.filter(begun))}
+            </DeskList>
+            <FoldedList
+              title={t('app.equipment.desk.outLater', { count: later.length })}
+              none={t('app.equipment.desk.noneOutLater')}
+            >
+              {outageRows(later)}
+            </FoldedList>
+          </>
+        )}
+      </Loaded>
+    </>
   );
 }
 

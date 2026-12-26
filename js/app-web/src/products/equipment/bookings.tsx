@@ -186,6 +186,15 @@ function BookingRows(props: { rows: MyRow[]; data: EquipmentData; organization: 
           </Tag>
         ) : null;
         const title = titleOf(row, props.data, t('app.names.unknown'));
+        // A loan out goes back where its items belong.
+        const places = new Set(
+          out
+            ? booking.resources.flatMap((item) => {
+                const place = props.data.places[item.resource_id] ?? [];
+                return place.length > 0 ? [place.join(' › ')] : [];
+              })
+            : [],
+        );
         return (
           <MyBookingRow
             key={booking.id}
@@ -199,7 +208,14 @@ function BookingRows(props: { rows: MyRow[]; data: EquipmentData; organization: 
                 category={props.data.categories.find((item) => item.bookingType === booking.booking_type_id)?.id}
               />
             }
-            when={<time dateTime={booking.start}>{formatWhen(booking.start, booking.end, tag, zone)}</time>}
+            when={
+              <>
+                <time dateTime={booking.start}>{formatWhen(booking.start, booking.end, tag, zone)}</time>
+                {places.size > 0 && (
+                  <span>{t('app.equipment.bookings.keptAt', { place: [...places].join(' · ') })}</span>
+                )}
+              </>
+            }
             note={due}
             workspace={false}
             cancel={!out}

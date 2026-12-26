@@ -5,6 +5,7 @@
  * opening hours and the qualification mark go through the plugin; a category's step, approval and hand-over through
  * the core's booking type (only those, never its rules); its limit per person is a quota. Back is the browser's back.
  */
+import ChevronRightOutlined from '@mui/icons-material/ChevronRightOutlined';
 import MuiLink from '@mui/material/Link';
 import { Link, useSearchParams } from 'react-router';
 import type { ApiState } from '../../api/use-api';
@@ -86,11 +87,22 @@ function CategoriesSection(props: { data: EquipmentData }) {
               <MuiLink
                 component={Link}
                 to={{ search: `?${new URLSearchParams({ category: category.id })}` }}
-                sx={{ flex: '1 1 0', minWidth: 0, fontWeight: 600, color: 'text.primary', overflowWrap: 'anywhere' }}
+                sx={{
+                  display: 'flex',
+                  flex: '1 1 0',
+                  gap: 1,
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  minWidth: 0,
+                  fontWeight: 600,
+                  color: 'text.primary',
+                  overflowWrap: 'anywhere',
+                }}
               >
                 {category.archived
                   ? t('app.equipment.settings.archivedCategory', { name: category.name })
                   : category.name}
+                <ChevronRightOutlined aria-hidden fontSize="small" sx={{ color: 'text.secondary' }} />
               </MuiLink>
             </li>
           ))}

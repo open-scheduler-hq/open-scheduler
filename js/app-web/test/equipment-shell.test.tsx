@@ -272,6 +272,7 @@ describe('useEquipment', () => {
         { id: 'n-north', label: 'North' },
       ],
       maintenanceType: 'bt-maintenance',
+      places: { 'r-microscope': ['Main', 'Lab'], 'r-laptop': ['Main'], 'r-ada': [] },
       requiredItems: ['r-laptop'],
       can: { desk: true, admin: false },
     });

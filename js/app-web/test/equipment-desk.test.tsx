@@ -230,6 +230,7 @@ describe('the lists', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Check out' }));
     expect(await screen.findByText('Nothing to hand over today.')).toBeTruthy();
     expect(await (await section('Due back today')).findByRole('link', { name: 'Microscope' })).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toBe('Checked out: Microscope.');
   });
 });
 
@@ -433,9 +434,14 @@ describe('a return', () => {
     expect(outageNote.value).toBe(''); // nothing private moves over by accident
     expect(dueBack.getByText(hint)).toBeTruthy();
     expect(outageNote.getAttribute('aria-describedby')).toBe(dueBack.getByText(hint).id);
+    // One press takes it over when it may be read by everyone.
+    fireEvent.click(dueBack.getByRole('button', { name: 'Use what you wrote above' }));
+    expect(outageNote.value).toBe('Bob dropped it');
+    expect(dueBack.queryByRole('button', { name: 'Use what you wrote above' })).toBeNull();
     fireEvent.change(outageNote, { target: { value: 'A leg is bent' } });
     fireEvent.click(dueBack.getByRole('button', { name: 'Confirm return' }));
     expect(await screen.findByText('Nothing is due back today.')).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toBe('Returned, and out of service now: Tripod.');
     const returned = sent(api.requests, 'POST', '/api/v1/bookings/b-due/return');
     const taken = sent(api.requests, 'POST', `/api/v1/plugins/products/equipment/items/${TRIPODS.id}/out-of-service`);
     expect(returned.map((request) => request.body)).toEqual([{ comment: 'Bob dropped it', release: true }]);

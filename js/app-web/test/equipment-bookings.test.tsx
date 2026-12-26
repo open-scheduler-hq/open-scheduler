@@ -171,6 +171,9 @@ describe('My bookings', () => {
     expect(late).toContain('Overdue since Jan 8, 2027, 5:00 PM');
     expect(due).toContain('Laptop');
     expect(due).toContain('Due back Jan 12, 2027, 5:00 PM');
+    // Where it belongs, as the catalogue has it: that is where it goes back.
+    expect(due).toContain('Kept at Main');
+    expect(late).toContain('Kept at Main › Lab');
     // The overdue one stands out: filled in the colour of an error, the other is a quiet line.
     const chip = (words: RegExp) => within(out).getByText(words).closest('.MuiChip-root')?.className ?? '';
     expect(chip(/^Overdue since/)).toMatch(/MuiChip-filled.*MuiChip-colorError|MuiChip-colorError.*MuiChip-filled/);

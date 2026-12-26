@@ -159,6 +159,7 @@ export function MyBookingRow(props: {
   const mayCancel =
     props.cancel !== false &&
     allowed.includes('cancel') &&
+    !booking.returned_at &&
     booking.status !== 'cancelled' &&
     booking.status !== 'declined';
   const line = (
@@ -173,7 +174,7 @@ export function MyBookingRow(props: {
         )}
       </RowText>
       {props.note}
-      <StatusChip status={booking.status} />
+      <StatusChip status={booking.status} returned={Boolean(booking.returned_at)} />
       {mayCancel && (
         <ConfirmButton
           label={t('app.booking.cancel')}

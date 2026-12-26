@@ -24,7 +24,7 @@ import {
   QUALIFICATIONS,
   RESOURCE_TYPES,
 } from './equipment';
-import { ADMIN_NODES, adminWorld, pageText, resourcesAnswer } from './equipment-admin';
+import { ADMIN_NODES, ADMIN_RESOURCES, adminWorld, pageText, resourcesAnswer } from './equipment-admin';
 import { type FakeRequest, json, refused } from './fake-api';
 import { mediaOf } from './pointer';
 import { pageHeadings, renderApp } from './render';
@@ -474,6 +474,8 @@ describe('the categories', () => {
     const row = within(section('Categories')).getAllByRole('row')[2] as HTMLElement;
     await openRowMenu(row);
     await pressInMenu('Delete');
+    // Said before it's asked, not only by the refusal.
+    expect(screen.getByText('It still has 2 items: move or delete them first.')).toBeTruthy();
     await pressInMenu('Yes, delete it');
     expect((await within(row).findByRole('alert')).textContent).toBe(
       'This category still has items or bookings: move or delete them first.',
@@ -482,7 +484,11 @@ describe('the categories', () => {
   });
 
   it('deletes a category after one question and reads Equipment again', async () => {
-    const api = world();
+    const api = world({
+      more: {
+        'GET /api/v1/resources': resourcesAnswer(ADMIN_RESOURCES.filter((item) => item.resource_type_id !== 'rt-room')),
+      },
+    });
     await openCatalogue(api);
     const reads = sent(api.requests, 'GET', '/api/v1/plugins/products/equipment').length;
     const row = within(section('Categories')).getAllByRole('row')[3] as HTMLElement;

@@ -2,7 +2,7 @@
  * A loan's return at the desk (M10 spec §6.3): "It’s free again from now" (`release`, ticked) when it comes back early,
  * a note about a problem, and "Take it out of service" (§6.2) for the units this loan had, not the item's others. The
  * problem note stays on the loan (the return's comment); the outage has its own note, empty at first, which everyone
- * who can see the item reads (the item's page), and says so. The return goes first, then the outage; when that second
+ * who can see the item reads (the item's page), and says so; one press takes the problem's words over. The return goes first, then the outage; when that second
  * step fails the form says the item is still in service and offers that step again, never the return. The desk's lists
  * and an item's page (`only`: that item's units, not the loan's other items') return with it. A return is the whole
  * loan's: on an item's page, a loan of more items than that one says so and names them all.
@@ -85,8 +85,8 @@ export function ReturnLoan(props: {
   only?: string;
   /** The return went through and the outage is still to take: the page keeps the row until `onDone`. */
   onReturned(): void;
-  /** Nothing is left to do: the row may go. */
-  onDone(): void;
+  /** Nothing is left to do: the row may go. `outOfService`: its items were taken out of service with the return. */
+  onDone(outOfService: boolean): void;
   onStale(): void;
 }) {
   const { t, tag, translator } = useI18n();
@@ -161,11 +161,11 @@ export function ReturnLoan(props: {
       props.onReturned();
       const done = await takeOut(wanted());
       setBusy(false);
-      if (done) props.onDone();
+      if (done) props.onDone(true);
       return;
     }
     setBusy(false);
-    props.onDone();
+    props.onDone(false);
   };
 
   const retry = async () => {
@@ -173,7 +173,7 @@ export function ReturnLoan(props: {
     setBusy(true);
     const done = await takeOut(left.units);
     setBusy(false);
-    if (done) props.onDone();
+    if (done) props.onDone(true);
   };
 
   if (!open) {
@@ -194,7 +194,7 @@ export function ReturnLoan(props: {
           <Button variant="contained" color="primary" disabled={busy} onClick={() => void retry()}>
             {t('app.equipment.return.outOfService')}
           </Button>
-          <Button variant="text" disabled={busy} onClick={props.onDone}>
+          <Button variant="text" disabled={busy} onClick={() => props.onDone(false)}>
             {t('app.equipment.return.leave')}
           </Button>
         </Actions>
@@ -241,6 +241,13 @@ export function ReturnLoan(props: {
           value={outageNote}
           onChange={(event) => setOutageNote(event.currentTarget.value)}
         />
+      )}
+      {outOfService && note.trim() !== '' && outageNote.trim() === '' && (
+        <div>
+          <Button variant="text" size="small" onClick={() => setOutageNote(note)}>
+            {t('app.equipment.return.sameNote')}
+          </Button>
+        </div>
       )}
       {outOfService && single && single.amount !== null && single.amount > 1 && (
         <Field

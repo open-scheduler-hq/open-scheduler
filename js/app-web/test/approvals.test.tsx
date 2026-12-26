@@ -330,6 +330,22 @@ describe('my bookings', () => {
 });
 
 describe('approvals waiting at a stage', () => {
+  it('say of a loan that is back that it is returned, with nothing to cancel', async () => {
+    const back = booking({
+      id: 'b-1',
+      status: 'confirmed',
+      checked_out_at: '2027-01-25T09:00:00Z',
+      returned_at: '2027-01-26T09:00:00Z',
+    });
+    renderApp(
+      '/o/a/my',
+      api({ 'GET /api/v1/bookings': () => json(page([back], null, { allowed: { 'b-1': ['view', 'cancel'] } })) }),
+    );
+    expect(await screen.findByText('Returned')).toBeTruthy();
+    expect(screen.queryByText('Confirmed')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Cancel booking' })).toBeNull();
+  });
+
   it('says which stage each request waits at', async () => {
     const staged = {
       ...VACATION,

@@ -437,6 +437,8 @@ describe('the categories', () => {
   it('link to each one’s rules and opening hours', async () => {
     const { view } = await openSettings();
     const categories = await section('Categories');
+    // Each row shows that it opens.
+    for (const link of categories.getAllByRole('link')) expect(link.querySelector('svg')).toBeTruthy();
     fireEvent.click(categories.getByRole('link', { name: 'Meeting rooms' }));
     await waitFor(() => expect(view.location()).toBe('/o/a/equipment/settings?category=rt-room'));
   });

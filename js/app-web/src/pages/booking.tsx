@@ -182,7 +182,7 @@ function BookingView(props: {
           <Beside>
             <BookingCard>
               <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
-                <StatusChip status={booking.status} />
+                <StatusChip status={booking.status} returned={Boolean(booking.returned_at)} />
                 {booking.tentative === true && <Tag tone="warning">{t('app.booking.tentative')}</Tag>}
                 {props.zone && (
                   <Typography variant="body2" sx={{ color: 'text.secondary' }}>
@@ -205,6 +205,7 @@ function BookingView(props: {
                 canDecide={booking.status === 'requested' && data.allowed?.includes('approve') === true}
                 canCancel={
                   (booking.status === 'requested' || booking.status === 'confirmed') &&
+                  !booking.returned_at &&
                   (data.allowed === null || data.allowed.includes('cancel'))
                 }
                 decide={(decision, comment) => decideBooking(library, booking.id, decision, booking.version, comment)}
