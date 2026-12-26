@@ -149,6 +149,7 @@ import {
   type Range,
   step,
   visibleRange,
+  withPeriod,
 } from './range';
 import { inWholeDays, opensOn, type Resolution, rangeAt, rangesHtml, resolutionFor, tailsHtml } from './ranges';
 import { type Ground, nearer, pixels, type Span } from './reach';
@@ -521,7 +522,8 @@ export class OsTimeline extends HTMLElement {
         return view.#options;
       },
       get visible() {
-        return view.#visible;
+        const [visible, anchor] = [view.#visible, view.#anchor()];
+        return visible && anchor && withPeriod(visible, visibleRange(view.#view, anchor, view.#weekStart()));
       },
       toast: (message, kind) => this.#messages.toast(message, kind),
       dialog: (options) => this.dialog(options),

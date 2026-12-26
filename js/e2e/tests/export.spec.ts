@@ -11,6 +11,7 @@ test.afterEach(closeWindows);
 
 /** December: the sample's vacations (next week) and Bob's sick leave (this Thursday). */
 const DECEMBER = 'locale=en&view=month&date=2026-12-14';
+const DECEMBER_IN_BERLIN = ['2026-11-30T23:00:00.000Z', '2026-12-31T23:00:00.000Z'];
 const CSV_ROUTE = '/scheduler/v1/plugins/csv/bookings';
 const FEEDS = '/scheduler/v1/plugins/ics/feeds';
 
@@ -126,19 +127,16 @@ test('the toolbar has “Export CSV” and “Subscribe”, in the page’s lang
   await expect(toolbar(page).getByRole('button')).toHaveText(['CSV exportieren', 'Abonnieren']);
 });
 
-test('“Export CSV” saves the visible range: a row per booking and resource, the workspace’s fields as columns', async ({
+test('“Export CSV” saves the whole month shown: a row per booking and resource, the workspace’s fields as columns', async ({
   page,
 }) => {
   await page.clock.setFixedTime(new Date('2026-12-14T10:00:00Z')); // late in December the month opens on to today
   await open(page, DECEMBER);
   await showWorkspace(page, 'Vacation', VACATION_ROWS);
   const file = await exportCsv(page);
-  // What the timeline shows from December 1, in Berlin, though the tests' browser is in UTC; the element's
-  // width decides where in December it ends.
-  const [from, to] = [file.query.get('from'), file.query.get('to') ?? ''];
-  expect(from).toBe('2026-11-30T23:00:00.000Z');
-  expect(to > '2026-12-20T00:00:00.000Z' && to <= '2026-12-31T23:00:00.000Z').toBe(true);
-  expect(file.name).toMatch(/^Vacation bookings 2026-12-01 2026-12-\d\d\.csv$/);
+  // December in Berlin, though the tests' browser is in UTC, and though not all of its days fit on the screen.
+  expect([file.query.get('from'), file.query.get('to')]).toEqual(DECEMBER_IN_BERLIN);
+  expect(file.name).toBe('Vacation bookings 2026-12-01 2026-12-31.csv');
   expect(file.header).toEqual(
     expect.arrayContaining(['Booking ID', 'Booking type', 'Status', 'Start', 'End', 'Resource', 'Note']),
   );

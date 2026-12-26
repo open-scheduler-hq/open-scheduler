@@ -1,6 +1,6 @@
 /**
  * The built-in UI plugin of the `csv` server plugin (M4 spec §11, §12.7): "Export CSV" in the toolbar saves the
- * bookings of the visible range as a file. It fetches the file through the element's API client, so cookies and
+ * bookings of the period shown as a file. It fetches the file through the element's API client, so cookies and
  * header sign-in both work, and saves it under the name the server gives. A host that wants another button adds its
  * own toolbar action with the id `csv.export`, which takes this one's place.
  */
@@ -33,7 +33,7 @@ export const csvUi: UiPlugin = {
 };
 
 /**
- * The bookings of the visible range, in the view's language and zone (the times the user sees): German spreadsheets
+ * The bookings of the period shown, in the view's language and zone (the times the user sees): German spreadsheets
  * read semicolons, so German asks for them, and for the decimal comma that comes with them. A refusal or a failed
  * request is told in a toast.
  */

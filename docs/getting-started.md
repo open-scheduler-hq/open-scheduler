@@ -2317,10 +2317,9 @@ skipped and logged once with `console.error`; so is an action whose `run` throws
 
 The `ctx` of a toolbar action holds the workspace (`workspaceId`, `workspace`), what the user may do there (`actions`:
 `book`, `book_others`, `approve`, `override`, `admin`), the range shown (`range`, as the instants it starts and ends at:
-the view's whole period after a move to it, the part on screen once someone scrolled; `null` in the approvals inbox,
-which has none, so an action about the range hides there with `visible: (ctx) => ctx.range !== null`, as "Export CSV"
-does), the element's API `client`
-(openapi-fetch, signed in as the element is), the `translator` and `t(code, params)`, `toast(text, kind)`,
+the whole period the toolbar names, and what is on screen beyond it; `null` in the approvals inbox, which has none, so an
+action about the range hides there with `visible: (ctx) => ctx.range !== null`, as "Export CSV" does), the element's API
+`client` (openapi-fetch, signed in as the element is), the `translator` and `t(code, params)`, `toast(text, kind)`,
 `dialog({ title, body, actions })`, which answers the id of the button that closed it or null, and `reload()`. A
 booking's `ctx` also holds the `booking`, its `type`, what the user may do with it (`allowed`: `update`, `delete`,
 `cancel`, `approve`, and `view_private` where its type has private fields), and `personName(id)`: the name the
@@ -2630,7 +2629,7 @@ allow_private=False)`: a feed shows the bookings from 30 days back to 365 ahead 
 `private_block_id(booking_id)`, from `open_scheduler.plugins`, is the block's id, which doesn't reveal the booking's.
 
 **In the UI.** `@open-scheduler/elements` brings a UI plugin for each. "Export CSV" (`csv.export`) saves the bookings of
-the range on screen, in the view's language and time zone. "Subscribe" (`ics.subscribe`) makes a feed of the workspace
+the period shown, all of it, in the view's language and time zone. "Subscribe" (`ics.subscribe`) makes a feed of the workspace
 and shows its address once, with a copy button and a link that opens a calendar app. Each shows only where
 `GET /v1/plugins` lists its server plugin. A toolbar action of yours with the same id takes the built-in's place:
 

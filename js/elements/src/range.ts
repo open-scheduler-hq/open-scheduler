@@ -48,6 +48,14 @@ export function visibleRange(view: View, date: Date, weekStartDay: number): Rang
   return { start, end: addDays(start, 7) };
 }
 
+/** `period` with what is on screen beyond it: an action about "December" gets all of it, however little of it shows. */
+export function withPeriod(visible: Range, period: Range): Range {
+  return {
+    start: period.start < visible.start ? period.start : visible.start,
+    end: period.end > visible.end ? period.end : visible.end,
+  };
+}
+
 /**
  * The first day to show of `period` where only `fits` whole days are on screen: its start, or as far on as it takes for
  * the last of `days` to be on screen, and further for the ones before it where they fit beside it. Days outside the

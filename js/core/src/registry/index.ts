@@ -156,10 +156,10 @@ export interface ViewContext {
   /** What the user may do in the workspace, from the last load (M3 spec §3.8): `book`, `admin`. */
   readonly actions: readonly WorkspaceAction[];
   /**
-   * The range shown, as the instants it starts and ends at: the view's whole period after a move to it (Back, Today,
-   * another view), and the part on screen once someone scrolled. December in a Berlin workspace starts at Berlin's
-   * midnight whatever the browser's zone, so `toISOString()` gives what the API expects. Null in a view that has no
-   * range: the approvals inbox, which lists requests at any date. An action about the range hides there (`visible`).
+   * The range shown, as the instants it starts and ends at: the whole period the toolbar names, however little of it
+   * is on screen, and what is on screen beyond it. December in a Berlin workspace starts at Berlin's midnight whatever
+   * the browser's zone, so `toISOString()` gives what the API expects. Null in a view that has no range: the approvals
+   * inbox, which lists requests at any date. An action about the range hides there (`visible`).
    */
   readonly range: { readonly start: Date; readonly end: Date } | null;
   readonly client: ApiClient;

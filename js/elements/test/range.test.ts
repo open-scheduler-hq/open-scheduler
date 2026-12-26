@@ -12,6 +12,7 @@ import {
   step,
   visibleRange,
   weekNumber,
+  withPeriod,
 } from '../src/range';
 
 const DAY = 86_400_000;
@@ -257,5 +258,23 @@ describe('titles in the Gregorian calendar', () => {
         day(2026, 12, 1),
       ),
     );
+  });
+});
+
+describe('withPeriod', () => {
+  const december = { start: new Date(2026, 11, 1), end: new Date(2027, 0, 1) };
+
+  it('is the whole period where only a part of it is on screen, whichever part', () => {
+    expect(withPeriod({ start: new Date(2026, 11, 1), end: new Date(2026, 11, 22) }, december)).toEqual(december);
+    expect(withPeriod({ start: new Date(2026, 11, 10), end: new Date(2027, 0, 1) }, december)).toEqual(december);
+  });
+
+  it('goes on to what is on screen beyond the period', () => {
+    const wide = { start: new Date(2026, 10, 29), end: new Date(2027, 0, 17) };
+    expect(withPeriod(wide, december)).toEqual(wide);
+    expect(withPeriod({ start: new Date(2026, 11, 10), end: wide.end }, december)).toEqual({
+      start: december.start,
+      end: wide.end,
+    });
   });
 });
