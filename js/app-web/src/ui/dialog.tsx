@@ -1,7 +1,9 @@
 /**
  * A modal dialog: a title, the content, and a button that closes it, as Escape does. A click beside it closes nothing,
- * so a half-filled form isn't lost. It fills a phone's screen. The focus starts at the first field and goes back to
- * what opened it. Bryntum's pickers inside the booking form float in the form's own shadow root (docs/bryntum.md).
+ * so a half-filled form isn't lost. It fills a phone's screen; elsewhere it begins at one height and grows downward:
+ * what comes into it later (a preview, a refusal) moves nothing above it away from under the pointer. The focus starts
+ * at the first field and goes back to what opened it. Bryntum's pickers inside the booking form float in the form's own
+ * shadow root (docs/bryntum.md).
  */
 import CloseOutlined from '@mui/icons-material/CloseOutlined';
 import MuiDialog from '@mui/material/Dialog';
@@ -14,6 +16,10 @@ import { useNarrow } from '../shell/narrow';
 import { TOUCH } from '../theme/theme';
 import { FLOATING } from './floating';
 import { firstControl, openerNow } from './focus';
+
+/** Where a dialog begins, and the room it leaves under it. */
+const TOP = 'clamp(32px, 8vh, 96px)';
+const BELOW = '32px';
 
 /**
  * Moves the focus into the dialog, and back to what opened it at the end. A part of its own in the dialog: MUI puts the
@@ -68,12 +74,13 @@ export function Dialog(props: {
       aria-labelledby={titleId}
       className={props.className ? `dialog ${props.className}` : 'dialog'}
       slotProps={{
+        container: { sx: { alignItems: 'flex-start' } },
         paper: {
           ref: paper,
           tabIndex: -1,
           sx: (theme) => ({
             '&:focus': { outline: 'none' },
-            ...(narrow ? { borderRadius: 0 } : {}),
+            ...(narrow ? { borderRadius: 0 } : { mt: TOP, mb: BELOW, maxHeight: `calc(100% - ${TOP} - ${BELOW})` }),
             ...(props.narrowWith && !narrow
               ? { [`&:has(${props.narrowWith})`]: { maxWidth: theme.breakpoints.values.sm } }
               : {}),

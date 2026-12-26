@@ -271,3 +271,62 @@ for (const scheme of ['light', 'dark'] as const) {
     }
   });
 }
+
+test('in a dialog, what stands over the answer stays under the pointer when it comes', async ({
+  page,
+  isMobile,
+}, info) => {
+  test.skip(isMobile, 'a phone’s dialog fills the screen, and its days are the system’s own');
+  const t = textsOf('en');
+  const { organization } = await withLeave(`${info.project.name}${info.retry}`);
+  await signIn(page, PEOPLE.alice, t);
+  await page.goto(`/o/${organization}/leave/calendar`);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  // Refused for three reasons, a line each: more than the room an answer has from the start.
+  const reasons = ['Stocktaking', 'Fair', 'Moving'].map((name) => ({
+    path: ['start'],
+    code: 'booking.blocked',
+    params: { name, start: '2027-03-04T08:00:00Z', end: '2027-03-05T17:00:00Z' },
+  }));
+  await page.route(/\/bookings\?dry_run=true/, async (route) => {
+    await held;
+    await route.fulfill({
+      status: 422,
+      contentType: 'application/problem+json',
+      body: JSON.stringify({ type: 'about:blank', title: '', status: 422, code: 'validation_failed', errors: reasons }),
+    });
+  });
+  await page.getByRole('button', { name: t('app.leave.home.record'), exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: t('app.leave.home.record') });
+  await choose(dialog.getByLabel(t('app.leave.request.for')), 'Alice');
+  const asked = page.waitForRequest(/dry_run=true/);
+  const first = dialog.getByLabel(t('app.leave.request.first'));
+  await setDay(first, '2027-03-04');
+  await asked;
+
+  const open = first.locator('xpath=ancestor::*[@data-field][1]').getByRole('button', { name: /^Choose date/ });
+  // What stands over the answer; the buttons under it make room for it.
+  const places = () =>
+    dialog.evaluate((node) => {
+      const answer = node.querySelector('[role="status"]') as HTMLElement;
+      return [...node.querySelectorAll('button')]
+        .filter((button) => button.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING)
+        .map((button) => {
+          const { x, y } = button.getBoundingClientRect();
+          return `${button.getAttribute('aria-label') ?? button.textContent}: ${Math.round(x)}, ${Math.round(y)}`;
+        });
+    });
+  await open.hover();
+  const before = await places();
+  expect(before.length).toBeGreaterThan(4);
+  // The preview comes between the button's press and its release.
+  await page.mouse.down();
+  release();
+  await expect(dialog.getByRole('status')).toContainText('Moving');
+  expect(await places()).toEqual(before);
+  await page.mouse.up();
+  await expect(page.getByRole('dialog').filter({ has: page.getByRole('grid') })).toBeVisible();
+});
