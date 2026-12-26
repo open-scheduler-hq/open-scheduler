@@ -680,14 +680,14 @@ its roles stay, and it can be added again. **People**:
   workspace); without email the link shows at once, to pass on yourself. It's shown once: "New link" makes another,
   and the old one stops.
 - **Groups**: each group's members and where they come from ("Set here" or a provider's name). A group's page adds
-  and removes members, gives it roles, renames and deletes it. A group a provider syncs shows its members and name,
-  but only its description and roles change here. Disabled members leave the group with the next change to its
-  members, since only active members can be put in one: the page says so before. Only people with an account can be in
-  a group; its page leads to where you invite the others.
+  members, several at once, and removes them, gives it roles and deletes it; "Edit" changes its name and description.
+  A group a provider syncs shows its members and name, but only its description and roles change here. Disabled
+  members leave the group with the next change to its members, since only active members can be put in one: the page
+  says so before. Only people with an account can be in a group; "Add members" leads to where you invite the others.
 - **Roles**: "Add missing preset roles" creates the six presets the organization doesn't have yet and brings the
-  others up to date. A role's page sets its permissions: core's, then each plugin's, named by the plugin's text
-  `<plugin>.permission.<rest>` (else by the permission's own name). It lists where the role is given, and deletes a
-  role that isn't given anywhere any more.
+  others up to date. A role opens over the list, with its permissions: core's, then each plugin's, named by the
+  plugin's text `<plugin>.permission.<rest>` (else by the permission's own name). There it also says where the role is
+  given, and deletes one that isn't given anywhere any more.
 - **Assignments**: every role given, to whom and where, filtered by where on the page; "Add an assignment" gives a
   role to a member, a group or everyone. The line under the role says what it allows there.
 
@@ -743,9 +743,9 @@ its roles stay, and it can be added again. **People**:
 
 - **Webhooks**: a webhook's URL, events (every event, all of a kind's or single ones), workspaces (every one or those
   chosen), private details or not, and whether it's on. Its "Signing secret" is shown once, when it's made, and again
-  only when "Rotate the secret" makes a new one; the page keeps it nowhere. "Send a ping" tries the receiver out and
-  says how it went; the recent attempts show below. The list says for each webhook how its last delivery went,
-  and which are switched off.
+  only when "Rotate the secret" makes a new one; the page keeps it nowhere. A webhook's page says what it sends, and
+  "Edit" changes it. "Send a ping" tries the receiver out and says how it went; the recent attempts show below. The
+  list says for each webhook how its last delivery went, and which are switched off.
 - **AI**: whether the organization uses the instance's key, its own or none, what AI may do there, and its use (see
   [AI](#ai)).
 - **Plugins**: each plugin the server runs, its version and what it adds (permissions, field types, rule kinds,

@@ -124,8 +124,11 @@ const PAGES: Record<string, Record<string, readonly Visit[]>> = {
     '/o/:org/settings/panels/:panel': ['/o/:org/settings/panels/ics.feeds'],
   },
   'the administration': {
-    ...own(ADMIN, ['organization', 'ai', 'members', 'groups', 'groups/:group', 'roles', 'roles/:role', 'assignments']),
-    ...own(ADMIN, ['products', 'webhooks', 'webhooks/new', 'webhooks/:webhook', 'plugins', 'data', '*']),
+    ...own(ADMIN, ['organization', 'ai', 'members', 'groups', 'groups/:group', 'assignments']),
+    ...own(ADMIN, ['products', 'plugins', 'data', '*']),
+    // A list and the dialog over it; a webhook has a page of its own.
+    [`${ADMIN}/roles/:role?`]: [`${ADMIN}/roles`, `${ADMIN}/roles/:role`],
+    [`${ADMIN}/webhooks/:webhook?`]: ['', '/new', '/:webhook'].map((rest) => `${ADMIN}/webhooks${rest}`),
     [ADMIN]: [ADMIN],
     [`${ADMIN}/plugins/panels/:panel`]: [`${ADMIN}/plugins/panels/none`],
     ...own(`${ADMIN}/advanced`, ['workspaces', 'workspaces/new', 'resource-types', 'resource-types/new']),

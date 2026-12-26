@@ -100,13 +100,16 @@ test('Alice makes an organization for an email owner, whose link shows once', as
 
   await openInstance(page, 'app.instance.organizations');
   await page.getByRole('button', { name: t('app.organizations.new'), exact: true }).click();
-  const form = page.getByRole('form', { name: t('app.organizations.new') });
+  const form = page.getByRole('dialog', { name: t('app.organizations.new') });
   await form.getByLabel(t('app.organizations.name'), { exact: true }).fill(name);
   await choose(form.getByLabel(t('app.owner.label'), { exact: true }), { value: 'email' });
   await form.getByLabel(t('app.owner.emailLabel'), { exact: true }).fill(owner);
   await form.getByRole('button', { name: t('app.organizations.create'), exact: true }).click();
   await expect(page.getByText(t('app.organizations.created', { name }))).toBeVisible();
+  // The dialog has gone; the page has the link, with the focus on it.
+  await expect(form).toBeHidden();
   const field = page.getByLabel(t('app.organizations.ownerLink', { email: owner }), { exact: true });
+  await expect(field).toBeFocused();
   expect(await field.inputValue()).toContain('/invitation#code=');
   expect(page.url()).not.toContain('code=');
   await page.getByRole('searchbox', { name: t('app.organizations.search') }).fill(name);

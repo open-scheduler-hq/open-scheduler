@@ -240,7 +240,7 @@ test('Alice sets a workspace up on its sections, Mia books in it, and the quota 
   // Mia gets the member role in this workspace.
   await openWorkspaceSection(page, workspaceName, 'app.workspaceAdmin.assignments');
   await page.getByRole('button', { name: t('app.assignments.add'), exact: true }).click();
-  const give = page.getByRole('form', { name: t('app.assignments.add') });
+  const give = page.getByRole('dialog', { name: t('app.assignments.add') });
   await expect(give.getByLabel(t('app.assignments.where'), { exact: true })).toHaveCount(0);
   await choose(give.getByLabel(t('app.assignments.role'), { exact: true }), member.name);
   await choose(give.getByLabel(t('app.assignments.who'), { exact: true }), { value: 'user' });
@@ -373,8 +373,11 @@ test('an administrator of one workspace sees only Workspaces, that workspace’s
     await openWorkspaceSection(page, workspace.name, label);
     if (label === 'app.workspaceAdmin.assignments') {
       await page.getByRole('button', { name: t('app.assignments.add'), exact: true }).click();
-      const who = page.getByLabel(t('app.assignments.who'), { exact: true });
+      const giving = page.getByRole('dialog', { name: t('app.assignments.add') });
+      const who = giving.getByLabel(t('app.assignments.who'), { exact: true });
       expect(await choicesOf(who)).toEqual([t('app.assignments.kindUser'), t('app.names.everyone')]);
+      await giving.getByRole('button', { name: t('app.cancel'), exact: true }).click();
+      await expect(giving).toBeHidden();
     }
     if (label === 'app.workspaceAdmin.data') {
       await expect(page.getByRole('form', { name: t('app.data.bookings') })).toBeVisible();

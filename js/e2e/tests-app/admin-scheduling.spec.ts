@@ -230,10 +230,26 @@ test('Alice makes a webhook whose secret shows once, pings it, opens Plugins and
   // The secret is on the page once, and nowhere else: not in the address, the storage or the history.
   await openSection(page, AREA, 'app.admin.webhooks', t);
   await page.getByRole('link', { name: t('app.webhooks.new'), exact: true }).click();
-  await expect(heading(page)).toHaveText(t('app.webhooks.new'));
-  await page.getByLabel(t('app.webhooks.url'), { exact: true }).fill(url);
-  await page.getByLabel(t('app.webhooks.everyEvent'), { exact: true }).check();
-  await page.getByRole('button', { name: t('app.webhooks.create'), exact: true }).click();
+  const adding = page.getByRole('dialog', { name: t('app.webhooks.new') });
+  await expect(adding).toBeVisible();
+  await expect(page).toHaveURL(/\/admin\/webhooks\/new$/);
+  // Back closes it, and the link opens it again.
+  await page.goBack();
+  await expect(adding).toBeHidden();
+  await expect(heading(page)).toHaveText(t('app.admin.webhooks'));
+  await page.getByRole('link', { name: t('app.webhooks.new'), exact: true }).click();
+  // With something entered, Back asks first.
+  const address = adding.getByLabel(t('app.webhooks.url'), { exact: true });
+  await address.fill(url);
+  await page.goBack();
+  await expect(adding.getByText(t('app.discard.question'), { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/admin\/webhooks\/new$/);
+  await adding.getByRole('button', { name: t('app.discard.no'), exact: true }).click();
+  await expect(address).toHaveValue(url);
+  await adding.getByLabel(t('app.webhooks.everyEvent'), { exact: true }).check();
+  await adding.getByRole('button', { name: t('app.webhooks.create'), exact: true }).click();
+  await expect(adding).toBeHidden();
+  await expect(page).toHaveURL(/\/admin\/webhooks$/);
   await expect(page.getByText(t('app.webhooks.created'))).toBeVisible();
   const secret = await page.getByLabel(t('app.webhooks.secret'), { exact: true }).inputValue();
   expect(secret.length).toBeGreaterThan(16);
@@ -244,7 +260,7 @@ test('Alice makes a webhook whose secret shows once, pings it, opens Plugins and
     JSON.stringify(window.history.state),
   ]);
   expect(kept.filter((text) => text.includes(secret))).toEqual([]);
-  await page.getByRole('link', { name: t('app.webhooks.open'), exact: true }).click();
+  await page.getByRole('link', { name: url, exact: true }).click();
   await expect(heading(page)).toHaveText(url);
   const values = await page
     .locator('input, textarea')
@@ -319,7 +335,7 @@ test('the new forms show each checkbox and radio beside its label, and style the
   expect(Math.abs((start?.y ?? 0) - (end?.y ?? 1000))).toBeLessThan(4);
 
   await page.goto(`/o/${organization}/admin/webhooks/new`);
-  await expect(heading(page)).toHaveText(t('app.webhooks.new'));
+  await expect(page.getByRole('dialog', { name: t('app.webhooks.new') })).toBeVisible();
   await page.getByText(t('app.events.kind.booking'), { exact: true }).first().click();
   await page.getByLabel(t('app.webhooks.workspaceMode.chosen'), { exact: true }).check();
   await laidOut('a new webhook');

@@ -1,7 +1,7 @@
 /**
  * The admin screens on a phone and a tablet, in German: every
  * organization and instance section, a group's, a role's, a workspace's, a resource type's, a resource's, a calendar's
- * and a webhook's page, and the open forms fit the screen's width, with their headings in German, and without a CSP
+ * and a webhook's page, and the open dialogs fit the screen's width, with their headings in German, and without a CSP
  * violation or a page error (the fixture). What moves and removes a field's definition stands in one line with what
  * opens the rest of it.
  */
@@ -21,6 +21,17 @@ const INSTANCE = 'app.instance.title';
 async function fits(page: Page, heading: string, width: number): Promise<void> {
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(heading);
   await stillFits(page, heading, width);
+}
+
+/** Closes the open dialog, in which something may have been entered. */
+async function cancelled(page: Page): Promise<void> {
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: t('app.cancel'), exact: true }).click();
+  const discard = dialog.getByRole('button', { name: t('app.discard.yes'), exact: true });
+  await expect(async () => {
+    if (await discard.isVisible()) await discard.click({ timeout: 1000 });
+    await expect(dialog).toHaveCount(0, { timeout: 1000 });
+  }).toPass();
 }
 
 /** Nothing on the page is wider than the screen (a form or dialog open); the message names what sticks out. */
@@ -93,7 +104,7 @@ for (const viewport of [
       await page.getByRole('button', { name: t('app.invitations.addRole'), exact: true }).click();
       await expect(page.getByRole('group', { name: t('app.invitations.roleRow', { number: 2 }) })).toBeVisible();
       await stillFits(page, 'the invitation form', width);
-      await page.getByRole('button', { name: t('app.cancel'), exact: true }).click();
+      await cancelled(page);
       const bob = page
         .getByRole('table', { name: t('app.admin.members') })
         .getByRole('row')
@@ -109,17 +120,27 @@ for (const viewport of [
       await fits(page, t('app.admin.groups'), width);
       await page.getByRole('link', { name: group.name, exact: true }).click();
       await fits(page, group.name, width);
+      for (const opens of ['app.groups.edit', 'app.groups.addMembers', 'app.groups.giveRole']) {
+        await page.getByRole('button', { name: t(opens), exact: true }).click();
+        await expect(page.getByRole('dialog')).toBeVisible();
+        await stillFits(page, t(opens), width);
+        await cancelled(page);
+      }
       await openSection(page, ORGANIZATION, 'app.admin.roles', t);
       await fits(page, t('app.admin.roles'), width);
       // A preset role with its default name shows in the page's language.
       const memberShown = t('app.roles.preset.member');
       await page.getByRole('link', { name: memberShown, exact: true }).click();
-      await fits(page, memberShown, width);
+      await expect(page.getByRole('dialog', { name: t('app.editNamed', { name: memberShown }) })).toBeVisible();
+      await expect(page.getByRole('table', { name: t('app.roles.assigned') })).toBeVisible();
+      await stillFits(page, 'the role’s dialog', width);
+      await cancelled(page);
       await openSection(page, ORGANIZATION, 'app.admin.assignments', t);
       await fits(page, t('app.admin.assignments'), width);
       await page.getByRole('button', { name: t('app.assignments.add'), exact: true }).click();
-      await expect(page.getByRole('form', { name: t('app.assignments.add') })).toBeVisible();
+      await expect(page.getByRole('dialog', { name: t('app.assignments.add') })).toBeVisible();
       await stillFits(page, 'the assignment form', width);
+      await cancelled(page);
 
       // The instance's sections, with the provider form and a new organization's form.
       await openFromMenu(page, PEOPLE.alice, 'app.shell.instanceAdministration', t);
@@ -129,13 +150,15 @@ for (const viewport of [
       await openSection(page, INSTANCE, 'app.instance.signIn', t);
       await fits(page, t('app.instance.signIn'), width);
       await page.getByRole('button', { name: t('app.providers.add'), exact: true }).click();
-      await expect(page.getByRole('form', { name: t('app.providers.newForm') })).toBeVisible();
+      await expect(page.getByRole('dialog', { name: t('app.providers.newForm') })).toBeVisible();
       await stillFits(page, 'the provider form', width);
+      await cancelled(page);
       await openSection(page, INSTANCE, 'app.instance.organizations', t);
       await fits(page, t('app.instance.organizations'), width);
       await page.getByRole('button', { name: t('app.organizations.new'), exact: true }).click();
-      await expect(page.getByRole('form', { name: t('app.organizations.new') })).toBeVisible();
+      await expect(page.getByRole('dialog', { name: t('app.organizations.new') })).toBeVisible();
       await stillFits(page, 'the new organization form', width);
+      await cancelled(page);
       await openSection(page, INSTANCE, 'app.instance.users', t);
       await fits(page, t('app.instance.users'), width);
 
@@ -314,12 +337,18 @@ for (const viewport of [
       await openSection(page, ORGANIZATION, 'app.admin.webhooks', t);
       await fits(page, t('app.admin.webhooks'), width);
       await page.getByRole('link', { name: t('app.webhooks.new'), exact: true }).click();
-      await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('app.webhooks.new'));
+      await expect(page.getByRole('dialog', { name: t('app.webhooks.new') })).toBeVisible();
       await page.getByText(t('app.events.kind.booking'), { exact: true }).first().click();
       await page.getByLabel(t('app.webhooks.workspaceMode.chosen'), { exact: true }).check();
       await stillFits(page, 'the new webhook form', width);
       await page.goto(`/o/${organization}/admin/webhooks/${webhook.id}`);
       await fits(page, webhook.url, width);
+      await page.getByRole('button', { name: t('app.webhooks.edit'), exact: true }).click();
+      await expect(page.getByRole('dialog').getByLabel(t('app.webhooks.url'), { exact: true })).toHaveValue(
+        webhook.url,
+      );
+      await stillFits(page, 'the webhook’s dialog', width);
+      await cancelled(page);
       await page.getByRole('button', { name: t('app.webhooks.rotate'), exact: true }).click();
       await expect(page.getByText(t('app.webhooks.rotateWarning'))).toBeVisible();
       await stillFits(page, 'the webhook’s page', width);
@@ -445,8 +474,9 @@ for (const viewport of [
 
       await section('app.workspaceAdmin.assignments');
       await page.getByRole('button', { name: t('app.assignments.add'), exact: true }).click();
-      await expect(page.getByRole('form', { name: t('app.assignments.add') })).toBeVisible();
+      await expect(page.getByRole('dialog', { name: t('app.assignments.add') })).toBeVisible();
       await laidOut('the new assignment form');
+      await cancelled(page);
       await section('app.workspaceAdmin.data');
     });
   });

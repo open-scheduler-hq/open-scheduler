@@ -31,8 +31,10 @@ test('Alice invites Hank, gives his group a role, and Hank books', async ({ page
   // Members: the invitation is emailed; Hank signs up through its link, in a browser of his own.
   await openSection(page, 'app.admin.title', 'app.admin.members', t);
   await page.getByRole('button', { name: t('app.invitations.new'), exact: true }).click();
-  await page.getByLabel(t('app.invitations.email'), { exact: true }).fill(hank.email);
-  await page.getByRole('button', { name: t('app.invitations.invite'), exact: true }).click();
+  const inviting = page.getByRole('dialog', { name: t('app.invitations.new') });
+  await inviting.getByLabel(t('app.invitations.email'), { exact: true }).fill(hank.email);
+  await inviting.getByRole('button', { name: t('app.invitations.invite'), exact: true }).click();
+  await expect(inviting).toBeHidden();
   await expect(page.getByText(t('app.invitations.emailed', { email: hank.email }))).toBeVisible();
   await expect.poll(async () => (await mails(page.request, hank.email)).length, { timeout: 20_000 }).toBe(before + 1);
   const link = linkIn((await mails(page.request, hank.email)).at(-1)?.text ?? '', '/invitation');
@@ -74,8 +76,16 @@ test('Alice invites Hank, gives his group a role, and Hank books', async ({ page
   await page.getByRole('button', { name: t('app.groups.new'), exact: true }).click();
   await page.getByLabel(t('app.groups.name'), { exact: true }).fill(crew);
   await page.getByRole('button', { name: t('app.groups.create'), exact: true }).click();
+  // The list stays, with the new group in it and the focus on it.
+  await expect(page.getByText(t('app.groups.created', { name: crew }))).toBeVisible();
+  const made = page.getByRole('link', { name: crew, exact: true });
+  await expect(made).toBeFocused();
+  await expect(made).toBeInViewport();
+  await made.click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(crew);
-  const finder = page.getByRole('combobox', { name: t('app.groups.addMember') });
+  await page.getByRole('button', { name: t('app.groups.addMembers'), exact: true }).click();
+  const adding = page.getByRole('dialog', { name: t('app.groups.addMembers') });
+  const finder = adding.getByRole('combobox');
   await finder.fill(hank.name);
   const option = page.getByRole('option', { name: hank.name, exact: true });
   await expect(option).toBeVisible();
@@ -84,9 +94,10 @@ test('Alice invites Hank, gives his group a role, and Hank books', async ({ page
   const list = await page.getByRole('listbox').boundingBox();
   expect(list?.y).toBeGreaterThanOrEqual((field?.y ?? 0) + (field?.height ?? 0) - 1);
   await option.click();
+  await adding.getByRole('button', { name: t('app.assignments.submit'), exact: true }).click();
   await expect(page.getByRole('list', { name: t('app.groups.membersOf') })).toContainText(hank.name);
   await page.getByRole('button', { name: t('app.groups.giveRole'), exact: true }).click();
-  const give = page.getByRole('form', { name: t('app.groups.giveRole') });
+  const give = page.getByRole('dialog', { name: t('app.groups.giveRole') });
   await choose(give.getByLabel(t('app.assignments.role'), { exact: true }), 'Member');
   await choose(give.getByLabel(t('app.assignments.where'), { exact: true }), team.workspace.name);
   await give.getByRole('button', { name: t('app.assignments.submit'), exact: true }).click();
@@ -144,9 +155,12 @@ test("Ivy, who holds only tenant.admin, can't put herself in a group that gives 
   await signIn(page, ivy, t);
   await page.goto(`/o/${organization}/admin/groups/${group.id}`);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(group.name);
-  await page.getByRole('combobox', { name: t('app.groups.addMember') }).fill(ivy.name);
+  await page.getByRole('button', { name: t('app.groups.addMembers'), exact: true }).click();
+  const adding = page.getByRole('dialog', { name: t('app.groups.addMembers') });
+  await adding.getByRole('combobox').fill(ivy.name);
   await page.getByRole('option', { name: ivy.name, exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText(t('app.admin.giveOnlyYours'));
+  await adding.getByRole('button', { name: t('app.assignments.submit'), exact: true }).click();
+  await expect(adding.getByRole('alert')).toContainText(t('app.admin.giveOnlyYours'));
   const groups = await alice.app<{ items: { id: string; member_ids: string[] }[] }>(
     'GET',
     '/organization/groups',

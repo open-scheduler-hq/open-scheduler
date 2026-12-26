@@ -88,7 +88,9 @@ const newWebhook = () => screen.findByRole('dialog', { name: 'New webhook' });
 /** A webhook's fields, opened from its page. */
 async function openEdit(): Promise<HTMLElement> {
   fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
-  return screen.findByRole('dialog', { name: /^Edit / });
+  const dialog = await screen.findByRole('dialog', { name: /^Edit / });
+  await within(dialog).findByLabelText('URL'); // once the events and workspaces it offers are read
+  return dialog;
 }
 
 afterEach(() => {
@@ -216,7 +218,7 @@ describe('the webhooks in the admin area', () => {
     fireEvent.click(within(dialog).getByLabelText('Every event'));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create webhook' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    fireEvent.click(screen.getByRole('link', { name: 'New webhook' }));
+    fireEvent.click(await screen.findByRole('link', { name: 'New webhook' }));
     const again = await newWebhook();
     expect(screen.queryByText('Webhook created.')).toBeNull();
     fireEvent.click(within(again).getByRole('button', { name: 'Cancel' }));

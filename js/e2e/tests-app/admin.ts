@@ -37,7 +37,7 @@ export async function rowMenuEntry(row: Locator, name: string): Promise<Locator>
 }
 
 /**
- * The shown checkboxes and radios in `main` that don't sit beside their label: a box wider than
+ * The shown checkboxes and radios, of the open dialog or else in `main`, that don't sit beside their label: a box wider than
  * 32 px, or label text whose first line doesn't start just right of the box. Each as its label's text. The first
  * line is the first text after the box, measured on its own: an element around the text (a hint below it) is taller
  * than the line, and a label may wrap.
@@ -45,7 +45,8 @@ export async function rowMenuEntry(row: Locator, name: string): Promise<Locator>
 export function misplacedChoices(page: Page): Promise<string[]> {
   return page.locator('main').evaluate((main) => {
     const found: string[] = [];
-    for (const input of main.querySelectorAll<HTMLInputElement>('input[type="checkbox"], input[type="radio"]')) {
+    const part = document.querySelector('.dialog') ?? main;
+    for (const input of part.querySelectorAll<HTMLInputElement>('input[type="checkbox"], input[type="radio"]')) {
       const label = input.closest('label');
       // MUI's own input lies unseen over the box it draws, as large as what a finger may press.
       const drawn = getComputedStyle(input).opacity === '0' ? (input.nextElementSibling ?? input) : input;
@@ -70,11 +71,11 @@ export function misplacedChoices(page: Page): Promise<string[]> {
   });
 }
 
-/** The buttons in `main` that nothing styles, as their text: they have the browser's font, not the page's. */
+/** The buttons, of the open dialog or else in `main`, that nothing styles, as their text: they have the browser's font, not the page's. */
 export function unstyledButtons(page: Page): Promise<string[]> {
-  return page.locator('main button').evaluateAll((buttons) => {
+  return page.locator('main').evaluate((main) => {
     const { fontFamily } = getComputedStyle(document.body);
-    return buttons
+    return [...(document.querySelector('.dialog') ?? main).querySelectorAll('button')]
       .filter((button) => getComputedStyle(button).fontFamily !== fontFamily)
       .map((button) => button.textContent?.trim() ?? '');
   });
