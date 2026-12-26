@@ -10,6 +10,8 @@ export interface Names {
   workspace(id: string): string | null;
   bookingType(id: string): BookingType | null;
   resource(id: string): string | null;
+  /** The account of the person a resource is; null for any other resource. */
+  accountOf(id: string): string | null;
   user(id: string | null | undefined): string | null;
 }
 
@@ -54,12 +56,14 @@ export async function readNames(
   ]);
   const workspaceNames = new Map(workspaces.map((workspace) => [workspace.id, workspace.name]));
   const resourceNames = new Map(resources.map((resource) => [resource.id, resource.name]));
+  const accounts = new Map(resources.map((resource) => [resource.id, resource.user_id ?? null]));
   const bookingTypes = new Map(types.flat().map((type) => [type.id, type]));
   const users = new Map((wanted.users ?? []).map((user) => [user.id, user.display_name]));
   return {
     workspace: (id) => workspaceNames.get(id) ?? null,
     bookingType: (id) => bookingTypes.get(id) ?? null,
     resource: (id) => resourceNames.get(id) ?? null,
+    accountOf: (id) => accounts.get(id) ?? null,
     user: (id) => (id ? (users.get(id) ?? null) : null),
   };
 }

@@ -254,6 +254,29 @@ describe('my bookings', () => {
     expect((cancelled as FakeRequest | null)?.headers.get('If-Match')).toBe('"3"');
     expect(await within(first).findByText('Cancelled')).toBeTruthy();
   });
+
+  it('are called what is booked, with its kind under it; the person’s own time by its kind alone', async () => {
+    const of = (id: string, resource: string) =>
+      booking({ id, resources: [{ ...booking().resources[0], resource_id: resource }] as never });
+    renderApp(
+      '/o/a/my',
+      api({
+        'GET /api/v1/resources': () =>
+          json(page([ROOM, { ...ROOM, id: 'r-me', name: 'Alice Archer', user_id: 'u-alice' }])),
+        'GET /api/v1/bookings': () =>
+          json(page([of('b-room', ROOM.id), of('b-own', 'r-me'), of('b-gone', 'r-gone')], null, { users: USERS })),
+      }),
+    );
+    await screen.findByRole('heading', { level: 1, name: 'My bookings' });
+    const link = (id: string) =>
+      within(screen.getByRole('main'))
+        .getAllByRole('link')
+        .find((item) => item.getAttribute('href') === `/o/a/bookings/${id}`);
+    await waitFor(() => expect(link('b-room')?.textContent).toBe(ROOM.name));
+    expect(link('b-room')?.closest('li')?.textContent).toContain('Vacation');
+    for (const id of ['b-own', 'b-gone']) expect(link(id)?.textContent, id).toBe('Vacation');
+    expect(screen.getByRole('main').textContent).not.toContain('Alice Archer');
+  });
 });
 
 describe('approvals waiting at a stage', () => {

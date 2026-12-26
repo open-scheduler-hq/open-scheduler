@@ -18,7 +18,8 @@ import { decideBooking } from '../reads/decide';
 import { workspaceLink } from '../reads/describe';
 import { type Names, readNames } from '../reads/names';
 import { Rows, RowText, StatusChip } from '../reads/rows';
-import { useClients } from '../session/session';
+import { myBookingTitle } from '../reads/title';
+import { useClients, useSignedIn } from '../session/session';
 import { Actions } from '../ui/actions';
 import { ConfirmButton } from '../ui/confirm-button';
 import { Empty } from '../ui/empty';
@@ -118,9 +119,10 @@ export function MyBookingsPage() {
 }
 
 /**
- * A row of the person's bookings: its type, linked to its page, its time, its status and its workspace, and "Cancel
- * booking" where the server allows it, saying a refusal under it. A product's page names its own `title` and `when`,
- * puts a `picture` before them, adds a `note`, leaves out the workspace, or offers no Cancel (`cancel: false`).
+ * A row of the person's bookings: what is booked, linked to its page, and its type, or the type alone for the person's
+ * own time; its time, its status and its workspace, and "Cancel booking" where the server allows it, saying a refusal
+ * under it. A product's page names its own `title` and `when`, puts a `picture` before them, adds a `note`, leaves out
+ * the workspace, or offers no Cancel (`cancel: false`).
  */
 export function MyBookingRow(props: {
   row: MyRow;
@@ -134,6 +136,7 @@ export function MyBookingRow(props: {
 }) {
   const { t, translator, zone } = useI18n();
   const { library } = useClients();
+  const { session } = useSignedIn();
   const [booking, setBooking] = useState(props.row.booking);
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<Problem | null>(null);
@@ -151,7 +154,8 @@ export function MyBookingRow(props: {
       setBusy(false);
     }
   };
-  const type = props.title ?? names.bookingType(booking.booking_type_id)?.name ?? t('app.names.unknown');
+  const { title, subtitle } =
+    props.title === undefined ? myBookingTitle(booking, names, session.user.id, t) : { title: props.title };
   const mayCancel =
     props.cancel !== false &&
     allowed.includes('cancel') &&
@@ -159,7 +163,8 @@ export function MyBookingRow(props: {
     booking.status !== 'declined';
   const line = (
     <>
-      <RowText title={type} to={`/o/${org}/bookings/${encodeURIComponent(booking.id)}`}>
+      <RowText title={title} to={`/o/${org}/bookings/${encodeURIComponent(booking.id)}`}>
+        {subtitle && <span>{subtitle}</span>}
         {props.when ?? <When start={booking.start} end={booking.end} />}
         {props.workspace !== false && (
           <MuiLink component={Link} to={workspaceLink(props.organization, booking.workspace_id, booking.start, zone)}>

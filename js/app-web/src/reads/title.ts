@@ -34,3 +34,14 @@ export function bookingTitle(
       : t('app.booking.titleMore', { names: booked.slice(0, SHOWN - 1).join(', '), count: booked.length - SHOWN + 1 });
   return kind ? { title, subtitle: kind, documentTitle: `${title} · ${kind}` } : { title };
 }
+
+/** In a list of `user`'s own bookings: their own name would say nothing, so their leave is called by its kind. */
+export function myBookingTitle(
+  booking: Booking,
+  names: Names,
+  user: string,
+  t: (code: string, params?: Record<string, unknown>) => string,
+): BookingTitle {
+  const resources = booking.resources.filter(({ resource_id }) => names.accountOf(resource_id) !== user);
+  return bookingTitle({ ...booking, resources }, names, t, t('app.names.unknown'));
+}
