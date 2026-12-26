@@ -192,8 +192,10 @@ for (const run of RUNS) {
       // HR edits People without being an organization admin, and makes no workspace.
       await hanna.goto(`${base}/people/${found.people.nils}`);
       await expect(hanna.getByRole('heading', { level: 1 })).toHaveText('Nils');
-      await hanna.getByRole('textbox', { name: t('app.people.name'), exact: true }).fill('Nils Berger');
-      await hanna.getByRole('button', { name: t('app.people.save'), exact: true }).click();
+      await hanna.getByRole('button', { name: t('app.people.edit'), exact: true }).click();
+      const details = hanna.getByRole('dialog', { name: t('app.editNamed', { name: 'Nils' }) });
+      await details.getByRole('textbox', { name: t('app.people.name'), exact: true }).fill('Nils Berger');
+      await details.getByRole('button', { name: t('app.people.save'), exact: true }).click();
       await expect(said(hanna, t('app.people.saved'))).toBeVisible();
       await expect(hanna.getByRole('heading', { level: 1 })).toHaveText('Nils Berger');
       const hr = await asPerson(hanna);
@@ -231,9 +233,13 @@ for (const run of RUNS) {
       const add = dialog.getByRole('link', { name: t('app.people.add'), exact: true });
       await expect(add).toBeFocused();
       await add.click();
-      await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('app.people.new.title'));
-      await page.getByRole('textbox', { name: t('app.people.name'), exact: true }).fill('Nora Vogt');
-      await page.getByRole('button', { name: t('app.people.new.add'), exact: true }).click();
+      const adding = page.getByRole('dialog', { name: t('app.people.new.title') });
+      await adding.getByRole('textbox', { name: t('app.people.name'), exact: true }).fill('Nora Vogt');
+      await adding.getByRole('button', { name: t('app.people.new.add'), exact: true }).click();
+      // On the list, which has the focus on the new row and says how to get to the person's page.
+      await expect(page).toHaveURL(new RegExp(`/o/${organization}/people$`));
+      await expect(page.locator('[data-row]').filter({ hasText: 'Nora Vogt' }).locator(':focus')).toBeVisible();
+      await page.getByRole('link', { name: t('app.people.new.open') }).click();
       await expect(page.getByRole('heading', { level: 1 })).toHaveText('Nora Vogt');
 
       await page.goto(`/o/${organization}/leave`);

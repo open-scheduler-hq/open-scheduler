@@ -1,6 +1,6 @@
 /**
  * Locations (M10 spec §4.1): where people work, each with its public holidays, time zone, working week and days off.
- * Those who may change them add, edit, reorder and delete them; everyone else reads the list.
+ * Those who may change them add and edit them in a dialog, reorder and delete them; everyone else reads the list.
  */
 
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
@@ -48,6 +48,8 @@ const rowOf = (name: string) => screen.getByRole('heading', { level: 2, name }).
 const sent = (api: ReturnType<typeof world>, method: string) =>
   api.requests.filter((request) => request.method === method && request.path.startsWith(LOCATIONS_PATH));
 
+const closed = () => waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
 describe('locations', () => {
   it('lists the locations in their order, with how many people work there', async () => {
     renderApp('/o/a/locations', world(WRITER));
@@ -64,7 +66,7 @@ describe('locations', () => {
     const session = sessionOut({ user: { ...sessionOut().user, locale: 'ja-JP' } });
     renderApp('/o/a/locations', world(WRITER, { ...lists, 'GET /api/app/v1/session': () => json(session) }));
     fireEvent.click(await screen.findByRole('button', { name: 'Add a location' }));
-    const form = within(screen.getByRole('form', { name: 'Add a location' }));
+    const form = within(screen.getByRole('dialog', { name: 'Add a location' }));
     const country = await form.findByRole('combobox', { name: 'Country (public holidays)' });
     expect((country as HTMLSelectElement).value).toBe('JP');
     const zone = () => (form.getByRole('combobox', { name: 'Time zone' }) as HTMLSelectElement).value;
@@ -87,7 +89,7 @@ describe('locations', () => {
       world(WRITER, { 'GET /api/v1/holidays/countries': () => json([{ code: 'AT' }, { code: 'JP' }, { code: 'US' }]) }),
     );
     fireEvent.click(await screen.findByRole('button', { name: 'Add a location' }));
-    const form = within(screen.getByRole('form', { name: 'Add a location' }));
+    const form = within(screen.getByRole('dialog', { name: 'Add a location' }));
     const country = await form.findByRole('combobox', { name: 'Country (public holidays)' });
     const zone = () => (form.getByRole('combobox', { name: 'Time zone' }) as HTMLSelectElement).value;
     const before = zone();
@@ -108,7 +110,7 @@ describe('locations', () => {
     });
     renderApp('/o/a/locations', api);
     fireEvent.click(await screen.findByRole('button', { name: 'Add a location' }));
-    const form = screen.getByRole('form', { name: 'Add a location' });
+    const form = screen.getByRole('dialog', { name: 'Add a location' });
     fireEvent.change(within(form).getByRole('textbox', { name: 'Name' }), { target: { value: 'Vienna' } });
     fireEvent.change(await within(form).findByRole('combobox', { name: 'Country (public holidays)' }), {
       target: { value: 'AT' },
@@ -127,6 +129,48 @@ describe('locations', () => {
     expect(body?.weeks[0]?.days.mon).toEqual([{ start: '09:00', end: '17:00' }]);
   });
 
+  it('keeps the list while it is read again, and gives the focus to the location that was added or changed', async () => {
+    const vienna = locationOut('loc-vienna', 'Vienna', { position: 2 });
+    let items = LOCATIONS;
+    let answer = () => {};
+    const api = world(WRITER, {
+      [`GET ${LOCATIONS_PATH}`]: () =>
+        items === LOCATIONS
+          ? json({ items })
+          : new Promise<Response>((resolve) => {
+              answer = () => resolve(json({ items }));
+            }),
+      [`POST ${LOCATIONS_PATH}`]: () => {
+        items = [...LOCATIONS, vienna];
+        return json(vienna, 201);
+      },
+      'PATCH /api/v1/plugins/products/locations/{location_id}': () => json(vienna),
+    });
+    renderApp('/o/a/locations', api);
+    await pageHeadings();
+    const berlin = rowOf('Berlin');
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a location' }));
+    const form = within(await screen.findByRole('dialog', { name: 'Add a location' }));
+    fireEvent.change(form.getByRole('textbox', { name: 'Name' }), { target: { value: 'Vienna' } });
+    fireEvent.click(form.getByRole('button', { name: 'Add' }));
+    await closed();
+    expect(berlin.isConnected).toBe(true);
+    expect(screen.getByText('Vienna was added.')).toBeTruthy();
+    answer();
+    const edit = await waitFor(() => within(rowOf('Vienna')).getByRole('button', { name: 'Edit' }));
+    await waitFor(() => expect(document.activeElement).toBe(edit));
+
+    fireEvent.click(edit);
+    const again = within(await screen.findByRole('dialog', { name: 'Edit Vienna' }));
+    fireEvent.change(again.getByRole('textbox', { name: 'Name' }), { target: { value: 'Wien' } });
+    fireEvent.click(again.getByRole('button', { name: 'Save' }));
+    await closed();
+    answer();
+    await waitFor(() => expect(rowOf('Vienna').contains(document.activeElement)).toBe(true));
+    expect(screen.getByText('Saved.')).toBeTruthy();
+    expect(berlin.isConnected).toBe(true);
+  });
+
   it('takes a location picked and typed with a mouse', async () => {
     mouse();
     const api = world(WRITER, {
@@ -135,7 +179,7 @@ describe('locations', () => {
     });
     renderApp('/o/a/locations', api);
     fireEvent.click(await screen.findByRole('button', { name: 'Standort hinzufügen' }));
-    const form = within(screen.getByRole('form', { name: 'Standort hinzufügen' }));
+    const form = within(screen.getByRole('dialog', { name: 'Standort hinzufügen' }));
     fireEvent.change(form.getByRole('textbox', { name: 'Name' }), { target: { value: 'Hamburg' } });
     await choose(await form.findByRole('combobox', { name: 'Land (Feiertage)' }), 'Österreich');
     const friday = within(form.getByRole('group', { name: 'Freitag' }));
@@ -152,6 +196,7 @@ describe('locations', () => {
       days_off: [{ start_date: '2027-05-07', end_date: '2027-05-07' }],
     });
     expect(body.weeks[0]?.days.fri).toEqual([{ start: '09:00', end: '14:30' }]);
+    // The list read again doesn't have it yet: the focus is where it is said.
     await waitFor(() => expect(document.activeElement?.textContent).toBe('Hamburg wurde hinzugefügt.'));
   });
 
@@ -162,7 +207,7 @@ describe('locations', () => {
     renderApp('/o/a/locations', api);
     await pageHeadings();
     fireEvent.click(await within(rowOf('Berlin')).findByRole('button', { name: 'Edit' }));
-    const form = screen.getByRole('form', { name: 'Edit Berlin' });
+    const form = screen.getByRole('dialog', { name: 'Edit Berlin' });
     expect(((await within(form).findByRole('combobox', { name: 'Region' })) as HTMLSelectElement).value).toBe('BY');
     fireEvent.change(within(form).getByRole('textbox', { name: 'Name' }), { target: { value: 'Berlin HQ' } });
     fireEvent.change(within(form).getByRole('combobox', { name: 'Region' }), { target: { value: 'BE' } });
@@ -203,7 +248,7 @@ describe('locations', () => {
     renderApp('/o/a/locations', api);
     await pageHeadings();
     fireEvent.click(await within(rowOf('Berlin')).findByRole('button', { name: 'Edit' }));
-    const form = screen.getByRole('form', { name: 'Edit Berlin' });
+    const form = screen.getByRole('dialog', { name: 'Edit Berlin' });
     fireEvent.change(within(form).getByRole('textbox', { name: 'Name' }), { target: { value: 'Berlin HQ' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(sent(api, 'PATCH')).toHaveLength(1));
@@ -227,7 +272,7 @@ describe('locations', () => {
     fails = false;
     fireEvent.click(again);
     fireEvent.click(await screen.findByRole('button', { name: 'Add a location' }));
-    expect(screen.getByRole('form', { name: 'Add a location' })).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Add a location' })).toBeTruthy();
   });
 
   it('keeps the region when the country is changed and changed back', async () => {
@@ -246,7 +291,7 @@ describe('locations', () => {
     renderApp('/o/a/locations', api);
     await pageHeadings();
     fireEvent.click(await within(rowOf('Berlin')).findByRole('button', { name: 'Edit' }));
-    const form = screen.getByRole('form', { name: 'Edit Berlin' });
+    const form = screen.getByRole('dialog', { name: 'Edit Berlin' });
     const region = () => within(form).queryByRole<HTMLSelectElement>('combobox', { name: 'Region' });
     const country = await within(form).findByRole('combobox', { name: 'Country (public holidays)' });
     await waitFor(() => expect(region()?.value).toBe('BY'));

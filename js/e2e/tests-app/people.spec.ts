@@ -100,7 +100,7 @@ test('People: the lists, an import, a week and a location, a new location, an in
   // A location, then Bo's week (Monday to Thursday) and location.
   await open(t('app.nav.locations'));
   await page.getByRole('button', { name: t('app.locations.add') }).click();
-  const added = page.getByRole('form', { name: t('app.locations.add') });
+  const added = page.getByRole('dialog', { name: t('app.locations.add') });
   await added.getByRole('textbox', { name: t('app.locations.name') }).fill(berlin);
   await choose(added.getByRole('combobox', { name: t('app.start.timeZone') }), { value: 'Europe/Berlin' });
   await added.getByRole('button', { name: t('app.locations.addButton'), exact: true }).click();
@@ -112,16 +112,20 @@ test('People: the lists, an import, a week and a location, a new location, an in
   await expect(list.getByRole('link')).toHaveText([bo.name]);
   await page.getByRole('link', { name: bo.name }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(bo.name);
-  await page.getByRole('checkbox', { name: t('app.people.locationWeek') }).uncheck();
+  await page.getByRole('button', { name: t('app.people.changeWeek') }).click();
+  const week = page.getByRole('dialog', { name: t('app.people.weekOf', { name: bo.name }) });
+  await week.getByRole('checkbox', { name: t('app.people.locationWeek') }).uncheck();
   const friday = new Intl.DateTimeFormat(locale, { weekday: 'long', timeZone: 'UTC' }).format(Date.UTC(2024, 0, 5));
-  await page
+  await week
     .getByRole('group', { name: friday })
     .getByRole('button', { name: t('app.calendars.removeHours') })
     .click();
-  await page.getByRole('button', { name: t('app.people.saveWeek') }).click();
+  await week.getByRole('button', { name: t('app.people.save'), exact: true }).click();
   await expect(status(t('app.people.weekSaved'))).toBeVisible();
-  await choose(page.getByRole('combobox', { name: t('app.people.field.location') }), berlin);
-  await page.getByRole('button', { name: t('app.people.save'), exact: true }).click();
+  await page.getByRole('button', { name: t('app.people.edit'), exact: true }).click();
+  const details = page.getByRole('dialog', { name: t('app.editNamed', { name: bo.name }) });
+  await choose(details.getByRole('combobox', { name: t('app.people.field.location') }), berlin);
+  await details.getByRole('button', { name: t('app.people.save'), exact: true }).click();
   await expect(status(t('app.people.saved'))).toBeVisible();
 
   await page.goto(`/o/${org}/people`);

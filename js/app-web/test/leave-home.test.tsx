@@ -767,7 +767,7 @@ describe('someone who isn’t in People', () => {
     expect(((await screen.findByRole('textbox', { name: 'Name' })) as HTMLInputElement).value).toBe('Alice');
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     await waitFor(() => expect(app.location()).toBe('/o/a/leave'));
-    expect(app.how()).toBe('REPLACE'); // "Back" doesn't lead to the form again
+    expect(app.how()).toBe('POP'); // one step back: "Back" doesn't lead to the form again
     expect(await screen.findByRole('list', { name: 'Allowances' })).toBeTruthy();
     expect(screen.queryByText(/You’re not in People yet/)).toBeNull();
   });

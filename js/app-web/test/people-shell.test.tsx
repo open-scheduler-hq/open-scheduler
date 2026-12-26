@@ -63,12 +63,13 @@ describe('the organization’s People entries', () => {
 
   it.each([
     ['/o/a/people', 'People'],
-    ['/o/a/people/new', 'Add a person'],
+    ['/o/a/people/new', 'People'],
     ['/o/a/people/import', 'Import people'],
     ['/o/a/people/lists', 'Teams, job roles and skills'],
     ['/o/a/locations', 'Locations'],
   ])('open %s', async (path, heading) => {
     renderApp(path, world({ ready: true, can: ['products.people_write', 'products.location_write'] }));
-    expect(await screen.findByRole('heading', { level: 1, name: heading })).toBeTruthy();
+    // Under a dialog it is hidden from a screen reader.
+    expect(await screen.findByRole('heading', { level: 1, name: heading, hidden: true })).toBeTruthy();
   });
 });

@@ -1,7 +1,8 @@
 /**
- * A person's page (M10 spec §4.1, §4.2, §4.4): people managers change everything but who the person is, planners only
- * Team, Job role and Skills, the person reads their own; the working week; the account (linked, the emails differ, a
- * second match, linking by hand, inviting, withdrawing); removing, which deletes or keeps as former staff.
+ * A person's page (M10 spec §4.1, §4.2, §4.4): in a dialog over it, people managers change everything but who the person
+ * is, planners only Team, Job role and Skills, the person reads their own; the working week; the account (linked, the
+ * emails differ, a second match, linking by hand, inviting, withdrawing); removing, which deletes or keeps as former
+ * staff. Adding a person, and oneself, in a dialog over the People list.
  */
 
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
@@ -17,6 +18,7 @@ const ANA = personOut('p-ana', 'Ana', {
   fields: { email: 'ana@x.example', team: 'design', location: 'loc-berlin', joined: '2024-01-01' },
   weeks: [],
 });
+const BO = personOut('p-bo', 'Bo');
 const MANAGER = ['products.people_write', 'products.people_plan', 'products.people_invite'];
 const PENDING = {
   id: 'i-1',
@@ -47,41 +49,102 @@ function world(person: Person, can: string[], more: Record<string, Handler> = {}
 const sentTo = (api: ReturnType<typeof world>, method: string, end = '') =>
   api.requests.filter((request) => request.method === method && request.path.endsWith(end));
 
+/** Opens the dialog with a person's details, or with their working week. */
+const edit = async (button = 'Edit', title = 'Edit Ana') => {
+  const opener = await screen.findByRole('button', { name: button });
+  opener.focus();
+  fireEvent.click(opener);
+  const dialog = await screen.findByRole('dialog', { name: title });
+  await within(dialog).findAllByRole(button === 'Edit' ? 'combobox' : 'checkbox');
+  return within(dialog);
+};
+const editWeek = () => edit('Change the week', 'Working week of Ana');
+const closed = () => waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
 describe('a person’s page', () => {
-  it('lets a people manager change a person, sending only what changed', async () => {
+  it('shows a manager what is known of someone, dates and the manager by name, and no form', async () => {
+    const ana = { ...ANA, fields: { ...ANA.fields, manager: 'p-bo', skills: ['python', 'german'] } };
+    renderApp(
+      '/o/a/people/p-ana',
+      world(ana, MANAGER, {
+        'GET /api/v1/plugins/products/people/{person_id}': (request) =>
+          json(request.params.person_id === 'p-bo' ? BO : ana),
+      }),
+    );
+    expect(await screen.findByText('Bo')).toBeTruthy();
+    const facts = [...document.querySelectorAll('main dl')][0];
+    const said = [...(facts?.querySelectorAll('dt') ?? [])].map((dt) => [
+      dt.textContent,
+      dt.nextElementSibling?.textContent,
+    ]);
+    expect(said).toEqual([
+      ['Email', 'ana@x.example'],
+      ['Team', 'Design'],
+      ['Skills', 'Python, German'],
+      ['Manager', 'Bo'],
+      ['Location', 'Berlin'],
+      ['Joined', 'Jan 1, 2024'],
+    ]);
+    expect(screen.queryByRole('textbox')).toBeNull();
+  });
+
+  it('lets a people manager change a person in a dialog, sending only what changed', async () => {
     const api = world(ANA, MANAGER, {
       'PATCH /api/v1/plugins/products/people/{person_id}': (request) =>
         json({ ...ANA, fields: { ...ANA.fields, ...(request.body as { fields: object }).fields } }),
     });
     renderApp('/o/a/people/p-ana', api);
     expect(await screen.findByRole('heading', { level: 1, name: 'Ana' })).toBeTruthy();
-    fireEvent.change(await screen.findByRole('combobox', { name: 'Team' }), { target: { value: 'sales' } });
-    fireEvent.change(screen.getByRole('combobox', { name: 'Location' }), { target: { value: MUNICH } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const form = await edit();
+    fireEvent.change(form.getByRole('combobox', { name: 'Team' }), { target: { value: 'sales' } });
+    fireEvent.change(form.getByRole('combobox', { name: 'Location' }), { target: { value: MUNICH } });
+    fireEvent.click(form.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(sentTo(api, 'PATCH')).toHaveLength(1));
     expect(sentTo(api, 'PATCH')[0]?.body).toEqual({ fields: { team: 'sales', location: MUNICH } });
     expect(await screen.findByText('Saved.')).toBeTruthy();
+    await closed();
+    // The page has it, and the focus is where the dialog was opened.
+    expect(screen.getByText('Sales')).toBeTruthy();
+    expect(screen.getByText('Munich')).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Edit' }));
+  });
+
+  it('asks before it drops a manager picked in the dialog, which stands in no field of its own', async () => {
+    renderApp(
+      '/o/a/people/p-ana',
+      world(ANA, MANAGER, {
+        'GET /api/v1/plugins/products/people': () => json({ items: [BO], next_cursor: null }),
+      }),
+    );
+    const form = await edit();
+    fireEvent.change(form.getByRole('combobox', { name: 'Manager' }), { target: { value: 'b' } });
+    fireEvent.click(await screen.findByRole('option', { name: 'Bo' }));
+    fireEvent.click(await form.findByRole('button', { name: 'Cancel' }));
+    expect(await form.findByText('Discard your changes?')).toBeTruthy();
+    fireEvent.click(form.getByRole('button', { name: 'Discard' }));
+    await closed();
   });
 
   it('takes what is picked and typed with a mouse', async () => {
     mouse();
     const api = world(ANA, MANAGER, { 'PATCH /api/v1/plugins/products/people/{person_id}': () => json(ANA) });
     renderApp('/o/a/people/p-ana', api);
-    await choose(await screen.findByRole('combobox', { name: 'Team' }), 'Sales');
-    await choose(screen.getByRole('combobox', { name: 'Location' }), 'Munich');
-    await setDay(screen.getByLabelText('Left', { selector: '[role="group"]' }), '2027-03-31');
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const form = await edit();
+    await choose(form.getByRole('combobox', { name: 'Team' }), 'Sales');
+    await choose(form.getByRole('combobox', { name: 'Location' }), 'Munich');
+    await setDay(form.getByLabelText('Left', { selector: '[role="group"]' }), '2027-03-31');
+    fireEvent.click(form.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(sentTo(api, 'PATCH')).toHaveLength(1));
     expect(sentTo(api, 'PATCH')[0]?.body).toEqual({
       fields: { team: 'sales', location: MUNICH, left: '2027-03-31' },
     });
-    // The form is drawn anew with what was saved: the focus is where that is said.
-    await waitFor(() => expect(document.activeElement?.textContent).toBe('Saved.'));
+    await closed();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Edit' }));
   });
 
   it('shows “Manager” once, and still names both the group and the search in it', async () => {
     renderApp('/o/a/people/p-ana', world(ANA, MANAGER));
-    const group = await screen.findByRole('group', { name: 'Manager' });
+    const group = (await edit()).getByRole('group', { name: 'Manager' });
     expect(within(group).getByRole('combobox', { name: 'Manager' })).toBeTruthy();
     const words = within(group).getAllByText('Manager');
     const seen = words.filter((word) => getComputedStyle(word).clipPath !== 'inset(50%)');
@@ -99,9 +162,10 @@ describe('a person’s page', () => {
       'PATCH /api/v1/plugins/products/people/{person_id}': () => json(ana),
     });
     renderApp('/o/a/people/p-ana', api);
-    fireEvent.change(await screen.findByRole('combobox', { name: 'Team' }), { target: { value: 'sales' } });
-    expect(screen.queryByText('Badge')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const form = await edit();
+    fireEvent.change(form.getByRole('combobox', { name: 'Team' }), { target: { value: 'sales' } });
+    expect(form.queryByText('Badge')).toBeNull();
+    fireEvent.click(form.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(sentTo(api, 'PATCH')).toHaveLength(1));
     expect(sentTo(api, 'PATCH')[0]?.body).toEqual({ fields: { team: 'sales' } });
   });
@@ -112,40 +176,40 @@ describe('a person’s page', () => {
         json({ ...ANA, name: 'Ana Maria', fields: { ...ANA.fields, team: 'sales', job_role: 'manager' } }),
     });
     renderApp('/o/a/people/p-ana', api);
-    fireEvent.change(await screen.findByRole('combobox', { name: 'Team' }), { target: { value: 'sales' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const form = await edit();
+    fireEvent.change(form.getByRole('combobox', { name: 'Team' }), { target: { value: 'sales' } });
+    fireEvent.click(form.getByRole('button', { name: 'Save' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Ana Maria' })).toBeTruthy();
-    await waitFor(() =>
-      expect((screen.getByRole('combobox', { name: 'Job role' }) as HTMLSelectElement).value).toBe('manager'),
-    );
+    await closed();
+    const again = await edit('Edit', 'Edit Ana Maria');
+    expect((again.getByRole('combobox', { name: 'Job role' }) as HTMLSelectElement).value).toBe('manager');
   });
 
   it('names the manager, and offers choosing another under its own label', async () => {
-    const bo = personOut('p-bo', 'Bo');
     renderApp(
       '/o/a/people/p-ana',
       world({ ...ANA, fields: { ...ANA.fields, manager: 'p-bo' } }, MANAGER, {
         'GET /api/v1/plugins/products/people/{person_id}': (request) =>
-          json(request.params.person_id === 'p-bo' ? bo : { ...ANA, fields: { ...ANA.fields, manager: 'p-bo' } }),
+          json(request.params.person_id === 'p-bo' ? BO : { ...ANA, fields: { ...ANA.fields, manager: 'p-bo' } }),
       }),
     );
-    const group = await screen.findByRole('group', { name: 'Manager' });
+    const group = (await edit()).getByRole('group', { name: 'Manager' });
     expect(await within(group).findByText('Bo')).toBeTruthy();
     expect(within(group).getByRole('combobox', { name: 'Choose another manager' })).toBeTruthy();
   });
 
   it('picks a manager from People, never the person themself', async () => {
-    const bo = personOut('p-bo', 'Bo');
     const api = world(ANA, MANAGER, {
-      'GET /api/v1/plugins/products/people': () => json({ items: [ANA, bo], next_cursor: null }),
+      'GET /api/v1/plugins/products/people': () => json({ items: [ANA, BO], next_cursor: null }),
       'PATCH /api/v1/plugins/products/people/{person_id}': () => json(ANA),
     });
     renderApp('/o/a/people/p-ana', api);
-    fireEvent.change(await screen.findByRole('combobox', { name: 'Manager' }), { target: { value: 'a' } });
+    const form = await edit();
+    fireEvent.change(form.getByRole('combobox', { name: 'Manager' }), { target: { value: 'a' } });
     await screen.findByRole('option', { name: 'Bo' });
     expect(screen.queryByRole('option', { name: 'Ana' })).toBeNull();
     fireEvent.click(screen.getByRole('option', { name: 'Bo' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(form.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(sentTo(api, 'PATCH')[0]?.body).toEqual({ fields: { manager: 'p-bo' } }));
   });
 
@@ -154,12 +218,14 @@ describe('a person’s page', () => {
       'PATCH /api/v1/plugins/products/people/{person_id}': () => json(ANA),
     });
     renderApp('/o/a/people/p-ana', api);
-    const location = await screen.findByRole('combobox', { name: 'Location' });
-    expect((location as HTMLSelectElement).disabled).toBe(true);
-    expect((screen.getByRole('textbox', { name: 'Email' }) as HTMLInputElement).disabled).toBe(true);
-    fireEvent.change(screen.getByRole('combobox', { name: 'Job role' }), { target: { value: 'engineer' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const form = await edit();
+    // The rest is theirs to read, on the page.
+    expect(form.queryByRole('combobox', { name: 'Location' })).toBeNull();
+    expect(form.queryByRole('textbox')).toBeNull();
+    fireEvent.change(form.getByRole('combobox', { name: 'Job role' }), { target: { value: 'engineer' } });
+    fireEvent.click(form.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(sentTo(api, 'PATCH')[0]?.body).toEqual({ fields: { job_role: 'engineer' } }));
+    await closed();
     expect(screen.queryByRole('heading', { name: 'Working week' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
   });
@@ -174,9 +240,9 @@ describe('a person’s page', () => {
     expect(await screen.findByText('ana@x.example')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Working week' })).toBeTruthy();
     expect(screen.getByText(/08:00/)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Link to an account' })).toBeNull();
+    for (const name of ['Edit', 'Change the week', 'Remove', 'Link to an account']) {
+      expect(screen.queryByRole('button', { name })).toBeNull();
+    }
     expect(screen.queryByText('u-alice')).toBeNull(); // never an account id
   });
 
@@ -186,12 +252,16 @@ describe('a person’s page', () => {
         json({ ...ANA, weeks: (request.body as { weeks: unknown }).weeks }),
     });
     renderApp('/o/a/people/p-ana', api);
-    const section = (await screen.findByRole('heading', { name: 'Working week' })).parentElement as HTMLElement;
-    fireEvent.click(await within(section).findByRole('checkbox', { name: 'Their location’s week' }));
-    fireEvent.click(within(section).getByRole('button', { name: 'Save the week' }));
+    expect(await screen.findByText('Their location’s week')).toBeTruthy();
+    const form = await editWeek();
+    fireEvent.click(form.getByRole('checkbox', { name: 'Their location’s week' }));
+    fireEvent.click(form.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(sentTo(api, 'PUT')).toHaveLength(1));
     const sent = sentTo(api, 'PUT')[0]?.body as { weeks: unknown[] } | undefined;
     expect(sent?.weeks.length).toBeGreaterThan(0);
+    await closed();
+    expect(screen.getByText('The working week was saved.')).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Change the week' }));
   });
 
   it('takes a week typed with a mouse, and keeps a time that is only half typed out of it', async () => {
@@ -205,17 +275,18 @@ describe('a person’s page', () => {
       },
     });
     renderApp('/o/a/people/p-ana', api);
+    fireEvent.click(await screen.findByRole('button', { name: 'Woche ändern' }));
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Woche des Standorts' }));
     const monday = within(screen.getByRole('group', { name: 'Montag' }));
     const start = monday.getByLabelText('Beginn');
     const user = userEvent.setup();
     await user.click(within(start).getAllByRole('spinbutton')[0] as HTMLElement);
     await user.keyboard('{Backspace}');
-    fireEvent.click(screen.getByRole('button', { name: 'Woche speichern' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
     await waitFor(() => expect(start.getAttribute('aria-invalid')).toBe('true'));
     expect(sentTo(api, 'PUT')).toHaveLength(0);
     await setTime(start, '07:30');
-    fireEvent.click(screen.getByRole('button', { name: 'Woche speichern' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
     await waitFor(() => expect(sentTo(api, 'PUT')).toHaveLength(1));
     const sent = sentTo(api, 'PUT')[0]?.body as { weeks: { days: Record<string, unknown> }[] } | undefined;
     expect(sent?.weeks).toHaveLength(1);
@@ -236,8 +307,9 @@ describe('a person’s page', () => {
         }),
     });
     renderApp('/o/a/people/p-ana', api);
-    fireEvent.click(await screen.findByRole('checkbox', { name: 'Their location’s week' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save the week' }));
+    const form = await editWeek();
+    fireEvent.click(form.getByRole('checkbox', { name: 'Their location’s week' }));
+    fireEvent.click(form.getByRole('button', { name: 'Save' }));
     const monday = screen.getByRole('group', { name: 'Monday' });
     expect(await within(monday).findByText('The end must be after the start.')).toBeTruthy();
   });
@@ -251,10 +323,12 @@ describe('a person’s page', () => {
       },
     );
     renderApp('/o/a/people/p-ana', api);
-    const section = (await screen.findByRole('heading', { name: 'Working week' })).parentElement as HTMLElement;
-    fireEvent.click(await within(section).findByRole('checkbox', { name: 'Their location’s week' }));
-    fireEvent.click(within(section).getByRole('button', { name: 'Save the week' }));
+    expect(await screen.findByText('08:00–12:00')).toBeTruthy();
+    const form = await editWeek();
+    fireEvent.click(form.getByRole('checkbox', { name: 'Their location’s week' }));
+    fireEvent.click(form.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(sentTo(api, 'PUT')[0]?.body).toEqual({ weeks: [] }));
+    expect(await screen.findByText('Their location’s week')).toBeTruthy();
   });
 
   it('shows the hours a day Planning counts, which follow a saved week', async () => {
@@ -265,15 +339,16 @@ describe('a person’s page', () => {
     renderApp('/o/a/people/p-ana', api);
     const section = (await screen.findByRole('heading', { name: 'Working week' })).parentElement as HTMLElement;
     expect(within(section).getByText('Hours a day: 8')).toBeTruthy();
-    fireEvent.click(await within(section).findByRole('checkbox', { name: 'Their location’s week' }));
-    fireEvent.click(within(section).getByRole('button', { name: 'Save the week' }));
+    const form = await editWeek();
+    fireEvent.click(form.getByRole('checkbox', { name: 'Their location’s week' }));
+    fireEvent.click(form.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Hours a day: 6')).toBeTruthy();
   });
 
   it('shows anyone the hours a day where Planning is added, and nothing without it', async () => {
     const { unmount } = renderApp('/o/a/people/p-ana', world({ ...ANA, hours_per_day: 7.5 }, ['products.people_plan']));
     expect(await screen.findByText('Hours a day: 7.5')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Save the week' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Change the week' })).toBeNull();
     unmount();
     renderApp('/o/a/people/p-ana', world({ ...ANA, hours_per_day: null }, MANAGER));
     expect(await screen.findByRole('heading', { name: 'Working week' })).toBeTruthy();
@@ -317,10 +392,20 @@ describe('a person’s account', () => {
     });
     renderApp('/o/a/people/p-ana', api);
     fireEvent.click(await screen.findByRole('button', { name: 'Link to an account' }));
-    fireEvent.change(screen.getByRole('combobox', { name: 'Account' }), { target: { value: 'Bo' } });
+    const form = within(await screen.findByRole('dialog', { name: 'Link to an account' }));
+    fireEvent.click(form.getByRole('button', { name: 'Link' }));
+    expect(await form.findByText('Choose an account.')).toBeTruthy();
+    fireEvent.change(form.getByRole('combobox', { name: 'Account' }), { target: { value: 'Bo' } });
     fireEvent.click(await screen.findByRole('option', { name: 'Bo Account' }));
+    expect(sentTo(api, 'POST', '/link')).toEqual([]);
+    fireEvent.click(form.getByRole('button', { name: 'Link' }));
     await waitFor(() => expect(sentTo(api, 'POST', '/link')[0]?.body).toEqual({ user_id: 'u-bo' }));
-    expect(await screen.findByText('This account is already linked to another person.')).toBeTruthy();
+    const group = form.getByRole('group', { name: 'Account' });
+    expect(await within(group).findByText('This account is already linked to another person.')).toBeTruthy();
+    api.route('POST /api/v1/plugins/products/people/{person_id}/link', () => json({ ...ANA, user_id: 'u-bo' }));
+    fireEvent.click(form.getByRole('button', { name: 'Link' }));
+    await closed();
+    expect(screen.getByRole('button', { name: 'Unlink' })).toBeTruthy();
   });
 
   it('hides linking from someone who can’t search accounts, and names no id', async () => {
@@ -368,8 +453,9 @@ describe('a person’s account', () => {
     const said = await screen.findByText('Ana has no email address.');
     // A status that can take the focus isn't put in for a screen reader (ui/notice.tsx): this one never gets it.
     expect(said.closest('[role="status"]')?.hasAttribute('tabindex')).toBe(false);
-    fireEvent.change(screen.getByRole('textbox', { name: 'Email' }), { target: { value: 'ana@new.example' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const form = await edit();
+    fireEvent.change(form.getByRole('textbox', { name: 'Email' }), { target: { value: 'ana@new.example' } });
+    fireEvent.click(form.getByRole('button', { name: 'Save' }));
     await screen.findByText('Saved.');
     expect(screen.queryByText('Ana has no email address.')).toBeNull();
   });
@@ -489,9 +575,9 @@ describe('removing a person', () => {
 });
 
 describe('adding a person by hand', () => {
-  it('sends what is picked and typed with a mouse, then opens their page', async () => {
+  it('sends what is picked and typed with a mouse, then closes to the list', async () => {
     mouse();
-    const api = world(ANA, MANAGER, { 'POST /api/v1/plugins/products/people': () => json(ANA, 201) });
+    const api = world(BO, MANAGER, { 'POST /api/v1/plugins/products/people': () => json(ANA, 201) });
     const { location } = renderApp('/o/a/people/new', api);
     fireEvent.change(await screen.findByRole('textbox', { name: 'Name' }), { target: { value: 'Ana' } });
     await choose(screen.getByRole('combobox', { name: 'Job role' }), 'Engineer');
@@ -499,23 +585,54 @@ describe('adding a person by hand', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'Python' }));
     await setDay(screen.getByLabelText('Joined', { selector: '[role="group"]' }), '2027-01-04');
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
-    await waitFor(() => expect(location()).toBe('/o/a/people/p-ana'));
+    await waitFor(() => expect(location()).toBe('/o/a/people'));
     expect(sentTo(api, 'POST', '/people')[0]?.body).toEqual({
       name: 'Ana',
       fields: { job_role: 'engineer', location: MUNICH, skills: ['python'], joined: '2027-01-04' },
     });
   });
 
-  it('opens the new person’s page', async () => {
-    const api = world(ANA, MANAGER, {
-      'POST /api/v1/plugins/products/people': () => json(ANA, 201),
-    });
-    const { location } = renderApp('/o/a/people/new', api);
-    fireEvent.change(await screen.findByRole('textbox', { name: 'Name' }), { target: { value: 'Ana' } });
-    fireEvent.change(screen.getByRole('textbox', { name: 'Email' }), { target: { value: 'ana@x.example' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
-    await waitFor(() => expect(location()).toBe('/o/a/people/p-ana'));
+  it('keeps the reader on the list: its new row has the focus, and the page says who, with the way to them', async () => {
+    const api = world(BO, MANAGER, { 'POST /api/v1/plugins/products/people': () => json(ANA, 201) });
+    const { location } = renderApp('/o/a/people', api);
+    const search = await screen.findByRole('searchbox', { name: 'Search people' });
+    const reads = () => api.requests.filter((request) => request.method === 'GET' && request.path === PEOPLE).length;
+    await screen.findByRole('link', { name: 'Bo' });
+    const before = reads();
+    fireEvent.click(screen.getByRole('link', { name: 'Add a person' }));
+    const form = within(await screen.findByRole('dialog', { name: 'Add a person' }));
+    expect(location()).toBe('/o/a/people/new');
+    fireEvent.change(await form.findByRole('textbox', { name: 'Name' }), { target: { value: 'Ana' } });
+    fireEvent.change(form.getByRole('textbox', { name: 'Email' }), { target: { value: 'ana@x.example' } });
+    fireEvent.click(form.getByRole('button', { name: 'Add' }));
+    await closed();
+    expect(location()).toBe('/o/a/people');
     expect(sentTo(api, 'POST', PEOPLE)[0]?.body).toMatchObject({ name: 'Ana', fields: { email: 'ana@x.example' } });
+    // The same page all along, and nothing read anew.
+    expect([search.isConnected, reads()]).toEqual([true, before]);
+    const row = screen.getByRole('link', { name: 'Ana' }).closest('tr');
+    await waitFor(() => expect(row?.contains(document.activeElement)).toBe(true));
+    const said = screen.getByText(/Added Ana\./).closest('[role="status"]') as HTMLElement;
+    const link = await within(said).findByRole('link', { name: 'Open their page' });
+    expect(link.getAttribute('href')).toBe('/o/a/people/p-ana');
+  });
+
+  it('goes back to the button it was opened with, and to the list from an address', async () => {
+    const { location, unmount } = renderApp('/o/a/people', world(BO, MANAGER));
+    const add = await screen.findByRole('link', { name: 'Add a person' });
+    add.focus();
+    fireEvent.click(add);
+    await screen.findByRole('textbox', { name: 'Name' });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await closed();
+    expect([location(), document.activeElement]).toEqual(['/o/a/people', add]);
+    unmount();
+    const opened = renderApp('/o/a/people/new', world(BO, MANAGER));
+    await screen.findByRole('textbox', { name: 'Name' });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await closed();
+    expect([opened.location(), opened.how()]).toEqual(['/o/a/people', 'REPLACE']);
+    expect(await screen.findByRole('link', { name: 'Bo' })).toBeTruthy();
   });
 
   it('shows a taken Email at its field', async () => {
@@ -542,7 +659,7 @@ describe('adding a person by hand', () => {
       return json({ ready: true, can: [] });
     };
     renderApp('/o/a/people/new', world(ANA, [], { 'GET /api/v1/plugins/products/directory': directory }));
-    await screen.findByRole('heading', { level: 1, name: 'Add a person' });
+    await screen.findByRole('dialog', { name: 'Add a person' });
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(screen.queryByRole('textbox', { name: 'Name' })).toBeNull();
     late.open();
@@ -578,13 +695,13 @@ describe('adding oneself', () => {
   it('fills in the name and the email, saves nothing by itself, then adds the person with their account', async () => {
     const api = mine([]);
     const { location } = renderApp('/o/a/people/new?me=1', api);
-    expect(await screen.findByRole('heading', { level: 1, name: 'Add yourself' })).toBeTruthy();
+    expect(await screen.findByRole('dialog', { name: 'Add yourself' })).toBeTruthy();
     expect(await filled()).toEqual(['Alice', 'alice@x.example']);
     expect(screen.getByText(/Your account is linked to this entry/)).toBeTruthy();
     expect(sentTo(api, 'POST')).toEqual([]);
     fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'Alice Abel' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
-    await waitFor(() => expect(location()).toBe('/o/a/people/p-me'));
+    await waitFor(() => expect(location()).toBe('/o/a/people'));
     expect(sentTo(api, 'POST').map((request) => [request.path, request.body])).toEqual([
       [PEOPLE, { name: 'Alice Abel', fields: { email: 'alice@x.example', location: BERLIN } }],
       [`${PEOPLE}/p-me/link`, { user_id: 'u-alice' }],
@@ -647,6 +764,6 @@ describe('adding oneself', () => {
     const api = mine([]);
     api.route('GET /api/app/v1/session', () => json({ ...sessionOut(), user: { ...sessionOut().user, locale: 'de' } }));
     renderApp('/o/a/people/new?me=1', api);
-    expect(await screen.findByRole('heading', { level: 1, name: 'Sich selbst hinzufügen' })).toBeTruthy();
+    expect(await screen.findByRole('dialog', { name: 'Sich selbst hinzufügen' })).toBeTruthy();
   });
 });

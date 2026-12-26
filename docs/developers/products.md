@@ -392,8 +392,8 @@ The web app's People pages (`/o/<organization>/…`) are built on these routes a
 | Page | Who | What |
 |---|---|---|
 | `people` | members | the staff directory: search, Team, Job role and Location filters, former staff on request; people managers see the last nightly check; those with `products.people_invite` select people and invite them, and withdraw the invitations of people removed since |
-| `people/<id>` | members | a person: people managers change everything, planners Team, Job role and Skills; the working week; the account (linked, linking, unlinking, inviting, withdrawing); removing |
-| `people/new` | people managers | add a person by hand |
+| `people/<id>` | members | a person; people managers change everything, planners Team, Job role and Skills, in a dialog; the working week; the account (linked, linking, unlinking, inviting, withdrawing); removing |
+| `people/new` | people managers | add a person by hand, in a dialog over the list; `?me=1` is for the reader themself, whose account is linked at once |
 | `people/import` | people managers | a CSV file, read in the browser as `parse_csv` reads it, its columns matched, a dry run, then the import; the values Team, Job role and Skills lack can be added to the lists first |
 | `people/lists` | people managers | the options of Team, Job role and Skills |
 | `locations` | members; changes with `products.location_write` | the locations, added, edited, reordered and deleted |

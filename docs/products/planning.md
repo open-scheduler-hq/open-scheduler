@@ -66,8 +66,8 @@ it from the sidebar.
   filters the Schedule.
 - **Teams, job roles and skills** are lists you keep under People → "Teams, job roles and skills".
 - **Working weeks.** A person works their location's week unless their page in People gives them a "Working week" of
-  their own, as a part-timer has. Planners don't change working weeks, since they change leave allowances too: HR and
-  the organization's admins do.
+  their own ("Change the week"), as a part-timer has. Planners don't change working weeks, since they change leave
+  allowances too: HR and the organization's admins do.
 - **Accounts.** A person is linked to an account when the account is a member of the organization, its email is
   verified, and it equals the person's Email. Until someone is linked, My schedule has nothing for them and they get
   no notices. Invite people from People: tick them and press "Invite". [The Leave guide](leave.md#people) says more

@@ -1,9 +1,9 @@
 /**
  * People (`/o/<id>/people`, M10 spec §4.1, §4.2): the organization's staff directory, which every member reads, searched
  * and filtered by team, job role and location, former staff on request. Private fields show where the server sends
- * them. People managers add, import and edit the teams' lists, and see the last nightly check; those who may invite
- * people select some and invite them, with who was skipped and why, and withdraw the invitations of people removed
- * since.
+ * them. People managers add someone in a dialog over the list (`…/new`, new-person.tsx), import and edit the teams'
+ * lists, and see the last nightly check; those who may invite people select some and invite them, with who was skipped
+ * and why, and withdraw the invitations of people removed since.
  */
 import UploadFileOutlined from '@mui/icons-material/UploadFileOutlined';
 import Box from '@mui/material/Box';
@@ -14,9 +14,10 @@ import MuiLink from '@mui/material/Link';
 import { styled } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
 import type { Problem } from '@open-scheduler/core';
-import { memo, useCallback, useMemo, useState } from 'react';
-import { Link, useLocation, useParams } from 'react-router';
+import { memo, type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useParams, useSearchParams } from 'react-router';
 import { SearchBox } from '../admin/search';
+import { StatusLine } from '../admin/status-line';
 import { todayIn } from '../admin/zoned';
 import { problemOf, unwrap } from '../api/problems';
 import type { PeopleInvitationOut, Person } from '../api/types';
@@ -26,6 +27,7 @@ import { useI18n } from '../i18n/provider';
 import { usePlugins } from '../plugins/load';
 import { useShell } from '../products/shell-data';
 import { Rows } from '../reads/rows';
+import { useRouteDialog } from '../routing/dialog-address';
 import { useClients, useSession } from '../session/session';
 import { NARROW_PX } from '../shell/narrow';
 import { TOUCH } from '../theme/theme';
@@ -33,6 +35,7 @@ import { AddButton, useHolds } from '../ui/add-button';
 import { Empty } from '../ui/empty';
 import { CheckboxField, type Choice, SelectField } from '../ui/field';
 import { Filters } from '../ui/filters';
+import { useFocusRow } from '../ui/focus-row';
 import { Loaded, ShowMore } from '../ui/loaded';
 import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
@@ -43,7 +46,9 @@ import { Tag } from '../ui/tag';
 import { LastCheck } from './check';
 import { canInvite, canWritePeople, useDirectory } from './directory';
 import { type Invited, invitePeople } from './invite';
+import { NewPersonDialog } from './new-person';
 import { Lines, Part } from './parts';
+import { PersonPage } from './person-page';
 import { fieldLabel, optionsOf, optionText, usePersonType } from './person-type';
 
 export const PEOPLE_PAGE = 100;
@@ -156,6 +161,12 @@ const PersonRow = memo(function PersonRow(props: {
   );
 });
 
+/** `…/people/<person>` is a person's page; the list has the rest, also `…/people/new`, the dialog over it. */
+export function PeopleRoute() {
+  const { person } = useParams();
+  return person === undefined || person === 'new' ? <PeoplePage /> : <PersonPage />;
+}
+
 export function PeoplePage() {
   const { t, translator } = useI18n();
   const { org = '' } = useParams();
@@ -242,7 +253,13 @@ export function PeoplePage() {
   if (!read && !paged.loading) setRead(true);
   const [result, setResult] = useState<Invited | null>(null);
   const [sending, setSending] = useState(false);
+  // What was done last: here, or on the page of someone who isn't there any more.
   const arrived = (useLocation().state as { note?: unknown } | null)?.note;
+  const [said, setSaid] = useState<ReactNode>(typeof arrived === 'string' ? arrived : null);
+  const line = useRef<HTMLParagraphElement>(null);
+  const focusRow = useFocusRow(paged.items, line);
+  const dialog = useRouteDialog('person', ['me']);
+  const me = useSearchParams()[0].get('me') !== null;
 
   const notReady = directory?.ready === false || paged.problem?.code === 'products.people_not_ready';
   if (notReady) {
@@ -281,7 +298,8 @@ export function PeoplePage() {
     if (person.former) return t('app.people.former');
     return hasLeft(person, zoneOf) ? t('app.people.left') : null;
   };
-  const add = <AddButton to={`${base}/people/new`}>{t('app.people.add')}</AddButton>;
+  const pageOf = (person: Person) => `${base}/people/${encodeURIComponent(person.id)}`;
+  const add = <AddButton {...dialog.link('new')}>{t('app.people.add')}</AddButton>;
 
   return (
     <Page
@@ -302,13 +320,7 @@ export function PeoplePage() {
         )
       }
     >
-      {typeof arrived === 'string' && (
-        <Box sx={{ mb: 2 }}>
-          <Notice kind="success" role="status">
-            {arrived}
-          </Notice>
-        </Box>
-      )}
+      <StatusLine ref={line}>{said}</StatusLine>
       <PeopleFilters>
         <SearchBox label={t('app.people.search')} onSearch={setQuery} />
         {filter('team', team, setTeam, optionsOf(type.data, 'team'))}
@@ -377,7 +389,7 @@ export function PeoplePage() {
                 key={person.id}
                 id={person.id}
                 name={person.name}
-                to={`${base}/people/${encodeURIComponent(person.id)}`}
+                to={pageOf(person)}
                 mark={mark(person)}
                 team={optionText(type.data, 'team', person.fields.team)}
                 jobRole={optionText(type.data, 'job_role', person.fields.job_role)}
@@ -401,6 +413,27 @@ export function PeoplePage() {
         />
       )}
       {managing && <LastCheck names={names} />}
+      {dialog.value !== null && (
+        <NewPersonDialog
+          organization={org}
+          me={me}
+          type={type}
+          locations={locations}
+          onClose={dialog.close}
+          onAdded={(person) => {
+            setSaid(
+              <>
+                {t('app.people.new.added', { name: person.name })}{' '}
+                <MuiLink component={Link} to={pageOf(person)}>
+                  {t('app.people.new.open')}
+                </MuiLink>
+              </>,
+            );
+            paged.add(person);
+            focusRow(person.id);
+          }}
+        />
+      )}
     </Page>
   );
 }

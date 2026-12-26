@@ -1,13 +1,12 @@
 /**
  * Locations (`/o/<id>/locations`, M10 spec §4.1): where people work, in the organization's order, each with its
- * public holidays, time zone and how many people work there. Those who may change locations add, edit, reorder and
- * delete them; a location people work at, or the last one, can't be deleted, and the row says why.
+ * public holidays, time zone and how many people work there. Those who may change locations add and edit them in a
+ * dialog over the list, reorder and delete them; a location people work at, or the last one, can't be deleted, and the
+ * row says why.
  */
-import AddOutlined from '@mui/icons-material/AddOutlined';
 import ArrowDownwardOutlined from '@mui/icons-material/ArrowDownwardOutlined';
 import ArrowUpwardOutlined from '@mui/icons-material/ArrowUpwardOutlined';
 import Button from '@mui/material/Button';
-import Card from '@mui/material/Card';
 import IconButton from '@mui/material/IconButton';
 import Typography from '@mui/material/Typography';
 import type { Problem } from '@open-scheduler/core';
@@ -15,7 +14,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router';
 import { StatusLine } from '../admin/status-line';
 import { problemOf, unwrap } from '../api/problems';
-import type { LocationOut } from '../api/types';
+import type { LocationIn, LocationOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { usePlugins } from '../plugins/load';
@@ -23,12 +22,14 @@ import { useStatus } from '../products/parts/section';
 import { EntryText, Rows, Wide } from '../reads/rows';
 import { useClients } from '../session/session';
 import { Actions } from '../ui/actions';
+import { AddButton } from '../ui/add-button';
 import { ConfirmButton } from '../ui/confirm-button';
+import { useFocusRow } from '../ui/focus-row';
 import { Loaded } from '../ui/loaded';
 import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
 import { canWriteLocations, useDirectory } from './directory';
-import { LocationForm, locationChanges } from './location-form';
+import { LocationDialog, locationChanges } from './location-form';
 
 export function LocationsPage() {
   const { t, tag, translator } = useI18n();
@@ -38,9 +39,10 @@ export function LocationsPage() {
   const directory = useDirectory();
   const writing = canWriteLocations(directory);
   const read = useApi((signal) => unwrap(products.GET('/v1/plugins/products/locations', { signal })), [products]);
-  const [editing, setEditing] = useState<string | 'new' | null>(null);
+  const [editing, setEditing] = useState<LocationOut | 'new' | null>(null);
   const [problems, setProblems] = useState<Record<string, Problem | null>>({});
   const status = useStatus();
+  const focusRow = useFocusRow(read.data, status.line);
   const locations = [...(read.data?.items ?? [])].sort((a, b) => a.position - b.position);
   const zone = locations[0]?.time_zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const countries = new Intl.DisplayNames([tag], { type: 'region' });
@@ -64,7 +66,7 @@ export function LocationsPage() {
   const pressed = useRef<{ id: string; down: boolean } | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: once per answer, which is what moves the rows.
   useEffect(() => {
-    const row = pressed.current && list.current?.querySelector(`[data-location="${pressed.current.id}"]`);
+    const row = pressed.current && list.current?.querySelector(`[data-row="${pressed.current.id}"]`);
     if (!row || !(document.activeElement === document.body || row.contains(document.activeElement))) return;
     // At the end of the list the arrow is off; the other one is beside it.
     const [first, other] = pressed.current?.down ? ['down', 'up'] : ['up', 'down'];
@@ -73,9 +75,25 @@ export function LocationsPage() {
     pressed.current = null;
   }, [read.data]);
 
-  const edit = (id: string | 'new' | null) => {
-    status.say(null);
-    setEditing(id);
+  const save = async (before: LocationOut | 'new', after: LocationIn) => {
+    if (before === 'new') {
+      const made = await unwrap(products.POST('/v1/plugins/products/locations', { body: after }));
+      status.say(t('app.locations.added', { name: after.name }));
+      focusRow(made.id);
+    } else {
+      const patch = locationChanges(before, after);
+      if (Object.keys(patch).length > 0) {
+        await unwrap(
+          products.PATCH('/v1/plugins/products/locations/{location_id}', {
+            params: { path: { location_id: before.id } },
+            body: patch,
+          }),
+        );
+      }
+      status.say(t('app.people.saved'));
+      focusRow(before.id);
+    }
+    read.reload();
   };
   const act = async (id: string, run: () => Promise<unknown>) => {
     setProblems((before) => ({ ...before, [id]: null }));
@@ -121,41 +139,17 @@ export function LocationsPage() {
       actions={
         writing &&
         read.data &&
-        !read.problem &&
-        editing !== 'new' && (
-          <Button variant="contained" color="primary" startIcon={<AddOutlined />} onClick={() => edit('new')}>
-            {t('app.locations.add')}
-          </Button>
-        )
+        !read.problem && <AddButton onClick={() => setEditing('new')}>{t('app.locations.add')}</AddButton>
       }
     >
-      <Loaded loading={read.loading && !read.data} problem={read.problem} reload={read.reload}>
+      <Loaded loading={read.loading} problem={read.problem} reload={read.reload} kept={read.data !== undefined}>
         <StatusLine ref={status.line}>{status.note}</StatusLine>
-        {writing && editing === 'new' && (
-          <Card sx={{ p: 2.5, mb: 2 }}>
-            <Typography variant="h2" sx={{ mb: 2 }}>
-              {t('app.locations.add')}
-            </Typography>
-            <LocationForm
-              label={t('app.locations.add')}
-              submit={t('app.locations.addButton')}
-              zone={zone}
-              onCancel={() => edit(null)}
-              onSubmit={async (location) => {
-                await unwrap(products.POST('/v1/plugins/products/locations', { body: location }));
-                setEditing(null);
-                status.say(t('app.locations.added', { name: location.name }), true);
-                read.reload();
-              }}
-            />
-          </Card>
-        )}
         {locations.length > 0 && (
           <Rows ref={list}>
             {locations.map((location, index) => {
               const refusal = problems[location.id];
               return (
-                <li key={location.id} data-location={location.id}>
+                <li key={location.id} data-row={location.id}>
                   <EntryText>
                     <Typography variant="subtitle1" component="h2" sx={{ overflowWrap: 'anywhere' }}>
                       {location.name}
@@ -172,35 +166,10 @@ export function LocationsPage() {
                       {t('app.locations.people', { count: location.people })}
                     </Typography>
                   </EntryText>
-                  {writing && editing === location.id && (
-                    <Wide>
-                      <LocationForm
-                        label={t('app.locations.editName', { name: location.name })}
-                        submit={t('app.people.save')}
-                        location={location}
-                        zone={zone}
-                        onCancel={() => edit(null)}
-                        onSubmit={async (after) => {
-                          const patch = locationChanges(location, after);
-                          if (Object.keys(patch).length > 0) {
-                            await unwrap(
-                              products.PATCH('/v1/plugins/products/locations/{location_id}', {
-                                params: { path: { location_id: location.id } },
-                                body: patch,
-                              }),
-                            );
-                          }
-                          setEditing(null);
-                          status.say(t('app.people.saved'), true);
-                          read.reload();
-                        }}
-                      />
-                    </Wide>
-                  )}
                   {/* Buttons that stay, not a menu: moving a location takes several presses. */}
-                  {writing && editing !== location.id && (
+                  {writing && (
                     <Actions>
-                      <Button onClick={() => edit(location.id)}>{t('app.locations.edit')}</Button>
+                      <Button onClick={() => setEditing(location)}>{t('app.locations.edit')}</Button>
                       <IconButton {...arrow(location, index, false)}>
                         <ArrowUpwardOutlined fontSize="small" />
                       </IconButton>
@@ -233,6 +202,14 @@ export function LocationsPage() {
           </Rows>
         )}
       </Loaded>
+      {editing && (
+        <LocationDialog
+          location={editing === 'new' ? undefined : editing}
+          zone={zone}
+          onSubmit={(location) => save(editing, location)}
+          onClose={() => setEditing(null)}
+        />
+      )}
     </Page>
   );
 }

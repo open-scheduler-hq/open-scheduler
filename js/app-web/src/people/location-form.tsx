@@ -1,9 +1,8 @@
 /**
- * A location's form (M10 spec §4.1): its name; its country and region, for public holidays; its time zone; its working
- * week; its extra days off. A new one starts with the office week (Monday to Friday, 09:00–17:00); an edit sends only
- * what changed.
+ * A location in a dialog (M10 spec §4.1): its name; its country and region, for public holidays; its time zone; its
+ * extra days off; beside them, where there is room, its working week. A new one starts with the office week (Monday to
+ * Friday, 09:00–17:00); an edit sends only what changed.
  */
-import Button from '@mui/material/Button';
 import { useState } from 'react';
 import { ExceptionsEditor, exceptionsOf, normalExceptions } from '../admin/exceptions-editor';
 import { TimeZoneField } from '../admin/time-zone';
@@ -13,7 +12,8 @@ import { useI18n } from '../i18n/provider';
 import { zoneOfCountry } from '../pages/place-defaults';
 import { CountryRegionFields } from '../ui/country-region';
 import { Field } from '../ui/field';
-import { Form } from '../ui/form';
+import { FormColumns, FormPart } from '../ui/form-columns';
+import { FormDialog } from '../ui/form-dialog';
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -44,14 +44,16 @@ export function locationChanges(before: LocationOut, after: LocationIn): Locatio
   return patch;
 }
 
-export function LocationForm(props: {
-  label: string;
-  submit: string;
-  location?: LocationOut;
+/** A line of a week's hours needs more room than the other fields. */
+const WEEK_WIDER = { '@container long-form (min-width: 50rem)': { gridTemplateColumns: 'minmax(0, 1fr) 28rem' } };
+
+export function LocationDialog(props: {
+  /** The one that is changed; none for a new one. */
+  location?: LocationOut | undefined;
   /** A new location's time zone. */
   zone: string;
   onSubmit(location: LocationIn): Promise<void>;
-  onCancel(): void;
+  onClose(): void;
 }) {
   const { t } = useI18n();
   const { location } = props;
@@ -59,32 +61,45 @@ export function LocationForm(props: {
   const [zone, setZone] = useState(location?.time_zone ?? props.zone);
   const [chosen, setChosen] = useState(location !== undefined);
   return (
-    <Form
-      label={props.label}
-      submit={props.submit}
+    <FormDialog
+      title={location ? t('app.editNamed', { name: location.name }) : t('app.locations.add')}
+      submit={location ? t('app.people.save') : t('app.locations.addButton')}
+      maxWidth="md"
       onSubmit={(data) => props.onSubmit(locationIn(data))}
-      actions={<Button onClick={props.onCancel}>{t('app.locations.cancel')}</Button>}
+      onClose={props.onClose}
     >
-      <Field name="name" label={t('app.locations.name')} defaultValue={location?.name ?? ''} required maxLength={200} />
-      <CountryRegionFields
-        country={location?.country ?? null}
-        region={location?.region ?? null}
-        nameCountry="country"
-        nameRegion="region"
-        guess={!location}
-        onCountry={(code) => {
-          if (!chosen) setZone(zoneOfCountry(code) ?? props.zone);
-        }}
-      />
-      <TimeZoneField
-        key={zone}
-        name="time_zone"
-        label={t('app.start.timeZone')}
-        defaultValue={zone}
-        onChange={() => setChosen(true)}
-      />
-      <WeekEditor name="weeks" defaultValue={location?.weeks ?? [OFFICE_WEEK]} />
-      <ExceptionsEditor words="app.locations" defaultValue={location?.days_off ?? []} />
-    </Form>
+      <FormColumns sx={WEEK_WIDER}>
+        <FormPart>
+          <Field
+            name="name"
+            label={t('app.locations.name')}
+            defaultValue={location?.name ?? ''}
+            required
+            maxLength={200}
+          />
+          <CountryRegionFields
+            country={location?.country ?? null}
+            region={location?.region ?? null}
+            nameCountry="country"
+            nameRegion="region"
+            guess={!location}
+            onCountry={(code) => {
+              if (!chosen) setZone(zoneOfCountry(code) ?? props.zone);
+            }}
+          />
+          <TimeZoneField
+            key={zone}
+            name="time_zone"
+            label={t('app.start.timeZone')}
+            defaultValue={zone}
+            onChange={() => setChosen(true)}
+          />
+          <ExceptionsEditor words="app.locations" defaultValue={location?.days_off ?? []} />
+        </FormPart>
+        <FormPart>
+          <WeekEditor name="weeks" defaultValue={location?.weeks ?? [OFFICE_WEEK]} />
+        </FormPart>
+      </FormColumns>
+    </FormDialog>
   );
 }

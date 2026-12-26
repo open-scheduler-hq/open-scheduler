@@ -1,6 +1,6 @@
 /**
  * A person's account (M10 spec §4.2): the linked one by name, unlinking (the account can still sign in: Members is
- * where that ends, one link away for an administrator), linking to one picked by name, the warnings
+ * where that ends, one link away for an administrator), linking to one picked by name in a dialog, the warnings
  * (the Email isn't the account's verified one; an account with this Email is linked to another person), and for those
  * who may invite people, the pending invitation (withdrawn here) or "Invite". Accounts are named through the library's
  * principals, which needs `principals.search`: someone without it reads "an account" and gets no picker. An account
@@ -13,7 +13,8 @@ import Typography from '@mui/material/Typography';
 import type { Problem } from '@open-scheduler/core';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { PersonPicker } from '../admin/person-picker';
+import { PickedPerson } from '../admin/picked-person';
+import { formProblem } from '../admin/refusal';
 import { problemOf, unwrap } from '../api/problems';
 import type { PeopleInvitationOut, Person } from '../api/types';
 import { useApi } from '../api/use-api';
@@ -21,6 +22,7 @@ import { useI18n } from '../i18n/provider';
 import { useShell } from '../products/shell-data';
 import { useClients } from '../session/session';
 import { Actions } from '../ui/actions';
+import { FormDialog } from '../ui/form-dialog';
 import { Notice } from '../ui/notice';
 import { type Invited, invitePeople } from './invite';
 import { Part } from './parts';
@@ -107,18 +109,19 @@ export function AccountSection(props: {
       );
       setNote({ text: t('app.people.unlinked'), done: true, members: true });
     });
-  const link = (userId: string) =>
-    act(async () => {
-      props.onChanged(
-        await unwrap(
-          products.POST('/v1/plugins/products/people/{person_id}/link', {
-            params: { path: { person_id: person.id } },
-            body: { user_id: userId },
-          }),
-        ),
-      );
-      setPicking(false);
-    });
+  const link = async (data: FormData) => {
+    const userId = String(data.get('user_id') ?? '');
+    if (!userId) throw formProblem([{ path: ['user_id'], code: 'app.people.accountNeeded' }]);
+    const next = await unwrap(
+      products.POST('/v1/plugins/products/people/{person_id}/link', {
+        params: { path: { person_id: person.id } },
+        body: { user_id: userId },
+      }),
+    );
+    setProblem(null);
+    setNote(null);
+    props.onChanged(next);
+  };
   const invite = () =>
     act(async () => {
       const answer: Invited = await invitePeople(app, [person.id]);
@@ -185,26 +188,9 @@ export function AccountSection(props: {
             {t('app.people.pendingSince', { when: day.format(new Date(props.pending.created_at)) })}
           </Stands>
         )}
-        {linking && picking && (
-          <PersonPicker
-            label={t('app.people.accountPick')}
-            onPick={(picked) => void link(picked.id)}
-            search={async (q, signal) => {
-              try {
-                const found = await unwrap(
-                  library.GET('/v1/principals', { params: { query: { query: q, kind: ['user'] } }, signal }),
-                );
-                return { people: found.map((item) => ({ id: item.id, display_name: item.name })), more: false };
-              } catch (error) {
-                if (cantSearch(problemOf(error).problem)) setBlind(true);
-                throw error;
-              }
-            }}
-          />
-        )}
-        {((linking && !picking) || (inviting && !props.pending)) && (
+        {(linking || (inviting && !props.pending)) && (
           <Actions>
-            {linking && !picking && <Button onClick={() => setPicking(true)}>{t('app.people.linkAccount')}</Button>}
+            {linking && <Button onClick={() => setPicking(true)}>{t('app.people.linkAccount')}</Button>}
             {inviting && !props.pending && <Button onClick={() => void invite()}>{t('app.people.inviteOne')}</Button>}
           </Actions>
         )}
@@ -226,6 +212,32 @@ export function AccountSection(props: {
         )}
         {problem && <Notice kind="error">{translator.formatProblem(problem)}</Notice>}
       </Card>
+      {picking && (
+        <FormDialog
+          title={t('app.people.linkAccount')}
+          submit={t('app.people.link')}
+          codeFields={{ 'products.account_linked': 'user_id' }}
+          onSubmit={link}
+          onClose={() => setPicking(false)}
+        >
+          <PickedPerson
+            name="user_id"
+            label={t('app.people.accountPick')}
+            other={t('app.people.accountOther')}
+            search={async (q, signal) => {
+              try {
+                const found = await unwrap(
+                  library.GET('/v1/principals', { params: { query: { query: q, kind: ['user'] } }, signal }),
+                );
+                return { people: found.map((item) => ({ id: item.id, display_name: item.name })), more: false };
+              } catch (error) {
+                if (cantSearch(problemOf(error).problem)) setBlind(true);
+                throw error;
+              }
+            }}
+          />
+        </FormDialog>
+      )}
     </Part>
   );
 }

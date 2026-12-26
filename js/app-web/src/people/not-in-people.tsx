@@ -5,7 +5,7 @@
  */
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import { Link, useLocation } from 'react-router';
+import { Link } from 'react-router';
 import { useI18n } from '../i18n/provider';
 import { useShell } from '../products/shell-data';
 import { Notice } from '../ui/notice';
@@ -15,7 +15,6 @@ import { addYourself } from './yourself';
 export function NotInPeople(props: { organization: string; text: string }) {
   const { t } = useI18n();
   const shell = useShell();
-  const here = useLocation();
   const may = canWritePeople(shell?.directory ?? null);
   if (!may && shell?.settled === false) return null;
   const button = { component: Link, size: 'small', variant: 'text', color: 'inherit' } as const;
@@ -25,7 +24,7 @@ export function NotInPeople(props: { organization: string; text: string }) {
       action={
         may && (
           <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 0.5 }}>
-            <Button {...button} {...addYourself(props.organization, here)}>
+            <Button {...button} {...addYourself(props.organization)}>
               {t('app.people.me.add')}
             </Button>
             <Button {...button} to={`/o/${encodeURIComponent(props.organization)}/people`}>

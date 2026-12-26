@@ -71,7 +71,7 @@ import { CheckEmail, SignUp } from '../pages/sign-up';
 import { VerifyEmail } from '../pages/verify-email';
 import { Welcome } from '../pages/welcome';
 import { WorkspacesPage } from '../pages/workspaces';
-import { ImportPage, ListsPage, LocationsPage, NewPersonPage, PeoplePage, PersonPage } from '../people/pages';
+import { ImportPage, ListsPage, LocationsPage, PeopleRoute } from '../people/pages';
 import { BUILTIN_BASES } from '../products/addresses';
 import { Landing, ProductRoute, WorkspaceRoute } from '../products/product-page';
 import { SettingsLayout } from '../settings/layout';
@@ -155,11 +155,9 @@ export function AppRoutes() {
               <Route key={base} path={`${base}/*`} element={<ProductRoute base={base} />} />
             ))}
             <Route path="start" element={<StartPage />} />
-            <Route path="people" element={<PeoplePage />} />
-            <Route path="people/new" element={<NewPersonPage />} />
+            <Route path="people/:person?" element={<PeopleRoute />} />
             <Route path="people/import" element={<ImportPage />} />
             <Route path="people/lists" element={<ListsPage />} />
-            <Route path="people/:person" element={<PersonPage />} />
             <Route path="locations" element={<LocationsPage />} />
             <Route path="approvals" element={<ApprovalsPage />} />
             <Route path="my" element={<MyBookingsPage />} />
