@@ -50,6 +50,7 @@ import { PersonAvatar } from '../../ui/person-avatar';
 import { type BookingIn, type Check, useCheck } from '../parts/use-check';
 import { type LeaveData, type LeavePerson, readPeople } from './data';
 import { type Days, daysOf, type Part, spanOf } from './dates';
+import { isPlanned, usePlanned } from './planned';
 import { PartField, PersonField, TypeField } from './request-fields';
 import { leaveWords } from './words';
 
@@ -211,6 +212,7 @@ function RequestForm(props: RequestProps & { change?: Change }) {
   }, [waits]);
 
   const theirName = everyone.data?.find((item) => item.id === whose)?.name;
+  const theirs = theirName ?? (everyone.loading ? undefined : t('app.names.unknown'));
   const type = types.find((item) => item.id === typeId);
   const defs = (type?.field_defs ?? []) as FieldDef[];
   const halves = type?.granularity === 'half_day';
@@ -442,6 +444,9 @@ function RequestForm(props: RequestProps & { change?: Change }) {
               check={check}
               data={data}
               chosen={span !== null && (person !== null || before !== undefined)}
+              workspace={workspace}
+              name={someoneElses ? theirs : person && person.id !== data.own?.id ? person.name : null}
+              except={before?.id}
               again={before !== undefined && check.answer !== null && waitsAgain(before, check.answer)}
             />
           </Form>
@@ -532,11 +537,18 @@ function Summary(props: {
   check: Check;
   data: LeaveData;
   chosen: boolean;
+  workspace: string;
+  /** Whose leave it is; null for the reader's own, undefined until it's read. */
+  name: string | null | undefined;
+  /** The leave being changed. */
+  except: string | undefined;
   /** Saving sends it back for approval. */
   again: boolean;
 }) {
   const { t, tag, translator } = useI18n();
   const { answer, problem, checking } = props.check;
+  const found = answer?.warnings ?? [];
+  const planned = usePlanned(found.filter(isPlanned), { ...props, zone: props.data.zone });
   const days = answer?.working_time?.[0]?.days;
   const usage = answer?.usage ?? [];
   const lines = usage.flatMap((item) => {
@@ -572,7 +584,8 @@ function Summary(props: {
   const known = days !== undefined || fits.length > 0;
   const warnings = [
     ...lines.filter((line) => line.over).map((line) => line.sentence),
-    ...(answer?.warnings ?? []).map((warning) => t(warning.code, warning.params)),
+    ...found.filter((warning) => !isPlanned(warning)).map((warning) => t(warning.code, warning.params)),
+    ...planned,
   ];
   return (
     <Box role="status" aria-busy={checking || undefined} sx={{ display: 'grid', gap: 1 }}>

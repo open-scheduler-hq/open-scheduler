@@ -145,6 +145,77 @@ describe('the check', () => {
     await waitFor(() => expect(form.queryByText(/working days/)).toBeNull());
   });
 
+  describe('of days that are planned already', () => {
+    const over = (start: string, end: string, person = 'p-alice') => ({
+      code: 'booking.over_capacity',
+      params: { resource_id: person, start, end, load: 14, capacity: 8 },
+      overridden: false,
+    });
+    const CHRISTMAS = over('2026-12-27T23:00:00Z', '2026-12-31T23:00:00Z');
+    const JANUARY = over('2027-01-10T23:00:00Z', '2027-01-15T23:00:00Z');
+    /** Leave they have already, by the read of the days in question. */
+    const held = (...items: ReturnType<typeof leave>[]) => ({
+      'GET /api/v1/bookings': () => json({ items, next_cursor: null, users: [] }),
+    });
+    const planned = async (warnings: unknown[], options: Parameters<typeof open>[0] = {}) => {
+      process.env.TZ = 'America/Los_Angeles';
+      const found = await open({
+        initial: { days: WEEK },
+        answers: () => json(answer({ warnings }), 201),
+        ...options,
+        more: { ...held(), ...options.more },
+      });
+      // The numbers are the engine's: hours of a day, which say nothing here.
+      const said = () => within(found.dialog).getByRole('status').textContent ?? '';
+      return { ...found, said };
+    };
+
+    it('names the days they are planned on projects, in the company’s zone and without the numbers', async () => {
+      const { form, said, api } = await planned([CHRISTMAS, JANUARY]);
+      const text = 'You’re planned on projects on these days: Dec 28 – 31, 2026 and Jan 11 – 15, 2027.';
+      expect(await form.findByText(text)).toBeTruthy();
+      expect(said()).not.toMatch(/14|\b8\b|AM|available/);
+      const query = api.requests.find(
+        (request) => request.path === '/api/v1/bookings' && request.method === 'GET',
+      )?.query;
+      expect(query?.get('resource_id')).toBe('p-alice');
+      expect(query?.get('workspace_id')).toBe(LEAVE_WORKSPACE);
+      expect(query?.getAll('status')).toEqual(['requested', 'confirmed']);
+      expect([query?.get('from'), query?.get('to')]).toEqual(['2026-12-27T23:00:00.000Z', '2027-01-15T23:00:00.000Z']);
+    });
+
+    it('says it of someone else by name, in German too', async () => {
+      const days = { ...JANUARY, params: { ...JANUARY.params, resource_id: 'p-cleo' } };
+      const { form } = await planned([days], { held: HR, initial: { days: WEEK, personId: 'p-cleo' } });
+      expect(await form.findByText('Cleo is planned on projects on these days: Jan 11 – 15, 2027.')).toBeTruthy();
+      cleanup();
+      const german = await planned([JANUARY], { language: 'de' });
+      const text = 'Sie sind an diesen Tagen für Projekte eingeplant: 11.–15.01.2027.';
+      expect(await german.form.findByText(text)).toBeTruthy();
+      expectLeaveWords(german.dialog);
+    });
+
+    it('doesn’t call their own leave a project: ill during a vacation', async () => {
+      // Wednesday from midday to Thursday; the other days are a project's.
+      const vacation = leave('p-alice', '2027-01-13T11:00:00Z', '2027-01-14T23:00:00Z', { id: 'b-away' });
+      const { form } = await planned([JANUARY], { more: held(vacation) });
+      expect(await form.findByText('You already have leave on these days: Jan 13 – 14, 2027.')).toBeTruthy();
+      const rest = 'You’re planned on projects on these days: Jan 11 – 13, 2027 and Jan 15, 2027.';
+      expect(form.getByText(rest)).toBeTruthy();
+      cleanup();
+      const whole = leave('p-alice', JANUARY.params.start, JANUARY.params.end, { id: 'b-away' });
+      const all = await planned([JANUARY], { more: held(whole) });
+      expect(await all.form.findByText('You already have leave on these days: Jan 11 – 15, 2027.')).toBeTruthy();
+      expect(all.said()).not.toContain('projects');
+    });
+
+    it('says what the rules say when it can’t be read which it is', async () => {
+      const { form } = await planned([JANUARY], { more: { 'GET /api/v1/bookings': () => refused(500, 'internal') } });
+      expect(await form.findByText(/^Already planned from Jan 11, 2027/)).toBeTruthy();
+      expect(form.queryByText(/projects/)).toBeNull();
+    });
+  });
+
   it('says a refusal, a warning, no working days and an overdrawn allowance in Leave’s words', async () => {
     const blocked = { name: 'Stocktaking', start: '2027-01-10T23:00:00Z', end: '2027-01-15T23:00:00Z' };
     let reply: () => Response = () => refused(409, 'booking.blocked', { params: blocked });

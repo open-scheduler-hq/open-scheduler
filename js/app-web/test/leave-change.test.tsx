@@ -1,9 +1,10 @@
 /** Changing leave that is there (M10 spec §5.3): from My leave and from the leave's own page, in Leave's own form. */
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { page as onePage } from './admin';
 import { choose } from './controls';
 import { type FakeRequest, json, refused } from './fake-api';
-import { expectLeaveWords, HR, isDryRun, type LeaveWorld, leave, leaveWorld, SICK, TYPES } from './leave';
+import { expectLeaveWords, HR, isDryRun, type LeaveWorld, leave, leaveWorld, RESOURCES, SICK, TYPES } from './leave';
 import { renderApp } from './render';
 
 const NOW = new Date('2027-01-11T09:00:00Z');
@@ -234,6 +235,34 @@ describe('on the leave’s own page', () => {
     expect(changes(api)[0]?.path).toBe('/api/v1/bookings/b-ben');
     expect(changes(api)[0]?.headers.get('if-match')).toBe('"7"');
     expect(changes(api)[0]?.body).toEqual({ end: '2027-01-13T23:00:00.000Z' });
+  });
+
+  it('never tells HR of their own plans while the name of the person isn’t read', async () => {
+    const params = { resource_id: 'p-ben', start: BEN.start, end: BEN.end, load: 14, capacity: 8 };
+    const warnings = [{ code: 'booking.over_capacity', params, overridden: false }];
+    const api = world({
+      held: HR,
+      bookings: [BEN],
+      more: { 'PATCH /api/v1/bookings/{booking_id}': () => json({ ...BEN, warnings, usage: [] }) },
+    });
+    renderApp('/o/a/bookings/b-ben', api);
+    await screen.findByRole('button', { name: 'Change' });
+    let names = () => {};
+    const waits = new Promise<void>((done) => {
+      names = done;
+    });
+    api.route('GET /api/v1/resources', async (request) => {
+      // Everyone's names; the reader's own entry is asked for by their account.
+      if (request.query.has('user_id')) return onePage(RESOURCES.slice(0, 1));
+      await waits;
+      return onePage(RESOURCES);
+    });
+    const form = await open();
+    await waitFor(() => expect(form.getByRole('status').getAttribute('aria-busy')).toBeNull());
+    await new Promise((done) => setTimeout(done, 100));
+    expect(form.queryByText(/planned on projects/)).toBeNull();
+    names();
+    expect(await form.findByText('Ben is planned on projects on these days: Jan 10 – 12, 2027.')).toBeTruthy();
   });
 
   it('says when somebody changed it meanwhile', async () => {

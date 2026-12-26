@@ -168,7 +168,8 @@ no account then: My leave says "Ask HR to change this" there.
 - **The request form** asks for the leave type, the first and last day and how much of each: the whole day, the
   morning or the afternoon on a single day; from the morning or from midday on the first day, to the evening or to
   midday on the last. A note is optional, and colleagues can read it. Working days follow the person's own week and
-  their location's public holidays. Vacation that falls only on days off, such as a weekend, is refused.
+  their location's public holidays. Vacation that falls only on days off, such as a weekend, is refused. When the
+  person is planned on projects or has other leave then, the form names those days; that is a warning, not a refusal.
 - **The team calendar** shows private leave as "Away" to everyone but the person and HR. Drawing on the timeline opens
   the request form: an employee draws on their own row, HR on anyone's. A click on one's own leave, for HR on anyone's,
   opens it to change; "All about this leave" there leads to its own page, where it can be cancelled or decided.
