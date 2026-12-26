@@ -63,6 +63,8 @@ import type { EquipmentCategory, EquipmentData } from './data';
 import { CountField, ItemPicture, PlaceLine, toneOf } from './parts';
 import { PersonSearch } from './person-search';
 import {
+  CHOICES,
+  firstTime,
   type Line,
   type RepeatChoice,
   RepeatFields,
@@ -481,22 +483,26 @@ function BookForm(props: Parameters<typeof BookDialog>[0]) {
   const end = picked ? picked.end : props.end;
   const timesOk = start !== null && end !== null && !picked?.errors.start && !picked?.errors.end;
 
-  const body =
-    category && amountOk && start !== null && end !== null && timesOk
-      ? bookingBody(category, item, { start, end }, amount, note, person?.id ?? null)
-      : null;
   const need = several ? amount : item.capacity;
 
-  const [choice, setChoice] = useState<RepeatChoice>('none');
+  const [chosen, setChosen] = useState<RepeatChoice>('none');
   const [lastDay, setLastDay] = useState<string | null>(null);
   // While a time is half typed, "Repeat" stays as it was for the last whole one.
   const whole = useRef({ start: props.start, end: props.end });
   if (start !== null && end !== null && timesOk) whole.current = { start, end };
-  const ends =
-    category && repeatEnds(choice, whole.current, { category, item: item.id, zone: data.zone, now: Date.now() });
+  const endsOf = (one: RepeatChoice) =>
+    category && repeatEnds(one, whole.current, { category, item: item.id, zone: data.zone, now: Date.now() });
+  const choices = CHOICES.filter(endsOf);
+  const choice = choices.includes(chosen) ? chosen : 'none';
+  const ends = endsOf(choice);
   const repeats = ends && choice !== 'none';
   const until = lastDay ?? ends?.first ?? '';
-  const { rule, wrong: untilWrong } = repeatRule(choice, whole.current.start, until, data.zone);
+  // The first of the times, where that isn't the one picked.
+  const firstSpan = firstTime(choice, whole.current, data.zone);
+  const { rule, wrong: untilWrong } = repeatRule(choice, firstSpan.start, until, data.zone);
+
+  const body =
+    category && amountOk && timesOk ? bookingBody(category, item, firstSpan, amount, note, person?.id ?? null) : null;
   const [round, setRound] = useState(0);
   const seriesBody = body && repeats && rule !== null && until !== '' && !untilWrong ? { ...body, rule } : null;
   const series = useSeriesCheck(seriesBody && { ...seriesBody, on_conflict: 'skip' }, round);
@@ -572,7 +578,7 @@ function BookForm(props: Parameters<typeof BookDialog>[0]) {
             item={item}
             category={category}
             look={props.look}
-            when={picked ? null : spanText(tag, data.zone, props.start, props.end)}
+            when={picked ? null : spanText(tag, data.zone, firstSpan.start, firstSpan.end)}
           />
           {picked && (
             <DayAndTimes
@@ -585,11 +591,13 @@ function BookForm(props: Parameters<typeof BookDialog>[0]) {
           )}
           {ends && (
             <RepeatFields
+              choices={choices}
               choice={choice}
-              onChoice={setChoice}
+              onChoice={setChosen}
               until={until}
               last={ends.last}
-              from={localOf(whole.current.start, data.zone).day}
+              picked={localOf(whole.current.start, data.zone).day}
+              from={localOf(firstSpan.start, data.zone).day}
               error={untilWrong}
               onUntil={setLastDay}
             />

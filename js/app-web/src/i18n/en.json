@@ -2342,6 +2342,8 @@
   "app.equipment.repeat.fortnightly": "Every two weeks",
   "app.equipment.repeat.monthly": "Every month",
   "app.equipment.repeat.until": "Until",
+  "app.equipment.repeat.fromMonday": "Monday to Friday only. The first time is {day}.",
+  "app.equipment.repeat.skipsMonths": "Months without a {day, select, 29 {29th} 30 {30th} other {31st}} are left out.",
   "app.equipment.repeat.allFree": "{count, plural, one {That’s only once, and it’s free then.} other {It’s free all # times, the last on {last}.}}",
   "app.equipment.repeat.times": "{count, plural, one {That’s only once.} other {That’s # times, the last on {last}.}}",
   "app.equipment.repeat.notFree": "{count, number} of {total, number} {count, plural, one {isn’t} other {aren’t}} free: {dates}",

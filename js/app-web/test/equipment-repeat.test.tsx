@@ -3,7 +3,7 @@
  * day; how many times that is and which of them aren't possible, as the server's dry run says; booking the others; and
  * what the page says afterwards.
  */
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { usePlugins } from '../src/plugins/load';
@@ -248,6 +248,109 @@ describe('“Repeat” in the booking dialog', () => {
     expect(form.getAllByText('The last date can’t be before the first.')).toHaveLength(1);
     expect(asked()).toHaveLength(1);
     expect(sent()).toHaveLength(0);
+  });
+});
+
+describe('a day the choice doesn’t have', () => {
+  /** Saturday, March 20, 10:00 to 11:00 in Berlin; the clocks change on March 28. */
+  const SATURDAY = { start: '2027-03-20T09:00:00.000Z', end: '2027-03-20T10:00:00.000Z' };
+  const hint = () => document.getElementById(field('Repeat').getAttribute('aria-describedby') ?? '')?.textContent ?? '';
+  const choices = () =>
+    within(field('Repeat'))
+      .getAllByRole('option')
+      .map((option) => option.textContent);
+
+  it('“Every weekday” from a Saturday begins on the Monday after, and says so', async () => {
+    const { dialog, asked, sent, form } = await open(SATURDAY);
+    expect(dialog.textContent).toContain('Mar 20, 2027');
+    expect(hint()).toBe('');
+    await choose(field('Repeat'), 'Every weekday');
+    expect(hint()).toBe('Monday to Friday only. The first time is Monday, March 22.');
+    expect(dialog.textContent).toContain('Mar 22, 2027, 10:00');
+    expect(dialog.textContent).not.toContain('Mar 20, 2027');
+    expect(dayOf(field('Until'))).toBe('2027-05-17');
+    const body = { start: START, end: END, rule: 'FREQ=WEEKLY;UNTIL=20270517;BYDAY=MO,TU,WE,TH,FR' };
+    await waitFor(() => expect(asked().at(-1)?.body).toMatchObject(body));
+    await form.findByText(/^It’s free all/);
+    fireEvent.click(form.getByRole('button', { name: 'Book' }));
+    await waitFor(() => expect(sent()[0]?.body).toMatchObject(body));
+  });
+
+  it('goes back to the day picked with another choice, and says nothing of a day it has', async () => {
+    const { dialog, asked } = await open({ ...SATURDAY, editTimes: true });
+    await choose(field('Repeat'), 'Every weekday');
+    expect(hint()).toMatch(/Monday, March 22/);
+    expect(dayOf(field('Day'))).toBe('2027-03-20'); // the person's own choice stays
+    await choose(field('Repeat'), 'Every week');
+    expect(hint()).toBe('');
+    await waitFor(() => expect(asked().at(-1)?.body).toMatchObject(SATURDAY));
+    expect(rule(asked().at(-1))).toBe('FREQ=WEEKLY;UNTIL=20270515;BYDAY=SA');
+    await choose(field('Repeat'), 'Every weekday');
+    await setDay(field('Day'), '2027-03-21');
+    expect(hint()).toMatch(/Monday, March 22/);
+    await setDay(field('Day'), '2027-03-23');
+    expect(hint()).toBe('');
+    expect(dialog.textContent).not.toMatch(ENGINE_WORDS);
+  });
+
+  it('says a last day on that weekend at “Until”, and asks and sends nothing', async () => {
+    const { form, asked, sent } = await open(SATURDAY);
+    await choose(field('Repeat'), 'Every weekday');
+    await waitFor(() => expect(asked()).toHaveLength(1));
+    await setDay(field('Until'), '2027-03-21');
+    expect(await form.findByText('The last date can’t be before the first.')).toBeTruthy();
+    fireEvent.click(form.getByRole('button', { name: 'Book' }));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 500)));
+    expect(asked()).toHaveLength(1);
+    expect(sent()).toHaveLength(0);
+  });
+
+  it('isn’t offered where that Monday is too far ahead', async () => {
+    const some = await open({ ...SATURDAY, rules: [{ kind: 'notice', min: null, max: 'P6D' }] }); // up to Sunday
+    expect(choices()).toEqual(['Doesn’t repeat', 'Every day', 'Every week', 'Every two weeks', 'Every month']);
+    some.unmount();
+    // Chosen before the day moved to where it isn't offered: it doesn't repeat then.
+    const { form } = await open({ editTimes: true, rules: [{ kind: 'notice', min: null, max: 'P12D' }] }); // Mar 27
+    await choose(field('Repeat'), 'Every weekday');
+    expect(screen.getByLabelText('Until')).toBeTruthy();
+    await setDay(field('Day'), '2027-03-20');
+    expect(chosen(field('Repeat'))).toBe('Every weekday');
+    await setDay(field('Day'), '2027-03-26');
+    expect(chosen(field('Repeat'))).toBe('Every weekday');
+    await setDay(field('Day'), '2027-03-27');
+    expect(repeat()).toBeNull();
+    expect(form.queryByLabelText('Until')).toBeNull();
+  });
+
+  it('“Every month” on a day some months haven’t says that they are left out', async () => {
+    const at = (day: string) => ({ start: `2027-${day}T08:00:00.000Z`, end: `2027-${day}T09:00:00.000Z` });
+    const last = await open(at('03-31'));
+    await choose(field('Repeat'), 'Every month');
+    expect(hint()).toBe('Months without a 31st are left out.'); // April, before May 26
+    await setDay(field('Until'), '2027-04-29');
+    expect(hint()).toBe('');
+    await choose(field('Repeat'), 'Every week');
+    expect(hint()).toBe('');
+    last.unmount();
+    await open(at('03-30'));
+    await choose(field('Repeat'), 'Every month');
+    expect(hint()).toBe(''); // April and May have a 30th
+    await setDay(field('Until'), '2028-03-30');
+    expect(hint()).toBe('Months without a 30th are left out.');
+    await setDay(field('Until'), '');
+    expect(hint()).toBe('');
+  });
+
+  it('says both in German', async () => {
+    const weekend = await open({ ...SATURDAY, language: 'de' });
+    const said = () =>
+      document.getElementById(field('Wiederholen').getAttribute('aria-describedby') ?? '')?.textContent;
+    await choose(field('Wiederholen'), 'Montag bis Freitag');
+    expect(said()).toBe('Nur Montag bis Freitag. Erster Termin: Montag, 22. März.');
+    weekend.unmount();
+    await open({ start: '2027-03-31T08:00:00Z', end: '2027-03-31T09:00:00Z', language: 'de' });
+    await choose(field('Wiederholen'), 'Jeden Monat');
+    expect(said()).toBe('Monate ohne einen 31. werden ausgelassen.');
   });
 });
 

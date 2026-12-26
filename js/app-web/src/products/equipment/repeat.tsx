@@ -6,6 +6,8 @@
  * - "Until" begins eight weeks on, and follows the day until the person picks one. It goes no further than the item may
  *   be booked ahead (its own limit, else its category's), nor than a series may go; the server still decides. Where not
  *   even the next day can be booked, `repeatEnds` is null and nothing repeats.
+ * - What the server would leave out unsaid is said at "Repeat": "Every weekday" from a weekend begins on the Monday
+ *   after (`firstTime`), and "Every month" from the 31st skips the months without one.
  * - The dry run asks to leave out what isn't possible (`skip`), so its answer tells all of it at once.
  */
 
@@ -20,12 +22,12 @@ import { useI18n } from '../../i18n/provider';
 import { DayField } from '../../ui/day-field';
 import { SelectField } from '../../ui/field';
 import type { DryRun } from '../parts/use-check';
-import { localOf } from '../times';
+import { instantOf, localOf } from '../times';
 import type { EquipmentCategory } from './data';
 
 dayjs.extend(utc);
 
-const CHOICES = ['none', 'daily', 'weekdays', 'weekly', 'fortnightly', 'monthly'] as const;
+export const CHOICES = ['none', 'daily', 'weekdays', 'weekly', 'fortnightly', 'monthly'] as const;
 export type RepeatChoice = (typeof CHOICES)[number];
 
 const DAY = 'YYYY-MM-DD';
@@ -56,12 +58,44 @@ function lastAhead(category: EquipmentCategory, item: string, time: string, zone
   return days.sort()[0] ?? null;
 }
 
-/** "Until" as it begins, and the last day it may be; null when `start` to `end` can't repeat. */
+export interface Span {
+  start: string;
+  end: string;
+}
+
+/** The first time a choice books, from the time picked: on a weekend "Every weekday" begins on the Monday after. */
+export function firstTime(choice: RepeatChoice, span: Span, zone: string): Span {
+  const weekday = dayjs.utc(localOf(span.start, zone).day).day();
+  const days = choice !== 'weekdays' ? 0 : weekday === 6 ? 2 : weekday === 0 ? 1 : 0;
+  if (days === 0) return span;
+  const later = (instant: string) => {
+    const { day, time } = localOf(instant, zone);
+    return instantOf(dayAfter(day, days, 'days'), time, zone);
+  };
+  return { start: later(span.start), end: later(span.end) };
+}
+
+/** Whether `until` is past a month that hasn't the day of the month of `day`: "Every month" leaves it out. */
+function skipsMonths(day: string, until: string): boolean {
+  let month = dayjs.utc(day).startOf('month');
+  // Two years hold every length a month has, but for a leap year's February.
+  for (let count = 0; count < 24 && month.endOf('month').format(DAY) <= until; count += 1) {
+    if (month.daysInMonth() < Number(day.slice(8))) return true;
+    month = month.add(1, 'month');
+  }
+  return false;
+}
+
+/**
+ * "Until" as it begins, and the last day it may be; null when `picked` can't repeat so. The choices that aren't null
+ * are those to offer.
+ */
 export function repeatEnds(
   choice: RepeatChoice,
-  span: { start: string; end: string },
+  picked: Span,
   of: { category: EquipmentCategory; item: string; zone: string; now: number },
 ): { first: string; last: string } | null {
+  const span = firstTime(choice, picked, of.zone);
   const { day, time } = localOf(span.start, of.zone);
   const over = localOf(new Date(Date.parse(span.end) - 1).toISOString(), of.zone).day;
   if (over > day) return null;
@@ -101,17 +135,31 @@ export function repeatRule(choice: RepeatChoice, start: string, until: string, z
 }
 
 export function RepeatFields(props: {
+  /** Those that can be chosen. */
+  choices: readonly RepeatChoice[];
   choice: RepeatChoice;
   onChoice(choice: RepeatChoice): void;
   until: string;
   /** The last day "Until" may be. */
   last: string;
-  /** The day of the first time. */
+  /** The day picked for the first time, and the day it is on. */
+  picked: string;
   from: string;
   error: string | undefined;
   onUntil(until: string): void;
 }) {
-  const { t } = useI18n();
+  const { t, tag } = useI18n();
+  const { choice, picked, from, until } = props;
+  const hint =
+    from !== picked
+      ? t('app.equipment.repeat.fromMonday', {
+          day: dateFormat(tag, { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric' }).format(
+            new Date(`${from}T00:00:00Z`),
+          ),
+        })
+      : choice === 'monthly' && skipsMonths(from, until)
+        ? t('app.equipment.repeat.skipsMonths', { day: Number(from.slice(8)) })
+        : undefined;
   return (
     // Under each other on a phone: side by side, its own list would cut the longest choice.
     <Box
@@ -125,18 +173,19 @@ export function RepeatFields(props: {
       <SelectField
         name="repeat"
         label={t('app.equipment.repeat.label')}
-        options={CHOICES.map((value) => ({ value, label: t(`app.equipment.repeat.${value}`) }))}
-        value={props.choice}
+        {...(hint ? { hint } : {})}
+        options={props.choices.map((value) => ({ value, label: t(`app.equipment.repeat.${value}`) }))}
+        value={choice}
         onChange={(value) => props.onChoice(value as RepeatChoice)}
       />
-      {props.choice !== 'none' && (
+      {choice !== 'none' && (
         <DayField
           name="until"
           label={t('app.equipment.repeat.until')}
           required
-          min={props.from}
+          min={from}
           max={props.last}
-          value={props.until}
+          value={until}
           error={props.error && t(props.error)}
           onChange={props.onUntil}
         />

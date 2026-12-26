@@ -2342,6 +2342,8 @@
   "app.equipment.repeat.fortnightly": "Alle zwei Wochen",
   "app.equipment.repeat.monthly": "Jeden Monat",
   "app.equipment.repeat.until": "Wiederholen bis",
+  "app.equipment.repeat.fromMonday": "Nur Montag bis Freitag. Erster Termin: {day}.",
+  "app.equipment.repeat.skipsMonths": "Monate ohne einen {day, number}. werden ausgelassen.",
   "app.equipment.repeat.allFree": "{count, plural, one {Das ist nur ein Termin, und er ist frei.} other {Alle # Termine sind frei, der letzte am {last}.}}",
   "app.equipment.repeat.times": "{count, plural, one {Das ist nur ein Termin.} other {Das sind # Termine, der letzte am {last}.}}",
   "app.equipment.repeat.notFree": "{count, number} von {total, number} Terminen {count, plural, one {ist} other {sind}} nicht frei: {dates}",
