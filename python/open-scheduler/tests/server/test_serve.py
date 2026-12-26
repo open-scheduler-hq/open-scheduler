@@ -333,7 +333,8 @@ def test_a_worker_starts_on_what_serve_migrated_without_known_users(
         assert worker.stdout is not None
         assert worker.stdout.readline().startswith("worker started")
         worker.send_signal(signal.SIGTERM)
-        assert worker.wait(30) == 0
+        _, errors = worker.communicate(timeout=30)
+        assert (worker.returncode, "Traceback" in errors) == (0, False), errors
     finally:
         if worker.poll() is None:
             worker.kill()

@@ -13,9 +13,10 @@ from typing import TYPE_CHECKING, Final
 if TYPE_CHECKING:
     from sys import UnraisableHookArgs
 
-__all__ = ["Stopped", "stops_raise"]
+__all__ = ["Stopped", "interrupted", "stops_raise"]
 
 _AGAIN_S: Final = 0.01
+_LOCK_NOT_HELD: Final = {"release unlocked lock", "cannot release un-acquired lock"}  # a Lock's words, and an RLock's
 
 
 class Stopped(KeyboardInterrupt):
@@ -25,6 +26,15 @@ class Stopped(KeyboardInterrupt):
     def __init__(self, signum: int) -> None:
         super().__init__()
         self.signum = signum
+
+
+def interrupted(error: BaseException) -> bool:
+    """Whether `error` is a KeyboardInterrupt, or the RuntimeError that hides one. Python's own `threading` is Python
+    code: raised just before a thread that waited takes its lock back, an interrupt makes it give back a lock it
+    doesn't have, and that error comes out instead."""
+    if isinstance(error, RuntimeError) and error.__context__ is not None and str(error) in _LOCK_NOT_HELD:
+        return interrupted(error.__context__)
+    return isinstance(error, KeyboardInterrupt)
 
 
 def _alarm(every: float) -> None:
@@ -41,12 +51,14 @@ def stops_raise() -> Generator[None]:
 
     Python drops an exception raised in a finalizer or in a weak reference's callback, and a garbage collection runs
     those anywhere. A stop dropped there is sent again a moment later, or the command would run on. By a timer rather
-    than a thread, which can't be started safely in the middle of a collection."""
+    than a thread, which can't be started safely in the middle of a collection. A stop that Python's lock code hides
+    behind an error of its own (see `interrupted`) comes out as itself."""
     if threading.current_thread() is not threading.main_thread():
         yield
         return
     owed: int | None = None  # the stop to send again
     ticked = False  # whether the timer ran
+    came: int | None = None  # the last stop raised
     report = sys.unraisablehook
 
     def later(signum: int) -> None:
@@ -67,9 +79,11 @@ def stops_raise() -> Generator[None]:
         return frame is not None
 
     def stop(signum: int, frame: FrameType | None) -> None:
+        nonlocal came
         if in_dropped(frame):
             later(signum)
         else:
+            came = signum
             raise Stopped(signum)
 
     def again(signum: int, frame: FrameType | None) -> None:
@@ -92,6 +106,10 @@ def stops_raise() -> Generator[None]:
         yield
         if owed is not None:
             raise Stopped(owed)
+    except RuntimeError as error:
+        if came is None or not interrupted(error):
+            raise
+        raise Stopped(came) from error
     finally:
         owed = None  # a tick from here on has nothing to send
         sys.unraisablehook = report

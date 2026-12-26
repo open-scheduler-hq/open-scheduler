@@ -3,6 +3,8 @@ and checking every few seconds for the rest, surviving jobs that raise and a dat
 after the jobs it runs, and pruning at start."""
 
 import asyncio
+import signal
+import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -70,6 +72,11 @@ def queue(db: Database, **payload: Any) -> None:
     ctx = Context(db, "acme", ALICE, None, Plugins((), load_entry_points=False))
     with ctx.write() as s:
         jobs.queue(s, KIND, payload, now=ctx.now())
+
+
+def threads() -> set[threading.Thread]:
+    """The workers' threads that run: the claiming loops and the jobs'."""
+    return {thread for thread in threading.enumerate() if thread.name.startswith("open-scheduler-")}
 
 
 def statuses(db: Database) -> list[str]:
@@ -321,7 +328,7 @@ def test_the_worker_prunes_events_jobs_and_attempts_when_it_starts(db: Database,
         scheduler.stop_worker()
 
 
-def test_run_worker_runs_in_the_calling_thread_until_stopped(scheduler: Scheduler, kind: Kind) -> None:
+def test_run_worker_keeps_the_calling_thread_until_stopped(scheduler: Scheduler, kind: Kind) -> None:
     caller = threading.Thread(target=lambda: scheduler.run_worker(poll_every=timedelta(milliseconds=50)))
     caller.start()
     eventually(lambda: scheduler.worker_running)
@@ -339,8 +346,7 @@ def test_run_worker_runs_in_the_calling_thread_until_stopped(scheduler: Schedule
 def test_run_worker_stops_on_keyboard_interrupt_after_its_running_jobs(
     scheduler: Scheduler, kind: Kind, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Ctrl+C (and SIGTERM, which `open-scheduler worker` turns into the same) lands in the claiming loop, which runs in
-    the calling thread: the worker stops claiming and waits for the jobs it runs."""
+    """Also one that something in the claiming loop raises: the worker stops claiming and waits for the jobs it runs."""
     claim = jobs.claim
     interrupted = threading.Event()
 
@@ -356,4 +362,102 @@ def test_run_worker_stops_on_keyboard_interrupt_after_its_running_jobs(
     scheduler.run_worker(poll_every=timedelta(milliseconds=20))  # returns once the job finished
     assert interrupted.is_set()
     assert statuses(scheduler.db) == ["done"]
+    assert not scheduler.worker_running
+
+
+def stop_as_it_claims(monkeypatch: pytest.MonkeyPatch, stop: signal.Signals) -> list[signal.Signals]:
+    """Once a claim has taken a job, before the pool has it, `stop` is sent to the main thread; empty once it was."""
+    claim = jobs.claim
+    stops = [stop]
+
+    def claim_then_stop(*args: Any, **options: Any) -> list[jobs.Claimed]:
+        claimed = claim(*args, **options)
+        if claimed and stops:
+            main = threading.main_thread().ident
+            assert main is not None
+            signal.pthread_kill(main, stops.pop())
+        return claimed
+
+    monkeypatch.setattr(jobs, "claim", claim_then_stop)
+    return stops
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="no signal can be sent to one thread there")
+def test_a_stop_leaves_the_claim_under_way_alone(
+    scheduler: Scheduler, kind: Kind, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Ctrl+C (and SIGTERM, which `open-scheduler worker` turns into the same) lands in the main thread, which only
+    waits. In the claiming loop it left jobs just claimed unrun until their lease ran out, 5 minutes later."""
+    stops = stop_as_it_claims(monkeypatch, signal.SIGINT)
+    queue(scheduler.db, n=1)
+    before = signal.signal(signal.SIGINT, signal.default_int_handler)  # a shell's background job starts with it ignored
+    try:
+        assert scheduler.run_worker(poll_every=LONG, drain=5) is True
+    finally:
+        signal.signal(signal.SIGINT, before)
+    assert not stops
+    assert kind.ran == [{"n": 1}]
+    assert statuses(scheduler.db) == ["done"]
+    assert not scheduler.worker_running
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="no signal can be sent to one thread there")
+def test_a_host_that_exits_at_a_signal_leaves_no_worker_behind(
+    scheduler: Scheduler, kind: Kind, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A host's own handler may call `sys.exit()`, which comes out of `run_worker`. Were the process to go on, its loop
+    would go on claiming, unseen: `worker_running` is False, and another `run_worker()` would start a second."""
+    stops = stop_as_it_claims(monkeypatch, signal.SIGTERM)
+    before = threads()
+
+    def leave(signum: int, frame: object) -> None:
+        sys.exit(7)
+
+    queue(scheduler.db, n=1)
+    handler = signal.signal(signal.SIGTERM, leave)
+    try:
+        with pytest.raises(SystemExit) as left:
+            scheduler.run_worker(poll_every=LONG)
+    finally:
+        signal.signal(signal.SIGTERM, handler)
+    assert left.value.code == 7 and not stops
+    eventually(lambda: threads() <= before)
+    assert kind.ran == [{"n": 1}]  # what it had claimed ran first
+    assert not scheduler.worker_running
+
+
+def test_a_stop_in_pythons_own_lock_code_is_a_stop_too(
+    scheduler: Scheduler, kind: Kind, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A signal's exception may come just before a thread that waited takes its lock back, as when it has started
+    another thread. Python then gives a lock back that it doesn't have, and a RuntimeError hides the interrupt."""
+    wait = threading.Event.wait
+    interrupts = [KeyboardInterrupt()]
+
+    def interrupted(self: threading.Event, timeout: float | None = None) -> bool:
+        if interrupts and threading.current_thread() is threading.main_thread():
+            lock = threading.Lock()
+            with lock:
+                lock.release()
+                raise interrupts.pop()
+        return wait(self, timeout)
+
+    before = threads()
+    monkeypatch.setattr(threading.Event, "wait", interrupted)
+    assert scheduler.run_worker(poll_every=LONG) is True
+    assert not interrupts
+    assert not scheduler.worker_running
+    eventually(lambda: threads() <= before)
+
+
+def test_what_ends_the_claiming_loop_comes_out_of_run_worker(
+    scheduler: Scheduler, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def leave(self: worker.Worker) -> None:
+        raise SystemExit(3)
+
+    monkeypatch.setattr(worker.Worker, "_claim", leave)
+    with pytest.raises(SystemExit) as left:
+        scheduler.run_worker(poll_every=LONG)
+    assert left.value.code == 3
     assert not scheduler.worker_running

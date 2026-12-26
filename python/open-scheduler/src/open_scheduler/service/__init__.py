@@ -640,8 +640,8 @@ class Scheduler:
     def run_worker(
         self, *, threads: int = THREADS, poll_every: timedelta = POLL_EVERY, drain: float | None = 30.0
     ) -> bool:
-        """Run a worker as `start_worker` does, but claiming in the calling thread, until `stop_worker()` is called
-        from another thread or KeyboardInterrupt; then wait up to `drain` seconds for the jobs it runs, and return
+        """Run a worker as `start_worker` does, but keep the calling thread until `stop_worker()` is called from
+        another thread or a KeyboardInterrupt comes; then wait up to `drain` seconds for the jobs it runs, and return
         whether they finished. `open-scheduler worker` runs it. Raises `RuntimeError` if this scheduler's worker
         already runs."""
         with self._worker_lock:

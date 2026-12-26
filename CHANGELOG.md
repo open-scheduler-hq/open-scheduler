@@ -136,9 +136,13 @@ differently there too: see the end of Changed, and Fixed.
 - A client that goes away in the middle of a request (a closed tab, a lost connection) is no longer logged as a server
   error with a traceback, but as a line at debug level. This is for the scheduling API, with its picture uploads, and
   the MCP server.
-- Stopping a worker (`open-scheduler worker`) no longer logs "Exception during reset or similar" with a traceback now
-  and then. The stop itself always went well. A connection that really fails is logged as before. SQLAlchemy
-  before 2.0.22 can still print an error from its own clean-up then; the images ship a current one.
+- **Stopping a worker ends it cleanly at any moment** (`open-scheduler worker`, the app's, `Scheduler.run_worker`). Now
+  and then, mostly right after its start, it ended with "release unlocked lock", a traceback and exit code 1. Jobs it
+  had claimed just before the stop are run before it ends; they waited 5 minutes for another worker. For this,
+  `run_worker` claims in a thread of its own, as `start_worker` does, while the thread that called it waits.
+- Stopping a worker no longer logs "Exception during reset or similar" with a traceback now and then. A connection that
+  really fails is logged as before. SQLAlchemy before 2.0.22 can still print an error from its own clean-up then; the
+  images ship a current one.
 
 ## [0.1.1] - 2026-12-24
 

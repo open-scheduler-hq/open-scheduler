@@ -616,7 +616,7 @@ the jobs of every tenant through a session without a tenant, and each job runs i
 - `create_app(..., run_jobs=True)` (the default) starts the worker on the first request, since a mounted app doesn't
   get the host's startup events. A host that wants jobs to run right after a restart calls
   `Scheduler.start_worker()` at startup; `stop_worker()` stops it.
-- `Scheduler.run_worker()` runs a worker in the calling thread until stopped, and `open-scheduler worker` (with
+- `Scheduler.run_worker()` runs a worker and keeps the calling thread until stopped, and `open-scheduler worker` (with
   `--url` or `OPEN_SCHEDULER_DATABASE_URL`, as the other commands) runs one as its own process; hosts that use either
   pass `run_jobs=False` to the API.
 - A worker runs jobs on a small pool (4 threads). A webhook's deliveries and pings share a lane (§7.1), so a receiver

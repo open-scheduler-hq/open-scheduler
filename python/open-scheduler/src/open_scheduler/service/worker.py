@@ -22,6 +22,7 @@ from collections import Counter
 from datetime import timedelta
 from typing import TYPE_CHECKING, Final
 
+from ..stopping import interrupted
 from . import delivery, jobs, notices, webhooks
 
 if TYPE_CHECKING:
@@ -38,8 +39,8 @@ _log = logging.getLogger(__name__)
 
 
 class Worker:
-    """Claims and runs a scheduler's due jobs: in threads of its own (`start`, `stop`) or in the calling thread
-    (`run`). Use it through `Scheduler.start_worker`, `stop_worker` and `run_worker`."""
+    """Claims and runs a scheduler's due jobs in threads of its own, in the background (`start`, `stop`) or while the
+    calling thread waits (`run`). Use it through `Scheduler.start_worker`, `stop_worker` and `run_worker`."""
 
     def __init__(self, scheduler: "Scheduler", *, threads: int = THREADS, poll_every: timedelta = POLL_EVERY) -> None:
         if threads < 1:
@@ -78,13 +79,41 @@ class Worker:
             _log.critical("the worker stopped claiming jobs: its loop ended", exc_info=True)
 
     def run(self, *, drain: float | None) -> bool:
-        """Claim in the calling thread until `stop()` (from another thread) or KeyboardInterrupt, then wait up to
-        `drain` seconds (None: as long as it takes) for the jobs the pool runs; whether they finished."""
+        """Claim until `stop()` (from another thread) or a KeyboardInterrupt, then wait up to `drain` seconds (None: as
+        long as it takes) for the jobs the pool runs; whether they finished. What else ends the loop is raised.
+
+        The calling thread only waits: a signal's exception is raised in the main thread wherever that is, and in the
+        loop it would take claimed jobs with it, or break a lock (see `interrupted`)."""
+        done = threading.Lock()
+        done.acquire()
+        ends: list[BaseException] = []
+
+        def loop() -> None:
+            try:
+                self._loop()
+            except BaseException as error:
+                ends.append(error)
+            finally:
+                done.release()
+
+        thread = threading.Thread(target=loop, name="open-scheduler-worker", daemon=True)
         try:
-            self._loop()
-        except KeyboardInterrupt:
-            self._stopping.set()
+            thread.start()
+            # The lock itself, not `join` or an Event, whose Python code a signal could break. In turns: a signal that
+            # another thread is given doesn't wake this one, nor does Ctrl+C on Windows.
+            while not done.acquire(timeout=1):
+                pass
+        except BaseException as error:
+            self._stopping.set()  # whatever it was: no one waits for the loop any more, so it must not go on
+            self._wake.set()
+            if not interrupted(error):
+                raise
             _log.info("the worker was interrupted: it waits for the jobs it runs")
+            if thread.ident is None:  # it hasn't begun, and may never: there is no loop to wait for
+                self._ended.set()
+            return self.stop(drain)
+        if ends and not isinstance(ends[0], KeyboardInterrupt):
+            raise ends[0]
         return self._drain(drain)
 
     def stop(self, timeout: float | None) -> bool:
@@ -117,6 +146,8 @@ class Worker:
                 self._wake.wait(self._poll)
         finally:
             remove()
+            for _ in self._pool:
+                self._todo.put(None)  # each thread ends after the jobs claimed before
             self._ended.set()
 
     def _claim(self) -> None:
@@ -221,10 +252,7 @@ class Worker:
 
     def _drain(self, timeout: float | None) -> bool:
         with self._idle:
-            finished = self._idle.wait_for(lambda: self._busy == 0, timeout)
-        for _ in self._pool:
-            self._todo.put(None)  # each thread ends after the job it runs
-        return finished
+            return self._idle.wait_for(lambda: self._busy == 0, timeout)
 
     def _trouble(self, what: str) -> None:
         """Log a failure (a database that's gone, mostly): with its traceback the first time in a row, then quietly."""

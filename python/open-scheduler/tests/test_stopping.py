@@ -70,6 +70,27 @@ def test_two_stops_are_one(second: str, stop: str) -> None:
     assert ended(stop, "Collected(stop)", "time.sleep(0.002)", second, "time.sleep(10)") == STOPPED
 
 
+BROKEN_LOCK = ("import threading", "lock = threading.Lock()", "with lock:", "    lock.release()")
+
+
+@both
+def test_a_stop_hidden_by_pythons_lock_code_is_a_stop(stop: str) -> None:
+    """A stop just before a thread that waited takes its lock back: Python gives back a lock it doesn't have, and that
+    error came out instead of the stop, with a traceback and exit code 1."""
+    assert ended(stop, *BROKEN_LOCK, "    signal.raise_signal(stop)") == STOPPED
+
+
+@both
+def test_an_error_of_the_commands_own_is_no_stop(stop: str) -> None:
+    """Whether no stop came, or one that the command had caught, or one that it was dealing with."""
+    caught = ("try: signal.raise_signal(stop)", "except KeyboardInterrupt: pass")
+    dealing = ("try: signal.raise_signal(stop)", "except KeyboardInterrupt: raise RuntimeError('the block is gone')")
+    for lines in (BROKEN_LOCK, (*caught, *BROKEN_LOCK), dealing):
+        code, out, error = ended(stop, *lines)
+        assert (code, out) == (1, ""), lines
+        assert "RuntimeError" in error
+
+
 def timer(*calls: str) -> tuple[str, ...]:
     """`signal.setitimer` with `calls` in it; `at_end` says whether the block's end is what stops the timer."""
     return (
