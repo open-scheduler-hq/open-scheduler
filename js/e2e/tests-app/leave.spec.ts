@@ -228,16 +228,19 @@ test('Leave’s settings and a person’s allowances', async ({ page, locale }, 
   const saved = (key: string) => expect(section(key).getByRole('status').first()).toHaveText(t('app.admin.saved'));
 
   await page.goto(`${base}/leave/settings`);
-  // A leave type of their own, then its name.
+  // A leave type of their own, then its name: in a dialog, which closes itself.
+  const dialog = page.getByRole('dialog');
   const types = section('app.leave.settings.types');
   await types.getByRole('button', { name: t('app.leave.settings.add') }).click();
-  await types.getByLabel(t('app.leave.settings.name'), { exact: true }).fill('Sabbatical');
-  await types.getByRole('button', { name: t('app.leave.settings.addButton'), exact: true }).click();
+  await dialog.getByLabel(t('app.leave.settings.name'), { exact: true }).fill('Sabbatical');
+  await dialog.getByRole('button', { name: t('app.leave.settings.addButton'), exact: true }).click();
+  await expect(dialog).toHaveCount(0);
   await expect(types.getByRole('heading', { name: 'Sabbatical' })).toBeVisible();
   await types.getByRole('button', { name: t('app.leave.settings.editType', { name: 'Sabbatical' }) }).click();
-  await types.getByLabel(t('app.leave.settings.name'), { exact: true }).fill('Long break');
-  await types.getByLabel(t('app.leave.settings.fact.private')).check();
-  await save('app.leave.settings.types');
+  await dialog.getByLabel(t('app.leave.settings.name'), { exact: true }).fill('Long break');
+  await dialog.getByLabel(t('app.leave.settings.fact.private')).check();
+  await dialog.getByRole('button', { name: t('app.save'), exact: true }).click();
+  await expect(dialog).toHaveCount(0);
   await expect(types.getByRole('heading', { name: 'Long break' })).toBeVisible();
 
   // Only the manager approves; more of a team may be away.
@@ -263,12 +266,13 @@ test('Leave’s settings and a person’s allowances', async ({ page, locale }, 
   // A blocked period for the team.
   const blocked = section('app.leave.settings.blocked');
   await blocked.getByRole('button', { name: t('app.leave.settings.blockedAdd') }).click();
-  await blocked.getByLabel(t('app.blocked.name'), { exact: true }).fill('Inventory');
-  await setDay(blocked.getByLabel(t('app.blocked.firstDay')), mondayIn(40));
-  await setDay(blocked.getByLabel(t('app.blocked.lastDay')), addDays(mondayIn(40), 4));
-  await blocked.getByLabel(t('app.leave.words.app.blocked.chosenEntries')).check();
-  await blocked.getByLabel('Lab', { exact: true }).check();
-  await blocked.getByRole('button', { name: t('app.leave.settings.addButton'), exact: true }).click();
+  await dialog.getByLabel(t('app.blocked.name'), { exact: true }).fill('Inventory');
+  await setDay(dialog.getByLabel(t('app.blocked.firstDay')), mondayIn(40));
+  await setDay(dialog.getByLabel(t('app.blocked.lastDay')), addDays(mondayIn(40), 4));
+  await dialog.getByLabel(t('app.leave.words.app.blocked.chosenEntries')).check();
+  await dialog.getByLabel('Lab', { exact: true }).check();
+  await dialog.getByRole('button', { name: t('app.leave.settings.addButton'), exact: true }).click();
+  await expect(dialog).toHaveCount(0);
   await expect(blocked.getByRole('heading', { name: 'Inventory' })).toBeVisible();
   await speaksLeave(page);
 
@@ -283,12 +287,14 @@ test('Leave’s settings and a person’s allowances', async ({ page, locale }, 
   await page.goto(`${base}/people/${found.people.emma}`);
   const allowances = section('app.leave.allowances.title');
   await allowances.getByRole('button', { name: t('app.leave.allowances.giveNow') }).click();
-  await allowances.getByRole('button', { name: t('app.leave.allowances.addButton'), exact: true }).click();
+  await dialog.getByRole('button', { name: t('app.leave.allowances.addButton'), exact: true }).click();
+  await expect(dialog).toHaveCount(0);
   await expect(allowances.getByText('+2', { exact: true })).toBeVisible();
   await expect(allowances.getByRole('button', { name: t('app.leave.allowances.giveNow') })).toHaveCount(0);
   await allowances.getByRole('button', { name: t('app.leave.allowances.set') }).click();
-  await allowances.getByLabel(t('app.leave.allowances.amount'), { exact: true }).fill('28');
-  await allowances.getByRole('button', { name: t('app.save'), exact: true }).click();
+  await dialog.getByLabel(t('app.leave.allowances.amount'), { exact: true }).fill('28');
+  await dialog.getByRole('button', { name: t('app.save'), exact: true }).click();
+  await expect(dialog).toHaveCount(0);
   await expect(allowances.getByText(t('app.leave.allowances.own', { amount: 28 }))).toBeVisible();
   await expect(allowances).toContainText(words.vacation);
   await expect(page.getByRole('alert')).toHaveCount(0);
