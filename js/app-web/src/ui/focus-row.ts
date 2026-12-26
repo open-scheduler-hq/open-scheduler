@@ -8,8 +8,9 @@
  *
  * `data` is what the list is drawn from: another object once it was read again. Its rows are marked `data-row`, as
  * those of `AdminList` are; a tree or cards mark theirs the same way. The list must stay drawn while it is read again
- * (`<Loaded … kept={list.data !== undefined}>`), or it jumps to its top. When the row isn't there then (it was deleted, or
- * the list's search leaves it out) or stands in a folded part, `statusLine` gets the focus: it says what was done.
+ * (`<Loaded … kept={list.data !== undefined}>`), or it jumps to its top. When the row isn't there then (it was
+ * deleted, or the list's search leaves it out) or stands in a folded part, `statusLine` gets the focus: it says what
+ * was done.
  */
 import { type RefObject, useCallback, useEffect, useRef } from 'react';
 import { firstControl } from './focus';

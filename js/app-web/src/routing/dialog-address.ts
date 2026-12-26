@@ -1,7 +1,7 @@
 /**
  * The address of a dialog over its page: `?item=new`, `?item=<id>` (`useQueryDialog`), or `…/webhooks/new`,
- * `…/webhooks/<id>` under a list (`useRouteDialog`). Opened from the page, Back closes it, and closing it goes back that
- * one step. An address opened by itself (a bookmark, a link of another page or a guide) has the page under it, not
+ * `…/webhooks/<id>` under a list (`useRouteDialog`). Opened from the page, Back closes it, and closing it goes back
+ * that one step. An address opened by itself (a bookmark, a link of another page or a guide) has the page under it, not
  * before it: closed, it becomes the page's own.
  *
  *     const item = useQueryDialog('item', ['place']);
