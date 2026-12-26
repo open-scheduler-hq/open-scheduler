@@ -63,6 +63,25 @@ describe('approvals', () => {
     expect(read?.query.has('to')).toBe(false);
   });
 
+  it('names what is booked, not who entered it, when a request is for nobody’s account', async () => {
+    renderApp(
+      '/o/a/approvals',
+      api({
+        'GET /api/v1/series': () => json(page([series({ booked_for: null })])),
+        'GET /api/v1/bookings': (request) =>
+          json(page(request.query.get('series_id') ? [] : [booking({ booked_for: null })], null, { users: USERS })),
+      }),
+    );
+    await waitFor(() => expect(rows()).toHaveLength(2));
+    const [repeating, once] = rows() as [HTMLElement, HTMLElement];
+    expect(within(once).getByRole('heading', { name: 'Vacation: Alice' })).toBeTruthy();
+    expect(within(repeating).getByRole('heading').textContent).toContain('Vacation: Alice');
+    for (const row of [repeating, once]) {
+      expect(row.textContent).not.toMatch(/Bob|Carol/);
+      expect(within(row).queryByText('For')).toBeNull();
+    }
+  });
+
   it('approves with the version and the comment, and the row leaves', async () => {
     let seen: FakeRequest | null = null;
     const fake = api({

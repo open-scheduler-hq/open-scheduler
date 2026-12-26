@@ -52,7 +52,8 @@ export function Described(props: {
 }) {
   const { t, translator, zone } = useI18n();
   const { item, names, organization } = props;
-  const person = props.personless ? null : names.user(item.booked_for ?? item.created_by);
+  // For nobody's account, it is for no one here: whoever entered it is in its history.
+  const person = props.personless ? null : names.user(item.booked_for);
   const resources = item.resources.map((allocation) => ({
     id: allocation.resource_id,
     name: names.resource(allocation.resource_id) ?? t('app.names.unknown'),

@@ -115,6 +115,7 @@
   "app.approvals.title": "Genehmigungen",
   "app.approvals.waiting": "Wartet auf: {stage} ({index} von {count})",
   "app.approvals.what": "{type} für {person}",
+  "app.approvals.whatOn": "{type}: {names}",
   "app.assignments.add": "Zuweisung hinzufügen",
   "app.assignments.added": "Die Rolle wurde vergeben.",
   "app.assignments.everything": "Alles",

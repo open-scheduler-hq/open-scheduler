@@ -115,6 +115,7 @@
   "app.approvals.title": "Approvals",
   "app.approvals.waiting": "Waiting for: {stage} ({index} of {count})",
   "app.approvals.what": "{type} for {person}",
+  "app.approvals.whatOn": "{type}: {names}",
   "app.assignments.add": "Add an assignment",
   "app.assignments.added": "The role was given.",
   "app.assignments.everything": "Everything",

@@ -10,7 +10,14 @@ import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
 import { styled } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
-import { type ApiClient, type Booking, type Series, type User, waitingFor } from '@open-scheduler/core';
+import {
+  type ApiClient,
+  type Booking,
+  type Series,
+  type Translator,
+  type User,
+  waitingFor,
+} from '@open-scheduler/core';
 import { type ReactNode, useRef, useState } from 'react';
 import { useParams } from 'react-router';
 import { useFocusLater } from '../admin/list';
@@ -87,10 +94,7 @@ export async function readWaiting(library: ApiClient, signal: AbortSignal, works
   rows.sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
   // A series whose person no booking named: one of its dates names them.
   const known = new Set(users.map((user) => user.id));
-  const unnamed = series.filter((item) => {
-    const person = item.booked_for ?? item.created_by;
-    return person !== null && !known.has(person);
-  });
+  const unnamed = series.filter((item) => item.booked_for !== null && !known.has(item.booked_for));
   const more = await Promise.all(
     unnamed.map((item) =>
       unwrap(
@@ -267,6 +271,18 @@ export function WaitingList(props: {
   );
 }
 
+/**
+ * What a request asks, in a line: its type and whom it is for. For nobody's account (leave of a person without one) it
+ * is what is booked, never whoever entered it.
+ */
+function asked(item: Booking | Series, type: string, names: Names, t: Translator['t']): string {
+  const person = names.user(item.booked_for);
+  if (person) return t('app.approvals.what', { type, person });
+  const booked = item.resources.flatMap((allocation) => names.resource(allocation.resource_id) ?? []);
+  if (item.booked_for !== null || booked.length === 0) return type;
+  return t('app.approvals.whatOn', { type, names: booked.join(', ') });
+}
+
 function DecisionRow(props: {
   item: Booking | Series;
   names: Names;
@@ -283,9 +299,8 @@ function DecisionRow(props: {
   const bookingType = names.bookingType(item.booking_type_id);
   const type = bookingType?.name ?? t('app.names.unknown');
   const waiting = waitingFor(item, bookingType ?? undefined); // the stage it waits at (decision 28)
-  const person = names.user(item.booked_for ?? item.created_by);
   const own = props.describe?.(item, names);
-  const what = own?.what ?? (person ? t('app.approvals.what', { type, person }) : type);
+  const what = own?.what ?? asked(item, type, names, t);
   const isSeries = 'rule' in item;
   return (
     <Card component="li" className="decision" data-row={item.id} sx={{ p: 2, display: 'grid', gap: 1.25 }}>
