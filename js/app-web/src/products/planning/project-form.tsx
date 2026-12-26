@@ -1,8 +1,8 @@
 /**
  * A project's short form (M10 spec §7.2): its name, client, status, first and last days, budget in hours and color.
- * New project (`?project=new`) makes it in one write (`POST /planning/projects`: the plan's pattern copied, its
- * client's name and color, the budget, the dates) and opens its page; on a project's page a planner changes it, and
- * only what changed is sent. A new project takes its client's color unless another is chosen; an empty budget is none,
+ * New project (`?project=new`, over the list) makes it in one write (`POST /planning/projects`: the plan's pattern
+ * copied, its client's name and color, the budget, the dates); on a project's page a planner changes it, and only what
+ * changed is sent. A new project takes its client's color unless another is chosen; an empty budget is none,
  * and emptying a project's budget removes it.
  *
  * A client the plan doesn't have yet is made here too: "New client…", the last choice, asks for its name, and it is
@@ -10,9 +10,7 @@
  * that was refused and is sent again finds it there.
  */
 import Box from '@mui/material/Box';
-import Typography from '@mui/material/Typography';
 import { useState } from 'react';
-import { useLocation, useNavigate } from 'react-router';
 import { formatDay } from '../../admin/numbers';
 import { formProblem } from '../../admin/refusal';
 import { unwrap } from '../../api/problems';
@@ -22,8 +20,7 @@ import { useClients } from '../../session/session';
 import { BackLink } from '../../ui/back-link';
 import { DayField } from '../../ui/day-field';
 import { Field, SelectField } from '../../ui/field';
-import { Form } from '../../ui/form';
-import { Notice } from '../../ui/notice';
+import { FormDialog } from '../../ui/form-dialog';
 import { Pair } from '../../ui/pair';
 import { productBase } from '../addresses';
 import { nextColor, type PlanningClient, type PlanningData, type PlanningProject, type ProjectStatus } from './data';
@@ -31,7 +28,6 @@ import { PLANNING } from './words';
 
 type ProjectIn = components['schemas']['ProjectIn'];
 type ProjectPatch = components['schemas']['ProjectPatch'];
-type ProjectOut = components['schemas']['ProjectOut'];
 
 /** What each of Projects' views gets. */
 export interface ProjectsViewProps {
@@ -57,12 +53,6 @@ export function projectsHref(organization: string, query = ''): string {
   return `${productBase(organization, PLANNING)}/projects${query}`;
 }
 
-/** What the view before this one said it did ("Project “Delta” added."), passed along as the navigation's state. */
-export function useSaid(): string | null {
-  const state: unknown = useLocation().state;
-  return state && typeof state === 'object' && 'said' in state && typeof state.said === 'string' ? state.said : null;
-}
-
 /** A project's days in words: both, from its first, until its last, or none. */
 export function datesText(t: I18n['t'], tag: string, start: string | null, end: string | null): string {
   if (start && end) {
@@ -79,45 +69,19 @@ export function AllProjects(props: { organization: string }) {
   return <BackLink to={projectsHref(props.organization)}>{t('app.planning.project.back')}</BackLink>;
 }
 
-/** `?project=new`: the form for planners, which opens the new project's page; others are told it's planners'. */
-export function NewProject(props: ProjectsViewProps & { onMade(id: string): void }) {
-  const { t } = useI18n();
-  const navigate = useNavigate();
-  const made = (project: ProjectOut) => {
-    props.onMade(project.booking_type_id);
-    navigate(projectsHref(props.organization, `?project=${encodeURIComponent(project.booking_type_id)}`), {
-      replace: true,
-      state: { said: t('app.planning.project.form.added', { name: project.name }) },
-    });
-    props.reload();
-  };
-  return (
-    <>
-      <AllProjects organization={props.organization} />
-      <Typography variant="h2" sx={{ mb: 2 }}>
-        {t('app.planning.projects.new')}
-      </Typography>
-      {props.data.can.plan ? (
-        <ProjectForm data={props.data} onMade={made} />
-      ) : (
-        <Notice kind="info">{t('app.planning.project.form.onlyPlanners')}</Notice>
-      )}
-    </>
-  );
-}
-
 const text = (form: FormData, name: string): string => String(form.get(name) ?? '').trim();
 
-/**
- * The form: of a new project without `project` (`onMade` with what the server made), else of `project` (`onSaved` with
- * what to say once its change is stored, `onNote` when nothing changed).
- */
-export function ProjectForm(props: {
+/** What a dialog did: what to say of it, and to which project; null when nothing changed. */
+export type Saved = (note: string, project: string | null) => void;
+
+/** A project in a dialog: a new one without `project`, for planners alone. */
+export function ProjectDialog(props: {
   data: PlanningData;
   project?: PlanningProject;
-  onMade?(project: ProjectOut): void;
-  onSaved?(note: string): void;
-  onNote?(note: string): void;
+  onSaved: Saved;
+  onClose(): void;
+  /** Read the plan again: a client was made, which stays also when its project is refused. */
+  reload(): void;
 }) {
   const { t } = useI18n();
   const { products } = useClients();
@@ -160,6 +124,7 @@ export function ProjectForm(props: {
       clientId = added.id;
       setMade((was) => [...was, { id: added.id, name: added.name, color: added.color }]);
       setClient(added.id);
+      props.reload();
     }
 
     if (!project) {
@@ -172,7 +137,8 @@ export function ProjectForm(props: {
         ...(budget === null ? {} : { budget_hours: budget }),
         ...(color === null ? {} : { color }),
       };
-      props.onMade?.(await unwrap(products.POST('/v1/plugins/products/planning/projects', { body })));
+      const added = await unwrap(products.POST('/v1/plugins/products/planning/projects', { body }));
+      props.onSaved(t('app.planning.project.form.added', { name: added.name }), added.booking_type_id);
       return;
     }
 
@@ -185,7 +151,7 @@ export function ProjectForm(props: {
     if (status !== project.status) changes.status = status;
     if (budget !== budgetBefore) changes.budget_hours = budget;
     if (Object.keys(changes).length === 0) {
-      props.onNote?.(t('app.admin.unchanged'));
+      props.onSaved(t('app.admin.unchanged'), null);
       return;
     }
     await unwrap(
@@ -194,14 +160,16 @@ export function ProjectForm(props: {
         body: changes,
       }),
     );
-    props.onSaved?.(t('app.admin.saved'));
+    props.onSaved(t('app.admin.saved'), project.id);
   };
 
   return (
-    <Form
-      label={t('app.planning.project.form.label')}
+    <FormDialog
+      title={project ? t('app.editNamed', { name: project.name }) : t('app.planning.projects.new')}
+      onClose={props.onClose}
       onSubmit={submit}
       submit={t(project ? 'app.save' : 'app.planning.project.form.create')}
+      gone={!data.can.plan && t('app.planning.project.form.onlyPlanners')}
       codeFields={{
         'products.project_name_taken': 'name',
         'products.not_a_client': 'client_id',
@@ -266,6 +234,6 @@ export function ProjectForm(props: {
           onChange={(event) => setColor(event.currentTarget.value.toLowerCase())}
         />
       </Pair>
-    </Form>
+    </FormDialog>
   );
 }

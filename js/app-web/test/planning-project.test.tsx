@@ -352,9 +352,9 @@ describe('a project’s page', () => {
 
   it('offers a team member no editing or archiving', async () => {
     await open('bt-apollo');
-    expect(screen.queryByRole('heading', { level: 2, name: 'Edit the project' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Archive the project' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Archive the project' })).toBeNull();
   });
 
   it.each(['en', 'de'] as const)('says none of the engine’s words (%s)', async (language) => {
@@ -453,9 +453,17 @@ describe('editing a project', () => {
       },
     });
 
-  it('shows the project in its form', async () => {
-    await open('bt-apollo', planner());
-    expect(screen.getByRole('heading', { level: 2, name: 'Edit the project' })).toBeTruthy();
+  /** Opens the page and its "Edit", and gives the dialog. */
+  async function edit(api = planner()) {
+    await open('bt-apollo', api);
+    const opener = screen.getByRole('button', { name: 'Edit' });
+    opener.focus();
+    fireEvent.click(opener);
+    return screen.findByRole('dialog', { name: 'Edit Apollo' });
+  }
+
+  it('shows the project in a dialog, and gives the focus back', async () => {
+    const dialog = await edit();
     expect(input('Name').value).toBe('Apollo');
     expect(select('Client').value).toBe('c-acme');
     expect(select('Status').value).toBe('active');
@@ -463,11 +471,14 @@ describe('editing a project', () => {
     expect(input('Last day').value).toBe('2027-06-30');
     expect(input('Budget in hours').value).toBe('200');
     expect(input('Color').value).toBe(APOLLO.color);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Edit' }));
   });
 
   it('sends only what changed, and reads the plan again', async () => {
     const api = planner();
-    await open('bt-apollo', api);
+    await edit(api);
     fireEvent.change(input('Name'), { target: { value: 'Apollo 2' } });
     fireEvent.change(select('Status'), { target: { value: 'done' } });
     fireEvent.change(select('Client'), { target: { value: '' } });
@@ -486,7 +497,7 @@ describe('editing a project', () => {
 
   it('sends a new budget and color', async () => {
     const api = planner();
-    await open('bt-apollo', api);
+    await edit(api);
     fireEvent.change(input('Budget in hours'), { target: { value: '250' } });
     fireEvent.change(input('Color'), { target: { value: '#112233' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -496,7 +507,7 @@ describe('editing a project', () => {
 
   it('says when nothing changed, and sends nothing', async () => {
     const api = planner();
-    await open('bt-apollo', api);
+    await edit(api);
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Nothing changed.')).toBeTruthy();
     expect(patches(api)).toEqual([]);
@@ -509,7 +520,7 @@ describe('editing a project', () => {
           refused(409, 'products.project_name_taken', { params: { name: 'Cosmos' } }),
       },
     });
-    await open('bt-apollo', api);
+    await edit(api);
     fireEvent.change(input('Name'), { target: { value: 'Cosmos' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(input('Name').getAttribute('aria-invalid')).toBe('true'));

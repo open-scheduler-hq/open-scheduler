@@ -4,17 +4,16 @@
  * planned on it by week (decision 9's planned hours, counted as the budget counts them: leave isn't taken off), only
  * the weeks with hours listed. Those show a range of at most 400 days, the reads' widest: the project's own days when
  * they fit, else the 400 days from twelve weeks before this week, kept within its days; the page says which. Planners
- * plan someone on it, edit and archive it here.
+ * plan someone on it, edit it in a dialog and archive it here.
  */
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Card from '@mui/material/Card';
-import Divider from '@mui/material/Divider';
 import LinearProgress from '@mui/material/LinearProgress';
 import { styled } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
 import type { Booking, Problem } from '@open-scheduler/core';
-import { useId, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { AdminList, useFocusLater } from '../../admin/list';
 import { formatDay } from '../../admin/numbers';
 import { StatusLine } from '../../admin/status-line';
@@ -33,7 +32,7 @@ import { Tag } from '../../ui/tag';
 import { AllocateDialog, takesAllocations } from './allocate';
 import { type PlanningData, type PlanningProject, type PlanRow, usePlanPeople } from './data';
 import { PeopleFailed, Plain, ProjectState } from './parts';
-import { AllProjects, datesText, ProjectForm, type ProjectsViewProps, useSaid } from './project-form';
+import { AllProjects, datesText, ProjectDialog, type ProjectsViewProps } from './project-form';
 import { addDays, daysBetween, earlier, later, weekStartOf } from './weeks';
 
 /** The widest range the hours and allocations are read for, in days. */
@@ -69,22 +68,22 @@ const Facts = styled('dl')(({ theme }) => ({
   '& dd': { margin: 0, fontWeight: 550, overflowWrap: 'anywhere' },
 }));
 
-export function ProjectView(props: ProjectsViewProps & { id: string; waiting: boolean }) {
+export function ProjectView(props: ProjectsViewProps & { id: string }) {
   const { t, tag } = useI18n();
-  const said = useSaid();
-  const [note, setNote] = useState<string | null | undefined>(undefined);
+  const [note, setNote] = useState<string | null>(null);
   const statusLine = useRef<HTMLParagraphElement>(null);
   const focusLater = useFocusLater();
   const { data } = props;
   const people = usePlanPeople(data);
   const [allocating, setAllocating] = useState(false);
+  const [editing, setEditing] = useState(false);
   const project = data.projects.get(props.id);
 
   if (!project) {
     return (
       <>
         <AllProjects organization={props.organization} />
-        <Loaded loading={props.waiting || props.reloading} problem={null} reload={props.reload}>
+        <Loaded loading={props.reloading} problem={null} reload={props.reload}>
           <Empty title={t('app.planning.project.gone')} />
         </Loaded>
       </>
@@ -114,9 +113,10 @@ export function ProjectView(props: ProjectsViewProps & { id: string; waiting: bo
         <Typography variant="h5" component="h2" sx={{ flex: '1 1 16rem', minWidth: 0 }}>
           <Coloured color={project.color}>{project.name}</Coloured>
         </Typography>
+        {data.can.plan && <Button onClick={() => setEditing(true)}>{t('app.planning.project.edit')}</Button>}
         {allocate && <AddButton onClick={allocate}>{t('app.planning.allocate.title')}</AddButton>}
       </Box>
-      <StatusLine ref={statusLine}>{note === undefined ? said : note}</StatusLine>
+      <StatusLine ref={statusLine}>{note}</StatusLine>
       {project.archived && (
         <Box sx={{ mb: 1.5 }}>
           <Notice kind="info">{t('app.planning.project.archivedNote')}</Notice>
@@ -157,7 +157,19 @@ export function ProjectView(props: ProjectsViewProps & { id: string; waiting: bo
         {project.budget && <BudgetUse quota={project.budget.quotaId} hours={project.budget.hours} />}
       </Card>
       <ProjectHours workspace={props.workspace} data={data} project={project} people={people} allocate={allocate} />
-      {data.can.plan && <EditProject data={data} project={project} onChanged={changed} onNote={told} />}
+      {data.can.plan && <Archive project={project} onChanged={changed} />}
+      {editing && (
+        <ProjectDialog
+          data={data}
+          project={project}
+          reload={props.reload}
+          onClose={() => setEditing(false)}
+          onSaved={(text, saved) => {
+            setNote(text);
+            if (saved) props.reload();
+          }}
+        />
+      )}
       {allocating && people.data && (
         <AllocateDialog
           data={data}
@@ -493,16 +505,10 @@ function People(props: { found: Hours; rows: readonly PlanRow[]; zone: string; a
   );
 }
 
-/** A planner's: the form, and archiving or restoring it. */
-function EditProject(props: {
-  data: PlanningData;
-  project: PlanningProject;
-  onChanged(note: string): void;
-  onNote(note: string): void;
-}) {
+/** A planner's: archiving or restoring the project. */
+function Archive(props: { project: PlanningProject; onChanged(note: string): void }) {
   const { t, translator } = useI18n();
   const { products } = useClients();
-  const id = useId();
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<Problem | null>(null);
   const { project } = props;
@@ -527,18 +533,7 @@ function EditProject(props: {
   };
 
   return (
-    <Box component="section" aria-labelledby={id} sx={{ mt: 4 }}>
-      <Typography variant="h2" id={id} sx={{ mb: 2 }}>
-        {t('app.planning.project.edit')}
-      </Typography>
-      <ProjectForm
-        key={JSON.stringify(project)}
-        data={props.data}
-        project={project}
-        onSaved={props.onChanged}
-        onNote={props.onNote}
-      />
-      <Divider sx={{ my: 3, maxWidth: '28rem' }} />
+    <Box sx={{ mt: 4, pt: 3, borderTop: 1, borderColor: 'divider' }}>
       {refusal && (
         <Box sx={{ mb: 1.5 }}>
           <Notice kind="error">{translator.formatProblem(refusal)}</Notice>

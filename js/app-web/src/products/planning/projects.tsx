@@ -2,30 +2,32 @@
  * Projects (M10 spec §7.2), for everyone: the plan's projects with their client, status, days, budget and the hours
  * planned on them in the 13 weeks from this one (decision 9's planned hours: leave isn't taken off), the archived
  * ones apart; planners add one with New project. A product page has no sub-path, so its views are named in its query:
- * `?project=<id>` a project's page, `?project=new` the form; without either, the list. Back is the browser's back.
+ * `?project=<id>` a project's page, `?project=new` the list with the form over it; without either, the list.
  */
-import AddOutlined from '@mui/icons-material/AddOutlined';
-import Button from '@mui/material/Button';
 import MuiLink from '@mui/material/Link';
 import Typography from '@mui/material/Typography';
-import { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { type ReactNode, useRef, useState } from 'react';
+import { Link } from 'react-router';
 import { AdminList } from '../../admin/list';
 import { formatDay } from '../../admin/numbers';
+import { StatusLine } from '../../admin/status-line';
 import { todayIn } from '../../admin/zoned';
 import { unwrap } from '../../api/problems';
 import { useApi } from '../../api/use-api';
 import { useI18n } from '../../i18n/provider';
+import { type DialogAddress, useQueryDialog } from '../../routing/dialog-address';
 import { useClients } from '../../session/session';
+import { AddButton } from '../../ui/add-button';
 import { Coloured } from '../../ui/coloured';
 import { Empty } from '../../ui/empty';
+import { useFocusRow } from '../../ui/focus-row';
 import { Loaded } from '../../ui/loaded';
 import { Page } from '../../ui/page';
 import type { BuiltinPageProps } from '../builtin';
-import { type PlanningProject, usePlanning } from './data';
+import { type PlanningData, type PlanningProject, usePlanning } from './data';
 import { ProjectState } from './parts';
 import { ProjectView } from './project';
-import { datesText, NewProject, type ProjectsViewProps, projectsHref } from './project-form';
+import { datesText, ProjectDialog, projectsHref } from './project-form';
 import { addDays, weekStartOf } from './weeks';
 
 /** The list counts the hours planned in this week and the 12 after it. */
@@ -33,58 +35,47 @@ const WEEKS = 13;
 
 export function ProjectsPage(props: BuiltinPageProps) {
   const plan = usePlanning(props.organization, props.workspace);
-  const [search] = useSearchParams();
+  const { t } = useI18n();
+  const dialog = useQueryDialog('project');
+  const listed = dialog.value === null || dialog.value === 'new';
+  const add = plan.data?.can.plan && <AddButton {...dialog.link('new')}>{t('app.planning.projects.new')}</AddButton>;
   // Beside the title of the list alone; while the list is empty, the button stands in its place.
-  const adds = search.get('project') === null && plan.data?.can.plan === true && plan.data.projects.size > 0;
+  const adds = listed && plan.data !== undefined && plan.data.projects.size > 0;
   return (
-    <Page wide title={props.title} actions={adds ? <AddProject organization={props.organization} /> : undefined}>
+    <Page wide title={props.title} actions={adds ? add : undefined}>
       <Loaded loading={plan.loading && !plan.data} problem={plan.problem} reload={plan.reload}>
-        {plan.data && (
-          <ProjectsView
-            organization={props.organization}
-            workspace={props.workspace}
-            data={plan.data}
-            reload={plan.reload}
-            reloading={plan.loading}
-          />
-        )}
+        {plan.data &&
+          (listed ? (
+            <ProjectList {...props} data={plan.data} reload={plan.reload} dialog={dialog} add={add} />
+          ) : (
+            <ProjectView
+              organization={props.organization}
+              workspace={props.workspace}
+              data={plan.data}
+              reload={plan.reload}
+              reloading={plan.loading}
+              id={dialog.value as string}
+            />
+          ))}
       </Loaded>
     </Page>
   );
 }
 
-/** The planners' way to the form of a new project. */
-function AddProject(props: { organization: string }) {
-  const { t } = useI18n();
-  return (
-    <Button
-      component={Link}
-      to={projectsHref(props.organization, '?project=new')}
-      variant="contained"
-      color="primary"
-      startIcon={<AddOutlined />}
-    >
-      {t('app.planning.projects.new')}
-    </Button>
-  );
-}
-
-function ProjectsView(props: ProjectsViewProps) {
-  const [search] = useSearchParams();
-  // The project just made, until the plan is read again with it: its page waits rather than say it doesn't exist.
-  const [making, setMaking] = useState<string | null>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a plan read anew ends the wait, with the project or not.
-  useEffect(() => setMaking(null), [props.data]);
-  const id = search.get('project');
-  if (id === 'new') return <NewProject {...props} onMade={setMaking} />;
-  if (id !== null) return <ProjectView {...props} id={id} waiting={making === id} />;
-  return <ProjectList {...props} />;
-}
-
-function ProjectList(props: ProjectsViewProps) {
+function ProjectList(props: {
+  organization: string;
+  data: PlanningData;
+  reload(): void;
+  dialog: DialogAddress;
+  /** The planners' "New project". */
+  add: ReactNode;
+}) {
   const { t, tag } = useI18n();
   const { products } = useClients();
-  const { data } = props;
+  const { data, dialog } = props;
+  const [said, setSaid] = useState<ReactNode>(null);
+  const line = useRef<HTMLParagraphElement>(null);
+  const focusRow = useFocusRow(data, line);
   const from = weekStartOf(todayIn(data.zone), data.weekStart);
   const to = addDays(from, WEEKS * 7);
   const hours = useApi(
@@ -160,16 +151,39 @@ function ProjectList(props: ProjectsViewProps) {
     },
   ];
 
+  const form = dialog.value !== null && (
+    <ProjectDialog
+      data={data}
+      reload={props.reload}
+      onClose={dialog.close}
+      onSaved={(note, project) => {
+        setSaid(
+          <>
+            {note}{' '}
+            <MuiLink
+              component={Link}
+              to={projectsHref(props.organization, `?project=${encodeURIComponent(project ?? '')}`)}
+            >
+              {t('app.planning.project.form.open')}
+            </MuiLink>
+          </>,
+        );
+        props.reload();
+        if (project) focusRow(project);
+      }}
+    />
+  );
   if (projects.length === 0) {
     return (
-      <Empty
-        title={t('app.planning.projects.empty')}
-        action={data.can.plan && <AddProject organization={props.organization} />}
-      />
+      <>
+        <Empty title={t('app.planning.projects.empty')} action={props.add} />
+        {form}
+      </>
     );
   }
   return (
     <>
+      <StatusLine ref={line}>{said}</StatusLine>
       <Typography sx={{ mb: 2, color: 'text.secondary', maxWidth: '44rem' }}>
         {t('app.planning.projects.plannedNote', {
           from: formatDay(from, tag),
@@ -202,6 +216,7 @@ function ProjectList(props: ProjectsViewProps) {
           />
         </>
       )}
+      {form}
     </>
   );
 }

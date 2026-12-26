@@ -1,13 +1,12 @@
 /**
  * Resource planning's Projects (M10 spec §7.2): the list with each project's client, status, dates, budget and the
- * hours planned on it in the coming weeks, the archived ones apart, and New project in one short form for planners,
- * which makes the project in one write and opens its page.
+ * hours planned on it in the coming weeks, the archived ones apart, and New project in a dialog over it for planners,
+ * which makes the project in one write.
  */
 
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bookingTypeOut } from './admin';
-import { wayBack } from './back';
 import { choose, chosen, mouse, setDay } from './controls';
 import { type FakeRequest, json, refused } from './fake-api';
 import {
@@ -24,7 +23,7 @@ import {
   planningWorld,
   projectOut,
 } from './planning';
-import { pageHeadings, renderApp } from './render';
+import { renderApp } from './render';
 
 vi.mock('@open-scheduler/react', () => {
   const view = (name: string) => () => <div data-testid={name} />;
@@ -233,11 +232,15 @@ describe('New project', () => {
   const posted = (api: ReturnType<typeof world>) =>
     api.requests.filter((request) => request.method === 'POST').map((request) => request.body);
 
-  it('opens from the list in one short form', async () => {
+  it('opens over the list in one short form, and closes back to it', async () => {
     const view = await open();
-    fireEvent.click(screen.getByRole('link', { name: 'New project' }));
-    expect(await screen.findByRole('heading', { level: 2, name: 'New project' })).toBeTruthy();
+    const opener = screen.getByRole('link', { name: 'New project' });
+    opener.focus();
+    fireEvent.click(opener);
+    const dialog = await screen.findByRole('dialog', { name: 'New project' });
     expect(view.location()).toBe(`${PROJECTS}?project=new`);
+    // The list stays where it was.
+    expect(screen.getByRole('link', { name: 'Apollo', hidden: true })).toBeTruthy();
     expect([...select('Client').options].map((option) => option.text)).toEqual([
       'No client',
       'Acme',
@@ -248,10 +251,13 @@ describe('New project', () => {
     expect(select('Status').value).toBe('active');
     for (const label of ['Name', 'First day', 'Last day', 'Budget in hours', 'Color'])
       expect(input(label)).toBeTruthy();
-    expect(wayBack('Back to Projects')).toBe(PROJECTS);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(view.location()).toBe(PROJECTS);
+    await waitFor(() => expect(document.activeElement).toBe(opener));
   });
 
-  it('makes the project in one write and opens its page', async () => {
+  it('makes the project in one write, and the list shows it with the focus on it', async () => {
     const api = making();
     const view = await open('?project=new', api);
     fireEvent.change(input('Name'), { target: { value: ' Delta ' } });
@@ -261,7 +267,7 @@ describe('New project', () => {
     fireEvent.change(input('Last day'), { target: { value: '2027-05-31' } });
     fireEvent.change(input('Budget in hours'), { target: { value: '150' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add the project' }));
-    await waitFor(() => expect(view.location()).toBe(`${PROJECTS}?project=bt-delta`));
+    await waitFor(() => expect(view.location()).toBe(PROJECTS));
     expect(posted(api)).toEqual([
       {
         name: 'Delta',
@@ -272,8 +278,11 @@ describe('New project', () => {
         budget_hours: 150,
       },
     ]);
-    expect(await screen.findByRole('heading', { level: 2, name: 'Delta' })).toBeTruthy();
-    expect(screen.getByText('Project “Delta” added.')).toBeTruthy();
+    const added = await screen.findByRole('link', { name: 'Delta' });
+    await waitFor(() => expect(document.activeElement).toBe(added));
+    const said = screen.getByText(/^Project “Delta” added\./).closest('[role="status"]') as HTMLElement;
+    const page = await within(said).findByRole('link', { name: 'Open the project' });
+    expect(page.getAttribute('href')).toBe(`${PROJECTS}?project=bt-delta`);
   });
 
   it('with a mouse: client and status from their lists, the days typed part by part', async () => {
@@ -293,7 +302,7 @@ describe('New project', () => {
     await setDay(screen.getByLabelText('Last day'), '2027-05-31');
     fireEvent.change(input('Budget in hours'), { target: { value: '150' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add the project' }));
-    await waitFor(() => expect(view.location()).toBe(`${PROJECTS}?project=bt-delta`));
+    await waitFor(() => expect(view.location()).toBe(PROJECTS));
     expect(posted(api)).toEqual([
       {
         name: 'Delta',
@@ -413,7 +422,7 @@ describe('New project', () => {
       fireEvent.change(input('Name of the new client'), { target: { value: ' Initech ' } });
       expect(sent).toEqual([]);
       add();
-      await waitFor(() => expect(view.location()).toBe(`${PROJECTS}?project=bt-delta`));
+      await waitFor(() => expect(view.location()).toBe(PROJECTS));
       expect(sent).toEqual([
         ['client', { name: 'Initech', color: '#22c55e' }],
         ['project', { name: 'Delta', client_id: 'c-new', status: 'active' }],
@@ -442,7 +451,7 @@ describe('New project', () => {
       expect(input('Color').value).toBe('#22c55e');
       fireEvent.change(input('Name'), { target: { value: 'Delta' } });
       add();
-      await waitFor(() => expect(view.location()).toBe(`${PROJECTS}?project=bt-delta`));
+      await waitFor(() => expect(view.location()).toBe(PROJECTS));
       expect(sent.map(([what]) => what)).toEqual(['client', 'project', 'project']);
       expect(sent[2]?.[1]).toMatchObject({ name: 'Delta', client_id: 'c-new' });
     });
@@ -492,7 +501,7 @@ describe('New project', () => {
 
   it.each(['en', 'de'] as const)('says none of the engine’s words (%s)', async (language) => {
     renderApp(`${PROJECTS}?project=new`, world({ language }));
-    await pageHeadings();
+    await screen.findByRole('dialog');
     expectPlanningWords(document.body, language);
   });
 });

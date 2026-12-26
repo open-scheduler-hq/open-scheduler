@@ -321,19 +321,19 @@ for (const run of RUNS) {
       await expect(said(clients, t('app.planning.settings.added', { name: words.client }))).toBeVisible();
       await speaksPlanning(page);
 
-      // A project of the client with a 200-hour budget on Projects: its page opens.
+      // A project of the client with a 200-hour budget, in a dialog over Projects.
       await page.goto(`${base}/projects`);
       await expect(heading).toHaveText(words.pages.projects);
       await page.getByRole('link', { name: t('app.planning.projects.new'), exact: true }).click();
       await expect(page).toHaveURL(/[?&]project=new/);
-      const form = page.getByRole('form', { name: t('app.planning.project.form.label') });
+      const form = page.getByRole('dialog', { name: t('app.planning.projects.new') });
       await form.getByLabel(t('app.planning.project.form.name'), { exact: true }).fill(words.project);
       await choose(form.getByLabel(t('app.planning.shared.client'), { exact: true }), words.client);
       await form.getByLabel(t('app.planning.project.form.budget'), { exact: true }).fill('200');
       await speaksPlanning(page);
       await form.getByRole('button', { name: t('app.planning.project.form.create'), exact: true }).click();
       await expect(said(page, t('app.planning.project.form.added', { name: words.project }))).toBeVisible();
-      await expect(page.getByRole('heading', { level: 2, name: words.project, exact: true })).toBeVisible();
+      await expect(page.getByRole('link', { name: words.project, exact: true })).toBeFocused();
       let state = await library<PlanState>('GET', '/plugins/products/planning');
       const client = state.clients.find((found) => found.name === words.client);
       const project = state.projects.find((found) => found.name === words.project);
@@ -344,7 +344,9 @@ for (const run of RUNS) {
       const quotaId = project?.budget?.quota_id ?? '';
       const type = await library<{ kind: string; category: string | null }>('GET', `/booking-types/${projectId}`);
       expect([type.kind, type.category]).toEqual(['project', words.client]);
+      await page.getByRole('link', { name: t('app.planning.project.form.open') }).click();
       await expect(page).toHaveURL(new RegExp(`[?&]project=${projectId}`));
+      await expect(page.getByRole('heading', { level: 2, name: words.project, exact: true })).toBeVisible();
       await speaksPlanning(page);
 
       // An open role on the Schedule, below the timeline.

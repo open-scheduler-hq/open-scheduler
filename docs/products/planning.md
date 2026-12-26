@@ -120,7 +120,8 @@ to date. Every organization has a preset role named Planner too, so in English t
 
 1. **A planner adds a project.** On Projects, "New project": its name, client, status (tentative, active or done),
    first and last day, budget in hours and color. "Add the project". A client the plan doesn't have yet: choose "New
-   client…" at the end of the list and enter its name; it's added with the project.
+   client…" at the end of the list and enter its name; it's added with the project. "Edit" on a project's page changes
+   any of it.
 2. **They allocate people.** On the Schedule, they draw on a person's row over the days, or choose "New allocation"
    beside the title and then the person and the days. The dialog asks for the project, the first and last day, how much
    (hours a day, or percent of the person's day), whether it's tentative, and a note. As it's filled in, it shows how
