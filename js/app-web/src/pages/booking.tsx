@@ -17,7 +17,7 @@ import { StatusLine } from '../admin/status-line';
 import { unwrap } from '../api/problems';
 import { type ApiState, useApi } from '../api/use-api';
 import { useI18n, WordsProvider } from '../i18n/provider';
-import { productWords, useProductOf } from '../products/words';
+import { productChangeButton, productWords, useProductOf } from '../products/words';
 import { decideBooking } from '../reads/decide';
 import { DecisionActions } from '../reads/decision-actions';
 import { Described } from '../reads/describe';
@@ -157,9 +157,10 @@ function BookingView(props: {
   zone?: string;
 }) {
   const { id, organization: org, state } = props;
-  const { t } = useI18n();
+  const { t, zone } = useI18n();
   const { session } = useSignedIn();
-  const personless = useProductOf(state.data?.booking.workspace_id) === 'products.leave';
+  const product = useProductOf(state.data?.booking.workspace_id);
+  const personless = product === 'products.leave';
   const { library } = useClients();
   const [changed, setChanged] = useState<Booking | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -208,6 +209,21 @@ function BookingView(props: {
                   !booking.returned_at &&
                   (data.allowed === null || data.allowed.includes('cancel'))
                 }
+                change={productChangeButton(product, data.allowed, zone, {
+                  organization: org,
+                  booking,
+                  nameOf: data.names.resource,
+                  onChanged: (result, said) => {
+                    setNote(said);
+                    setChanged(result);
+                    state.reload();
+                  },
+                  onStale: () => {
+                    setChanged(null);
+                    setNote(t('app.booking.changed'));
+                    state.reload();
+                  },
+                })}
                 decide={(decision, comment) => decideBooking(library, booking.id, decision, booking.version, comment)}
                 onDecided={(_, result) => {
                   setNote(null);

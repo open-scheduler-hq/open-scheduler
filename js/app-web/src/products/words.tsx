@@ -8,9 +8,10 @@
  *   texts say what the product says; the engine's words for a workspace of the organization's own. Times stay in the
  *   viewer's zone: a page that shows a product's times (a booking's page) gives its zone to `WordsProvider` with
  *   `productWords` instead (§6.3).
+ * - `productChangeButton`: a product's own "Change", on the page its bookings share with every other.
  */
-import type { Messages, Registry } from '@open-scheduler/core';
-import type { ReactNode } from 'react';
+import type { Booking, BookingAction, Messages, Registry } from '@open-scheduler/core';
+import type { ComponentType, ReactNode } from 'react';
 import { useI18n, WordsProvider } from '../i18n/provider';
 import { type Language, textsIn } from '../i18n/texts';
 import { useShell } from './shell-data';
@@ -99,4 +100,43 @@ export function ProductWords(props: { workspace: string | undefined; children: R
   const { language } = useI18n();
   const product = useProductOf(props.workspace);
   return <WordsProvider messages={product ? productWords(product, language) : NONE}>{props.children}</WordsProvider>;
+}
+
+/** What a product's change button is given on a booking's page. */
+export interface ChangeButtonProps {
+  organization: string;
+  booking: Booking;
+  /** A resource's name. */
+  nameOf(resource: string): string | null;
+  /** The booking as it's saved, and what the page says of it. */
+  onChanged(booking: Booking, said: string): void;
+  /** Somebody else changed the booking meanwhile. */
+  onStale(): void;
+}
+
+/** A product's button that changes a booking in the product's own form. */
+interface ProductChange {
+  /** Whether the form can show all of `booking`; `zone`: the product's. */
+  fits(booking: Booking, zone: string): boolean;
+  Button: ComponentType<ChangeButtonProps>;
+}
+
+/** Each product's, by product id. Asked as a page is drawn: the products' own files import this one. */
+function changeOf(product: string): ProductChange | null {
+  switch (product) {
+    default:
+      return null;
+  }
+}
+
+/** The change button of `product`; null where the server doesn't allow it, or no form of the product's fits. */
+export function productChangeButton(
+  product: string | null,
+  allowed: readonly BookingAction[] | null,
+  zone: string,
+  props: ChangeButtonProps,
+): ReactNode {
+  const change = product === null ? null : changeOf(product);
+  if (!change || !allowed?.includes('update') || !change.fits(props.booking, zone)) return null;
+  return <change.Button {...props} />;
 }

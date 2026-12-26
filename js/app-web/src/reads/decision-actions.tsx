@@ -5,7 +5,7 @@
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import type { Problem } from '@open-scheduler/core';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { problemOf } from '../api/problems';
 import { useI18n } from '../i18n/provider';
 import { Actions } from '../ui/actions';
@@ -19,6 +19,8 @@ export function DecisionActions(props: {
   canDecide: boolean;
   canCancel: boolean;
   cancelLabel?: string;
+  /** One more button, before the one that cancels. */
+  change?: ReactNode;
   decide(decision: Decision, comment: string): Promise<unknown>;
   onDecided(decision: Decision, result: unknown): void;
   onStale(): void;
@@ -43,7 +45,7 @@ export function DecisionActions(props: {
       setBusy(false);
     }
   };
-  if (!props.canDecide && !props.canCancel) return null;
+  if (!props.canDecide && !props.canCancel && !props.change) return null;
   return (
     <Box sx={{ display: 'grid', gap: 1, mt: 0.5 }}>
       {props.canDecide && <Comment value={comment} onChange={setComment} />}
@@ -58,6 +60,7 @@ export function DecisionActions(props: {
             </Button>
           </>
         )}
+        {props.change}
         {props.canCancel && (
           <ConfirmButton
             label={props.cancelLabel ?? t('app.booking.cancel')}
