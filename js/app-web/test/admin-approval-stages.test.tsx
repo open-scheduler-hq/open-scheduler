@@ -9,6 +9,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { adminApi, bookingTypeOut, page, resourceTypeOut, sent, workspaceOut } from './admin';
 import { type Handler, json, refused } from './fake-api';
+import { closedSaying, openRow } from './over-list';
 import { renderApp } from './render';
 
 const LAB = workspaceOut('w-lab', 'Lab');
@@ -99,6 +100,8 @@ describe('the approval stages', () => {
     await screen.findByRole('group', { name: 'Stage 2' });
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Holiday' } });
     expect(await saveWith(fake, 1)).toEqual({ name: 'Holiday' });
+    await closedSaying('Saved.', 'Holiday');
+    await openRow('Holiday');
     fireEvent.change(stage(2).getByLabelText('Stage name'), { target: { value: 'People team' } });
     expect(await saveWith(fake, 2)).toEqual({
       approval_stages: [LEAD, { ...HR, label: 'People team' }],

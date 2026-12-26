@@ -8,6 +8,7 @@ import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { adminApi, bookingTypeOut, sent, workspaceOut } from './admin';
 import { json, refused } from './fake-api';
+import { closedSaying, openRow } from './over-list';
 import { renderApp } from './render';
 
 const LAB = workspaceOut('w-lab', 'Lab');
@@ -64,10 +65,10 @@ describe('staffing in the booking types list', () => {
 describe('staffing in a booking type’s form', () => {
   it('sends a new type’s tentative, category and archived only when set', async () => {
     const fake = api();
-    const app = renderApp(`${BASE}/new`, fake);
+    renderApp(`${BASE}/new`, fake);
     fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Apollo 2' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create booking type' }));
-    await waitFor(() => expect(app.location()).toBe(`${BASE}/bt-created`));
+    await closedSaying('Added Apollo 2.', 'Apollo 2');
     const [plain] = sent(fake.requests, 'POST', '/api/v1/booking-types').map((request) => request.body as object);
     expect(Object.keys(plain ?? {})).not.toContain('tentative');
     expect(Object.keys(plain ?? {})).not.toContain('category');
@@ -76,7 +77,7 @@ describe('staffing in a booking type’s form', () => {
 
   it('sends a new type’s settings when they’re set, and offers the workspace’s categories', async () => {
     const fake = api();
-    const app = renderApp(`${BASE}/new`, fake);
+    renderApp(`${BASE}/new`, fake);
     fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Comet' } });
     fireEvent.click(screen.getByLabelText('May be tentative'));
     const category = screen.getByLabelText('Category') as HTMLInputElement;
@@ -87,7 +88,7 @@ describe('staffing in a booking type’s form', () => {
     ]);
     fireEvent.change(category, { target: { value: '  Acme  ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create booking type' }));
-    await waitFor(() => expect(app.location()).toBe(`${BASE}/bt-created`));
+    await closedSaying('Added Comet.', 'Comet');
     expect(sent(fake.requests, 'POST', '/api/v1/booking-types')[0]?.body).toMatchObject({
       tentative: true,
       category: 'Acme',
@@ -103,9 +104,13 @@ describe('staffing in a booking type’s form', () => {
     expect(screen.getByText('No new bookings; existing ones stay.')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Zephyr 2' } });
     expect(await saveWith(fake, 1)).toEqual({ name: 'Zephyr 2' });
+    await closedSaying('Saved.', 'Zephyr 2');
+    await openRow('Zephyr 2');
     fireEvent.click(screen.getByLabelText('Archived'));
     fireEvent.change(screen.getByLabelText('Category'), { target: { value: '' } });
     expect(await saveWith(fake, 2)).toEqual({ archived: true, category: null });
+    await closedSaying('Saved.', 'Zephyr 2');
+    await openRow('Zephyr 2');
     fireEvent.click(screen.getByLabelText('May be tentative'));
     expect(await saveWith(fake, 3)).toEqual({ tentative: false });
   });

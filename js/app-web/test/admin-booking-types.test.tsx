@@ -1,16 +1,16 @@
 /**
- * A workspace's booking types: the list with its swatches and refusals, a new
- * type with the schema's defaults, editing one (only what changed, re-based on each answer; a color compared without
- * its case), the meaning of what it blocks, the refusals, someone who may only look, and a type that's gone.
+ * A workspace's booking types: the list with its swatches and refusals, and in a dialog over it a new type with the
+ * schema's defaults and editing one (only what changed, starting from what is stored; a color compared without its
+ * case), the meaning of what it blocks, the refusals, someone who may only look, and a type that's gone.
  */
 
 import type { Schemas } from '@open-scheduler/core';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { adminApi, bookingTypeOut, sent, workspaceOut } from './admin';
-import { wayBack } from './back';
 import { choose, chosen, mouse } from './controls';
 import { type Handler, json, problem, refused } from './fake-api';
+import { closedSaying, opened, openRow } from './over-list';
 import { renderApp } from './render';
 
 const LAB = workspaceOut('w-lab', 'Lab');
@@ -121,7 +121,8 @@ describe('a new booking type', () => {
     const app = renderApp(`${BASE}/new`, fake);
     fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Lab booking' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create booking type' }));
-    await waitFor(() => expect(app.location()).toBe(`${BASE}/bt-new`));
+    await closedSaying('Added Lab booking.', 'Lab booking');
+    expect(app.location()).toBe(BASE);
     expect(sent(fake.requests, 'POST', '/api/v1/booking-types').map((request) => request.body)).toEqual([
       {
         workspace_id: 'w-lab',
@@ -190,7 +191,7 @@ describe('a new booking type', () => {
     await choose(stage.getByLabelText('Approved by'), 'Everyone with a permission');
     expect(chosen(stage.getByLabelText('Permission'))).toBe('Approve bookings');
     // Every list is the app's own, none the browser's.
-    expect(document.querySelector('main select')).toBeNull();
+    expect(document.querySelector('[role="dialog"] select')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Create booking type' }));
     await waitFor(() => expect(sent(fake.requests, 'POST', '/api/v1/booking-types')).toHaveLength(1));
     expect(sent(fake.requests, 'POST', '/api/v1/booking-types')[0]?.body).toMatchObject({
@@ -214,7 +215,7 @@ describe('a new booking type', () => {
   });
 });
 
-describe('a booking type’s page', () => {
+describe('a booking type’s dialog', () => {
   it('draws the choice made last as the only one', async () => {
     renderApp(`${BASE}/bt-vac`, api());
     const who = within(await screen.findByRole('group', { name: 'Privacy' }));
@@ -225,15 +226,19 @@ describe('a booking type’s page', () => {
     expect(drawn()).toEqual([other]);
   });
 
-  it('sends only what changed, re-based on each answer, and a color in another case is no change', async () => {
+  it('sends only what changed, from what is stored then, and a color in another case is no change', async () => {
     const fake = api();
-    renderApp(`${BASE}/bt-vac`, fake);
-    const name = (await screen.findByLabelText('Name')) as HTMLInputElement;
+    const app = renderApp(BASE, fake);
+    const list = await screen.findByRole('table', { name: 'Booking types' });
+    await openRow('Vacation');
+    expect(app.location()).toBe(`${BASE}/bt-vac`);
+    expect(list.isConnected).toBe(true); // under the dialog
     expect((screen.getByLabelText('Color') as HTMLInputElement).value).toBe('#3b82f6');
-    expect(screen.getByRole('heading', { level: 1, name: 'Vacation' })).toBeTruthy();
-    fireEvent.change(name, { target: { value: 'Holiday' } });
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Holiday' } });
     expect(await saveWith(fake, 1)).toEqual({ name: 'Holiday' });
-    await waitFor(() => expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Holiday'));
+    await closedSaying('Saved.', 'Holiday');
+    expect(app.location()).toBe(BASE);
+    await openRow('Holiday');
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Vacation' } });
     expect(await saveWith(fake, 2)).toEqual({ name: 'Vacation' });
   });
@@ -250,6 +255,8 @@ describe('a booking type’s page', () => {
     ]);
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Holiday' } });
     expect(await saveWith(fake, 1)).toEqual({ name: 'Holiday' });
+    await closedSaying('Saved.', 'Holiday');
+    await openRow('Holiday');
     fireEvent.change(screen.getByLabelText('Handover'), { target: { value: 'staff' } });
     expect(await saveWith(fake, 2)).toEqual({ handover: 'staff' });
   });
@@ -279,10 +286,10 @@ describe('a booking type’s page', () => {
 
   it('says nothing changed when nothing did', async () => {
     const fake = api();
-    renderApp(`${BASE}/bt-vac`, fake);
-    await screen.findByLabelText('Name');
+    renderApp(BASE, fake);
+    await openRow('Vacation');
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(await screen.findByText('Nothing changed.')).toBeTruthy();
+    await closedSaying('Nothing changed.', 'Vacation');
     expect(fake.requests.filter((request) => request.method === 'PATCH')).toHaveLength(0);
   });
 
@@ -326,16 +333,40 @@ describe('a booking type’s page', () => {
   it('turns everything off for someone who may only look', async () => {
     renderApp(`${BASE}/bt-vac`, api({ admin: false }));
     await screen.findByLabelText('Name');
-    expect(screen.getByText('Only this workspace’s administrators can change it.')).toBeTruthy();
+    const dialog = within(await opened('Vacation')); // not "Edit Vacation"
+    expect(dialog.getByText('Only this workspace’s administrators can change it.')).toBeTruthy();
     expect((screen.getByLabelText('Name') as HTMLInputElement).disabled).toBe(true);
     expect((screen.getByLabelText(/^Away everywhere/) as HTMLInputElement).disabled).toBe(true);
     expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole('button', { name: 'Add a field' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('says a type is gone, with the way back', async () => {
-    renderApp(`${BASE}/bt-none`, api());
-    expect(await screen.findByText('This booking type is gone.')).toBeTruthy();
-    expect(wayBack('Back to Booking types')).toBe(BASE);
+  it('says a type is gone, over the list', async () => {
+    const app = renderApp(`${BASE}/bt-none`, api());
+    const dialog = await opened('Booking types');
+    expect(await within(dialog).findByText('This booking type is gone.')).toBeTruthy();
+    fireEvent.click(within(dialog).getAllByRole('button', { name: 'Close' })[0] as HTMLElement);
+    expect(await screen.findByRole('link', { name: 'Vacation' })).toBeTruthy();
+    expect(app.location()).toBe(BASE);
+  });
+
+  it('says so over the list when a type was deleted while it was open', async () => {
+    let gone = false;
+    const fake = api(
+      {},
+      {
+        'GET /api/v1/booking-types': () => json({ items: gone ? [ON_CALL] : [VACATION, ON_CALL], next_cursor: null }),
+        'PATCH /api/v1/booking-types/{booking_type_id}': () => {
+          gone = true;
+          return refused(404, 'not_found');
+        },
+      },
+    );
+    renderApp(BASE, fake);
+    await openRow('Vacation');
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Holiday' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await closedSaying('This booking type is gone.');
+    expect(screen.queryByRole('link', { name: 'Vacation' })).toBeNull();
   });
 });

@@ -1,16 +1,18 @@
 /**
  * A booking type's "Budget" (M8 spec §7.3): an hour budget kept as a quota of the workspace on
- * this type alone, counted by share of working hours with no period; the oldest such quota is the budget.
+ * this type alone, counted by share of working hours with no period; the oldest such quota is the budget. It opens from
+ * the type's row.
  */
 import type { Schemas } from '@open-scheduler/core';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { adminApi, balanceOut, bookingTypeOut, quotaOut, sent, workspaceOut } from './admin';
 import { type Handler, json, refused } from './fake-api';
+import { closedSaying, opened } from './over-list';
 import { renderApp } from './render';
 
 const LAB = workspaceOut('w-lab', 'Lab');
-const PAGE = '/o/a/admin/advanced/workspaces/w-lab/booking-types/bt-apollo';
+const PAGE = '/o/a/admin/advanced/workspaces/w-lab/booking-types';
 const APOLLO = bookingTypeOut({ id: 'bt-apollo', name: 'Apollo' });
 
 function budget(id: string, allowance: number, created: string, extra: Partial<Schemas['QuotaOut']> = {}) {
@@ -57,30 +59,32 @@ function api(quotas: Schemas['QuotaOut'][], balance = balanceOut('w-lab'), route
   });
 }
 
+/** Opens the budget from the type's row. */
 async function section() {
-  return within(await screen.findByRole('region', { name: 'Budget' }));
+  const button = await screen.findByRole('button', { name: 'Budget' });
+  button.focus();
+  fireEvent.click(button);
+  return within(await opened('Budget of Apollo'));
 }
 
-/** The hours field once the quotas are read: it takes nothing before. */
-async function hoursOnceRead(area: Awaited<ReturnType<typeof section>>) {
-  const hours = (await area.findByLabelText('Hours')) as HTMLInputElement;
-  await waitFor(() => expect(hours.disabled).toBe(false));
-  return hours;
-}
+/** The hours, there once the quotas are read. */
+const hoursOf = async (area: Awaited<ReturnType<typeof section>>) =>
+  (await area.findByLabelText('Hours')) as HTMLInputElement;
 
 describe('a booking type’s budget', () => {
-  it('starts empty, with Save off until hours are typed, and creates the quota', async () => {
+  it('starts empty, asks for its hours, and creates the quota', async () => {
     const fake = api([budget('q-user', 50, '2026-01-01T00:00:00Z', { per: 'user' })]); // not a budget: per user
     renderApp(PAGE, fake);
     const area = await section();
-    const hours = await hoursOnceRead(area);
+    const hours = await hoursOf(area);
     expect(hours.value).toBe('');
-    const save = area.getByRole('button', { name: 'Save budget' }) as HTMLButtonElement;
-    expect(save.disabled).toBe(true);
     expect(area.queryByRole('button', { name: 'Remove budget' })).toBeNull();
+    fireEvent.click(area.getByRole('button', { name: 'Save budget' }));
+    expect(await area.findByText('Enter the hours, 0 or more.')).toBeTruthy();
+    expect(hours.getAttribute('aria-invalid')).toBe('true');
+    expect(sent(fake.requests, 'POST', '/api/v1/quotas')).toHaveLength(0);
     fireEvent.change(hours, { target: { value: '100' } });
-    expect(save.disabled).toBe(false);
-    fireEvent.click(save);
+    fireEvent.click(area.getByRole('button', { name: 'Save budget' }));
     await waitFor(() => expect(sent(fake.requests, 'POST', '/api/v1/quotas')).toHaveLength(1));
     expect(sent(fake.requests, 'POST', '/api/v1/quotas')[0]?.body).toEqual({
       workspace_id: 'w-lab',
@@ -93,7 +97,10 @@ describe('a booking type’s budget', () => {
       allowance: 100,
       on_exceed: 'warn',
     });
-    expect(await area.findByRole('button', { name: 'Remove budget' })).toBeTruthy();
+    await closedSaying('Saved the budget of Apollo.', 'Budget');
+    const again = await section();
+    expect((await hoursOf(again)).value).toBe('100');
+    expect(again.getByRole('button', { name: 'Remove budget' })).toBeTruthy();
   });
 
   it('shows the oldest matching quota’s use, says when there are several, and patches its allowance', async () => {
@@ -121,32 +128,45 @@ describe('a booking type’s budget', () => {
     const area = await section();
     fireEvent.click(await area.findByRole('button', { name: 'Remove budget' }));
     fireEvent.click(area.getByRole('button', { name: 'Remove this budget' }));
-    await waitFor(() => expect(sent(fake.requests, 'DELETE', '/api/v1/quotas/q-old')).toHaveLength(1));
-    await waitFor(() => expect((area.getByLabelText('Hours') as HTMLInputElement).value).toBe('')); // read again
+    await closedSaying('Removed the budget of Apollo.', 'Budget');
+    expect(sent(fake.requests, 'DELETE', '/api/v1/quotas/q-old')).toHaveLength(1);
+    expect((await hoursOf(await section())).value).toBe('');
   });
 
   it('says a refusal', async () => {
     const fake = api([], balanceOut('w-lab'), { 'POST /api/v1/quotas': () => refused(403, 'forbidden') });
     renderApp(PAGE, fake);
     const area = await section();
-    fireEvent.change(await hoursOnceRead(area), { target: { value: '5' } });
+    fireEvent.change(await hoursOf(area), { target: { value: '5' } });
     fireEvent.click(area.getByRole('button', { name: 'Save budget' }));
     expect(await area.findByRole('alert')).toBeTruthy();
   });
 
-  it('keeps Save off while the quotas are unread, so it never makes a second budget', async () => {
-    const fake = api([budget('q-old', 100, '2026-01-01T00:00:00Z')], balanceOut('w-lab'), {
-      'GET /api/v1/quotas': () => json({ detail: 'down' }, 503),
+  it('has no form while the quotas are unread, so it never makes a second budget', async () => {
+    let down = true;
+    const fake = api([], balanceOut('w-lab'), {
+      'GET /api/v1/quotas': () =>
+        down
+          ? json({ detail: 'down' }, 503)
+          : json({ items: [budget('q-old', 100, '2026-01-01T00:00:00Z')], next_cursor: null }),
     });
     renderApp(PAGE, fake);
     const area = await section();
-    const hours = (await area.findByLabelText('Hours')) as HTMLInputElement;
-    await waitFor(() => expect(area.getByText(/down|error/i)).toBeTruthy());
-    fireEvent.change(hours, { target: { value: '100' } });
-    expect((area.getByRole('button', { name: 'Save budget' }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.submit(hours.closest('form') as HTMLFormElement);
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(sent(fake.requests, 'POST', '/api/v1/quotas')).toHaveLength(0);
+    const again = await area.findByRole('button', { name: 'Try again' });
+    expect(area.queryByLabelText('Hours')).toBeNull();
+    expect(area.queryByRole('button', { name: 'Save budget' })).toBeNull();
+    down = false;
+    fireEvent.click(again);
+    expect((await hoursOf(area)).value).toBe('100');
+  });
+
+  it('isn’t offered to someone who may only look', async () => {
+    const fake = api([], balanceOut('w-lab'), {
+      'GET /api/v1/workspaces': () => json({ items: [LAB], next_cursor: null, actions: { 'w-lab': ['view'] } }),
+    });
+    renderApp(PAGE, fake);
+    await screen.findByRole('link', { name: 'Apollo' });
+    expect(screen.queryByRole('button', { name: 'Budget' })).toBeNull();
   });
 
   it('says how far over the budget is, not a negative number left', async () => {

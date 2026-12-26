@@ -1,37 +1,38 @@
 /**
- * A workspace's booking types (`…/workspaces/<id>/booking-types`): the list with each
- * type's color, whether it needs approval, what it blocks and whether it's private, deleted from its row (a type
- * bookings still use is kept, and its row says why); a new one (`…/new`) and one's own page (`…/<type>`) share a
- * form: name, color, description, approval, capacity use, what it blocks (with what each choice means), conflicts,
- * granularity, privacy, the custom fields and the rules. A new type starts with the schema's defaults; saving one
- * sends only what changed and takes the server's answer as the new start. Without `admin` in the workspace's
- * actions everything is off.
+ * A workspace's booking types (`…/workspaces/<id>/booking-types`): the list with each type's color, whether it needs
+ * approval, what it blocks and whether it's private, its budget (budget.tsx) and deleted from its row (a type bookings
+ * still use is kept, and its row says why). A new one (`…/new`) and one's own fields (`…/<type>`) open over the list:
+ * name, color, description, approval, capacity use, what it blocks (with what each choice means), conflicts,
+ * granularity, privacy, the custom fields and the rules. A new type starts with the schema's defaults; saving one sends
+ * only what changed. Without `admin` in the workspace's actions everything is off.
  */
+import Button from '@mui/material/Button';
 import type { ApiClient, FieldDef, Problem } from '@open-scheduler/core';
 import { useId, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link } from 'react-router';
 import { problemOf, unwrap } from '../api/problems';
 import type { BookingTypeIn, BookingTypeOut, BookingTypePatch } from '../api/types';
-import { useApi } from '../api/use-api';
+import { type ApiState, useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
+import { useRouteDialog } from '../routing/dialog-address';
 import { useClients } from '../session/session';
 import { AddButton, useHolds } from '../ui/add-button';
-import { BackLink } from '../ui/back-link';
 import { Coloured } from '../ui/coloured';
 import { ConfirmButton } from '../ui/confirm-button';
 import { CheckboxField, Field, FieldGroup, SelectField, TextAreaField } from '../ui/field';
-import { Form } from '../ui/form';
-import { FormColumns, FormPart, LongForm } from '../ui/form-columns';
+import { useFocusRow } from '../ui/focus-row';
+import { FormColumns, FormPart } from '../ui/form-columns';
+import { FormDialog } from '../ui/form-dialog';
 import { Loaded } from '../ui/loaded';
 import { Notice } from '../ui/notice';
-import { Page } from '../ui/page';
 import { Tag } from '../ui/tag';
 import { ApprovalStagesEditor, sameStages, stagesOf } from './approval-stages';
-import { BudgetSection, deleteBudgets } from './budget';
+import { BudgetDialog, deleteBudgets } from './budget';
 import { ChoiceLine, ChoiceList } from './choices';
 import { FieldDefsEditor, fieldDefsOf, sameFieldDefs, useFieldTypes } from './field-defs';
-import { AdminList, CutNotice, focusAfterRow, Lead, RowRefusal, rowIn, useFocusLater } from './list';
+import { AdminList, CutNotice, focusAfterRow, Lead, RowActions, RowRefusal, rowIn, useFocusLater } from './list';
 import { everyPage, PAGE } from './names';
+import { dialogTitle, together } from './over-list';
 import { RulesEditor, rulesOf, rulesTouched, sameRules, useResourceFields, useRuleKinds } from './rules-editor';
 import { StatusLine } from './status-line';
 import { useWorkspaceAdmin, WorkspaceSection } from './workspace-layout';
@@ -386,12 +387,17 @@ function TypeFields(props: {
   );
 }
 
+interface BookingTypes {
+  items: BookingTypeOut[];
+  cut: boolean;
+}
+
 /** Every page of the workspace's booking types. */
 export async function readBookingTypes(
   library: ApiClient,
   signal: AbortSignal,
   workspaceId: string,
-): Promise<{ items: BookingTypeOut[]; cut: boolean }> {
+): Promise<BookingTypes> {
   return everyPage((cursor) =>
     unwrap(
       library.GET('/v1/booking-types', {
@@ -413,6 +419,9 @@ export function BookingTypesPage() {
   const statusLine = useRef<HTMLParagraphElement>(null);
   const listArea = useRef<HTMLDivElement>(null);
   const later = useFocusLater();
+  const focusRow = useFocusRow(read.data, statusLine);
+  const dialog = useRouteDialog('type');
+  const [budgeted, setBudgeted] = useState<BookingTypeOut | null>(null);
   const yesNo = (value: boolean) => t(value ? 'app.yes' : 'app.no');
 
   const remove = async (type: BookingTypeOut) => {
@@ -437,12 +446,20 @@ export function BookingTypesPage() {
     later(moveOn);
   };
 
+  const done = (said: string, changed: string | null) => {
+    setRefusal(null);
+    setNote(said);
+    if (changed === null) return;
+    read.reload();
+    focusRow(changed);
+  };
+
   const types = read.data?.items
     .filter((type) => !removed.has(type.id))
     // Archived types last, each group in the read's order.
     .sort((a, b) => Number(a.archived === true) - Number(b.archived === true));
   const holds = useHolds(types);
-  const start = admin ? <AddButton to={`${base}/booking-types/new`}>{t('app.bookingTypes.new')}</AddButton> : undefined;
+  const start = admin ? <AddButton {...dialog.link('new')}>{t('app.bookingTypes.new')}</AddButton> : undefined;
   return (
     <WorkspaceSection label="app.workspaceAdmin.bookingTypes" actions={holds && start}>
       <StatusLine ref={statusLine}>{note}</StatusLine>
@@ -450,7 +467,7 @@ export function BookingTypesPage() {
         {!admin && <Notice kind="info">{t('app.adminWorkspaces.onlyAdmins')}</Notice>}
         <CutNotice cut={read.data?.cut} problem={read.problem} />
       </Lead>
-      <Loaded loading={read.loading && !read.data} problem={read.problem} reload={read.reload}>
+      <Loaded loading={read.loading} problem={read.problem} reload={read.reload} kept={read.data !== undefined}>
         <div ref={listArea}>
           <AdminList<BookingTypeOut>
             caption={t('app.workspaceAdmin.bookingTypes')}
@@ -464,7 +481,7 @@ export function BookingTypesPage() {
                 label: t('app.bookingTypes.name'),
                 cell: (type) => (
                   <Coloured color={type.color}>
-                    <Link to={`${base}/booking-types/${type.id}`}>{type.name}</Link>
+                    <Link {...dialog.link(type.id)}>{type.name}</Link>
                     {type.archived === true && (
                       <>
                         {' '}
@@ -497,12 +514,15 @@ export function BookingTypesPage() {
             ]}
             actions={(type) => (
               <>
-                <ConfirmButton
-                  label={t('app.delete')}
-                  confirm={t('app.bookingTypes.deleteConfirm')}
-                  disabled={!admin}
-                  onConfirm={() => void remove(type)}
-                />
+                <RowActions>
+                  {admin && <Button onClick={() => setBudgeted(type)}>{t('app.budget.title')}</Button>}
+                  <ConfirmButton
+                    label={t('app.delete')}
+                    confirm={t('app.bookingTypes.deleteConfirm')}
+                    disabled={!admin}
+                    onConfirm={() => void remove(type)}
+                  />
+                </RowActions>
                 {refusal?.id === type.id && (
                   <RowRefusal>
                     {translator.formatProblem(refusal.problem)}
@@ -514,145 +534,100 @@ export function BookingTypesPage() {
           />
         </div>
       </Loaded>
-    </WorkspaceSection>
-  );
-}
-
-export function NewBookingTypePage() {
-  const { t } = useI18n();
-  const { library } = useClients();
-  const { workspace, admin, base } = useWorkspaceAdmin();
-  const navigate = useNavigate();
-  const types = useApi((signal) => readBookingTypes(library, signal, workspace.id), [library, workspace.id]);
-  const known = new Set((types.data?.items ?? []).map((item) => item.id));
-
-  const create = async (data: FormData) => {
-    const type = await unwrap(
-      library.POST('/v1/booking-types', { body: bookingTypeBody(data, null, workspace.id, known) as BookingTypeIn }),
-    );
-    navigate(`${base}/booking-types/${type.id}`);
-  };
-
-  return (
-    <WorkspaceSection label="app.bookingTypes.new">
-      <BackLink to={`${base}/booking-types`}>{t('app.bookingTypes.all')}</BackLink>
-      {!admin && (
-        <Lead>
-          <Notice kind="info">{t('app.adminWorkspaces.onlyAdmins')}</Notice>
-        </Lead>
+      {dialog.value && (
+        <BookingTypeDialog
+          key={dialog.value}
+          id={dialog.value === 'new' ? null : dialog.value}
+          types={read}
+          onDone={done}
+          onClose={dialog.close}
+        />
       )}
-      <Loaded loading={types.loading && !types.data} problem={types.problem} reload={types.reload}>
-        <LongForm>
-          <Form
-            onSubmit={create}
-            submit={t('app.bookingTypes.create')}
-            disabled={!admin}
-            notes={{ forbidden: t(FORBIDDEN_PRIVATE) }}
-          >
-            <TypeFields type={null} disabled={!admin} types={types.data?.items ?? []} />
-          </Form>
-        </LongForm>
-      </Loaded>
+      {budgeted && (
+        <BudgetDialog
+          type={budgeted}
+          base={base}
+          onDone={(said) => done(said, null)}
+          onClose={() => setBudgeted(null)}
+        />
+      )}
     </WorkspaceSection>
   );
 }
 
-export function BookingTypePage() {
+/** A booking type's form; `id`: null for a new one. */
+function BookingTypeDialog(props: {
+  id: string | null;
+  /** The workspace's types, for "No overlap": the form waits for them, so a rule's other types aren't taken for gone. */
+  types: ApiState<BookingTypes>;
+  /** What was done, in words, and the type the list shows another way now, if any. */
+  onDone(said: string, changed: string | null): void;
+  onClose(): void;
+}) {
   const { t } = useI18n();
   const { library } = useClients();
-  const { workspace, admin, base } = useWorkspaceAdmin();
-  const { type: id = '' } = useParams();
+  const { workspace, admin } = useWorkspaceAdmin();
+  const { id, types } = props;
   const read = useApi(
-    (signal) =>
-      unwrap(library.GET('/v1/booking-types/{booking_type_id}', { params: { path: { booking_type_id: id } }, signal })),
+    async (signal) =>
+      id === null
+        ? null
+        : unwrap(
+            library.GET('/v1/booking-types/{booking_type_id}', { params: { path: { booking_type_id: id } }, signal }),
+          ),
     [library, id],
   );
-  // The workspace's types, for "No overlap": the form waits for them, so a rule's other types aren't taken for gone.
-  const types = useApi((signal) => readBookingTypes(library, signal, workspace.id), [library, workspace.id]);
-  const known = new Set((types.data?.items ?? []).map((item) => item.id));
-  const [saved, setSaved] = useState<BookingTypeOut | null>(null);
-  const [gone, setGone] = useState(false);
-  const [note, setNote] = useState<string | null>(null);
-  const statusLine = useRef<HTMLParagraphElement>(null);
-  const later = useFocusLater();
-  const type = saved?.id === id ? saved : read.data;
-  const all = <BackLink to={`${base}/booking-types`}>{t('app.bookingTypes.all')}</BackLink>;
-
-  if (gone || read.problem?.status === 404 || (type && type.workspace_id !== workspace.id)) {
-    return (
-      <WorkspaceSection label="app.workspaceAdmin.bookingTypes">
-        {all}
-        <p>{t('app.bookingTypes.gone')}</p>
-      </WorkspaceSection>
-    );
-  }
+  const type = read.data ?? null;
+  const all = types.data?.items ?? [];
+  const name = type?.name ?? all.find((each) => each.id === id)?.name;
+  const known = new Set(all.map((item) => item.id));
+  const gone = read.problem?.status === 404 || (type !== null && type.workspace_id !== workspace.id);
 
   const save = async (data: FormData) => {
-    if (!type) return;
-    setNote(null);
-    const changes = bookingTypeBody(data, type, workspace.id, known) as BookingTypePatch;
-    if (Object.keys(changes).length === 0) {
-      setNote(t('app.admin.unchanged'));
+    if (!type) {
+      const made = await unwrap(
+        library.POST('/v1/booking-types', { body: bookingTypeBody(data, null, workspace.id, known) as BookingTypeIn }),
+      );
+      props.onDone(t('app.admin.added', { name: made.name }), made.id);
       return;
     }
+    const changes = bookingTypeBody(data, type, workspace.id, known) as BookingTypePatch;
+    if (Object.keys(changes).length === 0) return props.onDone(t('app.admin.unchanged'), null);
     try {
-      setSaved(
-        await unwrap(
-          library.PATCH('/v1/booking-types/{booking_type_id}', {
-            params: { path: { booking_type_id: type.id } },
-            body: changes,
-          }),
-        ),
+      await unwrap(
+        library.PATCH('/v1/booking-types/{booking_type_id}', {
+          params: { path: { booking_type_id: type.id } },
+          body: changes,
+        }),
       );
     } catch (error) {
-      if (problemOf(error).problem.status === 404) {
-        setGone(true);
-        return;
-      }
-      throw error;
+      if (problemOf(error).problem.status !== 404) throw error;
+      return props.onDone(t('app.bookingTypes.gone'), type.id);
     }
-    setNote(t('app.admin.saved'));
-    later(() => statusLine.current?.focus());
+    props.onDone(t('app.admin.saved'), type.id);
   };
 
   return (
-    <Page
-      title={type?.name ?? t('app.workspaceAdmin.bookingTypes')}
-      documentTitle={t('app.workspaceAdmin.tab', {
-        section: type?.name ?? t('app.workspaceAdmin.bookingTypes'),
-        workspace: workspace.name,
-      })}
+    <FormDialog
+      title={
+        !admin && name && !gone
+          ? name
+          : dialogTitle(t, id, gone ? undefined : name, {
+              new: 'app.bookingTypes.new',
+              list: 'app.workspaceAdmin.bookingTypes',
+            })
+      }
+      maxWidth="md"
+      submit={t(id === null ? 'app.bookingTypes.create' : 'app.save')}
+      disabled={!admin}
+      notes={{ forbidden: t(FORBIDDEN_PRIVATE) }}
+      reading={together(read, types)}
+      gone={gone && t('app.bookingTypes.gone')}
+      onSubmit={save}
+      onClose={props.onClose}
     >
-      {all}
-      <StatusLine ref={statusLine}>{note}</StatusLine>
-      {!admin && (
-        <Lead>
-          <Notice kind="info">{t('app.adminWorkspaces.onlyAdmins')}</Notice>
-        </Lead>
-      )}
-      <Loaded
-        loading={(read.loading && !type) || (types.loading && !types.data)}
-        problem={read.problem ?? types.problem}
-        reload={() => {
-          read.reload();
-          types.reload();
-        }}
-      >
-        {type && types.data && (
-          <LongForm>
-            <Form
-              key={type.updated_at + JSON.stringify(type)}
-              onSubmit={save}
-              submit={t('app.save')}
-              disabled={!admin}
-              notes={{ forbidden: t(FORBIDDEN_PRIVATE) }}
-            >
-              <TypeFields type={type} disabled={!admin} types={types.data.items} />
-            </Form>
-          </LongForm>
-        )}
-        {type && admin && <BudgetSection type={type} base={base} disabled={!admin} />}
-      </Loaded>
-    </Page>
+      {!admin && <Notice kind="info">{t('app.adminWorkspaces.onlyAdmins')}</Notice>}
+      <TypeFields type={type} disabled={!admin} types={all} />
+    </FormDialog>
   );
 }
