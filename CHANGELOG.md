@@ -31,6 +31,17 @@ differently there too: see the end of Changed, and Fixed.
   the npm packages: their "Subscribe" sends it, and 0.1.1's server refuses it.
 - **Equipment & rooms: Find & book has a search** by a part of an item's name or place, also in the API: `q` of
   `GET /equipment/find`.
+- **Leave can be changed**: "Change" on My leave and on the leave's page opens the request form with the leave in it, and
+  so does a click on it in the Team calendar. The form says when a change sends it back for approval. Approved leave
+  that isn't yours to change says whom to ask.
+- **"Report sick" on My leave** opens the form with sick leave for today.
+- **The Team calendar says who is off next week**, with the days, under who is off today.
+- **Resource planning: "New allocation"**, on the Schedule and on a project's page, plans someone without drawing. One
+  click or tap on an allocation opens it, to change or remove it; on an open role's, it leads to swapping a person in.
+- **Resource planning: a new client can be added while making a project**, and Reports offer the next month and the next
+  quarter.
+- **Resource planning: My schedule goes on and back by two weeks**, says what comes next when nothing is planned, and
+  has "Subscribe".
 - **The elements' look can follow your page's**: optional CSS properties on an element's tag set its corners, the
   height, lines and ground of its controls, its accent and the text on its primary buttons, the ground and the height of
   its rows, the names over the form's fields, and its bars' corners, tint and edge, another workspace's too
@@ -44,6 +55,9 @@ differently there too: see the end of Changed, and Fixed.
   [Themes](docs/getting-started.md#themes).
 - **`os-live-change`**: `<os-timeline>`, `<os-list>` and `<os-calendar>` say when a change has arrived on their
   stream, so a page that shows more beside them reads again without a stream of its own.
+- **`os-open-booking` and `os-booking-click`**: the elements say when somebody opens a booking, so a page can show a form
+  of its own instead, and `<os-timeline>` and `<os-calendar>` also when one is clicked once. `openBooking(id)` opens the
+  element's own form.
 - **`<os-timeline>` can show some of a workspace's resources**: its `resources` attribute, and `<Timeline>`'s prop, name
   the rows to show. The reader's own filter works among them, offers only what they have, and doesn't count it.
 
@@ -104,6 +118,12 @@ differently there too: see the end of Changed, and Fixed.
 - **For those who run a product or the organization**, a row or an entry with more than two actions has them in one
   "Actions" menu, as in the Catalogue, where a category's CSV files are there too. The import in People shows the code
   of a refused row's reason that the app has no words for.
+- **Leave's request form names the days you are planned on projects**, or already have leave, instead of hours. "How this
+  comes about", on My leave, leads to where your allowance is explained.
+- **Company days off are easier to find**: Leave's Settings say where to enter one, and a location's form calls them
+  "Company days off and special hours".
+- **Calendar feeds of your own only**, from My bookings and My schedule, have "Show details" ticked at first, and come
+  with where to paste the address.
 - **Webhooks say how they're doing**: the list has each one's last delivery, and "Send a ping" waits for the ping and
   says whether it was delivered. Of the events to choose from, bookings and series come first.
 - **Locations name their public holidays** ("Public holidays: Germany, Bayern") instead of a region's code. A new
@@ -196,6 +216,10 @@ differently there too: see the end of Changed, and Fixed.
   header and the navigation. They named the product used last: "Leave" over Equipment & rooms.
 - **"Saved." comes in the language just chosen** in your profile, no longer in the one before, and a product that is
   switched off says so in full on a narrow screen.
+- **Drawing on a colleague's row in the Team calendar** no longer opens a request for your own leave: it says that HR
+  records leave for others.
+- **Resource planning's warning over 100% no longer calls leave planned work**: it says who is away and on which days.
+- **An archived project says "Archived"**, no longer the status it had before.
 - **The mouse wheel no longer changes a number field** that has the focus: it scrolls. A number could change without
   being seen, in the app and in `<os-booking-form>`.
 - Buttons that are switched off can be read: their text was too faint.

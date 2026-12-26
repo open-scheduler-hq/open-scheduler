@@ -246,7 +246,8 @@ is wanted: Notification settings, in the menu behind their initials at the top r
 - **"Subscribe", on My bookings**, does the same for the bookings that are yours, loans and rooms alike. What the desk
   enters for others isn't in its feed, unless it ticks "Also bookings I entered for others", which only those who may
   book for others see; then the time an item it took out of service is in the feed too. The same choice is on Rooms,
-  under "Only my bookings".
+  under "Only my bookings". "Show details" is ticked at first here, but not once you tick "Also bookings I entered for
+  others". With the address, a line says where to paste it in Google Calendar, Outlook and Apple Calendar.
 
 ## Describe it
 
