@@ -55,6 +55,13 @@ differently there too: see the end of Changed, and Fixed.
   days it is and what is left.
 - **For borrowers, Find & book shows each item on a card with its picture.** While you pick another time or amount, the
   booking dialog no longer goes on saying it's free.
+- **An item's page, which its QR code opens, says what the item is**: its picture or its category's icon, its category,
+  its place, how many there are, and its description and details, with "Book" in view on a phone. Any other resource's
+  page says its type under its name, and has its description too.
+- **With nobody in People yet, Leave's Team calendar and Resource planning's Schedule say what will be there**, and lead
+  to adding or importing people. They showed an empty grid.
+- **A timeline without rows says why, in the page's language**, and offers to clear a filter that hides everything. It
+  said "No records to display", in English, also while it loaded.
 - **For those who run a product or the organization**, a row or an entry with more than two actions has them in one
   "Actions" menu, as in the Catalogue, where a category's CSV files are there too. The import in People shows the code
   of a refused row's reason that the app has no words for.
