@@ -47,10 +47,13 @@ function PlaceField(props: { places: Places }) {
   );
 }
 
+/** Only heard, as `.visually-hidden` (page.css) is: the search's own name stands there. */
+const HEARD = { position: 'absolute', width: '1px', height: '1px', m: '-1px', p: 0, clipPath: 'inset(50%)' } as const;
+
 const Picked = styled('ul')({
   listStyle: 'none',
   margin: '12px 0 0',
-  padding: '2px 4px 2px 12px',
+  padding: 0,
   border: '1px solid var(--mui-palette-divider)',
   borderRadius: 10,
   '& > li': {
@@ -58,6 +61,7 @@ const Picked = styled('ul')({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
+    padding: '2px 4px 2px 12px',
     overflowWrap: 'anywhere',
   },
   '& > li + li': { borderTop: '1px solid var(--mui-palette-divider)' },
@@ -89,6 +93,7 @@ function PickResources(props: {
     <FieldGroup
       name="resources"
       legend={t('app.admin.resources')}
+      sx={{ '& > legend': HEARD }}
       {...(props.missing ? { error: t('app.tree.pickSome') } : {})}
     >
       <div ref={area}>
@@ -169,7 +174,6 @@ export function AddResourcesDialog(props: {
 
   return (
     <FormDialog title={t('app.tree.addResources')} submit={t('app.tree.addIt')} onSubmit={add} onClose={props.onClose}>
-      <PlaceField places={props.places} />
       <PickResources
         picked={picked}
         there={props.there}
@@ -179,6 +183,7 @@ export function AddResourcesDialog(props: {
           setMissing(false);
         }}
       />
+      <PlaceField places={props.places} />
     </FormDialog>
   );
 }

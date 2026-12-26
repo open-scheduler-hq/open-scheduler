@@ -14,7 +14,7 @@ import { unwrap } from '../api/problems';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
-import { Actions } from '../ui/actions';
+import { PartActions } from '../ui/actions';
 import { Field, FieldGroup, SelectField } from '../ui/field';
 import { Notice } from '../ui/notice';
 import { Extra, RowFrame } from './editor-row';
@@ -196,7 +196,7 @@ export function ApprovalStagesEditor(props: {
                 disabled={props.disabled}
               />
             </Extra>
-            <Actions>
+            <PartActions>
               <Button disabled={props.disabled || index === 0} onClick={() => move(index, -1)}>
                 {t('app.stages.up')}
               </Button>
@@ -209,7 +209,7 @@ export function ApprovalStagesEditor(props: {
               >
                 {t('app.stages.remove')}
               </Button>
-            </Actions>
+            </PartActions>
           </RowFrame>
         );
       })}

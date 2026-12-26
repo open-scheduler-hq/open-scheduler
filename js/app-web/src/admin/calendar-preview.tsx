@@ -15,7 +15,7 @@ import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
 import { NARROW_PX } from '../shell/narrow';
-import { Actions } from '../ui/actions';
+import { PartActions } from '../ui/actions';
 import { Dialog } from '../ui/dialog';
 import { Loaded } from '../ui/loaded';
 import { ListCell, ListRow, ListTable } from '../ui/table';
@@ -165,10 +165,10 @@ export function CalendarPreview(props: { calendar: CalendarOut; onClose(): void 
         <Typography variant="h3" component="p">
           {caption}
         </Typography>
-        <Actions>
+        <PartActions>
           <Button onClick={() => setMonth((value) => shiftMonth(value, -1))}>{t('app.calendars.previousMonth')}</Button>
           <Button onClick={() => setMonth((value) => shiftMonth(value, 1))}>{t('app.calendars.nextMonth')}</Button>
-        </Actions>
+        </PartActions>
       </Months>
       <Loaded loading={read.loading && !read.data} problem={read.problem} reload={read.reload}>
         {read.data && (

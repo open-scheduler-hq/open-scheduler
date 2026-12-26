@@ -14,7 +14,7 @@ import type { BookingTypeOut, QuotaIn, QuotaOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
-import { Actions } from '../ui/actions';
+import { PartActions } from '../ui/actions';
 import { ConfirmButton } from '../ui/confirm-button';
 import { Field } from '../ui/field';
 import { useFormState } from '../ui/form';
@@ -102,14 +102,14 @@ function RemoveBudget(props: { quota: QuotaOut; onRemoved(): void }) {
 
   return (
     <>
-      <Actions>
+      <PartActions>
         <ConfirmButton
           label={t('app.budget.remove')}
           confirm={t('app.budget.removeConfirm')}
           disabled={busy}
           onConfirm={() => void remove()}
         />
-      </Actions>
+      </PartActions>
       {refusal && <Notice kind="error">{translator.formatProblem(refusal)}</Notice>}
     </>
   );
@@ -188,24 +188,24 @@ export function BudgetDialog(props: {
         required
         defaultValue={quota?.allowance ?? ''}
       />
-      {quota && used !== null && balance.data && (
-        <p>
-          {balance.data.remaining < 0
-            ? t('app.budget.over', {
-                used: number.format(used),
-                total: number.format(used + balance.data.remaining),
-                over: number.format(-balance.data.remaining),
-              })
-            : t('app.budget.use', {
-                used: number.format(used),
-                total: number.format(used + balance.data.remaining),
-                left: number.format(balance.data.remaining),
-              })}
-        </p>
-      )}
       {quota && (
         <>
           <p>
+            {used !== null && balance.data && (
+              <>
+                {balance.data.remaining < 0
+                  ? t('app.budget.over', {
+                      used: number.format(used),
+                      total: number.format(used + balance.data.remaining),
+                      over: number.format(-balance.data.remaining),
+                    })
+                  : t('app.budget.use', {
+                      used: number.format(used),
+                      total: number.format(used + balance.data.remaining),
+                      left: number.format(balance.data.remaining),
+                    })}{' '}
+              </>
+            )}
             <Link to={`${base}/quotas/${quota.id}`}>{t('app.budget.open')}</Link>
           </p>
           <RemoveBudget quota={quota} onRemoved={() => props.onDone(t('app.budget.removed', { type: type.name }))} />

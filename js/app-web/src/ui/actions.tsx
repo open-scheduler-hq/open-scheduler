@@ -13,6 +13,12 @@ const Row = styled('div')({
   '[role="dialog"] &': { flexDirection: 'row-reverse', marginTop: 4 },
 });
 
+/**
+ * Buttons that belong to one part of a page or a form (a stage's, a month's): in the order they are read, in a dialog
+ * too.
+ */
+export const PartActions = styled('div')({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 });
+
 export function Actions(props: { children: ReactNode; className?: string }) {
   return <Row className={props.className}>{props.children}</Row>;
 }

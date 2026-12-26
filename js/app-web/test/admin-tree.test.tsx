@@ -144,7 +144,9 @@ async function adding(name: string): Promise<HTMLElement> {
 
 /** Types into the search and picks `name` from what it finds. */
 async function pick(dialog: HTMLElement, name: string) {
-  fireEvent.change(within(dialog).getByLabelText('Find a resource'), { target: { value: name.slice(0, 5) } });
+  const search = within(dialog).getByLabelText('Find a resource');
+  search.focus();
+  fireEvent.change(search, { target: { value: name.slice(0, 5) } });
   fireEvent.click(await screen.findByRole('option', { name }));
 }
 

@@ -11,7 +11,7 @@ import { useState } from 'react';
 import type { WeekPatternIn } from '../api/types';
 import { useI18n } from '../i18n/provider';
 import { CONTROL, CONTROL_TOUCH, TOUCH } from '../theme/theme';
-import { Actions } from '../ui/actions';
+import { PartActions } from '../ui/actions';
 import { DayField } from '../ui/day-field';
 import { FieldGroup } from '../ui/field';
 import { HoursLines, type Interval, intervalOf, NINE_TO_FIVE } from './hours-lines';
@@ -187,7 +187,7 @@ export function WeekEditor(props: { name: string; defaultValue: readonly WeekPat
                 </FieldGroup>
               ))}
             </DayList>
-            <Actions>
+            <PartActions>
               <Button
                 sx={{ whiteSpace: 'normal' }} // its German words are wider than the narrowest phone
                 onClick={() =>
@@ -207,7 +207,7 @@ export function WeekEditor(props: { name: string; defaultValue: readonly WeekPat
                   {t('app.calendars.removePattern')}
                 </Button>
               )}
-            </Actions>
+            </PartActions>
           </PatternFrame>
         );
       })}
