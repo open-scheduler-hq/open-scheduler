@@ -309,7 +309,8 @@ describe('the webhooks in the admin area', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send a ping' }));
     await screen.findByText('A ping is on its way; it shows below in a moment.');
     await act(() => vi.advanceTimersByTimeAsync(120_000));
-    expect(screen.getByText('The ping is still on its way. “Reload” shows later how it went.')).toBeTruthy();
+    // Said once its last look has been answered, which takes real time.
+    expect(await screen.findByText('The ping is still on its way. “Reload” shows later how it went.')).toBeTruthy();
     const looks = () => sent(fake.requests, 'GET', '/api/v1/webhooks/h-1/attempts').length;
     const before = looks();
     await act(() => vi.advanceTimersByTimeAsync(60_000));

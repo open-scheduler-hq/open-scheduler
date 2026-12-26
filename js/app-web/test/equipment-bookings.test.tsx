@@ -261,7 +261,7 @@ describe('My bookings', () => {
     expect(await screen.findByText(/^Changed\. It waits for approval again\./)).toBeTruthy();
     expect(patched.map((request) => request.body)).toEqual([{ end: '2027-01-21T16:00:00.000Z' }]);
     await waitFor(() => expect(within(coming).getByText('Requested')).toBeTruthy());
-    expect(rowsOf(coming)[0]).toContain('Jan 21, 2027, 5:00 PM');
+    expect(rowsOf(coming)[0]).toMatch(/Jan 21, 2027, 5:00\sPM/); // a narrow space in some versions of Node
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
