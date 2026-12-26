@@ -132,9 +132,17 @@ interface ActionProps {
 }
 
 /** An action of a row's menu that asks first, in the menu: the answers take its place, as `ConfirmButton`'s do. */
-export function ConfirmEntry(props: ComponentProps<typeof ConfirmButton> & { close(): void }) {
+export function ConfirmEntry(
+  props: ComponentProps<typeof ConfirmButton> & {
+    /** Why it can't be done now, known before it's asked: said in place of the question, with nothing to confirm. */
+    blocked?: string | undefined;
+    close(): void;
+  },
+) {
   // What a menu gives its entries (the focus when it opens on them) goes on to the one shown.
-  const { label, confirm, question, disabled = false, onConfirm, close, ...entry } = props;
+  const { label, confirm, blocked, disabled = false, onConfirm, close, ...rest } = props;
+  const { question: asked, ...entry } = rest;
+  const question = blocked ?? asked;
   const { t } = useI18n();
   const id = useId();
   const [asking, setAsking] = useState(false);
@@ -165,19 +173,23 @@ export function ConfirmEntry(props: ComponentProps<typeof ConfirmButton> & { clo
           {question}
         </Typography>
       )}
+      {blocked === undefined && (
+        <MenuItem
+          // The question replaces the entry that had the focus.
+          autoFocus
+          aria-describedby={question ? id : undefined}
+          sx={{ color: 'error.main', fontWeight: 550 }}
+          onClick={() => {
+            close();
+            onConfirm();
+          }}
+        >
+          {confirm}
+        </MenuItem>
+      )}
       <MenuItem
-        // The question replaces the entry that had the focus.
-        autoFocus
-        aria-describedby={question ? id : undefined}
-        sx={{ color: 'error.main', fontWeight: 550 }}
-        onClick={() => {
-          close();
-          onConfirm();
-        }}
-      >
-        {confirm}
-      </MenuItem>
-      <MenuItem
+        autoFocus={blocked !== undefined}
+        aria-describedby={blocked === undefined ? undefined : id}
         onClick={() => {
           kept.current = true;
           setAsking(false);

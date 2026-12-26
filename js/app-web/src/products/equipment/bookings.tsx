@@ -212,7 +212,9 @@ function BookingRows(props: { rows: MyRow[]; data: EquipmentData; organization: 
               <>
                 <time dateTime={booking.start}>{formatWhen(booking.start, booking.end, tag, zone)}</time>
                 {places.size > 0 && (
-                  <span>{t('app.equipment.bookings.keptAt', { place: [...places].join(' · ') })}</span>
+                  <Box component="span" sx={{ flexBasis: '100%' }}>
+                    {t('app.equipment.bookings.keptAt', { place: [...places].join(' · ') })}
+                  </Box>
                 )}
               </>
             }

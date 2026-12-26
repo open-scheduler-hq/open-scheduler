@@ -86,6 +86,11 @@ differently there too: see the end of Changed, and Fixed.
 - **A booking's page is titled by what is booked** ("Camera X1"), with the kind of booking under it. The way back from a
   form looks the same everywhere and names the page it leads to. "My bookings" in your own menu names what is booked
   too.
+- **A stand-in is picked by name.** "Stand-ins while I'm away" offers the colleagues with an account whom you can see;
+  anyone else is still named by their email. Approvals leads there. The English pages say "stand-in" throughout.
+- **Equipment & rooms says what was done and where things belong**: Today at the desk names what was just returned or
+  checked out, a return's note about a problem can be used for the item too, My bookings says where a loan out belongs,
+  and a loan that is back is "Returned", with nothing to cancel. A category with items says so before you delete it.
 - **Calendar feeds, in your settings, say what a feed is for** and lead to the pages where you can make one. A feed that
   has only certain rooms or people names them.
 - **Some texts are plainer**, mostly in the reports. That renames a few columns in the CSV files the app's reports
@@ -165,6 +170,15 @@ differently there too: see the end of Changed, and Fixed.
   "For" list with nothing to choose. The dialog now also says when the people are still loading, and why when they
   can't be read, with "Try again".
 - Leave: the dialog that "Record leave" opens is called that too, no longer "Request leave".
+- **"Export CSV" saves the whole period that the toolbar names**, as the guide says. After a scroll in a week or a month
+  wider than the screen, it saved only the days in view.
+- **Approvals name what is booked when a request is for nobody in particular**, such as a room. They named whoever
+  entered it, as if it were theirs.
+- A day off or a half day shows the days of its workspace, whatever time zone you chose for yourself, in Approvals and
+  My bookings and on the booking's page. Someone far from it saw a day more, with hours.
+- A notification says its comment once. Some said it twice.
+- The booking form names the person that a booking is for, also when they have no row of their own. It showed an ID.
+- On a phone, the hours of an allocation stand under the person's name in the booking form. They covered it.
 - **An item's page names the person whose loan it is.** Where the desk had handed the item over, it said "Out with" and
   the name of whoever works at the desk.
 - A product's workspace opened by a link that books there or opens an assistant's proposal shows its own product in the

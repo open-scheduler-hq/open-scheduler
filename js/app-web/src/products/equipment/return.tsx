@@ -244,7 +244,7 @@ export function ReturnLoan(props: {
       )}
       {outOfService && note.trim() !== '' && outageNote.trim() === '' && (
         <div>
-          <Button variant="text" size="small" onClick={() => setOutageNote(note)}>
+          <Button variant="text" color="primary" size="small" sx={{ ml: -1.25 }} onClick={() => setOutageNote(note)}>
             {t('app.equipment.return.sameNote')}
           </Button>
         </div>

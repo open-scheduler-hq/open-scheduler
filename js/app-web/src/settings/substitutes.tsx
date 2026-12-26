@@ -225,7 +225,13 @@ export function SubstitutesPage() {
               )}
               {byName && (
                 <div>
-                  <Button variant="text" size="small" onClick={() => ask(adding === 'name' ? 'email' : 'name')}>
+                  <Button
+                    variant="text"
+                    color="primary"
+                    size="small"
+                    sx={{ ml: -1.25 }}
+                    onClick={() => ask(adding === 'name' ? 'email' : 'name')}
+                  >
                     {t(adding === 'name' ? 'app.substitutes.byEmail' : 'app.substitutes.byName')}
                   </Button>
                 </div>

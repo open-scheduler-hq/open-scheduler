@@ -172,10 +172,11 @@ function Categories(props: CatalogueViewProps & { tree: EquipmentTree | undefine
                   key="delete"
                   label={t('app.equipment.catalogue.deleteCategory')}
                   confirm={t('app.equipment.catalogue.deleteCategoryConfirm')}
-                  question={
+                  question={t('app.equipment.catalogue.deleteCategoryQuestion')}
+                  blocked={
                     counts.get(category.id)
                       ? t('app.equipment.catalogue.deleteCategoryItems', { count: counts.get(category.id) ?? 0 })
-                      : t('app.equipment.catalogue.deleteCategoryQuestion')
+                      : undefined
                   }
                   onConfirm={() => void remove(category)}
                   close={close}

@@ -468,14 +468,29 @@ describe('the categories', () => {
     expect(menuEntry('Download CSV')).toBeTruthy();
   });
 
-  it('keeps a category that has items, and says so', async () => {
+  it('says of a category that has items to empty it first, and asks nothing', async () => {
     const api = world();
     await openCatalogue(api);
     const row = within(section('Categories')).getAllByRole('row')[2] as HTMLElement;
     await openRowMenu(row);
     await pressInMenu('Delete');
-    // Said before it's asked, not only by the refusal.
     expect(screen.getByText('It still has 2 items: move or delete them first.')).toBeTruthy();
+    expect(menuEntry('Yes, delete it')).toBeNull();
+    fireEvent.click(menuEntry('Keep it') as HTMLElement); // back to the actions
+    expect(menuEntry('Delete')).toBeTruthy();
+    expect(sent(api.requests, 'DELETE', '/api/v1/plugins/products/equipment/categories/rt-loan')).toHaveLength(0);
+  });
+
+  it('keeps a category that still has bookings, and says so', async () => {
+    const api = world({
+      more: {
+        'GET /api/v1/resources': resourcesAnswer(ADMIN_RESOURCES.filter((item) => item.resource_type_id !== 'rt-loan')),
+      },
+    });
+    await openCatalogue(api);
+    const row = within(section('Categories')).getAllByRole('row')[2] as HTMLElement;
+    await openRowMenu(row);
+    await pressInMenu('Delete');
     await pressInMenu('Yes, delete it');
     expect((await within(row).findByRole('alert')).textContent).toBe(
       'This category still has items or bookings: move or delete them first.',

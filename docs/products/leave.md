@@ -111,8 +111,8 @@ passes each invitation's link on from Organization admin → Members.
 
 **A manager isn't a role.** The person named as someone's Manager in People approves that person's requests first,
 once the manager is linked to an account. While managers are away, their stand-ins approve for them: each person
-names theirs under Account settings → "Stand-ins while I'm away". A request whose manager has no account goes to HR,
-who then decide both stages.
+names theirs under Account settings → "Stand-ins while I'm away", by picking a colleague's name; Approvals leads there.
+A request whose manager has no account goes to HR, who then decide both stages.
 
 **Giving someone HR.** HR has two parts, and HR staff need both. Open Organization admin → Assignments and press "Add
 an assignment":

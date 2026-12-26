@@ -111,8 +111,10 @@ categories and items.
 3. **Check out.** On the day, the loan is under "To hand over" on Today at the desk. Desk staff press "Check out".
    On a phone they can scan the item's QR code instead: its page lists what to hand over today, with the same button.
 4. **Return.** Desk staff press "Return" on Today at the desk ("Due back today") or on the item's page. "It's free
-   again from now" is ticked, so a loan that comes back early frees the rest of its time. They can note a problem, and
-   tick "Take it out of service". "Confirm return" ends the loan.
+   again from now" is ticked, so a loan that comes back early frees the rest of its time. They can note a problem, which
+   stays with the loan, and tick "Take it out of service", with a note of its own that everyone who can see the item
+   reads: "Use what you wrote above" takes the problem's words over. "Confirm return" ends the loan, and a line over
+   the lists says what was returned.
 5. **Overdue.** A loan that was checked out and isn't back after its end is "Overdue" on Today at the desk and on the
    borrower's My bookings, and both the borrower and the desk get a notice.
 
@@ -127,7 +129,7 @@ what it is. The browser remembers which of the two you used last.
 |---|---|---|
 | Find & book | everyone | the items free at a time, each with its picture and how many are left, a search, and "Book"; "Describe what you need" when AI is on |
 | Rooms | everyone | a meeting room's day or week on a calendar, or all rooms' on a timeline; drawing on either books the room |
-| My bookings | everyone | their loans out (due back, or overdue since), their bookings to come, their qualifications |
+| My bookings | everyone | their loans out (due back, or overdue since, and where each belongs), their bookings to come, their qualifications |
 | Today at the desk | desk staff | loans overdue, to hand over, due back today and (folded) due back later; items out of service now with the bookings in the way, and (folded) those planned to go out of service later |
 | Catalogue | equipment admins | sites, groups and items; categories and their fields; CSV files; QR codes |
 | Qualifications | equipment admins | who may use what, until when |
