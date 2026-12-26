@@ -1688,6 +1688,7 @@
   "app.products.on": "On",
   "app.products.off": "Switched off: its pages are hidden, its data stays.",
   "app.products.add": "Add",
+  "app.products.addTitle": "Add {name}",
   "app.products.open": "Open",
   "app.products.switchOff": "Switch off",
   "app.products.switchOffConfirm": "Yes, switch off",

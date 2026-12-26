@@ -24,8 +24,9 @@ import ListItemIcon from '@mui/material/ListItemIcon';
 import ListItemText from '@mui/material/ListItemText';
 import { styled } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
-import { type ReactNode, useId, useState } from 'react';
+import { type ReactNode, useId, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
+import { useFocusLater } from '../admin/list';
 import { TimeZoneField } from '../admin/time-zone';
 import { unwrap } from '../api/problems';
 import { useApi } from '../api/use-api';
@@ -152,10 +153,13 @@ function ProductsStep(props: { onDone(): void }) {
   const [adding, setAdding] = useState<string | null>(null);
   const products = listed.data ?? [];
   const some = products.some((product) => product.added);
+  const next = useRef<HTMLButtonElement>(null);
+  const later = useFocusLater();
   const added = () => {
     setAdding(null);
     listed.reload();
     shell?.reload();
+    later(() => next.current?.focus()); // the button that opened the wizard goes
   };
   // The products' names are their plugins' texts: until those are read, there would only be their codes to show.
   const loading = (listed.loading && !listed.data) || shell?.named === false;
@@ -168,7 +172,7 @@ function ProductsStep(props: { onDone(): void }) {
         {products.length === 0 ? (
           <Empty title={t('app.start.noProducts')} />
         ) : (
-          <ProductCards uneven={adding !== null}>
+          <ProductCards>
             {products.map((product) => (
               <ProductCard
                 key={product.id}
@@ -183,26 +187,21 @@ function ProductsStep(props: { onDone(): void }) {
                     icon={<CheckOutlined />}
                     label={t('app.start.added')}
                   />
-                ) : adding === product.id ? (
-                  <ProductWizard product={product} onAdded={added} />
                 ) : (
                   <Button color="primary" startIcon={<AddOutlined />} onClick={() => setAdding(product.id)}>
                     {t('app.products.add')}
                   </Button>
+                )}
+                {adding === product.id && (
+                  <ProductWizard product={product} onAdded={added} onCancel={() => setAdding(null)} />
                 )}
               </ProductCard>
             ))}
           </ProductCards>
         )}
         <Actions>
-          {/*
-           * The main button once there is a product to go on with; before, adding one is what the page is for, and
-           * while one is being added, the main button is its form's.
-           */}
-          <Button
-            {...(some && adding === null ? { variant: 'contained', color: 'primary' } : {})}
-            onClick={props.onDone}
-          >
+          {/* The main button once there is a product to go on with; before, adding one is what the page is for. */}
+          <Button ref={next} {...(some ? { variant: 'contained', color: 'primary' } : {})} onClick={props.onDone}>
             {some ? t('app.start.continue') : t('app.start.later')}
           </Button>
         </Actions>

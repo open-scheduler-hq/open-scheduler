@@ -1,7 +1,6 @@
 /**
  * The products an installation offers, a card each: its name, what it is for, and what the page puts under them (its
- * state, a button, its wizard). The cards of a row are as high as each other, their buttons in line; `uneven` while a
- * wizard is open in one, so that the others don't grow with it.
+ * state, its buttons). The cards of a row are as high as each other, their buttons in line.
  */
 import Card from '@mui/material/Card';
 import { styled } from '@mui/material/styles';
@@ -17,8 +16,8 @@ const List = styled('ul')({
   listStyle: 'none',
 });
 
-export function ProductCards(props: { uneven?: boolean; children: ReactNode }) {
-  return <List sx={props.uneven ? { alignItems: 'start' } : {}}>{props.children}</List>;
+export function ProductCards(props: { children: ReactNode }) {
+  return <List>{props.children}</List>;
 }
 
 export function ProductCard(props: {

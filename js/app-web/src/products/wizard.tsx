@@ -2,9 +2,12 @@
  * A product's wizard (M10 spec §2.1, §8.1): its questions as fields named `answers.<key>` (so the server's 422 at
  * `answers.<key>` shows at the field), their defaults the organization's. Each kind has its control: a text, a
  * number, a choice (radio buttons for up to four, else a list), a time, a date, a month (by name), a list (one entry
- * per line). Adding sends the answers; the server takes the organization's basics itself.
+ * per line). Adding sends the answers; the server takes the organization's basics itself. It stands in a dialog over
+ * the products, which leads back to them; short answers stand side by side where there is room.
  */
-import { useMemo, useState } from 'react';
+import Button from '@mui/material/Button';
+import { styled } from '@mui/material/styles';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChoiceLine, ChoiceList } from '../admin/choices';
 import { unwrap } from '../api/problems';
 import type { ProductStateOut, WizardQuestionOut } from '../api/types';
@@ -13,7 +16,9 @@ import { useI18n } from '../i18n/provider';
 import { keyOrText } from '../plugins/load';
 import { useClients } from '../session/session';
 import { DayField, TimeField } from '../ui/day-field';
+import { Dialog } from '../ui/dialog';
 import { Field, FieldGroup, SelectField, TextAreaField } from '../ui/field';
+import { firstControl } from '../ui/focus';
 import { Form } from '../ui/form';
 import { Loaded } from '../ui/loaded';
 import { useShell } from './shell-data';
@@ -125,11 +130,23 @@ function QuestionField(props: { question: WizardQuestionOut }) {
   }
 }
 
-/** The wizard of `product`; `onAdded` once the organization has it. */
+/** Kinds with a short answer: two of them share a line. */
+const SHORT: ReadonlySet<string> = new Set(['number', 'month', 'date', 'time']);
+
+const Questions = styled('div')({
+  display: 'grid',
+  gridTemplateColumns: 'repeat(auto-fit, minmax(min(14rem, 100%), 1fr))',
+  alignItems: 'start',
+  gap: '18px 16px',
+  '& > *': { minWidth: 0 },
+  '& > [data-short="false"]': { gridColumn: '1 / -1' },
+});
+
+/** The wizard of `product`; `onAdded` once the organization has it, `onCancel` when it's left without. */
 export function ProductWizard(props: {
   product: ProductStateOut;
-  submit?: string;
   onAdded(product: ProductStateOut): void;
+  onCancel(): void;
 }) {
   const { t } = useI18n();
   const { app } = useClients();
@@ -149,13 +166,35 @@ export function ProductWizard(props: {
   };
   // The questions are the plugin's texts: until those are read, there would only be their codes to show.
   const loading = questions.loading || shell?.named === false;
+  // The dialog opened without a field to give the focus to: the first one gets it when it's there.
+  const content = useRef<HTMLDivElement>(null);
+  const waits = loading || questions.problem !== null;
+  useEffect(() => {
+    if (!waits && content.current) firstControl(content.current)?.focus();
+  }, [waits]);
+  const name = keyOrText(t, product.name);
   return (
-    <Loaded loading={loading} problem={questions.problem} reload={questions.reload}>
-      <Form onSubmit={add} submit={props.submit ?? t('app.products.add')} label={keyOrText(t, product.name)}>
-        {(questions.data ?? []).map((question) => (
-          <QuestionField key={question.key} question={question} />
-        ))}
-      </Form>
-    </Loaded>
+    <Dialog title={t('app.products.addTitle', { name })} onClose={props.onCancel}>
+      <Loaded loading={loading} problem={questions.problem} reload={questions.reload}>
+        <div ref={content}>
+          <Form
+            onSubmit={add}
+            submit={t('app.products.add')}
+            label={name}
+            actions={<Button onClick={props.onCancel}>{t('app.cancel')}</Button>}
+          >
+            {(questions.data ?? []).length > 0 && (
+              <Questions>
+                {(questions.data ?? []).map((question) => (
+                  <div key={question.key} data-short={SHORT.has(question.kind)}>
+                    <QuestionField question={question} />
+                  </div>
+                ))}
+              </Questions>
+            )}
+          </Form>
+        </div>
+      </Loaded>
+    </Dialog>
   );
 }

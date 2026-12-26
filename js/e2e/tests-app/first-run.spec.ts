@@ -158,7 +158,7 @@ for (const run of RUNS) {
         }
         const ours = card(name);
         await ours.getByRole('button', { name: t('app.products.add'), exact: true }).click();
-        const wizard = ours.getByRole('form', { name });
+        const wizard = page.getByRole('dialog').getByRole('form', { name });
         await expect(wizard.getByRole('button', { name: t('app.products.add'), exact: true })).toBeVisible();
         if (kind === 'planning') {
           await wizard.getByLabel(words.teamsLabel, { exact: true }).fill(CASES.planning.teams[language].join('\n'));

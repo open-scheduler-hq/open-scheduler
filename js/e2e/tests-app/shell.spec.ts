@@ -153,7 +153,7 @@ test('a plugin product added from Admin → Products through its wizard: its gen
     .getByRole('listitem')
     .filter({ has: page.getByRole('heading', { level: 2, name: 'Desks', exact: true }) });
   await card.getByRole('button', { name: t('app.products.add'), exact: true }).click();
-  const wizard = card.getByRole('form', { name: 'Desks' });
+  const wizard = page.getByRole('dialog').getByRole('form', { name: 'Desks' });
   const rows = wizard.getByLabel('Rows', { exact: true });
   await expect(rows).toHaveValue('North');
   await rows.fill('North\nSouth');

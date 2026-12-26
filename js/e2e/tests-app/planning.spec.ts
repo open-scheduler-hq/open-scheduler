@@ -163,7 +163,7 @@ async function addThroughWizard(
     .getByRole('listitem')
     .filter({ has: page.getByRole('heading', { level: 2, name: words.product, exact: true }) });
   await card.getByRole('button', { name: t('app.products.add'), exact: true }).click();
-  const wizard = card.getByRole('form', { name: words.product });
+  const wizard = page.getByRole('dialog').getByRole('form', { name: words.product });
   await expect(wizard.getByLabel(words.teamsLabel, { exact: true })).toBeVisible();
   await fill(wizard);
   await wizard.getByRole('button', { name: t('app.products.add'), exact: true }).click();

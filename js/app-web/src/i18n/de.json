@@ -1688,6 +1688,7 @@
   "app.products.on": "Eingeschaltet",
   "app.products.off": "Ausgeschaltet: Seine Seiten sind ausgeblendet, seine Daten bleiben.",
   "app.products.add": "Hinzufügen",
+  "app.products.addTitle": "{name} hinzufügen",
   "app.products.open": "Öffnen",
   "app.products.switchOff": "Ausschalten",
   "app.products.switchOffConfirm": "Ja, ausschalten",

@@ -1,6 +1,6 @@
 /**
  * Admin → Products (`/o/<org>/admin/products`, M10 spec §2.3, §8.2): each product the installation offers, with its
- * description and whether the organization has it. "Add" runs the product's wizard and opens the product; an added
+ * description and whether the organization has it. "Add" opens the product's wizard, then the product; an added
  * one is switched off (its pages hide from everyone, its data stays) and on again, or its data deleted after its
  * name is typed. Below, "Try it with sample data".
  */
@@ -38,7 +38,6 @@ export function AdminProductsPage() {
   const products = listed.data ?? [];
   // A product's name and description are its plugin's texts: until those are read there would only be their codes.
   const unnamed = useShell()?.named === false;
-  const [adding, setAdding] = useState<ReadonlySet<string>>(new Set());
   return (
     <Page title={t('app.products.title')}>
       <p>{t('app.products.text')}</p>
@@ -50,16 +49,9 @@ export function AdminProductsPage() {
         {products.length === 0 ? (
           <Empty title={t('app.products.none')} />
         ) : (
-          <ProductCards uneven={products.some((product) => adding.has(product.id) && !product.added)}>
+          <ProductCards>
             {products.map((product) => (
-              <Offer
-                key={product.id}
-                organization={org}
-                product={product}
-                adding={adding.has(product.id)}
-                onAdd={() => setAdding((before) => new Set([...before, product.id]))}
-                changed={listed.reload}
-              />
+              <Offer key={product.id} organization={org} product={product} changed={listed.reload} />
             ))}
           </ProductCards>
         )}
@@ -70,19 +62,13 @@ export function AdminProductsPage() {
 }
 
 /** One product: its state, and what can be done with it. */
-function Offer(props: {
-  organization: string;
-  product: ProductStateOut;
-  /** Whether its wizard is open. */
-  adding: boolean;
-  onAdd(): void;
-  changed(): void;
-}) {
+function Offer(props: { organization: string; product: ProductStateOut; changed(): void }) {
   const { t, translator } = useI18n();
   const { app } = useClients();
   const shell = useShell();
   const navigate = useNavigate();
-  const { product, organization, adding } = props;
+  const { product, organization } = props;
+  const [adding, setAdding] = useState(false);
   const [refusal, setRefusal] = useState<Problem | null>(null);
   const name = nameOf(t, product.name, 'product');
   const path = { params: { path: { product_id: product.id } } };
@@ -112,8 +98,8 @@ function Offer(props: {
     <ProductCard name={name} description={keyOrText(t, product.description)} heading="h2">
       <Foot>
         <Tag tone={product.added && product.enabled ? 'success' : undefined}>{status}</Tag>
-        {!product.added && !adding && (
-          <Button variant="contained" color="primary" onClick={props.onAdd}>
+        {!product.added && (
+          <Button variant="contained" color="primary" onClick={() => setAdding(true)}>
             {t('app.products.add')}
           </Button>
         )}
@@ -124,6 +110,7 @@ function Offer(props: {
               changed();
               navigate(productBase(organization, product.id));
             }}
+            onCancel={() => setAdding(false)}
           />
         )}
         {product.added && (
@@ -156,12 +143,12 @@ function Offer(props: {
   );
 }
 
-/** Under a product's text: its state, then its buttons or its wizard. */
+/** Under a product's text: its state, then its buttons. */
 const Foot = styled('div')({
   display: 'grid',
   justifyItems: 'start',
   gap: 12,
-  '& > form, & > .MuiAlert-root': { justifySelf: 'stretch' },
+  '& > .MuiAlert-root': { justifySelf: 'stretch' },
 });
 
 /**
