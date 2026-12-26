@@ -456,7 +456,7 @@ for (const run of RUNS) {
       await expect(heading(page)).toHaveText(words.qualifications);
       await page.getByRole('button', { name: t('app.equipment.qualifications.give'), exact: true }).click();
       const give = page.getByRole('dialog', { name: t('app.equipment.qualifications.give') });
-      await give.getByRole('combobox', { name: t('app.equipment.qualifications.findPerson') }).fill(made.borrower.name);
+      await give.getByRole('combobox', { name: t('app.equipment.qualifications.person') }).fill(made.borrower.name);
       await page.getByRole('option', { name: made.borrower.name, exact: true }).click();
       await choose(give.getByLabel(t('app.equipment.qualifications.qualifiedFor'), { exact: true }), words.category);
       await give.getByRole('button', { name: t('app.equipment.qualifications.giveSubmit'), exact: true }).click();

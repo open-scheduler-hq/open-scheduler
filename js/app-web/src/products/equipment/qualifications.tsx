@@ -11,12 +11,13 @@ import Button from '@mui/material/Button';
 import MuiLink from '@mui/material/Link';
 import Typography from '@mui/material/Typography';
 import { principalSource } from '@open-scheduler/core';
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { ChoiceLine } from '../../admin/choices';
 import { AdminList, Lead, RowActions } from '../../admin/list';
 import { formatDay } from '../../admin/numbers';
 import { PersonPicker } from '../../admin/person-picker';
+import { PickedPerson } from '../../admin/picked-person';
 import { formProblem } from '../../admin/refusal';
 import { StatusLine } from '../../admin/status-line';
 import { ApiProblem, unwrap } from '../../api/problems';
@@ -28,9 +29,9 @@ import { useWorkspaceToday } from '../../pages/workspace-today';
 import { useClients } from '../../session/session';
 import { ConfirmButton } from '../../ui/confirm-button';
 import { DayField } from '../../ui/day-field';
-import { Dialog } from '../../ui/dialog';
-import { FieldGroup, SelectField } from '../../ui/field';
-import { Form } from '../../ui/form';
+import { SelectField } from '../../ui/field';
+import { useFocusRow } from '../../ui/focus-row';
+import { FormDialog } from '../../ui/form-dialog';
 import { Loaded, ShowMore } from '../../ui/loaded';
 import { Notice } from '../../ui/notice';
 import { Page, Readable } from '../../ui/page';
@@ -50,6 +51,7 @@ const ONE = '/v1/plugins/products/equipment/qualifications/{qualification_id}';
 const PAGE = 100;
 /** "Ending soon": from today to this many days ahead. */
 const SOON_DAYS = 30;
+const DAY_MS = 86_400_000;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const EXISTS = 'products.qualification_exists';
 
@@ -157,7 +159,6 @@ function Qualifications(props: { data: EquipmentData; items: ReadonlyMap<string,
   const [filters, setFilters] = useFilters();
   const today = useWorkspaceToday(data.zone);
   const status = useStatus();
-  const [round, setRound] = useState(0);
   const [giving, setGiving] = useState(false);
   const [editing, setEditing] = useState<Qualification | null>(null);
 
@@ -177,10 +178,10 @@ function Qualifications(props: { data: EquipmentData; items: ReadonlyMap<string,
       }),
     );
   const rowKey = (row: Qualification) => row.id;
-  const soon = usePaged(read({ expiring_days: SOON_DAYS }), [products, filters.user, filters.target, round], rowKey);
+  const soon = usePaged(read({ expiring_days: SOON_DAYS }), [products, filters.user, filters.target], rowKey);
   const all = usePaged(
     read(filters.ended ? {} : { current: true }),
-    [products, filters.user, filters.target, filters.ended, round],
+    [products, filters.user, filters.target, filters.ended],
     rowKey,
   );
   // Those ending soon are shown above with their actions, so not again in the list of all.
@@ -207,19 +208,38 @@ function Qualifications(props: { data: EquipmentData; items: ReadonlyMap<string,
     left > 0
       ? `${done} ${t('app.equipment.qualifications.notCovered', { count: left, name: personOf(row.user_id) })}`
       : done;
-  const changed = (text: string) => {
-    status.say(text, true);
-    setRound((value) => value + 1);
+  const listed = useMemo(() => [soon.items, all.items], [soon.items, all.items]);
+  const focusRow = useFocusRow(listed, status.line);
+  /** Shows `row`, given or changed, where it belongs now, without reading the lists again, and leads there. */
+  const place = (row: Qualification) => {
+    /** The days it still holds after today, below 0 when it has ended; null without an end. */
+    const left = row.valid_until && today ? (Date.parse(row.valid_until) - Date.parse(today)) / DAY_MS : null;
+    const has = (state: PagedState<Qualification>) => state.items?.some((item) => item.id === row.id) ?? false;
+    const show = (state: PagedState<Qualification>, belongs: boolean) => {
+      if (!belongs) state.remove(row.id);
+      else if (has(state)) state.replace(row);
+      else state.add(row);
+    };
+    const wanted =
+      (!filters.user || filters.user === row.user_id) && (!filters.target || filters.target === row.target_id);
+    const isSoon = left !== null && left >= 0 && left <= SOON_DAYS;
+    show(soon, wanted && isSoon);
+    // One ending soon is read there too, on whichever page it is.
+    if (!isSoon || has(all)) show(all, wanted && (filters.ended || left === null || left >= 0));
+    focusRow(row.id);
   };
 
   const remove = async (row: Qualification) => {
     status.say(null);
     try {
       const left = await unwrap(products.DELETE(ONE, { params: { path: { qualification_id: row.id } } }));
-      changed(after(t('app.equipment.qualifications.removed'), row, left.future_bookings));
+      status.say(after(t('app.equipment.qualifications.removed'), row, left.future_bookings), true);
+      soon.remove(row.id);
+      all.remove(row.id);
     } catch (error) {
       status.refuse(error);
-      setRound((value) => value + 1);
+      soon.reload();
+      all.reload();
     }
   };
 
@@ -236,7 +256,14 @@ function Qualifications(props: { data: EquipmentData; items: ReadonlyMap<string,
       // Until the person's name is read, nothing could say whose qualification it is: the actions wait for it.
       actions={(row) => (
         <RowActions>
-          <Button key="change" disabled={!names.named.has(row.user_id)} onClick={() => setEditing(row)}>
+          <Button
+            key="change"
+            disabled={!names.named.has(row.user_id)}
+            onClick={() => {
+              status.say(null);
+              setEditing(row);
+            }}
+          >
             {t('app.equipment.qualifications.change')}
           </Button>
           <ConfirmButton
@@ -300,8 +327,8 @@ function Qualifications(props: { data: EquipmentData; items: ReadonlyMap<string,
           onClose={() => setGiving(false)}
           onGiven={(row, person) => {
             names.remember(person);
-            setGiving(false);
-            changed(t('app.equipment.qualifications.given', { person: person.display_name, what: whatOf(row) }));
+            status.say(t('app.equipment.qualifications.given', { person: person.display_name, what: whatOf(row) }));
+            place(row);
           }}
         />
       )}
@@ -312,8 +339,8 @@ function Qualifications(props: { data: EquipmentData; items: ReadonlyMap<string,
           what={whatOf(editing)}
           onClose={() => setEditing(null)}
           onSaved={(row, left) => {
-            setEditing(null);
-            changed(after(t('app.admin.saved'), row, left));
+            status.say(after(t('app.admin.saved'), row, left));
+            place(row);
           }}
         />
       )}
@@ -564,47 +591,41 @@ function GiveDialog(props: {
     props.onGiven(made, person);
   };
 
-  const cancel = <Button onClick={props.onClose}>{t('app.cancel')}</Button>;
   return (
-    <Dialog title={t('app.equipment.qualifications.give')} onClose={props.onClose}>
-      <Form
-        submit={t('app.equipment.qualifications.giveSubmit')}
-        actions={cancel}
-        onSubmit={submit}
-        onProblem={(problem) => setExists(problem.code === EXISTS ? sent.current : null)}
-      >
-        {exists && (
-          <div>
-            <MuiLink component={Link} to={{ search: `?${filterQuery(exists)}` }} onClick={props.onClose}>
-              {t('app.equipment.qualifications.showIt')}
-            </MuiLink>
-          </div>
-        )}
-        <FieldGroup name="user_id" legend={t('app.equipment.qualifications.person')}>
-          {person && (
-            <Chosen
-              name={person.display_name}
-              other={t('app.equipment.qualifications.otherPerson')}
-              onOther={() => setPerson(null)}
-            />
-          )}
-          {!person && <PersonPicker label={t('app.equipment.qualifications.findPerson')} onPick={setPerson} />}
-        </FieldGroup>
-        <SelectField
-          name="target_id"
-          label={t('app.equipment.qualifications.qualifiedFor')}
-          options={targetOptions(t, props.data, props.items, target, t('app.equipment.qualifications.choose'))}
-          value={target}
-          onChange={setTarget}
-        />
-        <ItemSearch data={props.data} items={props.items} onPick={(item) => setTarget(item.id)} />
-        <DayField
-          name="valid_until"
-          label={t('app.equipment.qualifications.lastDay')}
-          hint={t('app.equipment.qualifications.lastDayHint')}
-        />
-      </Form>
-    </Dialog>
+    <FormDialog
+      title={t('app.equipment.qualifications.give')}
+      submit={t('app.equipment.qualifications.giveSubmit')}
+      onClose={props.onClose}
+      onSubmit={submit}
+      onProblem={(problem) => setExists(problem.code === EXISTS ? sent.current : null)}
+    >
+      {exists && (
+        <div>
+          <MuiLink component={Link} to={{ search: `?${filterQuery(exists)}` }} onClick={props.onClose}>
+            {t('app.equipment.qualifications.showIt')}
+          </MuiLink>
+        </div>
+      )}
+      <PickedPerson
+        name="user_id"
+        label={t('app.equipment.qualifications.person')}
+        other={t('app.equipment.qualifications.otherPerson')}
+        onPick={setPerson}
+      />
+      <SelectField
+        name="target_id"
+        label={t('app.equipment.qualifications.qualifiedFor')}
+        options={targetOptions(t, props.data, props.items, target, t('app.equipment.qualifications.choose'))}
+        value={target}
+        onChange={setTarget}
+      />
+      <ItemSearch data={props.data} items={props.items} onPick={(item) => setTarget(item.id)} />
+      <DayField
+        name="valid_until"
+        label={t('app.equipment.qualifications.lastDay')}
+        hint={t('app.equipment.qualifications.lastDayHint')}
+      />
+    </FormDialog>
   );
 }
 
@@ -627,23 +648,24 @@ function ChangeDialog(props: {
     const changed = await unwrap(
       products.PATCH(ONE, { params: { path: { qualification_id: row.id } }, body: { valid_until: day || null } }),
     );
-    props.onSaved(row, changed.future_bookings);
+    const { future_bookings, ...now } = changed;
+    props.onSaved(now, future_bookings);
   };
 
-  const cancel = <Button onClick={props.onClose}>{t('app.cancel')}</Button>;
   return (
-    <Dialog title={t('app.equipment.qualifications.change')} onClose={props.onClose}>
-      <Typography sx={{ mb: 2 }}>
-        {t('app.equipment.qualifications.of', { person: props.person, what: props.what })}
-      </Typography>
-      <Form submit={t('app.save')} actions={cancel} onSubmit={submit}>
-        <DayField
-          name="valid_until"
-          label={t('app.equipment.qualifications.lastDay')}
-          hint={t('app.equipment.qualifications.lastDayHint')}
-          defaultValue={row.valid_until ?? ''}
-        />
-      </Form>
-    </Dialog>
+    <FormDialog
+      title={t('app.equipment.qualifications.change')}
+      submit={t('app.save')}
+      onClose={props.onClose}
+      onSubmit={submit}
+    >
+      <Typography>{t('app.equipment.qualifications.of', { person: props.person, what: props.what })}</Typography>
+      <DayField
+        name="valid_until"
+        label={t('app.equipment.qualifications.lastDay')}
+        hint={t('app.equipment.qualifications.lastDayHint')}
+        defaultValue={row.valid_until ?? ''}
+      />
+    </FormDialog>
   );
 }

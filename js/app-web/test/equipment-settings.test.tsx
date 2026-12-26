@@ -288,6 +288,11 @@ describe('the sites', () => {
     return { sites, action, press: (label: string) => fireEvent.click(action(label)) };
   };
 
+  const adding = async () => {
+    fireEvent.click((await section('Sites')).getByRole('button', { name: 'Add a site' }));
+    return within(await screen.findByRole('dialog', { name: 'Add a site' }));
+  };
+
   it('lists the tree’s top groups in its order, not its items', async () => {
     await openSettings();
     const sites = await section('Sites');
@@ -297,20 +302,24 @@ describe('the sites', () => {
   it('adds one at the top level', async () => {
     const { api } = await openSettings();
     const sites = await section('Sites');
-    fireEvent.change(sites.getByLabelText('New site'), { target: { value: 'South' } });
-    fireEvent.click(sites.getByRole('button', { name: 'Add the site' }));
+    const form = await adding();
+    fireEvent.change(form.getByLabelText('Name'), { target: { value: 'South' } });
+    fireEvent.click(form.getByRole('button', { name: 'Add' }));
     expect(await sites.findByText('Added South.')).toBeTruthy();
     expect(writes(api).map((request) => [request.method, request.path, request.body])).toEqual([
       ['POST', `/api/v1/workspaces/${EQUIPMENT_WORKSPACE}/nodes`, { label: 'South', parent_id: null }],
     ]);
     await waitFor(() => expect(sites.getByText('South', { selector: '[data-name]' })).toBeTruthy());
+    // The focus is on the new site's line.
+    const line = rowOf(sites, 'South').getByRole('button', { name: 'Actions for South' });
+    await waitFor(() => expect(document.activeElement).toBe(line));
   });
 
   it('wants a name', async () => {
     const { api } = await openSettings();
-    const sites = await section('Sites');
-    fireEvent.click(sites.getByRole('button', { name: 'Add the site' }));
-    await waitFor(() => expect(sites.getByLabelText('New site').getAttribute('aria-invalid')).toBe('true'));
+    const form = await adding();
+    fireEvent.click(form.getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(form.getByLabelText('Name').getAttribute('aria-invalid')).toBe('true'));
     expect(writes(api)).toEqual([]);
   });
 
@@ -318,7 +327,7 @@ describe('the sites', () => {
     const { api } = await openSettings();
     const { sites, press } = await site('North');
     press('Rename');
-    const form = within(sites.getByRole('form', { name: 'Rename North' }));
+    const form = within(await screen.findByRole('dialog', { name: 'Rename North' }));
     fireEvent.change(form.getByLabelText('Name'), { target: { value: 'North campus' } });
     fireEvent.click(form.getByRole('button', { name: 'Save' }));
     expect(await sites.findByText('Renamed to North campus.')).toBeTruthy();
@@ -343,8 +352,9 @@ describe('the sites', () => {
   it('moves one two places with its actions opened once, and the focus goes with it', async () => {
     const { api } = await openSettings();
     const sites = await section('Sites');
-    fireEvent.change(sites.getByLabelText('New site'), { target: { value: 'South' } });
-    fireEvent.click(sites.getByRole('button', { name: 'Add the site' }));
+    const form = await adding();
+    fireEvent.change(form.getByLabelText('Name'), { target: { value: 'South' } });
+    fireEvent.click(form.getByRole('button', { name: 'Add' }));
     await waitFor(() => expect(siteNames(sites)).toEqual(['Main', 'North', 'South']));
     const south = await site('South');
     south.action('Move up').focus();
@@ -358,15 +368,16 @@ describe('the sites', () => {
     expect(sent(api.requests, 'PATCH', '/api/v1/nodes/n-new')).toHaveLength(2);
   });
 
-  it('opens a rename in place of the site, and Cancel goes back to its actions', async () => {
+  it('goes back from a rename to the action that asked for it', async () => {
     const { api } = await openSettings();
-    const { sites, press } = await site('North');
+    const { action, press } = await site('North');
+    action('Rename').focus();
     press('Rename');
-    const form = within(sites.getByRole('form', { name: 'Rename North' }));
-    expect(document.activeElement).toBe(form.getByLabelText('Name'));
+    const form = within(await screen.findByRole('dialog', { name: 'Rename North' }));
+    await waitFor(() => expect(document.activeElement).toBe(form.getByLabelText('Name')));
     fireEvent.click(form.getByRole('button', { name: 'Cancel' }));
-    expect(sites.queryByRole('form', { name: 'Rename North' })).toBeNull();
-    expect(document.activeElement).toBe(sites.getByRole('button', { name: 'Actions for North' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.activeElement).toBe(action('Rename'));
     expect(writes(api)).toEqual([]);
   });
 

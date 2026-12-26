@@ -298,12 +298,12 @@ async function giveDialog() {
 }
 
 async function pickPerson(dialog: ReturnType<typeof within>, name: string) {
-  fireEvent.change(dialog.getByRole('combobox', { name: 'Find a person' }), { target: { value: name.slice(0, 3) } });
+  fireEvent.change(dialog.getByRole('combobox', { name: 'Person' }), { target: { value: name.slice(0, 3) } });
   fireEvent.click(await screen.findByRole('option', { name }));
 }
 
 describe('giving a qualification', () => {
-  it('gives one for an item, until a last day, and reads the lists again', async () => {
+  it('gives one for an item, until a last day, and shows it in its list with the focus on it', async () => {
     const posted = vi.fn((_: FakeRequest) => json({ ...ANNA_MICROSCOPE, id: 'q-new', valid_until: '2027-06-30' }, 201));
     const { api } = await open(world({ more: { 'POST /api/v1/plugins/products/equipment/qualifications': posted } }));
     const before = lists(api).length;
@@ -323,7 +323,11 @@ describe('giving a qualification', () => {
       valid_until: '2027-06-30',
     });
     expect(screen.queryByRole('dialog')).toBeNull();
-    await waitFor(() => expect(lists(api).length).toBeGreaterThanOrEqual(before + 2));
+    // On top of the list it belongs to, and the lists weren't read again for it.
+    const [first] = bodyRows(region('All qualifications'));
+    expect(cells(first as HTMLElement).slice(0, 3)).toEqual(['Anna', 'MicroscopeInstruments', 'until Jun 30, 2027']);
+    await waitFor(() => expect(first?.contains(document.activeElement)).toBe(true));
+    expect(lists(api).length).toBe(before);
   });
 
   it('with a mouse, takes the only item found with Enter, and a last day typed key by key', async () => {
@@ -405,7 +409,9 @@ describe('giving a qualification', () => {
     fireEvent.change(dialog.getByRole('combobox', { name: 'Qualified for' }), { target: { value: 'rt-instrument' } });
     fireEvent.click(dialog.getByRole('button', { name: 'Give' }));
     expect(await dialog.findByText('This person already has this qualification: change its end instead.')).toBeTruthy();
+    // What was entered is lost on the way there: the dialog asks once.
     fireEvent.click(dialog.getByRole('link', { name: 'Show it' }));
+    fireEvent.click(await dialog.findByRole('button', { name: 'Discard' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(view.location()).toBe('/o/a/equipment/qualifications?user=u-carol&target=rt-instrument&ended=1');
     expect(await region('All qualifications').findByText('Carol')).toBeTruthy();
@@ -515,6 +521,36 @@ describe('changing and removing one', () => {
       { valid_until: '2027-04-10' },
       { valid_until: null },
     ]);
+  });
+
+  it('moves one to the list it belongs to now, with the focus on it', async () => {
+    const { api } = await open(
+      world({
+        more: {
+          'PATCH /api/v1/plugins/products/equipment/qualifications/{qualification_id}': (request) =>
+            json({ ...ANNA_MICROSCOPE, ...(request.body as object), future_bookings: 0 }),
+        },
+      }),
+    );
+    await region('Ending in the next 30 days').findByText('Anna');
+    const before = lists(api).length;
+    const end = async (list: string, day: string) => {
+      const anna = region(list).getByText('Anna').closest('tr') as HTMLElement;
+      fireEvent.click(within(anna).getByRole('button', { name: 'Change the last day' }));
+      const dialog = within(await screen.findByRole('dialog', { name: 'Change the last day' }));
+      fireEvent.change(dialog.getByLabelText('Last day'), { target: { value: day } });
+      fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    };
+    await end('Ending in the next 30 days', '2027-12-31');
+    expect(region('Ending in the next 30 days').queryByText('Anna')).toBeNull();
+    const row = region('All qualifications').getByText('Anna').closest('tr') as HTMLElement;
+    await waitFor(() => expect(row.contains(document.activeElement)).toBe(true));
+    // One that ended yesterday is in neither, as those aren't shown: the line that says so has the focus.
+    await end('All qualifications', '2027-03-31');
+    expect(screen.queryByText('Anna')).toBeNull();
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Saved.'));
+    expect(lists(api).length).toBe(before);
   });
 
   it('counts several bookings in the plural, and gives an end back by leaving the day empty', async () => {

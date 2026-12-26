@@ -6,6 +6,7 @@
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import { useMemo, useState } from 'react';
+import type { PersonOut } from '../api/types';
 import { useI18n } from '../i18n/provider';
 import { FieldGroup } from '../ui/field';
 import { PersonAvatar } from '../ui/person-avatar';
@@ -37,6 +38,8 @@ export function PickedPerson(props: {
   /** Someone not to offer. */
   except?: string | null;
   search?(query: string, signal: AbortSignal): Promise<PeopleFound>;
+  /** For a page that says who it was. */
+  onPick?(person: PersonOut): void;
 }) {
   const { t } = useI18n();
   const { first = null, except, search } = props;
@@ -60,7 +63,10 @@ export function PickedPerson(props: {
       <PersonPicker
         label={picked ? props.other : props.label}
         exclude={exclude}
-        onPick={(person) => setPicked({ id: person.id, name: person.display_name })}
+        onPick={(person) => {
+          setPicked({ id: person.id, name: person.display_name });
+          props.onPick?.(person);
+        }}
         {...(search ? { search } : {})}
       />
     </FieldGroup>

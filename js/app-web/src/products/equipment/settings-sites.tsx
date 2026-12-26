@@ -1,14 +1,14 @@
 /**
- * The sites in Equipment's Settings (M10 spec §6.2, §6.3): the top groups of Equipment's tree in its order, added,
- * renamed, moved up and down among themselves, and removed when empty (the server refuses a site with entries in it
+ * The sites in Equipment's Settings (M10 spec §6.2, §6.3): the top groups of Equipment's tree in its order, added and
+ * renamed in a dialog, moved up and down among themselves, and removed when empty (the server refuses a site with entries in it
  * and says how many). A site's actions stay open while it moves, for the next step. What is inside a site is arranged
  * in the Catalogue.
  */
+import AddOutlined from '@mui/icons-material/AddOutlined';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import { useEffect, useRef, useState } from 'react';
 import { EntryActions } from '../../admin/entry-actions';
-import { useFocusLater } from '../../admin/list';
 import { formProblem } from '../../admin/refusal';
 import { unwrap } from '../../api/problems';
 import type { ApiState } from '../../api/use-api';
@@ -18,7 +18,8 @@ import { useClients } from '../../session/session';
 import { ConfirmButton } from '../../ui/confirm-button';
 import { Empty } from '../../ui/empty';
 import { Field } from '../../ui/field';
-import { Form } from '../../ui/form';
+import { useFocusRow } from '../../ui/focus-row';
+import { FormDialog } from '../../ui/form-dialog';
 import { Hint } from '../../ui/hint';
 import { Loaded } from '../../ui/loaded';
 import { Section, useStatus } from '../parts/section';
@@ -44,7 +45,7 @@ export function siteMove(
 
 /** The line of the site `id` in `list`. */
 function rowOf(list: HTMLUListElement | null, id: string): HTMLElement | null {
-  return list?.querySelector<HTMLElement>(`li[data-site="${CSS.escape(id)}"]`) ?? null;
+  return list?.querySelector<HTMLElement>(`li[data-row="${CSS.escape(id)}"]`) ?? null;
 }
 
 const labelOf = (data: FormData) => String(data.get('label') ?? '').trim();
@@ -53,13 +54,13 @@ export function SitesSection(props: { workspace: string; tree: ApiState<Equipmen
   const { t } = useI18n();
   const { library, products } = useClients();
   const status = useStatus();
-  const [renaming, setRenaming] = useState<string | null>(null);
-  const [added, setAdded] = useState(0);
+  /** The site being renamed, or a new one. */
+  const [editing, setEditing] = useState<EquipmentNode | 'new' | null>(null);
   const list = useRef<HTMLUListElement>(null);
-  const later = useFocusLater();
   /** The site just moved and the way it went, until the tree with it is there. */
   const [moved, setMoved] = useState<{ id: string; move: 'up' | 'down'; before: EquipmentTree | null } | null>(null);
   const { tree } = props;
+  const focusRow = useFocusRow(tree.data, status.line);
   const nodes = tree.data?.nodes ?? [];
   const sites = nodes.filter((node) => node.parentId === null && node.resourceId === null);
 
@@ -96,19 +97,19 @@ export function SitesSection(props: { workspace: string; tree: ApiState<Equipmen
   const add = async (data: FormData) => {
     const label = named(data);
     status.say(null);
-    await addGroup(library, props.workspace, null, label);
-    setAdded((value) => value + 1);
+    const made = await addGroup(library, props.workspace, null, label);
     status.say(t('app.equipment.settings.siteAdded', { name: label }));
     tree.reload();
+    focusRow(made.id);
   };
 
   const rename = async (site: EquipmentNode, data: FormData) => {
     const label = named(data);
     status.say(null);
     await renameGroup(library, site.id, label);
-    setRenaming(null);
-    status.say(t('app.equipment.settings.siteRenamed', { name: label }), true);
+    status.say(t('app.equipment.settings.siteRenamed', { name: label }));
     tree.reload();
+    focusRow(site.id);
   };
 
   const move = async (site: EquipmentNode, how: 'up' | 'down', place: { parent_id: null; position: number }) => {
@@ -119,12 +120,6 @@ export function SitesSection(props: { workspace: string; tree: ApiState<Equipmen
       false,
     );
     if (done) setMoved({ id: site.id, move: how, before });
-  };
-
-  /** Closes a site's form without a change: the focus goes back to the actions it was opened from. */
-  const keepName = (site: EquipmentNode) => {
-    setRenaming(null);
-    later(() => rowOf(list.current, site.id)?.querySelector<HTMLElement>('button[data-actions]')?.focus());
   };
 
   const siteLine = (site: EquipmentNode) => {
@@ -141,7 +136,7 @@ export function SitesSection(props: { workspace: string; tree: ApiState<Equipmen
           {name}
         </Box>
         <EntryActions name={name}>
-          <Button onClick={() => setRenaming(site.id)}>{t('app.equipment.settings.rename')}</Button>
+          <Button onClick={() => setEditing(site)}>{t('app.equipment.settings.rename')}</Button>
           <Button data-move="up" disabled={up === null} onClick={() => up && void move(site, 'up', up)}>
             {t('app.equipment.settings.moveUp')}
           </Button>
@@ -170,43 +165,35 @@ export function SitesSection(props: { workspace: string; tree: ApiState<Equipmen
         ) : (
           <Rows ref={list}>
             {sites.map((site) => (
-              <li key={site.id} data-site={site.id}>
-                {renaming === site.id ? (
-                  <Box sx={{ flex: '1 1 100%', pt: 0.5 }}>
-                    <Form
-                      label={t('app.equipment.settings.renameSite', { name: site.label ?? '' })}
-                      submit={t('app.save')}
-                      onSubmit={(data) => rename(site, data)}
-                      actions={<Button onClick={() => keepName(site)}>{t('app.cancel')}</Button>}
-                    >
-                      <Field
-                        name="label"
-                        label={t('app.equipment.settings.siteName')}
-                        defaultValue={site.label ?? ''}
-                        required
-                        // The form opens in place of the action that asked for it.
-                        autoFocus
-                      />
-                    </Form>
-                  </Box>
-                ) : (
-                  siteLine(site)
-                )}
+              <li key={site.id} data-row={site.id}>
+                {siteLine(site)}
               </li>
             ))}
           </Rows>
         )}
       </Loaded>
-      <Box sx={{ mt: 2.5 }}>
-        <Form
-          key={added}
-          label={t('app.equipment.settings.addSite')}
-          submit={t('app.equipment.settings.addSite')}
-          onSubmit={add}
+      <Button startIcon={<AddOutlined />} onClick={() => setEditing('new')} sx={{ mt: 2 }}>
+        {t('app.equipment.settings.addSite')}
+      </Button>
+      {editing && (
+        <FormDialog
+          title={
+            editing === 'new'
+              ? t('app.equipment.settings.addSite')
+              : t('app.equipment.settings.renameSite', { name: editing.label ?? '' })
+          }
+          submit={t(editing === 'new' ? 'app.equipment.settings.addSiteButton' : 'app.save')}
+          onSubmit={(data) => (editing === 'new' ? add(data) : rename(editing, data))}
+          onClose={() => setEditing(null)}
         >
-          <Field name="label" label={t('app.equipment.settings.newSite')} required />
-        </Form>
-      </Box>
+          <Field
+            name="label"
+            label={t('app.equipment.settings.siteName')}
+            defaultValue={editing === 'new' ? '' : (editing.label ?? '')}
+            required
+          />
+        </FormDialog>
+      )}
     </Section>
   );
 }
