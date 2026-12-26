@@ -29,6 +29,8 @@ export function CountryRegionFields(props: {
   nameCountry: string;
   nameRegion: string;
   guess?: boolean;
+  /** A country was chosen ('' for none). */
+  onCountry?(code: string): void;
 }) {
   const { t, tag } = useI18n();
   const { library } = useClients();
@@ -74,7 +76,10 @@ export function CountryRegionFields(props: {
             label={t('app.start.country')}
             options={countryOptions}
             value={chosen}
-            onChange={setCountry}
+            onChange={(code) => {
+              setCountry(code);
+              props.onCountry?.(code);
+            }}
           />
           {chosen && regionOptions.length > 1 && !keepRegion && (
             <SelectField

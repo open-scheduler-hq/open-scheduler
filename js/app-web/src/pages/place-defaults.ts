@@ -27,6 +27,20 @@ export function localeRegion(tag: string): string | null {
   }
 }
 
+/** Büsingen, a German village inside Switzerland, whose clocks are Berlin's: else Germany would have two zones. */
+const EXCLAVE = 'Europe/Busingen';
+
+/** The time zone of a country that has one, or null: it has several, none is chosen, or this browser can't say. */
+export function zoneOfCountry(code: string): string | null {
+  try {
+    const locale = new Intl.Locale(`und-${code}`) as Intl.Locale & { getTimeZones?(): string[] | undefined };
+    const zones = (locale.getTimeZones?.() ?? []).filter((zone) => zone !== EXCLAVE);
+    return zones.length === 1 ? (zones[0] ?? null) : null;
+  } catch {
+    return null;
+  }
+}
+
 export interface Place {
   zone: string | null;
   region: string | null;

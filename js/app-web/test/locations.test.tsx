@@ -55,6 +55,39 @@ describe('locations', () => {
     expect(headings.map((heading) => heading.textContent)).toEqual(['Berlin', 'Munich']);
     expect(within(rowOf('Berlin')).getByText('3 people')).toBeTruthy();
     expect(within(rowOf('Berlin')).getByText(/Europe\/Berlin/)).toBeTruthy();
+    // Whose public holidays: by the region's name, not its code.
+    expect(await within(rowOf('Munich')).findByText('Public holidays: Germany, Bayern')).toBeTruthy();
+  });
+
+  it('says that a location without a country has no public holidays', async () => {
+    const more = {
+      [`GET ${LOCATIONS_PATH}`]: () =>
+        json({ items: [locationOut('loc-sea', 'At sea', { country: null, region: null })] }),
+    };
+    renderApp('/o/a/locations', world(WRITER, more));
+    await screen.findByRole('heading', { level: 2, name: 'At sea' });
+    expect(within(rowOf('At sea')).getByText('No public holidays')).toBeTruthy();
+  });
+
+  it('sets the time zone of a new location by its country, where that has one, until it is chosen', async () => {
+    renderApp(
+      '/o/a/locations',
+      world(WRITER, { 'GET /api/v1/holidays/countries': () => json([{ code: 'AT' }, { code: 'JP' }, { code: 'US' }]) }),
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a location' }));
+    const form = within(screen.getByRole('form', { name: 'Add a location' }));
+    const country = await form.findByRole('combobox', { name: 'Country (public holidays)' });
+    const zone = () => (form.getByRole('combobox', { name: 'Time zone' }) as HTMLSelectElement).value;
+    const before = zone();
+    fireEvent.change(country, { target: { value: 'US' } });
+    expect(zone()).toBe(before); // several: the person chooses
+    fireEvent.change(country, { target: { value: 'JP' } });
+    expect(zone()).toBe('Asia/Tokyo');
+    fireEvent.change(country, { target: { value: 'US' } });
+    expect(zone()).toBe(before); // Tokyo's was only Japan's
+    fireEvent.change(form.getByRole('combobox', { name: 'Time zone' }), { target: { value: 'Europe/Rome' } });
+    fireEvent.change(country, { target: { value: 'AT' } });
+    expect(zone()).toBe('Europe/Rome');
   });
 
   it('adds a location: name, country, region, time zone, an office week', async () => {

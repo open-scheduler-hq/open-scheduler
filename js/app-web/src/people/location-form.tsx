@@ -4,11 +4,13 @@
  * what changed.
  */
 import Button from '@mui/material/Button';
+import { useState } from 'react';
 import { ExceptionsEditor, exceptionsOf, normalExceptions } from '../admin/exceptions-editor';
 import { TimeZoneField } from '../admin/time-zone';
 import { normalWeeks, OFFICE_WEEK, WeekEditor, weeksOf } from '../admin/week-editor';
 import type { LocationIn, LocationOut, LocationPatch } from '../api/types';
 import { useI18n } from '../i18n/provider';
+import { zoneOfCountry } from '../pages/place-defaults';
 import { CountryRegionFields } from '../ui/country-region';
 import { Field } from '../ui/field';
 import { Form } from '../ui/form';
@@ -53,6 +55,9 @@ export function LocationForm(props: {
 }) {
   const { t } = useI18n();
   const { location } = props;
+  // A new location's zone follows its country until it is chosen itself.
+  const [zone, setZone] = useState(location?.time_zone ?? props.zone);
+  const [chosen, setChosen] = useState(location !== undefined);
   return (
     <Form
       label={props.label}
@@ -67,11 +72,16 @@ export function LocationForm(props: {
         nameCountry="country"
         nameRegion="region"
         guess={!location}
+        onCountry={(code) => {
+          if (!chosen) setZone(zoneOfCountry(code) ?? props.zone);
+        }}
       />
       <TimeZoneField
+        key={zone}
         name="time_zone"
         label={t('app.start.timeZone')}
-        defaultValue={location?.time_zone ?? props.zone}
+        defaultValue={zone}
+        onChange={() => setChosen(true)}
       />
       <WeekEditor name="weeks" defaultValue={location?.weeks ?? [OFFICE_WEEK]} />
       <ExceptionsEditor defaultValue={location?.days_off ?? []} />

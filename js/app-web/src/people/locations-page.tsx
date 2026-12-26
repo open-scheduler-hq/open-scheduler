@@ -34,7 +34,7 @@ export function LocationsPage() {
   const { t, tag, translator } = useI18n();
   const { org = '' } = useParams();
   usePlugins(org);
-  const { products } = useClients();
+  const { library, products } = useClients();
   const directory = useDirectory();
   const writing = canWriteLocations(directory);
   const read = useApi((signal) => unwrap(products.GET('/v1/plugins/products/locations', { signal })), [products]);
@@ -44,6 +44,20 @@ export function LocationsPage() {
   const locations = [...(read.data?.items ?? [])].sort((a, b) => a.position - b.position);
   const zone = locations[0]?.time_zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const countries = new Intl.DisplayNames([tag], { type: 'region' });
+  const withRegions = [...new Set(locations.flatMap((each) => (each.country && each.region ? [each.country] : [])))];
+  /** The regions' names, by country and code; a code stands for itself until they are read, or when they can't be. */
+  const regions = useApi(
+    async (signal) => {
+      const read = withRegions.map(async (code) => {
+        const found = await unwrap(
+          library.GET('/v1/holidays/countries/{code}', { params: { path: { code } }, signal }),
+        );
+        return found.regions.map((region): [string, string] => [`${code} ${region.code}`, region.name]);
+      });
+      return new Map((await Promise.all(read)).flat());
+    },
+    [library, withRegions.join(' ')],
+  );
 
   // The arrow just pressed: a row that is moved in the page loses the focus, and it is pressed again to move on.
   const list = useRef<HTMLUListElement>(null);
@@ -93,10 +107,11 @@ export function LocationsPage() {
       void move(location, down ? index + 1 : index - 1);
     },
   });
-  const place = (location: LocationOut) =>
-    [location.country ? countries.of(location.country) : null, location.region, location.time_zone]
-      .filter(Boolean)
-      .join(' · ');
+  const holidays = ({ country, region }: LocationOut) => {
+    if (!country) return t('app.locations.noHolidays');
+    const place = [countries.of(country) ?? country, region && (regions.data?.get(`${country} ${region}`) ?? region)];
+    return t('app.locations.holidays', { place: place.filter(Boolean).join(', ') });
+  };
 
   return (
     <Page
@@ -146,8 +161,13 @@ export function LocationsPage() {
                       {location.name}
                     </Typography>
                     <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-                      {place(location)}
+                      {holidays(location)}
                     </Typography>
+                    {location.time_zone && (
+                      <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                        {t('app.locations.zone', { zone: location.time_zone.replaceAll('_', ' ') })}
+                      </Typography>
+                    )}
                     <Typography variant="body2" sx={{ color: 'text.secondary' }}>
                       {t('app.locations.people', { count: location.people })}
                     </Typography>
