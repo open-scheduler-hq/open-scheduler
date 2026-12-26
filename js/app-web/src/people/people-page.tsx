@@ -236,6 +236,10 @@ export function PeoplePage() {
   );
   const narrowed = Boolean(query || team || jobRole || location);
   const holds = useHolds(paged.items, narrowed);
+  // The title's buttons come together, once it's known whether adding is one of them: it stands first, and would push
+  // the others away from who is about to press them.
+  const [read, setRead] = useState(false);
+  if (!read && !paged.loading) setRead(true);
   const [result, setResult] = useState<Invited | null>(null);
   const [sending, setSending] = useState(false);
   const arrived = (useLocation().state as { note?: unknown } | null)?.note;
@@ -284,7 +288,8 @@ export function PeoplePage() {
       title={t('app.people.title')}
       wide
       actions={
-        managing && (
+        managing &&
+        read && (
           <>
             {holds && add}
             <Button component={Link} to={`${base}/people/import`} startIcon={<UploadFileOutlined />}>

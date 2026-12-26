@@ -70,6 +70,31 @@ describe('the People list', () => {
     );
   });
 
+  it('shows a manager’s buttons together once the people are read, so none moves away from a finger', async () => {
+    let answer = (_people: (typeof ANA)[]) => {};
+    const api = peopleWorld({
+      can: MANAGER,
+      more: {
+        'GET /api/v1/plugins/products/people': () =>
+          new Promise<Response>((resolve) => {
+            answer = (people) => resolve(json({ items: people, next_cursor: null }));
+          }),
+      },
+    });
+    renderApp('/o/a/people', api);
+    await screen.findByRole('searchbox', { name: 'Search people' });
+    // The invitations are asked for once the manager's rights are known: the buttons could be there now.
+    await waitFor(() => expect(api.requests.some((request) => /invitations$/.test(request.path))).toBe(true));
+    const buttons = () =>
+      ['Add a person', 'Import CSV', 'Teams, job roles and skills'].filter((name) =>
+        screen.queryByRole('link', { name }),
+      );
+    expect(buttons()).toEqual([]);
+    await act(async () => answer([ANA]));
+    await rowOf('Ana');
+    expect(buttons()).toHaveLength(3);
+  });
+
   it('sends its search and filters', async () => {
     const api = peopleWorld({ people: [ANA] });
     renderApp('/o/a/people', api);
