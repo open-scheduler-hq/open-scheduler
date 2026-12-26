@@ -519,6 +519,9 @@ describe('editing a project', () => {
     const api = planner({ plan: { projects: [projectOut(old, 'c-acme', APOLLO_BUDGET)] } });
     await open('bt-apollo', api);
     expect(screen.getByText('This project is archived: it takes no new allocations.')).toBeTruthy();
+    // Its status says so too, not what it was before.
+    const status = screen.getByText('Status', { selector: 'dt' }).nextElementSibling;
+    expect(status?.textContent).toBe('Archived');
     fireEvent.click(screen.getByRole('button', { name: 'Restore the project' }));
     expect(await screen.findByText('Restored.')).toBeTruthy();
     expect(patches(api)).toEqual([['/api/v1/plugins/products/planning/projects/bt-apollo', { archived: false }]]);

@@ -8,15 +8,16 @@ import CircularProgress from '@mui/material/CircularProgress';
 import { styled } from '@mui/material/styles';
 import { useI18n } from '../../i18n/provider';
 import { Tag } from '../../ui/tag';
-import type { ProjectStatus } from './data';
+import type { PlanningProject } from './data';
 
 /** Allocations under each other in one cell or line, without bullets. */
 export const Plain = styled('ul')({ display: 'grid', gap: 4, margin: 0, padding: 0, listStyle: 'none' });
 
-/** Whether a project is tentative, active or done. */
-export function ProjectState(props: { status: ProjectStatus }) {
+/** Whether a project is tentative, active or done; an archived one is that, whatever it was before. */
+export function ProjectState(props: { project: Pick<PlanningProject, 'status' | 'archived'> }) {
   const { t } = useI18n();
-  const { status } = props;
+  const { status, archived } = props.project;
+  if (archived) return <Tag>{t('app.planning.shared.status.archived')}</Tag>;
   const tones = { tentative: { tone: 'warning' }, active: { tone: 'success' }, done: {} } as const;
   return <Tag {...tones[status]}>{t(`app.planning.shared.status.${status}`)}</Tag>;
 }

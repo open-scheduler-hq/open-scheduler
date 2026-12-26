@@ -129,7 +129,7 @@ function ProjectList(props: ProjectsViewProps) {
     {
       key: 'status',
       label: t('app.planning.project.status'),
-      cell: (project: PlanningProject) => <ProjectState status={project.status} />,
+      cell: (project: PlanningProject) => <ProjectState project={project} />,
     },
     {
       key: 'dates',

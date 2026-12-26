@@ -2779,6 +2779,7 @@
   "app.planning.shared.status.tentative": "Vorläufig",
   "app.planning.shared.status.active": "Aktiv",
   "app.planning.shared.status.done": "Abgeschlossen",
+  "app.planning.shared.status.archived": "Archiviert",
   "app.planning.shared.project": "Projekt",
   "app.planning.shared.client": "Kunde",
   "app.planning.shared.noClient": "Kein Kunde",

@@ -130,7 +130,7 @@ export function ProjectView(props: ProjectsViewProps & { id: string; waiting: bo
           <div>
             <dt>{t('app.planning.project.status')}</dt>
             <dd>
-              <ProjectState status={project.status} />
+              <ProjectState project={project} />
             </dd>
           </div>
           <div>

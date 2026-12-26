@@ -166,6 +166,9 @@ describe('the list', () => {
     const list = archived.nextElementSibling as HTMLElement;
     expect(within(list).getByRole('link', { name: 'Old' })).toBeTruthy();
     expect(screen.getAllByRole('link', { name: 'Old' })).toHaveLength(1);
+    // Its state is that it's archived, whatever it was before.
+    expect(cell('bt-old', 'Status')).toBe('Archived');
+    expect(cell('bt-apollo', 'Status')).toBe('Active');
   });
 
   it('says when there are no projects', async () => {

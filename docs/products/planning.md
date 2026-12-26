@@ -162,12 +162,11 @@ A team member sees the plan and their own My schedule, and can't allocate.
   says what comes next: "Next: Website relaunch, from Monday, March 8."
 - **A project's page** shows its client, status, days, budget used and left, "Who's on it" with their allocations,
   and "Hours by week". Planners plan someone on it with "New allocation", and edit and archive it there. An archived
-  project takes no new allocations and keeps its old ones. An allocation's own page shows its times in the plan's time
+  project says "Archived" as its status, takes no new allocations and keeps its old ones. An allocation's own page shows its times in the plan's time
   zone, whoever reads it.
 - **Reports** cover this or the last month or quarter, this year, the next month or quarter, or any dates you choose, at
-  most 400 days. They count by week up to a quarter and by month beyond. A team's or job role's
-  utilization is its people's planned time over their working time. Open roles aren't anyone's time, so they aren't in
-  utilization.
+  most 400 days. They count by week up to a quarter and by month beyond. A team's or job role's utilization is its
+  people's planned time over their working time. Open roles aren't anyone's time, so they aren't in utilization.
 
 ![A project's page: the budget used and left, who's on it, and the hours planned by week](../images/products/planning-project.png)
 
