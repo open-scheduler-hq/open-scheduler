@@ -1,9 +1,9 @@
 /**
  * Leave's Team calendar (M10 spec §5.3): who is off today, and everyone's leave on the timeline, by month at first, in
  * the company's zone. A phone gets the timeline too, under the list. Drawing on it asks with Leave's own form, which
- * says the working days and records leave for the person drawn on, never for whoever draws. The toolbar's Subscribe is
- * the ICS plugin's; it has no Utilization, which is Planning's (§7.2). While nobody is in People, the page says so
- * instead, with the way to add people.
+ * says the working days and records leave for the person drawn on, never for whoever draws; who may not record leave
+ * for others draws on their own row only. The toolbar's Subscribe is the ICS plugin's; it has no Utilization, which is
+ * Planning's (§7.2). While nobody is in People, the page says so instead, with the way to add people.
  */
 import AddOutlined from '@mui/icons-material/AddOutlined';
 import Box from '@mui/material/Box';
@@ -103,6 +103,12 @@ function Calendar(
     event.preventDefault();
     if (!mayAsk(data)) return;
     const { resources, start, end } = event.detail;
+    // Someone else's row is theirs: a form opened from it would ask for the reader's own leave.
+    if (!data.can.bookOthers && resources[0] !== data.own?.id) {
+      setNote(t('app.leave.calendar.onlyOwn', { name: data.own?.name ?? '' }));
+      return;
+    }
+    setNote(null);
     // A double click names an instant: the day it's in.
     const last = end > start ? end : new Date(start.getTime() + 1);
     const days = daysOf(start.toISOString(), last.toISOString(), data.zone);

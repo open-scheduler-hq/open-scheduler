@@ -2075,6 +2075,7 @@
   "app.leave.calendar.nobodyHint": "Niemand aus Ihrer Organisation ist abwesend.",
   "app.leave.calendar.away": "{name}, {type}",
   "app.leave.calendar.awayUntil": "{name}, {type}, bis {day}",
+  "app.leave.calendar.onlyOwn": "Abwesenheiten für andere trägt nur die Personalabteilung ein. Ihre eigene Zeile ist „{name}“.",
   "app.leave.calendar.addPeople": "Fügen Sie die Personen hinzu, die hier arbeiten. Dann sehen Sie hier, wer wann abwesend ist.",
   "app.leave.calendar.hrAddsPeople": "Sobald die Personalabteilung die Personen hinzugefügt hat, die hier arbeiten, zeigt dieser Kalender, wer wann abwesend ist.",
   "app.leave.privateLabel": "Abwesend",

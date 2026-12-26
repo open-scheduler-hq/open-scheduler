@@ -174,13 +174,21 @@ describe('the timeline', () => {
     expect((dialog.getByLabelText('Last day') as HTMLInputElement).value).toBe('2027-01-19');
   });
 
-  it('asks for the person themself when they may not book for the one drawn on', async () => {
+  it.each([
+    ['drawing', '2027-01-20T23:00:00Z'],
+    ['a double click', '2027-01-18T23:00:00Z'],
+  ])('opens nothing for %s on a colleague’s row, and says whose row is one’s own', async (_, end) => {
     renderApp('/o/a/leave/calendar', world());
     await screen.findByTestId('timeline');
-    draw('p-ben', '2027-01-18T23:00:00Z', '2027-01-20T23:00:00Z');
+    expect(draw('p-ben', '2027-01-18T23:00:00Z', end).defaultPrevented).toBe(true);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByText('Only HR records leave for others. Your own row is “Alice”.')).toBeTruthy();
+    // On one's own row the form opens, and the note goes.
+    draw('p-alice', '2027-01-18T23:00:00Z', end);
     const dialog = within(await screen.findByRole('dialog'));
     expect(dialog.queryByLabelText('For')).toBeNull();
     expect((dialog.getByLabelText('First day') as HTMLInputElement).value).toBe('2027-01-19');
+    expect(screen.queryByText(/Only HR records leave/)).toBeNull();
   });
 
   it('opens no form for someone who isn’t in People and can’t record for others, and says why', async () => {

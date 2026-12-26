@@ -2075,6 +2075,7 @@
   "app.leave.calendar.nobodyHint": "Nobody from your organization is away.",
   "app.leave.calendar.away": "{name}, {type}",
   "app.leave.calendar.awayUntil": "{name}, {type}, until {day}",
+  "app.leave.calendar.onlyOwn": "Only HR records leave for others. Your own row is “{name}”.",
   "app.leave.calendar.addPeople": "Add the people who work here to see who is away and when.",
   "app.leave.calendar.hrAddsPeople": "Once HR has added the people who work here, this calendar shows who is away and when.",
   "app.leave.privateLabel": "Away",
