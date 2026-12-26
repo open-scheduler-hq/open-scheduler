@@ -738,8 +738,8 @@ its roles stay, and it can be added again. **People**:
 
 - **Webhooks**: a webhook's URL, events (every event, all of a kind's or single ones), workspaces (every one or those
   chosen), private details or not, and whether it's on. Its "Signing secret" is shown once, when it's made, and again
-  only when "Rotate the secret" makes a new one; the page keeps it nowhere. "Send a ping" tries the receiver out, and
-  the recent attempts show below.
+  only when "Rotate the secret" makes a new one; the page keeps it nowhere. "Send a ping" tries the receiver out and
+  says how it went; the recent attempts show below. The list says for each webhook how its last delivery went.
 - **AI**: whether the organization uses the instance's key, its own or none, what AI may do there, and its use (see
   [AI](#ai)).
 - **Plugins**: each plugin the server runs, its version and what it adds (permissions, field types, rule kinds,

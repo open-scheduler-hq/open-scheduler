@@ -142,6 +142,13 @@ describe('the events a webhook sends', () => {
     expect(screen.queryByRole('group', { name: 'Resources' })).toBeNull();
   });
 
+  it('begins with what most webhooks are for: bookings', async () => {
+    show();
+    await screen.findByLabelText('Every event');
+    const folds = screen.getAllByRole('button').filter((button) => button.hasAttribute('aria-expanded'));
+    expect(folds.map((fold) => fold.textContent)).toEqual(['Bookings', 'Resources']);
+  });
+
   it('names a kind once: on what folds it', async () => {
     show({ events: ['booking.created'], workspaces: [] });
     await screen.findByRole('group', { name: 'Bookings' });

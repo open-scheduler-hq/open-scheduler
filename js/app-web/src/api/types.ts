@@ -53,6 +53,7 @@ export type CalendarIn = Library['CalendarIn'];
 export type CalendarPatch = Library['CalendarPatch'];
 export type WeekPatternIn = Library['WeekPatternIn'];
 export type WorkingTimeOut = Library['WorkingTimeOut'];
+export type WebhookAttemptOut = Library['WebhookAttemptOut'];
 export type WebhookOut = Library['WebhookOut'];
 export type EventTypeOut = Library['EventTypeOut'];
 export type PluginOut = Library['PluginOut'];

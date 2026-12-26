@@ -44,9 +44,15 @@ interface Kind {
   actions: string[];
 }
 
+/** What most webhooks are for, first; the library lists its kinds by name. */
+const FIRST = ['booking', 'series'];
+const placeOf = (type: EventTypeOut) => (FIRST.includes(type.kind) ? FIRST.indexOf(type.kind) : FIRST.length);
+
 /** The kinds the library lists, then those only saved patterns name; each with its actions, saved ones added. */
 function kindsOf(types: readonly EventTypeOut[], stored: readonly string[]): Kind[] {
-  const kinds: Kind[] = types.map((type) => ({ kind: type.kind, actions: [...type.actions] }));
+  const kinds: Kind[] = [...types]
+    .sort((a, b) => placeOf(a) - placeOf(b))
+    .map((type) => ({ kind: type.kind, actions: [...type.actions] }));
   for (const pattern of stored) {
     if (pattern === '*') continue;
     const { kind, action } = split(pattern);

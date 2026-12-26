@@ -5,7 +5,7 @@
  */
 
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { adminApi, keptBeyondThePage, sent, workspaceOut } from './admin';
 import { wayBack } from './back';
 import { type Handler, json, refused } from './fake-api';
@@ -80,11 +80,15 @@ function api(routes: Record<string, Handler> = {}) {
 
 function cells(url: string): (string | null)[] {
   const row = screen.getByRole('link', { name: url }).closest('tr') as HTMLElement;
-  return [...row.querySelectorAll('td')].slice(0, 5).map((cell) => cell.textContent);
+  return [...row.querySelectorAll('td')].slice(0, 4).map((cell) => cell.textContent);
 }
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe('the webhooks in the admin area', () => {
-  it('lists each with a summary of its events, workspaces, private details and whether it’s on', async () => {
+  it('lists each with a summary of its events, workspaces and private details', async () => {
     renderApp('/o/a/admin/webhooks', api());
     await screen.findByRole('link', { name: 'https://lab.example/in' });
     expect(cells('https://hooks.example/os')).toEqual([
@@ -92,19 +96,45 @@ describe('the webhooks in the admin area', () => {
       'Bookings, Resources',
       'Every workspace',
       'No',
-      'Yes',
     ]);
-    expect(cells('https://lab.example/in')).toEqual([
-      'https://lab.example/in',
-      'Every event',
-      '2 workspaces',
-      'Yes',
-      'No',
-    ]);
+    expect(cells('https://lab.example/in')).toEqual(['https://lab.example/in', 'Every event', '2 workspaces', 'Yes']);
     expect(screen.getByRole('link', { name: 'https://hooks.example/os' }).getAttribute('href')).toBe(
       '/o/a/admin/webhooks/h-1',
     );
     expect(screen.getByRole('link', { name: 'New webhook' }).getAttribute('href')).toBe('/o/a/admin/webhooks/new');
+  });
+
+  it('says of each how its last delivery went, that nothing was sent yet, or that it is off', async () => {
+    const minutes = (n: number) => new Date(Date.now() - n * 60_000).toISOString();
+    const fake = api({
+      'GET /api/v1/webhooks': () =>
+        json({
+          items: [
+            ALL,
+            { ...ALL, id: 'h-2', url: 'https://failing.example/in' },
+            { ...ALL, id: 'h-3', url: 'https://new.example/in' },
+            { ...LIMITED, id: 'h-4' },
+          ],
+          next_cursor: null,
+        }),
+      'GET /api/v1/webhooks/{webhook_id}/attempts': (request) => {
+        const last: Record<string, unknown[]> = {
+          'h-1': [attempt({ attempted_at: minutes(5) })],
+          'h-2': [attempt({ attempted_at: minutes(3), succeeded: false, status_code: 404 })],
+        };
+        return json({ items: last[request.params.webhook_id as string] ?? [], next_cursor: null });
+      },
+    });
+    renderApp('/o/a/admin/webhooks', fake);
+    const last = (url: string) =>
+      screen.getByRole('link', { name: url }).closest('tr')?.querySelectorAll('td')[4]?.textContent;
+    await screen.findByRole('link', { name: ALL.url });
+    await waitFor(() => expect(last(ALL.url)).toBe('Delivered 5 minutes ago'));
+    await waitFor(() => expect(last('https://failing.example/in')).toBe('Failed 3 minutes ago404'));
+    await waitFor(() => expect(last('https://new.example/in')).toBe('Nothing sent yet.'));
+    expect(last(LIMITED.url)).toBe('Switched off');
+    const reads = sent(fake.requests, 'GET', '/api/v1/webhooks/h-1/attempts');
+    expect(reads.map((read) => read.query.get('limit'))).toEqual(['1']);
   });
 
   it('deletes one from its row', async () => {
@@ -209,9 +239,39 @@ describe('the webhooks in the admin area', () => {
       'POST /api/v1/webhooks/{webhook_id}/ping': () => json({ message_id: 'm-ping' }, 202),
     });
     renderApp('/o/a/admin/webhooks/h-1', fake);
-    fireEvent.click(await screen.findByRole('button', { name: 'Send a ping' }));
-    expect(await screen.findByText('A ping is on its way; it shows below in a moment.')).toBeTruthy();
+    const ping = await screen.findByRole('button', { name: 'Send a ping' });
+    fireEvent.click(ping);
+    const said = await screen.findByText('A ping is on its way; it shows below in a moment.');
+    // Said over the attempts, right under the button: not at the top of the page, a screen away.
+    expect(said.closest('section')?.previousElementSibling).toBe(ping.closest('section'));
     expect(sent(fake.requests, 'POST', '/api/v1/webhooks/h-1/ping')).toHaveLength(1);
+  });
+
+  it('reads the attempts until the ping it sent is among them', async () => {
+    let reads = 0;
+    let pinged = 0;
+    const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView');
+    const fake = api({
+      'POST /api/v1/webhooks/{webhook_id}/ping': () => {
+        pinged = reads;
+        return json({ message_id: 'm-ping' }, 202);
+      },
+      // The delivery is a job: it takes a moment.
+      'GET /api/v1/webhooks/{webhook_id}/attempts': () => {
+        reads += 1;
+        const there = pinged > 0 && reads >= pinged + 2;
+        return json({ items: there ? [attempt({ message_id: 'm-ping', type: 'ping' })] : [], next_cursor: null });
+      },
+    });
+    renderApp('/o/a/admin/webhooks/h-1', fake);
+    await screen.findByText('Nothing sent yet.');
+    fireEvent.click(await screen.findByRole('button', { name: 'Send a ping' }));
+    const row = (await screen.findByText('ping', { selector: 'td *, td' }, { timeout: 4000 })).closest('tr');
+    await waitFor(() => expect(scrolled.mock.contexts).toContain(row));
+    expect(screen.getByText('The ping was delivered.')).toBeTruthy();
+    const after = reads;
+    await new Promise((resolve) => setTimeout(resolve, 1300));
+    expect(reads).toBe(after); // and no longer
   });
 
   it('rotates the secret only once asked, and shows the new one', async () => {

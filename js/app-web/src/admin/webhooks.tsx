@@ -1,16 +1,17 @@
 /**
- * The webhooks in the admin area (`/o/<id>/admin/webhooks`): the list with a summary
- * of each (its events, workspaces, private details, whether it's on) and Delete; a new one, whose signing secret shows
- * once and is held only by the page; a webhook's page that sends only what changed (never a secret), sends a ping,
- * rotates the secret once asked, and lists the recent attempts.
+ * The webhooks in the admin area (`/o/<id>/admin/webhooks`): the list with a summary of each (its events, workspaces,
+ * private details, how its last delivery went or that it's off) and Delete; a new one, whose signing secret shows once
+ * and is held only by the page; a webhook's page that sends only what changed (never a secret), sends a ping and says
+ * how it went, rotates the secret once asked, and lists the recent attempts.
  */
 import Button from '@mui/material/Button';
 import { styled } from '@mui/material/styles';
+import Typography from '@mui/material/Typography';
 import type { Problem } from '@open-scheduler/core';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { ApiProblem, problemOf, unwrap } from '../api/problems';
-import type { EventTypeOut, WebhookOut } from '../api/types';
+import type { EventTypeOut, WebhookAttemptOut, WebhookOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { usePaged } from '../api/use-paged';
 import { useI18n } from '../i18n/provider';
@@ -27,6 +28,7 @@ import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
 import { ListCell, ListRow, ListTable } from '../ui/table';
 import { Tag } from '../ui/tag';
+import { timeAgo } from '../ui/when';
 import { readCatalog } from './catalog';
 import { EventPicker, patternsOf, useEventNames } from './event-picker';
 import { AdminList, focusAfterRow, Lead, RowRefusal, rowIn, useFocusLater } from './list';
@@ -145,6 +147,48 @@ function WebhookFields(props: {
   );
 }
 
+/** What a delivery came to: the answer's status, or why there was none. */
+const resultOf = (row: WebhookAttemptOut) => String(row.status_code ?? row.error ?? '');
+
+/** An address is one long word: without a width of its own its column would be a few letters wide. */
+const Address = styled(Link)({ display: 'inline-block', minWidth: '9rem' });
+
+/** How a webhook's last delivery went; nothing while it is read, or when it can't be: its page says more. */
+function LastAttempt(props: { webhookId: string }) {
+  const { t, tag, zone } = useI18n();
+  const { library } = useClients();
+  const read = useApi(
+    (signal) =>
+      unwrap(
+        library.GET('/v1/webhooks/{webhook_id}/attempts', {
+          params: { path: { webhook_id: props.webhookId }, query: { limit: 1 } },
+          signal,
+        }),
+      ),
+    [library, props.webhookId],
+  );
+  if (!read.data) return null;
+  const [last] = read.data.items;
+  if (!last) return t('app.webhooks.noAttempts');
+  const ago = timeAgo(last.attempted_at, tag, zone);
+  if (last.succeeded)
+    return (
+      <Tag wrap tone="success">
+        {t('app.webhooks.lastDelivered', { ago })}
+      </Tag>
+    );
+  return (
+    <>
+      <Tag wrap tone="error">
+        {t('app.webhooks.lastFailed', { ago })}
+      </Tag>
+      <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.25, overflowWrap: 'anywhere' }}>
+        {resultOf(last)}
+      </Typography>
+    </>
+  );
+}
+
 export function WebhooksPage() {
   const { t, translator } = useI18n();
   const { library } = useClients();
@@ -210,7 +254,7 @@ export function WebhooksPage() {
               {
                 key: 'url',
                 label: t('app.webhooks.url'),
-                cell: (webhook) => <Link to={`/o/${org}/admin/webhooks/${webhook.id}`}>{webhook.url}</Link>,
+                cell: (webhook) => <Address to={`/o/${org}/admin/webhooks/${webhook.id}`}>{webhook.url}</Address>,
               },
               { key: 'events', label: t('app.webhooks.events'), cell: events },
               {
@@ -227,9 +271,10 @@ export function WebhooksPage() {
                 cell: (webhook) => t(webhook.include_private ? 'app.yes' : 'app.no'),
               },
               {
-                key: 'active',
-                label: t('app.webhooks.active'),
-                cell: (webhook) => t(webhook.active ? 'app.yes' : 'app.no'),
+                key: 'last',
+                label: t('app.webhooks.last'),
+                cell: (webhook) =>
+                  webhook.active ? <LastAttempt webhookId={webhook.id} /> : <Tag wrap>{t('app.webhooks.off')}</Tag>,
               },
             ]}
             actions={(webhook) => (
@@ -293,7 +338,12 @@ export function NewWebhookPage() {
   );
 }
 
-function Attempts(props: { webhookId: string; revision: number }) {
+/** How often, and how many times, the page looks for the ping it sent: its delivery is a job, done in a moment. */
+const PING_POLL = 1000;
+const PING_TRIES = 15;
+
+/** `awaited`: the message of a ping just sent; it is looked for until it is among the attempts, which then show it. */
+function Attempts(props: { webhookId: string; awaited: string | null }) {
   const { t, tag, zone } = useI18n();
   const { library } = useClients();
   const paged = usePaged(
@@ -307,13 +357,55 @@ function Attempts(props: { webhookId: string; revision: number }) {
           signal,
         }),
       ),
-    [library, props.webhookId, props.revision],
+    [library, props.webhookId],
     (row) => row.id,
   );
   const when = new Intl.DateTimeFormat(tag, { dateStyle: 'medium', timeStyle: 'medium', timeZone: zone });
+  const { awaited, webhookId } = props;
+  // A new function each time it is rendered: the search for the ping is not to start again for that.
+  const reload = useRef(paged.reload);
+  reload.current = paged.reload;
+  const ping = awaited === null ? undefined : paged.items?.find((row) => row.message_id === awaited);
+  const arrived = useRef<HTMLTableRowElement>(null);
+
+  // Looked for aside, so that the table isn't emptied each time: it is read again once the ping is there.
+  useEffect(() => {
+    if (awaited === null) return;
+    const gone = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const look = async (left: number) => {
+      const params = { path: { webhook_id: webhookId }, query: { limit: ATTEMPTS_PAGE } };
+      const there = await unwrap(
+        library.GET('/v1/webhooks/{webhook_id}/attempts', { params, signal: gone.signal }),
+      ).then(
+        (page) => page.items.some((row) => row.message_id === awaited),
+        () => true, // the table's own read says why it can't be read
+      );
+      if (gone.signal.aborted) return;
+      if (there) reload.current();
+      else if (left > 1) timer = setTimeout(() => void look(left - 1), PING_POLL);
+    };
+    void look(PING_TRIES);
+    return () => {
+      gone.abort();
+      clearTimeout(timer);
+    };
+  }, [awaited, webhookId, library]);
+
+  const shown = ping !== undefined;
+  useEffect(() => {
+    if (shown) arrived.current?.scrollIntoView({ block: 'nearest' });
+  }, [shown]);
+
+  const said = () => {
+    if (awaited === null) return null;
+    if (!ping) return t('app.webhooks.pinged');
+    return ping.succeeded ? t('app.webhooks.pingDelivered') : t('app.webhooks.pingFailed', { result: resultOf(ping) });
+  };
 
   return (
     <Part title={t('app.webhooks.attempts')}>
+      <StatusLine>{said()}</StatusLine>
       <Lead>
         <Button onClick={paged.reload} disabled={paged.loading}>
           {t('app.webhooks.reload')}
@@ -331,13 +423,13 @@ function Attempts(props: { webhookId: string; revision: number }) {
             }))}
           >
             {(paged.items ?? []).map((row) => (
-              <ListRow key={row.id}>
+              <ListRow key={row.id} ref={row.message_id === awaited ? arrived : undefined}>
                 <ListCell label={t('app.webhooks.column.when')}>{when.format(new Date(row.attempted_at))}</ListCell>
                 <ListCell label={t('app.webhooks.column.event')}>{row.type}</ListCell>
                 <ListCell label={t('app.webhooks.column.attempt')} number>
                   {row.attempt}
                 </ListCell>
-                <ListCell label={t('app.webhooks.column.result')}>{row.status_code ?? row.error ?? ''}</ListCell>
+                <ListCell label={t('app.webhooks.column.result')}>{resultOf(row)}</ListCell>
                 <ListCell label={t('app.webhooks.column.duration')} number>
                   {t('app.webhooks.duration', { ms: row.duration_ms })}
                 </ListCell>
@@ -383,7 +475,7 @@ export function WebhookPage() {
   const [note, setNote] = useState<string | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [secret, setSecret] = useState<string | null>(null);
-  const [revision, setRevision] = useState(0);
+  const [awaited, setAwaited] = useState<string | null>(null);
   const statusLine = useRef<HTMLParagraphElement>(null);
   const rotating = useRef(false);
   const later = useFocusLater();
@@ -442,10 +534,14 @@ export function WebhookPage() {
 
   const ping = async () => {
     if (!webhook) return;
+    setAwaited(null);
     try {
-      await unwrap(library.POST('/v1/webhooks/{webhook_id}/ping', { params: { path: { webhook_id: webhook.id } } }));
-      announce(t('app.webhooks.pinged'));
-      setRevision((value) => value + 1);
+      const sent = await unwrap(
+        library.POST('/v1/webhooks/{webhook_id}/ping', { params: { path: { webhook_id: webhook.id } } }),
+      );
+      setProblem(null);
+      setNote(null);
+      setAwaited(sent.message_id);
     } catch (error) {
       refuse(error);
     }
@@ -518,7 +614,7 @@ export function WebhookPage() {
                 />
               </Actions>
             </Part>
-            <Attempts webhookId={webhook.id} revision={revision} />
+            <Attempts webhookId={webhook.id} awaited={awaited} />
           </>
         )}
       </Loaded>
